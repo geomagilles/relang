@@ -1,143 +1,149 @@
-# ReLang v0.1 Canonique
+# ReLang v0.1 Canonical
 
-Status: Normative draft  
+Status: Normative draft
 Path: `specs/v0.1/relang-spec-v0.1-canonique.md`
 Companion: `specs/v0.1/relang-failures-proposal.md`
 
-## 1. Objectif
+## 1. Objective
 
-ReLang est un langage d'orchestration durable.  
-Un programme ReLang:
+ReLang is a durable orchestration language.
+A ReLang program:
 
-1. execute de la logique metier deterministe,
-2. cree des effets externes explicites,
-3. checkpoint son etat sur les frontieres d'effet,
-4. reprend exactement depuis le dernier checkpoint.
+1. executes deterministic business logic,
+2. creates explicit external effects,
+3. checkpoints its state at effect boundaries,
+4. resumes exactly from the last checkpoint.
 
-Cette version v0.1 fixe un noyau coherent et implementable.
+This version v0.1 fixes a coherent and implementable core.
 
-## 2. Choix normatifs (tranches)
+## 2. Normative choices (slices)
 
-1. `await` est un mot-cle explicite: `await e` (jamais implicite).
-2. Optionnels: surface langage = `T?` + valeur `none`. Pas de `Some/None` en surface.
-3. Types utilisateur immuables. Pas de mutation de champ `x.field = ...`.
-4. Pas de code executable top-level dans les modules.
-5. Un seul modele d'echec `Failure` (shape unique).
-6. `and`/`or` sont polymorphes par type d'operandes, mais une seule precedance logique.
-7. `now()` suit une horloge naturelle (wall-clock UTC de la machine d'execution), compatible avec le modele snapshot.
-8. Pas de mot-cle `checkpoint` en surface langage.
-9. Pas de construction `retry` dans le noyau v0.1 (politique runtime/configuration).
+1. `await` is an explicit keyword: `await e` (never implicit).
+2. Optionals: surface language = `T?` + `none` value. No `Some/None` on surface.
+3. User types are immutable. No field mutation `x.field = ...`.
+4. No executable code at module top-level.
+5. Single failure model `Failure` (unique shape).
+6. `and`/`or` are polymorphic by operand type, but single logical precedence.
+7. `now()` follows a natural clock (wall-clock UTC of the executing machine), compatible with the snapshot model.
+8. No `checkpoint` keyword on the language surface.
+9. No `retry` construct in v0.1 core (runtime/configuration policy).
 
-## 3. Modele d'execution
+## 3. Execution model
 
-### 3.1 Principes
+### 3.1 Principles
 
-1. Execution durable par snapshots.
-2. Toute valeur locale doit etre serializable.
-3. Toute operation externe retourne un awaitable `*T`.
-4. Un checkpoint est un mecanisme interne runtime cree a chaque `await` qui consomme un awaitable non resolu.
+1. Durable execution by snapshots.
+2. Every local value must be serializable.
+3. Every external operation returns an awaitable `*T`.
+4. A checkpoint is an internal runtime mechanism created at each `await` that consumes an unresolved awaitable.
 
-### 3.4 Clarifications operationnelles (normatives)
+### 3.4 Operational clarifications (normative)
 
-1. Les awaitables ont une semantique de demarrage logique immediate a la creation.
-2. Le runtime peut differer l'execution physique (scheduling, quotas, limites), sans changer le comportement observable du programme.
-3. Toute execution est liee a une `codeVersion` runtime.
-4. Reprise par defaut: uniquement avec la meme `codeVersion`.
-5. Si la `codeVersion` change:
-   1. reprise refusee sans migration explicite,
-   2. migration autorisee uniquement via mecanisme de version d'etat (ex: `stateVersion` + migrateur).
+1. Awaitables have immediate logical startup semantics at creation.
+2. The runtime may defer physical execution (scheduling, quotas, limits) without changing the observable behavior of the program.
+3. Every execution is tied to a runtime `codeVersion`.
+4. Resume by default: only with the same `codeVersion`.
+5. If the `codeVersion` changes:
+   1. resume refused without explicit migration,
+   2. migration allowed only via state version mechanism (e.g., `stateVersion` + migrator).
 
-### 3.2 Etat d'execution
+### 3.2 Execution state
 
-Etat minimal:
+Minimal state:
 
-1. identite d'execution (`self.id`, `self.parentId`, `self.createdAt`),
-2. pile d'appels + variables locales,
-3. position de programme (PC),
-4. table des awaitables crees (id, statut, resultat),
-5. horloge workflow,
-6. metadonnees de version d'etat.
+1. execution identity (`self.id`, `self.parentId`, `self.createdAt`),
+2. call stack + local variables,
+3. program counter (PC),
+4. table of created awaitables (id, status, result),
+5. workflow clock,
+6. state version metadata.
 
 ### 3.3 Resume
 
-Au resume:
+On resume:
 
-1. runtime recharge le dernier snapshot,
-2. restaure pile/locals/PC,
-3. restaure les resultats deja resolus,
-4. continue l'execution sans rejouer les effets resolves.
+1. runtime reloads the last snapshot,
+2. restores stack/locals/PC,
+3. restores already-resolved results,
+4. continues execution without replaying resolved effects.
 
 ## 4. Types
 
-### 4.1 Primitifs
+### 4.1 Primitives
 
 `Int`, `Float`, `Bool`, `String`, `Bytes`, `Duration`, `Timestamp`, `Json`, `Unit`, `Failure`.
 
-### 4.2 Optionnels
+### 4.2 Optionals
 
-`T?` est un sucre pour `T | none` (representation interne possible en `None`).  
-Valeur d'absence en surface: `none`.
+`T?` is syntactic sugar for `T | none` (internal representation possible as `None`).
+Absence value on surface: `none`.
 
 ### 4.3 Collections
 
-`[T]` (liste homogene), `Map<K, V>`.
+`[T]` (homogeneous list), `Map<K, V>`.
 
-### 4.4 Produits et unions
+### 4.4 Products and unions
 
-1. Produit (tuple): `A & B`, valeur `(a & b)`.
+1. Product (tuple): `A & B`, value `(a & b)`.
 2. Union: `A | B`.
 
-Note: la syntaxe tuple canonique est `&` (pas de tuple virgule).
+Note: the canonical tuple syntax is `&` (not comma tuple).
 
-### 4.5 Types utilisateur
+### 4.5 User types
 
-1. `type` = enregistrement nominal immutable.
-2. `sealed` = groupe exhaustif de variantes.
-3. Pas d'heritage general.
+1. `type` = immutable nominal record.
+2. `sealed` = exhaustive group of variants.
+3. No general inheritance.
 
-## 5. Fonctions et modules
+## 5. Functions and modules
 
-### 5.1 Fonctions
+### 5.1 Functions
 
-1. `fn` uniquement top-level.
-2. Fonctions fermees: acces uniquement aux parametres et variables locales.
-3. Deux modes d'appel:
-   1. `f(...)` inline, retourne `T`,
-   2. `spawn f(...)`, retourne `*T`.
+1. `fn` top-level only.
+2. Closed functions: access only to parameters and local variables.
+3. Two call modes:
+   1. `f(...)` inline, returns `T`,
+   2. `spawn f(...)`, returns `*T`.
 
 ### 5.2 Lambdas
 
-1. Lambdas inline autorisees pour operations built-in de collection.
-2. Pas de type de fonction first-class en v0.1.
-3. Pas de stockage/retour/passage de lambda hors built-ins.
+1. Inline lambdas allowed for built-in collection operations.
+2. No first-class function type in v0.1.
+3. No storage/return/passing of lambda outside built-ins.
 
 ### 5.3 Modules
 
-1. Un fichier = un module.
-2. Declarations top-level seulement (pas d'expressions top-level).
-3. Imports explicites.
+1. One file = one module.
+2. Top-level declarations only (no top-level expressions).
+3. Explicit imports.
 
-## 6. Effets, awaitables et coordination
+## 6. Effects, awaitables and coordination
 
-### 6.1 Frontiere d'effet
+### 6.1 Effect boundary
 
-Un effet est une operation non deterministe observable:
+An effect is a non-deterministic observable operation:
 
-1. action externe (`http`, `grpc`, `openapi`, `shell`, `container`, etc.),
+1. external action (`http`, `grpc`, `openapi`, `shell`, `container`, etc.),
 2. timer (`timer(...)`),
-3. signal entrant (`receive<T>()`).
+3. incoming signal (`receive<T>()`).
 
-Tous retournent `*T`.
+All return `*T`.
+
+Normative clarification:
+
+1. `*T` is a first-class awaitable handle type.
+2. `*T` is **not** an alias for `T | Failure`.
+3. `T | Failure` is produced only by `await` on an awaitable.
 
 Note v0.1:
 
-1. `timer(...)` est la primitive temporelle canonique.
-2. Aucun primitif `timeout(...)` n'est defini dans le noyau.
-3. Le pattern de timeout s'exprime par coordination: `(task or timer(d))`.
+1. `timer(...)` is the canonical temporal primitive.
+2. No `timeout(...)` primitive is defined in the core.
+3. The timeout pattern is expressed by coordination: `(task or timer(d))`.
 
 ### 6.2 `await`
 
-Regle de typage:
+Typing rule:
 
 ```relang
 await : *T -> T | Failure
@@ -146,16 +152,17 @@ await : *T -> T | Failure
 Propagation:
 
 ```relang
-await e!    // sucre pour (await e)!
+await e!    // sugar for (await e)!
 ```
 
-`x!` decompresse succes, sinon propage `Failure`.
+`x!` unpacks success, otherwise propagates `Failure`.
 
-### 6.3 Demarrage et identite
+### 6.3 Startup and identity
 
-1. Les awaitables primitifs demarrent eagerly a la creation.
-2. Awaitable primitif: identite stable (`id`, `createdAt`).
-3. Awaitable compose (`and`/`or`): pas d'identite propre.
+1. Primitive awaitables start eagerly at creation.
+2. Primitive awaitable: stable identity (`id`, `createdAt`).
+3. Composite awaitable (`and`/`or`): no user-facing identity.
+4. Runtime may assign an internal id for composed awaitables (used by failure `sourceId` and diagnostics/helpers).
 
 ### 6.4 Coordination
 
@@ -164,28 +171,85 @@ await e!    // sucre pour (await e)!
 *A or  *B : *(A | B)
 ```
 
-Semantique:
+Semantics:
 
-1. `and`: tous doivent reussir, echec rapide au premier `Failure`.
-2. `or`: premier succes gagne, si tous echouent -> `Failure(kind = AllFailed(...))`.
-3. Annulation des perdants: best-effort.
-4. Si `or` trouve un gagnant:
-   1. les losers n'ajoutent pas d'erreur au resultat langage,
-   2. leurs details restent dans la couche runtime/observabilite.
+1. `and`: all must succeed; if any branch fails, result is `AndFailed`.
+2. `or`: first success wins; if all branches fail, result is `OrFailed`.
+3. Loser cancellation: best-effort.
+4. If `or` finds a winner:
+   1. losers do not add error to language result,
+   2. their details remain in runtime/observability layer.
+5. Branch introspection for composed awaitables is done via typed helpers (e.g. `awaitables()`), not via payload fields in `OrFailed` / `AndFailed`.
 
-## 7. Echec canonique
+## 7. Canonical failure
 
-### 7.1 Type unique
+### 7.1 Unique type
 
 ```relang
-type Failure {
+sealed type Failure =
+    ActionFailed
+  | ActionTimedOut
+  | ActionCanceled
+  | FunctionFailed
+  | FunctionTimedOut
+  | FunctionCanceled
+  | OrFailed
+  | AndFailed
+
+type FailureMeta {
   id: String
-  kind: FailureKind
   sourceId: String?
   failedAt: Timestamp
   execution: ExecutionRef
-  cause: Failure?       // wrapping cause (single)
-  causes: [Failure]?    // aggregation causes (multiple)
+}
+
+type ActionFailed : Failure {
+  meta: FailureMeta
+  actionType: String
+  actionName: String?
+  actionError: ActionError
+}
+
+type ActionTimedOut : Failure {
+  meta: FailureMeta
+  actionType: String
+  actionName: String?
+  timeout: Duration
+}
+
+type ActionCanceled : Failure {
+  meta: FailureMeta
+  actionType: String
+  actionName: String?
+  canceledAt: Timestamp
+  reason: CancellationReason
+}
+
+type FunctionFailed : Failure {
+  meta: FailureMeta
+  functionName: String
+  childExecutionId: String
+  cause: Failure
+}
+
+type FunctionTimedOut : Failure {
+  meta: FailureMeta
+  functionName: String
+  timeout: Duration
+}
+
+type FunctionCanceled : Failure {
+  meta: FailureMeta
+  functionName: String
+  canceledAt: Timestamp
+}
+
+type OrFailed : Failure {
+  meta: FailureMeta
+}
+
+type AndFailed : Failure {
+  meta: FailureMeta
 }
 
 type ExecutionRef {
@@ -193,86 +257,79 @@ type ExecutionRef {
   functionName: String?
   parentExecutionId: String?
 }
-
-sealed FailureKind
-type ActionFailed      : FailureKind { actionType: String, error: ActionError, attempts: [Attempt] }
-type ActionTimedOut    : FailureKind { actionType: String, timeout: Duration, attempts: [Attempt] }
-type FunctionFailed    : FailureKind { functionName: String, childExecutionId: String }
-type FunctionTimedOut  : FailureKind { functionName: String, timeout: Duration }
-type FunctionCancelled : FailureKind { functionName: String, cancelledAt: Timestamp }
-type AllFailed         : FailureKind { operator: String, branchCount: Int }
 ```
 
-`error` dans `ActionFailed` est specialise par contrat de famille d'action (ex: `HttpError`).
+`actionError` in `ActionFailed` is specialized by action family contract (e.g., `HttpError`).
 
-Invariants normatifs:
+Normative invariants:
 
-1. `cause` et `causes` ne peuvent pas etre renseignes en meme temps.
-2. `FunctionFailed` exige `cause != none`.
-3. `AllFailed` exige `causes != none` et `causes.length > 0`.
-4. Les erreurs feuille (`ActionFailed`, `ActionTimedOut`, `FunctionTimedOut`, `FunctionCancelled`) ont `cause == none` et `causes == none`.
-5. Pour `AllFailed`, l'ordre de `causes` suit l'ordre lexical des branches dans le code source.
+1. `FunctionFailed` requires `cause != none`.
+2. `OrFailed` requires `meta.sourceId != none`.
+3. `AndFailed` requires `meta.sourceId != none`.
+4. Leaf errors (`ActionFailed`, `ActionTimedOut`, `ActionCanceled`, `FunctionTimedOut`, `FunctionCanceled`) have no embedded child failure.
 
-Contrat de famille d'action:
+Action family contract:
 
-1. `ActionError` est un type scelle propre a la famille (`HttpError`, `DbError`, etc.).
-2. Pour `ActionFailed`, `kind.error` appartient a cette famille.
+1. `ActionError` is a sealed type specific to the family (`HttpError`, `DbError`, etc.).
+2. For `ActionFailed`, `actionError` belongs to that family.
+3. Attempt-level telemetry is runtime monitoring data, not part of language `Failure`.
 
-Regles de propagation (inline vs distribue):
+Propagation rules (inline vs distributed):
 
-1. Appel inline `f(...)`: meme execution, la `Failure` se propage telle quelle (pas de wrapper).
-2. Appel distribue `await spawn f(...)`: frontiere d'execution, la `Failure` observee par le parent est `FunctionFailed` avec `cause = failure enfant`.
+1. Inline call `f(...)`: same execution, the `Failure` propagates as-is (no wrapper).
+2. Distributed call `await spawn f(...)`: execution boundary, the `Failure` observed by the parent is `FunctionFailed` with `cause = child failure`.
 
-Regle de terminaison racine:
+Root termination rule:
 
-1. Une `Failure` non geree a la racine termine l'execution en etat `Failed(Failure)`.
-2. Aucun mecanisme d'exception hors modele langage n'est requis pour la semantique ReLang.
+1. An unhandled `Failure` at the root terminates execution in state `Failed(Failure)`.
+2. No exception mechanism outside the language model is required for ReLang semantics.
 
-Frontiere langage/runtime pour le diagnostic:
+Language/runtime boundary for diagnostics:
 
-1. `Failure` est le contrat langage (portable, stable, serializable).
-2. Les details machine (host, worker, pod, region, trace, etc.) appartiennent au runtime et non au type langage.
-3. Le runtime peut exposer ces details via un rapport separe, relie par `failure.id`.
+1. `Failure` is the language contract (portable, stable, serializable).
+2. Machine/operational details (host, worker, pod, region, trace, retries/attempts, raw exceptions) belong to runtime monitoring, not the language type.
+3. The runtime may expose these details via a separate report, linked by `failure.id`.
+4. Language matching behavior must not depend on runtime diagnostics presence/retention.
 
-### 7.2 Separation metier/infrastructure
+### 7.2 Business/infrastructure separation
 
-1. Erreurs metier: valeurs de domaine (`Declined`, `InsufficientFunds`, etc.), gerees par `match`.
-2. Erreurs d'infra/execution: toujours via `Failure`.
+1. Business errors: domain values (`Declined`, `InsufficientFunds`, etc.), handled by `match`.
+2. Infra/execution errors: always via `Failure`.
 
-## 8. Temps et determinisme
+## 8. Time and determinism
 
-### 8.1 Horloge naturelle (`now()`)
+### 8.1 Natural clock (`now()`)
 
-1. `now()` lit l'horloge UTC courante de la machine qui execute l'instruction.
-2. ReLang n'impose pas de replay strict base sur le temps; il repose sur snapshots d'etat.
-3. Si la valeur retournee par `now()` est stockee dans une variable avant checkpoint, elle est restauree a l'identique apres resume.
-4. Un nouvel appel a `now()` apres resume lit le temps courant (donc potentiellement different).
-5. Les timers utilisent une echeance absolue (`fireAt`) persistee dans l'etat.
+1. `now()` reads the current UTC clock of the machine executing the instruction.
+2. ReLang does not impose strict time-based replay; it relies on state snapshots.
+3. If the value returned by `now()` is stored in a variable before checkpoint, it is restored identically after resume.
+4. A new call to `now()` after resume reads the current time (thus potentially different).
+5. Timers use an absolute deadline (`fireAt`) persisted in the state.
 
-Contraintes d'implementation recommandees:
+Recommended implementation constraints:
 
-1. Utiliser UTC pour toute valeur `Timestamp`.
+1. Use UTC for all `Timestamp` values.
 
-### 8.2 Aleatoire
+### 8.2 Randomness
 
-`random*` est deterministe (seed derive de `self.id` + compteur logique) et snapshot-safe.
+`random*` is deterministic (seed derived from `self.id` + logical counter) and snapshot-safe.
 
-## 9. Regles de checkpoint
+## 9. Checkpoint rules
 
-Checkpoint obligatoire a:
+Mandatory checkpoint at:
 
-1. `await` sur awaitable non resolu,
-2. transitions de statut d'awaitable observees par runtime,
-3. avant suspension longue (`receive`, timer non elu).
+1. `await` on unresolved awaitable,
+2. awaitable status transitions observed by runtime,
+3. before long suspension (`receive`, non-elected timer).
 
-Contenu snapshot:
+Snapshot content:
 
-1. locals/pile/PC,
-2. table awaitables + resolutions,
-3. contexte `self`,
-4. metadonnees de version.
+1. locals/stack/PC,
+2. awaitable table + resolutions,
+3. `self` context,
+4. version metadata.
 
-## 10. EBNF minimale (v0.1)
+## 10. Minimal EBNF (v0.1)
 
 ```ebnf
 Program        = { Decl } ;
@@ -283,7 +340,7 @@ ImportSpec      = "*" | "*" "as" Ident | Ident { "," Ident } ;
 
 TypeDecl        = "type" Ident "{" { FieldDecl } "}" ;
 SealedDecl      = "sealed" Ident ;
-FieldDecl       = Ident ":" Type [ "=" Expr ] ;
+ FieldDecl       = Ident ":" Type [ "=" Expr ] ;
 
 FnDecl          = { Annotation } "fn" Ident "(" [ Params ] ")" [ ":" Type ] FnBody ;
 Params          = Param { "," Param } ;
@@ -326,7 +383,7 @@ ProductType     = Type "&" Type { "&" Type } ;
 UnionType       = Type "|" Type { "|" Type } ;
 ```
 
-## 11. Exemple court canonique
+## 11. Short canonical example
 
 ```relang
 type Order { id: String, total: Int }
@@ -345,16 +402,16 @@ fn process(order: Order): Receipt | Failure {
 }
 ```
 
-## 12. Hors scope v0.1
+## 12. Out of scope v0.1
 
-1. Function types first-class.
-2. Overloading utilisateur d'operateurs.
-3. Streaming gRPC/HTTP.
-4. Multi-runtime consistency model distribue detaille (a specifier v0.2+).
-5. Syntaxe de retry en langage (`retry { ... }`, etc.).
+1. First-class function types.
+2. User operator overloading.
+3. gRPC/HTTP streaming.
+4. Detailed distributed multi-runtime consistency model (to be specified v0.2+).
+5. Retry syntax in language (`retry { ... }`, etc.).
 
-Retry en v0.1:
+Retry in v0.1:
 
-1. gere par politiques runtime/configuration par famille d'actions,
-2. visible via metadonnees d'echec (`attempts` dans `ActionFailed` / `ActionTimedOut`),
-3. sans mot-cle dedie dans le noyau.
+1. managed by runtime/configuration policies per action family,
+2. visible through runtime monitoring/diagnostic reports (not language `Failure` fields),
+3. without dedicated keyword in the core.

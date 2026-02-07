@@ -78,6 +78,7 @@ let v: Int | String = 42
 
 - produit: composition conjointe,
 - union: alternatives de valeur.
+- Detailed tuple rules (syntax, typing, destructuring): `relang-tuples-proposal.md`.
 
 ---
 

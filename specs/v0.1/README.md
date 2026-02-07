@@ -57,16 +57,17 @@ Documents detailles (informatifs, alignes v0.1):
 11. `relang-null-safety-proposal.md`
 12. `relang-conditionals-proposal.md`
 13. `relang-operators-proposal.md`
-14. `relang-equality-proposal.md`
-15. `relang-loops-proposal.md`
-16. `relang-awaitables-proposal.md`
-17. `relang-timers-proposal.md`
-18. `relang-signals-proposal.md`
-19. `relang-types-proposal.md`
-20. `relang-primitives-proposal.md`
-21. `relang-variables-proposal.md`
-22. `relang-lifecycle-proposal.md`
-23. `relang-collections-proposal.md`
+14. `relang-tuples-proposal.md`
+15. `relang-equality-proposal.md`
+16. `relang-loops-proposal.md`
+17. `relang-awaitables-proposal.md`
+18. `relang-timers-proposal.md`
+19. `relang-signals-proposal.md`
+20. `relang-types-proposal.md`
+21. `relang-primitives-proposal.md`
+22. `relang-variables-proposal.md`
+23. `relang-lifecycle-proposal.md`
+24. `relang-collections-proposal.md`
 
 Hors perimetre v0.1:
 

@@ -143,6 +143,8 @@ let pair: Int & String = (42 & "hello")
 let triple: Int & String & Bool = (1 & "a" & true)
 ```
 
+See `relang-tuples-proposal.md` for tuple/product canonical rules and destructuring.
+
 ### 6.2 Sum Type (`|`)
 
 Declares alternatives (in types):

@@ -18,7 +18,7 @@ OUT:
 
 - full distributed `spawn`.
 - complete action families.
-- advanced `and/or` coordination (arrives in S6).
+- any `and/or` coordination semantics and typing (`*A and *B`, `*A or *B`) (arrives in S6).
 
 ## Spec References
 
@@ -33,7 +33,7 @@ OUT:
    - createdAt,
    - status,
    - result/failure.
-2. Implement type check rule `await : *T -> T | Failure`.
+2. Implement type check rule `await : *T -> T | Failure` (single awaitable only in S5).
 3. Implement runtime suspension:
    - unresolved awaitable -> checkpoint,
    - resume continues execution.
@@ -80,7 +80,7 @@ OUT:
 
 ## Mandatory Tests
 
-- `await` suspends and resumes correctly.
+- `await` suspends and resumes correctly (single awaitable / sequential chains only).
 - already resolved results are not replayed.
 - locals are restored exactly.
 - snapshot corruption is detected with clear diagnostics.
@@ -121,5 +121,5 @@ Mandatory before closure:
 ## Additional S5 Gate (Golden Resume Tests)
 
 - Set up the crash-injection harness.
-- Create golden traces for simple and chained `await` scenarios.
+- Create golden traces for simple and sequential chained `await` scenarios (no `and/or` coordination).
 - Make CI fail if nominal run vs resumed run diverge.

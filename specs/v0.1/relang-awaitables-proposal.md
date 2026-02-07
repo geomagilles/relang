@@ -12,6 +12,12 @@ Un awaitable represente un effet en cours.
 - Resolution explicite: `await e`
 - Typage de base: `await e : T | Failure`
 
+Normative clarification:
+
+1. `*T` is a first-class awaitable handle type.
+2. `*T` is **not** an alias for `T | Failure`.
+3. `await` is the explicit boundary that converts `*T` to `T | Failure`.
+
 Ce document est aligne avec:
 
 1. `relang-spec-v0.1-canonique.md`
@@ -88,6 +94,8 @@ Exemple:
 let joined = t1 and t2 and t3
 let (a & b & c) = (await joined)!
 ```
+
+Tuple/product semantics referenced by `and` are centralized in `relang-tuples-proposal.md`.
 
 ### 4.2 `or`
 
