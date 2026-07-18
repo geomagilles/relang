@@ -46,7 +46,7 @@ type FailureMeta {
 
 type ActionFailed : Failure {
     meta: FailureMeta
-    actionType: String              // "http", "db", "grpc", ...
+    actionType: String              // "http", "grpc", ...
     actionName: String?             // method/operation if known
     actionError: ActionError        // request-level failure after retries/policy
 }

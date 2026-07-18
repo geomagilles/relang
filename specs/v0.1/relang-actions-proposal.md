@@ -101,25 +101,25 @@ let result: HttpResponse | Failure = await task
 
 ```relang
 // HTTP
-let resp = (await http.get(url))!
-let resp = (await http.post(url, body))!
-let resp = (await http.put(url, body))!
-let resp = (await http.delete(url))!
+let resp = await http.get(url)!
+let resp = await http.post(url, body)!
+let resp = await http.put(url, body)!
+let resp = await http.delete(url)!
 
 // Database
-let user = (await db.query("SELECT * FROM users WHERE id = ?", [id]))!
-let rows = (await db.execute("UPDATE users SET name = ? WHERE id = ?", [name, id]))!
+let user = await db.query("SELECT * FROM users WHERE id = ?", [id])!
+let rows = await db.execute("UPDATE users SET name = ? WHERE id = ?", [name, id])!
 
 // gRPC
-let result = (await grpc.call(service, method, request))!
+let result = await grpc.call(service, method, request)!
 
 // Queue
-let msg = (await queue.receive("orders"))!
-(await queue.send("notifications", message))!
+let msg = await queue.receive("orders")!
+await queue.send("notifications", message)!
 
 // Storage
-let data = (await storage.read("bucket", "key"))!
-(await storage.write("bucket", "key", data))!
+let data = await storage.read("bucket", "key")!
+await storage.write("bucket", "key", data)!
 ```
 
 ---
