@@ -38,6 +38,15 @@ Pair the oldest unconsumed message with the oldest eligible receive. With no mat
 
 Cancellation and matching are serialized. A receive canceled before delivery leaves its message available for the next receiver. Once delivery commits, cancellation cannot undo it. In particular, if a timer wins a race and a receive completes before best-effort cancellation arrives, that receive has consumed its message. Closing an execution ends delivery of any remaining buffered messages.
 
+### Two buffered approvals
+
+```relang statements
+let pair = receive<Approval>() and receive<Approval>()
+let (first & second) = await pair!
+```
+
+Suppose approvals A and B have already arrived in that order. The left operand creates the first receive and takes A. Its checkpoint retains the first handle and the position of the right operand. After a crash at that point, the workflow creates only the second receive, which takes B. The resulting pair is `(A & B)` in both runs.
+
 ### Early approval
 
 1. The runtime accepts `approval-17` for `exec-42` while the workflow is still processing payment.
@@ -68,7 +77,7 @@ An explicit rejection is an `Approval` with `approved == false`. It wins the rac
 
 ## 5. Failures
 
-Directly awaiting a canceled receive yields `ActionCanceled` with `actionType` equal to `"receive"`. An inline call propagates the same failure. A child returning that failure across a `spawn` boundary produces `FunctionFailed` with the child failure in `cause`. Match the variant directly as described in the [failure model](relang-failures-proposal.md).
+Directly awaiting a canceled receive yields `ActionCanceled` with `actionType` equal to `"receive"`. An inline helper can return it as data or propagate it unchanged with `!`. A child returning that failure directly resolves a pending spawn handle with `FunctionFailed` and the child failure in `cause`. Match the variant directly as described in the [failure model](relang-failures-proposal.md).
 
 ## 6. Summary
 

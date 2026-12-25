@@ -15,7 +15,7 @@ The `shell` family executes shell commands and captures their output.
 - Working directory and environment control
 - No interactive sessions
 
-This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout produces `ActionTimedOut` and a runtime cancellation produces `ActionCanceled`. A timer winning an `or` race returns a `Timestamp`. If both branches fail, handle `OrFailed`.
+This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout or effective cancellation can produce `ActionTimedOut` or `ActionCanceled` once any [delivery uncertainty](relang-actions-proposal.md#91-resume-semantics) has cleared. A timer winning an `or` race returns a `Timestamp`. If both branches fail, handle `OrFailed`.
 
 ---
 

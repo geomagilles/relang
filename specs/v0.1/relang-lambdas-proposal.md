@@ -194,7 +194,7 @@ This is simpler than traditional closures and avoids serialization complexity.
 
 ## 7. Built-in Operations
 
-Lambdas work with built-in higher-order operations on collections:
+Each built-in operation visits input positions from first to last and invokes its lambda exactly once per visited position. Each invocation must return before the next begins. A propagated failure stops the traversal. Only `any`, `all` and `find` stop early on a predicate result. See the [stopping rules](relang-collections-proposal.md#4-transformations) and [checkpoint rules](relang-collections-proposal.md#10-durability).
 
 ### 7.1 Transformation
 
@@ -240,6 +240,8 @@ Lambdas work with built-in higher-order operations on collections:
 ```
 
 ### 7.5 Ordering
+
+`sortedBy` evaluates the selector once per element in input order. Sorting compares [cached keys](relang-collections-proposal.md#6-ordering), so the number of comparisons cannot change how many effects the selector starts.
 
 ```relang statements
 // sortedBy: sort by key
@@ -325,7 +327,21 @@ for task in fetches {
 }
 ```
 
-All handles exist before the first wait. The [collections guide](relang-collections-proposal.md#8-dynamic-batches) shows how to retain both successes and failures.
+When `fetch` starts an action and immediately returns its handle, all handles exist before the first wait. The [collections guide](relang-collections-proposal.md#8-dynamic-batches) shows how to retain both successes and failures.
+
+The restriction applies to the lambda body itself. A named function called from a lambda may use `await`. If that function suspends, the collection operation pauses inside the current invocation.
+
+```relang program
+fn load(url: String): HttpResponse {
+    await http.get(url)!
+}
+
+fn loadInOrder(urls: [String]): [HttpResponse] {
+    urls.map { url -> load(url) }
+}
+```
+
+Here each request must succeed before the next starts. Recovery restores the suspended call, index and previously collected responses. A propagated failure exits `loadInOrder` without visiting later URLs.
 
 ---
 
@@ -339,7 +355,7 @@ All handles exist before the first wait. The [collections guide](relang-collecti
 | Has type | No | — |
 | Scope access | **Yes** (like blocks) | **No** (closed) |
 | Recursion | No | Yes |
-| Await | No | Yes |
+| Direct `await` in body | No | Yes |
 | Use case | Inline with built-ins | Reusable logic |
 
 **Key distinction:** Lambdas can access variables from enclosing scope (like `if`/`for` blocks). Named functions (`fn`) are **closed** — they have no access to the caller’s locals. Spawning also requires transferable arguments and results.

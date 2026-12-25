@@ -2,6 +2,8 @@
 
 **Disposition of the 30 original findings** — The revised draft addresses 29 findings. F20 remains withdrawn. All six original blockers have a written resolution. Runtime conformance and recovery performance still need independent validation.
 
+An independent review of [revision 0c07f3f](https://github.com/geomagilles/relang/commit/0c07f3f84b7f57e0f96f88e782bdbebc933a4361) confirmed 27 fixes, reopened F2 and F16, and identified [ten additional issues](#independent-review-follow-up). This revision addresses the two remaining cases under their original IDs. The table counts only the original review.
+
 The [original report at commit 36bab24](https://github.com/geomagilles/relang/blob/36bab240fa32a39653943235057e37a88b8ec523/specs/v0.1/review-v0.1.md) preserves the evidence and line references for the reviewed baseline. This follow-up tracks each decision against the current [canonical specification](relang-spec-v0.1-canonique.md), [failure model](relang-failures-proposal.md), [grammar](ReLangV01.g4) and [informative guides](README.md#reading-the-draft).
 
 | Original severity | Addressed in draft | Withdrawn |
@@ -20,7 +22,7 @@ The [original report at commit 36bab24](https://github.com/geomagilles/relang/bl
 
 ### F2 — Recovery around external effects
 
-**Addressed.** [Core §9](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules) commits the intent and continuation before dispatch. It distinguishes an unsent operation, an uncertain request and a durable resolution. A lost acknowledgement permits another attempt only under the documented conditions. Otherwise the execution waits for reconciliation. [The payment scenario](relang-actions-proposal.md#93-idempotency-keys) explains why an ID alone cannot prevent a second charge.
+**Addressed.** [Core §9](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules) commits intent and continuation before dispatch. A negative lookup can miss a request still in transit. Before unprotected redispatch, require durable proof that no earlier attempt applied or can still apply, including sends from a stale worker. Otherwise require guaranteed deduplication or explicit repeatability within the saved policy, or suspend. The [recovery scenarios](Plan/Governance/03-golden-resume-tests.md#scenarios-and-checks) distinguish delayed delivery from provider invalidation.
 
 ### F3 — Grammar completeness
 
@@ -78,7 +80,7 @@ The [original report at commit 36bab24](https://github.com/geomagilles/relang/bl
 
 ### F16 — Maps
 
-**Addressed.** [Collections §9](relang-collections-proposal.md#9-maps) covers contextual literals, string and integer keys, duplicate rejection, optional lookup and immutable updates. [Map equality](relang-equality-proposal.md#52-maps) is independent of insertion order.
+**Addressed.** [Collections §9](relang-collections-proposal.md#9-maps) defines lookup, immutable updates and rejection of duplicate decoded keys. Interpolation could make uniqueness depend on a runtime value. The [grammar](ReLangV01.g4) now requires plain string literals for object keys and string constants. Escape literal dollars and use `put` for computed keys. The [negative examples](relang-spec-v0.1-canonique.md#102-strings-and-expressions) exercise both restrictions.
 
 ### F17 — Cancellation and ownership
 
@@ -137,6 +139,48 @@ The [original report at commit 36bab24](https://github.com/geomagilles/relang/bl
 ### F30 — Section order
 
 **Addressed.** [Core §3](relang-spec-v0.1-canonique.md#3-execution-model) now runs from §3.1 through §3.5 in order.
+
+## Independent review follow-up
+
+### N1 — Repeated effects in collection lambdas
+
+**Addressed.** [Core §5.2](relang-spec-v0.1-canonique.md#52-inline-lambdas) orders visits and limits each to one logical invocation. [Sorting](relang-collections-proposal.md#6-ordering) caches keys before comparison. Short-circuit predicates skip later effects. A named helper may suspend with the current invocation and partial results saved.
+
+### N2 — Timer win during reconciliation
+
+**Addressed.** [Core §9.2](relang-spec-v0.1-canonique.md#92-recovery-by-operation) preserves every blocking operation ID alongside a committed winner. A [winning timer](relang-timers-proposal.md#when-a-charge-is-in-doubt) cannot release workflow code while reconciliation is pending. Host cancellation can close the execution.
+
+### N3 — Evaluation order
+
+**Addressed.** [Operands](relang-operators-proposal.md#11-evaluation-order) evaluate left to right. Coordination evaluates both handles. A restart between [two buffered approvals](relang-signals-proposal.md#two-buffered-approvals) restores the left handle and evaluates only the right receive.
+
+### N4 — Spawn deadlines
+
+**Addressed.** The [first durable resolution of the parent handle](relang-execution-model.md#93-spawn-deadlines) wins. A timeout commits a cancellation request with that resolution. A late child result remains visible on the child alone.
+
+### N5 — Returned failures at execution boundaries
+
+**Addressed.** [Failures §4.8](relang-failures-proposal.md#48-root-boundary) classifies a direct failure return and a propagated failure as `Failed(f)`. Returning a list containing that failure commits `Completed([f])`. Inline callers can inspect a returned failure.
+
+### N6 — Integer arithmetic failures
+
+**Addressed.** [Integer boundaries](relang-operators-proposal.md#integer-boundaries) define overflow, division and remainder by zero, and the minimum integer with divisor −1. Exceptional integer operations propagate a fresh `ValueFailed` with operation `"arithmetic"`.
+
+### N7 — Handle member access
+
+**Addressed.** [Handle shape](relang-types-proposal.md#44-handle-shape) distinguishes a timer from a race of timers even when both have type `*Timestamp`. Inferred immutable aliases preserve known members. Reassignment, annotations and other contexts that lose this information permit only common operations.
+
+### N8 — Ambiguous syntax
+
+**Addressed.** [Core §10](relang-spec-v0.1-canonique.md#10-source-grammar) defers the shared single-name form to name lookup, distinguishes blocks from parenthesized objects and specifies line-sensitive suffixes. The [grammar tests](../../relang-core/src/test/java/com/relang/spec/SpecificationGrammarTest.java) check these parse trees and parse braced interpolations separately. Name resolution remains a compiler check.
+
+### N9 — Generic HTTP requests with bodies
+
+**Addressed.** The [HTTP guide](action-http.md#post-with-status-as-data) demonstrates a JSON POST using the new body overload. The caller can distinguish charge and decline statuses while handling transport failures separately.
+
+### N10 — Shared module path
+
+**Addressed.** The [dependency diagram](relang-modules-proposal.md#52-dependency-direction) now shows `common/types.relang` for module `common.types`.
 
 ## Verification before a release
 

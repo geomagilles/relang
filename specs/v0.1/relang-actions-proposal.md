@@ -46,7 +46,7 @@ Each family has a detailed specification document covering API, error types, opt
 
 ### 3.3 Family-Specific Errors
 
-For `ActionFailed`, `actionType` identifies the family and `actionError` must belong to its sealed error type. For example, an HTTP binding can produce `HttpStatus` or `DnsFailure` as declared in [HTTP error types](action-http.md#error-types). The runtime validates these pairs when it constructs or restores failures. A runtime deadline or cancellation produces `ActionTimedOut` or `ActionCanceled` directly.
+For `ActionFailed`, `actionType` identifies the family and `actionError` must belong to its sealed error type. For example, an HTTP binding can produce `HttpStatus` or `DnsFailure` as declared in [HTTP error types](action-http.md#error-types). The runtime validates these pairs when it constructs or restores failures. A runtime deadline or effective cancellation can resolve a pending action as `ActionTimedOut` or `ActionCanceled` only after any uncertainty about delivery has cleared (§9).
 
 ---
 
@@ -152,7 +152,7 @@ action family email {
 
 ### 6.1 Action Identity
 
-Each invocation has its own identity, even when two invocations use identical arguments.
+Each invocation has its own identity, even when two invocations use identical arguments. The compiler exposes `id` and `createdAt` on a direct action handle and its inferred, never-reassigned aliases. A binding annotated as `*HttpResponse` could also hold a race, so only common operations such as status reads remain available. See [handle shape](relang-failures-proposal.md#23-coordination-source-and-typed-introspection).
 
 ```relang statements
 let task = http.get(url)
@@ -196,6 +196,8 @@ match winner {
 ```
 
 `or` selects the first success. If the request fails first, the timer can still win. If both fail, the race yields `OrFailed`. A timer win never guarantees that the request stopped.
+
+If recovery parks the execution in `Suspended(OutcomeUnknown)`, the runtime can still record the timer as the winner and ask the provider to cancel the request. The workflow cannot enter `timeoutExceeded()` until reconciliation clears all outstanding uncertainties in that execution. A crash preserves both the winner and the outstanding reconciliation. A late receipt resolves the request without changing the race. If the host cancels the execution first, keep the evidence for reconciliation and never enter the handler.
 
 ### 7.2 Retry policy
 
@@ -265,11 +267,15 @@ The [canonical recovery rules](relang-spec-v0.1-canonique.md#92-recovery-by-oper
 | Last known state | Recovery behavior |
 |---|---|
 | No creation committed | No dispatch was allowed. Execution can recreate the request. |
-| Creation committed, definitely unsent | Persist the attempt before sending the saved request under its original identity. |
+| Creation committed, definitely unsent | Ensure no previous worker can still send it. Record the attempt before sending the saved request under its original identity. |
 | Dispatch possible, provider result uncertain | Reconcile with the provider. Retry only with guaranteed deduplication or an explicitly repeatable operation. Otherwise suspend as `Suspended(OutcomeUnknown)`. |
 | Terminal result committed | Restore the saved result, resolution time and continuation. Never issue a new attempt for this handle. |
 
 An uncertain outcome can occur after a remote service accepts work, even if the worker has received the reply but has yet to commit it. The runtime must preserve the identity until it establishes the outcome. It cannot infer failure, cancellation or permission to repeat a charge from a missing response.
+
+Suppose a payment request is still in transit when a replacement worker looks up the transaction. The provider can truthfully report no charge and apply the delayed request a moment later. Before sending another unprotected request, persist proof that **every** earlier attempt had no effect and can no longer take effect. For example, the provider could atomically confirm non-execution and permanently reject all earlier attempt IDs, including sends from a stale worker. A worker lease or a negative lookup alone cannot give this guarantee.
+
+Without that proof the result remains uncertain. Apply the retry conditions above, including the saved attempt limit and deadline. Provider deduplication must cover delayed arrivals as well as the new request.
 
 ### 9.2 Recorded outcomes
 

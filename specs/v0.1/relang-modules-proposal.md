@@ -164,11 +164,11 @@ main.relang
             └── types.relang
 ```
 
-Shared types in common module:
+Shared types in module `common.types`, defined in `common/types.relang` under the source root.
 ```
 main.relang
     ├── orders.relang ──┐
-    └── users.relang ───┴── common.types.relang
+    └── users.relang ───┴── common/types.relang
 ```
 
 ---
@@ -267,12 +267,17 @@ type CustomError : AppError { code: Int }
 
 ### 10.1 No Implicit Initialization
 
-Modules do not have implicit initialization code:
+Modules contain declarations only. A `const` initializer must be a scalar literal. The compiler rejects string interpolation in constants, even when the embedded expression could be folded. Escape a dollar sign to include it as literal text.
+
+```relang program
+const PRICE_FIELD = "\$price"
+```
 
 ```relang
 // ✗ NOT ALLOWED — top-level expressions
 print("Module loaded")
 let x = computeSomething()
+const TOKEN = "${now()}"  // Compile error. Interpolation in a constant.
 
 // ✓ OK — declarations only
 const CONFIG = "value"

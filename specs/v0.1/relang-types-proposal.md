@@ -99,6 +99,40 @@ fn fetch(url: String, mirror: String): Primary | Backup | Failure {
 
 A timer also resolves to a value, a `Timestamp`. Tag a task returning `Timestamp` before racing it against a timer if the distinction matters. Handle aggregate failure separately from either success.
 
+### 4.4 Handle shape
+
+The type `*T` determines what `await` returns. The compiler tracks additional information about how a handle was created to check member access.
+
+| Expression | Known shape | Additional members |
+|---|---|---|
+| Direct action, `timer`, `receive` or `spawn` | Primitive | `id` and `createdAt` |
+| Direct awaitable `and` or `or` | Composite with ordered operand types | `awaitables()` |
+| Arbitrary `*T` | Unknown | None |
+
+All three support `await` and [status inspection](relang-lifecycle-proposal.md#2-read-only-inspection). Parentheses preserve shape. An inferred local keeps a known shape through direct aliasing if the binding is [never reassigned](relang-variables-proposal.md#3-reassignment).
+
+An explicit type annotation, a parameter, a user function's return value, a merge of branches or extraction from a collection, record or tuple loses this information. A direct alias cannot recover lost shape. This restriction applies even if every branch creates a timer. It affects member access only. The handle still refers to the same runtime operation. See the [timer and race examples](relang-awaitables-proposal.md#33-introspection-and-dynamic-batches).
+
+Even when the operands have unknown shapes, a direct composition has a known shape. Here the compiler knows that `parts` holds two timestamp handles. Both still support the common operations.
+
+```relang program
+fn inspect(a: *Timestamp, b: *Timestamp): Bool {
+    let race = a or b
+    let parts = race.awaitables()
+    let (left & right) = parts
+    left.isResolved() and right.isResolved()
+}
+```
+
+```relang
+let annotated: *Timestamp = timer(1s)
+let merged = if flag { timer(2s) } else { timer(3s) }
+let tasks = [timer(4s)]
+annotated.id         // Compile error. Explicit annotation.
+merged.createdAt     // Compile error. Branch merge.
+tasks[0].id          // Compile error. Extracted element.
+```
+
 ## 5. Structural equality
 
 Values of a comparable record type compare field by field.
@@ -138,7 +172,7 @@ for task in tasks {
 }
 ```
 
-[Inline collection lambdas](relang-lambdas-proposal.md) run immediately. They cannot be stored, returned or suspended with `await`.
+[Inline collection lambdas](relang-lambdas-proposal.md#85-no-await-inside-lambdas) cannot be stored or returned. The lambda body cannot contain `await`, but a named function called by a lambda may suspend. A checkpoint preserves its call frame and the enclosing collection operation's progress.
 
 ## 8. Schema evolution
 

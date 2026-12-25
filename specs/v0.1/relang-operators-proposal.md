@@ -20,6 +20,19 @@ Each category of operators has a distinct purpose.
 | Null-safety | Optional handling |
 | Range | Sequence generation |
 
+### 1.1 Evaluation order
+
+After grouping expressions by [precedence](#11-precedence-table), evaluate operands from left to right. Evaluate a receiver before its arguments and supplied arguments in source order, even when named arguments appear in a different order from their parameters. Tuple components, list elements, object values and supplied record fields also follow source order. Evaluate omitted argument and field defaults afterwards in declaration order. A propagated failure prevents evaluation of later operands.
+
+Evaluate only the selected branch of an `if` or `match`. Boolean `and` and `or` short-circuit. The right operand of `??` runs only on absence. Awaitable `and` and `or` evaluate **both** operands, even if the first handle has already resolved.
+
+```relang statements
+let approvals = receive<Approval>() and receive<Approval>()
+let (first & second) = await approvals!
+```
+
+With approvals A and B buffered in that order, the left receive consumes A and the right receive consumes B. If the execution stops after committing the left receive, recovery restores its handle and continues with the right operand. See [signal delivery](relang-signals-proposal.md#3-delivery-order-and-recovery).
+
 ---
 
 ## 2. Arithmetic Operators
@@ -39,6 +52,34 @@ Each category of operators has a distinct purpose.
 | Operator | Description | Example |
 |----------|-------------|---------|
 | `-` | Negation | `-5` |
+
+#### Integer boundaries
+
+Integer operations have success type `Int`. Check the exact result of each addition, subtraction, multiplication, division and unary negation against the signed 64-bit range. Division truncates toward zero. A nonzero remainder has the dividend's sign. Compute the remainder even when the corresponding quotient would overflow.
+
+An out-of-range result, integer division by zero or integer remainder by zero immediately propagates a fresh `ValueFailed` with `operation = "arithmetic"`, following the [failure propagation rules](relang-failures-proposal.md#4-propagation-semantics). No explicit `!` is needed. The failure retains its identity through inline calls. If the failure resolves a pending spawn handle, the parent observes `FunctionFailed` with that failure as its cause.
+
+For the following cases, `min` is −2⁶³ and `max` is 2⁶³ − 1. Each row describes an independent evaluation.
+
+| Expression | Result |
+|---|---|
+| `-7 / 3` | `-2` |
+| `-7 % 3` | `-1` |
+| `7 % -3` | `1` |
+| `min % -1` | `0` |
+| `min / -1` or `-min` | Propagate `ValueFailed` |
+| `max + 1`, `min - 1` or `max * 2` | Propagate `ValueFailed` |
+| `1 / 0` or `1 % 0` | Propagate `ValueFailed` |
+
+```relang program
+fn divide(d: Int): Int = 1 / d
+
+fn inspectDivision(): Int | Failure {
+    await spawn divide(0)
+}
+```
+
+The child fails before returning an integer. The await expression in `inspectDivision` yields the parent-side wrapper. For `Float` operations, including mixed operands after widening, use [IEEE 754 arithmetic](relang-primitives-proposal.md#22-float).
 
 ### 2.3 String Concatenation
 

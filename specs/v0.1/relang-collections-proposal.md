@@ -56,7 +56,15 @@ let exists = xs.any { x -> x == target }
 let allOk = xs.all { x -> x >= 0 }
 ```
 
-These operations take [inline lambdas](relang-lambdas-proposal.md). The predicates `any` and `all` return `Bool`. They do not coordinate awaitables.
+Each operation invokes its [inline lambda](relang-lambdas-proposal.md#7-built-in-operations) once per visited element in input order. Each invocation returns before the next begins. An action it starts may still be running. A propagated failure stops iteration immediately.
+
+| Operation | Stop at the first element where | Result there | Result if none, including empty input |
+|---|---|---|---|
+| `any` | Predicate is true | `true` | `false` |
+| `all` | Predicate is false | `false` | `true` |
+| `find` | Predicate is true | Matching element | `none` |
+
+These operations skip all later invocations, including any effects those invocations would have started.
 
 ## 5. Search
 
@@ -75,7 +83,16 @@ let reversed = xs.reverse()
 let byAge = users.sortedBy { u -> u.age }
 ```
 
-`sorted()` orders elements by value. `sortedBy` orders elements by the key produced by the lambda. Each operation leaves its input unchanged.
+`sorted()` orders elements by value. `sortedBy` computes one key per input position, from first to last, before sorting. Comparisons use the saved keys and never call the selector. Repeated equal elements each get one selector invocation. Elements with equal keys keep their input order. Both operations leave their input unchanged.
+
+```relang statements
+let ordered = orders.sortedBy { order ->
+    audit.record(order.id)
+    order.total
+}
+```
+
+For three orders this example creates three logical audit requests in input order, regardless of the number of comparisons. The [action delivery rules](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules) govern physical attempts.
 
 ## 7. Iteration and destructuring
 
@@ -119,13 +136,25 @@ For a fixed number of handles, use the binary [coordination operators](relang-aw
 
 ### 9.1 Construction
 
-In v0.1 keys have type `String` or `Int`. An expected map type, including an optional map field, determines the interpretation of an object literal, including an empty literal. Keys must be literals of type `K` and values must match `V`. Duplicate keys in a map literal are compile errors. Key equality uses the values of the literals, so `1_000` and `1000` denote the same key.
+In v0.1 keys have type `String` or `Int`. An expected map type, including an optional map field, determines the interpretation of an object literal, including an empty literal. Keys must be literals of type `K` and values must match `V`.
+
+The compiler rejects interpolation in object literal keys, including those of `Json` objects. Escape a literal dollar sign as `\$`. For maps the compiler also rejects duplicate keys after decoding escapes and interpreting integer values. Use `put` for a key computed at runtime.
 
 ```relang statements
 let env: Map<String, String> = { "MODE": "test" }
 let statuses: Map<Int, String> = { 200: "ok", 404: "missing" }
 let empty: Map<String, Int> = {}
-// let bad: Map<Int, String> = { 1: "a", 1: "b" }  // Duplicate key
+let prices: Map<String, Int> = { "\$x": 1 }
+let key = "k"
+let updatedPrices = prices.put(key, 2)
+```
+
+Each declaration below is a separate compile error.
+
+```relang
+let dynamic: Map<String, Int> = { "$x": 1, "k": 2 }      // Interpolated key
+let repeated: Map<Int, String> = { 1_000: "a", 1000: "b" }  // Same integer
+let zero: Map<Int, String> = { -0: "a", 0: "b" }           // Same integer
 ```
 
 Without an expected map type, an object literal with string keys constructs `Json`. Integer keys require a map context. Use an explicit type annotation if the expected type is ambiguous.
@@ -146,7 +175,9 @@ let original: Int? = counts["done"]    // none
 
 ## 10. Durability
 
-Checkpoints preserve lists, maps and the positions of active loops. An element containing a handle is restored by reference to the same execution's awaitable table. Resolved results remain available. See [checkpoint eligibility](relang-types-proposal.md#7-checkpoint-eligibility) for rules governing transfer to children and external operations.
+Checkpoints preserve lists, maps and the positions of active loops. For an active collection operation, also save its input, current index, continuation within the invocation and partial results, including accumulators or cached sort keys. A checkpoint after `audit.record` above resumes at the next expression for that order. Recovery reuses committed requests and completed keys. Local computation since the last checkpoint may repeat.
+
+An element containing a handle is restored by reference to the same execution's awaitable table. Resolved results remain available. See [checkpoint eligibility](relang-types-proposal.md#7-checkpoint-eligibility) for rules governing transfer to children and external operations.
 
 ## 11. Summary
 

@@ -233,7 +233,11 @@ fn findFirst(list: [Int], target: Int): Int? {
 }
 ```
 
-`return` is only needed for early exit. Prefer implicit return otherwise.
+`return` is only needed for early exit. Start the return value on the same line. Prefer implicit return otherwise.
+
+The zero guard in `divide` returns `none` deliberately. The minimum integer divided by −1 still [propagates an arithmetic failure](relang-operators-proposal.md#integer-boundaries).
+
+An inline caller can inspect a failure value returned by a function whose result type includes `Failure`. At a root or child boundary, a direct failure return has the same terminal state as propagation. A list containing that failure remains a successful result. See the [boundary rules](relang-failures-proposal.md#48-root-boundary).
 
 ### 3.3 Recursion
 

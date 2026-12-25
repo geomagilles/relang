@@ -61,7 +61,7 @@ A prior committed cancellation or closure prevents further dispatch.
 | Last known state at a crash | Recovery |
 |---|---|
 | Creation was never committed | No dispatch was permitted. The expression can run again. |
-| Creation was committed and the runtime can prove there was no dispatch | Schedule the original operation using its saved inputs and identity. Record the attempt before sending. |
+| Creation was committed and the runtime can prove no earlier worker dispatched or can still dispatch | Schedule the original operation using its saved inputs and identity. Record the attempt before sending. |
 | The provider may have accepted the request but no durable outcome exists | Check the provider for a recorded result. Retry only under the conditions below. |
 | Resolution was committed | Restore the saved result or failure, even if the workflow had yet to await it. |
 
@@ -75,12 +75,27 @@ guarantee deduplication by the remote service. Respect the attempt limit
 captured at creation. Its default is one attempt. On exhaustion, an unknown
 outcome still requires reconciliation.
 
-When the result is unknown and no safe retry remains, the runtime parks
-the execution in `Suspended(OutcomeUnknown)`.
-An operator or runtime adapter must reconcile the request against the
-provider's records. Persist a known result or establish that dispatch is
-safe before continuing. A restart, timeout or cancellation request alone
-provides no such evidence.
+A provider lookup that finds no charge cannot rule out a delayed request.
+For example, the original worker may have sent a packet still in transit,
+or may resume and send after its replacement checks the account. Blocking
+the old worker's local commits cannot prevent either delivery.
+
+Before sending again without deduplication or permission to repeat, obtain
+and persist proof that **no prior attempt took effect or can still take
+effect**. For example, a provider can atomically invalidate all prior
+attempts, reject late submissions under their credentials and confirm
+that none took effect. The saved attempt limit and deadline still apply.
+If the outcome remains unknown and no safe retry remains, keep the
+execution in `Suspended(OutcomeUnknown)` until reconciliation or closure.
+
+This suspension blocks the entire workflow continuation. The runtime can
+still record results, timer winners and signal deliveries, reconcile
+requests and accept host cancellation. Persist every unresolved operation
+ID that blocks progress. On restart, keep the execution suspended until
+all such uncertainties clear and its ordinary wait condition is met.
+A committed winner survives this pause. If cancellation closes the
+execution, preserve evidence for reconciliation without running workflow
+code again.
 
 ### 2.3 Recovery by operation
 
@@ -165,7 +180,7 @@ let result = await task!
 |---|---|---|
 | Return | `T` | `*T` |
 | Identity | Caller's `self.id` | New `self.id` linked by `self.parentId` |
-| Failure | Propagates unchanged | A failed child yields `FunctionFailed` with its original failure in `cause` |
+| Failure | An explicit return supplies a value. `!` propagates the original failure. | A failed child resolves a pending spawn handle with `FunctionFailed` and the original failure in `cause`. |
 | Inputs | May include local handles | Only transferable data |
 | Use case | Helpers, sequential work | Parallelism, distribution |
 
@@ -191,6 +206,12 @@ let t2 = spawn processOrder("order-2")
 let t3 = spawn processOrder("order-3")
 let (r1 & r2 & r3) = await (t1 and t2 and t3)!
 ```
+
+Evaluate operands left to right, including the calls that create handles
+in a single coordination expression. Each committed creation saves the
+intermediate handles and the position of the next operand. After a crash,
+resume at that position. This orders logical creation while leaving
+physical scheduling independent.
 
 The scheduler can overlap these children. The result tuple follows source
 order. A failed branch yields `AndFailed`, which the trailing `!` propagates
@@ -408,9 +429,25 @@ spawn or shielding primitive in v0.1.
 Coordination can also request cancellation of pending losers or siblings.
 A committed result remains final. `and` reports `AndFailed` promptly and
 retains sibling handles as described in the [failure model](relang-failures-proposal.md).
-A child that ends in `Canceled` yields `FunctionCanceled` to a waiting parent.
-An unhandled failure within that child instead yields `FunctionFailed`
-with the child failure in `cause`.
+If the spawn handle is still pending, a child in `Canceled` resolves it
+with `FunctionCanceled`. A child in `Failed(f)` resolves it with
+`FunctionFailed` carrying `f` in `cause`.
+
+### 9.3 Spawn deadlines
+
+A runtime deadline competes with delivery of the child's outcome to the
+parent. The first resolution durably committed **on the parent's spawn
+handle** wins. A deadline that wins resolves the handle with
+`FunctionTimedOut` and requests best-effort child cancellation. Persist
+that request with the timeout so recovery can deliver it. A deadline
+that loses has no effect.
+
+The child keeps its own execution state. Even if it completes successfully
+before the cancellation arrives, `describe(childId)` can show
+`Completed(value)` while the parent still sees `FunctionTimedOut`.
+A late child report cannot change the parent's saved result. A workflow
+timer racing a child uses the ordinary [race rules](relang-timers-proposal.md)
+and yields a timestamp if the timer wins.
 
 ## 10. Execution lifecycle and runtime controls
 
@@ -420,10 +457,17 @@ An execution has its own lifecycle, distinct from the state of any one
 | Execution state | Transition |
 |---|---|
 | `Running` | Start or resume runnable work. An unresolved wait can suspend it. |
-| `Suspended(reason)` | A pending event or an uncertain external outcome prevents progress. A committed resolution can make the execution runnable again. |
-| `Completed(value)` | The entry function returned successfully. |
-| `Failed(failure)` | A failure reached the execution boundary unhandled. |
+| `Suspended(reason)` | Resume workflow code only after the wait is satisfied and every blocking `OutcomeUnknown` has cleared (§2.2). |
+| `Completed(value)` | The entry function returned a success, possibly containing nested failures. |
+| `Failed(failure)` | The entry function returned a failure directly or a failure propagated to the execution boundary. |
 | `Canceled` | A runtime cancellation request took effect before another terminal outcome. |
+
+For a root or a child, inspect the actual returned value. A function
+declaring `String | Failure` that returns a matched failure `f` ends in
+`Failed(f)`, just as if it had propagated `f` with `!`. A batch returning
+`[f]` ends in `Completed([f])`. The runtime never searches inside successful
+data for failures. An inline helper has no execution boundary, so its
+caller can inspect an explicitly returned `f` before deciding how to proceed.
 
 The last three states are terminal. Concurrent completion and cancellation
 have a single durable winner. Sending a cancellation request alone does

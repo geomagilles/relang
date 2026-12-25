@@ -12,10 +12,13 @@ import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Recognizer;
+import org.antlr.v4.runtime.tree.Trees;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
@@ -37,7 +40,7 @@ class SpecificationGrammarTest {
                     var source = examples.group(2);
                     var line = document.substring(0, examples.start(2)).lines().count() + 1;
                     var name = file.getFileName() + ":" + line + " " + kind;
-                    assertTrue(!source.isBlank(), name);
+                    assertFalse(source.isBlank(), name);
                     tests.add(dynamicTest(name, () -> checkSyntax(source, kind)));
                     if (kind.equals("program")) {
                         required.remove(file.getFileName().toString());
@@ -49,8 +52,7 @@ class SpecificationGrammarTest {
         return tests;
     }
 
-    private static void checkSyntax(String source, String kind) {
-        var errors = new ArrayList<String>();
+    private static ReLangV01Parser parser(String source, List<String> errors) {
         var diagnostics = new BaseErrorListener() {
             @Override
             public void syntaxError(Recognizer<?, ?> recognizer, Object symbol, int line, int column,
@@ -64,11 +66,94 @@ class SpecificationGrammarTest {
         var parser = new ReLangV01Parser(new CommonTokenStream(lexer));
         parser.removeErrorListeners();
         parser.addErrorListener(diagnostics);
-        if (kind.equals("statements")) {
-            parser.statements();
-        } else {
-            parser.program();
+        return parser;
+    }
+
+    private static void checkSyntax(String source, String kind) {
+        var errors = new ArrayList<String>();
+        var parser = parser(source, errors);
+        var tree = kind.equals("statements") ? parser.statements() : parser.program();
+        for (var token : Trees.findAllTokenNodes(tree, ReLangV01Parser.INTERPOLATED_STRING)) {
+            checkInterpolations(token.getText(), errors);
         }
         assertEquals(!kind.equals("reject"), errors.isEmpty(), () -> source + "\n" + errors);
+    }
+
+    // Core §10.2 excludes nested strings. Braces inside a record expression still nest.
+    private static final Pattern NAME = Pattern.compile("[a-zA-Z_][a-zA-Z_0-9]*");
+
+    private static void checkInterpolations(String text, List<String> errors) {
+        var end = text.length() - 1;
+        for (var i = 1; i < end; i++) {
+            if (text.charAt(i) == '\\') {
+                i++;
+            } else if (text.charAt(i) == '$') {
+                var name = NAME.matcher(text).region(i + 1, end);
+                if (name.lookingAt()) {
+                    i = name.end() - 1;
+                    continue;
+                }
+                if (text.charAt(i + 1) != '{') {
+                    errors.add("Expected an identifier or expression after $ in " + text);
+                    return;
+                }
+                var start = i + 2;
+                var depth = 1;
+                for (i = start; i < end; i++) {
+                    if (text.charAt(i) == '{') {
+                        depth++;
+                    } else if (text.charAt(i) == '}' && --depth == 0) {
+                        break;
+                    }
+                }
+                if (depth != 0) {
+                    errors.add("Unclosed interpolation in " + text);
+                    return;
+                }
+                parser(text.substring(start, i), errors).interpolation();
+            }
+        }
+    }
+
+    private static ReLangV01Parser.StatementsContext statements(String source) {
+        var errors = new ArrayList<String>();
+        var tree = parser(source, errors).statements();
+        assertTrue(errors.isEmpty(), errors::toString);
+        return tree;
+    }
+
+    @Test
+    void distinguishLineBreaksFromPostfixOperations() {
+        assertEquals(2, statements("let t = http.get(url)\n(await t)!").statement().size());
+        assertEquals(2, statements("let a = f()\n[1].map { it }").statement().size());
+        assertEquals(2, statements("let a = 1\n-2").statement().size());
+        assertEquals(2, statements("return\nf()").statement().size());
+        assertEquals(1, statements("xs\n.map { it + 1 }[0] -\n2").statement().size());
+    }
+
+    @Test
+    void leaveSingleNameBracesForNameResolution() {
+        for (var source : List.of("xs.map { it }", "Point { x }")) {
+            var tree = statements(source);
+            assertEquals(1, Trees.findAllRuleNodes(tree, ReLangV01Parser.RULE_namedBraces).size());
+        }
+        var lambda = statements("(xs).map { it }");
+        assertEquals(1, Trees.findAllRuleNodes(lambda, ReLangV01Parser.RULE_lambda).size());
+    }
+
+    @Test
+    void distinguishEmptyBlockFromEmptyMap() {
+        var block = statements("match x { _ -> {} }");
+        var map = statements("let m: Map<String, Int> = match x { _ -> ({}) }");
+        assertEquals(1, Trees.findAllRuleNodes(block, ReLangV01Parser.RULE_block).size());
+        assertTrue(Trees.findAllRuleNodes(map, ReLangV01Parser.RULE_block).isEmpty());
+    }
+
+    @Test
+    void parseEveryInterpolationIncludingNestedBraces() {
+        checkSyntax("let s = \"\\$x $name ${Point { x: 1 }.x} ${2 + 3}\"", "statements");
+        for (var body : List.of("$", "${}", "${x", "${x y}", "${x} ${1+}")) {
+            checkSyntax("fn bad() = \"" + body + "\"", "reject");
+        }
     }
 }

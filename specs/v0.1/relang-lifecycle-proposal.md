@@ -25,7 +25,7 @@ t.data()        -> T?
 t.failure()     -> Failure?
 ```
 
-Primitive handles also expose `t.id: String` and `t.createdAt: Timestamp`. The runtime keeps a composite's identity internal. Its children can be inspected with [typed coordination helpers](relang-failures-proposal.md).
+The compiler permits `t.id: String` and `t.createdAt: Timestamp` only for a [statically known primitive handle](relang-awaitables-proposal.md#33-introspection-and-dynamic-batches). It permits `awaitables()` only for a known composite shape. The common operations above work on any `*T`.
 
 - `resolvedAt()` returns `none` while pending.
 - `data()` returns the success value on success and `none` otherwise. A successful optional result can itself be `none`. Use `isSucceeded()` to distinguish that case.
@@ -58,7 +58,7 @@ A crash before committing the read can cause the runtime to evaluate it again. I
 
 ## 4. Cancellation and ownership
 
-A cancellation request leaves the handle pending until the runtime records an outcome. The first terminal result wins. A canceled action, timer or receive produces `ActionCanceled`. A canceled child execution produces `FunctionCanceled`. A child that instead propagates an action failure terminates with that failure and its parent observes `FunctionFailed`.
+A cancellation request leaves the handle pending until the runtime records an outcome. The first terminal result wins. A canceled action, timer or receive produces `ActionCanceled`. A canceled child resolves a pending spawn handle with `FunctionCanceled`. A failed child resolves it with `FunctionFailed`. If a [spawn deadline](relang-execution-model.md#93-spawn-deadlines) already resolved it with `FunctionTimedOut`, later child outcomes leave the timeout intact.
 
 A composite can resolve before all siblings settle. Best-effort cancellation never rewrites an already committed outcome. Departure from an inline function does not close the execution. On execution termination, the runtime requests cancellation of its outstanding work, including unawaited handles and children. External work can continue despite that request.
 

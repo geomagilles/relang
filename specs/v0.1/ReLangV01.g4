@@ -5,15 +5,23 @@ grammar ReLangV01;
 package com.relang.spec;
 }
 
+// A new line separates statements where a suffix could start a fresh expression.
+@parser::members {
+    private boolean sameLine() {
+        return _input.LT(-1).getLine() == _input.LT(1).getLine();
+    }
+}
+
 program     : declaration* EOF ;
 statements  : statement+ EOF ; // Entry for examples inside a function.
+interpolation : expr EOF ; // Body of a braced interpolation, without the delimiters.
 declaration : ('private'? (function | typeDecl | sealedDecl | signalDecl | constant))
             | ('import' | 'export') importSpec 'from' path
             ;
 importSpec  : '*' ('as' ID)? | importItem (',' importItem)* ;
 importItem  : ID ('as' ID)? ;
 path        : ID ('.' ID)* ;
-constant    : 'const' ID (':' typeRef)? '=' literal ;
+constant    : 'const' ID (':' typeRef)? '=' scalar ;
 typeDecl    : 'type' ID (('=' typeRef) | (':' path)? fields) ;
 sealedDecl  : 'sealed' 'type' ID '=' ID ('|' ID)* ;
 signalDecl  : 'signal' ID fields ;
@@ -30,7 +38,7 @@ typeAtom    : '*'* (path | '[' typeRef ']' | 'Map' '<' typeRef ',' typeRef '>'
 block       : '{' statement* '}' ;
 statement   : 'let' binding (':' typeRef)? '=' expr
             | ID '=' expr
-            | 'return' expr?
+            | returnStmt
             | 'for' binding 'in' expr block
             | 'while' expr block
             | 'break' | 'continue'
@@ -41,7 +49,8 @@ pattern     : ID ':' typeAtom | 'is' typeAtom | ID | literal
             | '(' pattern ('&' pattern)+ ')' ;
 arm         : pattern '->' branch ','? ;
 conditionArm: expr '->' branch ','? ;
-branch      : block | 'return' expr? | 'break' | 'continue' | expr ;
+branch      : block | returnStmt | 'break' | 'continue' | expr ;
+returnStmt  : 'return' ({sameLine()}? expr)? ;
 
 // A final top-level unwrap on the operand of await applies to the result (§6.2).
 expr        : 'await' expr | coalesce ;
@@ -52,14 +61,14 @@ testExpr    : equality ('is' 'not'? typeAtom)? ;
 equality    : comparison (('==' | '!=') comparison)* ;
 comparison  : range (('<' | '<=' | '>' | '>=') range)* ;
 range       : sum (('..' | '..=') sum)? ;
-sum         : product (('+' | '-') product)* ;
+sum         : product (('+' | {sameLine()}? '-') product)* ;
 product     : cast (('*' | '/' | '%') cast)* ;
 cast        : unary (('as' | 'as!' | 'as?') typeAtom)* ;
 unary       : ('-' | 'not') unary | postfix ;
 postfix     : primary suffix* ;
 suffix      : ('.' | '?.') ID
-            | '(' arguments? ')'
-            | '[' (expr | sum ('..' | '..=') | ('..' | '..=') sum) ']' '?'?
+            | {sameLine()}? '(' arguments? ')'
+            | {sameLine()}? '[' (expr | sum ('..' | '..=') | ('..' | '..=') sum) ']' '?'?
             | lambda | '!'
             ;
 arguments   : argument (',' argument)* ;
@@ -71,15 +80,19 @@ primary     : literal
             | 'receive' '<' path '>' '(' ')'
             | 'if' expr block ('else' block)?
             | 'match' (expr '{' arm+ '}' | '{' conditionArm+ '}')
+            | namedBraces
             | path '{' (initializer (',' initializer)* ','?)? '}'
             | ID
             | '(' expr ('&' expr)* ')'
             | '[' (expr (',' expr)*)? ']'
             | '{' (entry (',' entry)*)? '}'
             ;
+// Resolve the shared one-name form against the receiver or record type (§10).
+namedBraces : path '{' ID '}' ;
 initializer : ID (':' expr)? ;
 entry       : (STRING | '-'? INT) ':' expr ;
-literal     : INT | FLOAT | DURATION | BYTES | STRING | 'true' | 'false' | 'none' | 'unit' ;
+literal     : scalar | INTERPOLATED_STRING ;
+scalar      : INT | FLOAT | DURATION | BYTES | STRING | 'true' | 'false' | 'none' | 'unit' ;
 
 fragment DIGITS : [0-9] ('_'? [0-9])* ;
 fragment EXP    : [eE] [+-]? DIGITS ;
@@ -87,7 +100,9 @@ FLOAT    : DIGITS ('.' DIGITS EXP? | EXP) ;
 INT      : DIGITS ;
 DURATION : DIGITS ('ms' | 's' | 'm' | 'min' | 'h') ;
 BYTES    : 'b"' ('\\' ('x' [a-fA-F0-9] [a-fA-F0-9] | [\\"]) | ~["\\\r\n])* '"' ;
-STRING   : '"' ('\\' [nrt\\"$] | ~["\\\r\n])* '"' ;
+fragment TEXT : '\\' [nrt\\"$] | ~["\\$\r\n] ;
+STRING   : '"' TEXT* '"' ;
+INTERPOLATED_STRING : '"' TEXT* '$' (TEXT | '$')* '"' ;
 ID       : [a-zA-Z_] [a-zA-Z0-9_]* ;
 WS       : [ \t\r\n]+ -> skip ;
 COMMENT  : '//' ~[\r\n]* -> skip ;

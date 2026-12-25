@@ -125,7 +125,16 @@ gives three handles as in §6.3. The compiler uses the composition's operand
 types, even when equal success types collapse in a union. An arbitrary
 `*T` value without a known branch shape does not support this helper.
 
-A snapshot preserves these references, including pending siblings. Branch
+A direct composition and its inferred, never-reassigned local aliases
+retain the branch shape. An explicit type annotation, any reassignment
+of that binding, a function parameter, a user function's call result,
+a control-flow merge or extraction from a container erases that knowledge.
+Reject `awaitables()` on a handle with unknown shape even if the runtime
+could identify its branches. Restoring a snapshot preserves the same
+static restrictions. Only a known primitive handle supports `id` and
+`createdAt`.
+
+A snapshot preserves branch references, including pending siblings. Branch
 inspection operates within the owning execution. A failure crossing a spawn
 boundary retains its metadata and cause without transferring live handles.
 
@@ -137,8 +146,8 @@ boundary retains its metadata and cause without transferring live handles.
 4. Only `FunctionFailed` embeds a child failure. Failure chains are acyclic.
 5. `meta.id` is stable and globally unique. Structural equality includes all
    metadata. Forwarding a failure preserves its identity.
-6. `ValueFailed` has `meta.sourceId = none`. Its `operation` is either
-   `"unwrap"` or `"convert"` as defined in §4.2.
+6. `ValueFailed` has `meta.sourceId = none`. Its `operation` is
+   `"unwrap"`, `"convert"` or `"arithmetic"` as defined in §4.2.
 7. For `ActionCanceled`, the runtime chooses a reason code as defined in §4.1.
 8. The runtime validates these invariants during creation and deserialization.
 
@@ -191,6 +200,10 @@ action has an uncertain outcome, apply the recovery rules in the
 [canonical specification](relang-spec-v0.1-canonique.md) before reporting
 any definite result.
 
+`Suspended(OutcomeUnknown)` is an execution state. It leaves the affected
+action pending. A deadline expiring or a cancellation request arriving
+cannot by itself resolve that action as `ActionTimedOut` or `ActionCanceled`.
+
 ### 4.2 Propagation in Same Execution (`!`)
 
 Applying `!` to an existing failure propagates that exact value. In
@@ -204,36 +217,53 @@ that optional checks for absence.
 - If a fallible `x as T` conversion fails, it returns `ValueFailed` with
   `operation = "convert"`. The forced form `as!` propagates that failure.
   The optional form `as?` returns `none`.
+- A signed 64-bit `Int` overflow in addition, subtraction, multiplication,
+  unary negation or division propagates `ValueFailed` with
+  `operation = "arithmetic"`. Integer division or remainder by zero
+  propagates the same variant. For the minimum integer, dividing by
+  `-1` overflows while taking the remainder by `-1` yields zero.
 
-When either local operation produces a failure it creates a fresh value
-in the current execution without an awaitable. A propagated failure follows the same inline, spawned
-and root rules below.
+Each local failure is fresh and has no source handle. Integer arithmetic
+propagates the failure immediately, with no explicit `!` required.
+For example, calling `fn divide(d: Int): Int = 1 / d` with zero at the
+root ends in `Failed(ValueFailed)`. If the call runs in a child, a parent
+observing that failure receives `FunctionFailed` with the original
+`ValueFailed` as its `cause`.
 
 ### 4.3 Inline Function Propagation (`f(...)`)
 
-For an inline function call:
-
-1. Caller and callee share the same execution context,
-2. no distributed boundary is crossed,
-3. propagated failures remain the same failure value (same `meta.id`, same causal payload),
-4. no `FunctionFailed` wrapper is created.
-
-This keeps local/in-process propagation transparent.
+Inline calls share the caller's execution. If a function explicitly returns
+`f` as a value of a declared union such as `Receipt | Failure`, its caller
+can inspect that value with `match`. A final expression works the same way.
+Using `!` instead takes the propagation path in §4.2. Both paths preserve
+the original `meta.id` and causal payload. Neither creates a wrapper.
 
 ### 4.4 Propagation Across Spawn Boundary (`spawn f(...)`)
 
-When the child returns a `Failure`, the parent observes a new
+The child classifies the entry function's result using §4.8. When a child
+failure resolves the parent's handle, the parent observes a new
 `FunctionFailed` through `await spawn child(...)`. The wrapper's `cause`
 holds the child failure, `childExecutionId` identifies that child and
 `meta.execution` refers to the parent execution. The wrapper receives a
 fresh `meta.id`.
 
-A child's terminal state determines what its parent observes. A child in
-`Failed(f)` produces the wrapper above, even if `f` is itself an
-`ActionCanceled`. If the child execution ends in `Canceled`, its parent
-observes `FunctionCanceled`. A runtime timeout of the spawned function
-produces `FunctionTimedOut`. Neither of those boundary outcomes wraps a
-child failure.
+The parent serializes the child's reported terminal state and any runtime
+deadline for the spawn handle. The first durable resolution of that handle
+wins, including after recovery.
+
+| First event committed to the parent handle | Parent observes |
+|---|---|
+| Child reports `Completed(value)` | The returned value |
+| Child reports `Failed(f)` | `FunctionFailed` with `cause = f`, even for an `ActionCanceled` cause |
+| Child reports `Canceled` | `FunctionCanceled` |
+| Runtime enforces the spawn deadline | `FunctionTimedOut` with the configured timeout |
+
+When the deadline wins, commit a best-effort child cancellation request
+with the parent's resolution. The child retains its own lifecycle. It can
+still complete, fail or accept cancellation. Preserve its actual terminal
+state for inspection. A late report cannot replace `FunctionTimedOut`.
+Conversely, ignore the deadline if a child report already resolved the
+handle. An explicit race with `timer` uses §4.5.
 
 ### 4.5 Aggregation (`or`)
 
@@ -254,6 +284,12 @@ A timer that wins produces its `Timestamp`. An earlier failed branch cannot
 win a first-success race. If the task and timer both fail the result is
 `OrFailed`. Match this failure separately from timer success.
 
+If an action in the race requires reconciliation, the runtime can still
+commit a timer win. The workflow continuation remains suspended while any
+`OutcomeUnknown` in the execution is unresolved. Preserve the winner through
+recovery and reconciliation. Host cancellation can close the execution
+without resuming the continuation. See [the timeout example](relang-actions-proposal.md#71-timeout-pattern-v01-core).
+
 ### 4.6 Aggregation (`and`)
 
 For `await (a and b)`:
@@ -261,14 +297,15 @@ For `await (a and b)`:
 1. all branches must succeed to produce `(A & B)`,
 2. if any branch fails, runtime returns `AndFailed`,
 3. `meta.sourceId = <composed and awaitable id>`,
-4. the failure is observable as soon as the first failed branch is recorded.
+4. the first recorded branch failure resolves the join immediately.
 
 The runtime requests best-effort cancellation of pending siblings. At the
 time `AndFailed` becomes visible, a sibling may still be pending. Each handle
 returned by `awaitables()` remains inspectable. Await a sibling to obtain
 its eventual outcome. Once all branches settle, the handles expose complete
 terminal outcomes, including cancellations. Late resolution cannot replace
-the recorded `AndFailed`.
+the recorded `AndFailed`. As in §4.5, resolving the join cannot resume
+workflow code while the owner is suspended for reconciliation.
 
 ### 4.7 Summary: Inline vs Distributed
 
@@ -279,10 +316,20 @@ the recorded `AndFailed`.
 
 ### 4.8 Root Boundary
 
-At root execution boundary:
+Apply the same rule to the entry function of a root or a child. Classify
+the outermost returned value after selecting the active union alternative.
 
-1. an unhandled `Failure` terminates execution as `Failed(Failure)`,
-2. no out-of-model exception is required for language semantics.
+| How the entry function exits | Terminal state |
+|---|---|
+| Propagates an unhandled failure `f` | `Failed(f)` |
+| Returns `f` directly, explicitly or as the final expression | `Failed(f)` |
+| Returns any other value `v`, including a record, tuple or list containing failures | `Completed(v)` |
+
+For example, the [approval workflow](README.md#a-first-workflow) ends in
+`Failed(f)` when the `f: Failure -> f` arm runs. A batch that returns
+`[f]` completes successfully. The host can inspect the terminal state
+with `describe`. Only the parent-side observation of a child failure
+introduces the wrapper in §4.4.
 
 ---
 
@@ -471,7 +518,7 @@ await (a or b)                 : A | B | Failure
 
 | Scenario | Failure Variant | Embedded Data |
 |----------|------------------|---------------|
-| Unwrap or conversion failure | `ValueFailed` | operation name |
+| Unwrap, conversion or integer arithmetic failure | `ValueFailed` | operation name |
 | Action error | `ActionFailed` | family-specific `actionError` |
 | Action deadline | `ActionTimedOut` | timeout duration |
 | Runtime cancellation of an action, timer or receive | `ActionCanceled` | cancellation time and reason |

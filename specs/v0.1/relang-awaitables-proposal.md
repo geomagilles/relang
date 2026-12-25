@@ -11,7 +11,7 @@ let pause: *Timestamp = timer(5s)
 let approval: *Approval = receive<Approval>()
 ```
 
-The operations start logically at creation. The runtime can defer physical dispatch for scheduling or quota reasons. It first commits the handle, its inputs, its identity and the continuation atomically. A primitive handle exposes `id` and `createdAt`. Each ID derives from the execution ID and a persistent creation ordinal. A composite has an internal reference for recovery and failure inspection.
+The operations start logically at creation. The runtime can defer physical dispatch for scheduling or quota reasons. It first commits the handle, its inputs, its identity and the continuation atomically. Each primitive ID derives from the execution ID and a persistent creation ordinal. A composite has an internal reference for recovery and failure inspection. The explicit annotations above expose only the common handle operations described in [Lifecycle](relang-lifecycle-proposal.md).
 
 A local list of handles can survive a suspension because the snapshot stores references to the execution's awaitable table. Handles cannot cross a `spawn` or external-action boundary, including inside another value. See [checkpoint eligibility](relang-types-proposal.md#7-checkpoint-eligibility).
 
@@ -33,6 +33,8 @@ To propagate a failure unchanged, use `await request!` or `(await request)!`. A 
 |---|---|---|---|
 | `*A and *B` | `*(A & B)` | Both values in operand order | `AndFailed` on the first failure |
 | `*A or *B` | `*(A \| B)` | First successful value | `OrFailed` when every operand fails |
+
+Both coordination operators evaluate their operands eagerly from left to right. A resolved left handle never skips creation of the right handle. The runtime can overlap their physical work and records resolutions independently of creation order. Boolean `and` and `or` retain their [short-circuit rules](relang-operators-proposal.md).
 
 ### 3.1 Waiting for all operands
 
@@ -62,6 +64,30 @@ A winner fixes the composite result and triggers best-effort cancellation of pen
 ### 3.3 Introspection and dynamic batches
 
 `AndFailed` and `OrFailed` carry `meta.sourceId` pointing to the composite. Keep the composite handle in scope to call `awaitables()` for its typed tuple of original handles in source order. The helper requires a statically known branch shape.
+
+A direct action, timer, receive or spawn expression has a known primitive handle. A coordination expression has a known composite with a fixed branch shape. Only the former exposes `id` and `createdAt`. Only the latter exposes `awaitables()`. An inferred `let` that is never reassigned preserves this information, including through direct aliases.
+
+```relang statements
+let pause = timer(1s)
+let alias = pause
+let timerId = alias.id
+let race = pause or timer(2s)
+let (first & second) = race.awaitables()
+```
+
+Both `pause` and `race` have type `*Timestamp`. An explicit type annotation, parameter, user function result, control-flow merge or extraction from a container leaves only the common handle operations. Reassignment anywhere in a binding's scope removes the extra information for that binding throughout its scope. These restrictions preserve the underlying handle identity.
+
+```relang
+fn identify(t: *Timestamp): String = t.id  // Compile error. The caller could pass a race.
+```
+
+```relang
+let item = timer(1s)
+let id = item.id                  // Compile error. This binding is reassigned below.
+item = timer(2s) or timer(3s)
+let typed: *Timestamp = timer(1s) or timer(2s)
+let parts = typed.awaitables()    // Compile error. The annotation hides branch shape.
+```
 
 For a dynamic list, create each handle first and then await each element in a loop. The [batch example](relang-collections-proposal.md#8-dynamic-batches) shows how to retain partial successes. Binary coordination operators take individual handles.
 
@@ -93,7 +119,7 @@ match await http.get(url) {
 }
 ```
 
-Inline calls preserve the original failure. When a spawned child fails, the parent observes `FunctionFailed` with that failure in `cause`. A child execution canceled by the runtime yields `FunctionCanceled` to its parent.
+An inline helper can return a failure for the caller to inspect. Applying `!` propagates it unchanged. At the [execution boundary](relang-execution-model.md#10-execution-lifecycle-and-runtime-controls), a direct failure return and a propagated failure both fail the child. Unless the spawn handle already timed out, the parent observes `FunctionFailed` with that failure in `cause`, or `FunctionCanceled` if cancellation closed the child first. A successful batch containing failed items remains a successful child result.
 
 ## 6. Recovery
 

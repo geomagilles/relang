@@ -12,7 +12,7 @@ The core value types are `Int`, `Float`, `Bool`, `String`, `Bytes`, `Duration`, 
 
 ### 2.1 `Int`
 
-An `Int` is a signed 64-bit integer.
+An `Int` is a signed 64-bit integer. Integer literals outside the range `-9223372036854775808` through `9223372036854775807` are compile errors. The minimum spelling is valid even though its positive magnitude exceeds the maximum.
 
 ```relang statements
 let a: Int = 42
@@ -20,7 +20,7 @@ let b: Int = -17
 let c: Int = 1_000_000
 ```
 
-Arithmetic supports `+`, `-`, `*`, `/` and `%`. Integer division truncates toward zero.
+Arithmetic supports `+`, `-`, `*`, `/` and `%`. Integer division truncates toward zero. A nonzero remainder has the sign of the dividend. Overflow, including negation of the minimum value, and division or remainder by zero propagate `ValueFailed` with `operation = "arithmetic"`. See [integer boundaries](relang-operators-proposal.md#integer-boundaries).
 
 `Int.parse(s)` returns `Int?`. Invalid text and integers outside the signed 64-bit range produce `none`, allowing the caller to handle bad input as ordinary data.
 
@@ -32,7 +32,7 @@ let tooLarge: Int? = Int.parse("9223372036854775808")  // none
 
 ### 2.2 `Float`
 
-A `Float` is an IEEE 754 binary64 value.
+A `Float` is an IEEE 754 binary64 value. Floating-point operations use IEEE 754 behavior, including signed infinities and NaN. For example, `1.0 / 0.0` produces positive infinity and `0.0 / 0.0` produces NaN. Neither propagates an integer arithmetic failure.
 
 ```relang statements
 let x: Float = 3.14
@@ -59,6 +59,8 @@ let failed: Bool = false
 let s: String = "hello"
 let msg: String = "order-${orderId}"
 ```
+
+Ordinary strings interpolate `$name` and `${expr}`. [Object literal keys](relang-collections-proposal.md#91-construction) and [constant initializers](relang-modules-proposal.md#101-no-implicit-initialization) must be free of interpolation. In any string, `\$` stands for a literal dollar sign.
 
 ### 3.3 `Bytes`
 

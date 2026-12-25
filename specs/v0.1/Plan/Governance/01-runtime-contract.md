@@ -10,10 +10,14 @@ format must preserve their meaning across serialization.
 1. Preserve the execution identity, creation time, parent link, lifecycle state,
    stack, program counter, locals, logical counters and version metadata
    (`snapshotVersion`, `codeVersion`, `stateVersion`, `capturedAt`).
+   Include partially evaluated operands and active collection traversals.
+   Restore the current invocation, index, partial results and cached sort keys.
 2. Encode the concrete variant of the sealed `Failure` type and its declared fields.
    - Every variant carries `meta` with `id`, `sourceId`, `failedAt` and `execution`.
      The `ExecutionRef` includes `executionId`, `functionName` and `parentExecutionId`.
    - Only `FunctionFailed` embeds a child failure in `cause`. Reject cyclic chains.
+   - Require `sourceId = none` for `ValueFailed`. Validate its operation
+     against `"unwrap"`, `"convert"` and `"arithmetic"`.
    - Validate each `ActionFailed.actionError` against its `actionType` on write and read.
    - Preserve `OrFailed.meta.sourceId` and `AndFailed.meta.sourceId`. Store the
      composite and ordered branch references in the awaitable table. The typed
@@ -22,7 +26,17 @@ format must preserve their meaning across serialization.
    time and result or failure when resolved. Restore aliases to the same entry.
    Retain the recovery data needed for pending operations, including their
    stable identities, original arguments, effective retry policy, attempt
-   records, timer deadlines and signal deliveries.
+   records, timer deadlines and signal deliveries. Before an unprotected
+   redispatch, persist evidence that every earlier attempt had no effect
+   and cannot still take effect, including delayed requests and stale sends.
+   A negative provider lookup alone leaves the outcome uncertain.
+   Store unresolved operation IDs independently of a committed race winner.
+   On restore, keep the workflow suspended until every uncertain operation
+   requiring reconciliation has cleared. Retain the evidence after host
+   cancellation without reopening a closed execution.
+   Record a spawn deadline and its parent-side resolution independently
+   of the child's terminal state. If the deadline wins, durably request
+   child cancellation in the same commit.
 4. Keep operational attempt telemetry separate. A runtime report uses
    `failureId = failure.meta.id`. Dropping that report must leave matching,
    propagation and local branch inspection unchanged.
@@ -34,6 +48,9 @@ format must preserve their meaning across serialization.
   host resources and other process-local objects.
 - Round-trip each variant, nested spawned failures and aggregates with reordered
   completion. Reject missing composite identifiers and invalid family/error pairs.
+- At root and child boundaries, round-trip a directly returned failure and
+  a propagated failure as `Failed(f)`, and a list containing that failure as
+  `Completed([f])`. Check the child and its parent's handle independently.
 - Test reading older and newer formats. After S2, document schema changes in a
   short RFC with migration or explicit refusal tests. Apply the
   [snapshot RFC policy](05-snapshot-rfc-policy.md) from S6.

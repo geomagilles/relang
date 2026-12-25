@@ -34,7 +34,7 @@ OUT:
    - strict assignment,
    - no implicit numeric narrowing.
 5. Implement operators:
-   - base arithmetic,
+   - check signed integer arithmetic against the [boundary cases](../relang-operators-proposal.md#integer-boundaries),
    - promote `Int` to `Float` in mixed numeric arithmetic and comparisons,
    - keep `%` integer-only and reject unrelated primitive comparisons.
 6. Implement type check for `if` condition as `Bool`.
@@ -68,6 +68,7 @@ Positive:
 
 - valid primitive declarations.
 - mixed numeric equality, ordering and arithmetic, including `42 == 42.0`.
+- the minimum signed integer literal, truncation toward zero and a zero remainder for the minimum integer modulo −1.
 - `String?` with `none`.
 - `??` (if active in S2) or explicit placeholder rejection.
 
@@ -75,6 +76,7 @@ Negative:
 
 - assign `none` to non-optional type.
 - comparison of unrelated types, such as `42 == "42"`.
+- reject out-of-range literals. Test overflow, division by zero and remainder by zero as runtime failures under S6.
 - non-bool `if` condition.
 
 ## Risks and Safeguards

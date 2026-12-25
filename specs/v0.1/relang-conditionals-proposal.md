@@ -111,6 +111,17 @@ match value {
 
 Matches `value` against patterns in order. The first matching pattern executes.
 
+An empty block after an arrow yields `unit`. Parenthesize an empty object to return it from an arm. The declared result type below supplies the map context.
+
+```relang program
+fn initialCounts(ready: Bool): Map<String, Int> {
+    match ready {
+        true -> ({ "ready": 1 })
+        false -> ({})
+    }
+}
+```
+
 #### Subjectless Match — Conditional Dispatch
 
 ```relang

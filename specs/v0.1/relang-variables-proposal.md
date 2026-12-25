@@ -43,6 +43,18 @@ let names: [String] = []
 names = names.append("Alice")
 ```
 
+For handles the compiler checks the entire binding for reassignment. Any reassignment loses the [handle shape](relang-types-proposal.md#44-handle-shape) from the declaration onward, even before the first assignment to that variable. Shadowing introduces a separate binding.
+
+```relang statements
+let original = timer(1s)
+let current = original
+let id = original.id
+current = original or timer(2s)
+let result = await current
+```
+
+Both values of `current` have type `*Timestamp`. The compiler rejects `current.id` before the reassignment and `current.awaitables()` afterwards. The original binding retains its primitive shape.
+
 ## 4. Shadowing
 
 A new `let` inside a nested scope introduces a fresh binding. Its initializer still sees the outer binding. The outer value remains unchanged after the block.

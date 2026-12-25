@@ -15,7 +15,7 @@ The `http` family provides HTTP/1.1 and HTTP/2 request-response operations.
 - Full header and body control
 - Authentication helpers
 
-This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout produces `ActionTimedOut` and a runtime cancellation produces `ActionCanceled`. A timer winning an `or` race returns a `Timestamp`. If both branches fail, handle `OrFailed`.
+This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout or effective cancellation can produce `ActionTimedOut` or `ActionCanceled` once any [delivery uncertainty](relang-actions-proposal.md#91-resume-semantics) has cleared. A timer winning an `or` race returns a `Timestamp`. If both branches fail, handle `OrFailed`.
 
 ---
 
@@ -72,7 +72,7 @@ type ProtocolError : HttpError {
 }
 ```
 
-The verb helpers treat non-2xx responses as `HttpStatus` errors, except for manual redirects. A binding that needs a status as data can use `http.request`. For instance, a payment adapter can map a known decline response to a `Declined` value while leaving connection failures on the `Failure` path.
+The verb helpers treat non-2xx responses as `HttpStatus` errors, except for manual redirects. A binding that needs a status as data can use `http.request`. For instance, a [payment adapter](#post-with-status-as-data) can map a known decline response to a `Declined` value while leaving connection failures on the `Failure` path.
 
 ---
 
@@ -139,11 +139,14 @@ http.patch(url: String, body: HttpBody, options: HttpOptions): *HttpResponse
 http.delete(url: String): *HttpResponse
 http.delete(url: String, body: HttpBody, options: HttpOptions): *HttpResponse
 
-// Generic request (any method, any status is success)
+// Generic requests return the final status as data in Response mode
 http.request(method: HttpMethod, url: String, options: HttpOptions): *HttpResponse
+http.request(method: HttpMethod, url: String, body: HttpBody, options: HttpOptions): *HttpResponse
 
 HttpMethod constants: GET, HEAD, POST, PUT, DELETE, PATCH, OPTIONS
 ```
+
+The three-argument form sends no body. The four-argument form encodes the supplied [HttpBody](#body-types) exactly as the verb helpers do. Both apply the configured redirect policy before handling the final response. An explicit `RedirectMode.Error` still rejects redirects. Otherwise, a final non-2xx status alone cannot cause a failure in either overload. Transport errors and decoding failures follow the usual failure rules. Use the default `Response` mode to inspect the status. The `Content` and `Raw` modes return only the decoded JSON or bytes.
 
 ### Options Type
 
@@ -255,6 +258,25 @@ let resp = (await http.post("https://api.example.com/users",
     JsonBody { value: { "name": "Alice", "email": "alice@example.com" } }
 ))!
 ```
+
+### POST with status as data
+
+Suppose a provider documents status 201 for a charge and 402 for a decline. This adapter sends a JSON body and handles both responses as data. It delegates other statuses to the provider-specific policy.
+
+```relang statements
+let body = JsonBody { value: { "orderId": orderId, "amount": amountInCents } }
+let options = HttpOptions { idempotencyKey: "charge-${orderId}" }
+match await http.request(HttpMethod.POST, url, body, options) {
+    response: HttpResponse -> match response.status {
+        201 -> recordCharge(response)
+        402 -> recordDecline(response)
+        _ -> handleUnexpectedStatus(response)
+    }
+    f: Failure -> handleFailure(f)
+}
+```
+
+The example assumes one charge per order. A lost acknowledgement still requires [safe recovery](relang-actions-proposal.md#91-resume-semantics), even when the caller supplied a key.
 
 ### Parse JSON Response
 
@@ -380,8 +402,8 @@ let allowedMethods = resp.header("Allow")
 
 | Decision | Rationale |
 |----------|-----------|
-| Non-2xx as `HttpStatus` error | Workflows typically handle failures explicitly; success path stays clean |
-| `http.request()` for raw access | Escape hatch when any status is acceptable |
+| Verb helpers report `HttpStatus` | Handle unexpected response statuses on the failure path |
+| `http.request` with or without a body | Inspect final statuses as data in `Response` mode |
 | Structured `HttpBody` | Type-safe, serializable, no stringly-typed content-type |
 | `HttpAuth` as explicit type | Keeps authentication parameters separate from ordinary headers |
 | Output modes | Flexibility; choose detail level needed |
@@ -417,15 +439,15 @@ let allowedMethods = resp.header("Allow")
 
 | Feature | Serverless Workflow | ReLang |
 |---------|---------------------|--------|
-| Method | `method` property | Verb methods (`get`, `post`, etc.) |
-| URL | `endpoint` | First argument |
+| Method | `method` property | Verb helpers or a method argument to `http.request` |
+| URL | `endpoint` | First argument for verbs, second for `http.request` |
 | Headers | `headers` map | `headers` in options |
 | Query params | `query` map | `query` in options |
 | Body | `body` any | Typed `HttpBody` |
 | Auth | `endpoint.authentication` | `auth` in options |
 | Output modes | `output: raw/content/response` | `output: Raw/Content/Response` |
 | Redirect | `redirect: boolean` | `followRedirects` in options |
-| Non-2xx handling | Error by default | Error by default |
+| Non-2xx handling | Error by default | Error by default for verbs, final status as data with `http.request` |
 
 ---
 

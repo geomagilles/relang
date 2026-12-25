@@ -77,11 +77,13 @@ OUT:
 ## Mandatory Tests
 
 - HTTP 2xx success.
+- Send a JSON POST with the four-argument [generic request](../action-http.md#post-with-status-as-data). Check the body, 201 and 402 responses, and a transport failure. Confirm the three-argument form sends no body.
 - verb helpers map non-2xx responses to `ActionFailed.actionError` with
   `HttpStatus` except manual redirects. `http.request` preserves status as data.
 - distinguish a timer win, a failed race and a runtime `ActionTimedOut`.
 - after a lost reply, validate keyed deduplication with a supporting provider.
   Verify an unprotected, non-repeatable request parks for reconciliation.
+- Hold a request across a negative lookup and verify no unprotected resend. Exercise [the delayed delivery, invalidation and timer scenarios](Governance/03-golden-resume-tests.md#scenarios-and-checks).
 - runtime cancellation before completion yields `ActionCanceled`.
 
 ## Risks and Safeguards

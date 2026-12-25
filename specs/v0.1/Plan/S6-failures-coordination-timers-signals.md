@@ -32,11 +32,11 @@ OUT:
 2. Validate the [failure invariants](../relang-failures-proposal.md), including
    mandatory source IDs for aggregate failures and acyclic child failure chains.
 3. Implement `x!` propagation (same failure in inline execution).
+   - Check the three `ValueFailed` operations for absent unwrap, failed conversion and integer arithmetic.
 4. Implement coordination:
-   - Check `ValueFailed` operations for absent unwrap and failed conversion.
-- Preserve the result of a pending status read across a crash and a later transition.
-- `and` returns `AndFailed` when a branch fails,
-   - `or` returns the first success or `OrFailed` when all branches fail.
+   - Evaluate both operands from left to right and restore partially created handles.
+   - Resolve `and` as `AndFailed` when a branch fails.
+   - Resolve `or` with the first success or `OrFailed` when all branches fail.
 5. Link aggregates to the composite by `meta.sourceId`. Preserve the source
    order of the typed tuple returned by `composed.awaitables()` across resume.
 6. Persist the absolute timer deadline `fireAt` at creation.
@@ -71,7 +71,8 @@ OUT:
 
 ## Mandatory Tests
 
-- Check `ValueFailed` operations for absent unwrap and failed conversion.
+- Check `ValueFailed` operations for absent unwrap, failed conversion and [integer arithmetic failures](../relang-operators-proposal.md#integer-boundaries). Each arithmetic failure propagates without an explicit `!`.
+- Check [member access](../relang-types-proposal.md#44-handle-shape) on primitive and composite aliases. Reject shape-specific members after an annotation, reassignment, parameter binding, merge or extraction.
 - Preserve the result of a pending status read across a crash and a later transition.
 - `and` returns `AndFailed` on branch failure. Inspect sibling state after resume.
 - `or` returns the first success, including after an earlier branch failed.

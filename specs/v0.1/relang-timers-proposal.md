@@ -50,9 +50,15 @@ The [coordination rules](relang-awaitables-proposal.md) select the first **succe
 | The request fails and the timer later succeeds | The timer timestamp |
 | The timer fails and the request later succeeds | The response |
 | Both fail | `OrFailed` |
-| A runtime deadline expires on a directly awaited action | `ActionTimedOut` |
+| A runtime deadline ends a directly awaited action with no outstanding uncertainty | `ActionTimedOut` |
 
 Only the timestamp arm in this example identifies a timer win. The runtime requests cancellation of a pending loser on a best-effort basis. A request can still affect a remote service after the timer wins. Use the [action recovery rules](relang-actions-proposal.md#9-durability-of-action-results) before retrying it.
+
+### When a charge is in doubt
+
+Suppose both handles in `await (charge() or timer(5s))` exist when the worker loses the charge acknowledgement. The replacement worker cannot establish the result or safely repeat the charge. The execution enters [`Suspended(OutcomeUnknown)`](relang-execution-model.md#22-resume-behavior).
+
+The timer can still fire. The runtime commits its timestamp as the winner and requests cancellation of the charge. Neither event resolves the uncertainty. Even after a restart the workflow cannot run the timeout handler until reconciliation clears every blocking uncertainty. A late receipt settles the charge and leaves the original timestamp as the race result. If the host cancels the execution first, the handler never runs.
 
 ## 4. Same-type races
 
@@ -76,7 +82,7 @@ match winner {
 }
 ```
 
-The wrapper creates a child execution. A child failure crosses that boundary as `FunctionFailed`. A caller that only needs the winning value can race the two primitive handles directly.
+The wrapper creates a child execution. A child failure resolves a pending spawn handle as `FunctionFailed`. A caller that only needs the winning value can race the two primitive handles directly.
 
 ## 5. Direct failures
 

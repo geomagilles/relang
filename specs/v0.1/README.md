@@ -32,7 +32,7 @@ runtime.describe(id)
 
 The sender can submit a decision before `receive` runs. The runtime keeps it until a matching receive is available. If an acknowledgement is lost, reuse `decision-17` with the same payload. See [signal delivery](relang-signals-proposal.md).
 
-Both handles start at creation. `or` takes the first successful result. A negative decision is still a successfully delivered signal. If the timer wins, the workflow escalates. If both branches fail, it returns `OrFailed`. A timer win requests cancellation of the other branch. It cannot undo an effect that has already occurred.
+Both handles start at creation. `or` takes the first successful result. A negative decision is still a successfully delivered signal. If the timer wins, the workflow escalates. If both branches fail, the last arm returns `OrFailed` directly, so the host sees `Failed(f)` with that failure. A timer win requests cancellation of the other branch. It cannot undo an effect that has already occurred.
 
 ### Add an external action
 
@@ -53,7 +53,7 @@ An inline `loadOrder(url)` propagates the original failure. A failed child obser
 
 ### Recover and deploy
 
-A restart restores the existing handle and any recorded result. If the provider might have accepted a non-repeatable request and the outcome cannot be established, the runtime suspends for reconciliation. Keep the original build available while executions are suspended. A version mismatch refuses portable resume and leaves the saved state intact. See [recovery and delivery](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules).
+A restart restores the existing handle and any recorded result. A missing provider record can mean that the first request is still in transit. If the outcome cannot be established and no safe retry remains, the runtime suspends for reconciliation. Even a [winning timer](relang-timers-proposal.md#when-a-charge-is-in-doubt) cannot release the workflow while the charge remains uncertain. Keep the original build available while executions are suspended. A version mismatch refuses portable resume and leaves the saved state intact. See [recovery and delivery](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules).
 
 ## Reading the draft
 
@@ -75,7 +75,7 @@ Run the following command at the repository root.
 ./gradlew :relang-core:test --tests com.relang.spec.SpecificationGrammarTest
 ```
 
-Markdown fences labeled `relang program` contain declarations. `relang statements` contains a function-body fragment. `relang reject` marks a whole input that must fail to parse. The grammar test checks these categories as part of the core test suite. It checks syntax only. Examples may assume application types and helper functions. Bare `relang` blocks illustrate excerpts, alternatives or static errors. Plain text blocks include binding signatures and tooling sketches.
+Markdown fences labeled `relang program` contain declarations. `relang statements` contains a function-body fragment. `relang reject` marks a whole input that must fail to parse. The grammar test checks these categories as part of the core test suite. It parses braced interpolations separately and checks selected parse trees for [ambiguous syntax](relang-spec-v0.1-canonique.md#101-statement-and-brace-boundaries). Name lookup, type checking and runtime behavior require separate verification. Examples may assume application types and helper functions. Bare `relang` blocks illustrate excerpts, alternatives or static errors. Plain text blocks include binding signatures and tooling sketches.
 
 ## Scope decisions
 

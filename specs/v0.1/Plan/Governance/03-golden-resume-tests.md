@@ -21,13 +21,23 @@ and allow the outcomes permitted by the specification.
 | Stage | Scenario | Required observations |
 |---|---|---|
 | S5 | Simple or chained awaits | Restore locals, continuation and handle aliases. Never dispatch before durable creation or reissue a durably resolved operation. |
+| S5 | Collection traversal suspended in a named helper | Resume the active invocation with its current input and accumulator. Check that `find`, `any` and `all` stop at the decisive element and perform no calls on empty input. |
+| S6 | A timer and a race of timers both have type `*Timestamp` | Restore a direct inferred timer alias and the race. Check the original ID through the alias and the two child handles via `race.awaitables()`. In compiler tests reject `id` on a plain parameter and `awaitables()` on a reassigned binding. |
 | S6 | Pending status read followed by a transition | The original branch uses the committed read. A new read sees the committed transition. |
 | S6 | A failed join | Preserve `AndFailed.meta.sourceId`, pending siblings and their eventual outcomes via `awaitables()` in source order. |
 | S6 | A failed race and a late success in a separate race | All failures yield `OrFailed`. A later success wins over an earlier failure. |
 | S6 | Timer and early signal | Restore absolute deadlines and consume each accepted signal ID at most once, even after a lost acknowledgement. |
+| S6 | Two buffered approvals A then B | Crash after the left receive of `receive<Approval>() and receive<Approval>()` consumes A. Restore the original handle and create only the right receive. Expect `(A & B)` and two distinct consumption records. |
 | S7 | Spawn recovery and cancellation | Reattach to one child. Preserve `FunctionFailed.cause` and distinguish child cancellation from child failure. |
+| S7 | Spawn deadline races delivery of child success | Commit the timeout first and crash before sending cancellation. Restore `FunctionTimedOut`, deliver the cancellation request and retain any late child success only in the child's own state. Reverse the order and verify the parent keeps the success. |
+| S7 | Return a failure, propagate it with `!` or return a list containing it | Restore root and child terminal states. Both direct failure paths yield `Failed(f)` and a waiting parent gets `FunctionFailed` with the original cause. The list yields `Completed([f])` and a successful parent handle. Verify the inline caller can inspect a returned failure. |
 | S7 | Wrong compiled version | Refuse resume without changing the saved state. Recover under the original build. |
 | S8 | Provider accepts a request before the worker records its reply | Repeat with and without provider deduplication. Reconcile or suspend when another attempt could duplicate a non-repeatable effect. |
+| S8 | Effectful `sortedBy` on three orders with equal keys on two orders | Crash just after the second audit request commits. Expect three logical requests in input order, one saved key per position, no selector calls during comparisons and stable ordering of ties. |
+| S8 | Delayed charge with two attempts allowed, no deduplication and no permission to repeat | Hold the first request in transit across takeover and a negative provider lookup. Expect `Suspended(OutcomeUnknown)` and zero resends. Release it and reconcile. Count one attempt, one charge and one observed result. Repeat with a stale worker paused before sending. |
+| S8 | Earlier charge invalidated by provider | Confirm no prior effect and durably invalidate the original attempt before a permitted retry. Release the delayed original. Expect its rejection, two attempts, one charge and one observed result. |
+| S8 | A charge in `Suspended(OutcomeUnknown)` loses a race to a timer | Crash after committing the timer win. Restore its timestamp and keep the handler blocked despite a resume request. Reconcile a late receipt and observe the original timestamp. Repeat with host cancellation before reconciliation and verify the owner stays closed with no handler call. |
+| S8 | Two uncertain requests and an already resolved join | Reconcile only the first and confirm workflow code remains suspended. Prove non-execution of the other request and invalidate all its attempts after the budget expires. Commit the terminal family failure without redispatch, clear the final blocking ID and observe the saved join result. |
 
 For every scenario, compare lifecycle transitions, return values and failure
 variants. Check ID references within each execution and stability across
