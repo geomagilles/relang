@@ -1,21 +1,24 @@
+---
+name: spec
+description: Draft a technical specification for a requested ReLang language feature.
+---
+
 # Spec Command
 
 Create a detailed technical specification for a new feature in the ReLang programming language.
 
-**Feature request:** $ARGUMENTS
-
 ## Process
 
 1. **Review documentation** to understand project standards:
-    - `/CLAUDE.md` - Project overview and architecture
-    - Existing AST nodes in `src/main/java/com/relang/nodes/`
-    - Grammar file at `src/main/antlr/com/relang/parser/ReLang.g4`
+    - `AGENTS.md` - Project overview and architecture
+    - Existing AST nodes in `relang-core/src/main/java/com/relang/nodes/`
+    - Grammar file at `relang-core/src/main/antlr/com/relang/parser/ReLang.g4`
 
 2. **Read the codebase** to understand existing patterns:
     - Explore similar node types in `nodes/` package
     - Check how resumability is implemented in existing nodes
     - Review parser in `ReLangTruffleParser.java`
-    - Check existing tests in `src/test/java/com/relang/`
+    - Check existing tests in `relang-core/src/test/java/com/relang/`
 
 3. **Create specification with sensible defaults:**
     - **Node Pattern**: Extend `ReLangNode` with `executeGeneric(VirtualFrame, ResumableState)`

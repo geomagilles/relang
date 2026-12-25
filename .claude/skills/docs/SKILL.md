@@ -1,8 +1,13 @@
+---
+name: docs
+description: Reorganize ReLang documentation into focused, indexed guides for readers and AI agents.
+---
+
 # Docs Command
 
-Reorganize for Human + AI Consumption the documentation relative to: **$ARGUMENTS**
+Reorganize the documentation for the topic or directory requested by the user.
 
-Examples of placeholder text:
+Example topics:
 
 - "resumability system and checkpoint execution"
 - "AST nodes and Truffle framework integration"

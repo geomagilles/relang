@@ -1,10 +1,11 @@
 ---
-description: Intelligent refactoring with context-aware strategies
+name: refactor
+description: Refactor ReLang Java code while preserving Truffle conventions and resumable execution.
 ---
 
 # Refactor Command
 
-Parse arguments as: /refactor [scope]
+Use the optional scope supplied with the refactoring request.
 
 ## Objectives:
 
@@ -203,7 +204,7 @@ if (result instanceof SuspendedResult suspended) {
 
 - Preserve all existing functionality
 - Maintain backward compatibility for existing ReLang programs
-- Follow existing code style guidelines (see CLAUDE.md)
+- Follow existing code style guidelines (see AGENTS.md)
 - Ensure all tests pass after refactoring
 - Keep AST node contracts (executeGeneric signature) unchanged
 
@@ -221,7 +222,7 @@ if (result instanceof SuspendedResult suspended) {
 - [ ] ANTLR grammar generates correctly: `./gradlew generateGrammarSource`
 - [ ] No new warnings in build output
 - [ ] Javadoc updated for changed public APIs
-- [ ] Changes follow existing patterns in CLAUDE.md
+- [ ] Changes follow existing patterns in AGENTS.md
 
 ## Output Format:
 

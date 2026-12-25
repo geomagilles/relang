@@ -1,4 +1,5 @@
 ---
+name: release
 description: Generate user-oriented release notes for a new version
 ---
 

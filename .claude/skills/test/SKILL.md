@@ -1,13 +1,18 @@
+---
+name: test
+description: Write JUnit tests for requested ReLang features, including checkpoint and resume behavior.
+---
+
 # Test Command
 
-Please create comprehensive tests for: $ARGUMENTS
+Create comprehensive tests for the requested feature or code.
 
 ## ReLang Tests (JUnit 5)
 
 **Location & Naming:**
-- Location: `src/test/java/com/relang/`
-- Run: `./gradlew test`
-- Debug: `./gradlew test --tests "com.relang.YourTestClass" --info`
+- Location: `relang-core/src/test/java/com/relang/`
+- Run: `./gradlew :relang-core:test`
+- Debug: `./gradlew :relang-core:test --tests "com.relang.YourTestClass" --info`
 
 **Basic test structure:**
 ```java

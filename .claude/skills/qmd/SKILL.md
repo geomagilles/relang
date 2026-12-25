@@ -2,10 +2,9 @@
 name: qmd
 description: Search ReLang language specs, proposals, documentation, and design docs using QMD - a local hybrid search engine. Combines BM25 keyword search, vector semantic search, and LLM re-ranking. Use when users ask to search specs, find proposals, look up language design decisions, retrieve documentation, or search across ReLang knowledge. Triggers on "search specs", "search docs", "find in specs", "look up", "what does the spec say about", "find the proposal for", "how is X specified".
 license: MIT
-compatibility: Requires qmd CLI or MCP server. Install via `bun install -g https://github.com/tobi/qmd`.
 metadata:
-author: tobi
-version: "1.1.1"
+  author: tobi
+  version: "1.1.1"
 allowed-tools: Bash(qmd:*), mcp__qmd__*
 ---
 
@@ -15,7 +14,8 @@ QMD is a local, on-device search engine for markdown content. It indexes the ReL
 
 ## QMD Status
 
-!`qmd status 2>/dev/null || echo "Not installed. Run: bun install -g https://github.com/tobi/qmd"`
+Use the QMD CLI or MCP server. Run `qmd status` to check the local index when using the CLI.
+The CLI can be installed with `bun install -g https://github.com/tobi/qmd`.
 
 ## When to Use This Skill
 

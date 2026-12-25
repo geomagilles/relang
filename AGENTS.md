@@ -1,6 +1,13 @@
 # AGENTS.md
 
-This file provides guidance to IA agents when working with code in this repository.
+When working on `relang-docs/` from the repository root, also read [its instructions](relang-docs/AGENTS.md).
+
+## Shared skills
+
+Codex (`$name`) and Claude Code (`/name`) share the same skills. Edit them once in `.claude/skills/`.
+Both here and in `relang-docs/`, `.agents/skills` links to the corresponding `.claude/skills` directory.
+When working from the root, see [doc-writer](relang-docs/.claude/skills/doc-writer/SKILL.md) for documentation
+and [relang-designer](relang-docs/.claude/skills/relang-designer/SKILL.md) for language design.
 
 ## Language
 

@@ -1,8 +1,13 @@
+---
+name: commit
+description: Create a Git commit when the user requests one, respecting any specified scope.
+---
+
 # Git Commit Command
 
 You are tasked with committing the current changes to git with an appropriate commit message.
 
-Parse arguments as: /commit [scope]
+Use the optional scope supplied with the commit request.
 
 ## Instructions
 
@@ -15,8 +20,8 @@ IMPORTANT: If a scope is provided, then restrict the commit to the given scope
     - Uses imperative mood (e.g., "Add", "Update", "Fix", "Implement")
     - Does NOT mention Claude, AI, or automated tools
     - Follows the repository's commit message style (check recent commits)
-4. **Stage all changes** with `git add .`
-5. **Commit** with the drafted message
+4. **Stage the requested changes** and review the staged diff for unrelated edits
+5. **Commit** only the requested changes with the drafted message, preserving unrelated staged work
 6. **Verify success** with `git status`
 
 ## Important Notes

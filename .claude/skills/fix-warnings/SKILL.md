@@ -1,14 +1,19 @@
+---
+name: fix-warnings
+description: Find and fix IntelliJ inspection warnings in ReLang Java files using the JetBrains MCP server.
+---
+
 # Fix IDE Warnings
 
 Fix all IDE warnings in the specified scope using IntelliJ's code analysis.
 
 ## Arguments
-- `$ARGUMENTS`: Optional path pattern (e.g., `relang-core/**/*.java`). Defaults to all Java files.
+Use the supplied path pattern (e.g., `relang-core/**/*.java`). Defaults to all Java files.
 
 ## Instructions
 
-1. **Find all Java files** in the scope using `mcp__jetbrains__find_files_by_glob`
-2. **Get problems for each file** using `mcp__jetbrains__get_file_problems` with `errorsOnly: false`
+1. **Find all Java files** in the scope using the JetBrains MCP tool `find_files_by_glob`
+2. **Get problems for each file** using `get_file_problems` with `errorsOnly: false`
 3. **Categorize warnings** by type:
    - Unused code (methods, constructors, variables, imports)
    - Deprecated API usage
