@@ -57,6 +57,8 @@ A restart restores the existing handle and any recorded result. A missing provid
 
 ## Reading the draft
 
+The [language design decisions](design-decisions.md) record agreed revisions awaiting integration and identify open questions. This record is informative.
+
 The [canonical specification](relang-spec-v0.1-canonique.md), its [ANTLR source grammar](ReLangV01.g4) and the [failure model](relang-failures-proposal.md) are normative. The guides below illustrate their use. If a guide disagrees with a normative rule, follow the normative rule. The [implementation plan](Plan/README.md) tracks work separately. The draft describes intended behavior, and the current interpreter implements a subset.
 
 | Topic | Informative guides |
