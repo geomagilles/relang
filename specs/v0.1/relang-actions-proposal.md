@@ -6,44 +6,23 @@
 
 ## 1. Overview
 
-**Actions** are the boundary between ReLang's deterministic workflow execution and the non-deterministic external world.
+An action is a runtime operation that can perform external work such as an HTTP request, a database write or a container launch. Each invocation returns an awaitable `*T`. The workflow can start more work before it observes the outcome with `await`.
 
-Actions:
-- Perform side effects (I/O, network, database)
-- Return awaitables
-- Persist resolved results in execution snapshots
-- Belong to **action families** with defined error types
+## 2. Source and binding conventions
 
----
+Each family guide describes one runtime binding. ReLang blocks show source fragments. Plain text blocks show interface notation or generated metadata, including `action family` signatures and named option constants. Only the binding supplies those operations. User code declares top-level functions and records.
 
-## 2. Design Philosophy
+A built-in can have several documented call shapes. The compiler selects one by argument names, arity and static types, taking documented defaults into account. An exact type match takes precedence over numeric widening. Reject the call if there is no unique best match. A union that does not select a single shape must be narrowed first. Each user-defined function name has a single signature in its module. Options that select different response types must be known at compile time. Ordinary runtime options such as URLs and headers may vary.
 
-### 2.1 The Determinism Boundary
+### 2.1 Durable invocation
 
-```
-┌─────────────────────────────────────┐
-│          WORKFLOW (deterministic)   │
-│                                     │
-│   let user = await db.getUser(id)   │
-│              │                      │
-│              ▼                      │
-│   ┌─────────────────────┐           │
-│   │  ACTION (boundary)  │──────────►│ External World
-│   └─────────────────────┘           │ (non-deterministic)
-│              │                      │
-│              ▼                      │
-│   Resolved result persisted in      │
-│   durable execution state           │
-│                                     │
-└─────────────────────────────────────┘
-```
+1. The runtime allocates a stable identity from the execution ID and a persisted creation ordinal.
+2. It commits the logical request, serialized inputs, effective policy, deadline if any, handle and continuation together before dispatch. The scheduler may defer physical work.
+3. It records each resolved result and exposes it through the same handle after recovery. Physical attempts and logical outcomes have distinct guarantees, described in §9.
 
-### 2.2 Core Principles
+### 2.2 Error boundary
 
-1. **All I/O through actions**: No hidden network calls
-2. **Actions are durable**: Resume reuses already resolved results
-3. **Actions have identity**: For deduplication
-4. **Actions define errors**: Sealed error families
+The family binding maps external responses to the operation's declared result or an [action failure](relang-failures-proposal.md). The runtime owns retry policy, cancellation and attempt diagnostics. An expected domain refusal can be a successful result even when a provider expresses it as a particular HTTP status.
 
 ---
 
@@ -51,10 +30,7 @@ Actions:
 
 ### 3.1 What Is an Action Family?
 
-An action family is a category of related actions with:
-- A common namespace
-- A shared error type
-- Consistent behavior patterns
+An action family groups operations under a common namespace and defines a shared sealed error type.
 
 ### 3.2 Built-in Action Families
 
@@ -70,21 +46,7 @@ Each family has a detailed specification document covering API, error types, opt
 
 ### 3.3 Family-Specific Errors
 
-```relang
-sealed HttpError
-type Timeout : HttpError { duration: Duration }
-type DnsFailure : HttpError { host: String }
-type ConnectionRefused : HttpError { host: String, port: Int }
-type HttpStatus : HttpError { status: Int, body: Bytes? }
-type Cancelled : HttpError {}
-
-sealed DbError
-type NotFound : DbError { table: String, key: String }
-type ConstraintViolation : DbError { constraint: String }
-type ConnectionFailed : DbError { host: String }
-type QueryTimeout : DbError { duration: Duration }
-type Cancelled : DbError {}
-```
+For `ActionFailed`, `actionType` identifies the family and `actionError` must belong to its sealed error type. For example, an HTTP binding can produce `HttpStatus` or `DnsFailure` as declared in [HTTP error types](action-http.md#error-types). The runtime validates these pairs when it constructs or restores failures. A runtime deadline or cancellation produces `ActionTimedOut` or `ActionCanceled` directly.
 
 ---
 
@@ -92,29 +54,31 @@ type Cancelled : DbError {}
 
 ### 4.1 Action Invocation
 
-```relang
+```relang statements
 let task: *HttpResponse = http.get("https://api.example.com/users")
 let result: HttpResponse | Failure = await task
 ```
 
 ### 4.2 Common Patterns
 
-```relang
+Each call below is a separate example. The database, queue and storage examples assume project-specific bindings.
+
+```relang statements
 // HTTP
-let resp = await http.get(url)!
-let resp = await http.post(url, body)!
-let resp = await http.put(url, body)!
-let resp = await http.delete(url)!
+let fetched = await http.get(url)!
+let created = await http.post(url, body)!
+let updated = await http.put(url, body)!
+let deleted = await http.delete(url)!
 
 // Database
 let user = await db.query("SELECT * FROM users WHERE id = ?", [id])!
 let rows = await db.execute("UPDATE users SET name = ? WHERE id = ?", [name, id])!
 
 // gRPC
-let result = await grpc.call(service, method, request)!
+let result = await userService.getUser(request)!
 
 // Queue
-let msg = await queue.receive("orders")!
+let msg = await queue.take("orders")!
 await queue.send("notifications", message)!
 
 // Storage
@@ -128,7 +92,7 @@ await storage.write("bucket", "key", data)!
 
 ### 5.1 Declaring an Action Family
 
-```relang
+```text
 action family payments {
     errors: PaymentError
 
@@ -138,23 +102,42 @@ action family payments {
 }
 ```
 
-### 5.2 Error Type Declaration
+### 5.2 Payment outcomes
 
-```relang
-sealed PaymentError
-type CardDeclined : PaymentError { reason: String }
-type InsufficientFunds : PaymentError { available: Money, required: Money }
-type InvalidCard : PaymentError { field: String }
+This adapter accepts card and amount arguments. The [canonical walkthrough](relang-spec-v0.1-canonique.md#11-short-canonical-example) uses a separate adapter taking an order. Both map a provider's decline code to a business outcome. A connection failure or an unusable protocol response takes the infrastructure path.
+
+```relang program
+sealed type ChargeResult = Charged | Declined | InsufficientFunds | InvalidCard
+type Charged : ChargeResult { chargeId: String }
+type Declined : ChargeResult { reason: String }
+type InsufficientFunds : ChargeResult { available: Money, required: Money }
+type InvalidCard : ChargeResult { field: String }
+
+sealed type PaymentError = ProcessorError | ProcessorUnavailable
 type ProcessorError : PaymentError { code: String, message: String }
-type Cancelled : PaymentError {}
+type ProcessorUnavailable : PaymentError { endpoint: String }
 ```
+
+```relang statements
+match await payments.charge(card, amount) {
+    paid: Charged -> confirm(paid.chargeId)
+    declined: Declined -> requestAnotherCard(declined.reason)
+    funds: InsufficientFunds -> showBalance(funds.available)
+    invalid: InvalidCard -> correctField(invalid.field)
+    f: Failure -> match f {
+        af: ActionFailed -> reportProcessorError(af.actionError)
+        _ -> handleFailure(f)
+    }
+}
+```
+
+A decline resolves the handle successfully. A workflow must inspect the result to decide whether to fulfill the order. The runtime cannot turn a decline into an automatic infrastructure retry.
 
 ### 5.3 Action Implementation
 
-Actions are implemented by the runtime, not in ReLang code:
+The runtime provides the implementation. For example, an email service can expose the following interface.
 
-```relang
-// Declaration only — implementation is external
+```text
 action family email {
     errors: EmailError
 
@@ -169,9 +152,9 @@ action family email {
 
 ### 6.1 Action Identity
 
-Every action invocation has a unique identity:
+Each invocation has its own identity, even when two invocations use identical arguments.
 
-```relang
+```relang statements
 let task = http.get(url)
 task.id         // unique identifier
 task.createdAt  // when action was created
@@ -179,7 +162,9 @@ task.createdAt  // when action was created
 
 ### 6.2 Action Status
 
-```relang
+Read-only observations of a pending handle are checkpointed with the continuation before subsequent code runs. See [Lifecycle §3](relang-lifecycle-proposal.md#3-ordering-reads-and-recovery).
+
+```relang statements
 task.isResolved()   // Bool — has completed (success or failure)
 task.isSucceeded()  // Bool — completed successfully
 task.isFailed()     // Bool — completed with failure
@@ -187,7 +172,7 @@ task.isFailed()     // Bool — completed with failure
 
 ### 6.3 Action Result (after resolution)
 
-```relang
+```relang statements
 task.data()         // T? — success value if succeeded
 task.failure()      // Failure? — failure if failed
 task.resolvedAt()   // Timestamp? — when resolved
@@ -199,38 +184,42 @@ task.resolvedAt()   // Timestamp? — when resolved
 
 ### 7.1 Timeout Pattern (v0.1 Core)
 
-```relang
+```relang statements
 let request = http.get(url)
 let winner = await (request or timer(30s))
 
 match winner {
     r: HttpResponse -> handle(r)
-    _ -> timeoutExceeded()
+    ts: Timestamp -> timeoutExceeded()
+    f: Failure -> handleFailure(f)
 }
 ```
 
-### 7.2 Retry (Runtime Policy, Not Core Syntax)
+`or` selects the first success. If the request fails first, the timer can still win. If both fail, the race yields `OrFailed`. A timer win never guarantees that the request stopped.
 
-```relang
-let policy = RetryPolicy {
-    maxAttempts: 3,
-    initialDelay: 1s,
-    backoff: Exponential
-}
+### 7.2 Retry policy
 
-// Bound by runtime/policy configuration for this action
-let task = http.get(url)
+Operators configure retry limits and backoff per family in the runtime. Look up the effective action policy in deployment configuration or runtime diagnostics. The example below is illustrative configuration. A runtime may use another format.
+
+```yaml
+http:
+  get:
+    maxAttempts: 3
+    initialDelay: 1s
+    backoff: exponential
 ```
+
+The limit includes the original attempt. An operation override takes precedence over the family default. The runtime persists the effective policy at creation. Without explicit configuration, it allows one attempt. Retry eligibility still depends on §9. Attempt reports are separate from the terminal `Failure` returned to the workflow.
 
 ### 7.3 Headers and Options
 
-```relang
-let task = http.get(url, headers: {
-    "Authorization": "Bearer ${token}",
-    "Accept": "application/json"
+```relang statements
+let request = http.get(url, HttpOptions {
+    auth: Bearer { token: token },
+    accept: "application/json"
 })
 
-let task = http.post(url, body, contentType: "application/json")
+let update = http.post(url, JsonBody { value: data })
 ```
 
 ---
@@ -239,24 +228,18 @@ let task = http.post(url, body, contentType: "application/json")
 
 ### 8.1 Await Returns Union
 
-```relang
+```relang statements
 let result: HttpResponse | Failure = await http.get(url)
 ```
 
 ### 8.2 Handling Results
 
-```relang
+```relang statements
 match result {
-    resp: HttpResponse -> {
-        if resp.status == 200 {
-            process(resp.body)
-        } else {
-            handleError(resp.status)
-        }
-    }
-    f: Failure -> match f.kind {
-        af: ActionFailed -> match af.error {
-            t: Timeout -> retryLater()
+    resp: HttpResponse -> process(resp.body)
+    f: Failure -> match f {
+        t: ActionTimedOut -> reportTimeout(t.timeout)
+        af: ActionFailed -> match af.actionError {
             d: DnsFailure -> reportDnsIssue(d.host)
             _ -> propagateError(f)
         }
@@ -267,7 +250,7 @@ match result {
 
 ### 8.3 Force Unwrap
 
-```relang
+```relang statements
 let resp = (await http.get(url))!   // propagates Failure on error
 ```
 
@@ -277,67 +260,56 @@ let resp = (await http.get(url))!   // propagates Failure on error
 
 ### 9.1 Resume Semantics
 
-After resume, completed actions reuse persisted resolved results:
+The [canonical recovery rules](relang-spec-v0.1-canonique.md#92-recovery-by-operation) govern every family. Only dispatch or retry a pending operation while its owner is live. A committed cancellation or owner closure prevents a new attempt. Preserve evidence of already dispatched requests for reconciliation.
 
-```relang
-fn example(): Result {
-    let a = (await http.get(url1))!   // First run: executes
-                                       // After resume: already resolved
-    let b = (await http.get(url2))!   // Same behavior
+| Last known state | Recovery behavior |
+|---|---|
+| No creation committed | No dispatch was allowed. Execution can recreate the request. |
+| Creation committed, definitely unsent | Persist the attempt before sending the saved request under its original identity. |
+| Dispatch possible, provider result uncertain | Reconcile with the provider. Retry only with guaranteed deduplication or an explicitly repeatable operation. Otherwise suspend as `Suspended(OutcomeUnknown)`. |
+| Terminal result committed | Restore the saved result, resolution time and continuation. Never issue a new attempt for this handle. |
+
+An uncertain outcome can occur after a remote service accepts work, even if the worker has received the reply but has yet to commit it. The runtime must preserve the identity until it establishes the outcome. It cannot infer failure, cancellation or permission to repeat a charge from a missing response.
+
+### 9.2 Recorded outcomes
+
+```relang program
+fn example(url1: String, url2: String): Result {
+    let a = await http.get(url1)!
+    let b = await http.get(url2)!
     combine(a, b)
 }
 ```
 
-### 9.2 What Is Memoized
-
-- Success values
-- Failure values
-- Resolution timestamp
+If the process stops while the second request is pending, recovery retains the first resolution. A saved success or failure remains authoritative. Local work since the last durable continuation, including logging, can repeat.
 
 ### 9.3 Idempotency Keys
 
-For explicit deduplication:
-
-```relang
-let task = http.post(url, body, idempotencyKey: "order-${orderId}")
+```relang statements
+let task = http.post(url, body, HttpOptions {
+    idempotencyKey: "order-${orderId}"
+})
 ```
 
-Same idempotency key → same result (even across workflows).
+A key helps only when the provider guarantees deduplication for the operation, scope, payload and retry interval. Preserve the same key and payload across attempts. Distinct orders require distinct keys. A fresh key or an expired deduplication window cannot establish the previous result. If permitted attempts run out while the outcome remains unknown, suspend for reconciliation. Without a suitable guarantee, reconcile or suspend a non-repeatable request. A local action ID alone provides no remote guarantee.
+
+For a payment accepted just before a worker crash, look up the original provider transaction or use a guaranteed idempotent retry to recover its receipt. If neither mechanism is available, keep the execution suspended for operator reconciliation. This case is distinct from an explicit decline in §5.2.
 
 ---
 
 ## 10. Cancellation
 
-### 10.1 Action Cancellation
+The runtime can request cancellation of pending work when a race finishes, another branch of `and` fails, the owner terminates or an operator requests cancellation. The core exposes no workflow command for canceling or shielding a handle. Requests are best effort. A recorded completion wins over a later request. Runtime cancellation that takes effect resolves the handle with `ActionCanceled`.
 
-```relang
-let task = http.get(url)
-cancel(task)    // request cancellation
-```
-
-### 10.2 Cancellation Result
-
-If cancellation succeeds before completion:
-
-```relang
+```relang statements
 match await task {
-    r: HttpResponse -> // completed before cancel
-    f: Failure -> match f.kind {
-        af: ActionFailed -> match af.error {
-            c: Cancelled -> // cancellation succeeded
-            _ -> // other action error
-        }
-        _ -> // other failure
-    }
+    r: HttpResponse -> handle(r)
+    c: ActionCanceled -> reportCancellation(c.reason)
+    f: Failure -> handleFailure(f)
 }
 ```
 
-### 10.3 Shielding Actions
-
-```relang
-let protected = shield(criticalAction())
-// protected won't be cancelled by parent cancellation
-```
+An independent provider refusal follows the family's own error mapping. Cancellation cannot roll back a remote effect. Apply §9 if its outcome is uncertain. [Failures §4.1](relang-failures-proposal.md#41-leaf-failure-creation) lists the reason codes.
 
 ---
 
@@ -345,7 +317,7 @@ let protected = shield(criticalAction())
 
 ### 11.1 Parallel Actions
 
-```relang
+```relang statements
 let t1 = http.get(url1)
 let t2 = http.get(url2)
 let t3 = http.get(url3)
@@ -355,59 +327,68 @@ let (r1 & r2 & r3) = (await (t1 and t2 and t3))!
 
 ### 11.2 Racing Actions
 
-```relang
+```relang statements
 let primary = http.get(primaryUrl)
 let fallback = http.get(fallbackUrl)
 
 let result = (await (primary or fallback))!
 ```
 
+The result identifies the response value. To retain the identity of the winning endpoint, wrap the results in distinct records as in the [timer example](relang-timers-proposal.md#4-same-type-races).
+
 ### 11.3 List of Actions
 
-```relang
+Start all requests first, then observe each handle in input order. An empty list skips the loop. Each failure can be reported independently, and waiting on one handle leaves the others running.
+
+```relang statements
 let urls = ["url1", "url2", "url3"]
 let tasks = urls.map { url -> http.get(url) }
-let results = (await and(tasks))!
+for (index & task) in tasks.enumerate() {
+    match await task {
+        r: HttpResponse -> recordSuccess(index, r)
+        f: Failure -> recordFailure(index, f)
+    }
+}
 ```
 
 ---
 
 ## 12. Custom Action Families
 
-### 12.1 Declaration Syntax
+### 12.1 Inventory binding
 
-```relang
+```text
 action family inventory {
     errors: InventoryError
 
-    fn checkStock(productId: String): *StockInfo
-    fn reserve(productId: String, quantity: Int): *Reservation
+    fn reserve(productId: String, quantity: Int): *ReservationResult
     fn release(reservationId: String): *Unit
 }
 ```
 
-### 12.2 Error Declaration
+### 12.2 Domain and infrastructure outcomes
 
-```relang
-sealed InventoryError
-type OutOfStock : InventoryError { productId: String, available: Int }
-type ProductNotFound : InventoryError { productId: String }
-type ReservationExpired : InventoryError { reservationId: String }
-type Cancelled : InventoryError {}
+```relang program
+sealed type ReservationResult = Reserved | OutOfStock | ProductNotFound
+type Reserved : ReservationResult { reservationId: String }
+type OutOfStock : ReservationResult { available: Int }
+type ProductNotFound : ReservationResult { productId: String }
+
+sealed type InventoryError = StoreUnavailable | InvalidStoreResponse
+type StoreUnavailable : InventoryError { endpoint: String }
+type InvalidStoreResponse : InventoryError { message: String }
 ```
 
 ### 12.3 Usage
 
-```relang
-fn orderItem(productId: String, quantity: Int): OrderResult {
-    let stock = (await inventory.checkStock(productId))!
+The reservation operation decides availability atomically. A caller can handle stock shortages and missing products directly.
 
-    if stock.available < quantity {
-        return OrderResult.outOfStock(stock.available)
-    }
-
-    let reservation = (await inventory.reserve(productId, quantity))!
-    processOrder(reservation)
+```relang statements
+match await inventory.reserve(productId, quantity) {
+    r: Reserved -> processOrder(r.reservationId)
+    missing: ProductNotFound -> showMissing(missing.productId)
+    short: OutOfStock -> showAvailable(short.available)
+    f: Failure -> handleFailure(f)
 }
 ```
 
@@ -415,19 +396,10 @@ fn orderItem(productId: String, quantity: Int): OrderResult {
 
 ## 13. Action Constraints
 
-### 13.1 Actions Cannot
-
-- Be called from pure functions
-- Be called synchronously (must await)
-- Contain other await calls
-- Return non-serializable types
-
-### 13.2 Actions Must
-
-- Belong to an action family
-- Have serializable parameters
-- Have serializable results
-- Define all possible error types
+- An action call produces a handle. Use `await` to consume its outcome.
+- The runtime implements each operation. Its interface declares the family, parameters, success type and sealed error type.
+- Parameters and results must be serializable across the execution boundary. Local awaitable handles cannot appear in them, even inside another value.
+- A top-level function can start actions using its parameters and locals. The closed-function rule concerns variable access. v0.1 has no purity modifier or separate purity check.
 
 ---
 
@@ -438,16 +410,5 @@ fn orderItem(productId: String, quantity: Int): OrderResult {
 | Action | External operation returning `*T` |
 | Action Family | Group of related actions with shared errors |
 | Await | Resolve action to `T \| Failure` |
-| Durability | Completed actions reused after resume |
+| Durability | Committed outcomes reused after resume |
 | Cancellation | Best-effort request to stop action |
-
-**Key principles:**
-- All I/O through actions (no hidden calls)
-- Actions persist resolved outcomes for resume
-- Each family defines sealed error types
-- Actions have identity for deduplication
-- Cancellation is best-effort, observed at resolution
-
----
-
-*End of proposal*

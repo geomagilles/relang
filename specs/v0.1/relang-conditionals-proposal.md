@@ -6,7 +6,7 @@
 
 ## 1. Overview
 
-ReLang provides three conditional constructs:
+ReLang provides three ways to choose a result or a control path.
 
 | Construct | Use case |
 |-----------|----------|
@@ -14,7 +14,7 @@ ReLang provides three conditional constructs:
 | `match` | Pattern matching on values |
 | `?.` / `??` | Optional handling |
 
-All conditionals are **expressions** — they return values.
+`match` and `if` with an `else` branch can return values. An `if` without an `else` is a statement.
 
 ---
 
@@ -34,9 +34,9 @@ The condition must be `Bool`. Both branches must have compatible types.
 
 ### 2.2 As Expression
 
-`if` returns a value:
+Use an `if` expression as an initializer when both branches produce a value.
 
-```relang
+```relang statements
 let max = if a > b { a } else { b }
 
 let status = if isActive { "active" } else { "inactive" }
@@ -44,18 +44,18 @@ let status = if isActive { "active" } else { "inactive" }
 
 ### 2.3 As Statement
 
-When the result is not used, branches can have type `Unit`:
+When no result is needed, use `if` as a statement.
 
-```relang
+```relang statements
 if isDebug {
     print("Debug mode")
 }
-// else branch is implicit: else { }
+// When isDebug is false, execution continues after the block.
 ```
 
 ### 2.4 No Else-If
 
-ReLang does not have `else if`. For multi-way conditions, use `match`:
+For multi-way conditions, use `match`. The grammar excludes `else if`.
 
 ```relang
 // ✗ Not supported
@@ -78,7 +78,7 @@ This keeps `if` simple (binary only) and encourages `match` for complex branchin
 
 ### 2.5 No Implicit Truthiness
 
-Only `Bool` is allowed as a condition:
+A condition requires a `Bool` value.
 
 ```relang
 if count { ... }        // ✗ Compile error: Int is not Bool
@@ -92,7 +92,7 @@ if user != none { ... } // ✓ OK: comparison returns Bool
 
 ### 3.1 Two Forms of Match
 
-ReLang's `match` has two forms:
+Choose the form of `match` according to the input.
 
 | Form | Syntax | Purpose |
 |------|--------|---------|
@@ -123,7 +123,7 @@ match {
 
 Evaluates boolean conditions in order. The first `true` condition executes. This replaces `else if` chains.
 
-```relang
+```relang statements
 let grade = match {
     score >= 90 -> "A"
     score >= 80 -> "B"
@@ -143,8 +143,6 @@ The `_` arm is required since the compiler cannot prove boolean expressions are 
 
 ### 3.2 Patterns (Subject Form)
 
-**Supported patterns:**
-
 | Pattern | Example | Meaning |
 |---------|---------|---------|
 | Literal | `1 -> ...` | Match exact value |
@@ -155,7 +153,7 @@ The `_` arm is required since the compiler cannot prove boolean expressions are 
 
 ### 3.3 Matching Literals
 
-```relang
+```relang statements
 let name = match day {
     1 -> "Monday"
     2 -> "Tuesday"
@@ -170,17 +168,17 @@ let name = match day {
 
 ### 3.4 Matching Types
 
-ReLang provides two patterns for type matching:
+A type match can narrow an existing variable or bind a new name.
 
 #### Type Test (`is Type`) — Flow Narrowing
 
-When matching a variable, use `is Type` to narrow the original variable:
+When matching a variable, use `is Type` to narrow the original variable.
 
-```relang
+```relang statements
 let description = match value {
-    is Int -> "Integer: $value"
-    is String -> "String: $value"
-    is Bool -> "Boolean: $value"
+    is Int -> "Integer: ${value}"
+    is String -> "String: ${value}"
+    is Bool -> "Boolean: ${value}"
 }
 ```
 
@@ -188,13 +186,13 @@ The original `value` is narrowed to the matched type within each branch.
 
 #### Type Binding (`name: Type`) — New Name
 
-When matching an expression, or when you want a different name, bind explicitly:
+Bind explicitly when matching an expression or choosing a different name.
 
-```relang
+```relang statements
 let description = match getData() {
-    d: Int -> "Integer: $d"
-    s: String -> "String: $s"
-    b: Bool -> "Boolean: $b"
+    d: Int -> "Integer: ${d}"
+    s: String -> "String: ${s}"
+    b: Bool -> "Boolean: ${b}"
 }
 ```
 
@@ -205,7 +203,7 @@ let description = match getData() {
 | `is Type` | Matching a variable — reuse its name |
 | `name: Type` | Matching an expression, or want a new name |
 
-```relang
+```relang statements
 // Variable — use is Type
 let value: Int | String = getData()
 match value {
@@ -214,17 +212,17 @@ match value {
 }
 
 // Expression — use name: Type
-match fetchUser() {
+match await fetchUser() {
     u: User -> greet(u)
-    e: Error -> report(e)
+    f: Failure -> report(f)
 }
 ```
 
 #### Combining Type Matching with Conditions
 
-When you need to match a type AND check a condition, use nested `if` or subjectless `match`:
+To check a condition after a type match, use a nested `if` or a subjectless `match`.
 
-```relang
+```relang statements
 // Type match + condition with nested if
 match getData() {
     i: Int -> if i > 0 { "positive" } else { "non-positive" }
@@ -242,50 +240,64 @@ match getData() {
 }
 ```
 
-This keeps concerns separated: pattern matching handles type discrimination, `if`/`match` handles value conditions.
+The outer match identifies the type. The inner expression checks the value.
 
 ### 3.5 Matching Optional Values
 
-```relang
+```relang statements
 match name {
-    is String -> print("Name: $name")
+    is String -> print("Name: ${name}")
     none -> print("No name provided")
 }
 ```
 
 ### 3.6 Matching Sealed Types
 
-```relang
-sealed Shape
+```relang program
+sealed type Shape = Circle | Square | Rectangle
 type Circle : Shape { radius: Int }
 type Square : Shape { side: Int }
 type Rectangle : Shape { width: Int, height: Int }
 
-let area = match shape {
-    is Circle -> 3.14 * shape.radius * shape.radius
-    is Square -> shape.side * shape.side
-    is Rectangle -> shape.width * shape.height
+fn area(shape: Shape): Float {
+    match shape {
+        is Circle -> 3.14 * shape.radius * shape.radius
+        is Square -> (shape.side * shape.side) as Float
+        is Rectangle -> (shape.width * shape.height) as Float
+    }
 }
 ```
 
-The compiler verifies exhaustiveness — all variants must be handled.
+The compiler checks all variants listed in the [sealed declaration](relang-types-proposal.md#22-sealed-groups). Each arm of this example returns a `Float`.
 
 ### 3.7 Matching Sum Types
 
-```relang
+```relang statements
 let result: Int | String = getValue()
 
 match result {
-    is Int -> print("Got number: $result")
-    is String -> print("Got text: $result")
+    is Int -> print("Got number: ${result}")
+    is String -> print("Got text: ${result}")
+}
+```
+
+The compiler checks exhaustiveness after [normalizing the union](relang-types-proposal.md#42-union-normalization). For a successful optional value combined with failure, the match must account for absence as well as a present value and a failure.
+
+```relang program
+fn describe(result: String? | Failure): String {
+    match result {
+        value: String -> value
+        none -> "missing"
+        f: Failure -> "failed ${f.meta.id}"
+    }
 }
 ```
 
 ### 3.8 Wildcard Pattern
 
-`_` matches anything and discards the value:
+`_` matches anything and discards the value.
 
-```relang
+```relang statements
 match value {
     0 -> "Zero"
     1 -> "One"
@@ -295,7 +307,7 @@ match value {
 
 ### 3.9 Exhaustiveness
 
-The compiler requires all cases to be handled:
+The compiler rejects this incomplete match on `Shape`.
 
 ```relang
 match shape {
@@ -304,9 +316,9 @@ match shape {
 }
 ```
 
-Use `_` for catch-all when appropriate:
+Use `_` to handle the remaining variants together.
 
-```relang
+```relang statements
 match shape {
     c: Circle -> c.radius
     _ -> 0  // Handles Square, Rectangle
@@ -319,17 +331,18 @@ match shape {
 
 ### 4.1 Safe Navigation (`?.`)
 
-Access members of optional values safely:
+Use `?.` to access members of optional values.
 
-```relang
+```relang statements
 let user: User? = getUser()
 let name: String? = user?.profile?.name
 ```
 
 If any step is `none`, the entire expression is `none`.
 
-Equivalent to:
-```relang
+The following match has the same behavior.
+
+```relang statements
 let name: String? = match user {
     is User -> match user.profile {
         is Profile -> user.profile.name
@@ -341,9 +354,9 @@ let name: String? = match user {
 
 ### 4.2 Null Coalescing (`??`)
 
-Provide a default value:
+Use `??` to provide a default value.
 
-```relang
+```relang statements
 let user: User? = getUser()
 let name: String = user?.name ?? "Anonymous"
 ```
@@ -352,18 +365,18 @@ The right side is only evaluated if the left side is `none`.
 
 ### 4.3 Force Unwrap (`!`)
 
-Assert that a value is not `none`:
+Use `!` to require a present value.
 
-```relang
+```relang statements
 let maybeName: String? = getName()
-let name: String = maybeName!  // raises Failure if none
+let name: String = maybeName!  // Propagates ValueFailed if absent
 ```
 
-Raises `Failure` if the value is `none`.
+If the value is `none`, the runtime creates and propagates `ValueFailed` with `operation = "unwrap"`. For `T? | Failure`, one `!` handles the failure alternative and retains the optional. See [optional unwrapping](relang-null-safety-proposal.md#37-unwrapping-an-await-result).
 
 ### 4.4 Combining Operators
 
-```relang
+```relang statements
 let user: User? = getUser()
 let company: Company? = getCompany()
 
@@ -371,7 +384,7 @@ let company: Company? = getCompany()
 let city: String = user?.address?.city ?? "Unknown"
 
 // Safe navigation + force unwrap
-let email: String = user?.email!  // raises if result is none
+let email: String = user?.email!  // Propagates ValueFailed if absent
 
 // Chained safe navigation
 let zip: String? = company?.headquarters?.address?.zipCode
@@ -397,9 +410,9 @@ let zip: String? = company?.headquarters?.address?.zipCode
 
 ### 5.2 Expression Types
 
-All conditionals return values:
+The following expressions have explicit result types.
 
-```relang
+```relang statements
 // if returns the type of its branches
 let x: Int = if cond { 1 } else { 2 }
 
@@ -420,9 +433,9 @@ let w: String = user?.name ?? "default"
 
 ## 6. Smart Casts
 
-The compiler tracks type checks and narrows accordingly:
+The compiler narrows a variable within the scope of a successful type check.
 
-```relang
+```relang statements
 let name: String? = getName()
 
 if name != none {
@@ -445,7 +458,7 @@ The `is Type` pattern leverages the same flow-sensitive narrowing as `if (x is T
 
 ## 7. No Ternary Operator
 
-ReLang does not have a C-style ternary operator (`?:`). Use `if`/`else`:
+Use `if`/`else` for a choice between two values.
 
 ```relang
 // Not supported: condition ? then : else
@@ -463,7 +476,7 @@ The `if`/`else` expression is equally concise and more readable.
 | Syntax | Purpose |
 |--------|---------|
 | `if c { a } else { b }` | Binary condition |
-| `if c { a }` | Conditional execution (Unit) |
+| `if c { a }` | Conditional statement |
 | `match v { p -> r }` | Pattern matching on value |
 | `match { c -> r }` | Conditional dispatch (multi-way if) |
 | `is Type` | Type pattern with flow narrowing |
@@ -472,8 +485,9 @@ The `if`/`else` expression is equally concise and more readable.
 | `x ?? d` | Default value |
 | `x!` | Force unwrap |
 
-**Key principles:**
-- All conditionals are expressions
+**Key principles**
+
+- An `if` expression requires an `else` branch
 - `if` is binary only (no `else if` — use subjectless `match`)
 - Only `Bool` for `if` conditions (no implicit truthiness)
 - `match value {}` for pattern matching, `match {}` for conditional dispatch

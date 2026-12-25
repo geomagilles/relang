@@ -4,62 +4,48 @@
 
 ---
 
-## 1. The Problem
+## 1. Expected absence
 
-Null references have caused countless bugs in programming languages. The core issue:
+A missing nickname is a valid result. If a reader sees `String?`, the value may be absent. With `String`, the reader can use it directly. The compiler checks this distinction before execution.
 
-```java
-// Java — any reference can be null
-String name = user.getName();  // Could be null!
-int len = name.length();       // NullPointerException at runtime
-```
+## 2. Handling optional values
 
-When any variable can be null, the type system provides no safety. The compiler cannot help.
-
----
-
-## 2. ReLang's Solution
-
-ReLang enforces null safety at compile time:
-
-- **Non-optional types cannot be `none`** — `String` always contains a string
-- **Optional types must be checked** — `String?` might be `none`, compiler enforces checking
-- **No null pointer exceptions** — impossible by construction
-
----
+Use `match` or an explicit check to handle both alternatives. Use `?.` to preserve absence, `??` to provide a default, or `!` to propagate a local failure when a required value is missing. See [union normalization](relang-types-proposal.md#42-union-normalization).
 
 ## 3. User-Facing Syntax
 
 ### 3.1 The `none` Value
 
-`none` represents absence of a value:
+`none` represents the absence of a value.
 
-```relang
+```relang statements
 let x: String? = none           // no value
 let y: String? = "hello"        // has value
 ```
 
 ### 3.2 Optional Types with `?`
 
-`T?` means "T or no value":
+`T?` means "T or no value".
 
-```relang
+```relang statements
 let name: String? = user.nickname   // might be none
 let age: Int = user.age             // never none
 ```
 
 ### 3.3 Checking for none
 
-**Pattern matching:**
-```relang
+Use a pattern to handle both alternatives.
+
+```relang statements
 match name {
     s: String -> print("Name: ${s}")
     none -> print("No name")
 }
 ```
 
-**Comparison:**
-```relang
+A comparison can narrow the type of the original binding.
+
+```relang statements
 if name != none {
     // name is String here (smart cast)
 }
@@ -67,112 +53,79 @@ if name != none {
 
 ### 3.4 Safe Navigation
 
-```relang
+```relang statements
 let len: Int? = user?.name?.length()    // none if any step is none
 ```
 
 ### 3.5 Default Values
 
-```relang
+```relang statements
 let name: String = user.nickname ?? "Unknown"
 ```
 
-### 3.6 Force Unwrap
+### 3.6 Force unwrap
 
-```relang
-let name: String = user.nickname!       // raises if none
+```relang statements
+let nickname: String? = none
+let required: String = nickname!       // Propagates ValueFailed
 ```
 
-### 3.7 The `!` Operator (Unified Semantics)
+Unwrapping `none` creates and propagates a fresh `ValueFailed` with `operation = "unwrap"` and `meta.sourceId = none`. No external operation or suspension is involved. Prefer `match` or `??` when absence is expected.
 
-The postfix `!` operator has consistent semantics across ReLang:
+### 3.7 Unwrapping an await result
 
-```relang
-// On optionals: unwrap or raise
-let name: String = maybeString!         // raises if none
+For a value typed `T | Failure`, `!` propagates an existing `Failure` unchanged. It removes the `Failure` alternative first, preserving any optional success. The type checker applies this rule after [union normalization](relang-types-proposal.md#42-union-normalization). Repeated `Failure` alternatives collapse into one without suppressing propagation.
 
-// On await results: unwrap success or propagate failure
-let user: User = (await getUser())!     // raises if Failure
-
-// On conversions: force conversion or raise
-let user: User = data as! User          // raises if conversion fails
+```relang program
+fn nickname(task: *(String?)): String {
+    let optional: String? = await task!
+    optional ?? "Anonymous"
+}
 ```
 
-**Unified rule**: `x!` means "unwrap the success case or raise the failure case as a `Failure`".
+If `task` succeeds with `none`, this function returns `"Anonymous"`. If the task fails, the same failure propagates. To require a present success, unwrap the optional separately with `optional!`.
 
----
+A checked [conversion](relang-operators-proposal.md#81-type-conversion-as) has its own failure path. For example, `3.5 as Int` returns `ValueFailed` with `operation = "convert"`. The forced form `3.5 as! Int` propagates it and `3.5 as? Int` returns `none`.
 
-## 4. Void Functions
+## 4. Functions returning `Unit`
 
-Functions that don't return a meaningful value omit the return type:
+A function that finishes without a meaningful result has type `Unit` for its result. The compiler can infer that type. The sole value is `unit`.
 
-```relang
-fn logMessage(msg: String) {
+```relang program
+fn logMessage(msg: String): Unit {
     print(msg)
 }
 ```
 
----
+## 5. Reporting invalid input
 
-## 5. Non-Returning Functions
+The runtime constructs [failures](relang-failures-proposal.md). User code can return an existing failure or propagate it with `!`. There is no user-defined failure constructor or `raise` statement in v0.1. Return an optional or a domain result for expected validation outcomes.
 
-Functions that never return (always raise) also omit the return type:
-
-```relang
-fn fail(msg: String) {
-    raise Failure { error: GenericError { message: msg } }
+```relang program
+fn parseCount(text: String): Int? {
+    Int.parse(text)
 }
 
-fn unreachable() {
-    raise Failure { error: GenericError { message: "Should not reach here" } }
+fn countOrZero(text: String): Int {
+    parseCount(text) ?? 0
 }
 ```
 
-The compiler infers that these functions don't return, enabling proper type checking:
+## 6. Absence and failure
 
-```relang
-fn process(x: Int?): Int {
-    match x {
-        n: Int -> n
-        none -> fail("Expected value")  // OK: compiler knows fail() doesn't return
-    }
-}
+| Value | Meaning | Example |
+|-------|---------|---------|
+| `none` | Expected absence | Cache miss, optional field |
+| `Failure` | Failed operation | Network timeout, failed forced unwrap |
+
+```relang statements
+let cached: User? = lookupLocal(id)
+let result: User | Failure = await db.getUser(id)
 ```
 
----
+## 7. Internal representation
 
-## 6. none vs Failure
-
-These are distinct concepts:
-
-| Concept | Meaning | Example |
-|---------|---------|---------|
-| `none` | Absence is expected | Cache miss, optional field |
-| `Failure` | Operation failed | Database error, network timeout |
-
-```relang
-// none — absence is normal, not an error
-let cached: User? = cache.get(id)       // none means "not cached"
-
-// Failure — something went wrong
-let result: User | Failure = await db.getUser(id)  // Failure means "DB error"
-```
-
----
-
-## 7. Internal Implementation
-
-The following types exist internally but are not exposed to users:
-
-| Internal Type | Purpose |
-|---------------|---------|
-| `None` (internal) | Runtime representation of `T?` |
-| `Unit` | Return type for void functions |
-| `Nothing` | Bottom type for non-returning functions |
-
-Users never write these types directly — they use `none`, `T?`, and omit return types.
-
----
+An implementation can use private representations for absence and unreachable code. The source language uses `none`, `T?` and `Unit`. Snapshot encoding must preserve the difference between an absent value, a `unit` result and a failure.
 
 ## 8. Summary
 
@@ -184,9 +137,9 @@ Users never write these types directly — they use `none`, `T?`, and omit retur
 | `x?.y` | Safe navigation |
 | `x ?? default` | Default if `none` |
 | `x!` | Force unwrap |
-| `fn f() { }` | Void or non-returning function |
+| `fn f() { }` | Inferred `Unit` result |
 
-**Guarantee:** If code compiles, there are no null pointer exceptions at runtime.
+A forced unwrap of an absent value follows the same [propagation rules](relang-failures-proposal.md) as other failures.
 
 ---
 

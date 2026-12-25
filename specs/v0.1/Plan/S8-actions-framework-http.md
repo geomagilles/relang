@@ -43,7 +43,9 @@ OUT:
    - DNS,
    - status,
    - protocol.
-6. Integrate idempotency key.
+6. Reuse the original key on allowed retries. Require guaranteed provider
+   deduplication or explicit repeatability before retrying uncertain requests.
+   Otherwise reconcile or park in `Suspended(OutcomeUnknown)`.
 7. Integrate best-effort cancellation (observable state).
 8. Add latency + attempts instrumentation.
 
@@ -75,10 +77,12 @@ OUT:
 ## Mandatory Tests
 
 - HTTP 2xx success.
-- HTTP non-2xx -> `ActionFailed`/`HttpStatus`.
-- timeout pattern via `or timer(...)`.
-- idempotency key returns same result.
-- cancellation before completion.
+- verb helpers map non-2xx responses to `ActionFailed.actionError` with
+  `HttpStatus` except manual redirects. `http.request` preserves status as data.
+- distinguish a timer win, a failed race and a runtime `ActionTimedOut`.
+- after a lost reply, validate keyed deduplication with a supporting provider.
+  Verify an unprotected, non-repeatable request parks for reconciliation.
+- runtime cancellation before completion yields `ActionCanceled`.
 
 ## Risks and Safeguards
 
@@ -92,7 +96,7 @@ Risk: poor diagnostics on action failures.
 
 Safeguard:
 
-- enrich `attempts` and keep runtime details linked to `failure.id`.
+- link runtime attempt reports to `failure.meta.id` without changing the language value.
 
 ## Definition of Done
 

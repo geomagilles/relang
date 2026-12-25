@@ -6,9 +6,9 @@
 
 ## 1. Overview
 
-ReLang uses **structural equality** — values are compared by their content, not by identity or memory location.
+ReLang uses structural equality. Operand types determine whether comparison is allowed. A comparison of comparable records, lists, maps or tuples examines their contents recursively.
 
-**Core principle**: Two values are equal if they have the same type and the same content.
+Two operands of the same normalized static type may be compared if that type supports equality. Direct mixed numeric operands widen to `Float`. An optional can be compared with `none`. For alternatives of a union or sealed group, use their shared type to compare by variant and payload. Unrelated types cause a compile error.
 
 ---
 
@@ -27,9 +27,9 @@ There is no reference equality operator. All equality is structural.
 
 ### 3.1 Same-Type Comparison
 
-Primitives of the same type compare by value:
+Primitives of the same type compare by value.
 
-```relang
+```relang statements
 // Int
 42 == 42            // true
 42 == 43            // false
@@ -62,25 +62,28 @@ b"\x00\x01" == b"\x00\x01"  // true
 
 ### 3.2 Cross-Type Comparison
 
-**Different primitive types are never equal:**
+Mixed `Int` and `Float` comparisons, including `==` and `!=`, first promote the integer to `Float`. This can round integers that a binary64 value cannot represent exactly. Keep both operands as integers when exact integer equality is required.
 
-```relang
-42 == 42.0          // false (Int vs Float)
-42 == "42"          // false (Int vs String)
-1 == true           // false (Int vs Bool)
-"true" == true      // false (String vs Bool)
+```relang statements
+42 == 42.0          // true
+42 != 42.0          // false
+// 42 == "42"       // Compile error. Int and String.
+// 1 == true        // Compile error. Int and Bool.
+// "true" == true   // Compile error. String and Bool.
 ```
 
-**Rationale**: Implicit coercion leads to subtle bugs. If you want to compare across types, convert explicitly:
+Convert text explicitly and handle invalid input before comparing.
 
-```relang
-42 as Float == 42.0         // true (both Float)
-42.toString() == "42"       // true (both String)
+```relang statements
+let equal = match Int.parse("42") {
+    n: Int -> n == 42
+    none -> false
+}
 ```
 
 ### 3.3 Float Special Cases
 
-```relang
+```relang statements
 // NaN is not equal to anything, including itself
 Float.nan == Float.nan      // false
 
@@ -98,90 +101,81 @@ Float.infinity == Float.negInfinity     // false
 
 ---
 
-## 4. none and Unit Equality
+## 4. `none` and `Unit` equality
 
-```relang
-// none
+The `none` literal may be compared to another `none` or a value whose type admits absence. The sole `Unit` value is `unit`.
+
+```relang statements
+let empty: String? = none
+let present: String? = ""
+empty == none       // true
+present == none     // false
 none == none        // true
-
-// Unit
 unit == unit        // true
-() == ()            // true
-unit == ()          // true (same value)
-```
-
-**none vs other types:**
-
-```relang
-none == 0           // false
-none == ""          // false
-none == false       // false
+// none == 0        // Compile error. Int cannot be absent.
 ```
 
 ---
 
-## 5. List Equality
+## 5. Collection equality
 
-Lists are equal if they have the same length and all elements are equal (in order):
+### 5.1 Lists
 
-```relang
-[1, 2, 3] == [1, 2, 3]      // true
-[1, 2, 3] == [1, 2]         // false (different length)
-[1, 2, 3] == [1, 3, 2]      // false (different order)
-[1, 2, 3] == [1, 2, 4]      // false (different element)
-[] == []                     // true
+Lists of the same static type compare by length and by corresponding elements in order.
 
-// Nested lists
-[[1, 2], [3]] == [[1, 2], [3]]  // true
+```relang statements
+let equal = [1, 2, 3] == [1, 2, 3]           // true
+let shorter = [1, 2, 3] == [1, 2]            // false (different length)
+let reordered = [1, 2, 3] == [1, 3, 2]       // false (different order)
+let changed = [1, 2, 3] == [1, 2, 4]         // false (different element)
+let empty: [Int] = []
+empty == empty                               // true
+let nested = [[1, 2], [3]] == [[1, 2], [3]]  // true
+// [1, 2] == ["1", "2"]     // Compile error. Different element types.
 ```
 
-**Element types must match:**
+Numeric widening applies directly to numeric operands. It does not implicitly convert a list of integers to a list of floats.
 
-```relang
-[1, 2] == ["1", "2"]        // false (Int vs String elements)
+### 5.2 Maps
+
+[Maps](relang-collections-proposal.md#9-maps) of the same static type compare by key set and corresponding values. A key mapped to `none` differs from a missing key, even though both lookups return `none`.
+
+```relang statements
+let first: Map<String, Int> = { "a": 1, "b": 2 }
+let second: Map<String, Int> = { "b": 2, "a": 1 }
+first == second                // true
+first == second.put("a", 0)    // false
+
+let absent: Map<String, Int?> = {}
+let stored: Map<String, Int?> = { "a": none }
+absent == stored               // false
 ```
 
 ---
 
 ## 6. Json Equality
 
-Json values are equal if they have the same structure and content:
+JSON arrays preserve order. JSON objects compare by keys and values independent of key order.
 
-```relang
-// Primitives
-(42 as Json) == (42 as Json)            // true
-("hello" as Json) == ("hello" as Json)  // true
+```relang statements
+let left: Json = { "a": 1, "b": 2 }
+let right: Json = { "b": 2, "a": 1 }
+let subset: Json = { "a": 1 }
+left == right       // true
+left == subset      // false
 
-// Arrays
-([1, 2] as Json) == ([1, 2] as Json)    // true
-
-// Objects — key-value pairs must match
-{"a": 1, "b": 2} == {"a": 1, "b": 2}    // true
-{"a": 1, "b": 2} == {"b": 2, "a": 1}    // true (order doesn't matter for objects)
-{"a": 1} == {"a": 1, "b": 2}            // false (different keys)
-
-// Nested
-{"user": {"name": "Alice"}} == {"user": {"name": "Alice"}}  // true
+let array: Json = [1, 2]
+let swapped: Json = [2, 1]
+array == swapped    // false
 ```
 
-**Json vs typed values:**
-
-```relang
-(42 as Json) == 42          // false (Json vs Int)
-```
-
-To compare, convert to same type:
-
-```relang
-(42 as Json).int() == 42            // true
-data as! Int == 42                   // true (if data contains 42)
-```
+A `Json` variable and a variable of an unrelated static type cannot be compared directly. Decode a supported record first using the [conversion rules](relang-operators-proposal.md#81-type-conversion-as).
 
 ---
 
 ## 7. User-Defined Type Equality
 
-User-defined types use structural equality — all fields must be equal:
+Two records of the same comparable type are equal when all fields are equal.
 
 ```relang
 type Point { x: Int, y: Int }
@@ -196,7 +190,7 @@ p1 == p3    // false (y differs)
 
 ### 7.1 Nested Types
 
-Equality is recursive:
+Equality is recursive.
 
 ```relang
 type Rectangle { topLeft: Point, bottomRight: Point }
@@ -213,9 +207,9 @@ let r2 = Rectangle {
 r1 == r2    // true (all nested fields equal)
 ```
 
-### 7.2 Different Types Are Never Equal
+### 7.2 Distinct Nominal Types
 
-Even with identical fields, different types are not equal:
+The compiler rejects comparison of unrelated record types even when they have identical fields.
 
 ```relang
 type Point2D { x: Int, y: Int }
@@ -246,42 +240,33 @@ u1 == u3    // false (email differs)
 
 ## 8. Sealed Type Equality
 
-Sealed types compare by variant and content:
+Sealed types compare by variant and content.
 
 ```relang
-sealed Shape
+sealed type Shape = Circle | Square
 
 type Circle : Shape { radius: Int }
 type Square : Shape { side: Int }
 
-let c1 = Circle { radius: 5 }
-let c2 = Circle { radius: 5 }
-let c3 = Circle { radius: 10 }
-let s1 = Square { side: 5 }
+let c1: Shape = Circle { radius: 5 }
+let c2: Shape = Circle { radius: 5 }
+let c3: Shape = Circle { radius: 10 }
+let s1: Shape = Square { side: 5 }
 
 c1 == c2    // true (same variant, same content)
 c1 == c3    // false (same variant, different content)
 c1 == s1    // false (different variants)
 ```
 
-**Comparing as parent type:**
-
-```relang
-let shape1: Shape = Circle { radius: 5 }
-let shape2: Shape = Circle { radius: 5 }
-let shape3: Shape = Square { side: 5 }
-
-shape1 == shape2    // true
-shape1 == shape3    // false
-```
+Each binding above has the static type `Shape`. If two variables instead have the distinct static types `Circle` and `Square`, introduce bindings with their shared parent type before comparing them.
 
 ---
 
 ## 9. Product Type Equality
 
-Product types (`A & B`) compare component-wise:
+Product types (`A & B`) compare component by component.
 
-```relang
+```relang statements
 let p1: Int & String = (42 & "hello")
 let p2: Int & String = (42 & "hello")
 let p3: Int & String = (42 & "world")
@@ -294,22 +279,26 @@ p1 == p3    // false
 
 ## 10. Sum Type Equality
 
-Sum types (`A | B`) compare by variant and value:
+Sum types (`A | B`) compare by variant and value.
 
-```relang
+```relang statements
 let v1: Int | String = 42
 let v2: Int | String = 42
 let v3: Int | String = "42"
 
 v1 == v2    // true (same variant, same value)
 v1 == v3    // false (different variants)
+
+let integer: Int | Float = 42
+let decimal: Float | Int = 42.0
+integer == decimal   // false (distinct union alternatives)
 ```
 
 ---
 
 ## 11. Awaitable Equality
 
-Awaitables cannot be compared for equality:
+A handle is ineligible for equality. This restriction applies recursively to types containing handles, including lists, maps, tuples, records and union alternatives.
 
 ```relang
 let t1: *User = db.getUser("123")
@@ -318,9 +307,9 @@ let t2: *User = db.getUser("123")
 t1 == t2    // ✗ Compile error: cannot compare awaitables
 ```
 
-**Rationale**: Awaitables represent in-flight operations, not values. Compare the results after awaiting:
+Compare the results after awaiting both handles.
 
-```relang
+```relang statements
 let u1 = (await t1)!
 let u2 = (await t2)!
 u1 == u2    // ✓ OK: comparing User values
@@ -330,18 +319,15 @@ u1 == u2    // ✓ OK: comparing User values
 
 ## 12. Failure Equality
 
-Failures compare structurally (same envelope fields and nested causes):
+A `Failure` compares by variant and all fields, including `meta.id`, timestamps, execution metadata and nested causes. Runtime diagnostics linked to a failure are outside the language value. See [failure identity and propagation](relang-failures-proposal.md).
 
-```relang
-let r1 = await http.get("https://service-a.example")
-let r2 = await http.get("https://service-a.example")
+An inline call that propagates the same failure preserves its metadata. Comparing the original with its forwarded value gives `true` when all fields compare equal, subject to the ordinary `NaN` rule. Two independent failures with identical error descriptions have distinct IDs and compare unequal. To group incidents by cause, compare the relevant error fields explicitly.
 
-match (r1 & r2) {
-    (f1: Failure & f2: Failure) -> {
-        let same = (f1 == f2)    // structural equality over Failure envelope
-        log("same failure payload: ${same}")
-    }
-    _ -> unit
+```relang program
+fn forward(f: Failure): Failure = f
+
+fn compareFailures(first: Failure, second: Failure): Bool {
+    forward(first) == second    // false for different IDs
 }
 ```
 
@@ -349,9 +335,9 @@ match (r1 & r2) {
 
 ## 13. Equality in Pattern Matching
 
-Equality is used implicitly in pattern matching with literal values:
+Literal patterns use equality to match values.
 
-```relang
+```relang statements
 match x {
     0 -> "zero"         // x == 0
     1 -> "one"          // x == 1
@@ -372,17 +358,19 @@ match name {
 | Type | Equality basis |
 |------|----------------|
 | Primitives (same type) | Value equality |
-| Primitives (different types) | Always false |
+| Direct `Int` and `Float` | Widen to `Float` |
+| Unrelated primitive types | Compile error |
 | `none` | Equal to `none` only |
 | `Unit` | Always equal |
 | `[T]` | Length + element equality (ordered) |
+| `Map<K, V>` | Equal key sets and corresponding values |
 | `Json` | Structure + content (objects unordered) |
 | User-defined types | All fields equal |
 | Sealed types | Same variant + content |
 | Product (`A & B`) | Component-wise |
 | Sum (`A \| B`) | Same variant + value |
 | Awaitables | Not comparable |
-| `Failure` | Error content equality |
+| `Failure` | Variant, complete metadata, payload and nested causes |
 
 ---
 
@@ -392,27 +380,13 @@ match name {
 
 ReLang values are immutable data. There's no meaningful concept of "same object" vs "equal object" when values can't change. Structural equality is simpler and more predictable.
 
-### 15.2 Why No Cross-Type Equality?
+### 15.2 Why restrict cross-type equality?
 
-Implicit type coercion (like JavaScript's `==`) causes bugs:
-
-```javascript
-// JavaScript surprises
-0 == ""         // true
-0 == "0"        // true
-"" == "0"       // false
-```
-
-ReLang avoids this by requiring same types. Convert explicitly if needed.
+A comparison such as `0 == ""` usually signals a type mistake. ReLang diagnoses it at compile time. The direct numeric widening rule keeps comparison consistent with mixed arithmetic. Comparison of two values declared with the same union type preserves the distinction between alternatives.
 
 ### 15.3 Why Can't Awaitables Be Compared?
 
-Awaitables represent in-flight operations, not data. Two awaitables from the same call may:
-- Resolve to different values (time-dependent)
-- Have different identities
-- Be at different stages of execution
-
-Compare the resolved values instead.
+Two handles created by calls with identical arguments may refer to independent operations, be at different stages of execution and resolve to different values. Compare their resolved data.
 
 ---
 

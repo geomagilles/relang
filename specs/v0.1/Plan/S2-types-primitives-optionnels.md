@@ -32,11 +32,11 @@ OUT:
 3. Encode `none` as a distinct language value.
 4. Implement checks:
    - strict assignment,
-   - no implicit `Int <-> Float` coercion.
+   - no implicit numeric narrowing.
 5. Implement operators:
    - base arithmetic,
-   - same-type comparison,
-   - cross-type rejection.
+   - promote `Int` to `Float` in mixed numeric arithmetic and comparisons,
+   - keep `%` integer-only and reject unrelated primitive comparisons.
 6. Implement type check for `if` condition as `Bool`.
 7. Add detailed diagnostics (message + position + suggestion).
 8. Add null-safety non-regression tests.
@@ -67,13 +67,14 @@ OUT:
 Positive:
 
 - valid primitive declarations.
+- mixed numeric equality, ordering and arithmetic, including `42 == 42.0`.
 - `String?` with `none`.
 - `??` (if active in S2) or explicit placeholder rejection.
 
 Negative:
 
 - assign `none` to non-optional type.
-- cross-type comparison without conversion.
+- comparison of unrelated types, such as `42 == "42"`.
 - non-bool `if` condition.
 
 ## Risks and Safeguards
@@ -88,7 +89,7 @@ Risk: accidental introduction of implicit conversions.
 
 Safeguard:
 
-- strict tests that reject implicit coercion.
+- tests for the permitted numeric promotion and rejection of unrelated conversions.
 
 ## Definition of Done
 

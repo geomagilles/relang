@@ -68,15 +68,15 @@
 - Dependances: RL-S1-004.
 - Estimation: 1.5 j.
 
-### RL-S2-102 - Implementer regles de typage des operateurs primitifs
-- Description: Gerer arithmetique/comparaison/logique primitive sans coercion implicite.
+### RL-S2-102 - Primitive operator typing
+- Description: Implement numeric promotion, comparison and Boolean rules.
 - Steps:
-  1. Regles `+ - * / %`.
-  2. Regles comparaison meme type.
-  3. Erreurs cross-type explicites.
+  1. Check arithmetic and keep `%` integer-only.
+  2. Promote `Int` to `Float` in mixed arithmetic and comparison, including equality.
+  3. Reject implicit narrowing and comparisons of unrelated types.
 - Acceptance criteria:
-  - Pas de conversion implicite `Int<->Float`.
-  - Messages d'erreur indiquent type attendu/obtenu.
+  - `42 == 42.0` is true.
+  - `42 == "42"` reports incompatible types.
 - Dependances: RL-S2-101.
 - Estimation: 1.5 j.
 
@@ -218,15 +218,15 @@
 - Dependances: RL-S4-304.
 - Estimation: 1.5 j.
 
-### RL-S5-402 - Implementer checkpoints sur suspension
-- Description: Persister snapshot lors d'un `await` non resolu.
+### RL-S5-402 - Durable creation and checkpoints
+- Description: Persist the pending operation and continuation before dispatch.
 - Steps:
-  1. Capturer locals/PC/awaitables.
-  2. Persist snapshot v1.
-  3. Marquer etat execution suspendu.
+  1. Commit identity, creation ordinal, inputs and continuation together.
+  2. Checkpoint observed transitions and unresolved waits.
+  3. Record suspended execution state.
 - Acceptance criteria:
-  - Snapshot cree a suspension.
-  - Schema snapshot conforme v1.
+  - Crash before commit causes no dispatch.
+  - The snapshot preserves the handle and continuation.
 - Dependances: RL-S5-401.
 - Estimation: 1.5 j.
 
@@ -256,39 +256,39 @@
 
 ## S6
 
-### RL-S6-501 - Implementer `Failure` envelope et invariants
-- Description: Introduire modele `Failure` canonique, verifications invariantes et serialisation.
+### RL-S6-501 - Sealed failure model
+- Description: Implement Failure variants, shared metadata and validation.
 - Steps:
-  1. Types `Failure`, `FailureKind`, `ExecutionRef`.
-  2. Validateurs invariants.
-  3. Serialisation stable.
+  1. Define `Failure`, `FailureMeta`, `ExecutionRef` and `CancellationReason`.
+  2. Reject invalid family/error pairs, absent aggregate source IDs and cyclic child chains.
+  3. Preserve every variant through serialization.
 - Acceptance criteria:
-  - Invariants violes detectes.
-  - Round-trip serialisation stable.
+  - Invalid failures are rejected.
+  - Round trips preserve metadata and nested failures.
 - Dependances: RL-S5-404.
 - Estimation: 1.5 j.
 
-### RL-S6-502 - Implementer coordination awaitables `and/or`
-- Description: Semantique `and` fail-fast et `or` first-success avec `AllFailed` lexical.
+### RL-S6-502 - Typed coordination
+- Description: Implement first-success races and fail-fast joins.
 - Steps:
-  1. Composition typed awaitables.
-  2. Regles fail-fast/first-success.
-  3. Ordonnancement lexical `causes`.
+  1. Persist the composite and original branch references.
+  2. Resolve `or` on first success and `and` on failure or complete success.
+  3. Preserve the tuple returned by `awaitables()` in source order.
 - Acceptance criteria:
-  - `or` all fail -> `AllFailed` ordonne.
-  - `and` propage premier echec observe.
+  - An all-failed race returns `OrFailed`.
+  - A failed join returns `AndFailed` with inspectable sibling handles.
 - Dependances: RL-S6-501.
 - Estimation: 1.5 j.
 
-### RL-S6-503 - Implementer timers et signaux durables
-- Description: Ajouter `timer(...)` et `receive<T>()` avec persistence resume-safe.
+### RL-S6-503 - Durable timers and signals
+- Description: Persist deadlines and typed signal deliveries.
 - Steps:
-  1. Timer `Duration/Timestamp` avec `fireAt`.
-  2. Receive durable.
-  3. Resume coherent de ces awaitables.
+  1. Save absolute `fireAt` at timer creation.
+  2. Deduplicate accepted sends and pair buffered signals with eligible receives in FIFO order.
+  3. Commit consumption with resolution.
 - Acceptance criteria:
-  - Timeout pattern via `or timer(...)` passe.
-  - receive resume correctement apres crash.
+  - Timer success is distinct from aggregate failure.
+  - Redelivery after a crash cannot consume the signal twice.
 - Dependances: RL-S5-403.
 - Estimation: 1.5 j.
 
@@ -306,39 +306,39 @@
 
 ## S7
 
-### RL-S7-601 - Implementer `spawn` et abstraction scheduler
-- Description: Lancer execution enfant avec identite propre et parentId.
+### RL-S7-601 - Child identity and scheduling
+- Description: Derive child identity from the parent and durable creation ordinal.
 - Steps:
-  1. API `spawn`.
-  2. Scheduler local injectable.
-  3. Passage args serialises.
+  1. Implement `spawn` with stable child identity and `parentId`.
+  2. Add an injectable scheduler and retry a launch.
+  3. Reject handle transfers and request child cancellation when the owner terminates.
 - Acceptance criteria:
-  - Enfant cree avec `self.id` unique.
-  - `parentId` renseigne correctement.
+  - Duplicate launch reattaches to the same child.
+  - Distinct launches have distinct identities.
 - Dependances: RL-S6-503.
 - Estimation: 1.5 j.
 
-### RL-S7-602 - Implementer wrapping `FunctionFailed` sur frontiere spawn
-- Description: Assurer difference inline/distribue dans propagation failures.
+### RL-S7-602 - Spawn failure propagation
+- Description: Preserve causality across child execution boundaries.
 - Steps:
-  1. Mapper echec enfant -> wrapper parent.
-  2. Preserver causalite via `cause`.
-  3. Conserver invariants envelope.
+  1. Wrap a failed child with `FunctionFailed` and preserve `cause`.
+  2. Distinguish terminal child cancellation from a child returning an action failure.
+  3. Keep the original failure in inline calls.
 - Acceptance criteria:
-  - `await spawn` echec retourne `FunctionFailed`.
-  - `f(...)` inline ne wrap pas.
+  - Only a failed child introduces `FunctionFailed`.
+  - A canceled child yields `FunctionCanceled`.
 - Dependances: RL-S7-601.
 - Estimation: 1.0 j.
 
-### RL-S7-603 - Implementer gate `codeVersion/stateVersion` au resume
-- Description: Controler compatibilite code/state pour reprise fiable.
+### RL-S7-603 - Resume compatibility
+- Description: Check the saved code version and state format before restoration.
 - Steps:
-  1. Attacher `codeVersion` execution.
-  2. Attacher `stateVersion` snapshots.
-  3. Refuser resume incompatible.
+  1. Bind the execution to the immutable compiled module set.
+  2. Persist state version metadata.
+  3. Reject version mismatches before executing user code.
 - Acceptance criteria:
-  - Resume refuse avec erreur explicite si incompatibilite.
-  - Resume accepte si versions compatibles.
+  - `IncompatibleCode` leaves the saved execution unchanged.
+  - Supported state resumes on the original build.
 - Dependances: RL-S7-601.
 - Estimation: 1.0 j.
 
@@ -380,27 +380,27 @@
 - Dependances: RL-S8-701.
 - Estimation: 1.5 j.
 
-### RL-S8-703 - Implementer erreurs HTTP, idempotency, cancellation
-- Description: Mapper erreurs reseau/status/timeout et features d'exploitation.
+### RL-S8-703 - HTTP errors and recovery
+- Description: Map HTTP outcomes and enforce safe retry and cancellation rules.
 - Steps:
-  1. Map `HttpError` complet.
-  2. Idempotency key handling.
-  3. Cancellation best-effort.
+  1. Distinguish verb-helper status errors from `http.request` status data.
+  2. Use provider deduplication or explicit repeatability for uncertain retries.
+  3. Request best-effort cancellation.
 - Acceptance criteria:
-  - Non-2xx mappe proprement en `ActionFailed`.
-  - Idempotency key renvoie meme resultat.
+  - An uncertain non-repeatable request without deduplication parks for reconciliation.
+  - Effective runtime cancellation yields `ActionCanceled`.
 - Dependances: RL-S8-702.
 - Estimation: 1.5 j.
 
-### RL-S8-704 - Ajouter observabilite attempts et mise a jour matrix
-- Description: Capturer attempts runtime et mettre a jour conformite action layer.
+### RL-S8-704 - Attempt diagnostics and conformance
+- Description: Correlate runtime reports with the language failure ID.
 - Steps:
-  1. Capturer `Attempt` metadata.
-  2. Exposer correlation `failure.id`.
-  3. MAJ conformance entries.
+  1. Capture attempt metadata in the runtime report.
+  2. Set `report.failureId = failure.meta.id`.
+  3. Update conformance coverage for HTTP.
 - Acceptance criteria:
-  - Attempts visibles en diagnostic.
-  - Matrix couvre nouvelles requirements HTTP.
+  - Removing diagnostics preserves the language failure.
+  - The matrix covers the HTTP requirements.
 - Dependances: RL-S8-703.
 - Estimation: 1.0 j.
 

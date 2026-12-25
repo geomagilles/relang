@@ -1,122 +1,94 @@
-# ReLang Timers (v0.1 profile)
+# ReLang timers
 
-*Awaitables temporels pour delais et echeances*
+A timer resolves to a UTC `Timestamp`. It supports delays and absolute deadlines. The following signatures describe built-in operations.
 
----
-
-## 1. Overview
-
-Les timers sont des awaitables temporels:
-
-```relang
-timer(d: Duration): *Timestamp
-timer(at: Timestamp): *Timestamp
+```text
+timer(d: Duration)   -> *Timestamp
+timer(at: Timestamp) -> *Timestamp
 ```
 
-- creation explicite,
-- resolution via `await`,
-- durables via snapshots.
+## 1. Choosing a timer
 
----
+A `Duration` selects a relative delay. A `Timestamp` selects an absolute deadline. The compiler chooses by the static argument type. If the argument is a union of both, narrow it first. These two built-in forms do not introduce user-defined overloads.
 
-## 2. Semantique
-
-### 2.1 Horloge
-
-v0.1 utilise une horloge naturelle:
-
-1. `now()` lit le temps UTC courant de la machine d'execution,
-2. pas de modele replay-first base sur une horloge virtuelle,
-3. les valeurs capturees avant checkpoint sont restaurees telles quelles.
-
-### 2.2 Echeance persistee
-
-A la creation d'un timer, le runtime persiste une echeance absolue (`fireAt`).
-
-- `timer(5s)` -> `fireAt = now() + 5s`
-- `timer(at)` -> `fireAt = at`
-
-Au resume, le runtime reprend a partir de `fireAt` persiste.
-
----
-
-## 3. Usage
-
-### 3.1 Delai simple
-
-```relang
+```relang statements
 let t = timer(5s)
-let firedAt = (await t)!
+let firedAt = await t!
 ```
 
-### 3.2 Echeance absolue
-
-```relang
+```relang statements
 let deadline = now() + 1h
-(await timer(deadline))!
+await timer(deadline)!
 ```
 
-### 3.3 Parallelisme avec travail
+## 2. Clock and persistence
 
-```relang
+`now()` reads the executing machine's current UTC wall clock. A stored clock value survives a checkpoint unchanged. A new read after recovery can return a different time.
+
+When creating a timer, compute its absolute deadline once. For a delay, `fireAt = now() + d`. For an absolute deadline, `fireAt = at`. Persist `fireAt`, the handle identity and the continuation atomically before scheduling the timer.
+
+Resume a pending timer using the saved deadline. An overdue timer is eligible immediately. A five-second timer recovered after four seconds has roughly one second remaining, even if the worker has changed. Commit one terminal resolution per timer ID. A late or duplicate wake-up cannot replace a recorded timestamp or cancellation.
+
+## 3. Race work against time
+
+```relang statements
 let pause = timer(30s)
 let work = http.get(url)
-
 let winner = await (work or pause)
 match winner {
     r: HttpResponse -> use(r)
-    _ -> onTimeout()
+    ts: Timestamp -> onTimeout()
+    f: Failure -> handleFailure(f)
 }
 ```
 
----
+The [coordination rules](relang-awaitables-proposal.md) select the first **success**.
 
-## 4. Timeout pattern v0.1
+| Event | Observed result |
+|---|---|
+| The request succeeds first | The response |
+| The request fails and the timer later succeeds | The timer timestamp |
+| The timer fails and the request later succeeds | The response |
+| Both fail | `OrFailed` |
+| A runtime deadline expires on a directly awaited action | `ActionTimedOut` |
 
-`timeout(task, d)` n'est pas un primitif noyau.
+Only the timestamp arm in this example identifies a timer win. The runtime requests cancellation of a pending loser on a best-effort basis. A request can still affect a remote service after the timer wins. Use the [action recovery rules](relang-actions-proposal.md#9-durability-of-action-results) before retrying it.
 
-Pattern canonique:
+## 4. Same-type races
 
-```relang
-let winner = await (task or timer(d))
+The expression `task or timer(d)` combines two `Timestamp` successes into a single `Timestamp` type if `task` is also a `*Timestamp`. A value alone cannot identify its source. When origin matters, wrap the task's result before racing it. Here `readEventTime()` is an action returning `*Timestamp`.
+
+```relang program
+type EventTime { value: Timestamp }
+
+fn readTaggedTime(): EventTime {
+    let time = await readEventTime()!
+    EventTime { value: time }
+}
 ```
 
-La branche gagnante donne le resultat de `task` ou l'evenement de timer.
+```relang statements
+let winner = await (spawn readTaggedTime() or timer(30s))
+match winner {
+    event: EventTime -> recordEvent(event.value)
+    ts: Timestamp -> onTimeout()
+    f: Failure -> handleFailure(f)
+}
+```
 
----
+The wrapper creates a child execution. A child failure crosses that boundary as `FunctionFailed`. A caller that only needs the winning value can race the two primitive handles directly.
 
-## 5. Failures et cancellation
+## 5. Direct failures
 
-Un timer peut echouer/cancel selon runtime.
-
-Gestion canonique:
-
-```relang
+```relang statements
 match await timer(10s) {
     ts: Timestamp -> onFire(ts)
     f: Failure -> handleFailure(f)
 }
 ```
 
-La forme `Failure` suit le modele causal v0.1.
+When the runtime cancels a timer, its handle resolves to `ActionCanceled` with `actionType` equal to `"timer"`. A successfully fired timer never produces a timeout failure.
 
----
+## 6. Summary
 
-## 6. Durabilite
-
-1. creation du timer: handle awaitable durable,
-2. suspension sur `await` non resolu: checkpoint,
-3. resume: reprise depuis snapshot + `fireAt` persiste.
-
----
-
-## 7. Resume
-
-- timers = effets temporels `*Timestamp`
-- horloge `now()` naturelle
-- pas de primitive `timeout(...)`
-- timeout par composition `task or timer(...)`
-
----
-
-*End of v0.1 profile*
+Use `timer` and `or` to compose timeouts in v0.1. The runtime persists an absolute deadline and reuses resolved outcomes. A dedicated `timeout` primitive is outside the core.

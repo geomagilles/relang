@@ -55,7 +55,7 @@ Each Sx phase includes:
    - what is compliant,
    - what diverges,
    - explicit decision (accept or fix).
-4. Isolate a `runtime-contract` module (snapshot types, failure envelope, execution refs) early.
+4. Isolate a `runtime-contract` module (snapshot types, sealed failure variants, execution refs) early.
 5. Forbid structural snapshot refactors after S6 without an internal RFC.
 
 ## Governance Pack (Mandatory)

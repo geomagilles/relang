@@ -42,7 +42,7 @@ OUT:
 4. Add Truffle instrumentation:
    - `StatementTag`, `ExpressionTag`, `CallTag`, etc.
 5. Expose runtime observability:
-   - executionId/failure.id correlation,
+   - executionId/failure.meta.id correlation,
    - checkpoint traces.
 6. Run hardening campaign:
    - micro/macro perf,

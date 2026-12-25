@@ -10,7 +10,7 @@ ReLang uses a module system for organizing code into reusable units.
 
 **Core principles:**
 - One file = one module
-- Explicit exports
+- Public declarations by default and explicit re-exports
 - Qualified imports
 - No circular dependencies
 
@@ -20,7 +20,7 @@ ReLang uses a module system for organizing code into reusable units.
 
 ### 2.1 File as Module
 
-Each `.relang` file is a module:
+Every source file uses the `.relang` extension. The host supplies a source root, shown here as `src/`. Each source file defines one module.
 
 ```
 src/
@@ -35,7 +35,8 @@ src/
 
 ### 2.2 Module Name
 
-Module name is derived from file path:
+Remove the source root and suffix, then join the path segments with dots. Every segment is a case-sensitive identifier. Reject duplicate module names, invalid segments and paths outside the source root.
+
 - `src/orders.relang` → `orders`
 - `src/users/types.relang` → `users.types`
 
@@ -47,7 +48,7 @@ Module name is derived from file path:
 
 Top-level declarations are public by default:
 
-```relang
+```relang program
 // orders.relang
 
 type Order {                    // public
@@ -60,7 +61,7 @@ fn calculateTotal(items: [Item]): Int {    // public
 }
 
 fn processOrder(orderId: String): Result {   // public
-    // ...
+    submit(orderId)
 }
 ```
 
@@ -68,7 +69,7 @@ fn processOrder(orderId: String): Result {   // public
 
 Use `private` for internal items:
 
-```relang
+```relang program
 // orders.relang
 
 private const INTERNAL_RATE = 0.1
@@ -86,37 +87,44 @@ fn publicFunction(): Int {
 
 - Types (`type`, `sealed`)
 - Functions (`fn`)
-- Functions (`fn`)
-- Constants (`const`)
-- Action families (`action family`)
+- Constants (`const`) initialized from scalar literals
+- Signal declarations (`signal`) with transferable fields
 
 ---
 
 ## 4. Imports
 
+An import names a module relative to the configured source root. Resolve local declarations and explicitly imported bindings in the current module. Namespace members require a qualified name. Reject collisions between visible declarations or imported names and reject unresolved paths. An alias can disambiguate imports. Only a public binding may be re-exported.
+
 ### 4.1 Import Specific Items
 
-```relang
+```relang program
 import Order, OrderItem from orders
 import User from users.types
+```
 
+```relang statements
 let order = Order { id: "123", total: 100 }
 ```
 
 ### 4.2 Import All with Namespace
 
-```relang
+```relang program
 import * as Orders from orders
+```
 
+```relang statements
 let order = Orders.Order { id: "123", total: 100 }
 let total = Orders.calculateTotal(items)
 ```
 
 ### 4.3 Import All into Scope
 
-```relang
+```relang program
 import * from orders
+```
 
+```relang statements
 let order = Order { id: "123", total: 100 }
 ```
 
@@ -124,10 +132,12 @@ let order = Order { id: "123", total: 100 }
 
 ### 4.4 Aliased Import
 
-```relang
+```relang program
 import Order as CustomerOrder from orders
 import User as CustomerUser from users.types
+```
 
+```relang statements
 let order = CustomerOrder { id: "123", total: 100 }
 ```
 
@@ -163,31 +173,18 @@ main.relang
 
 ---
 
-## 6. Package Structure
+## 6. Package boundaries
 
-### 6.1 Package Definition
+The host maps dependencies to source modules before compilation. Package manifests, version selection and the mapping of external package names are runtime or build-tool concerns in v0.1. A dependency called `http-client` could be exposed as the module `http_client`. A hyphen is not an identifier character.
 
-`package.relang` in project root:
-
-```relang
-package myapp {
-    version: "1.0.0"
-    main: "src/main.relang"
-
-    dependencies: {
-        "stdlib": "1.0"
-        "http-client": "2.1"
-    }
-}
+```relang program
+import HttpClient from http_client
+import JsonReader as Reader from stdlib.json
+export Order as CustomerOrder from orders
 ```
 
-### 6.2 External Dependencies
-
-```relang
+```relang reject
 import HttpClient from http-client
-import Json from stdlib.json
-
-let client = HttpClient.create()
 ```
 
 ---
@@ -225,7 +222,7 @@ These are available without import:
 
 All type fields are public:
 
-```relang
+```relang program
 type User {
     id: String      // always accessible
     name: String    // always accessible
@@ -238,12 +235,14 @@ type User {
 
 ## 9. Sealed Types Across Modules
 
+Keep a sealed group and its variants in the same module with the same visibility. Export the complete group together so importing clients can check exhaustiveness.
+
 ### 9.1 Sealed in Same Module
 
-```relang
+```relang program
 // errors.relang
 
-sealed AppError
+sealed type AppError = NotFound | Unauthorized | ServerError
 
 type NotFound : AppError { resource: String }
 type Unauthorized : AppError { reason: String }
@@ -284,7 +283,7 @@ fn helper(): Int { 42 }
 
 Execution starts from workflows, not module code:
 
-```relang
+```relang program
 // main.relang
 
 fn main(): Unit {
@@ -297,9 +296,11 @@ fn main(): Unit {
 
 ## 11. Re-exports
 
+An `export` exposes selected public names from another module. It cannot change a private declaration to public. Re-export edges follow the same cycle and ambiguity rules as imports.
+
 ### 11.1 Re-export from Another Module
 
-```relang
+```relang program
 // api.relang — public API surface
 
 // Re-export specific items
@@ -312,7 +313,7 @@ export processOrder as submitOrder from orders
 
 ### 11.2 Aggregating Module
 
-```relang
+```relang program
 // models.relang — aggregate all model types
 
 export * from orders.types
@@ -321,7 +322,7 @@ export * from products.types
 ```
 
 Usage:
-```relang
+```relang program
 import Order, User, Product from models
 ```
 

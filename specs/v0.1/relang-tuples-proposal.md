@@ -21,14 +21,17 @@ This proposal centralizes tuple behavior that is referenced by operators, awaita
 
 ### 2.1 Type Position
 
-```relang
+```relang program
 type Pair = Int & String
+```
+
+```relang statements
 let value: User & Orders = (user & orders)
 ```
 
 ### 2.2 Value Position
 
-```relang
+```relang statements
 let pair = (42 & "ok")
 let triple = (1 & "a" & true)
 ```
@@ -63,14 +66,14 @@ Extended arity is left-associated:
 
 Tuple destructuring uses the same `&` shape:
 
-```relang
+```relang statements
 let pair: Int & String = (42 & "ok")
 let (i & s) = pair
 ```
 
 Nested destructuring is valid if the shape matches:
 
-```relang
+```relang statements
 let nested = ((1 & 2) & "x")
 let ((a & b) & label) = nested
 ```
@@ -83,13 +86,13 @@ Shape/type mismatches are compile errors.
 
 For awaitables:
 
-```relang
+```text
 *A and *B : *(A & B)
 ```
 
 Example:
 
-```relang
+```relang statements
 let joined = getUser() and getOrders()
 let (user & orders) = (await joined)!
 ```

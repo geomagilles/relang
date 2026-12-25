@@ -8,32 +8,28 @@
 
 The `container` family runs container workloads and captures their output.
 
-**Scope:**
+### Scope
+
 - Run-to-completion model
 - Capture stdout, stderr, exit code
 - Mount volumes and set environment
 - Pull images as needed
 
-**Not supported:**
+### Unsupported operations
+
 - Long-running services
 - Container networking
 - Container exec after start
 - Log streaming
 
-**v0.1 profile note**: no core `timeout(...)` primitive. Model timeouts with `timer(...)` + `or`.
+This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout produces `ActionTimedOut` and a runtime cancellation produces `ActionCanceled`. A timer winning an `or` race returns a `Timestamp`. If both branches fail, handle `OrFailed`.
 
 ---
 
 ## Error Types
 
-```relang
-sealed ContainerError
-
-type Timeout : ContainerError {
-    duration: Duration
-    containerId: String?
-    partialOutput: ContainerOutput?
-}
+```relang program
+sealed type ContainerError = ImageNotFound | ImagePullFailed | ContainerFailed | ResourceExhausted
 
 type ImageNotFound : ContainerError {
     image: String
@@ -57,18 +53,13 @@ type ResourceExhausted : ContainerError {
     limit: String
     requested: String?
 }
-
-type Cancelled : ContainerError {
-    containerId: String?
-    partialOutput: ContainerOutput?
-}
 ```
 
 ---
 
 ## Response Type
 
-```relang
+```relang program
 type ContainerOutput {
     containerId: String
     exitCode: Int
@@ -78,7 +69,7 @@ type ContainerOutput {
 }
 ```
 
-**Output mode determines return type:**
+The following output modes are binding constants. The qualified `None` mode discards output but still waits for completion and exposes failures. The default signature uses `All`. A different mode must be known at compile time so the binding can select the success type.
 
 | Mode | Return Type | Use Case |
 |------|-------------|----------|
@@ -86,7 +77,7 @@ type ContainerOutput {
 | `Stdout` | `String` | Just stdout |
 | `Stderr` | `String` | Just stderr |
 | `Code` | `Int` | Just exit code |
-| `None` | `Unit` | Fire and forget |
+| `None` | `Unit` | Wait for completion and discard output |
 
 ---
 
@@ -94,31 +85,31 @@ type ContainerOutput {
 
 ### Container Execution
 
-```relang
+```text
 container.run(image: String): *ContainerOutput
 container.run(image: String, options: ContainerOptions): *ContainerOutput
 
-container.run(image: String, command: List<String>): *ContainerOutput
-container.run(image: String, command: List<String>, options: ContainerOptions): *ContainerOutput
+container.run(image: String, command: [String]): *ContainerOutput
+container.run(image: String, command: [String], options: ContainerOptions): *ContainerOutput
 ```
 
 ### Options Type
 
-```relang
+```relang program
 type ContainerOptions {
     // Execution
-    command: List<String>?
-    args: List<String>?
+    command: [String]?
+    args: [String]?
     workdir: String?
     user: String?
     stdin: String?               // Data to pipe to stdin
 
     // Environment
     env: Json?
-    envFrom: List<EnvSource>?
+    envFrom: [EnvSource]?
 
     // Storage
-    mounts: List<Mount>?
+    mounts: [Mount]?
 
     // Resources
     memory: String?              // e.g., "512Mi"
@@ -128,19 +119,16 @@ type ContainerOptions {
     pullPolicy: PullPolicy?      // Default: IfNotPresent
     pullSecret: String?
 
-    // Networking
-    network: String?
+    // Kubernetes integrations
+    namespace: String?
+    serviceAccount: String?
+    nodeSelector: Json?
+    tolerations: [Toleration]?
+    labels: Json?
+    annotations: Json?
 
     // Output
     output: ContainerOutputMode? // Default: All
-}
-
-enum ContainerOutputMode {
-    All       // Full ContainerOutput (default)
-    Stdout    // String - just stdout
-    Stderr    // String - just stderr
-    Code      // Int - just exit code
-    None      // Unit - fire and forget
 }
 
 type Mount {
@@ -149,16 +137,12 @@ type Mount {
     readOnly: Bool?
 }
 
-type EnvSource =
-    | SecretRef { name: String, key: String? }
-    | ConfigMapRef { name: String, key: String? }
-
-enum PullPolicy {
-    Always
-    IfNotPresent
-    Never
-}
+sealed type EnvSource = SecretRef | ConfigMapRef
+type SecretRef : EnvSource { name: String, key: String? }
+type ConfigMapRef : EnvSource { name: String, key: String? }
 ```
+
+The built-in `PullPolicy` constants are `Always`, `IfNotPresent` (default) and `Never`.
 
 ---
 
@@ -166,14 +150,14 @@ enum PullPolicy {
 
 ### Simple Container Run
 
-```relang
+```relang statements
 let result = await container.run("alpine:latest", ["echo", "hello"])!
 print(result.stdout)  // "hello\n"
 ```
 
 ### Run with Options
 
-```relang
+```relang statements
 let result = await container.run("python:3.11", ["python", "script.py"], ContainerOptions {
     mounts: [Mount { source: "./scripts", target: "/app", readOnly: true }],
     workdir: "/app",
@@ -185,7 +169,7 @@ let result = await container.run("python:3.11", ["python", "script.py"], Contain
 
 ### Build Process
 
-```relang
+```relang statements
 let build = await container.run("node:18", ["npm", "run", "build"], ContainerOptions {
     mounts: [
         Mount { source: "./src", target: "/app/src", readOnly: true },
@@ -198,17 +182,18 @@ let build = await container.run("node:18", ["npm", "run", "build"], ContainerOpt
 
 ### Error Handling
 
-```relang
+```relang statements
 match await container.run("tests:latest") {
     out: ContainerOutput -> print("Tests passed in ${out.duration}")
-    f: Failure -> match f.kind {
-        af: ActionFailed -> match af.error {
+    f: Failure -> match f {
+        t: ActionTimedOut -> reportTimeout(t.timeout)
+        c: ActionCanceled -> reportCancellation(c.reason)
+        af: ActionFailed -> match af.actionError {
             e: ContainerFailed -> {
                 print("Tests failed with exit code ${e.exitCode}")
                 print("stderr: ${e.stderr}")
             }
             i: ImageNotFound -> print("Image not found: ${i.image}")
-            t: Timeout -> print("Tests timed out")
             _ -> reportError(f)
         }
         _ -> reportError(f)
@@ -218,7 +203,7 @@ match await container.run("tests:latest") {
 
 ### Parallel Container Runs
 
-```relang
+```relang statements
 let (build & lint & test) = (await (
     container.run("builder:latest", ["make", "build"]) and
     container.run("linter:latest", ["make", "lint"]) and
@@ -228,20 +213,21 @@ let (build & lint & test) = (await (
 
 ### With Timeout
 
-```relang
+```relang statements
 let winner = await (
     container.run("heavy-job:latest") or
     timer(10m)
 )
 match winner {
     out: ContainerOutput -> handle(out)
-    _ -> timeoutExceeded()
+    ts: Timestamp -> timeoutExceeded()
+    f: Failure -> handleFailure(f)
 }
 ```
 
 ### Environment from Secrets
 
-```relang
+```relang statements
 let result = await container.run("app:latest", ContainerOptions {
     envFrom: [
         SecretRef { name: "db-credentials" },
@@ -252,7 +238,7 @@ let result = await container.run("app:latest", ContainerOptions {
 
 ### Data Processing Pipeline
 
-```relang
+```relang statements
 // Process data in isolated containers
 let extracted = await container.run("extractor:v1", ["extract", inputPath], ContainerOptions {
     mounts: [Mount { source: dataDir, target: "/data" }]
@@ -269,21 +255,21 @@ let loaded = await container.run("loader:v1", ["load", outputPath], ContainerOpt
 
 ### Output Modes
 
-```relang
+```relang statements
 // Just get stdout
-let output: String = container.run("processor:v1", ContainerOptions {
-    output: Stdout
+let output: String = await container.run("processor:v1", ContainerOptions {
+    output: ContainerOutputMode.Stdout
 })!
 
-// Fire and forget
-container.run("cleanup:v1", ContainerOptions {
-    output: None
+// Wait for completion and discard output
+await container.run("cleanup:v1", ContainerOptions {
+    output: ContainerOutputMode.None
 })!
 ```
 
 ### Stdin Piping
 
-```relang
+```relang statements
 // Pass data to container via stdin
 let result = await container.run("jq:latest", [".items[]"], ContainerOptions {
     stdin: jsonData
@@ -294,25 +280,11 @@ let result = await container.run("jq:latest", [".items[]"], ContainerOptions {
 
 ## Kubernetes Integration
 
-For Kubernetes environments:
-
-```relang
-type ContainerOptions {
-    // ... previous fields ...
-
-    // Kubernetes-specific
-    namespace: String?
-    serviceAccount: String?
-    nodeSelector: Json?
-    tolerations: List<Toleration>?
-    labels: Json?
-    annotations: Json?
-}
-```
+Kubernetes bindings accept the additional fields on [ContainerOptions](#options-type). The binding supplies the platform-specific `Toleration` record.
 
 ### Kubernetes Example
 
-```relang
+```relang statements
 let result = await container.run("gpu-job:latest", ContainerOptions {
     namespace: "ml-jobs",
     serviceAccount: "gpu-runner",
@@ -331,7 +303,7 @@ let result = await container.run("gpu-job:latest", ContainerOptions {
 | Run-to-completion only | Orchestrator scope; services are complex lifecycle |
 | Output modes | Flexibility; often only need stdout or exit code |
 | Exit code in error | Non-zero typically means failure |
-| Partial output in Timeout | Debugging aid |
+| Partial output on timeout | Available through runtime diagnostics when captured |
 | Explicit mounts | Security; no implicit host access |
 | Resource limits | Prevent runaway containers |
 | `stdin` support | Enable data piping into containers |
@@ -349,7 +321,7 @@ let result = await container.run("gpu-job:latest", ContainerOptions {
 | Volumes | `volumes` | `mounts` |
 | Pull policy | `pullPolicy` | `pullPolicy` |
 | Stdin | `stdin` expression | `stdin` in options |
-| Output selection | `return` property | `output` enum |
+| Output selection | `return` property | `output` mode |
 | Lifecycle | `lifetime` config | Run-to-completion only |
 
 ---

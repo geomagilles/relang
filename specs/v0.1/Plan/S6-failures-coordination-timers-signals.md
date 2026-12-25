@@ -8,10 +8,10 @@ Stabilize failure and coordination semantics, which are essential for correct du
 
 IN:
 
-- canonical `Failure` envelope.
+- sealed `Failure` variants and shared metadata.
 - inline failure propagation.
 - `and`/`or` awaitables.
-- `AllFailed` (lexical order).
+- typed branch inspection in source order.
 - `timer(...)`, `receive<T>()`.
 
 OUT:
@@ -28,22 +28,22 @@ OUT:
 
 ## Implementation Sequence
 
-1. Implement runtime types `Failure`, `FailureKind`, `ExecutionRef`.
-2. Validate invariants:
-   - `cause` xor `causes`,
-   - kind-specific constraints.
+1. Implement the sealed `Failure` variants, `FailureMeta` and `ExecutionRef`.
+2. Validate the [failure invariants](../relang-failures-proposal.md), including
+   mandatory source IDs for aggregate failures and acyclic child failure chains.
 3. Implement `x!` propagation (same failure in inline execution).
 4. Implement coordination:
-   - `and` fail-fast,
-   - `or` first-success,
-   - `AllFailed` when all fail.
-5. Guarantee lexical order in `AllFailed.causes`.
-6. Implement `timer(Duration|Timestamp)`:
-   - persist `fireAt`.
-7. Implement `receive<T>()`:
-   - durable awaitable,
-   - resume after snapshot.
-8. Add read-only awaitable introspection API.
+   - Check `ValueFailed` operations for absent unwrap and failed conversion.
+- Preserve the result of a pending status read across a crash and a later transition.
+- `and` returns `AndFailed` when a branch fails,
+   - `or` returns the first success or `OrFailed` when all branches fail.
+5. Link aggregates to the composite by `meta.sourceId`. Preserve the source
+   order of the typed tuple returned by `composed.awaitables()` across resume.
+6. Persist the absolute timer deadline `fireAt` at creation.
+7. Implement the [signal contract](../relang-signals-proposal.md), including
+   durable acceptance, deduplication, buffering and atomic consumption.
+8. Serialize read-only introspection with transitions. Commit pending reads
+   and their continuation before any dependent code runs.
 
 ## Explicit Error Management and DevEx Tasks
 
@@ -51,10 +51,9 @@ OUT:
    - `and` fail-fast,
    - `or` all-failed,
    - timeout/signal errors.
-2. Make root cause explicit:
-   - `Failure.kind`,
-   - `cause`/`causes`,
-   - preserved lexical order.
+2. Render the concrete variant and `failure.meta.id`. Follow
+   `FunctionFailed.cause` for child failures and inspect composite branches in
+   source order for `OrFailed` and `AndFailed`.
 3. Add contextual `help:` guidance:
    - manual retry,
    - fallback via `or timer(...)`,
@@ -72,11 +71,15 @@ OUT:
 
 ## Mandatory Tests
 
-- `and` returns first observed failure.
-- `or` returns first success.
-- `or` all fail -> lexically ordered `AllFailed`.
-- timeout pattern with `or`.
-- signal receive + resume.
+- Check `ValueFailed` operations for absent unwrap and failed conversion.
+- Preserve the result of a pending status read across a crash and a later transition.
+- `and` returns `AndFailed` on branch failure. Inspect sibling state after resume.
+- `or` returns the first success, including after an earlier branch failed.
+- If every branch fails, `or` returns `OrFailed`. Complete branches in reverse order
+  and check `awaitables()` still returns a typed tuple in source order.
+- Distinguish a task win, a timer win and `OrFailed` in the timeout pattern.
+- Deliver a signal before registration, during suspension and across a restart.
+  Test duplicate messages and two competing receives of the same type.
 
 ## Risks and Safeguards
 
@@ -86,11 +89,11 @@ Safeguard:
 
 - explicit tests for domain vs infrastructure errors.
 
-Risk: non-deterministic cause ordering under concurrency.
+Risk: confusing completion order with branch order.
 
 Safeguard:
 
-- final ordering by source order, not runtime arrival order.
+- index each branch by its position in the source expression.
 
 ## Definition of Done
 

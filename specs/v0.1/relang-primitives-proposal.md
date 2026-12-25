@@ -1,91 +1,76 @@
 # ReLang Primitive Values (v0.1 profile)
 
-*Types de base et litteraux pour workflows durables*
+*Core values and literals for durable workflows*
 
 ---
 
 ## 1. Overview
 
-Les primitives v0.1 sont des valeurs:
-
-1. immuables,
-2. serializables,
-3. compatibles snapshot/resume.
-
-Types noyau:
-
-- `Int`
-- `Float`
-- `Bool`
-- `String`
-- `Bytes`
-- `Duration`
-- `Timestamp`
-- `Json`
-- `Unit`
-- `Failure`
-
-Les optionnels sont traites a part via `T?` + `none` (surface langage).
-
----
+The core value types are `Int`, `Float`, `Bool`, `String`, `Bytes`, `Duration`, `Timestamp`, `Json`, `Unit` and `Failure`. Their values are immutable and can be saved in snapshots. The [type system](relang-types-proposal.md) expresses absence with `T?` and `none`.
 
 ## 2. Numeric types
 
 ### 2.1 `Int`
 
-Entier signe 64-bit.
+An `Int` is a signed 64-bit integer.
 
-```relang
+```relang statements
 let a: Int = 42
 let b: Int = -17
 let c: Int = 1_000_000
 ```
 
-Operations usuelles: `+`, `-`, `*`, `/`, `%`, comparaisons.
+Arithmetic supports `+`, `-`, `*`, `/` and `%`. Integer division truncates toward zero.
+
+`Int.parse(s)` returns `Int?`. Invalid text and integers outside the signed 64-bit range produce `none`, allowing the caller to handle bad input as ordinary data.
+
+```relang statements
+let count: Int? = Int.parse("42")               // 42
+let invalid: Int? = Int.parse("forty-two")      // none
+let tooLarge: Int? = Int.parse("9223372036854775808")  // none
+```
 
 ### 2.2 `Float`
 
-Flottant IEEE 754 64-bit.
+A `Float` is an IEEE 754 binary64 value.
 
-```relang
+```relang statements
 let x: Float = 3.14
 let y: Float = -0.5
 let z: Float = 1.0e6
 ```
 
-Implicit widening: `Int` is promoted to `Float` in mixed-type operations (result is `Float`). Narrowing `Float` -> `Int` requires explicit `as`.
+Mixed numeric arithmetic and comparisons, including `==` and `!=`, promote the `Int` operand to `Float`. Large integers may lose precision. The remainder operator `%` requires two integers.
 
----
+The reverse conversion `x as Int` on a `Float` returns `Int | Failure`. Only finite, integral values in the signed 64-bit range convert successfully. A fractional value produces `ValueFailed` with operation `"convert"`. See [type conversion](relang-operators-proposal.md#81-type-conversion-as).
 
 ## 3. Scalars
 
 ### 3.1 `Bool`
 
-```relang
+```relang statements
 let ok: Bool = true
-let ko: Bool = false
+let failed: Bool = false
 ```
 
 ### 3.2 `String`
 
-```relang
+```relang statements
 let s: String = "hello"
 let msg: String = "order-${orderId}"
 ```
 
 ### 3.3 `Bytes`
 
-```relang
+```relang statements
 let payload: Bytes = b"\x01\x02\x03"
 ```
-
----
 
 ## 4. Time primitives
 
 ### 4.1 `Duration`
 
-```relang
+```relang statements
 let d1: Duration = 5s
 let d2: Duration = 200ms
 let d3: Duration = 2h
@@ -93,93 +78,61 @@ let d3: Duration = 2h
 
 ### 4.2 `Timestamp`
 
-```relang
+```relang statements
 let t: Timestamp = now()
-let deadline: Timestamp = now() + 30s
+let deadline: Timestamp = t + 30s
 ```
 
-v0.1:
-
-1. `now()` lit l'horloge UTC courante de la machine d'execution,
-2. les valeurs capturees avant checkpoint sont restaurees apres resume.
-
----
+`now()` reads the executing machine's current UTC clock. Recovery preserves any captured `Timestamp`. A fresh call after recovery can return a later time.
 
 ## 5. `Json`
 
-`Json` represente des donnees dynamiques serializables.
+`Json` represents serializable dynamic data. Use it for external interfaces such as HTTP and OpenAPI, or for metadata with a variable shape. Prefer records for stable domain data.
 
-```relang
+```relang statements
 let obj: Json = { "id": "u-1", "active": true }
 let arr: Json = [1, 2, 3]
 ```
 
-Usage recommande:
+An object literal with string keys defaults to `Json`. In a context expecting a [map](relang-collections-proposal.md#9-maps), the same syntax constructs a typed map. An array literal in a `Json` context represents a JSON array. In a list context it constructs a homogeneous list.
 
-1. interfaces externes (HTTP/OpenAPI),
-2. metadata flexible,
-3. eviter d'en faire un substitut systematique aux types domaine.
-
----
-
-## 6. `Unit`, optionnels et absence
+## 6. `Unit` and optional values
 
 ### 6.1 `Unit`
 
-`Unit` represente "pas de valeur metier utile".
+The singleton value `unit` has type `Unit`. A function without a meaningful result may declare `Unit` explicitly or rely on inference.
 
-```relang
+```relang program
 fn log(msg: String): Unit {
     print(msg)
 }
 ```
 
-### 6.2 Optionnels en surface
+### 6.2 Absence
 
-L'absence se modelise avec `T?` et `none`:
+Use `T?` and `none` in source code. The language exposes no `Some` or `None` constructors.
 
-```relang
+```relang statements
 let email: String? = none
 ```
 
-`Some/None` ne sont pas exposes en surface langage v0.1.
+## 7. `Failure`
 
----
+An awaited effect can produce a `Failure`. The [failure model](relang-failures-proposal.md) describes the sealed variants and their metadata. An expected domain outcome, such as a declined payment, belongs to the domain's result type.
 
-## 7. `Failure` (type noyau)
-
-`Failure` est le canal d'echec standard des effets awaites.
-
-```relang
+```relang statements
 match await http.get(url) {
     r: HttpResponse -> use(r)
     f: Failure -> handleFailure(f)
 }
 ```
 
-Le detail structurel de `Failure` est defini dans:
+## 8. Durability
 
-1. `relang-failures-proposal.md`
-2. `relang-spec-v0.1-canonique.md`
+Restoring a checkpoint restores the values it captured, including failure metadata and resolved results. See the [canonical specification](relang-spec-v0.1-canonique.md) for recovery around outstanding effects.
 
----
+## 9. Summary
 
-## 8. Durabilite
-
-Tous les primitifs ci-dessus sont snapshot-safe.
-
-- les valeurs sont capturees dans les checkpoints,
-- restaurees a l'identique au resume,
-- sans replay applicatif explicite du code deja franchi.
-
----
-
-## 9. Resume
-
-- Primitives v0.1: `Int`, `Float`, `Bool`, `String`, `Bytes`, `Duration`, `Timestamp`, `Json`, `Unit`, `Failure`.
-- Optionnels: `T?` + `none`.
-- Horloge `now()`: naturelle (wall-clock UTC), compatible snapshots.
-
----
-
-*End of v0.1 profile*
+- Numeric widening applies to arithmetic and comparison. Narrowing requires an explicit conversion.
+- `T?` includes `none`, while `Unit` has a single value `unit`.
+- Snapshots preserve captured values. New clock reads observe current UTC time.

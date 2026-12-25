@@ -11,7 +11,8 @@ IN:
 - type `*T`.
 - `await`.
 - runtime awaitable table.
-- checkpoint on suspension.
+- atomic creation and continuation persistence before dispatch.
+- checkpoints on suspension and observed status transitions.
 - resume from latest snapshot.
 
 OUT:
@@ -34,9 +35,9 @@ OUT:
    - status,
    - result/failure.
 2. Implement type check rule `await : *T -> T | Failure` (single awaitable only in S5).
-3. Implement runtime suspension:
-   - unresolved awaitable -> checkpoint,
-   - resume continues execution.
+3. Commit creation identity, arguments, pending entry and continuation
+   atomically before dispatch. Checkpoint observed status transitions and
+   unresolved waits before suspension.
 4. Define snapshot schema v1:
    - execution metadata,
    - serialized locals,
@@ -82,7 +83,9 @@ OUT:
 
 - `await` suspends and resumes correctly (single awaitable / sequential chains only).
 - already resolved results are not replayed.
-- locals are restored exactly.
+- locals and repeated references to one handle are restored exactly.
+- crash before the creation commit never causes dispatch.
+- crash after the creation commit restores the original handle and continuation.
 - snapshot corruption is detected with clear diagnostics.
 
 ## Risks and Safeguards
@@ -122,4 +125,4 @@ Mandatory before closure:
 
 - Set up the crash-injection harness.
 - Create golden traces for simple and sequential chained `await` scenarios (no `and/or` coordination).
-- Make CI fail if nominal run vs resumed run diverge.
+- Make CI fail on unexpected differences under the same controlled inputs and event order.

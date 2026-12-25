@@ -1,389 +1,349 @@
 # ReLang Execution Model
 
-*Snapshot-Based Durable Execution*
-
----
+**Informative v0.1 guide.** The [canonical specification](relang-spec-v0.1-canonique.md)
+and [failure model](relang-failures-proposal.md) define the contract.
+Examples assume the surrounding application supplies any referenced helpers.
+Host operations and testing sketches use text blocks.
 
 ## 1. Overview
 
-ReLang is a **durable execution language**. All code executes with durability guarantees: checkpoints, recovery, and reliable resume after failures.
+ReLang resumes a durable orchestration by restoring its last committed state.
+An action, timer, signal receive or spawned function returns a handle of type
+`*T`. Creating the handle starts the operation logically. The runtime can defer
+physical dispatch. The explicit expression `await t` yields a value of type
+`T | Failure` and may suspend the execution.
 
-**Core principles:**
-
-- **Everything is durable** — All execution state can be persisted and resumed
-- **Snapshot, not replay** — State is captured at checkpoints; resume restores state directly
-- **One function type, two calling modes** — `f()` runs inline, `spawn f()` runs in parallel
-- **Self-contained functions** — Functions access only parameters, enabling distribution
-- **Explicit effects** — Async operations return `*T` awaitable types (see [ReLang v0.1 Canonique](relang-spec-v0.1-canonique.md))
-
----
+An inline call shares the caller's execution. A spawned function runs as a
+child with its own execution identity. Both use the same language-level
+failure contract.
 
 ## 2. The Snapshot Model
 
 ### 2.1 Checkpoints
 
-Every `await` that may suspend creates a **checkpoint** — a snapshot of execution state.
+Consider a workflow with a dependent second operation.
 
-```relang
+```relang program
 fn example(): Int {
-    let a = await step1()    // checkpoint 1
-    let b = await step2(a)   // checkpoint 2
-    let c = await step3(b)   // checkpoint 3
-    a! + b! + c!
+    let a = await step1()!
+    let t = step2(a)
+    let b = await t!
+    a + b
 }
 ```
 
-The `await` keyword resolves an asynchronous operation and persists the result when suspension occurs. If execution fails after checkpoint 2, it resumes with `a` and `b` already available — `step1()` and `step2()` are not called again.
+Creating `t` atomically persists the operation's identity, inputs, effective
+policy, deadline if any, pending state and the continuation that holds
+its handle **before dispatch**. A crash immediately after that commit
+restores the existing operation. If
+`await t` suspends, its checkpoint retains the local `a` and the pending
+handle. Only a committed successful resolution supplies the value of `b`.
 
-At each checkpoint:
-1. Current local variable values are captured
-2. Execution position is recorded
-3. State is persisted to durable storage
+The runtime also checkpoints observed status transitions and long waits.
+It persists the outcome of an observation of a pending handle together with
+the continuation before dependent code runs. For example, after a committed
+`t.isResolved()` read of `false`, recovery preserves that result for the
+current branch even if `t` has since completed. A later read can see `true`.
+The runtime orders a racing transition and read consistently within the
+execution.
 
 ### 2.2 Resume Behavior
 
-On resume (after failure, restart, or migration):
+Resume validates the saved versions (§6), restores the continuation and
+reuses committed results. Local computation since the last durable point
+may run again. Output such as a log line may repeat. The runtime never
+dispatches a request again for a resolution already committed in the
+restored state.
 
-```
-Before failure:
-    checkpoint 1 ──► checkpoint 2 ──► [FAILURE]
+Dispatch or retry only while the operation is pending and its owner is live.
+A prior committed cancellation or closure prevents further dispatch.
 
-After resume:
-    [RESTORE checkpoint 2] ──► checkpoint 3 ──► complete
-```
+| Last known state at a crash | Recovery |
+|---|---|
+| Creation was never committed | No dispatch was permitted. The expression can run again. |
+| Creation was committed and the runtime can prove there was no dispatch | Schedule the original operation using its saved inputs and identity. Record the attempt before sending. |
+| The provider may have accepted the request but no durable outcome exists | Check the provider for a recorded result. Retry only under the conditions below. |
+| Resolution was committed | Restore the saved result or failure, even if the workflow had yet to await it. |
 
-- Execution resumes **from the last checkpoint**
-- No code is re-executed
-- Local variables have their captured values
-- Completed actions are not re-invoked
+For a payment, the provider may have applied the charge while its reply was
+lost. The durable request identity permits correlation. It cannot establish
+whether the provider applied the charge. Retry an uncertain operation only
+when the provider guarantees deduplication for the original key, payload,
+scope and retry window, or the operation is explicitly repeatable. Keep
+the same logical identity across attempts. Merely sending a key cannot
+guarantee deduplication by the remote service. Respect the attempt limit
+captured at creation. Its default is one attempt. On exhaustion, an unknown
+outcome still requires reconciliation.
 
-### 2.3 Comparison with Replay Systems
+When the result is unknown and no safe retry remains, the runtime parks
+the execution in `Suspended(OutcomeUnknown)`.
+An operator or runtime adapter must reconcile the request against the
+provider's records. Persist a known result or establish that dispatch is
+safe before continuing. A restart, timeout or cancellation request alone
+provides no such evidence.
 
-| Aspect | Snapshot Model (ReLang) | Replay Model (Temporal) |
-|--------|-------------------------|-------------------------|
-| **Resume** | Restore state, continue | Re-execute from start |
-| **Past actions** | Not re-invoked | Memoized results returned |
-| **Determinism** | Not strictly required | Strictly required |
-| **Code changes** | State-compatible changes OK | Any change can break |
-| **Performance** | O(1) resume | O(n) for n actions |
+### 2.3 Recovery by operation
+
+| Operation | Durable evidence and recovery |
+|---|---|
+| Action | Persist intent before dispatch and resolve once. Physical attempts depend on §2.2 and runtime policy. |
+| `spawn` | Reattach to the child selected by the original creation ordinal (§4.3). |
+| `timer` | Restore the original absolute `fireAt` and resolve an overdue pending timer without adding the duration again. |
+| `receive<T>()` | Restore accepted messages and pending receives. Commit consumption together with resolution to avoid delivering the same message twice. |
+| `and` / `or` | Restore branch handles and the committed decision, including winner or failure. Late sibling completions cannot change it. |
+
+Recovery cost depends on live state, pending work and the storage engine.
+Restoring a snapshot avoids executing the entire workflow history. It
+provides no fixed upper bound on restore time.
 
 ### 2.4 What Is Captured
 
-Each checkpoint captures:
+A checkpoint retains enough state to restore the current computation.
 
-| Component | Captured | Notes |
-|-----------|----------|-------|
-| Local variables | Yes | Serialized values |
-| Execution position | Yes | Which checkpoint |
-| `self.id` | Yes | Execution identity |
-| `now()` value | Yes | Wall-clock time when captured |
-| Pending awaitables | Yes | References to in-flight actions |
+| Component | Saved form |
+|---|---|
+| Execution | Identity, creation time, parent reference, lifecycle status and version metadata |
+| Continuation | Stack, locals, intermediate values and program counter |
+| Observations | Already captured clock values and status reads, logical counters for creation and randomness |
+| Awaitables | Internal identities, saved inputs, states, results or failures, composite branch references |
+| Timers and signals | Absolute deadlines, accepted signal IDs, buffered messages and pending receives |
 
-All local variables must be serializable. This is enforced by the type system.
+Ordinary data must be serializable recursively. Within an execution, a
+handle is a reference into that execution's awaitable table. Two references
+to the same pending action still identify one operation after restoration,
+including inside a collection such as `[*HttpResponse]`. Store enough
+information to reconstruct pending work without serializing host resources
+or live Truffle nodes.
 
----
+The compiler rejects any attempt to send a handle across an execution
+boundary, including inside a list, tuple or record passed to a child.
+Await it locally and transfer the serializable result instead.
 
 ## 3. Functions
 
 ### 3.1 Declaration
 
-```relang
-fn name(parameters): ReturnType {
-    body
+```relang program
+fn double(x: Int): Int {
+    x * 2
 }
+
+fn triple(x: Int) = x * 3
 ```
 
-Or with expression body:
-
-```relang
-fn name(parameters): ReturnType = expression
-```
-
-Return type annotations are optional — the compiler infers them.
-
-For detailed syntax, see [ReLang v0.1 Canonique](relang-spec-v0.1-canonique.md).
+A function can use a block or expression body. The compiler can infer its
+return type. See [Functions](relang-functions.md) for additional examples.
 
 ### 3.2 Self-Contained (No Scope Capture)
 
-Functions can only access their parameters — not variables from enclosing scope:
+A named function uses its own parameters and local bindings. It cannot
+capture a caller's local variable. Pass the required value explicitly
+so a child execution can receive its inputs on another worker.
 
-```relang
-let config = loadConfig()
-
-fn processOrder(orderId: String): OrderResult {
-    let rate = config.rate  // ERROR: cannot access 'config'
-}
-
-// Correct: pass everything as parameters
-fn processOrder(orderId: String, rate: Float): OrderResult {
-    let discount = price * rate  // OK
-}
+```relang program
+fn discount(price: Float, rate: Float): Float = price * rate
 ```
-
-**Why self-contained?**
-
-- Functions may run on different servers (when spawned)
-- All data must be serialized and passed explicitly
-- Explicit data flow aids debugging and understanding
 
 ### 3.3 Calling Modes
 
-**Inline call** — runs in current execution:
+An inline call shares the current execution and returns its result directly.
 
-```relang
-let total = calculateTotal(order.items)  // returns T directly
+```relang statements
+let total = calculateTotal(order.items)
 ```
 
-- Returns `T` directly
-- Shares `self.id` with caller
-- Runs in same execution context
+A spawned call returns a handle. The child may run on another worker.
 
-**Spawn call** — creates parallel execution:
-
-```relang
-let task = spawn processOrder("order-123")  // returns *T
-let result = await task!                     // await the result
+```relang statements
+let task = spawn processOrder("order-123")
+let result = await task!
 ```
-
-- Returns `*T` (awaitable)
-- Creates new execution context with own `self.id`
-- May run on a different server
 
 ### 3.4 Comparison: Inline vs Spawn
 
-| Aspect | `f()` (inline) | `spawn f()` (parallel) |
-|--------|----------------|------------------------|
-| **Returns** | `T` (direct value) | `*T` (awaitable) |
-| **Execution** | Same context | New context |
-| **`self.id`** | Inherits caller's | New unique id |
-| **Server** | Same as caller | May be different |
-| **Use case** | Helpers, sequential | Parallelism, distribution |
+| Aspect | `f()` (inline) | `spawn f()` (child) |
+|---|---|---|
+| Return | `T` | `*T` |
+| Identity | Caller's `self.id` | New `self.id` linked by `self.parentId` |
+| Failure | Propagates unchanged | A failed child yields `FunctionFailed` with its original failure in `cause` |
+| Inputs | May include local handles | Only transferable data |
+| Use case | Helpers, sequential work | Parallelism, distribution |
 
 ### 3.5 Execution Model Diagram
 
-```
+```text
 spawn call:
     Caller:     ──────●─────────────────────●──────►
                       │ spawn               │ await
                       ▼                     │
-    Spawned:          ════════════════════►─┘ (parallel execution)
+    Spawned:          ════════════════════►─┘
 
 inline call:
     Caller:     ──────[fn runs here]───────────────►
-                      (inline, same execution)
+                      (same execution)
 ```
 
 ### 3.6 Parallel Processing
 
-```relang
-// Spawn multiple parallel executions
+```relang statements
 let t1 = spawn processOrder("order-1")
 let t2 = spawn processOrder("order-2")
 let t3 = spawn processOrder("order-3")
-
-// All three run simultaneously
-let (r1 & r2 & r3) = await (t1 and t2 and t3)
+let (r1 & r2 & r3) = await (t1 and t2 and t3)!
 ```
 
----
+The scheduler can overlap these children. The result tuple follows source
+order. A failed branch yields `AndFailed`, which the trailing `!` propagates
+before destructuring.
 
 ## 4. Execution Context (`self`)
 
 ### 4.1 Properties
 
-Every execution has access to its context via `self`:
+Every execution has access to its context via `self`.
 
-```relang
+```relang program
 fn example(): Info {
     Info {
         id: self.id,
-        startedAt: self.startedAt,
+        createdAt: self.createdAt,
         parentId: self.parentId
     }
 }
 ```
 
 | Property | Type | Description |
-|----------|------|-------------|
-| `self.id` | `String` | Current execution id |
-| `self.startedAt` | `Timestamp` | When execution started |
-| `self.parentId` | `String?` | Parent execution id (`none` if root) |
+|---|---|---|
+| `self.id` | `String` | Current execution ID |
+| `self.createdAt` | `Timestamp` | When this execution was created |
+| `self.parentId` | `String?` | Parent execution ID or `none` at the root |
 
 ### 4.2 Context Inheritance
 
-```relang
-fn helper(): String {
-    self.id
-}
+```relang program
+fn helper(): String = self.id
 
 fn main(): Unit {
-    log(self.id)              // "exec-main-123"
-    log(helper())             // "exec-main-123" (inherited, inline)
-
+    log(self.id)
+    log(helper())          // same ID
     let task = spawn helper()
-    log(await task)          // "exec-helper-456" (new id, spawned)
+    let childId = await task!
+    log(childId)           // new ID
 }
 ```
 
-- Inline calls inherit `self` from caller
-- Spawned calls get a new `self` with new id
-- Spawned calls have `self.parentId` referencing the parent's `self.id`
-
 ### 4.3 Execution ID (Idempotency)
 
-TODO: function process ID should be deterministic based on parent id and a incrementing counter, to enable idempotent spawns and easier debugging.
+The runtime assigns a unique root execution ID. For each new operation it
+uses the execution ID and a fresh creation ordinal from a persisted,
+per-execution counter. Commit the counter advancement, operation identity,
+inputs and continuation together.
 
----
+For `spawn`, derive a stable child ID from the parent ID and that ordinal.
+The scheduler must create or reattach to that same child if delivery is
+retried. Repeated calls at one source position, such as loop iterations,
+receive distinct ordinals. Inline calls share the current counter.
 
 ## 5. Time Handling
 
 ### 5.1 Wall-Clock Time
 
-`now()` returns the **actual wall-clock time**:
+`now()` reads the executing machine's UTC clock.
 
-```relang
+```relang program
 fn example(): Duration {
-    let start = now()         // e.g., 10:00:00.001
-    await doWork()
-    let end = now()           // e.g., 10:00:05.342
-    end - start               // actual elapsed time
+    let start = now()
+    await doWork()!
+    let end = now()
+    end - start
 }
 ```
 
-Time values are captured in checkpoints like any other variable. On resume, the captured values are restored exactly.
+The difference includes time spent suspended and any wall-clock adjustments.
 
 ### 5.2 Resume and Time
 
-On resume, captured time values are restored, but new `now()` calls return current time:
-
-```relang
-fn example(): (Timestamp, Timestamp) {
-    let t1 = now()           // e.g., 10:00:00, captured in checkpoint
-    await action()           // checkpoint at 10:00:05
-    // [FAILURE AND RESUME AT 10:30:00]
-    let t2 = now()           // 10:30:00 — actual current time
-    (t1, t2)                 // (10:00:00, 10:30:00)
+```relang program
+fn sampleTimes(): Timestamp & Timestamp {
+    let t1 = now()           // 10:00, captured by the next checkpoint
+    await action()!
+    // Worker restarts and the workflow resumes at 10:30.
+    let t2 = now()
+    (t1 & t2)
 }
 ```
 
-- `t1` was captured before the checkpoint → restored as 10:00:00
-- `t2` is computed after resume → returns actual time 10:30:00
-
-This means code can detect that time has passed during a failure/resume cycle, which is important for deadline handling and business logic.
+The restored local `t1` still holds 10:00. The new read `t2` sees 10:30.
+A clock read that had yet to reach a durable point may be evaluated again.
 
 ### 5.3 Timer
 
-```relang
-timer(5s)              // wait 5 seconds
-timer(deadline)        // wait until timestamp
+```relang statements
+let afterDelay = timer(5s)
+let atDeadline = timer(deadline)
 ```
 
----
+At creation, the runtime saves an absolute deadline for each timer. In the
+first case it computes `fireAt = now() + 5s` once. In the second it records
+the supplied timestamp. [Timers](relang-timers-proposal.md) explains how
+to distinguish a timer win from a failed race.
 
 ## 6. State Compatibility
 
-### 6.1 Safe Code Changes
+### 6.1 Version identity
 
-Unlike replay systems, ReLang allows certain code changes without breaking existing executions:
+The runtime assigns an immutable `codeVersion` to the compiled module set,
+including linked action signatures, and records it with each execution.
+A deployment must retain a mapping from that identity to the corresponding
+build. Changed compiled modules require
+a new identity. Editing an unexecuted path, inserting code after a checkpoint
+or preserving field names grants no exception to the version check.
 
-**Safe changes:**
-- Adding new code after the last checkpoint
-- Changing code that hasn't executed yet
-- Adding new variables after checkpoints
-- Bug fixes in unexecuted code paths
+### 6.2 Resume decisions
 
-```relang
-// Original
-fn process(): Result {
-    let a = await step1()
-    step2(a)  // bug here
-}
+| Saved state and available worker | Decision |
+|---|---|
+| Same `codeVersion` and supported state format | Restore the execution. A pending wait still needs its event. |
+| Different `codeVersion` without explicit migration, including an unrelated compiled edit | Refuse resume with `IncompatibleCode` and preserve the original snapshot and execution state. |
+| Same `codeVersion`, unsupported or corrupt state | Reject restoration with a diagnostic before running user code. |
 
-// Fixed — safe if execution hasn't reached step2
-fn process(): Result {
-    let a = await step1()
-    step2Fixed(a)  // fix applied
-}
-```
+A refused resume is a runtime response. It cannot become a workflow
+`Failure` or overwrite the recorded outcome of an action. Include the
+required and offered versions in the diagnostic.
 
-### 6.2 Breaking Changes
+### 6.3 Operating across deployments
 
-Changes that affect captured state can break resume:
-
-**Breaking changes:**
-- Removing or renaming captured variables
-- Changing types of captured variables
-- Reordering checkpoints
-
-```relang
-// Original
-fn process(): Result {
-    let order = await fetchOrder()
-    let payment = await processPayment(order)
-    // checkpoint has: order, payment
-}
-
-// Breaking — removes 'order' which is in checkpoint
-fn process(): Result {
-    let payment = await processPayment(await fetchOrder()!)!
-    // checkpoint doesn't match
-}
-```
-
-### 6.3 Versioned State Migration
-
-For breaking changes, use version-aware state migration:
-
-```relang
-@stateVersion(2)
-fn process(): Result {
-    // Runtime checks state version and migrates if needed
-    let order = await fetchOrder()!
-    let payment = await processPayment(order)!
-    OrderResult { order, payment }
-}
-```
-
----
+Route new executions to the new build and retain the previous build until
+its existing executions terminate. If a worker refuses a snapshot, use
+`describe` to identify the required build and restore that worker version.
+Never start a second payment workflow as a substitute for resuming the first.
+An explicit migration is a runtime extension. It must create and validate
+compatible state before switching builds. v0.1 offers no automatic migration
+or portable source annotation that makes a different compiled module set safe.
 
 ## 7. Random Numbers
 
-### 7.1 Seeded Randomness
+The runtime derives deterministic random values from `self.id` and a logical
+counter. It saves the counter and any live results in the snapshot. Restoring
+a captured variable consumes no additional random value.
 
-Random values are seeded from execution context and captured in checkpoints:
-
-```relang
-fn example(): Int {
-    let value = random()           // seeded from self.id + position
-    await action()                 // checkpoint captures 'value'
-    // After resume: value is restored, not regenerated
+```relang program
+fn sample(): Float {
+    let value = random()
+    await action()!
     value
 }
 ```
-
-### 7.2 Random Functions
-
-```relang
-random()              // Float 0.0..1.0
-randomInt(0, 100)     // Int in range
-randomChoice(list)    // Element from list
-```
-
----
 
 ## 8. File Structure
 
 ### 8.1 File Contents
 
-A ReLang file contains declarations only:
-- **Functions (`fn`)**: reusable units of work
-- **Types / sealed types / imports**
+A `.relang` module contains declarations and explicit imports. Its functions
+hold executable statements.
 
-Top-level executable statements are not part of v0.1.
-
-```relang
-// orders.rl
-
+```relang program
+// orders.relang
 fn processOrder(orderId: String): OrderResult {
     let order = await fetchOrder(orderId)!
     let total = calculateTotal(order.items)
@@ -398,190 +358,187 @@ fn calculateTotal(items: [Item]): Int {
 
 ### 8.2 Starting an Execution
 
-Executions are started by the runtime by targeting a function (module + function + args), for example:
+A host can target an entry function with serializable arguments. For example,
+the following uses runtime pseudocode.
 
 ```text
 runtime.start(module="orders", function="processOrder", args=["order-123"])
 ```
 
-- The entrypoint is an explicit function call, not top-level script code
-- Checkpoint/resume semantics apply to that function execution
-
 ### 8.3 Importing Functions
 
-```relang
-import orders
+```relang program
+import processOrder, OrderResult from orders
 
-let result = await spawn orders.processOrder("order-123")!
+fn submit(): OrderResult {
+    await spawn processOrder("order-123")!
+}
 ```
 
-- All functions are importable
-- Caller decides whether to spawn or call inline
-
----
+Only public functions are visible to other modules. Callers choose
+whether to call inline or spawn.
 
 ## 9. Child Executions
 
 ### 9.1 Spawning Children
 
-```relang
+```relang program
 fn parent(): Result {
-    // Each spawn creates a child execution
     let child1 = spawn childFn("arg1")
     let child2 = spawn childFn("arg2")
-
     let (r1 & r2) = await (child1 and child2)!
     combine(r1, r2)
 }
 
 fn childFn(arg: String): ChildResult {
-    // self.parentId = parent's self.id
     log("Parent: ${self.parentId}")
-    // ... work ...
+    process(arg)
 }
 ```
 
-### 9.2 Properties
+### 9.2 Ownership and cancellation
 
-- Child has its own `self.id`
-- Child has its own checkpoint history
-- Child can outlive parent (if not cancelled)
-- Child's `self.parentId` references parent's `self.id`
+Every child has its own durable state. The creating execution owns its
+outstanding handles. Returning from an inline helper keeps the same owner.
+When the owner completes, fails or is canceled, the runtime requests
+best-effort cancellation of its outstanding work, including unawaited
+children. A child may still finish after its parent. There is no detached
+spawn or shielding primitive in v0.1.
 
----
+Coordination can also request cancellation of pending losers or siblings.
+A committed result remains final. `and` reports `AndFailed` promptly and
+retains sibling handles as described in the [failure model](relang-failures-proposal.md).
+A child that ends in `Canceled` yields `FunctionCanceled` to a waiting parent.
+An unhandled failure within that child instead yields `FunctionFailed`
+with the child failure in `cause`.
 
-## 10. Annotations
+## 10. Execution lifecycle and runtime controls
 
-### 10.1 Execution ID
+An execution has its own lifecycle, distinct from the state of any one
+[awaitable](relang-lifecycle-proposal.md).
 
-```relang
-@executionId("order-${orderId}")
-fn processOrder(orderId: String): Result {
-    // idempotent by order ID
-}
-```
+| Execution state | Transition |
+|---|---|
+| `Running` | Start or resume runnable work. An unresolved wait can suspend it. |
+| `Suspended(reason)` | A pending event or an uncertain external outcome prevents progress. A committed resolution can make the execution runnable again. |
+| `Completed(value)` | The entry function returned successfully. |
+| `Failed(failure)` | A failure reached the execution boundary unhandled. |
+| `Canceled` | A runtime cancellation request took effect before another terminal outcome. |
 
-### 10.2 State Version
+The last three states are terminal. Concurrent completion and cancellation
+have a single durable winner. Sending a cancellation request alone does
+not establish which outcome won. Use `describe` to check the committed state.
 
-```relang
-@stateVersion(2)
-fn process(): Result {
-    // enables state migration for breaking changes
-}
-```
+The operation names below describe the portable behavior. Wire format,
+transport, authorization and management interfaces are runtime-specific.
 
----
+| Host operation | Observable contract |
+|---|---|
+| `start(module, function, args)` | Validate the entry point and arguments, durably create a root execution and return its ID. |
+| `signal(executionId, signalId, payload)` | Acknowledge durable acceptance. While the execution record is retained, an identical retry receives the same acknowledgement even after termination. Reject conflicting reuse of the ID and new signals for a terminal execution. |
+| `cancel(executionId)` | Request best-effort cancellation. Repeated requests cannot reopen an execution or replace a terminal result. |
+| `describe(executionId)` | Report identity, code version and committed state. Include suspension reason and outstanding wait IDs while suspended, or the terminal outcome once closed. |
+| `resume(executionId)` | Check compatibility, recover the saved continuation and continue when runnable. A pending wait remains pending. Refuse an incompatible build without changing the execution. |
+
+The runtime rejects unknown targets. See [Signals](relang-signals-proposal.md)
+for delivery, ordering and consumption. A host may request cancellation
+directly. The runtime can also request it on behalf of an owner or a
+composite (§9.2). v0.1 excludes a language-level cancellation command,
+general query handlers and a portable API for reading a worker's locals.
 
 ## 11. Debugging and Testing
 
+These optional **tooling sketches** use pseudocode. They are outside the
+v0.1 language grammar and portable host interface. Run experiments against
+isolated copies with simulated effects to avoid contacting live providers.
+
 ### 11.1 Checkpoint Inspection
 
-```relang
-// In debugger or admin console
+```text
 inspect(executionId, checkpointNumber)
-// Returns: { variables: {...}, position: 5, time: "..." }
 ```
+
+A debugger can expose the saved variables, program counter, time and pending
+operations that a particular runtime retains for inspection.
 
 ### 11.2 State Replay (Debug Only)
 
-```relang
-// Debug tool
+```text
 replayFrom(executionId, checkpoint: 3, overrides: { order: modifiedOrder })
 ```
 
+Changing inputs deliberately forks the test scenario. Production resume
+always uses the committed state of the existing execution.
+
 ### 11.3 Checkpoint Testing
 
-```relang
+```text
 test "resume produces same result" {
     let exec = startExecution(myFn, params)
     advanceTo(exec, checkpoint: 2)
-
     let state = captureState(exec)
     let result1 = completeExecution(exec)
-
     let resumed = resumeFrom(state)
     let result2 = completeExecution(resumed)
-
     assert result1 == result2
 }
 ```
 
+Hold clocks, external responses and event order fixed for an equality test.
+
 ### 11.4 Failure Injection
 
-```relang
-test "handles failure at checkpoint 2" {
-    let exec = startExecution(myFn, params)
-    injectFailureAt(exec, checkpoint: 2)
-
-    let result = runToCompletion(exec)
-    assert result.checkpointCount > 2  // resumed and continued
+```text
+test "lost acknowledgement does not cause a second unkeyed charge" {
+    let provider = fakeProvider(deduplication: false)
+    let exec = startExecution(chargeOnce, provider)
+    crashAfterProviderAccepts(exec)
+    let resumed = resumeOnFreshWorker(exec)
+    assert describe(resumed).state == Suspended(OutcomeUnknown)
+    assert provider.chargeCount == 1
 }
 ```
 
----
+Repeat with guaranteed provider deduplication. Count physical attempts,
+provider-side effects and results observed by the workflow separately.
 
 ## 12. Best Practices
 
 ### 12.1 Checkpoint Frequency
 
-More checkpoints = more durability, more storage. Fewer = less overhead, more re-work on failure.
+Create independent operations before awaiting their results when concurrent
+execution is appropriate. A single source-level `await` may involve several
+durable writes for creation, status transitions and suspension.
 
-```relang
+```relang program
 fn example(): Result {
-    // Each await that blocks creates a checkpoint
-    let a = await step1()     // checkpoint
-    let b = await step2()     // checkpoint
-    let c = await step3()     // checkpoint
-
-    // Batch if steps are fast and failure is rare
-    let (a & b & c) = await (step1() and step2() and step3())  // single checkpoint
+    let (a & b & c) = await (step1() and step2() and step3())!
+    combine(a, b, c)
 }
 ```
 
 ### 12.2 State Size
 
-Keep captured state small:
+Measure restore time against captured data and pending operations. A stable,
+versioned reference can replace a large object when the runtime can retrieve
+the same data after a restart.
 
-```relang
-// Large state — avoid
-fn example(): Result {
-    let allData = await fetchAllData()!  // 10MB captured
-    process(allData)
-}
-
-// Smaller state — preferred
-fn example(): Result {
-    let dataRef = await fetchDataReference()!  // small reference
-    let data = await loadData(dataRef)!        // load when needed
+```relang program
+fn processByReference(): Result {
+    let dataRef = await fetchDataReference()!
+    let data = await loadData(dataRef)!
     process(data)
 }
 ```
 
----
-
 ## 13. Summary
 
 | Aspect | Behavior |
-|--------|----------|
-| **Checkpoints** | Created at suspension points (`await` that blocks, long waits) |
-| **Resume** | Restore state from checkpoint, continue |
-| **Re-execution** | None — state is restored |
-| **Time** | Wall-clock; captured values restored on resume |
-| **Actions** | Completed actions not re-invoked |
-| **Code changes** | Safe if state-compatible |
-| **Variables** | Must be serializable |
-| **Functions** | Self-contained, can be spawned |
-| **`self`** | Execution identity and metadata |
-
-**Core guarantee**: Execution can be interrupted at any checkpoint and reliably resumed with the exact same state.
-
----
-
-## See Also
-
-- [ReLang v0.1 Canonique](relang-spec-v0.1-canonique.md) — Normative language/runtime surface
-- [ReLang Failure Model](relang-failures-proposal.md) — Causal failure envelope and propagation rules
-
----
-
-*End of specification*
+|---|---|
+| Checkpoints | Preserve creation, resolution, suspension and observations that affect continuation. |
+| Resume | Restore recorded state. Computation after the last commit may run again. |
+| Actions | Reuse recorded outcomes and reconcile uncertain requests. |
+| Code changes | Match the saved compiled module identity before restoring. |
+| Data | Reconstruct local handle aliases and transfer only serializable, handle-free values across executions. |
+| Functions | Call inline or spawn a child with its own identity and state. |
+| Cancellation | Request cancellation of pending work on owner termination. Late results cannot change a terminal execution. |

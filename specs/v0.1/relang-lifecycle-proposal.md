@@ -1,94 +1,44 @@
-# ReLang Awaitable Lifecycle (v0.1 profile)
+# ReLang awaitable lifecycle
 
-*Introspection minimale des awaitables dans un modele snapshot-first*
+An awaitable has one owner execution. The [execution model](relang-execution-model.md) describes the lifecycle of that execution and the runtime operations for inspecting it. This guide describes the state of a single handle inside its owner.
 
----
+## 1. States
 
-## 1. Overview
+| State | `isResolved()` | `isSucceeded()` | `isFailed()` | Result of `await t` |
+|---|---|---|---|---|
+| `Pending` | false | false | false | Suspend until resolution |
+| `Succeeded` | true | true | false | Stored success value |
+| `Failed` | true | false | true | Stored `Failure` |
 
-Un awaitable passe par des etats de cycle de vie observables.
+A pending handle can reach one terminal state. The runtime persists the transition, result and resolution timestamp before exposing them. Later deliveries cannot replace a terminal result. A pending action with an uncertain external outcome keeps its handle while the runtime reconciles that outcome.
 
-Objectif v0.1:
+## 2. Read-only inspection
 
-1. introspection simple et stable,
-2. pas de changement du contrat de typage (`await : *T -> T | Failure`),
-3. compatibilite resume/snapshot.
+The built-in operations below inspect local state without sending an external request. The signatures use `T` for the success type of the handle.
 
----
-
-## 2. Etats
-
-Etats conceptuels:
-
-1. `Pending` (en cours),
-2. `Succeeded` (resolu en succes),
-3. `Failed` (resolu en echec).
-
-`Succeeded` et `Failed` sont terminaux.
-
----
-
-## 3. API d'introspection (lecture seule)
-
-```relang
-t.isResolved(): Bool
-t.isSucceeded(): Bool
-t.isFailed(): Bool
-
-t.id: String
-t.createdAt: Timestamp
-
-t.resolvedAt(): Timestamp?
-t.data(): T?
-t.failure(): Failure?
+```text
+t.isResolved()  -> Bool
+t.isSucceeded() -> Bool
+t.isFailed()    -> Bool
+t.resolvedAt()  -> Timestamp?
+t.data()        -> T?
+t.failure()     -> Failure?
 ```
 
-Regles:
+Primitive handles also expose `t.id: String` and `t.createdAt: Timestamp`. The runtime keeps a composite's identity internal. Its children can be inspected with [typed coordination helpers](relang-failures-proposal.md).
 
-1. API en lecture seule,
-2. aucun effet externe,
-3. aucune mutation d'etat par introspection.
+- `resolvedAt()` returns `none` while pending.
+- `data()` returns the success value on success and `none` otherwise. A successful optional result can itself be `none`. Use `isSucceeded()` to distinguish that case.
+- `failure()` returns the recorded failure only in the failed state and `none` otherwise.
 
----
+## 3. Ordering reads and recovery
 
-## 4. Semantique
+The runtime serializes each observation with status transitions. When a read observes a pending handle, it commits the observed result and continuation before executing dependent code. A transition that commits first is visible to the read. A transition that commits later cannot change the value already returned. Two distinct reads may see different states.
 
-### 4.1 Coherence locale
-
-- avant resolution: `isResolved() == false`
-- apres succes: `isResolved() == true`, `isSucceeded() == true`, `data() != none`
-- apres echec: `isResolved() == true`, `isFailed() == true`, `failure() != none`
-
-### 4.2 Relation avec `await`
-
-`await t` reste la frontiere canonique pour consommer le resultat.
-
-```relang
-let r = await t
-match r {
-    v: User -> use(v)
-    f: Failure -> handleFailure(f)
-}
-```
-
----
-
-## 5. Resume et snapshots
-
-1. l'etat de resolution est persiste dans les snapshots,
-2. apres reprise, les awaitables deja resolus restent resolus,
-3. `data()` / `failure()` restent coherents avec l'etat restaure.
-
----
-
-## 6. Exemples
-
-### 6.1 Polling non bloquant
-
-```relang
+```relang statements
 let t = http.get(url)
-
-if t.isResolved() {
+let ready = t.isResolved()
+if ready {
     match await t {
         r: HttpResponse -> use(r)
         f: Failure -> handleFailure(f)
@@ -98,32 +48,32 @@ if t.isResolved() {
 }
 ```
 
-### 6.2 Diagnostic simple
+Consider a crash after a read of `false`.
 
-```relang
-let t = spawn processOrder(orderId)
+1. The runtime commits `false` and the continuation of the read. The pending request can resolve before the branch runs.
+2. If the worker crashes, the saved observation still selects the `else` branch. A fresh read may now return `true`.
+3. If `doOtherWork()` already created another action, the saved creation and continuation let the runtime reuse that handle. [Action recovery](relang-actions-proposal.md#9-durability-of-action-results) governs any unresolved dispatch.
 
-if t.isFailed() {
-    let f = t.failure()
-    // correlation via failure.id et observabilite runtime
+A crash before committing the read can cause the runtime to evaluate it again. In that case no dependent workflow code has run. The recovered read may see a later resolution.
+
+## 4. Cancellation and ownership
+
+A cancellation request leaves the handle pending until the runtime records an outcome. The first terminal result wins. A canceled action, timer or receive produces `ActionCanceled`. A canceled child execution produces `FunctionCanceled`. A child that instead propagates an action failure terminates with that failure and its parent observes `FunctionFailed`.
+
+A composite can resolve before all siblings settle. Best-effort cancellation never rewrites an already committed outcome. Departure from an inline function does not close the execution. On execution termination, the runtime requests cancellation of its outstanding work, including unawaited handles and children. External work can continue despite that request.
+
+## 5. Diagnostics
+
+```relang statements
+let task = spawn processOrder(orderId)
+match task.failure() {
+    f: Failure -> log(f.meta.id)
+    none -> continueWork()
 }
 ```
 
----
+Use `f.meta.id` to look up runtime diagnostics. Matching a language failure requires no access to those reports.
 
-## 7. Frontiere langage/runtime
+## 6. Summary
 
-- contrat langage: `Failure` (portable)
-- details machine (host, worker, pod, trace): runtime observability reliee par `failure.id`
-
----
-
-## 8. Resume
-
-- lifecycle = introspection minimale lecture seule
-- `await` reste l'API principale de consommation
-- etats et resultats restores via snapshots
-
----
-
-*End of v0.1 profile*
+Use `await` to consume a result and status reads to inspect it. Checkpoints preserve committed observations, handle references and terminal outcomes. A later read can see progress without changing a previous branch decision.

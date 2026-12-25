@@ -6,7 +6,7 @@
 
 ## 1. Overview
 
-ReLang operators are divided into categories:
+Each category of operators has a distinct purpose.
 
 | Category | Purpose |
 |----------|---------|
@@ -76,10 +76,7 @@ ReLang operators are divided into categories:
 | `>` | Greater than | `a > b` |
 | `>=` | Greater than or equal | `a >= b` |
 
-**Comparison rules:**
-- Mixed `Int`/`Float` comparisons are allowed via implicit widening (`Int` promoted to `Float`)
-- Structural equality for composite types
-- See [Equality Semantics](relang-equality-proposal.md) for details
+Mixed `Int` and `Float` operands undergo numeric widening for all six operators. For example, `42 == 42.0` is true. Widening can lose precision for large integers. Comparing disjoint nonnumeric types such as `Int` and `String` is a compile error. [Equality](relang-equality-proposal.md) describes comparisons inside the same union or sealed type.
 
 ---
 
@@ -93,7 +90,7 @@ ReLang operators are divided into categories:
 | `or` | Logical OR | Yes — `b` not evaluated if `a` is true |
 | `not` | Logical NOT | N/A |
 
-```relang
+```relang statements
 let result = isValid and isActive
 let fallback = primary or secondary
 let inverted = not enabled
@@ -101,7 +98,7 @@ let inverted = not enabled
 
 ### 4.2 Type-Based Disambiguation
 
-`and`/`or` behavior depends on operand types:
+The behavior of `and` and `or` depends on operand types.
 
 | Operands | Interpretation | Result |
 |----------|----------------|--------|
@@ -110,7 +107,7 @@ let inverted = not enabled
 | `*A and *B` | Coordination (all) | `*(A & B)` |
 | `*A or *B` | Coordination (race) | `*(A \| B)` |
 
-Mixed operand types are a compile error.
+A Boolean and a handle cannot be combined. Handles may have different success types. Parsing uses the same precedence in both modes. Type checking then selects Boolean logic or coordination.
 
 ---
 
@@ -120,15 +117,15 @@ For awaitable types only.
 
 | Operator | Description | Result Type |
 |----------|-------------|-------------|
-| `and` | All must succeed (fail-fast) | `*(A & B)` |
+| `and` | All must succeed, otherwise `AndFailed` | `*(A & B)` |
 | `or` | First success wins (fail-last) | `*(A \| B)` |
 
-```relang
+```relang statements
 let both: *(User & Orders) = getUser() and getOrders()
-let any: *(Primary \| Fallback) = tryPrimary() or tryFallback()
+let any: *(Primary | Fallback) = tryPrimary() or tryFallback()
 ```
 
-See [ReLang v0.1 Canonique](relang-spec-v0.1-canonique.md) for full `await` semantics.
+The first success wins a race. If every branch fails, the result of `await` is `OrFailed`. A timer winning the race is a successful `Timestamp`, distinct from aggregate failure. [Union normalization](relang-types-proposal.md#42-union-normalization) keeps just one copy of each alternative. For two `*T` operands, `or` returns `*T` with no branch tag. See [the canonical specification](relang-spec-v0.1-canonique.md) for recovery and cancellation.
 
 ---
 
@@ -136,25 +133,25 @@ See [ReLang v0.1 Canonique](relang-spec-v0.1-canonique.md) for full `await` sema
 
 ### 6.1 Product Type (`&`)
 
-Constructs tuples/products:
+Parenthesized expressions separated by `&` form a tuple. The same separator joins product types.
 
-```relang
+```relang statements
 let pair: Int & String = (42 & "hello")
 let triple: Int & String & Bool = (1 & "a" & true)
 ```
 
-See `relang-tuples-proposal.md` for tuple/product canonical rules and destructuring.
+See [tuples](relang-tuples-proposal.md) for grouping and destructuring.
 
 ### 6.2 Sum Type (`|`)
 
-Declares alternatives (in types):
+Use `|` to declare alternatives in a type.
 
-```relang
+```relang statements
 let value: Int | String = 42
 let result: Success | Failure = getResult()
 ```
 
-**Note**: `|` in type position declares alternatives. Values inhabit one variant.
+A value inhabits one alternative. The token `|` is available in types only.
 
 ---
 
@@ -162,7 +159,7 @@ let result: Success | Failure = getResult()
 
 ### 7.1 Member Access (`.`)
 
-```relang
+```relang statements
 user.name
 user.address.city
 list.length()
@@ -170,28 +167,30 @@ list.length()
 
 ### 7.2 Index Access (`[]`)
 
-```relang
+```relang statements
 list[0]             // first element
 list[-1]            // last element
-map["key"]          // key lookup
+map["key"]          // V? for Map<String, V>, none if missing
 ```
 
 ### 7.3 Safe Index Access (`[]?`)
 
-Returns optional:
+Safe list access returns an optional.
 
-```relang
+```relang statements
 list[0]?            // first element or none
 list[100]?          // none if out of bounds
 ```
 
-### 7.4 Method Call (`()`)
+### 7.4 Calls (`()`)
 
-```relang
+```relang statements
 str.toUpperCase()
 list.map { x -> x * 2 }
-await user
+process(user)
 ```
+
+Dotted calls refer to built-in operations or qualified names. User functions are declared at module scope.
 
 ---
 
@@ -199,19 +198,39 @@ await user
 
 ### 8.1 Type Conversion (`as`)
 
-| Syntax | Result | On failure |
-|--------|--------|------------|
-| `x as T` (safe) | `T` | N/A |
-| `x as T` (unsafe) | `T \| Failure` | Returns Failure |
-| `x as! T` | `T` | Raises Failure |
-| `x as? T` | `T?` | Returns none |
+The compiler chooses a conversion from the static source and target types. The expected result type and the particular input value never change that choice.
 
-```relang
-let f: Float = 42 as Float          // safe widening
-let u: User | Failure = data as User // unsafe conversion
-let u: User = data as! User          // force (raises on failure)
-let u: User? = data as? User         // optional (none on failure)
+| Source and target | Classification | Result of `x as T` |
+|---|---|---|
+| Same normalized type | Identity | `T` |
+| `Int` to `Float` | Total, possibly rounded | `Float` |
+| `Float` to `Int` | Checked | `Int \| Failure` |
+| `Json` to a supported record | Checked | `T \| Failure` |
+| Any other pair | Unsupported | Compile error |
+
+A `Float` converts to `Int` only if it is finite, integral and in the range from −2⁶³ inclusive to 2⁶³ exclusive. Fractions are rejected even when truncation would produce an in-range integer.
+
+To decode a record, use a JSON object with fields compatible with the declaration. Match keys by field name and ignore extra keys. Decode strings, Booleans and numbers into the corresponding `String`, `Bool`, `Int` or `Float` fields, applying the integral and range checks for `Int`. Preserve `Json` fields as JSON values. Apply the same rules recursively to nested records and lists. An omitted or null optional field becomes `none`. A missing required field or a mismatched value fails the conversion. A target that cannot be decoded by these rules, such as a record containing a handle, is rejected at compile time.
+
+For a checked conversion, `as` returns a fresh `ValueFailed` with `operation = "convert"` on bad input. `as!` propagates that failure and `as?` returns `none`. On success the forced form returns `T` and the optional form returns the value as `T?`. An unsupported pair is rejected even with `as!` or `as?`.
+
+```relang statements
+let f: Float = 42 as Float
+let count: Int | Failure = 3.0 as Int  // 3
+let bad: Int | Failure = 3.5 as Int    // ValueFailed
+let missing: Int? = 3.5 as? Int        // none
+// let invalid = true as Int           // Compile error
 ```
+
+```relang program
+type User { id: String, email: String? }
+
+fn decode(data: Json): User | Failure {
+    data as User
+}
+```
+
+For `{ "id": "u1" }`, `decode` produces a `User` with `email = none`. For `{ "id": 7 }`, it returns `ValueFailed`. To parse decimal text, use `Int.parse(s)`, which returns `Int?`.
 
 ### 8.2 Type Test (`is`)
 
@@ -224,7 +243,7 @@ Tests whether a value is of a specific type. Enables flow-sensitive type narrowi
 
 #### Basic Usage
 
-```relang
+```relang statements
 let value: Int | String = getData()
 
 if (value is Int) {
@@ -238,13 +257,13 @@ if (value is Int) {
 
 #### Flow-Sensitive Narrowing
 
-After an `is` check, the type is narrowed in the appropriate scope:
+After an `is` check, the type is narrowed in the appropriate scope.
 
-```relang
+```relang statements
 let r: Data | Failure = await task
 
 if (r is Failure) {
-    print("Failed: ${r.kind}")  // r: Failure
+    print("Failure ${r.meta.id}")  // r: Failure
     return
 }
 // r: Data here (Failure eliminated)
@@ -253,7 +272,7 @@ print("Got: ${r}")
 
 #### Negation
 
-```relang
+```relang statements
 if (r is not Failure) {
     // r: Data
     use(r)
@@ -262,11 +281,11 @@ if (r is not Failure) {
 
 #### With Complex Unions
 
-```relang
+```relang statements
 let role: User | Admin | Guest = getRole()
 
 if (role is Admin) {
-    role.adminPowers()  // role: Admin
+    useAdminPowers(role)  // role: Admin
 } else {
     // role: User | Guest
 }
@@ -274,7 +293,7 @@ if (role is Admin) {
 
 ### 8.3 Type Test (in patterns)
 
-```relang
+```relang statements
 match value {
     i: Int -> "integer"
     s: String -> "string"
@@ -288,33 +307,33 @@ match value {
 
 ### 9.1 Safe Navigation (`?.`)
 
-```relang
+```relang statements
 user?.address?.city     // none if any step is none
 ```
 
 ### 9.2 Null Coalescing (`??`)
 
-```relang
+```relang statements
 name ?? "Anonymous"     // default if none
 ```
 
 ### 9.3 Force Unwrap (`!`)
 
-```relang
-value!                  // propagates if none or Failure
+```relang statements
+value!                  // propagates Failure, or ValueFailed on absent optional
 await task!             // await and unwrap (special rule)
 data as! User           // force conversion
 ```
 
-**Special rule for `await`**: A trailing `!` after an `await` expression applies to the await result:
+A trailing `!` after an `await` expression applies to the await result.
 
-```relang
+```relang statements
 await expr!             // parsed as: (await expr)!
 await http.get(url)!    // await, then unwrap
 await (t1 and t2)!      // await coordination, then unwrap
 ```
 
-This avoids requiring parentheses for the common "await and propagate" pattern.
+When the static type is `T? | Failure`, `!` removes the `Failure` alternative and leaves `T?`. An absent successful result stays `none`. Unwrapping that optional separately creates `ValueFailed` with `operation = "unwrap"` on absence. See [null safety](relang-null-safety-proposal.md#37-unwrapping-an-await-result).
 
 ---
 
@@ -322,19 +341,19 @@ This avoids requiring parentheses for the common "await and propagate" pattern.
 
 ### 10.1 Exclusive Range (`..`)
 
-```relang
+```relang statements
 0..5        // 0, 1, 2, 3, 4
 ```
 
 ### 10.2 Inclusive Range (`..=`)
 
-```relang
+```relang statements
 0..=5       // 0, 1, 2, 3, 4, 5
 ```
 
 ### 10.3 In Slicing
 
-```relang
+```relang statements
 list[1..3]      // elements at index 1, 2
 list[1..=3]     // elements at index 1, 2, 3
 list[2..]       // from index 2 to end
@@ -345,38 +364,38 @@ list[..3]       // from start to index 2
 
 ## 11. Precedence Table
 
-From highest to lowest precedence:
+The expression grammar uses the following order, highest first. A token has the same precedence for every operand type.
 
-| Level | Operators | Associativity | Description |
-|-------|-----------|---------------|-------------|
-| 1 | `.` `[]` `()` | Left | Access |
+| Level | Operators | Grouping | Purpose |
+|-------|-----------|----------|---------|
+| 1 | `.` `?.` `[]` `[]?` `()` | Left to right | Access and calls |
 | 2 | `!` | Postfix | Force unwrap |
 | 3 | `-` (unary) `not` | Right | Unary |
 | 4 | `as` `as!` `as?` | Left | Type conversion |
 | 5 | `*` `/` `%` | Left | Multiplicative |
 | 6 | `+` `-` | Left | Additive |
-| 7 | `..` `..=` | Left | Range |
-| 8 | `&` | Left | Product |
-| 9 | `\|` | Left | Sum |
-| 10 | `<` `<=` `>` `>=` | Left | Relational |
-| 11 | `==` `!=` | Left | Equality |
-| 12 | `is` `is not` | Left | Type test |
-| 13 | `and` (bool) | Left | Logical AND |
-| 14 | `or` (bool) | Left | Logical OR |
-| 15 | `and` (await) | Left | Coordination AND |
-| 16 | `or` (await) | Left | Coordination OR |
-| 17 | `?.` | Left | Safe navigation |
-| 18 | `??` | Right | Null coalescing |
-| 19 | `await` | Right | Await resolution |
+| 7 | `..` `..=` | Non-associative | Range |
+| 8 | `<` `<=` `>` `>=` | Left | Relational |
+| 9 | `==` `!=` | Left | Equality |
+| 10 | `is` `is not` | Non-associative | Type test |
+| 11 | `and` | Left | Boolean conjunction or coordination |
+| 12 | `or` | Left | Boolean disjunction or race |
+| 13 | `??` | Right | Default value |
+| 14 | `await` | Right | Await resolution |
+
+One exception applies to a trailing unwrap on the operand of `await`. As described in §9.3, `await f()!` means `(await f())!`. Parenthesize the operand explicitly when an inner unwrap is intended.
+
+The prefix `*` in types binds more tightly than `?`, followed by `&` and then `|`. In expressions, `&` separates components of a parenthesized tuple.
 
 ### 11.1 Precedence Examples
 
-```relang
+```text
 a + b * c           // a + (b * c)
 a < b and c < d     // (a < b) and (c < d)
 a ?? b ?? c         // a ?? (b ?? c)
-t1 and t2 or t3     // (t1 and t2) or t3
-x as Int + 1        // (x as Int) + 1
+a and b or c        // (a and b) or c for both Bool and handles
+a?.b + c            // (a?.b) + c, grouping only, check optionality separately
+x as Float + 1      // (x as Float) + 1 for x: Int
 user?.name ?? "?"   // (user?.name) ?? "?"
 await t1 or t2      // await (t1 or t2)
 await http.get(u)!  // (await http.get(u))!
@@ -388,15 +407,9 @@ await http.get(u)!  // (await http.get(u))!
 
 ReLang does **not** support user-defined operator overloading.
 
-**Rationale:**
-- Predictable semantics
-- Simpler tooling
-- Clearer error messages
-- Consistent checkpoint serialization
+Use named functions for custom operations. This keeps operator resolution predictable for the compiler and editor tooling.
 
-Use named functions for custom operations:
-
-```relang
+```relang program
 // Instead of overloading +
 fn addMoney(a: Money, b: Money): Money {
     Money { cents: a.cents + b.cents }

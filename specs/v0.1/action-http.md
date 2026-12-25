@@ -8,24 +8,21 @@
 
 The `http` family provides HTTP/1.1 and HTTP/2 request-response operations.
 
-**Scope:**
+### Scope
+
 - Request-response only
 - No streaming (SSE, chunked, WebSocket)
 - Full header and body control
 - Authentication helpers
 
-**v0.1 profile note**: `timeout(...)`/`retry(...)` are not language primitives. Timeout patterns use `timer(...)` + coordination (`or`), while retries are runtime policy concerns.
+This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout produces `ActionTimedOut` and a runtime cancellation produces `ActionCanceled`. A timer winning an `or` race returns a `Timestamp`. If both branches fail, handle `OrFailed`.
 
 ---
 
 ## Error Types
 
-```relang
-sealed HttpError
-
-type Timeout : HttpError {
-    duration: Duration
-}
+```relang program
+sealed type HttpError = DnsFailure | ConnectionRefused | ConnectionReset | TlsError | HttpStatus | RequestTooLarge | ResponseTooLarge | InvalidResponse | ProtocolError
 
 type DnsFailure : HttpError {
     host: String
@@ -73,52 +70,44 @@ type ProtocolError : HttpError {
     code: String?                   // e.g., HTTP/2 error code
     message: String
 }
-
-type Cancelled : HttpError {}
 ```
 
-**Design note**: `HttpStatus` is an error for non-2xx responses. This keeps the success path clean. For APIs where any status is acceptable, use `http.request()`.
+The verb helpers treat non-2xx responses as `HttpStatus` errors, except for manual redirects. A binding that needs a status as data can use `http.request`. For instance, a payment adapter can map a known decline response to a `Declined` value while leaving connection failures on the `Failure` path.
 
 ---
 
 ## Response Types
 
-```relang
-// Full response (when output: Response)
+```relang program
 type HttpResponse {
     status: Int
     statusText: String
     headers: Json                   // Case-insensitive keys, values are strings or arrays
     body: Bytes
-
-    // Body parsing
-    fn text(): String
-    fn json<T>(): T | JsonError
-
-    // Header access (case-insensitive)
-    fn header(name: String): String?           // First value
-    fn headerAll(name: String): List<String>?  // All values
-
-    // Cache-related (RFC 9111)
-    fn etag(): String?
-    fn lastModified(): Timestamp?
-    fn cacheControl(): CacheDirectives?
 }
-
-// Content only (when output: Content, default)
-// Returns parsed body directly based on Content-Type
-
-// Raw bytes (when output: Raw)
-// Returns Bytes directly
 ```
 
-**Output mode determines return type:**
+The response helpers are built-in operations on an `HttpResponse` value. Each call reads the captured response locally.
 
-| Mode | Return Type | Use Case |
-|------|-------------|----------|
-| `Content` | Parsed body (`T`) | Most API calls |
-| `Response` | `HttpResponse` | Need headers/status |
-| `Raw` | `Bytes` | Binary data, no parsing |
+```text
+resp.text() -> String
+resp.json() -> Json?
+resp.header(name: String) -> String?
+resp.headerAll(name: String) -> [String]?
+resp.etag() -> String?
+resp.lastModified() -> Timestamp?
+resp.cacheControl() -> CacheDirectives?
+```
+
+`json()` returns `none` for an invalid JSON body. Use the resulting `Json` for explicit conversion to an application type. Header names are case-insensitive. `header` returns the first value and `headerAll` preserves multiple values.
+
+The signatures below describe the default `Response` mode. The binding selects the result type at compile time when an output mode is specified. The `Content` mode expects JSON and reports `InvalidResponse` if decoding fails.
+
+| Mode | Success type | Use case |
+|------|--------------|----------|
+| `Response` | `HttpResponse` | Headers, status and body (default) |
+| `Content` | `Json` | Parsed JSON response |
+| `Raw` | `Bytes` | Binary data |
 
 ---
 
@@ -126,7 +115,7 @@ type HttpResponse {
 
 ### Basic Requests
 
-```relang
+```text
 // Safe methods (no body by default)
 http.get(url: String): *HttpResponse
 http.get(url: String, options: HttpOptions): *HttpResponse
@@ -151,20 +140,22 @@ http.delete(url: String): *HttpResponse
 http.delete(url: String, body: HttpBody, options: HttpOptions): *HttpResponse
 
 // Generic request (any method, any status is success)
-http.request(method: HttpMethod, url: String, options: HttpRequestOptions): *HttpResponse
+http.request(method: HttpMethod, url: String, options: HttpOptions): *HttpResponse
 
-enum HttpMethod {
-    GET, HEAD, POST, PUT, DELETE, PATCH, OPTIONS
-    // TRACE and CONNECT intentionally omitted (security/tunneling)
-}
+HttpMethod constants: GET, HEAD, POST, PUT, DELETE, PATCH, OPTIONS
 ```
 
 ### Options Type
 
-```relang
+```relang program
 type HttpOptions {
     // Headers (case-insensitive keys)
     headers: Json?                  // { "Content-Type": "application/json", ... }
+
+    // Content negotiation
+    accept: String?                 // e.g., "application/json"
+    acceptLanguage: String?         // e.g., "en-US,en;q=0.9"
+    acceptEncoding: String?         // e.g., "gzip, deflate" (auto-managed by default)
 
     // URL
     query: Json?                    // { "page": "1", "limit": "10" }
@@ -186,43 +177,33 @@ type HttpOptions {
     cacheMode: CacheMode?           // Default: Default
 
     // Output
-    output: HttpOutput?             // Default: Content
+    output: HttpOutput?             // Default: Response
 
     // Idempotency
-    idempotencyKey: String?         // For safe retries
-}
-
-enum HttpOutput {
-    Raw         // Bytes only, no parsing
-    Content     // Parsed body (default)
-    Response    // Full response with headers, status, body
-}
-
-enum RedirectMode {
-    Follow      // Follow all redirects (default)
-    Manual      // Return 3xx as success, don't follow
-    Error       // Treat 3xx as error
-}
-
-enum CacheMode {
-    Default     // Normal caching behavior
-    NoStore     // Don't cache, don't use cache
-    NoCache     // Validate with server before using cache
-    ForceCache  // Use cache even if stale
-    OnlyCache   // Only use cache, fail if not cached
+    idempotencyKey: String?         // Requires provider support
 }
 ```
 
+The binding exports the following constants.
+
+```text
+HttpOutput: Raw, Content, Response
+RedirectMode: Follow (follow redirects), Manual (return 3xx), Error (reject 3xx)
+CacheMode: Default, NoStore, NoCache, ForceCache, OnlyCache
+```
+
+`NoStore` bypasses the cache entirely. `NoCache` revalidates entries, `ForceCache` accepts stale entries and `OnlyCache` requires a cached entry.
+
 ### Body Types
 
-```relang
-type HttpBody =
-    | JsonBody { value: Json }
-    | Form { fields: Json }         // { "field1": "value1", ... }
-    | Multipart { parts: List<Part> }
-    | Raw { data: Bytes, contentType: String }
-    | Text { data: String }
-    | None {}
+```relang program
+sealed type HttpBody = JsonBody | Form | Multipart | Raw | Text | EmptyBody
+type JsonBody : HttpBody { value: Json }
+type Form : HttpBody { fields: Json }         // { "field1": "value1", ... }
+type Multipart : HttpBody { parts: [Part] }
+type Raw : HttpBody { data: Bytes, contentType: String }
+type Text : HttpBody { data: String }
+type EmptyBody : HttpBody {}
 
 type Part {
     name: String
@@ -234,29 +215,19 @@ type Part {
 
 ### Authentication (RFC 7235)
 
-```relang
-type HttpAuth =
-    | Bearer { token: String }
-    | Basic { username: String, password: String }
-    | Digest { username: String, password: String }
-    | ApiKey { header: String, value: String }
-    | OAuth2 { token: String, tokenType: String? }
-    | Custom { headers: Json }
+```relang program
+sealed type HttpAuth = Bearer | Basic | Digest | ApiKey | OAuth2 | Custom
+type Bearer : HttpAuth { token: String }
+type Basic : HttpAuth { username: String, password: String }
+type Digest : HttpAuth { username: String, password: String }
+type ApiKey : HttpAuth { header: String, value: String }
+type OAuth2 : HttpAuth { token: String, tokenType: String? }
+type Custom : HttpAuth { headers: Json }
 ```
 
 ### Content Negotiation (RFC 9110 §12)
 
-```relang
-// Convenience options for content negotiation
-type HttpOptions {
-    // ... other fields ...
-
-    // Content negotiation
-    accept: String?                 // e.g., "application/json"
-    acceptLanguage: String?         // e.g., "en-US,en;q=0.9"
-    acceptEncoding: String?         // e.g., "gzip, deflate" (auto-managed by default)
-}
-```
+Set `accept`, `acceptLanguage` and `acceptEncoding` on [HttpOptions](#options-type). These correspond to the request's `Accept`, `Accept-Language` and `Accept-Encoding` headers.
 
 ---
 
@@ -264,13 +235,13 @@ type HttpOptions {
 
 ### Simple GET
 
-```relang
+```relang statements
 let resp = (await http.get("https://api.example.com/users"))!
 ```
 
 ### GET with Headers and Auth
 
-```relang
+```relang statements
 let resp = (await http.get("https://api.example.com/users", HttpOptions {
     headers: { "Accept": "application/json" },
     auth: Bearer { token: apiToken }
@@ -279,26 +250,30 @@ let resp = (await http.get("https://api.example.com/users", HttpOptions {
 
 ### POST JSON
 
-```relang
+```relang statements
 let resp = (await http.post("https://api.example.com/users",
-    JsonBody { value: { name: "Alice", email: "alice@example.com" } }
+    JsonBody { value: { "name": "Alice", "email": "alice@example.com" } }
 ))!
 ```
 
 ### Parse JSON Response
 
-```relang
-let users: List<User> = resp.json()!
+```relang statements
+match resp.json() {
+    data: Json -> processJson(data)
+    none -> invalidJson()
+}
 ```
 
 ### Error Handling
 
-```relang
+```relang statements
 match await http.get(url) {
     resp: HttpResponse -> process(resp)
-    f: Failure -> match f.kind {
-        af: ActionFailed -> match af.error {
-            t: Timeout -> retryLater()
+    f: Failure -> match f {
+        t: ActionTimedOut -> reportTimeout(t.timeout)
+        c: ActionCanceled -> reportCancellation(c.reason)
+        af: ActionFailed -> match af.actionError {
             s: HttpStatus -> match s.status {
                 404 -> notFound()
                 429 -> rateLimited()
@@ -313,7 +288,7 @@ match await http.get(url) {
 
 ### Parallel Requests
 
-```relang
+```relang statements
 let (users & orders & products) = (await (
     http.get(usersUrl) and
     http.get(ordersUrl) and
@@ -323,7 +298,7 @@ let (users & orders & products) = (await (
 
 ### Racing Endpoints
 
-```relang
+```relang statements
 let data = (await (
     http.get(primaryUrl) or
     http.get(fallbackUrl)
@@ -332,17 +307,20 @@ let data = (await (
 
 ### Timeout Pattern (v0.1 Core)
 
-```relang
+```relang statements
 let winner = await (http.get(url) or timer(5s))
 match winner {
     resp: HttpResponse -> process(resp)
-    _ -> timeoutExceeded()
+    ts: Timestamp -> timeoutExceeded()
+    f: Failure -> handleFailure(f)
 }
 ```
 
 ### Idempotency Key
 
-```relang
+Reuse the same key and payload only for retries of one logical operation. Check the provider's scope and retention period before relying on deduplication, as described in [Actions §9](relang-actions-proposal.md#9-durability-of-action-results).
+
+```relang statements
 let resp = (await http.post(url, body, HttpOptions {
     idempotencyKey: "order-${orderId}"
 }))!
@@ -350,7 +328,7 @@ let resp = (await http.post(url, body, HttpOptions {
 
 ### Conditional Requests (Caching)
 
-```relang
+```relang statements
 // Cache validation with ETag
 let resp = await http.get(url, HttpOptions {
     ifNoneMatch: cachedEtag
@@ -358,8 +336,10 @@ let resp = await http.get(url, HttpOptions {
 
 match resp {
     r: HttpResponse -> updateCache(r)
-    f: Failure -> match f.kind {
-        af: ActionFailed -> match af.error {
+    f: Failure -> match f {
+        t: ActionTimedOut -> reportTimeout(t.timeout)
+        c: ActionCanceled -> reportCancellation(c.reason)
+        af: ActionFailed -> match af.actionError {
             s: HttpStatus -> if s.status == 304 { useCachedVersion() } else { handleError(f) }
             _ -> handleError(f)
         }
@@ -368,14 +348,16 @@ match resp {
 }
 
 // Optimistic concurrency with If-Match
-let resp = await http.put(url, updatedData, HttpOptions {
+let updated = await http.put(url, updatedData, HttpOptions {
     ifMatch: knownEtag
 })
 
-match resp {
+match updated {
     r: HttpResponse -> success()
-    f: Failure -> match f.kind {
-        af: ActionFailed -> match af.error {
+    f: Failure -> match f {
+        t: ActionTimedOut -> reportTimeout(t.timeout)
+        c: ActionCanceled -> reportCancellation(c.reason)
+        af: ActionFailed -> match af.actionError {
             s: HttpStatus -> if s.status == 412 { conflictDetected() } else { handleError(f) }
             _ -> handleError(f)
         }
@@ -386,7 +368,7 @@ match resp {
 
 ### OPTIONS Request (CORS)
 
-```relang
+```relang statements
 // Check allowed methods
 let resp = (await http.options(url))!
 let allowedMethods = resp.header("Allow")
@@ -401,7 +383,7 @@ let allowedMethods = resp.header("Allow")
 | Non-2xx as `HttpStatus` error | Workflows typically handle failures explicitly; success path stays clean |
 | `http.request()` for raw access | Escape hatch when any status is acceptable |
 | Structured `HttpBody` | Type-safe, serializable, no stringly-typed content-type |
-| `HttpAuth` as explicit type | Prevents credential leakage via raw headers |
+| `HttpAuth` as explicit type | Keeps authentication parameters separate from ordinary headers |
 | Output modes | Flexibility; choose detail level needed |
 | No streaming | Orchestrator scope; streaming belongs in action executors |
 | Case-insensitive headers | RFC 9110 compliance; prevents subtle bugs |
@@ -416,12 +398,12 @@ let allowedMethods = resp.header("Allow")
 | RFC | Feature | Status |
 |-----|---------|--------|
 | RFC 9110 | HTTP Semantics | ✅ Methods, status codes, headers |
-| RFC 9110 §5.1 | Case-insensitive headers | ✅ HttpHeaders type |
-| RFC 9110 §5.3 | Multi-value headers | ✅ `List<String>` in response |
+| RFC 9110 §5.1 | Case-insensitive headers | Case-insensitive response helpers |
+| RFC 9110 §5.3 | Multi-value headers | `headerAll` returns `[String]?` |
 | RFC 9110 §12 | Content negotiation | ✅ Accept options |
 | RFC 9110 §13 | Conditional requests | ✅ If-None-Match, If-Match |
-| RFC 9110 §15.4 | Redirects | ✅ RedirectMode enum |
-| RFC 9111 | Caching | ✅ CacheMode enum |
+| RFC 9110 §15.4 | Redirects | ✅ RedirectMode constants |
+| RFC 9111 | Caching | ✅ CacheMode constants |
 | RFC 7235 | Authentication | ✅ HttpAuth types |
 
 **Intentionally omitted:**

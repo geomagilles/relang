@@ -1,113 +1,90 @@
 # ReLang Variables and Bindings (v0.1 profile)
 
-*Declarations locales, reassignment, et immutabilite des valeurs*
+*Local declarations, reassignment and immutable values*
 
 ---
 
 ## 1. Overview
 
-En v0.1:
-
-1. les variables locales se declarent avec `let`,
-2. le nom peut etre reassigne (`x = ...`) si le type reste compatible,
-3. les valeurs de types utilisateur sont immuables (pas de mutation de champ).
-
----
+Declare local variables with `let`. Reassignment changes the value bound to a local name while preserving its static type. User-defined record fields remain immutable.
 
 ## 2. Declarations
 
-### 2.1 Declaration simple
+### 2.1 Inferred and explicit types
 
-```relang
+```relang statements
 let x = 10
 let name: String = "Alice"
 ```
 
-### 2.2 Declaration avec optionnel
+### 2.2 Optional values
 
-```relang
+An explicit annotation identifies the expected type of a missing value.
+
+```relang statements
 let email: String? = none
 ```
 
----
-
 ## 3. Reassignment
 
-La reassignment locale est autorisee:
-
-```relang
+```relang statements
 let count = 0
 count = count + 1
-```
 
-Contrainte:
-
-1. le type statique de la variable ne change pas.
-
-```relang
 let n: Int = 1
-n = 2        // OK
-// n = "x"  // erreur de type
+n = 2
+// n = "x"  // Compile error. Expected Int.
 ```
 
----
+Reassignment also works with immutable collections. Keep the updated collection by rebinding the local variable.
+
+```relang statements
+let names: [String] = []
+names = names.append("Alice")
+```
 
 ## 4. Shadowing
 
-Un nouveau `let` dans un scope interne cree une nouvelle variable:
+A new `let` inside a nested scope introduces a fresh binding. Its initializer still sees the outer binding. The outer value remains unchanged after the block.
 
-```relang
+```relang statements
 let x = 10
 
 if x > 0 {
-    let x = x + 1   // shadowing
+    let x = x + 1
     print(x)        // 11
 }
 
 print(x)            // 10
 ```
 
----
+## 5. Immutable values
 
-## 5. Valeurs immuables
-
-Les types utilisateur sont immuables en v0.1.
+To change a field, create another value with the desired data.
 
 ```relang
-type User {
-    id: String
-    name: String
-}
+type User { id: String, name: String }
 
 let u = User { id: "u1", name: "Alice" }
-// u.name = "Bob"   // interdit en v0.1
-```
-
-Mise a jour par reconstruction:
-
-```relang
+// u.name = "Bob"   // Compile error. Fields are immutable.
 let u2 = User { id: u.id, name: "Bob" }
 ```
 
----
+## 6. Destructuring with `let`
 
-## 6. Patterns avec `let`
+Use a [tuple pattern](relang-tuples-proposal.md) when the value has a known product type.
 
-`let` accepte des patterns de decomposition.
-
-```relang
+```relang statements
 let (a & b) = (1 & "ok")
 ```
 
-Sur unions, utiliser `match` pour brancher de maniere sure.
+Use `match` to handle alternatives of a union.
 
----
+## 7. Variables and `await`
 
-## 7. Variables et await
+An action returns a handle. Waiting on it produces a value or a failure.
 
-Les resultats d'effets attendus sont typiquement lies a des variables:
-
-```relang
+```relang statements
 let task = http.get(url)
 let result = await task
 
@@ -117,38 +94,23 @@ match result {
 }
 ```
 
-Sucre courant:
+To propagate a failure instead of handling it locally, use `await e!`.
 
-```relang
-let resp = (await http.get(url))!
+```relang statements
+let resp = await http.get(url)!
 ```
 
----
+## 8. Scope and recovery
 
-## 8. Scope et resume
+Lexical scope determines name visibility. A checkpoint captures local values and their bindings, including shadowed outer bindings needed after a block. Recovery restores those bindings. A saved handle refers to the same entry in the execution's awaitable table. See [checkpoint eligibility](relang-types-proposal.md#7-checkpoint-eligibility).
 
-1. le scope lexical determine la visibilite des noms,
-2. les variables locales serializables sont capturees au checkpoint,
-3. apres reprise, elles sont restaurees depuis snapshot.
+## 9. Practical guidance
 
----
+Prefer descriptive names. Keep shadowing local to short blocks. Use immutable updates, especially when another binding still refers to the original value.
 
-## 9. Bonnes pratiques
+## 10. Summary
 
-1. preferer des noms stables et explicites,
-2. limiter le shadowing aux blocs courts,
-3. reconstruire les valeurs plutot que simuler de la mutation d'objet,
-4. garder des variables snapshot-safe (serializables).
-
----
-
-## 10. Resume
-
-- `let` declare des variables locales,
-- reassignment locale autorisee (type stable),
-- pas de mutation de champs en v0.1,
-- variables restaurees par snapshot/resume.
-
----
-
-*End of v0.1 profile*
+- `let` introduces a local binding.
+- Assignment keeps the binding's type.
+- Record fields and collection elements are immutable.
+- Snapshots preserve local state for recovery.

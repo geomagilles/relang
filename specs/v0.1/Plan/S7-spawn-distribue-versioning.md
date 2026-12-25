@@ -10,7 +10,7 @@ IN:
 
 - `spawn f(...)` -> `*T`.
 - child execution with `self.id`, `self.parentId`.
-- parent-side wrapping `FunctionFailed(cause=...)`.
+- parent-side wrapping with `FunctionFailed.cause`.
 - minimal `codeVersion` / `stateVersion` policy.
 
 OUT:
@@ -27,21 +27,22 @@ OUT:
 ## Implementation Sequence
 
 1. Implement child-launch plan:
-   - new execution id,
-   - parentId set,
-   - serialized args.
+   - derive the child ID from the parent ID and committed creation ordinal,
+   - set `parentId` and make duplicate launches reattach to that child,
+   - serialize arguments and reject execution-local handles recursively.
 2. Implement local scheduler, then abstract distributed scheduler.
 3. Implement `await spawn`:
    - child success -> value,
    - child failure -> `FunctionFailed` with `cause`.
-4. Implement best-effort cancellation of losing children in `or`.
+4. Request best-effort cancellation of pending children on owner closure
+   and losing branches in coordination. Preserve the first terminal outcome.
 5. Add version metadata:
    - `codeVersion` attached to execution,
    - `stateVersion` on snapshot.
 6. On resume:
-   - same `codeVersion` -> OK,
-   - otherwise explicit refusal (until migration exists).
-7. Add state migration hooks (stubs) for S8+.
+   - restore only the original compiled module set with supported state,
+   - refuse mismatches with `IncompatibleCode` and leave saved state unchanged.
+7. Expose lifecycle state and version through the host's `describe` operation.
 
 ## Explicit Error Management and DevEx Tasks
 
@@ -54,9 +55,8 @@ OUT:
    - `parentId`,
    - child execution id.
 3. Add operations-oriented `help:`:
-   - migration required,
-   - version rollback,
-   - clean re-run strategy.
+   - required and available code versions,
+   - route the execution to the original build.
 4. Ensure cross-boundary errors preserve:
    - stable code,
    - readable causality.
@@ -73,7 +73,10 @@ OUT:
 - parent spawn child success.
 - parent spawn child failure -> `FunctionFailed` wrapper.
 - parent->child->grandchild chain preserves cause.
-- resume rejected on incompatible `codeVersion`.
+- no duplicate child after a scheduler retry.
+- cancellation of an execution yields `FunctionCanceled` to its parent.
+- owner closure requests cancellation of previously unawaited children.
+- incompatible `codeVersion` refusal preserves state for the original build.
 
 ## Risks and Safeguards
 

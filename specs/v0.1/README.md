@@ -1,77 +1,85 @@
-# ReLang v0.1 minimal
+# ReLang v0.1
 
-## Introduction
+[Start with a workflow](#a-first-workflow) · [Canonical specification](relang-spec-v0.1-canonique.md) · [Failure model](relang-failures-proposal.md) · [Review decisions](review-v0.1.md)
 
-ReLang est un langage d'orchestration durable concu pour des executions distribuees.
+ReLang is a draft language for durable orchestration. A workflow starts external work, waits for typed outcomes and resumes from committed state after interruption. Its primary use cases are long-running business processes, service coordination, human approvals, distributed batches and recovery after a crash.
 
-Idee centrale:
+## A first workflow
 
-1. un programme avance par etapes,
-2. les effets externes (HTTP, gRPC, shell, container, signaux, timers) sont explicites,
-3. l'etat d'execution est persiste regulierement en snapshot,
-4. le runtime reprend depuis le dernier etat stable, sans imposer un replay applicatif complet.
+Suppose an order needs a manual decision within 24 hours. Save the following module as `orders.relang` under the source root. The example uses only a signal and a timer, so no payment provider is needed to understand the wait.
 
-Pourquoi ce design:
+```relang program
+signal Approval { approved: Bool, reviewer: String }
 
-1. fiabilite: une execution peut survivre aux crashes/redeploys/migrations,
-2. clarte: les frontieres d'effet et de suspension sont visibles dans le code (`await`),
-3. scalabilite: les fonctions peuvent s'executer inline ou en distribue (`spawn`),
-4. portabilite: le contrat langage reste stable (`Failure`, types serializables), les details machine restent cote runtime.
+fn decide(): String | Failure {
+    let approval = receive<Approval>()
+    let deadline = timer(24h)
+    match await (approval or deadline) {
+        a: Approval -> if a.approved { "approved" } else { "declined" }
+        fired: Timestamp -> "escalate"
+        f: Failure -> f
+    }
+}
+```
 
-Ce dossier v0.1 formalise un noyau implementable, pragmatique, et coherent avec ce modele.
+The host starts a fresh execution and sends the decision using its ID. These calls describe the host contract. The wire format depends on the runtime.
 
-## Use cases (rapide)
+```text
+id = runtime.start("orders", "decide", [])
+runtime.signal(id, "decision-17", orders.Approval { approved: true, reviewer: "Sam" })
+runtime.describe(id)
+```
 
-ReLang est adapte en priorite a:
+The sender can submit a decision before `receive` runs. The runtime keeps it until a matching receive is available. If an acknowledgement is lost, reuse `decision-17` with the same payload. See [signal delivery](relang-signals-proposal.md).
 
-1. orchestrations metier longues (commande, paiement, fulfillment),
-2. coordination de plusieurs services externes avec retries/policies runtime,
-3. workflows humains-in-the-loop (attente de signal d'approbation),
-4. traitements batch distribues avec fan-out/fan-in (`spawn`, `and`, `or`),
-5. pipelines robustes ou une reprise fiable apres incident est obligatoire.
+Both handles start at creation. `or` takes the first successful result. A negative decision is still a successfully delivered signal. If the timer wins, the workflow escalates. If both branches fail, it returns `OrFailed`. A timer win requests cancellation of the other branch. It cannot undo an effect that has already occurred.
 
-Perimetre minimal v0.1 (normatif):
+### Add an external action
 
-1. `relang-spec-v0.1-canonique.md`:
-   1. noyau langage/runtime,
-   2. transitions principales,
-   3. awaitables, coordination, snapshots, propagation.
-2. `relang-failures-proposal.md`:
-   1. model de donnees `Failure`,
-   2. causalite (`cause`/`causes`),
-   3. difference inline vs distribue,
-   4. separation contrat langage vs diagnostics runtime.
+A second function can retrieve the order. The HTTP binding returns a handle. Use `await` to observe it, and `!` to propagate failure when there is no local recovery step.
 
-Documents detailles (informatifs, alignes v0.1):
+```relang program
+fn loadOrder(url: String): HttpResponse {
+    await http.get(url)!
+}
 
-1. `relang-execution-model.md`
-2. `relang-actions-proposal.md`
-3. `action-http.md`
-4. `action-grpc.md`
-5. `action-openapi.md`
-6. `action-shell.md`
-7. `action-container.md`
-8. `relang-functions.md`
-9. `relang-lambdas-proposal.md`
-10. `relang-modules-proposal.md`
-11. `relang-null-safety-proposal.md`
-12. `relang-conditionals-proposal.md`
-13. `relang-operators-proposal.md`
-14. `relang-tuples-proposal.md`
-15. `relang-equality-proposal.md`
-16. `relang-loops-proposal.md`
-17. `relang-awaitables-proposal.md`
-18. `relang-timers-proposal.md`
-19. `relang-signals-proposal.md`
-20. `relang-types-proposal.md`
-21. `relang-primitives-proposal.md`
-22. `relang-variables-proposal.md`
-23. `relang-lifecycle-proposal.md`
-24. `relang-collections-proposal.md`
+fn submit(url: String): HttpResponse | Failure {
+    let child = spawn loadOrder(url)
+    await child
+}
+```
 
-Hors perimetre v0.1:
+An inline `loadOrder(url)` propagates the original failure. A failed child observed by `submit` produces `FunctionFailed` with the original failure as its `cause`. See [payment outcomes](relang-actions-proposal.md#52-payment-outcomes) for an adapter that separates business refusals from infrastructure errors.
 
-1. fonctions first-class,
-2. DSL policy inline,
-3. streaming natif,
-4. spec conformance v0.2.
+### Recover and deploy
+
+A restart restores the existing handle and any recorded result. If the provider might have accepted a non-repeatable request and the outcome cannot be established, the runtime suspends for reconciliation. Keep the original build available while executions are suspended. A version mismatch refuses portable resume and leaves the saved state intact. See [recovery and delivery](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules).
+
+## Reading the draft
+
+The [canonical specification](relang-spec-v0.1-canonique.md), its [ANTLR source grammar](ReLangV01.g4) and the [failure model](relang-failures-proposal.md) are normative. The guides below illustrate their use. If a guide disagrees with a normative rule, follow the normative rule. The [implementation plan](Plan/README.md) tracks work separately. The draft describes intended behavior, and the current interpreter implements a subset.
+
+| Topic | Informative guides |
+|---|---|
+| Execution | [Snapshots and host operations](relang-execution-model.md), [awaitables](relang-awaitables-proposal.md), [handle lifecycle](relang-lifecycle-proposal.md), [timers](relang-timers-proposal.md), [signals](relang-signals-proposal.md) |
+| Actions | [Bindings, retries and recovery](relang-actions-proposal.md), [HTTP](action-http.md), [gRPC](action-grpc.md), [OpenAPI](action-openapi.md), [shell](action-shell.md), [container](action-container.md) |
+| Data | [Types](relang-types-proposal.md), [primitives](relang-primitives-proposal.md), [variables](relang-variables-proposal.md), [tuples](relang-tuples-proposal.md), [lists and maps](relang-collections-proposal.md), [optionals](relang-null-safety-proposal.md) |
+| Expressions and control flow | [Operators](relang-operators-proposal.md), [equality](relang-equality-proposal.md), [conditionals](relang-conditionals-proposal.md), [loops](relang-loops-proposal.md) |
+| Organization | [Functions](relang-functions.md), [lambdas](relang-lambdas-proposal.md), [modules](relang-modules-proposal.md) |
+
+## Checking the examples
+
+Run the following command at the repository root.
+
+```sh
+./gradlew :relang-core:test --tests com.relang.spec.SpecificationGrammarTest
+```
+
+Markdown fences labeled `relang program` contain declarations. `relang statements` contains a function-body fragment. `relang reject` marks a whole input that must fail to parse. The grammar test checks these categories as part of the core test suite. It checks syntax only. Examples may assume application types and helper functions. Bare `relang` blocks illustrate excerpts, alternatives or static errors. Plain text blocks include binding signatures and tooling sketches.
+
+## Scope decisions
+
+- Only inline collection lambdas are allowed. First-class functions and user generics are deferred to keep captured state and call resolution simple.
+- Use explicit loops for [dynamic batches](relang-collections-proposal.md#8-dynamic-batches). They preserve partial failures without a second coordination API.
+- Retry policy belongs to deployment configuration, where the runtime can evaluate provider guarantees. Streaming and a general cross-runtime consistency protocol are outside the v0.1 delivery model.
+- Portable cross-version migration and general queries are deferred. Matching builds and `describe` cover the initial operational contract.

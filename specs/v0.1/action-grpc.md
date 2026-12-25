@@ -8,24 +8,21 @@
 
 The `grpc` family provides typed RPC calls to gRPC services.
 
-**Scope:**
+### Scope
+
 - Unary calls only (request-response)
 - No streaming (client, server, bidirectional)
 - Metadata support (headers/trailers)
 - Generated clients from protobuf
 
-**v0.1 profile note**: `timeout(...)`/`retry(...)` are not language primitives. Timeout patterns use `timer(...)` + `or`; retries are configured at runtime/policy level.
+This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout produces `ActionTimedOut` and a runtime cancellation produces `ActionCanceled`. A timer winning an `or` race returns a `Timestamp`. If both branches fail, handle `OrFailed`.
 
 ---
 
 ## Error Types
 
-```relang
-sealed GrpcError
-
-type Timeout : GrpcError {
-    duration: Duration
-}
+```relang program
+sealed type GrpcError = ConnectionFailed | Unavailable | DeadlineExceeded | GrpcStatus
 
 type ConnectionFailed : GrpcError {
     target: String
@@ -42,19 +39,19 @@ type DeadlineExceeded : GrpcError {
 }
 
 type GrpcStatus : GrpcError {
-    code: GrpcCode
+    code: Int                      // GrpcCode wire value
     message: String
     details: Bytes?
     trailers: Json?
 }
-
-type Cancelled : GrpcError {}
 ```
 
 ### Status Codes
 
-```relang
-enum GrpcCode {
+The binding exposes these `GrpcCode` wire values. A remote `CANCELLED` status is a `GrpcStatus` in `ActionFailed.actionError` when the provider rejects the RPC independently of runtime cancellation. A server deadline can similarly produce `DeadlineExceeded`. The runtime's own timeout produces `ActionTimedOut`.
+
+```text
+GrpcCode {
     OK = 0
     CANCELLED = 1
     UNKNOWN = 2
@@ -94,7 +91,9 @@ service UserService {
 
 ### Generated ReLang Client
 
-```relang
+The generated operations accept a trailing optional `GrpcOptions` argument. The binding also generates a concrete metadata response for each operation.
+
+```text
 // Auto-generated from users.proto
 action family userService : grpc {
     errors: GrpcError
@@ -112,13 +111,13 @@ action family userService : grpc {
 
 ### Generated Client Usage
 
-```relang
+```relang statements
 let user = await userService.getUser(GetUserRequest { userId: "123" })!
 ```
 
 ### With Options
 
-```relang
+```relang statements
 let user = await userService.getUser(
     GetUserRequest { userId: "123" },
     GrpcOptions {
@@ -130,7 +129,7 @@ let user = await userService.getUser(
 
 ### Options Type
 
-```relang
+```relang program
 type GrpcOptions {
     metadata: Json?
     deadline: Duration?
@@ -139,43 +138,44 @@ type GrpcOptions {
     credentials: GrpcCredentials?
 }
 
-type GrpcCredentials =
-    | Insecure {}
-    | ServerTls { ca: Bytes? }
-    | MutualTls { ca: Bytes?, cert: Bytes, key: Bytes }
-    | Token { token: String }
+sealed type GrpcCredentials = Insecure | ServerTls | MutualTls | Token
+type Insecure : GrpcCredentials {}
+type ServerTls : GrpcCredentials { ca: Bytes? }
+type MutualTls : GrpcCredentials { ca: Bytes?, cert: Bytes, key: Bytes }
+type Token : GrpcCredentials { token: String }
 ```
 
 ### Response with Metadata
 
-```relang
-type GrpcResponse<T> {
-    data: T
+```relang program
+type GetUserResponse {
+    data: User
     metadata: Json
     trailers: Json
 }
+```
 
-// When metadata is needed
-let resp: GrpcResponse<User> = userService.getUser.withMetadata(request)!
+```relang statements
+let resp: GetUserResponse = await userService.getUser.withMetadata(request)!
 let user = resp.data
-let traceId = resp.metadata["x-trace-id"]
+let metadata = resp.metadata
 ```
 
 ### Dynamic Calls
 
-For services without generated clients:
+Use serialized request bytes when no generated client is available.
 
-```relang
-let response: Bytes = grpc.call(
+```relang statements
+let response: Bytes = await grpc.call(
     target: "users.example.com:443",
     service: "users.UserService",
     method: "GetUser",
-    request: Bytes,
-    options: GrpcOptions?
+    request: encodedRequest,
+    options: options
 )!
 ```
 
-**Recommendation**: Use generated clients whenever possible.
+Prefer the generated client for compile-time request checks.
 
 ---
 
@@ -183,23 +183,24 @@ let response: Bytes = grpc.call(
 
 ### Simple Unary Call
 
-```relang
+```relang statements
 let user = await userService.getUser(GetUserRequest { userId: id })!
 ```
 
 ### Timeout Pattern (v0.1 Core)
 
-```relang
+```relang statements
 let winner = await (userService.getUser(request) or timer(5s))
 match winner {
     user: User -> processUser(user)
-    _ -> timeoutExceeded()
+    ts: Timestamp -> timeoutExceeded()
+    f: Failure -> handleFailure(f)
 }
 ```
 
 ### Parallel Calls
 
-```relang
+```relang statements
 let (user & orders) = (await (
     userService.getUser(GetUserRequest { userId: id }) and
     orderService.listOrders(ListOrdersRequest { userId: id })
@@ -208,17 +209,18 @@ let (user & orders) = (await (
 
 ### Error Handling
 
-```relang
+```relang statements
 match await userService.getUser(request) {
     user: User -> processUser(user)
-    f: Failure -> match f.kind {
-        af: ActionFailed -> match af.error {
+    f: Failure -> match f {
+        t: ActionTimedOut -> reportTimeout(t.timeout)
+        c: ActionCanceled -> reportCancellation(c.reason)
+        af: ActionFailed -> match af.actionError {
             s: GrpcStatus -> match s.code {
-                NOT_FOUND -> createNewUser()
-                PERMISSION_DENIED -> reportAccessDenied()
+                5 -> createNewUser()     // NOT_FOUND
+                7 -> reportAccessDenied() // PERMISSION_DENIED
                 _ -> reportError(s.message)
             }
-            t: Timeout -> retryLater()
             _ -> reportError(f)
         }
         _ -> reportError(f)
@@ -228,7 +230,7 @@ match await userService.getUser(request) {
 
 ### Multiple Services
 
-```relang
+```relang statements
 // Coordinate across services
 let (user & account & preferences) = (await (
     userService.getUser(userReq) and
@@ -245,7 +247,7 @@ let (user & account & preferences) = (await (
 |----------|-----------|
 | Unary only | Streaming requires different execution model; out of orchestrator scope |
 | Generated clients | Type safety, IDE support, compile-time validation |
-| `GrpcStatus` includes code enum | Type-safe status handling |
+| `GrpcStatus` carries a numeric code | Match the provider’s wire value |
 | Separate `metadata` from response | Most calls don't need it; `.withMetadata()` opt-in |
 | Dynamic `grpc.call()` escape hatch | Flexibility for untyped scenarios |
 

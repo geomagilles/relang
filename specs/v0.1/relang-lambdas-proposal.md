@@ -63,7 +63,7 @@ The last expression is the return value:
 
 Lambda parameter types are inferred from the context (the built-in operation):
 
-```relang
+```relang statements
 [1, 2, 3].map { x -> x * 2 }        // x inferred as Int
 ["a", "b"].map { s -> s.length() }  // s inferred as String
 ```
@@ -83,7 +83,7 @@ When a built-in operation takes a lambda, it can be placed outside parentheses.
 
 ### 4.1 Lambda Outside Parentheses
 
-```relang
+```relang statements
 // Lambda inside parentheses (always valid)
 [1, 2, 3].map({ x -> x * 2 })
 
@@ -93,7 +93,7 @@ When a built-in operation takes a lambda, it can be placed outside parentheses.
 
 ### 4.2 With Other Parameters
 
-```relang
+```relang statements
 [1, 2, 3].reduce(0) { acc, x -> acc + x }
 [1, 2, 3].fold("") { acc, x -> acc + x.toString() }
 ```
@@ -102,7 +102,7 @@ When a built-in operation takes a lambda, it can be placed outside parentheses.
 
 When the lambda is the only parameter, parentheses can be omitted:
 
-```relang
+```relang statements
 items.forEach { x -> print(x) }
 numbers.filter { x -> x > 0 }
 ```
@@ -111,7 +111,7 @@ numbers.filter { x -> x > 0 }
 
 Trailing lambdas read like built-in control structures:
 
-```relang
+```relang statements
 items.forEach { item ->
     process(item)
     log(item)
@@ -128,7 +128,7 @@ users.filter { user -> user.isActive }
 
 When a lambda has exactly one parameter, you can omit the declaration and use `it`:
 
-```relang
+```relang statements
 // Explicit parameter
 [1, 2, 3].map { x -> x * 2 }
 
@@ -143,7 +143,7 @@ Use `it` for short, simple lambdas. Use explicit names when:
 - The name adds clarity
 - There are nested lambdas (avoid `it` ambiguity)
 
-```relang
+```relang statements
 // 'it' is clear
 numbers.filter { it > 0 }
 
@@ -159,14 +159,14 @@ Lambdas have **transparent scope** — they can access variables from their encl
 
 ### 6.1 Accessing Outer Variables
 
-```relang
+```relang statements
 let factor = 10
 [1, 2, 3].map { x -> x * factor }  // uses 'factor' → [10, 20, 30]
 ```
 
 ### 6.2 Accessing Multiple Variables
 
-```relang
+```relang statements
 let offset = 10
 let scale = 2
 [1, 2, 3].map { x -> x * scale + offset }  // uses both → [12, 14, 16]
@@ -182,7 +182,7 @@ Lambdas are **syntactic sugar** — they execute immediately as part of the oper
 
 The lambda simply sees the current value of variables when it executes:
 
-```relang
+```relang statements
 let threshold = 100
 let filtered = items.filter { it.price > threshold }  // uses threshold = 100
 threshold = 200                                        // runs AFTER filter completes
@@ -198,7 +198,7 @@ Lambdas work with built-in higher-order operations on collections:
 
 ### 7.1 Transformation
 
-```relang
+```relang statements
 // map: transform each element
 [1, 2, 3].map { it * 2 }                    // [2, 4, 6]
 
@@ -208,17 +208,17 @@ Lambdas work with built-in higher-order operations on collections:
 
 ### 7.2 Filtering
 
-```relang
+```relang statements
 // filter: keep matching elements
 [1, 2, 3, 4].filter { it > 2 }              // [3, 4]
 
 // partition: split by predicate
-[1, 2, 3, 4].partition { it % 2 == 0 }      // ([2, 4], [1, 3])
+[1, 2, 3, 4].partition { it % 2 == 0 }      // ([2, 4] & [1, 3])
 ```
 
 ### 7.3 Aggregation
 
-```relang
+```relang statements
 // reduce: combine elements
 [1, 2, 3].reduce(0) { acc, x -> acc + x }   // 6
 
@@ -228,7 +228,7 @@ Lambdas work with built-in higher-order operations on collections:
 
 ### 7.4 Search
 
-```relang
+```relang statements
 // find: first matching element
 [1, 2, 3].find { it > 1 }                   // 2 (or none)
 
@@ -241,7 +241,7 @@ Lambdas work with built-in higher-order operations on collections:
 
 ### 7.5 Ordering
 
-```relang
+```relang statements
 // sortedBy: sort by key
 users.sortedBy { it.name }
 
@@ -251,7 +251,7 @@ users.groupBy { it.department }
 
 ### 7.6 Iteration
 
-```relang
+```relang statements
 // forEach: execute for each element
 items.forEach { print(it) }
 ```
@@ -313,16 +313,19 @@ fn factorial(n: Int): Int {
 
 ### 8.5 No Await Inside Lambdas
 
-Lambdas cannot contain `await`:
+An inline lambda may start work and return a handle. It cannot contain `await`. For instance, `urls.map { url -> await fetch(url) }` is a compile error. Await the handles in the enclosing function.
 
-```relang
-// ✗ Error: await not allowed in lambda
-urls.map { url -> fetch(url) }
-
-// ✓ Use explicit coordination
-let fetches = urls.map { url -> fetch(url) }  // [*Response]
-let responses = (await and(fetches))!          // await all in parallel
+```relang statements
+let fetches = urls.map { url -> fetch(url) }
+for task in fetches {
+    match await task {
+        r: Response -> use(r)
+        f: Failure -> report(f)
+    }
+}
 ```
+
+All handles exist before the first wait. The [collections guide](relang-collections-proposal.md#8-dynamic-batches) shows how to retain both successes and failures.
 
 ---
 
@@ -339,7 +342,7 @@ let responses = (await and(fetches))!          // await all in parallel
 | Await | No | Yes |
 | Use case | Inline with built-ins | Reusable logic |
 
-**Key distinction:** Lambdas can access variables from enclosing scope (like `if`/`for` blocks). Named functions (`fn`) are **closed** — they can only access their parameters. This makes named functions portable across distributed execution contexts.
+**Key distinction:** Lambdas can access variables from enclosing scope (like `if`/`for` blocks). Named functions (`fn`) are **closed** — they have no access to the caller’s locals. Spawning also requires transferable arguments and results.
 
 **Execution modes for `fn`:**
 - `f()` — inline call, returns `T`
@@ -349,7 +352,7 @@ let responses = (await and(fetches))!          // await all in parallel
 
 ## 10. Summary
 
-```relang
+```relang statements
 // Single parameter
 [1, 2, 3].map { x -> x * 2 }
 

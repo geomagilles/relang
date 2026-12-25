@@ -21,7 +21,7 @@ Both are **statements** (return `Unit`), not expressions.
 
 ### 2.1 Basic Form
 
-```relang
+```relang statements
 for item in collection {
     // body
 }
@@ -31,7 +31,7 @@ Iterates over each element in `collection`.
 
 ### 2.2 Over Lists
 
-```relang
+```relang statements
 let names = ["Alice", "Bob", "Carol"]
 
 for name in names {
@@ -41,7 +41,7 @@ for name in names {
 
 ### 2.3 Over Ranges
 
-```relang
+```relang statements
 // Exclusive end
 for i in 0..5 {
     print(i)    // 0, 1, 2, 3, 4
@@ -60,7 +60,7 @@ for i in (0..10).step(2) {
 
 ### 2.4 With Index
 
-```relang
+```relang statements
 for (index & value) in items.enumerate() {
     print("${index}: ${value}")
 }
@@ -68,7 +68,7 @@ for (index & value) in items.enumerate() {
 
 ### 2.5 Destructuring in For
 
-```relang
+```relang statements
 // Over pairs
 let pairs = [(1 & "a"), (2 & "b"), (3 & "c")]
 for (num & letter) in pairs {
@@ -88,7 +88,7 @@ for User { name, age } in users {
 
 ### 3.1 Basic Form
 
-```relang
+```relang statements
 while condition {
     // body
 }
@@ -98,11 +98,12 @@ Repeats while `condition` is `true`.
 
 ### 3.2 Example
 
-```relang
-let items = getMutableQueue()
-while not items.isEmpty() {
-    let item = items.dequeue()
-    process(item)
+```relang statements
+let items = [10, 20, 30]
+let index = 0
+while index < items.length() {
+    process(items[index])
+    index = index + 1
 }
 ```
 
@@ -122,7 +123,7 @@ while items.length() > 0 { ... }  // ✓ OK
 
 Each iteration of a loop creates a **fresh scope**. Variables declared with `let` inside the loop are local to that iteration only:
 
-```relang
+```relang statements
 for name in names {
     let greeting = "Hello, ${name}"    // fresh 'greeting' each iteration
     print(greeting)
@@ -134,7 +135,7 @@ for name in names {
 
 Reassignment affects outer variables; `let` creates iteration-local variables:
 
-```relang
+```relang statements
 let count = 0
 for name in names {
     count = count + 1        // reassigns outer count (persists across iterations)
@@ -147,7 +148,7 @@ print(count)                 // total number of iterations
 
 Because each iteration has a fresh scope, shadowing inside a loop does not affect subsequent iterations:
 
-```relang
+```relang statements
 let i = 0
 for name in names {
     i = i + 1            // outer i: 1, 2, 3, ...
@@ -168,9 +169,9 @@ This code is valid but confusing — avoid using the same name for different pur
 
 Exit the loop immediately:
 
-```relang
+```relang statements
 for item in items {
-    if item.isTerminal() {
+    if isTerminal(item) {
         break
     }
     process(item)
@@ -181,9 +182,9 @@ for item in items {
 
 Skip to the next iteration:
 
-```relang
+```relang statements
 for item in items {
-    if item.shouldSkip() {
+    if shouldSkip(item) {
         continue
     }
     process(item)
@@ -194,7 +195,7 @@ for item in items {
 
 ReLang does not support labeled breaks. Use early return or restructure:
 
-```relang
+```relang program
 // Instead of labeled break, use a function
 fn findFirst(matrix: [[Int]], target: Int): (Int & Int)? {
     for (i & row) in matrix.enumerate() {
@@ -230,10 +231,10 @@ let result = items.map { x -> x * 2 }
 
 ### 7.1 While True
 
-```relang
+```relang statements
 while true {
-    let event = waitForEvent()
-    if event.isShutdown() {
+    let event = await receive<Event>()!
+    if isShutdown(event) {
         break
     }
     handleEvent(event)
@@ -244,9 +245,9 @@ while true {
 
 Loops can contain await expressions:
 
-```relang
+```relang statements
 while true {
-    let task = getNextTask()
+    let task = await getNextTask()!
 
     match task {
         t: Task -> processTask(t)
@@ -294,9 +295,9 @@ let results = items.filter { x -> x > 0 }.map { x -> x * 2 }
 
 When a loop contains `await`, each iteration is a potential checkpoint:
 
-```relang
+```relang statements
 for url in urls {
-    let response = await http.get(url)!   // checkpoint after each
+    let response = await http.get(url)!   // suspends if unresolved
     process(response)
 }
 ```
@@ -309,15 +310,15 @@ On resume from snapshot:
 
 Loop variables must be deterministically reconstructible:
 
-```relang
+```relang statements
 // ✓ OK: index is deterministic
 for i in 0..items.length() {
-    let result = processItem(items[i])!
+    let result = await processItem(items[i])!
 }
 
 // ✓ OK: for-in tracks position
 for item in items {
-    let result = processItem(item)!
+    let result = await processItem(item)!
 }
 ```
 
@@ -329,7 +330,7 @@ for item in items {
 
 Use `break` or `return` when the answer is found:
 
-```relang
+```relang program
 fn contains(list: [Int], target: Int): Bool {
     for x in list {
         if x == target {
@@ -340,20 +341,21 @@ fn contains(list: [Int], target: Int): Bool {
 }
 ```
 
-### 10.2 Avoid Await in Tight Loops
+### 10.2 Overlapping independent operations
 
-Each blocking `await` creates a checkpoint. For bulk operations:
+For dependent work, await each result before starting the next operation. For independent work, start all operations before waiting. The loop below reports each result with its original index, even when individual items fail.
 
-```relang
-// ✗ Slow: many checkpoints
-for item in items {
-    processItem(item)
+```relang statements
+let tasks = items.map { item -> spawn processItem(item) }
+for (index & task) in tasks.enumerate() {
+    match await task {
+        result: ItemResult -> recordSuccess(index, result)
+        f: Failure -> recordFailure(index, f)
+    }
 }
-
-// ✓ Better: single checkpoint for all
-let tasks = items.map { item -> processItem(item) }
-(await and(tasks))!
 ```
+
+An empty list does no work. A slow early item can delay reporting a later result. A failure leaves the other tasks running. The runtime persists creations, observations and suspensions according to [Core §9](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules). Batch large inputs in smaller groups to limit outstanding work.
 
 ---
 
@@ -372,7 +374,7 @@ let tasks = items.map { item -> processItem(item) }
 **Key principles:**
 - Loops are statements (return `Unit`)
 - Prefer functional operations for data transformation
-- Loops can contain `await` (each is a checkpoint)
+- A pending await checkpoints the loop position
 - No labeled breaks — use functions for complex control flow
 
 ---

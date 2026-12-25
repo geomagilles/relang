@@ -8,24 +8,21 @@
 
 The `openapi` family generates typed clients from OpenAPI (Swagger) specifications at compile time.
 
-**Scope:**
+### Scope
+
 - Full type safety from spec
 - Named operations become methods
 - Request/response types generated
 - Validation based on spec constraints
 
-**v0.1 profile note**: `timeout(...)`/`retry(...)` are not language primitives. Timeout patterns use `timer(...)` + `or`; retries are runtime policy concerns.
+This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout produces `ActionTimedOut` and a runtime cancellation produces `ActionCanceled`. A timer winning an `or` race returns a `Timestamp`. If both branches fail, handle `OrFailed`.
 
 ---
 
 ## Error Types
 
-```relang
-sealed OpenApiError
-
-type Timeout : OpenApiError {
-    duration: Duration
-}
+```relang program
+sealed type OpenApiError = ConnectionFailed | ValidationError | ApiError
 
 type ConnectionFailed : OpenApiError {
     url: String
@@ -35,17 +32,15 @@ type ConnectionFailed : OpenApiError {
 type ValidationError : OpenApiError {
     field: String
     message: String
-    value: any?
+    value: Json?
 }
 
 type ApiError : OpenApiError {
     status: Int
     code: String?
     message: String?
-    details: any?
+    details: Json?
 }
-
-type Cancelled : OpenApiError {}
 ```
 
 ---
@@ -54,7 +49,7 @@ type Cancelled : OpenApiError {}
 
 OpenAPI specs generate typed action families.
 
-### OpenAPI Specification
+### OpenAPI Specification Excerpt
 
 ```yaml
 # petstore.yaml
@@ -103,7 +98,9 @@ paths:
 
 ### Generated ReLang Client
 
-```relang
+The binding accepts a trailing optional `OpenApiOptions` argument. The snippets below assume the generated operation names and schemas are in scope.
+
+```text
 // Auto-generated from petstore.yaml
 action family petstore : openapi {
     errors: OpenApiError
@@ -113,8 +110,9 @@ action family petstore : openapi {
     fn createPet(body: NewPet): *Pet
     fn getPet(petId: String): *Pet
 }
+```
 
-// Generated types
+```relang program
 type Pet {
     id: String
     name: String
@@ -127,15 +125,14 @@ type NewPet {
 }
 
 type PetList {
-    pets: List<Pet>
+    pets: [Pet]
     nextCursor: String?
 }
 
-enum PetStatus {
-    AVAILABLE
-    PENDING
-    SOLD
-}
+sealed type PetStatus = Available | Pending | Sold
+type Available : PetStatus {}
+type Pending : PetStatus {}
+type Sold : PetStatus {}
 ```
 
 ---
@@ -144,7 +141,7 @@ enum PetStatus {
 
 ### Generated Client Usage
 
-```relang
+```relang statements
 let pets = await petstore.listPets(limit: 10)!
 let pet = await petstore.getPet(petId: "abc123")!
 let newPet = await petstore.createPet(NewPet { name: "Fluffy" })!
@@ -152,21 +149,19 @@ let newPet = await petstore.createPet(NewPet { name: "Fluffy" })!
 
 ### Options Type
 
-```relang
+```relang program
 type OpenApiOptions {
     baseUrl: String?
     headers: Json?
     auth: HttpAuth?
-    output: HttpOutput?           // Raw, Content, or Response
+    output: HttpOutput?           // Content (default), Raw, or Response
     followRedirects: Bool?        // Default: true
 }
+```
 
-enum HttpOutput {
-    Raw         // Bytes only
-    Content     // Parsed body (default)
-    Response    // Full response with headers
-}
+The binding shares [HTTP output modes](action-http.md#response-types). Generated operations default to `Content` and decode the declared schema, such as `Pet`. Explicit `Raw` and `Response` select `Bytes` and `HttpResponse` respectively. The mode must be known at compile time.
 
+```relang statements
 // With options
 let pet = await petstore.getPet(
     petId: "abc123",
@@ -192,7 +187,7 @@ openapi:
 
 ### Usage
 
-```relang
+```relang statements
 let pet = await petstore.getPet(petId)!
 let charge = await payments.createCharge(amount: 1000)!
 let stock = await inventory.checkStock(productId)!
@@ -204,7 +199,7 @@ let stock = await inventory.checkStock(productId)!
 
 ### Simple Calls
 
-```relang
+```relang statements
 let pets = await petstore.listPets(limit: 10)!
 
 for pet in pets.pets {
@@ -214,10 +209,10 @@ for pet in pets.pets {
 
 ### Create Resource
 
-```relang
+```relang statements
 let newPet = await petstore.createPet(NewPet {
     name: "Fluffy",
-    status: PetStatus.AVAILABLE
+    status: Available {}
 })!
 
 print("Created pet with id: ${newPet.id}")
@@ -225,11 +220,15 @@ print("Created pet with id: ${newPet.id}")
 
 ### Error Handling
 
-```relang
+This operation treats an unexpected 404 as a protocol error. When a contract models a missing resource as an expected domain outcome, generate a result variant for that outcome. Keep transport and invalid-response errors on the `Failure` path.
+
+```relang statements
 match await petstore.getPet(petId: "unknown") {
     pet: Pet -> processPet(pet)
-    f: Failure -> match f.kind {
-        af: ActionFailed -> match af.error {
+    f: Failure -> match f {
+        t: ActionTimedOut -> reportTimeout(t.timeout)
+        c: ActionCanceled -> reportCancellation(c.reason)
+        af: ActionFailed -> match af.actionError {
             e: ApiError -> match e.status {
                 404 -> petNotFound()
                 403 -> accessDenied()
@@ -245,7 +244,7 @@ match await petstore.getPet(petId: "unknown") {
 
 ### Parallel Calls
 
-```relang
+```relang statements
 let (pet & owner & vaccinations) = (await (
     petstore.getPet(petId: id) and
     petstore.getOwner(petId: id) and
@@ -255,17 +254,18 @@ let (pet & owner & vaccinations) = (await (
 
 ### Timeout Pattern (v0.1 Core)
 
-```relang
+```relang statements
 let winner = await (petstore.getPet(petId: id) or timer(5s))
 match winner {
     pet: Pet -> processPet(pet)
-    _ -> timeoutExceeded()
+    ts: Timestamp -> timeoutExceeded()
+    f: Failure -> handleFailure(f)
 }
 ```
 
 ### Cross-Service Coordination
 
-```relang
+```relang statements
 // Coordinate multiple OpenAPI services
 let (pet & inventory & shipping) = (await (
     petstore.getPet(petId: id) and
@@ -282,7 +282,7 @@ let (pet & inventory & shipping) = (await (
 |----------|-----------|
 | Compile-time generation | Full type safety, IDE support, catch errors early |
 | Operation IDs as method names | Natural API, matches spec convention |
-| `ApiError` for non-2xx | Structured error body available |
+| `ApiError` for unexpected non-2xx | Structured error body available |
 | `ValidationError` separate | Client-side validation distinct from server errors |
 | Spec-defined types generated | No manual type maintenance |
 

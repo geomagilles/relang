@@ -37,6 +37,12 @@ generateGrammarSource {
     arguments += ['-visitor']
 }
 
+// Exercise the draft specification without changing the interpreter's parser.
+sourceSets.test.antlr.srcDirs = [rootProject.file('specs/v0.1')]
+test {
+    inputs.files(rootProject.fileTree('specs/v0.1') { include '*.md' })
+}
+
 application {
     mainClass = 'com.relang.ReLangLauncher'
 }

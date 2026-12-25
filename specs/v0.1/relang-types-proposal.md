@@ -1,90 +1,107 @@
 # ReLang Type System (v0.1 profile)
 
-*Types utilisateur immuables pour execution durable*
+*Immutable user data, exhaustive matching and durable state*
 
 ---
 
 ## 1. Overview
 
-Le systeme de types v0.1 vise:
+ReLang v0.1 uses nominal records, sealed groups, products and unions. The type checker can determine whether a value may survive a checkpoint or cross an execution boundary from its type. See the [canonical specification](relang-spec-v0.1-canonique.md) for the language contract.
 
-1. serialisation fiable des etats,
-2. simplicite de matching et de propagation,
-3. compatibilite snapshot/resume.
+## 2. User types
 
-Principes:
+### 2.1 Nominal records
 
-- types utilisateur immuables,
-- pas d'heritage general,
-- `sealed` pour ensembles exhaustifs,
-- optionnels en surface: `T?` + `none`.
-
----
-
-## 2. Types utilisateur
-
-### 2.1 Records nominaux (`type`)
-
-```relang
+```relang program
 type User {
-    id: String
+    id: String,
     email: String?
 }
 ```
 
-Regles v0.1:
+A record declaration introduces a distinct type. Each field has a declared type and an immutable value. An omitted field takes its declared default, or `none` if optional and no default is specified. Omitting a required field is a compile error. Update a record by constructing a new value with the desired fields. Two record types with identical fields remain distinct.
 
-1. fields typees,
-2. valeurs serializables,
-3. pas de mutation de champ (`x.field = ...` interdit).
+### 2.2 Sealed groups
 
-### 2.2 Groupes scelles (`sealed`)
-
-```relang
-sealed PaymentStatus
-
+```relang program
+sealed type PaymentStatus = Authorized | Declined
 type Authorized : PaymentStatus { authId: String }
 type Declined : PaymentStatus { reason: String }
 ```
 
-`sealed` sert a l'exhaustivite de `match`.
+The header enumerates every variant. Declare each listed record exactly once in the same module and name its parent after `:`. Unlisted variants and extensions in another module are compile errors. This relationship provides a closed set for exhaustive matching. General inheritance is outside v0.1.
 
----
+```relang statements
+match status {
+    a: Authorized -> confirm(a.authId)
+    d: Declined -> explain(d.reason)
+}
+```
 
-## 3. Optionnels
+## 3. Optionals
 
-Surface langage:
+`T?` means `T | none`. The value `none` represents absence. Source code uses no `Some` or `None` constructors.
 
-```relang
+```relang statements
 let email: String? = none
 ```
 
-- `T?` = presence ou absence,
-- valeur d'absence en surface: `none`,
-- `Some/None` ne sont pas exposes en surface v0.1.
+`(T?)?` has the same alternatives as `T?`. Use parentheses for nested optionals because `??` is the default-value operator. The handle prefix binds more tightly than the optional suffix. Thus `*T?` means `(*T)?`, an optional handle. Write `*(T?)` for a handle that may resolve to an absent value.
 
----
+## 4. Products and unions
 
-## 4. Produits et unions
+A product carries all components. A union carries one alternative.
 
-```relang
-// Produit
-type Pair = Int & String
-let p = (42 & "ok")
-
-// Union
+```relang statements
+let p: Int & String = (42 & "ok")
 let v: Int | String = 42
 ```
 
-- produit: composition conjointe,
-- union: alternatives de valeur.
-- Detailed tuple rules (syntax, typing, destructuring): `relang-tuples-proposal.md`.
+### 4.1 Products
 
----
+`&` binds more tightly than `|` in types. `A & B | Failure` means `(A & B) | Failure`. Product order and multiplicity matter. See [tuples](relang-tuples-proposal.md) for grouping and destructuring.
 
-## 5. Equality structurale
+### 4.2 Union normalization
 
-Les types utilisateur se comparent structurellement (par contenu):
+Expand aliases and optionals, flatten nested unions, remove duplicate alternatives and ignore declaration order when comparing types. A union with a single remaining alternative is that type. For example, awaiting a `*(T | Failure)` handle produces `T | Failure`. The failure alternative is preserved exactly once, and `!` still propagates it. Do not apply arithmetic promotion to merge distinct alternatives.
+
+| Written type | Equivalent type |
+|---|---|
+| `A \| A` | `A` |
+| `B \| (A \| B)` | `A \| B` |
+| `T? \| Failure` | `T \| none \| Failure` |
+| `Int \| Float` | Two distinct alternatives |
+
+An exhaustive `match` must cover every remaining alternative. A wildcard covers any unhandled alternative. Matching tests arms in source order. Distinct alternatives of a union stay distinguishable even when their values would compare equal in a direct numeric comparison.
+
+### 4.3 Race results
+
+Given `a: *T` and `b: *T`, `await (a or b)` has type `T | Failure`. The result carries no branch index. If callers need the winning source, have each branch return a distinct record before composing the handles.
+
+```relang program
+type Primary { response: HttpResponse }
+type Backup { response: HttpResponse }
+
+fn fetchPrimary(url: String): Primary {
+    Primary { response: await http.get(url)! }
+}
+
+fn fetchBackup(url: String): Backup {
+    Backup { response: await http.get(url)! }
+}
+
+fn fetch(url: String, mirror: String): Primary | Backup | Failure {
+    let a = spawn fetchPrimary(url)
+    let b = spawn fetchBackup(mirror)
+    await (a or b)
+}
+```
+
+A timer also resolves to a value, a `Timestamp`. Tag a task returning `Timestamp` before racing it against a timer if the distinction matters. Handle aggregate failure separately from either success.
+
+## 5. Structural equality
+
+Values of a comparable record type compare field by field.
 
 ```relang
 type Point { x: Int, y: Int }
@@ -93,47 +110,42 @@ Point { x: 1, y: 2 } == Point { x: 1, y: 2 }   // true
 Point { x: 1, y: 2 } == Point { x: 1, y: 3 }   // false
 ```
 
----
+See [equality](relang-equality-proposal.md) for numeric widening, variant comparison, metadata and restrictions on handles.
 
-## 6. Types et Failure
+## 6. Domain outcomes and failures
 
-`Failure` est un type noyau specifique (enveloppe causale) documente dans:
+`Declined` is an expected result of payment processing. A failure to reach the payment provider is an execution failure. The [failure model](relang-failures-proposal.md) defines the runtime-created variants. User code can match and propagate an existing `Failure`. It cannot manufacture one.
 
-1. `relang-failures-proposal.md`
-2. `relang-spec-v0.1-canonique.md`
+## 7. Checkpoint eligibility
 
-Les erreurs metier restent des types domaine (`Declined`, etc.), distinctes de `Failure`.
+Check a type recursively, including every field, tuple component, list element, map key and value, and every alternative of an optional, union or sealed group. Apply the rule to the entire type even when a particular collection is empty or the active variant contains no handle.
 
----
+| Type | In a checkpoint | Across an execution or external-effect boundary |
+|---|---|---|
+| Core data, including `Json`, `Unit` and `Failure` | Captured by value | Transferable, subject to the receiving signature |
+| Data composed entirely of transferable values | Captured recursively | Transferable |
+| `*T` or a composite containing a handle | Store execution-local references into the awaitable table | Reject at compile time |
+| Closures, function values or live host objects | Ineligible | Ineligible |
 
-## 7. Contraintes de serialisation
+An inline call can accept or return a handle in the same execution. A `spawn` cannot take a handle or return one from its child. Likewise, action and signal payloads cannot carry handles. A list such as `[*HttpResponse]` can survive a suspension in its owning execution. Multiple references to the same entry still observe that entry after recovery.
 
-Toute valeur qui traverse un checkpoint doit etre serializable.
+```relang statements
+let tasks = urls.map { url -> http.get(url) }
+// spawn consume(tasks)  // Compile error. The child cannot own the parent's handles.
+for task in tasks {
+    let result = await task
+    report(result)
+}
+```
 
-Implications:
+[Inline collection lambdas](relang-lambdas-proposal.md) run immediately. They cannot be stored, returned or suspended with `await`.
 
-1. pas de references non serializables,
-2. pas de fermeture/fonction first-class en v0.1,
-3. structures de donnees explicites et stables.
+## 8. Schema evolution
 
----
+A snapshot is tied to its execution's `codeVersion`. Keep the matching version available for suspended executions. A change of version requires an explicit migration. Without one, the runtime refuses recovery under the new version, even if a record change appears harmless.
 
-## 8. Evolution de schema
+## 9. Summary
 
-Pour evoluer des types sans casser le resume:
-
-1. conserver compatibilite de champs captures,
-2. utiliser version d'etat/migration cote runtime quand necessaire.
-
----
-
-## 9. Resume
-
-- `type` immutable, data-first
-- `sealed` pour alternatives exhaustives
-- optionnels: `T?` + `none`
-- separation stricte erreurs metier vs `Failure`
-
----
-
-*End of v0.1 profile*
+- Records are nominal and immutable. Sealed groups enumerate their variants.
+- Products preserve order. Unions normalize repeated alternatives.
+- Checkpoints can preserve execution-local handles. Transfer requires a type free of handles.

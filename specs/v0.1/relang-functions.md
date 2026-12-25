@@ -6,10 +6,10 @@
 
 ## 1. Overview
 
-Functions are named, reusable blocks of code.
+Functions are named, reusable blocks of code. Examples with the same name show alternative definitions in separate modules.
 
 **Key characteristics:**
-- **Self-contained**: Functions can only access their parameters — no scope capture
+- **Self-contained**: Functions use their parameters and locals without capturing a caller's scope
 - **Portable**: Can be exported, imported, and executed remotely (including via `spawn`)
 - **Implicit return**: The last expression in a function body is the return value
 - **Inferred types**: Return type annotations are optional — the compiler infers them
@@ -24,7 +24,7 @@ For why functions are self-contained and how `spawn` works, see [Execution Model
 
 **Block body** — for multi-statement functions:
 
-```relang
+```text
 fn name(parameters): ReturnType {
     body
 }
@@ -32,7 +32,7 @@ fn name(parameters): ReturnType {
 
 **Expression body** — for single-expression functions:
 
-```relang
+```text
 fn name(parameters): ReturnType = expression
 ```
 
@@ -62,19 +62,21 @@ fn version(): String = "1.0.0"
 fn log(msg: String) {
     print(msg)
 }
-
-// Generic function
-fn identity<T>(x: T): T = x
-
-// Generic with constraint
-fn max<T: Comparable>(a: T, b: T): T = if a > b { a } else { b }
 ```
+
+A module can declare only one function per name. v0.1 user functions have concrete parameter types. To make an argument optional at the call site, provide a default.
+
+#### Resolving calls
+
+For a user function, match positional arguments to parameters from left to right, then bind names. Reject an unknown name, repeated binding, positional argument after a named one or missing required parameter. Fill omitted parameters from their defaults.
+
+Only built-ins may publish multiple signatures. Filter candidates by names and arity, then by static argument types. Prefer an exact match to a numeric widening. Reject a call unless one best candidate remains. For example, `timer(5s)` selects the `Duration` signature and `timer(now())` selects the `Timestamp` signature. A `Duration | Timestamp` argument requires narrowing before calling either. A two-argument `container.run` selects by its second argument (`[String]` or `ContainerOptions`).
 
 ### 2.3 Parameters
 
 **All parameters require type annotations:**
 
-```relang
+```relang program
 fn greet(name: String, age: Int): String {
     "${name} is ${age} years old"
 }
@@ -129,13 +131,13 @@ Every function has a return type. The annotation is optional — the compiler in
 
 **Explicit return type:**
 
-```relang
+```relang program
 fn double(x: Int): Int = x * 2
 ```
 
 **Inferred return type:**
 
-```relang
+```relang program
 fn double(x: Int) = x * 2  // Compiler infers: Int
 ```
 
@@ -162,23 +164,23 @@ fn log(msg: String) {
 
 In practice, you rarely write `unit` explicitly:
 
-```relang
+```relang program
 // Only needed when branches must match types
 fn process(flag: Bool): Unit {
     if flag { doWork() } else { unit }
 }
 ```
 
-**Optional and union return types:**
+**Absent values and failure propagation**
 
-```relang
+`Int.parse(s)` returns `none` for an invalid or out-of-range integer. Callers can match that absence. To propagate an existing failure, apply `!` to a result containing `Failure`. Applying `!` directly to an absent optional instead propagates a runtime `ValueFailed`. Domain validation can use ordinary records or optionals. See the [failure model](relang-failures-proposal.md).
+
+```relang program
 fn find(list: [Int], value: Int): Int? {
     list.indexOf(value)
 }
 
-fn parse(s: String): Int | Failure {
-    Int.parse(s) ?? Failure("invalid number")
-}
+fn parse(s: String): Int? = Int.parse(s)
 ```
 
 ---
@@ -189,7 +191,7 @@ fn parse(s: String): Int | Failure {
 
 The last expression in a function body is the return value:
 
-```relang
+```relang program
 fn process(x: Int): Int {
     let y = x * 2
     let z = y + 1
@@ -213,10 +215,10 @@ fn describe(n: Int): String {
 
 Use `return` for early exit:
 
-```relang
-fn divide(a: Int, b: Int): Int | Failure {
+```relang program
+fn divide(a: Int, b: Int): Int? {
     if b == 0 {
-        return Failure("division by zero")
+        return none
     }
     a / b
 }
@@ -235,7 +237,7 @@ fn findFirst(list: [Int], target: Int): Int? {
 
 ### 3.3 Recursion
 
-```relang
+```relang program
 fn factorial(n: Int): Int {
     if n <= 1 { 1 } else { n * factorial(n - 1) }
 }
@@ -245,7 +247,7 @@ fn factorial(n: Int): Int {
 
 Functions can be called before their definition (mutual recursion):
 
-```relang
+```relang program
 fn isEven(n: Int): Bool {
     if n == 0 { true } else { isOdd(n - 1) }
 }
@@ -261,7 +263,7 @@ fn isOdd(n: Int): Bool {
 
 ### 4.1 Self-Contained (No Scope Capture)
 
-Functions can only access their parameters — not variables from enclosing scope:
+Pass data through parameters. A function can refer to local bindings and module declarations, including constants. It cannot capture another function’s local variables.
 
 ```relang
 let rate = 0.1
@@ -271,7 +273,7 @@ fn applyRate(price: Int): Int {
 }
 
 // Correct: pass as parameter
-fn applyRate(price: Int, rate: Float): Int {
+fn applyRate(price: Int, rate: Float): Float {
     price * (1 - rate)
 }
 ```
@@ -282,7 +284,7 @@ See [Execution Model — Functions](relang-execution-model.md#3-functions) for w
 
 Functions must be defined at file level. Nested functions are not allowed:
 
-```relang
+```relang reject
 fn outer(x: Int): Int {
     fn inner(y: Int): Int {  // Error: nested function
         y * 2
@@ -319,14 +321,14 @@ Use lambdas with built-in operations instead (see next section).
 
 **Lambdas** are syntactic sugar for built-in collection operations:
 
-```relang
+```relang statements
 [1, 2, 3].map { it * 2 }       // [2, 4, 6]
 [1, 2, 3].filter { it > 1 }    // [2, 3]
 users.find { it.active }
 ```
 
 **Key distinction:**
-- Functions are **self-contained** — can be spawned to run on different servers
+- Functions are **self-contained**. A spawned call requires transferable arguments and results.
 - Lambdas can **capture scope** — but are inline-only, for use with built-ins
 
 **Execution modes (functions only):**
@@ -346,9 +348,7 @@ See [Execution Model — Calling Modes](relang-execution-model.md#33-calling-mod
 | Inferred type | `fn double(x: Int) = x * 2` |
 | No return (Unit) | `fn log(msg: String) { print(msg) }` |
 | Default params | `fn greet(name: String, msg: String = "Hi") { ... }` |
-| Generic | `fn identity<T>(x: T): T = x` |
-| Constrained generic | `fn max<T: Comparable>(a: T, b: T): T = ...` |
-| Early return | `if bad { return error }; result` |
+| Early return | `if bad { return none }` |
 
 ---
 
@@ -394,7 +394,7 @@ Explicit types are recommended for public APIs because they:
 
 **Why not `void`?**
 - In C/Java, `void` is not a real type — you can't have `List<void>`
-- `Unit` is a proper type, enabling uniform generic handling
+- `Unit` is a proper type, usable in lists and other compound types
 
 **Why `unit` literal instead of `()`?**
 - `unit` is more readable and consistent with other literals (`true`, `false`, `none`)

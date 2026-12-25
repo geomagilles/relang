@@ -1,24 +1,22 @@
 # ReLang Failure Model
 
-*Error Data Model for Durable Execution and Propagation*
+**Normative v0.1 draft.** Read this together with the
+[canonical specification](relang-spec-v0.1-canonique.md). Type declarations
+describe runtime-owned values. Examples in §6 are fragments within functions.
 
 ---
 
 ## 1. Overview
 
-In ReLang, every `await` returns either success data or a `Failure` value:
+For a handle of type `*T`, the result of `await` has type `T | Failure`.
+Match a failure directly by its concrete variant. The runtime represents local
+value errors, action outcomes, child failures and failed coordination with the
+same sealed type.
 
-```relang
-await expr : T | Failure
-```
-
-The model must represent:
-
-1. Leaf failures (an action failed),
-2. Propagated failures (a parent await observes child failure),
-3. Aggregated failures for coordination operators (`or`, `and`).
-
-The key requirement is to preserve **causality** without ambiguity, especially for nested function chains.
+Only the runtime constructs these variants. User code may inspect, return and
+propagate a failure it receives. There is no user `raise` statement in v0.1.
+Expected business outcomes such as a declined payment belong to the successful
+domain result. An unavailable payment processor can produce a failure.
 
 ---
 
@@ -26,7 +24,7 @@ The key requirement is to preserve **causality** without ambiguity, especially f
 
 ### 2.1 Sealed Failure ADT
 
-```relang
+```relang program
 sealed type Failure =
     ActionFailed
   | ActionTimedOut
@@ -36,12 +34,22 @@ sealed type Failure =
   | FunctionCanceled
   | OrFailed
   | AndFailed
+  | ValueFailed
 
 type FailureMeta {
     id: String
     sourceId: String?           // awaitable id observed at this failure boundary
     failedAt: Timestamp
     execution: ExecutionRef
+}
+
+type ValueFailed : Failure {
+    meta: FailureMeta
+    operation: String
+}
+
+type CancellationReason {
+    code: String
 }
 
 type ActionFailed : Failure {
@@ -96,7 +104,7 @@ type AndFailed : Failure {
 
 ### 2.2 Execution Reference
 
-```relang
+```relang program
 type ExecutionRef {
     executionId: String
     functionName: String?
@@ -106,38 +114,47 @@ type ExecutionRef {
 
 ### 2.3 Coordination Source and Typed Introspection
 
-`OrFailed` and `AndFailed` intentionally do not embed branch payloads.
-Branch states are introspected from the composed awaitable referenced by `FailureMeta.sourceId`.
+`OrFailed` and `AndFailed` carry only metadata. The runtime records the
+composite's internal identity in `meta.sourceId`. Keep the composite handle
+to inspect its branches with `composed.awaitables()`. This typed helper returns
+the original handles in source order, independent of resolution order.
 
-Typed helper contract on composed awaitables:
+For example, given `a: *A` and `b: *B`, both `(a and b).awaitables()` and
+`(a or b).awaitables()` have type `*A & *B`. A fixed chain of three operands
+gives three handles as in §6.3. The compiler uses the composition's operand
+types, even when equal success types collapse in a union. An arbitrary
+`*T` value without a known branch shape does not support this helper.
 
-```relang
-awaitables : *(T1 op T2 ... op Tn) -> (*T1 & *T2 & ... & *Tn) // op in {and, or}
-```
+A snapshot preserves these references, including pending siblings. Branch
+inspection operates within the owning execution. A failure crossing a spawn
+boundary retains its metadata and cause without transferring live handles.
 
 ### 2.4 Invariants (Normative)
 
 1. `FunctionFailed.cause` is mandatory.
 2. `OrFailed` requires `meta.sourceId != none` (the failed `or` awaitable id).
 3. `AndFailed` requires `meta.sourceId != none` (the failed `and` awaitable id).
-4. Leaf failures (`ActionFailed`, `ActionTimedOut`, `ActionCanceled`, `FunctionTimedOut`, `FunctionCanceled`) have no embedded child failures.
-5. Failure graphs are acyclic.
-6. `meta.id` is stable and globally unique.
+4. Only `FunctionFailed` embeds a child failure. Failure chains are acyclic.
+5. `meta.id` is stable and globally unique. Structural equality includes all
+   metadata. Forwarding a failure preserves its identity.
+6. `ValueFailed` has `meta.sourceId = none`. Its `operation` is either
+   `"unwrap"` or `"convert"` as defined in §4.2.
+7. For `ActionCanceled`, the runtime chooses a reason code as defined in §4.1.
+8. The runtime validates these invariants during creation and deserialization.
 
 ---
 
 ## 3. Action Families (Language-Level)
 
-Each action family defines a sealed error family (`HttpError`, `DbError`, `GrpcError`, etc.).
+Each family defines a sealed set of infrastructure and request errors, such
+as `HttpError` or `GrpcError`. In the runtime declarations, `ActionError`
+stands for the error type selected by the action family.
 
-Contract:
-
-1. If failure is `ActionFailed`, then `actionError` belongs to the `actionType` error family set.
-2. `actionError` is request-level/semantic and excludes runtime attempt telemetry.
-3. The `actionType`/`actionError` constraint is enforced, not advisory:
-   1. statically when action family is known at compile time,
-   2. otherwise by runtime validation at failure construction/deserialization boundaries.
-4. Invalid pairs (`actionType` vs `actionError` variant) are rejected and must not be exposed as language-level `Failure` values.
+For `ActionFailed`, `actionError` must belong to the family named by
+`actionType`. It describes the request-level error and excludes attempt
+telemetry. Check this constraint statically when the family is known at
+compile time. Validate at runtime on construction and deserialization.
+Reject invalid pairs before exposing them as language values.
 
 ---
 
@@ -145,15 +162,52 @@ Contract:
 
 ### 4.1 Leaf Failure Creation
 
-When an external action fails terminally, runtime creates a leaf `Failure`:
+An action's terminal failure, after any permitted attempts, has one of
+three forms.
 
-1. failure is `ActionFailed`, `ActionTimedOut`, or `ActionCanceled`,
-2. no child failures are embedded.
+| Trigger | Variant |
+|---|---|
+| The family reports an infrastructure or request error | `ActionFailed` with the family-specific `actionError` |
+| The runtime enforces an action deadline | `ActionTimedOut` |
+| Runtime cancellation takes effect before completion | `ActionCanceled` |
+
+A remote service may report an error even when the runtime never requested
+cancellation. Represent such a provider response through the family error
+contract. Runtime cancellation uses `ActionCanceled` directly. This also covers
+timers and signal receives with `actionType` equal to `"timer"` or `"receive"`.
+
+For `ActionCanceled`, `reason.code` records the request that took effect.
+
+| Code | Source |
+|---|---|
+| `"requested"` | An explicit runtime cancellation request |
+| `"parent"` | Cancellation propagated from a parent execution |
+| `"sibling"` | Coordination canceled an outstanding sibling |
+| `"owner"` | The owning execution closed with outstanding work |
+
+Cancellation is best effort. A result recorded first remains authoritative.
+A cancellation request cannot undo a remote side effect. If a dispatched
+action has an uncertain outcome, apply the recovery rules in the
+[canonical specification](relang-spec-v0.1-canonique.md) before reporting
+any definite result.
 
 ### 4.2 Propagation in Same Execution (`!`)
 
-`x!` propagates the same `Failure` value upward in the current execution.  
-No wrapping is introduced by `!` alone.
+Applying `!` to an existing failure propagates that exact value. In
+particular, `await e!` means `(await e)!`. With a static type of
+`T? | Failure`, the first `!` removes only the failure alternative. It
+preserves `none` as a successful optional result. Applying `!` again to
+that optional checks for absence.
+
+- Unwrapping an absent optional creates and propagates `ValueFailed` with
+  `operation = "unwrap"`.
+- If a fallible `x as T` conversion fails, it returns `ValueFailed` with
+  `operation = "convert"`. The forced form `as!` propagates that failure.
+  The optional form `as?` returns `none`.
+
+When either local operation produces a failure it creates a fresh value
+in the current execution without an awaitable. A propagated failure follows the same inline, spawned
+and root rules below.
 
 ### 4.3 Inline Function Propagation (`f(...)`)
 
@@ -161,20 +215,25 @@ For an inline function call:
 
 1. Caller and callee share the same execution context,
 2. no distributed boundary is crossed,
-3. propagated failures remain the same failure value (same `id`, same causal payload),
+3. propagated failures remain the same failure value (same `meta.id`, same causal payload),
 4. no `FunctionFailed` wrapper is created.
 
 This keeps local/in-process propagation transparent.
 
 ### 4.4 Propagation Across Spawn Boundary (`spawn f(...)`)
 
-If child execution returns `Failure`, parent `await spawn child(...)` yields a new wrapping failure:
+When the child returns a `Failure`, the parent observes a new
+`FunctionFailed` through `await spawn child(...)`. The wrapper's `cause`
+holds the child failure, `childExecutionId` identifies that child and
+`meta.execution` refers to the parent execution. The wrapper receives a
+fresh `meta.id`.
 
-1. parent failure is `FunctionFailed`,
-2. parent `cause = <child failure>`,
-3. parent `meta.execution = parent execution ref`.
-
-This makes the cross-execution boundary explicit while preserving the original root cause.
+A child's terminal state determines what its parent observes. A child in
+`Failed(f)` produces the wrapper above, even if `f` is itself an
+`ActionCanceled`. If the child execution ends in `Canceled`, its parent
+observes `FunctionCanceled`. A runtime timeout of the spawned function
+produces `FunctionTimedOut`. Neither of those boundary outcomes wraps a
+child failure.
 
 ### 4.5 Aggregation (`or`)
 
@@ -189,7 +248,11 @@ If one branch succeeds:
 
 1. the language result is the winner value,
 2. loser failures/cancellations do not alter language result shape,
-3. loser operational details remain available via runtime observability.
+3. loser operational details may be retained by runtime monitoring.
+
+A timer that wins produces its `Timestamp`. An earlier failed branch cannot
+win a first-success race. If the task and timer both fail the result is
+`OrFailed`. Match this failure separately from timer success.
 
 ### 4.6 Aggregation (`and`)
 
@@ -198,16 +261,21 @@ For `await (a and b)`:
 1. all branches must succeed to produce `(A & B)`,
 2. if any branch fails, runtime returns `AndFailed`,
 3. `meta.sourceId = <composed and awaitable id>`,
-4. branch terminal states are derived from the composed awaitable via helpers.
+4. the failure is observable as soon as the first failed branch is recorded.
 
-Runtime may still cancel sibling branches eagerly for efficiency, but the returned `AndFailed` must preserve complete branch outcomes.
+The runtime requests best-effort cancellation of pending siblings. At the
+time `AndFailed` becomes visible, a sibling may still be pending. Each handle
+returned by `awaitables()` remains inspectable. Await a sibling to obtain
+its eventual outcome. Once all branches settle, the handles expose complete
+terminal outcomes, including cancellations. Late resolution cannot replace
+the recorded `AndFailed`.
 
 ### 4.7 Summary: Inline vs Distributed
 
 | Call mode | Execution boundary | Parent-observed failure |
 |-----------|--------------------|-------------------------|
 | `f(...)` (inline) | none | same failure value |
-| `await spawn f(...)` | yes (child execution) | `FunctionFailed` wrapping child failure in `cause` |
+| `await spawn f(...)` | yes (child execution) | `FunctionFailed` wrapping the child failure in `cause`, or a boundary `FunctionTimedOut` or `FunctionCanceled` |
 
 ### 4.8 Root Boundary
 
@@ -220,20 +288,19 @@ At root execution boundary:
 
 ## 5. Inspection Helpers (Runtime API)
 
-To make nested failures easy to consume, runtime should expose helpers:
+The typed `awaitables()` helper in §2.3 belongs to the language.
+The following optional diagnostic operations use host tooling pseudocode.
+They do not define additional source methods.
 
-```relang
-failure.root()           // deepest single-cause leaf
-failure.chain()          // [current, cause, cause.cause, ...]
-failure.leafFailures()   // all leaves from any nested structure
-failure.sourceId()       // awaitable id captured at this failure boundary
-failure.sourceAwaitable(ctx) // best-effort awaitable resolution by sourceId
-
-composed.awaitables()       // typed tuple of child awaitables for and/or
-composed.firstFailureIndex() // for and; derived from child awaitables
+```text
+root(failure)                 // follow FunctionFailed.cause to the last value
+chain(failure)                // current failure and its successive causes
+sourceAwaitable(ctx, failure.meta.sourceId)  // if retained in this execution
 ```
 
-These helpers avoid hand-written recursive traversal in user code.
+A chain can end at an aggregate. Inspect the corresponding composite to
+obtain branch outcomes when available. Diagnostics must distinguish a
+missing runtime record from a pending branch.
 
 ---
 
@@ -249,7 +316,7 @@ Boundary (normative):
 
 Machine and platform details belong to runtime reporting:
 
-```relang
+```text
 type RuntimeActionAttempt {
     index: Int
     startedAt: Timestamp
@@ -301,7 +368,7 @@ type RuntimeFailureReport {
 
 Linking rule:
 
-1. reports link to language failures by `failureId`,
+1. reports link to language failures by `report.failureId = failure.meta.id`,
 2. runtime diagnostics are optional and must not change language matching behavior,
 3. runtimes may retain or redact diagnostics independently of language semantics.
 
@@ -310,8 +377,11 @@ Linking rule:
 ## 5.2 Scheduling and Versioning Notes
 
 1. Awaitables have eager logical semantics; runtime scheduling may defer physical start.
-2. Failure shape observed by user code must remain identical regardless of scheduling strategy.
-3. Resume safety requires code-version compatibility policy at runtime (`codeVersion` and explicit migration for breaking changes).
+2. Scheduling can change which operation wins a race. For a given
+   recorded outcome, scheduling cannot change the failure representation.
+3. Apply the canonical `codeVersion` check before restoring failures and
+   their references. Refusal with `IncompatibleCode` leaves the saved
+   execution unchanged. It does not create a language failure.
 
 ---
 
@@ -319,7 +389,7 @@ Linking rule:
 
 ### 6.1 Direct Action Failure
 
-```relang
+```relang statements
 let r = await http.get(url)
 
 match r {
@@ -338,41 +408,39 @@ match r {
 
 ### 6.2 Nested Function Propagation
 
-```relang
+```relang statements
 // child() -> ActionFailed (leaf)
-// parent() await spawn child() -> FunctionFailed(cause=leaf)
-// grandParent() await spawn parent() -> FunctionFailed(cause=FunctionFailed(...))
+// parent() awaits a spawned child and gets FunctionFailed with the leaf as cause.
+// grandParent() awaits a spawned parent and gets another FunctionFailed wrapper.
 
 let r = await spawn grandParent()
 
 match r {
-    ok: Result -> ok
-    f: Failure -> {
-        let root = f.root()
-        log("Top failure: ${f}")
-        log("Root failure: ${root}")  // typically ActionFailed/ActionTimedOut/ActionCanceled
+    ok: Result -> handle(ok)
+    f: FunctionFailed -> {
+        log("Parent failure: ${f.meta.id}")
+        log("Child failure: ${f.cause.meta.id}")
     }
+    other: Failure -> handleFailure(other)
 }
 ```
 
 ### 6.3 `or` Aggregation via Composed Awaitable Helpers
 
-```relang
+```relang statements
 let raced = primary() or fallback() or cache()
 let r = await raced
 
 match r {
-    data: Data -> data
-    f: Failure -> match f {
-        all: OrFailed -> {
-            let (p & fb & c) = raced.awaitables()
-            log("source: ${all.sourceId()}")
-            log("primary status: ${p.status()}")
-            log("fallback status: ${fb.status()}")
-            log("cache status: ${c.status()}")
-        }
-        _ -> raise f
+    data: Data -> handle(data)
+    failed: OrFailed -> {
+        let (p & fb & c) = raced.awaitables()
+        log("source: ${failed.meta.sourceId}")
+        log("primary failure: ${p.failure()}")
+        log("fallback failure: ${fb.failure()}")
+        log("cache failure: ${c.failure()}")
     }
+    other: Failure -> handleFailure(other)
 }
 ```
 
@@ -380,7 +448,7 @@ match r {
 
 ## 7. Type Signatures
 
-```relang
+```text
 await action()                 : T | Failure
 await spawn child()            : T | Failure
 await (a and b)                : (A & B) | Failure
@@ -393,9 +461,9 @@ await (a or b)                 : A | B | Failure
 
 1. **Sealed `Failure` ADT** enables exhaustive matching and avoids invalid runtime combinations.
 2. **Boundary wrappers** (`FunctionFailed`) make distributed boundaries explicit while preserving root cause.
-3. **Operator failures** (`OrFailed`, `AndFailed`) stay minimal and point to composed awaitable state via `sourceId`.
+3. **Operator failures** (`OrFailed`, `AndFailed`) stay minimal and point to composed awaitable state via `meta.sourceId`.
 4. **Language/runtime split** keeps request-level action failures in language types and attempt-level telemetry in runtime monitoring.
-5. **Stable causal structure** supports snapshots, replay, and observability tooling.
+5. **Stable causal structure** supports snapshot recovery and observability tooling.
 
 ---
 
@@ -403,12 +471,15 @@ await (a or b)                 : A | B | Failure
 
 | Scenario | Failure Variant | Embedded Data |
 |----------|------------------|---------------|
-| Leaf action error | `ActionFailed` / `ActionTimedOut` / `ActionCanceled` | action-level details (`ActionError`); attempts in runtime monitoring |
+| Unwrap or conversion failure | `ValueFailed` | operation name |
+| Action error | `ActionFailed` | family-specific `actionError` |
+| Action deadline | `ActionTimedOut` | timeout duration |
+| Runtime cancellation of an action, timer or receive | `ActionCanceled` | cancellation time and reason |
 | Parent observes failed child | `FunctionFailed` | single child `cause` |
 | Spawn timeout | `FunctionTimedOut` | timeout data |
 | Spawn canceled | `FunctionCanceled` | cancellation timestamp |
-| `or` all branches fail | `OrFailed` | `sourceId` to composed awaitable; branches read via `awaitables()` |
-| `and` any branch fails | `AndFailed` | `sourceId` to composed awaitable; branches/first failure read via helpers |
+| `or` all branches fail | `OrFailed` | `meta.sourceId` identifies the composite inspected via `awaitables()` |
+| `and` any branch fails | `AndFailed` | `meta.sourceId` identifies the composite with live branch states |
 
 ---
 

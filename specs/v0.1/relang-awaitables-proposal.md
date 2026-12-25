@@ -1,170 +1,90 @@
-# ReLang Awaitables (v0.1 profile)
+# ReLang awaitables
 
-*Effets, coordination, et resolution explicite*
+An awaitable is a first-class handle to a pending or resolved operation. A handle has type `*T`. Explicitly awaiting it produces a value of type `T | Failure`. See the [canonical draft](relang-spec-v0.1-canonique.md) and [failure model](relang-failures-proposal.md).
 
----
+## 1. Creation
 
-## 1. Overview
-
-Un awaitable represente un effet en cours.
-
-- Type awaitable: `*T`
-- Resolution explicite: `await e`
-- Typage de base: `await e : T | Failure`
-
-Normative clarification:
-
-1. `*T` is a first-class awaitable handle type.
-2. `*T` is **not** an alias for `T | Failure`.
-3. `await` is the explicit boundary that converts `*T` to `T | Failure`.
-
-Ce document est aligne avec:
-
-1. `relang-spec-v0.1-canonique.md`
-2. `relang-failures-proposal.md`
-
----
-
-## 2. Model de base
-
-### 2.1 Creation
-
-Les effets externes produisent des awaitables:
-
-```relang
-let a: *HttpResponse = http.get(url)
-let b: *User = spawn loadUser(userId)
-let c: *Timestamp = timer(5s)
-let d: *Approval = receive<Approval>()
+```relang statements
+let request: *HttpResponse = http.get(url)
+let child: *User = spawn loadUser(userId)
+let pause: *Timestamp = timer(5s)
+let approval: *Approval = receive<Approval>()
 ```
 
-Semantique v0.1:
+The operations start logically at creation. The runtime can defer physical dispatch for scheduling or quota reasons. It first commits the handle, its inputs, its identity and the continuation atomically. A primitive handle exposes `id` and `createdAt`. Each ID derives from the execution ID and a persistent creation ordinal. A composite has an internal reference for recovery and failure inspection.
 
-1. demarrage logique eager a la creation,
-2. le runtime peut differer le demarrage physique (quotas/scheduling),
-3. la forme observable reste identique pour le programme.
+A local list of handles can survive a suspension because the snapshot stores references to the execution's awaitable table. Handles cannot cross a `spawn` or external-action boundary, including inside another value. See [checkpoint eligibility](relang-types-proposal.md#7-checkpoint-eligibility).
 
-### 2.2 Resolution
+## 2. Resolution
 
-```relang
-let r: HttpResponse | Failure = await a
-```
-
-Sucre de propagation:
-
-```relang
-let r: HttpResponse = (await a)!
-```
-
-`(await x)!` retourne la valeur en succes, sinon propage la `Failure`.
-
----
-
-## 3. Identite
-
-Awaitables primitifs (action/timer/receive/spawn) exposent une identite stable:
-
-```relang
-let t = http.get(url)
-let id = t.id
-let createdAt = t.createdAt
-```
-
-Awaitables composes via `and`/`or` n'ont pas d'identite propre.
-
----
-
-## 4. Coordination
-
-### 4.1 `and`
-
-```relang
-*A and *B : *(A & B)
-```
-
-Semantique:
-
-1. tous doivent reussir,
-2. echec rapide au premier `Failure`,
-3. annulation best-effort des branches restantes.
-
-Exemple:
-
-```relang
-let joined = t1 and t2 and t3
-let (a & b & c) = (await joined)!
-```
-
-Tuple/product semantics referenced by `and` are centralized in `relang-tuples-proposal.md`.
-
-### 4.2 `or`
-
-```relang
-*A or *B : *(A | B)
-```
-
-Semantique:
-
-1. premier succes gagne,
-2. si toutes les branches echouent: `Failure.kind = AllFailed`,
-3. annulation best-effort des perdants.
-
-Exemple:
-
-```relang
-let raced = primary or fallback
-let result = await raced
-
+```relang statements
+let result: HttpResponse | Failure = await request
 match result {
-    v: Data -> use(v)
-    f: Failure -> match f.kind {
-        all: AllFailed -> handleAllFailed(all)
-        _ -> handleFailure(f)
-    }
+    r: HttpResponse -> use(r)
+    f: Failure -> handleFailure(f)
 }
 ```
 
----
+To propagate a failure unchanged, use `await request!` or `(await request)!`. A repeated await observes the same recorded outcome. At an unresolved await the runtime checkpoints before suspension. [Lifecycle](relang-lifecycle-proposal.md) describes the ordering of status reads, resolution and recovery.
 
-## 5. Timeout et retry en v0.1
+## 3. Coordination
 
-### 5.1 Timeout
+| Expression | Handle type | Success | Failure |
+|---|---|---|---|
+| `*A and *B` | `*(A & B)` | Both values in operand order | `AndFailed` on the first failure |
+| `*A or *B` | `*(A \| B)` | First successful value | `OrFailed` when every operand fails |
 
-`timeout(...)` n'est pas une primitive langage v0.1.
+### 3.1 Waiting for all operands
 
-Pattern canonique:
+```relang statements
+let joined = t1 and t2 and t3
+let (a & b & c) = await joined!
+```
 
-```relang
+The result follows [tuple rules](relang-tuples-proposal.md). After a failure, pending siblings receive best-effort cancellation requests. Their handles can still be pending when the composite resolves. The original handles expose complete outcomes once each sibling settles.
+
+### 3.2 Racing operands
+
+```relang statements
+let raced = primary or fallback
+match await raced {
+    v: Data -> use(v)
+    failed: OrFailed -> {
+        let (first & second) = raced.awaitables()
+        inspectFailures(first.failure(), second.failure())
+    }
+    f: Failure -> handleFailure(f)
+}
+```
+
+A winner fixes the composite result and triggers best-effort cancellation of pending losers. If both operands have the same success type, the value does not identify its source. Use distinct result records when origin matters, as in [same-type timer races](relang-timers-proposal.md#4-same-type-races).
+
+### 3.3 Introspection and dynamic batches
+
+`AndFailed` and `OrFailed` carry `meta.sourceId` pointing to the composite. Keep the composite handle in scope to call `awaitables()` for its typed tuple of original handles in source order. The helper requires a statically known branch shape.
+
+For a dynamic list, create each handle first and then await each element in a loop. The [batch example](relang-collections-proposal.md#8-dynamic-batches) shows how to retain partial successes. Binary coordination operators take individual handles.
+
+## 4. Timeouts and retries
+
+```relang statements
 let winner = await (http.get(url) or timer(5s))
 match winner {
     r: HttpResponse -> use(r)
-    _ -> onTimeout()
+    ts: Timestamp -> onTimeout()
+    f: Failure -> handleFailure(f)
 }
 ```
 
-### 5.2 Retry
+An early request failure leaves the timer eligible to win. If both fail, handle the aggregate failure. The [timer guide](relang-timers-proposal.md) also distinguishes runtime deadlines. Retry policy belongs to the runtime and action family.
 
-`retry(...)` n'est pas une primitive langage v0.1.
+## 5. Failure propagation
 
-Les retries relevent d'une politique runtime/action family.
-
----
-
-## 6. Failures
-
-Le contrat langage est `Failure` (enveloppe causale):
-
-1. classification via `Failure.kind`,
-2. cause unique via `cause`,
-3. causes multiples via `causes`.
-
-Exemple sur action:
-
-```relang
+```relang statements
 match await http.get(url) {
     r: HttpResponse -> ok(r)
-    f: Failure -> match f.kind {
-        af: ActionFailed -> match af.error {
+    f: Failure -> match f {
+        af: ActionFailed -> match af.actionError {
             s: HttpStatus -> handleStatus(s.status)
             _ -> handleFailure(f)
         }
@@ -173,29 +93,12 @@ match await http.get(url) {
 }
 ```
 
-Propagation:
+Inline calls preserve the original failure. When a spawned child fails, the parent observes `FunctionFailed` with that failure in `cause`. A child execution canceled by the runtime yields `FunctionCanceled` to its parent.
 
-1. inline `f(...)`: meme `Failure` propagee,
-2. distribue `await spawn f(...)`: wrapper `FunctionFailed(cause=...)`.
+## 6. Recovery
 
----
+The runtime restores locals, continuation and handle table together. A recorded resolution survives recovery. A request accepted by an external service can still have an uncertain outcome if acknowledgement was lost. Apply the [action recovery rules](relang-actions-proposal.md#9-durability-of-action-results) before dispatching it again.
 
-## 7. Durabilite et snapshots
+## 7. Summary
 
-1. Un `await` qui suspend cree un checkpoint.
-2. Apres reprise, les effets deja resolus sont reutilises (pas de re-emission).
-3. Les variables locales et la table des awaitables sont restaurees depuis snapshot.
-
----
-
-## 8. Resume
-
-- `*T` = handle d'effet
-- `await` = frontiere explicite de resolution
-- `and`/`or` = coordination typed
-- `timeout` langage: non (composition via `timer`)
-- `retry` langage: non (policy runtime)
-
----
-
-*End of v0.1 profile*
+A handle preserves operation identity within its execution. Use `await` to observe the outcome, `!` to propagate failure, `and` for fixed products and `or` for first success.
