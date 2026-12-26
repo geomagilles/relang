@@ -1,5 +1,6 @@
 package com.relang.bytecode;
 
+import com.google.protobuf.ByteString;
 import com.relang.parser.ReLangTypeCheckException;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
@@ -13,6 +14,7 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 
+import static com.relang.bytecode.StepException.Kind.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StepProgramTest {
@@ -29,6 +31,103 @@ class StepProgramTest {
 
     private static LocalValue number(long n) {
         return LocalValue.newBuilder().setLongValue(n).build();
+    }
+
+    private static StepException assertRejected(StepException.Kind kind, StepProgram program, StepRequest request) {
+        var error = assertThrows(StepException.class, () -> program.step(request));
+        assertEquals(kind, error.kind());
+        return error;
+    }
+
+    private static LocalValue bytes(int size) {
+        return LocalValue.newBuilder().setBytesValue(ByteString.copyFrom(new byte[size])).build();
+    }
+
+    @Test
+    void reportsGuestErrorsSeparatelyFromHostMistakes() throws IOException {
+        var program = program("let n = await dispatch(\"load\", 1); 10 / n;");
+        var start = program.step(START);
+        var id = start.getCommands(0).getOperationId();
+        var error = assertRejected(PROGRAM_FAILED, program, reply(start.getState(), id, number(0)));
+        assertEquals("/ by zero", error.getMessage());
+        // The host still holds a usable state.
+        assertEquals(number(5), program.step(reply(start.getState(), id, number(2))).getState().getResult());
+        assertRejected(PROGRAM_FAILED, program("dispatch(\"\", 1); 2;"), START);
+    }
+
+    @Test
+    void acceptedStatesAlwaysHaveRoomForAnotherReply() throws IOException {
+        var program = program("""
+                let a = await dispatch("load", 1);
+                let b = await dispatch("load", 2);
+                bodySize(a) + bodySize(b);
+                """);
+        int size = 9 * 1024 * 1024;
+        var start = program.step(START);
+        var first = program.step(reply(start.getState(), start.getCommands(0).getOperationId(), bytes(size)));
+        var second = reply(first.getState(), first.getCommands(0).getOperationId(), bytes(size));
+        assertTrue(second.getSerializedSize() > StepProgram.MAX_STATE_BYTES);
+        assertEquals(number(2L * size), program.step(second).getState().getResult());
+
+        var retaining = program("""
+                let a = await dispatch("load", 1);
+                let b = await dispatch("load", 2);
+                await dispatch("wait", 3);
+                bodySize(a) + bodySize(b);
+                """);
+        start = retaining.step(START);
+        first = retaining.step(reply(start.getState(), start.getCommands(0).getOperationId(), bytes(size)));
+        var id = first.getCommands(0).getOperationId();
+        assertRejected(TOO_LARGE, retaining, reply(first.getState(), id, bytes(size)));
+        // A smaller reply still advances the last accepted state.
+        assertTrue(retaining.step(reply(first.getState(), id, bytes(1))).getState().hasCheckpoint());
+        assertRejected(TOO_LARGE, program, reply(first.getState(), id, bytes(StepProgram.MAX_REQUEST_BYTES)));
+    }
+
+    @Test
+    void rejectsAwaitablesInResultsAndActionArguments() {
+        for (var source : List.of(
+                "dispatch(\"log\", 1);",
+                "let h = dispatch(\"log\", 1);",
+                "1 & dispatch(\"log\", 1);",
+                "[dispatch(\"log\", 1)];",
+                "if (true) { dispatch(\"log\", 1); } else { 2; }",
+                "while (true) { return dispatch(\"log\", 1); } 3;",
+                "fn send() { return dispatch(\"log\", 1); } send();",
+                "type Job { reply: *Any } Job { reply: dispatch(\"log\", 1) };",
+                "let a = dispatch(\"a\", 1); dispatch(\"b\", a); 2;",
+                "let a = dispatch(\"a\", 1); for i in 0..2 { dispatch(\"b\", 1 & a); } 2;")) {
+            var error = assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile(source), source);
+            assertTrue(error.getMessage().contains("cannot contain an awaitable"), error::getMessage);
+        }
+        var error = assertThrows(ReLangTypeCheckException.class,
+                () -> StepProgram.compile("let a = 1;\n  dispatch(\"log\", a);")).getErrors().getFirst();
+        assertEquals(2, error.line());
+        assertEquals(2, error.column());
+    }
+
+    @Test
+    void acceptsUnawaitedHandlesOutsideTheResult() throws IOException {
+        for (var source : List.of(
+                "dispatch(\"log\", 1); unit;",
+                "if (true) { dispatch(\"log\", 1); } unit;",
+                "for i in 0..1 { dispatch(\"log\", 1); }",
+                "fn send() { return dispatch(\"log\", 1); } send(); 2;")) {
+            var done = program(source).step(START);
+            assertTrue(done.getState().hasResult(), source);
+            assertEquals(1, done.getCommandsCount(), source);
+        }
+    }
+
+    @Test
+    void refusesToCombineHandlesHiddenBehindUnknownTypes() throws IOException {
+        var program = program("""
+                let a = await resolved(dispatch("a", 1));
+                let b = await resolved(dispatch("b", 2));
+                await (a and b);
+                """);
+        var error = assertRejected(PROGRAM_FAILED, program, START);
+        assertTrue(error.getMessage().contains("durable worker"));
     }
 
     @Test
@@ -75,8 +174,7 @@ class StepProgramTest {
         assertEquals(0, early.getCommandsCount());
         assertEquals(a.getOperationId(), early.getState().getCheckpoint().getAwaitedHandleId());
         assertEquals(early, program.step(reply(early.getState(), b.getOperationId(), number(20))));
-        assertThrows(IllegalArgumentException.class,
-                () -> program.step(reply(early.getState(), b.getOperationId(), number(21))));
+        assertRejected(REJECTED_COMPLETION, program, reply(early.getState(), b.getOperationId(), number(21)));
 
         var reloaded = StepProgram.load(bytes);
         var done = reloaded.step(reply(early.getState(), a.getOperationId(), number(10)));
@@ -152,15 +250,18 @@ class StepProgramTest {
         var state = program.step(START).getState();
         var id = state.getCheckpoint().getAwaitedHandleId();
         var other = program("await pending() + 1;");
-        assertThrows(IllegalArgumentException.class, () -> other.step(reply(state, id, number(3))));
-        assertThrows(IllegalArgumentException.class, () -> program.step(StepRequest.getDefaultInstance()));
-        assertThrows(IllegalArgumentException.class, () -> program.step(START.toBuilder().setState(state).build()));
-        assertThrows(IllegalArgumentException.class, () -> program.step(reply(state, "unknown", number(1))));
-        assertThrows(IllegalArgumentException.class, () -> program.step(reply(state, id, LocalValue.getDefaultInstance())));
-        assertThrows(IllegalArgumentException.class, () -> program.step(reply(state, id,
-                LocalValue.newBuilder().setAwaitableRef(id).build())));
-        assertThrows(IllegalArgumentException.class, () -> program.step(StepRequest.newBuilder()
-                .setState(state).setResume(Continue.getDefaultInstance()).build()));
+        assertRejected(WRONG_MODULE, other, reply(state, id, number(3)));
+        assertRejected(INVALID_REQUEST, program, StepRequest.getDefaultInstance());
+        assertRejected(INVALID_REQUEST, program, START.toBuilder().setState(state).build());
+        assertRejected(REJECTED_COMPLETION, program, reply(state, "unknown", number(1)));
+        assertRejected(INVALID_REQUEST, program, reply(state, id, LocalValue.getDefaultInstance()));
+        assertRejected(INVALID_REQUEST, program, reply(state, id, LocalValue.newBuilder().setAwaitableRef(id).build()));
+        assertRejected(INVALID_REQUEST, program, StepRequest.newBuilder()
+                .setState(state).setResume(Continue.getDefaultInstance()).build());
+        var corrupt = state.toBuilder();
+        corrupt.getCheckpointBuilder().clearFrames();
+        assertRejected(INVALID_REQUEST, program, reply(corrupt.build(), id, number(1)));
+        assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.step(new byte[]{1})).kind());
         assertThrows(IOException.class, () -> StepProgram.load(Arrays.copyOf(bytes, bytes.length - 1)));
         assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile("dispatch(1, 2);"));
     }
@@ -196,6 +297,20 @@ class StepProgramTest {
                 assertThrows(IllegalArgumentException.class, () -> StepProgram.compile(source), source);
             }
         }
+    }
+
+    @Test
+    void failedActionsStayReadableInAnnotatedBindings() throws IOException {
+        var program = program("""
+                let n: Int = await dispatch("A", 1);
+                let m = await dispatch("B", 2);
+                3;
+                """);
+        var first = program.step(START);
+        var failure = LocalValue.newBuilder().setFailureMessage("unavailable").build();
+        var second = program.step(reply(first.getState(), first.getCommands(0).getOperationId(), failure));
+        var done = program.step(reply(second.getState(), second.getCommands(0).getOperationId(), number(1)));
+        assertEquals(number(3), done.getState().getResult());
     }
 
     @Test

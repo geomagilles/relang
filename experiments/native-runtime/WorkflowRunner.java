@@ -1,13 +1,16 @@
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Continue;
+import com.relang.proto.StepProtos.Dispatch;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * One platform thread and one writer per store. A default is needed only for new executions.
@@ -15,6 +18,7 @@ import java.util.Map;
  */
 public final class WorkflowRunner implements AutoCloseable {
     public record RuntimeId(int abi, RuntimeVersion version, String sha256) {}
+    /** The response lists every command that the host has not acknowledged, including those of earlier steps. */
     public record Execution(RuntimeId startedWith, RuntimeId runtime, StepResponse response) {}
 
     // Native module handles are scoped to a single isolate, even for identical bytecode.
@@ -53,8 +57,9 @@ public final class WorkflowRunner implements AutoCloseable {
         store.requireNew(id);
         if (defaultRuntime == null) throw new IllegalStateException("No default runtime for new executions");
         var pin = store.select(defaultRuntime);
-        return step(pin, pin, store.installModule(module), id,
-                StepRequest.newBuilder().setStart(id).setNowMillis(nowMillis).build());
+        var moduleId = store.installModule(module);
+        var response = step(pin, moduleId, id, StepRequest.newBuilder().setStart(id).setNowMillis(nowMillis).build());
+        return save(id, pin, pin, moduleId, response);
     }
 
     public Execution complete(String id, Completion completion, long nowMillis) throws Throwable {
@@ -63,6 +68,23 @@ public final class WorkflowRunner implements AutoCloseable {
 
     public Execution resume(String id, long nowMillis) throws Throwable {
         return advance(id, StepRequest.newBuilder().setResume(Continue.getDefaultInstance()).setNowMillis(nowMillis));
+    }
+
+    /**
+     * Forget commands after durably publishing them. Until then each response repeats them, so a crash
+     * or a redelivered event cannot lose one. Publish by operation ID, since a command can appear twice.
+     */
+    public Execution acknowledge(String id, Collection<Dispatch> published) throws IOException {
+        checkOpen();
+        var saved = store.read(id);
+        var previous = response(id, saved.moduleId(), saved.response());
+        var ids = published.stream().map(Dispatch::getOperationId).collect(Collectors.toSet());
+        var remaining = previous.getCommandsList().stream().filter(c -> !ids.contains(c.getOperationId())).toList();
+        if (remaining.size() == previous.getCommandsCount()) {
+            return new Execution(saved.startedWith(), saved.runtime(), previous);
+        }
+        return save(id, saved.startedWith(), saved.runtime(), saved.moduleId(),
+                previous.toBuilder().clearCommands().addAllCommands(remaining).build());
     }
 
     /** Recover the last committed response without replaying a step or loading native code. */
@@ -83,10 +105,20 @@ public final class WorkflowRunner implements AutoCloseable {
         }
         var previous = response(id, saved.moduleId(), saved.response());
         if (previous.getState().hasResult()) {
-            return new Execution(origin, last, StepResponse.newBuilder().setState(previous.getState()).build());
+            return new Execution(origin, last, previous);
         }
-        return step(origin, store.select(last), saved.moduleId(), id,
-                event.setState(previous.getState()).build());
+        var pin = store.select(last);
+        var next = step(pin, saved.moduleId(), id, event.setState(previous.getState()).build());
+        // A redelivered reply changes nothing. Keep the record and its unacknowledged commands.
+        if (next.getState().equals(previous.getState())) return new Execution(origin, last, previous);
+        return save(id, origin, pin, saved.moduleId(), next.toBuilder().clearCommands()
+                .addAllCommands(previous.getCommandsList()).addAllCommands(next.getCommandsList()).build());
+    }
+
+    private Execution save(String id, RuntimeId origin, RuntimeId pin, String moduleId, StepResponse response)
+            throws IOException {
+        store.save(id, new WorkflowStore.Saved(origin, pin, moduleId, response.toByteArray()));
+        return new Execution(origin, pin, response);
     }
 
     private Loaded runtime(String digest) throws Throwable {
@@ -98,8 +130,7 @@ public final class WorkflowRunner implements AutoCloseable {
         return loaded;
     }
 
-    private Execution step(RuntimeId origin, RuntimeId pin, String moduleId, String id, StepRequest request)
-            throws Throwable {
+    private StepResponse step(RuntimeId pin, String moduleId, String id, StepRequest request) throws Throwable {
         var loaded = runtime(pin.sha256());
         if (!loaded.runner().version().equals(pin.version().toString())) throw new IOException("Runtime version mismatch");
         var handle = loaded.modules().get(moduleId);
@@ -107,10 +138,7 @@ public final class WorkflowRunner implements AutoCloseable {
             handle = loaded.runner().load(store.verifiedModule(moduleId));
             loaded.modules().put(moduleId, handle);
         }
-        var bytes = loaded.runner().step(handle, request.toByteArray());
-        var response = response(id, moduleId, bytes);
-        store.save(id, new WorkflowStore.Saved(origin, pin, moduleId, bytes));
-        return new Execution(origin, pin, response);
+        return response(id, moduleId, loaded.runner().step(handle, request.toByteArray()));
     }
 
     private static StepResponse response(String id, String moduleId, byte[] bytes) throws IOException {

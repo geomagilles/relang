@@ -29,12 +29,12 @@ public class CheckEvents {
                 Completion.newBuilder().setOperationId(id).setValue(value)).build();
     }
 
-    private static void rejected(Runner runner, long handle, StepRequest request) throws Throwable {
+    private static void rejected(Runner runner, long handle, StepRequest request, int code) throws Throwable {
         try {
             runner.step(handle, request.toByteArray());
             throw new AssertionError("Expected rejection");
-        } catch (IllegalArgumentException expected) {
-            check(expected.getMessage().contains("rejected"));
+        } catch (Runner.Rejection expected) {
+            check(expected.code == code && !expected.getMessage().endsWith(": "));
         }
     }
 
@@ -56,16 +56,17 @@ public class CheckEvents {
         check(early.getState().getCheckpoint().getAwaitedHandleId().equals(a.getOperationId()));
         check(early.equals(step(runner, handle, program, complete(early.getState(), b.getOperationId(), prices))));
         var items = LocalValue.newBuilder().setStringValue("items").build();
-        rejected(runner, handle, complete(early.getState(), b.getOperationId(), items));
+        rejected(runner, handle, complete(early.getState(), b.getOperationId(), items), -5);
+        rejected(runner, handle, StepRequest.getDefaultInstance(), -2);
 
         runner.unload(handle);
         // Resume from Java-produced state after eviction. The 1 MiB result makes the output grow
         // beyond the initial FFM buffer when the store command also carries the payload.
         var javaState = program.step(complete(first.getState(), b.getOperationId(), prices)).getState();
         var next = complete(javaState, a.getOperationId(), items);
-        rejected(runner, handle, next);
+        rejected(runner, handle, next, -1);
         var wrong = runner.load(directory.resolve("quote.rbc").toString());
-        rejected(runner, wrong, next);
+        rejected(runner, wrong, next, -3);
         runner.unload(wrong);
         handle = runner.load(path.toString());
         var store = step(runner, handle, program, next);

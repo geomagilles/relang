@@ -45,11 +45,24 @@ Resolve all symbols against the same library as its isolate, including the Graal
 | `relang_abi_version(thread)` | Returns 1 for the current C calling convention and step protocol. Check this before calling the runtime. |
 | `relang_runtime_version(thread, output, capacity)` | Returns the length of the UTF-8 runtime version and writes the bytes when the buffer fits, without a trailing NUL. |
 | `relang_load(thread, bytes, length)` | Load trusted `.rbc` bytes. Returns a positive isolate-local handle or −1 on error. |
-| `relang_step(thread, handle, input, length, output, capacity)` | Pass a [StepRequest](../relang-core/src/main/proto/step.proto) and receive a StepResponse. Returns the response length, −1 for an unknown handle or −4 for invalid input or execution failure. |
+| `relang_step(thread, handle, input, length, output, capacity)` | Pass a [StepRequest](../relang-core/src/main/proto/step.proto) and receive a StepResponse. Returns the response length or one of the negative codes below. |
+| `relang_last_error(thread, output, capacity)` | Returns the length of the UTF-8 message for the last `relang_load` or `relang_step` and writes it when the buffer fits, without a trailing NUL. The length is 0 after a success. |
 | `relang_unload(thread, handle)` | Release the module. Returns 0 on success or −1 for an unknown handle. |
 
+| `relang_step` code | Meaning | What the host can do |
+|---|---|---|
+| −1 | Unknown module handle | Load the module again |
+| −2 | Malformed request, or an event that does not fit the state | Correct the request |
+| −3 | The state belongs to another module | Load the module named in the state |
+| −4 | The program raised an error | The same request fails again. Report the workflow as failed |
+| −5 | The completed operation is unknown or already has a different result | Discard the reply |
+| −6 | The request or the next state exceeds its size limit | Send a smaller reply or a failure |
+| −7 | Internal error, such as exhausted memory | Retry in a fresh isolate |
+
+A rejected step returns no state. Keep the previous one.
+
 The caller owns both buffers. A null or short output buffer returns the required length without writing.
-Retry with the same input and sufficient capacity. Each module and input request is limited to 16 MiB.
+Retry with the same input and sufficient capacity. Each module and each `StepState` is limited to 16 MiB, and each request to 32 MiB.
 Keep the handle for multiple executions and events. After a restart, select the compatible runtime first,
 then load the original module and supply the saved state with the next event. Tear down the isolate before
 releasing the library.

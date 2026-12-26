@@ -19,7 +19,7 @@ method passes the same Protobuf bytes as `StepProgram.step(byte[])`.
 
 [CheckEvents](tests/CheckEvents.java) drives [two HTTP actions and a store](examples/events.re).
 It compares each JVM and native response byte for byte, delivers the second result first,
-checks duplicate and conflicting replies, evicts the module, and resumes Java state in a new native handle.
+checks duplicate and conflicting replies and the code of each rejection, evicts the module, and resumes Java state in a new native handle.
 The test supplies synthetic replies. A real runner owns persistence, publication, retries and action execution.
 
 ## Resume across runtime upgrades
@@ -36,7 +36,8 @@ try (var runner = new WorkflowRunner(store)) {
     runner.setDefaultRuntime(library010);
     var started = runner.start("order-123", module, 1000);
     var commands = started.response().getCommandsList();
-    // Publish the commands through the host.
+    // Publish the commands through the host, then acknowledge them.
+    runner.acknowledge("order-123", commands);
     runner.installRuntime(library011);
     runner.setDefaultRuntime(library020);
 }
@@ -63,16 +64,21 @@ try (var runner = new WorkflowRunner(store)) {
   saved response without executing code. Resumes require no default and never consult the original
   deployment paths. The selected runtime must accept the original bytecode and checkpoint. Missing
   or corrupt selected artifacts and rejected steps leave the previous record intact.
+- Each response lists every command that has not been acknowledged, including those of earlier steps.
+  Call `acknowledge` with the commands after publishing them durably. A redelivered reply leaves the record
+  unchanged and returns the outstanding commands again. A crash between publication and acknowledgement also
+  repeats them, so publish with the operation ID as the idempotency key.
 - [WorkflowStore](WorkflowStore.java) uses one local directory with an exclusive writer lock. It replaces
-  each workflow record atomically, including both runtime identities, module digest, state and the latest
-  commands. Use a trusted volume that supports atomic renames. Retain the whole directory across restarts.
+  each workflow record atomically, including both runtime identities, module digest, state and the outstanding
+  commands. It syncs the file and its directory before returning, so a power loss cannot restore the older record.
+  Use a trusted volume that supports atomic renames. Retain the whole directory across restarts.
   This prototype keeps all artifacts and uses one platform thread. The host still needs durable command
-  delivery and deduplication before accepting another event.
+  delivery and deduplication.
 
 `./check.sh events` runs [CheckVersions](tests/CheckVersions.java) across four JVMs, including an abrupt
-exit before shutdown hooks. The event build uses the current runtime and two simulated releases
-with the same bytecode format, a newer patch and a different language family. The benchmark build
-also tests two different binaries bearing the same version.
+exit before shutdown hooks and a reply redelivered before its command was published. The event build
+uses the current runtime and two simulated releases with the same bytecode format, a newer patch and
+a different language family. The benchmark build also tests two different binaries bearing the same version.
 
 ### Prototype format compatibility
 

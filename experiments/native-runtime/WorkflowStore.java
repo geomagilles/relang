@@ -16,6 +16,7 @@ import java.util.HexFormat;
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 import static java.nio.file.StandardOpenOption.CREATE;
+import static java.nio.file.StandardOpenOption.READ;
 import static java.nio.file.StandardOpenOption.WRITE;
 
 /** Single-writer local store. The runtime identities are stored separately from the ReLang response. */
@@ -192,6 +193,10 @@ final class WorkflowStore {
                 file.force(true);
             }
             Files.move(temporary, path, ATOMIC_MOVE, REPLACE_EXISTING);
+            // The rename itself survives a power loss only once the directory is on disk.
+            try (var directory = FileChannel.open(path.getParent(), READ)) {
+                directory.force(true);
+            }
         } finally {
             Files.deleteIfExists(temporary);
         }

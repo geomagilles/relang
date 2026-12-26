@@ -200,9 +200,9 @@ public final class BytecodeProgram {
         if (actions == null) {
             if (state.getSourceHash() == null) throw new IllegalArgumentException("Missing source hash");
             state.verifyModule(sourceHash, bindings);
+            validateStack(state);
+            state.validate();
         }
-        validateStack(state);
-        if (actions == null) state.validate();
         if (state.closed()) throw new IllegalArgumentException("Execution already closed");
         if (handles.blocked()) return state;
         Object result = ReLangUnit.SINGLETON;
@@ -229,7 +229,7 @@ public final class BytecodeProgram {
         return result;
     }
 
-    private void validateStack(ResumableState state) {
+    void validateStack(ResumableState state) {
         String callee = null;
         for (var frame : state.framesInnermostFirst()) {
             var path = frame.getExecutionPath();

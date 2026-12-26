@@ -18,7 +18,7 @@ public final class Runner implements AutoCloseable {
     private final Arena arena;
     private final SymbolLookup library;
     private final MemorySegment thread;
-    private final MethodHandle close, load, unload, step;
+    private final MethodHandle close, load, unload, step, lastError;
     private final String version;
     private Benchmark benchmark;
 
@@ -48,6 +48,7 @@ public final class Runner implements AutoCloseable {
                 unload = bind("relang_unload", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG));
                 step = bind("relang_step", FunctionDescriptor.of(JAVA_INT,
                         ADDRESS, JAVA_LONG, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT));
+                lastError = bind("relang_last_error", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT));
             } catch (Throwable problem) {
                 tearDown();
                 throw problem;
@@ -103,13 +104,32 @@ public final class Runner implements AutoCloseable {
     long load(byte[] data) throws Throwable {
         try (var buffer = Arena.ofConfined()) {
             var handle = (long) load.invokeExact(thread, buffer.allocateFrom(JAVA_BYTE, data), data.length);
-            if (handle <= 0) throw new IllegalArgumentException("Module rejected by runtime " + version);
+            if (handle <= 0) throw new Rejection((int) handle, "Module rejected by runtime " + version + ": " + lastError());
             return handle;
         }
     }
 
     void unload(long handle) throws Throwable {
         if ((int) unload.invokeExact(thread, handle) != 0) throw new IllegalStateException("Unknown handle");
+    }
+
+    /** The codes are listed with the C entry points in relang-native/README.md. */
+    static final class Rejection extends IllegalArgumentException {
+        final int code;
+
+        Rejection(int code, String message) {
+            super(message);
+            this.code = code;
+        }
+    }
+
+    private String lastError() throws Throwable {
+        try (var arena = Arena.ofConfined()) {
+            int size = (int) lastError.invokeExact(thread, NULL, 0);
+            var data = arena.allocate(Math.max(size, 1));
+            if ((int) lastError.invokeExact(thread, data, size) != size) throw new IllegalStateException("Error changed");
+            return new String(data.asSlice(0, size).toArray(JAVA_BYTE), StandardCharsets.UTF_8);
+        }
     }
 
     // Opaque Protobuf StepRequest -> StepResponse. Retrying an identical input is side-effect free.
@@ -120,7 +140,7 @@ public final class Runner implements AutoCloseable {
             while (true) {
                 var out = arena.allocate(capacity);
                 int n = (int) step.invokeExact(thread, handle, in, request.length, out, capacity);
-                if (n <= 0) throw new IllegalArgumentException("Step rejected (" + n + ")");
+                if (n <= 0) throw new Rejection(n, "Step rejected (" + n + "): " + lastError());
                 if (n <= capacity) return out.asSlice(0, n).toArray(JAVA_BYTE);
                 capacity = n;
             }

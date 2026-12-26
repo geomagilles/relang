@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.List;
 
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
@@ -15,11 +16,23 @@ public class CheckVersions {
         if (!ok) throw new AssertionError();
     }
 
+    private static Completion completion(String operationId, long value) {
+        return Completion.newBuilder().setOperationId(operationId)
+                .setValue(LocalValue.newBuilder().setLongValue(value)).build();
+    }
+
     private static Completion reply(WorkflowRunner.Execution execution, long value) {
+        return completion(execution.response().getState().getCheckpoint().getAwaitedHandleId(), value);
+    }
+
+    /** Publish the only outstanding command, then deliver its result. */
+    private static WorkflowRunner.Execution complete(WorkflowRunner runner, String id, long value, long now)
+            throws Throwable {
+        var execution = runner.read(id);
         var commands = execution.response().getCommandsList();
         check(commands.size() == 1);
-        return Completion.newBuilder().setOperationId(commands.getFirst().getOperationId())
-                .setValue(LocalValue.newBuilder().setLongValue(value)).build();
+        check(runner.acknowledge(id, commands).response().getCommandsCount() == 0);
+        return runner.complete(id, reply(execution, value), now);
     }
 
     private static void done(WorkflowRunner.Execution execution, WorkflowRunner.RuntimeId expected, long value) {
@@ -39,6 +52,17 @@ public class CheckVersions {
             Files.write(manual, StepProgram.compile("checkpoint; 42;"));
             runner.start("manual", manual, 1);
             Files.delete(manual);
+            // The first handle stays reachable, so the core accepts its reply again.
+            var repeated = root.resolve("repeated.rbc");
+            Files.write(repeated, StepProgram.compile("""
+                    let a = dispatch("first", 1);
+                    let x = await a;
+                    let y = await dispatch("second", x);
+                    x + y + await a;
+                    """));
+            runner.start("repeated", repeated, 1);
+            var pending = complete(runner, "repeated", 4, 2);
+            check(pending.response().getCommandsList().getFirst().getAction().equals("second"));
 
             // Same bytecode on both runtimes. A module digest alone cannot distinguish them.
             runner.setDefaultRuntime(newLib);
@@ -56,7 +80,7 @@ public class CheckVersions {
             check(first.runtime().version().toString().equals(oldVersion));
             check(second.runtime().version().toString().equals(newVersion));
             check(!first.runtime().sha256().equals(second.runtime().sha256()));
-            var next = runner.complete("A", reply(first, 4), 3);
+            var next = complete(runner, "A", 4, 3);
             var expectedRuntime = oldVersion.equals(newVersion) ? first.runtime() : second.runtime();
             check(next.runtime().equals(expectedRuntime) && next.equals(runner.read("A")));
             check(next.startedWith().equals(first.runtime()));
@@ -121,6 +145,26 @@ public class CheckVersions {
         }
     }
 
+    /** The process stopped after saving the second command and before publishing it. */
+    private static void redeliver(WorkflowRunner runner) throws Throwable {
+        var saved = runner.read("repeated");
+        var second = saved.response().getCommandsList();
+        check(second.size() == 1);
+        var checkpoint = saved.response().getState().getCheckpoint();
+        var first = checkpoint.getAwaitablesMap().keySet().stream()
+                .filter(id -> !id.equals(checkpoint.getAwaitedHandleId())).findFirst().orElseThrow();
+        var duplicate = completion(first, 4);
+        check(runner.complete("repeated", duplicate, 6).equals(saved) && runner.read("repeated").equals(saved));
+        // Acknowledging an older command leaves the pending one in place.
+        var older = second.getFirst().toBuilder().setOperationId(first).build();
+        check(runner.acknowledge("repeated", List.of(older)).equals(saved));
+        runner.acknowledge("repeated", second);
+        check(runner.complete("repeated", duplicate, 7).response().getCommandsCount() == 0);
+        var result = runner.complete("repeated", reply(saved, 5), 8);
+        check(result.response().getState().getResult().getLongValue() == 13);
+        System.out.println("A redelivered reply kept the unpublished command.");
+    }
+
     private static void restart(Path root, Path modules, Path newLib, boolean multipleLines) throws Throwable {
         try (var runner = new WorkflowRunner(root)) {
             try (var ignored = new WorkflowRunner(root)) {
@@ -128,10 +172,11 @@ public class CheckVersions {
             } catch (IOException expected) {
                 check(expected.getMessage().contains("already in use"));
             }
+            redeliver(runner);
             if (multipleLines) {
                 var other = runner.read("other-line");
-                var first = runner.complete("other-line", reply(other, 5), 6);
-                done(runner.complete("other-line", reply(first, 1), 6), other.runtime(), 16);
+                complete(runner, "other-line", 5, 6);
+                done(complete(runner, "other-line", 1, 6), other.runtime(), 16);
             }
             var a = runner.read("A");
             var b = runner.read("B");
@@ -139,11 +184,11 @@ public class CheckVersions {
             runner.setDefaultRuntime(newLib);
             var c = runner.start("C", modules.resolve("quote-v2.rbc"), 6);
             check(c.runtime().equals(b.runtime()));
-            var next = runner.complete("B", reply(b, 10), 7);
+            var next = complete(runner, "B", 10, 7);
             check(next.runtime().equals(b.runtime()));
-            done(runner.complete("A", reply(a, 2), 8), a.runtime(), 14);
-            var more = runner.complete("C", reply(c, 4), 10);
-            done(runner.complete("C", reply(more, 2), 11), b.runtime(), 18);
+            done(complete(runner, "A", 2, 8), a.runtime(), 14);
+            complete(runner, "C", 4, 10);
+            done(complete(runner, "C", 2, 11), b.runtime(), 18);
             System.out.println("New default and reversed runtime load order passed.");
         }
     }
@@ -151,7 +196,7 @@ public class CheckVersions {
     private static void restore(Path root) throws Throwable {
         try (var runner = new WorkflowRunner(root)) {
             var b = runner.read("B");
-            done(runner.complete("B", reply(b, 3), 12), b.runtime(), 33);
+            done(complete(runner, "B", 3, 12), b.runtime(), 33);
             var a = runner.read("A");
             done(a, a.runtime(), 14);
             var manual = runner.read("manual");

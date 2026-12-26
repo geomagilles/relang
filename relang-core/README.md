@@ -98,6 +98,7 @@ against the original module digest. The worker checks the source, compiler build
 bindings. The two formats cannot be exchanged. Use the worker for `timer`, `request`, signal
 reception and `and` or `or` on awaitables. The step compiler rejects these operations because
 the host protocol only accepts action completions and explicit checkpoint resumes after startup.
+Boolean `and` and `or` on action results remain available.
 
 ```java
 var start = program.step(StepRequest.newBuilder().setStart("job-1").setNowMillis(123).build());
@@ -118,9 +119,12 @@ The [tests](src/test/java/com/relang/bytecode/StepProgramTest.java) show both re
 
 - Each step runs until an unresolved await, an explicit `checkpoint` or completion. Send `resume` for a checkpoint without an awaited ID. Supply the host clock in milliseconds for `now()` and handle creation.
 - A dispatch creates its command immediately. A step can return commands alongside a final result. `pending()` dispatches the action `pending` with a unit argument. `resolved(value)` stays local.
-- Arguments, replies and terminal results use [LocalValue](src/main/proto/resumable_state.proto). Use products or records for structured data and `failure_message` for an action failure. These values must contain no awaitable references.
+- Arguments, replies and terminal results use [LocalValue](src/main/proto/resumable_state.proto). Use products or records for structured data and `failure_message` for an action failure. These values must contain no awaitable references. The step compiler rejects a program whose result or action argument has an awaitable type. End a program with `unit` after a final unawaited `dispatch`.
 - Persist the entire `StepState` and enqueue new commands in one transaction, for example with an outbox. Serialize updates per execution or retry a failed compare-and-set against the latest state. Run workers only after commit. Use operation IDs as idempotency keys.
 - Retrying an identical request reproduces its commands. An identical completion for a retained handle has no effect, a conflicting completion is rejected, and a terminal execution stays closed. Completed handles that are unreachable from saved frames are pruned. The host must deduplicate late events for pruned IDs, which the core rejects as unknown.
+- A rejected step throws [StepException](src/main/java/com/relang/bytecode/StepException.java) and returns no new state, so the previous state stays usable. `PROGRAM_FAILED` means the guest program raised an error and the same request fails again. The other kinds describe a request the host can correct.
+- A `StepState` is limited to 16 MiB and a `StepRequest` to 32 MiB, so an accepted state always has room for a reply of nearly 16 MiB. A step whose next state would exceed the limit fails with `TOO_LARGE`. The host can complete the operation with a smaller value or a failure instead.
+- Suspended calls use the default `relang.MaxContinuationDepth`.
 - Use trusted state and matching module bytes. The module ID is the SHA-256 digest of the compiled bytes. The module includes source text for diagnostic locations and loads without parsing. Retain the immutable bytes when deploying new versions.
 
 ## Architecture

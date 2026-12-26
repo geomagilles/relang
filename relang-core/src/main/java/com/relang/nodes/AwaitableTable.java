@@ -189,6 +189,8 @@ public class AwaitableTable implements Serializable {
 
     @TruffleBoundary
     public AwaitableHandle combine(boolean all, AwaitableHandle left, AwaitableHandle right) {
+        // A step host reports only action results, so nothing would resume a wait on the group.
+        if (nextOperation >= 0) throw new UnsupportedOperationException("Combining awaitables requires a durable worker");
         var kind = all ? AND : OR;
         var ids = new ArrayList<String>();
         for (var child : List.of(left, right)) {
