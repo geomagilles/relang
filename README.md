@@ -15,8 +15,18 @@ ReLang is an experimental programming language that can suspend execution at any
 
 ### Prerequisites
 
-- Java 21+ (GraalVM recommended)
-- Gradle 8.x (wrapper included)
+- JDK 21 for the Gradle compilation toolchain
+- Gradle 9.9.4 (wrapper included)
+- [GraalVM Community 25.6.5.1](https://github.com/graalvm/graalvm-ce-builds/releases/tag/graal-25.6.5.1) for native builds and the full test suite. Native Image must match the Truffle version in `gradle/libs.versions.toml`.
+
+Set `JAVA_HOME` to the GraalVM JDK, then run the following in your shell.
+
+```bash
+export GRAALVM_HOME="$JAVA_HOME"
+export PATH="$JAVA_HOME/bin:$PATH"
+native-image --version
+./gradlew test
+```
 
 ### Run a Program
 

@@ -13,13 +13,7 @@ The `relangc` compiler takes a `.re` source file and produces a self-contained n
 
 ## Prerequisites
 
-- GraalVM 25+ with Native Image component
-- `GRAALVM_HOME` set, or `native-image` in PATH
-
-```bash
-# Verify native-image is available
-native-image --version
-```
+Use [GraalVM Community 25.6.5.1 with Native Image](../README.md#prerequisites) to match the project's Truffle libraries.
 
 ## Building the Compiler
 

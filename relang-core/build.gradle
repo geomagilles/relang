@@ -16,6 +16,7 @@ dependencies {
 
     // Annotation processor for Truffle DSL
     annotationProcessor libs.graalvm.truffle.dsl.processor
+    testAnnotationProcessor libs.graalvm.truffle.dsl.processor
 
     // JSON serialization for ResumableState
     implementation libs.gson
@@ -39,10 +40,21 @@ generateGrammarSource {
 
 // Exercise the draft specification without changing the interpreter's parser.
 sourceSets.test.antlr.srcDirs = [rootProject.file('specs/v0.1')]
+
+// Deep recursion in ReLang consumes the Java stack. The JVM default overflows after a few hundred
+// calls, at a depth that varies between runs, so tests and the launcher use the same explicit size.
+def interpreterJvmArgs = ['-Xss4m']
+
 test {
+    jvmArgs interpreterJvmArgs
+    // The durability test starts two standalone JVMs outside the Gradle test worker.
+    doFirst {
+        systemProperty 'relang.test.classpath', classpath.asPath
+    }
     inputs.files(rootProject.fileTree('specs/v0.1') { include '*.md' })
 }
 
 application {
     mainClass = 'com.relang.ReLangLauncher'
+    applicationDefaultJvmArgs = interpreterJvmArgs
 }

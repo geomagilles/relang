@@ -13,18 +13,7 @@ This module uses GraalVM Native Image to compile the ReLang interpreter into a s
 
 ## Prerequisites
 
-- GraalVM 25+ with Native Image component
-- Set `GRAALVM_HOME` or ensure `native-image` is in PATH
-
-### Installing Native Image
-
-```bash
-# If using SDKMAN
-sdk install java 25.0.0-graal
-
-# Or install native-image component
-gu install native-image
-```
+Use [GraalVM Community 25.6.5.1 with Native Image](../README.md#prerequisites) to match the project's Truffle libraries.
 
 ## Building
 
@@ -95,7 +84,6 @@ graalvmNative {
             imageName = 'relang'
             mainClass = 'com.relang.ReLangLauncher'
             buildArgs.addAll([
-                '--no-fallback',
                 '-H:+ReportExceptionStackTraces',
                 '--initialize-at-build-time=com.relang',
                 '--initialize-at-build-time=org.antlr.v4.runtime',
@@ -150,7 +138,7 @@ Native Image requires explicit reflection configuration. The following classes a
 ```
 Error: Cannot find native-image executable
 ```
-Solution: Install GraalVM and run `gu install native-image`, or set `GRAALVM_HOME`.
+Solution: Install the [GraalVM version listed in the prerequisites](#prerequisites), which includes `native-image`, then set `GRAALVM_HOME` or add its `bin` directory to `PATH`.
 
 **Reflection errors:**
 ```
