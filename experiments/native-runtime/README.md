@@ -59,7 +59,9 @@ try (var runner = new WorkflowRunner(store)) {
   with the same runtime generation, language compatibility family (`a.b`) and ABI.
   Several compatible ReLang releases can share a family. Reinstalling an older patch cannot downgrade an execution.
   Two distinct binaries with the same version keep separate digests. A workflow stays on its exact
-  binary until a strictly newer patch is available.
+  binary until a strictly newer patch is available. The first registered digest for a patch
+  stays the automatic upgrade target for older workflows. A same-label rebuild can be selected
+  explicitly for new starts. Use a higher qualified patch to change the upgrade target.
 - `complete` supplies an action result. `resume` advances an explicit checkpoint. `read` returns the last
   saved response without executing code. Resumes require no default and never consult the original
   deployment paths. The selected runtime must accept the original bytecode and checkpoint. Missing
@@ -136,3 +138,11 @@ Tag 1 precedes a 36-byte operation ID and a serialized `StepState`. Tag 0 preced
 [SnapshotHandles](../../relang-core/src/main/java/com/relang/bytecode/SnapshotHandles.java) collects outstanding operations
 and handles reachable from saved frames, intermediate operands and other results. The [retained body](examples/retain.re)
 stays in a function frame across waits. The [immediate consumer](examples/consume.re) returns its length before the next wait.
+
+## Qualify releases and measure the shared runtime
+
+Follow the [independent release builds and recovery matrix](qualification/README.md)
+to test a patch before catalog admission. The [unified measurements](UNIFIED.md) cover
+startup, module loading, body lifetime and 1,000 sequential events through the public
+step ABI. The [compatibility RFC](../../specs/v0.1/Plan/Governance/10-runtime-compatibility.md)
+defines the proposed release gate and rollback procedure.

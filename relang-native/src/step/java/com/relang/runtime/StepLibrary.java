@@ -18,7 +18,8 @@ public final class StepLibrary {
             .getBytes(StandardCharsets.UTF_8);
     private static final Map<Long, StepProgram> loaded = new HashMap<>();
     private static long next = 1;
-    private static byte[] lastError = new byte[0];
+    private static final byte[] NO_ERROR = new byte[0];
+    private static byte[] lastError = NO_ERROR;
 
     private static final int MAX_MODULE_BYTES = 16 * 1024 * 1024;
 
@@ -75,7 +76,7 @@ public final class StepLibrary {
 
     @CEntryPoint(name = "relang_load")
     public static long load(IsolateThread thread, CCharPointer bytes, int length) {
-        lastError = new byte[0];
+        lastError = NO_ERROR;
         try {
             if (length <= 0 || length > MAX_MODULE_BYTES || bytes.isNull()) {
                 throw new IllegalArgumentException("Expected a module of 1 to " + MAX_MODULE_BYTES + " bytes");
@@ -102,7 +103,7 @@ public final class StepLibrary {
     @CEntryPoint(name = "relang_step")
     public static int step(IsolateThread thread, long handle, CCharPointer input, int length,
                            CCharPointer output, int capacity) {
-        lastError = new byte[0];
+        lastError = NO_ERROR;
         try {
             var module = lookup(handle);
             if (module == null) {

@@ -262,6 +262,8 @@ class StepProgramTest {
         corrupt.getCheckpointBuilder().clearFrames();
         assertRejected(INVALID_REQUEST, program, reply(corrupt.build(), id, number(1)));
         assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.step(new byte[]{1})).kind());
+        assertEquals(TOO_LARGE, assertThrows(StepException.class,
+                () -> program.step(new byte[StepProgram.MAX_REQUEST_BYTES + 1])).kind());
         assertThrows(IOException.class, () -> StepProgram.load(Arrays.copyOf(bytes, bytes.length - 1)));
         assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile("dispatch(1, 2);"));
     }

@@ -112,20 +112,27 @@ final class WorkflowStore {
         return runtimes.resolve("abi-" + id.abi() + "-" + version.runtimeGeneration() + "." + version.languageFamily() + ".latest");
     }
 
-    WorkflowRunner.RuntimeId select(WorkflowRunner.RuntimeId baseline) throws IOException {
+    private WorkflowRunner.RuntimeId latest(WorkflowRunner.RuntimeId baseline) throws IOException {
         var path = catalog(baseline);
-        if (Files.notExists(path)) return baseline;
+        if (Files.notExists(path)) return null;
         try (var in = new DataInputStream(Files.newInputStream(path))) {
             var installed = readRuntime(in);
             if (installed.abi() != baseline.abi() || !installed.version().sameLine(baseline.version())
                     || in.read() != -1) throw new IOException("Invalid runtime catalog entry");
-            // Equal versions retain the exact build. A checkpoint never moves backwards.
-            return installed.version().newerPatchThan(baseline.version()) ? installed : baseline;
+            return installed;
         }
     }
 
+    WorkflowRunner.RuntimeId select(WorkflowRunner.RuntimeId baseline) throws IOException {
+        var installed = latest(baseline);
+        // Equal versions retain the exact build. A checkpoint never moves backwards.
+        return installed != null && installed.version().newerPatchThan(baseline.version()) ? installed : baseline;
+    }
+
     void register(WorkflowRunner.RuntimeId id) throws IOException {
-        if (!select(id).equals(id)) return;
+        var installed = latest(id);
+        // A rebuild can be pinned explicitly but cannot replace the admitted upgrade target.
+        if (installed != null && !id.version().newerPatchThan(installed.version())) return;
         var bytes = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(bytes)) {
             writeRuntime(out, id);

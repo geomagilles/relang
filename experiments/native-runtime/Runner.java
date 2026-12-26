@@ -20,7 +20,14 @@ public final class Runner implements AutoCloseable {
     private final MemorySegment thread;
     private final MethodHandle close, load, unload, step, lastError;
     private final String version;
+    final long libraryNanos;
+    final long isolateNanos;
     private Benchmark benchmark;
+    private long shortBufferRetries;
+
+    long shortBufferRetries() {
+        return shortBufferRetries;
+    }
 
     private MethodHandle bind(String name, FunctionDescriptor descriptor) {
         return Linker.nativeLinker().downcallHandle(library.findOrThrow(name), descriptor);
@@ -31,14 +38,19 @@ public final class Runner implements AutoCloseable {
         if (Thread.currentThread().isVirtual()) throw new IllegalStateException("Use a platform thread");
         arena = Arena.ofConfined();
         try {
+            var begin = System.nanoTime();
             library = SymbolLookup.libraryLookup(path.toAbsolutePath(), arena);
+            libraryNanos = System.nanoTime() - begin;
             var create = bind("graal_create_isolate", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
             close = bind("graal_tear_down_isolate", FunctionDescriptor.of(JAVA_INT, ADDRESS));
             var abi = bind("relang_abi_version", FunctionDescriptor.of(JAVA_INT, ADDRESS));
             var slot = arena.allocate(ADDRESS);
-            if ((int) create.invokeExact(NULL, arena.allocate(ADDRESS), slot) != 0) {
+            var isolate = arena.allocate(ADDRESS);
+            begin = System.nanoTime();
+            if ((int) create.invokeExact(NULL, isolate, slot) != 0) {
                 throw new IllegalStateException("Isolate startup failed");
             }
+            isolateNanos = System.nanoTime() - begin;
             thread = slot.get(ADDRESS, 0);
             try {
                 int supported = (int) abi.invokeExact(thread);
@@ -136,12 +148,14 @@ public final class Runner implements AutoCloseable {
     byte[] step(long handle, byte[] request) throws Throwable {
         try (var arena = Arena.ofConfined()) {
             var in = arena.allocateFrom(JAVA_BYTE, request);
-            int capacity = Math.max(request.length, 4096);
+            // A retained reply can fill the request plus new command and frame metadata.
+            int capacity = Math.max(Math.addExact(request.length, 4096), 8192);
             while (true) {
                 var out = arena.allocate(capacity);
                 int n = (int) step.invokeExact(thread, handle, in, request.length, out, capacity);
                 if (n <= 0) throw new Rejection(n, "Step rejected (" + n + "): " + lastError());
                 if (n <= capacity) return out.asSlice(0, n).toArray(JAVA_BYTE);
+                shortBufferRetries++;
                 capacity = n;
             }
         }
