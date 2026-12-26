@@ -3,10 +3,10 @@ package com.relang;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.frame.VirtualFrame;
-import com.oracle.truffle.api.instrumentation.StandardTags;
-import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.RootNode;
+import com.oracle.truffle.api.source.SourceSection;
 import com.relang.nodes.FrameState;
+import com.relang.nodes.ReLangBlockNode;
 import com.relang.nodes.ReLangNode;
 import com.relang.nodes.ReLangReturnException;
 import com.relang.nodes.ReLangSuspendException;
@@ -27,13 +27,25 @@ import java.util.Map;
 public class ReLangRootNode extends RootNode {
 
     @Child private ReLangNode bodyNode;
+    private final String name;
+    private final SourceSection section;
+
+    @Override public String getName() { return name; }
+    @Override public SourceSection getSourceSection() { return section; }
 
     /** Cached slot name to index mapping for O(1) lookup during restore. */
     @CompilationFinal private Map<String, Integer> slotNameToIndex;
 
-    public ReLangRootNode(ReLang language, FrameDescriptor frameDescriptor, ReLangNode bodyNode) {
+    public ReLangRootNode(ReLang language, FrameDescriptor frameDescriptor, ReLangNode bodyNode,
+                          String name, SourceSection section) {
         super(language, frameDescriptor);
         this.bodyNode = bodyNode;
+        this.name = name;
+        this.section = section;
+        if (bodyNode instanceof ReLangBlockNode block) {
+            block.markFunctionBody();
+            block.assignSourceSection(section);
+        }
     }
 
     @Override

@@ -6,7 +6,7 @@ import com.relang.diagnostics.DiagnosticCodes;
 /**
  * Centralized builders for runtime diagnostics.
  */
-final class RuntimeDiagnostics {
+public final class RuntimeDiagnostics {
 
     private RuntimeDiagnostics() {
         // Utility class
@@ -28,7 +28,20 @@ final class RuntimeDiagnostics {
         );
     }
 
-    static Spec invalidAwaitOperand(Object value) {
+    public static Spec invalidBinaryOperands(String operator, Object left, Object right) {
+        return new Spec(
+                DiagnosticCodes.RUNTIME_INVALID_OPERATION,
+                "Cannot apply '" + operator + "' to " + typeName(left) + " and " + typeName(right) + ".",
+                "Check the types of both operands."
+        );
+    }
+
+    public static Spec invalidNegation(Object value) {
+        return new Spec(DiagnosticCodes.RUNTIME_INVALID_OPERATION,
+                "Unary '-' requires a number, got " + typeName(value) + ".", "Use an Int or Float operand.");
+    }
+
+    public static Spec invalidAwaitOperand(Object value) {
         return new Spec(
                 DiagnosticCodes.RUNTIME_INVALID_OPERATION,
                 "await requires an Awaitable value, got " + typeName(value) + ".",
@@ -36,7 +49,7 @@ final class RuntimeDiagnostics {
         );
     }
 
-    static Spec invalidFieldAccess(String fieldName, Object receiver) {
+    public static Spec invalidFieldAccess(String fieldName, Object receiver) {
         return new Spec(
                 DiagnosticCodes.RUNTIME_INVALID_OPERATION,
                 "Cannot access field '" + fieldName + "' on value of type " + typeName(receiver) + ".",
@@ -52,7 +65,7 @@ final class RuntimeDiagnostics {
         );
     }
 
-    static Spec rangeBoundMustBeInt(String boundName, Object value) {
+    public static Spec rangeBoundMustBeInt(String boundName, Object value) {
         return new Spec(
                 DiagnosticCodes.RUNTIME_INVALID_OPERATION,
                 "Range " + boundName + " must be Int, got " + typeName(value) + ".",
@@ -60,15 +73,16 @@ final class RuntimeDiagnostics {
         );
     }
 
-    static Spec logicalOperandMustBeBool(String operator, Object value) {
+    public static Spec logicalOperandMustBeBool(String operator, Object value) {
         return new Spec(
                 DiagnosticCodes.RUNTIME_INVALID_OPERATION,
                 "Operand of '" + operator + "' must be Bool, got " + typeName(value) + ".",
-                "Use Bool expressions on both sides of `" + operator + "`."
+                operator.equals("not") ? "Use a Bool expression after `not`."
+                        : "Use Bool expressions on both sides of `" + operator + "`."
         );
     }
 
-    static Spec conditionMustBeBool(Object value) {
+    public static Spec conditionMustBeBool(Object value) {
         return new Spec(
                 DiagnosticCodes.RUNTIME_INVALID_CONDITION,
                 "Condition must be Bool, got " + typeName(value) + ".",
@@ -76,7 +90,7 @@ final class RuntimeDiagnostics {
         );
     }
 
-    static Spec nonExhaustiveMatchOnSubject(Object subject) {
+    public static Spec nonExhaustiveMatchOnSubject(Object subject) {
         return new Spec(
                 DiagnosticCodes.RUNTIME_NON_EXHAUSTIVE_MATCH,
                 "Non-exhaustive match: no arm matched value " + String.valueOf(subject) + ".",
@@ -84,7 +98,7 @@ final class RuntimeDiagnostics {
         );
     }
 
-    static Spec nonExhaustiveSubjectlessMatch() {
+    public static Spec nonExhaustiveSubjectlessMatch() {
         return new Spec(
                 DiagnosticCodes.RUNTIME_NON_EXHAUSTIVE_MATCH,
                 "Non-exhaustive match: no condition was true.",
@@ -92,7 +106,7 @@ final class RuntimeDiagnostics {
         );
     }
 
-    static Spec invalidSubjectlessMatchCondition(Object value) {
+    public static Spec invalidSubjectlessMatchCondition(Object value) {
         return new Spec(
                 DiagnosticCodes.RUNTIME_INVALID_CONDITION,
                 "Subjectless match arm condition must be Bool, got " + typeName(value) + ".",
@@ -132,5 +146,5 @@ final class RuntimeDiagnostics {
         };
     }
 
-    record Spec(DiagnosticCode code, String message, String help) {}
+    public record Spec(DiagnosticCode code, String message, String help) {}
 }

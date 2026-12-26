@@ -17,7 +17,7 @@ public final class ReLangBuiltinNowNode extends RootNode {
 
     @Override
     public Object execute(VirtualFrame frame) {
-        return ReLangTimestamp.now();
+        return new ReLangTimestamp(com.relang.ReLangContext.get(this).getAwaitableTable().now());
     }
 
     @Override

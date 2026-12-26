@@ -19,12 +19,7 @@ public final class ReLangBuiltinPendingNode extends RootNode {
 
     @Override
     public Object execute(VirtualFrame frame) {
-        var handle = new AwaitableHandle();
-
-        var context = ReLangContext.get(this);
-        context.getAwaitableTable().register(handle);
-
-        return handle;
+        return ReLangContext.get(this).getAwaitableTable().pending();
     }
 
     @Override

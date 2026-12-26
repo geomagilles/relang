@@ -1,6 +1,9 @@
 package com.relang.nodes;
 
 import com.oracle.truffle.api.frame.VirtualFrame;
+import com.oracle.truffle.api.instrumentation.InstrumentableNode.WrapperNode;
+import com.oracle.truffle.api.instrumentation.StandardTags;
+import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.ExplodeLoop;
 import com.oracle.truffle.api.nodes.NodeInfo;
 import com.relang.ReLangContext;
@@ -16,6 +19,15 @@ public final class ReLangBlockNode extends ReLangNode {
 
     @Children
     private final ReLangNode[] bodyNodes;
+    private boolean functionBody;
+
+    public void markFunctionBody() {
+        functionBody = true;
+    }
+
+    @Override public boolean hasTag(Class<? extends Tag> tag) {
+        return functionBody && (tag == StandardTags.RootTag.class || tag == StandardTags.RootBodyTag.class);
+    }
 
     public ReLangBlockNode(ReLangNode[] bodyNodes) {
         this.bodyNodes = bodyNodes;
@@ -51,7 +63,9 @@ public final class ReLangBlockNode extends ReLangNode {
             } catch (ReLangSuspendException e) {
                 // UNWINDING: Record which statement we were at
                 // For checkpoint, resume at NEXT statement; for nested calls, resume at same statement
-                if (bodyNodes[i] instanceof ReLangCheckpointNode) {
+                var node = bodyNodes[i] instanceof WrapperNode wrapper
+                        ? wrapper.getDelegateNode() : bodyNodes[i];
+                if (node instanceof ReLangCheckpointNode) {
                     e.pushPathIndex(i + 1);
                 } else {
                     e.pushPathIndex(i);

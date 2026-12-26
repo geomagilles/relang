@@ -68,7 +68,7 @@ public final class ReLangMatchNode extends ReLangNode {
             throw new UnsupportedOperationException("MatchArmNode should not be executed directly");
         }
 
-        private static boolean valuesEqual(Object a, Object b) {
+        public static boolean valuesEqual(Object a, Object b) {
             if (a instanceof Long la && b instanceof Long lb) return la.longValue() == lb.longValue();
             if (a instanceof Double da && b instanceof Double db) return da.doubleValue() == db.doubleValue();
             if (a instanceof Boolean ba && b instanceof Boolean bb) return ba.booleanValue() == bb.booleanValue();

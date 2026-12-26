@@ -28,10 +28,8 @@ public final class ReLangAwaitNode extends ReLangNode {
             throw new ReLangTypeError(this, RuntimeDiagnostics.invalidAwaitOperand(value));
         }
 
-        if (handle.isResolved()) {
-            return handle.getResult();
-        } else if (handle.isFailed()) {
-            return handle.getResult();
+        if (!handle.isPending()) {
+            return handle.observe();
         } else {
             // PENDING - suspend execution (auto-checkpoint)
             var suspend = new ReLangSuspendException();

@@ -1,0 +1,17 @@
+ReqID,SourceDoc,RequirementText,Priority,ImplementationRef,TestRef,Status,Comment
+S5-IDENTITY,01-runtime-contract.md,Version and bind snapshots before recovery,MUST,ResumableState,DurableWorkerTest.rejectsLegacyFutureWrongBindingsAndDamagedStateBeforeDispatch,done,Single module and declared host binding version
+S5-COMMIT,03-golden-resume-tests.md,Commit the operation and continuation before dispatch,MUST,DurableWorker and CheckpointStore,GoldenRecoveryTest.compareUninterruptedAndCrashedWorkers,done,Local filesystem
+S5-FENCE,01-runtime-contract.md,Reject stale writers and preserve aliases,MUST,CheckpointStore,DurableWorkerTest.commitsCreationAndAliasesAndFencesConcurrentWriters,done,Cooperating processes
+S5-REFERENCES,01-runtime-contract.md,Refuse foreign references before replacing a checkpoint,MUST,StateValueCodec,DurableWorkerTest.rejectsForeignReferencesWithoutReplacingCommittedState,done,JSON and Protobuf
+S5-TRAVERSAL,03-golden-resume-tests.md,Resume a named predicate and stop at the decisive input,MUST,ReLangTraversalNode and BytecodeLowering,DurableWorkerTest.resumesInNamedPredicateAndStopsAtDecisiveInput,done,find any all
+S6-OBSERVE,03-golden-resume-tests.md,Preserve a pending observation across a transition,MUST,ReLangCommitNode and BytecodeLowering,DurableWorkerTest.preservesPendingObservationAndCommittedRaceWinner,done,Managed worker
+S6-JOIN,03-golden-resume-tests.md,Inspect pending and completed siblings after failure,MUST,AwaitableTable,DurableWorkerTest.preservesAggregateFailureAndPendingSiblingThroughInlinePropagation,done,Source order
+S6-RACE,03-golden-resume-tests.md,Preserve first success or aggregate failure,MUST,AwaitableTable,DurableWorkerTest.firstSuccessOrAllFailures,done,Committed winner
+S6-ORDER,relang-spec-v0.1-canonique.md,Use durable order before source position,MUST,AwaitableTable,DurableWorkerTest.raceCreatedAfterRecoveryUsesResolutionOrderEvenWhenClocksTie,done,Monotonic ordinal
+S6-TIES,relang-spec-v0.1-canonique.md,Break simultaneous ties by source position,MUST,AwaitableTable,DurableWorkerTest.simultaneousTimersPreferSourcePositionOverCreationOrder,done,One timer tick
+S6-TIMER,03-golden-resume-tests.md,Keep the original deadline and handle identity,MUST,AwaitableTable,DurableWorkerTest.preservesPendingObservationAndCommittedRaceWinner,done,Host advances timers
+S6-SIGNAL,03-golden-resume-tests.md,Deliver each accepted signal once in FIFO order,MUST,SignalPayload and AwaitableTable,DurableWorkerTest.consumesBufferedSignalsExactlyOnceAcrossLeftAndRightCreation,done,Single execution per file
+S6-FAILURE,01-runtime-contract.md,Preserve all nine failure variants and child causes,MUST,ReLangFailure,DurableWorkerTest.roundTripsAllFailureVariantsAsDataIncludingNestedCauses,done,JSON and Protobuf
+S6-FAMILY,01-runtime-contract.md,Validate action error families and fields,MUST,ReLangFailure,DurableWorkerTest.rejectsInvalidFailureVariants,in-progress,See spec-delta-S6.md
+S6-NATIVE,03-golden-resume-tests.md,Pass typed signals and timers between JVM and native workers,MUST,DurableWorker,NativeInterpreterTest.sharesSignalAndTimerStateAcrossJvmAndNativeWorkers,done,Same build and backend
+S6-UNKNOWN,01-runtime-contract.md,Fence unsafe retries until reconciliation,MUST,DurableWorker,DurableWorkerTest.unknownOutcomeBlocksRaceUntilReconciledAndSurvivesCancellation,done,Provider supplies trusted evidence

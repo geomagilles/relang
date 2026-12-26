@@ -6,15 +6,28 @@ plugins {
 dependencies {
     implementation project(':relang-core')
 
+    testImplementation libs.protobuf.java
+    testImplementation libs.graalvm.polyglot
     testImplementation libs.junit.jupiter
     testRuntimeOnly libs.junit.platform.launcher
 }
 
-test {
+tasks.register('bytecodeTest', Test) {
+    group = 'verification'
+    description = 'Run the native interpreter suite with the Truffle bytecode backend selected.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    systemProperty 'polyglot.relang.Backend', 'bytecode'
+}
+check.dependsOn 'bytecodeTest'
+
+tasks.withType(Test).configureEach {
     useJUnitPlatform()
 
     // Pass the native binary path to tests
-    systemProperty 'relang.native.binary', layout.buildDirectory.file('native/nativeCompile/relang').get().asFile.absolutePath
+    def binary = layout.buildDirectory.file('native/nativeCompile/relang')
+    inputs.file(binary)
+    systemProperty 'relang.native.binary', binary.get().asFile.absolutePath
 
     // Tests depend on the native binary being built
     dependsOn 'nativeCompile'

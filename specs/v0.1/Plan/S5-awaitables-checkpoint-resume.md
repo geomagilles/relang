@@ -4,6 +4,10 @@
 
 Introduce the durable core early to validate snapshot/resume feasibility before distributed complexity is added.
 
+The [Bytecode DSL experiment](bytecode-dsl-migration.md) demonstrates recovery
+from completed checkpoints. Use its generated resume paths as a candidate for
+S5. The production snapshot, failure and crash tests below still apply.
+
 ## Scope
 
 IN:
