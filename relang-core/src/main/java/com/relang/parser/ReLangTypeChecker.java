@@ -1,13 +1,17 @@
 package com.relang.parser;
 
+import com.oracle.truffle.api.source.Source;
 import com.relang.diagnostics.DiagnosticCode;
 import com.relang.diagnostics.DiagnosticNote;
 import com.relang.diagnostics.SourceRange;
+import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
+import org.antlr.v4.runtime.tree.ParseTree;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +41,7 @@ import java.util.Set;
  */
 public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
+    private final Map<ParserRuleContext, ReLangType> types = new IdentityHashMap<>();
     private final List<TypeError> errors = new ArrayList<>();
     private final Set<DiagnosticKey> emittedDiagnostics = new HashSet<>();
     private final Map<String, FunctionSignature> functionSignatures = new HashMap<>();
@@ -116,7 +121,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     private record DiagnosticKey(String code, int line, int column) {}
 
-    record FunctionSignature(
+    public record FunctionSignature(
             String name,
             List<ParamSignature> params,
             int requiredCount,
@@ -129,9 +134,27 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
     }
 
-    record ParamSignature(String name, ReLangType type, SourceRange declarationRange) {}
+    public record ParamSignature(String name, ReLangType type, SourceRange declarationRange) {}
 
     // ---- Public API ----
+
+    /** The last visit during body checking supersedes any provisional inference result. */
+    @Override
+    public ReLangType visit(ParseTree tree) {
+        var type = super.visit(tree);
+        if (tree instanceof ReLangParser.ExprContext expr) types.put(expr, type);
+        return type;
+    }
+
+    public static CheckedSource parseAndCheck(Source source) {
+        var tree = ReLangTruffleParser.parseAntlr(source);
+        var checker = new ReLangTypeChecker();
+        var errors = checker.check(tree);
+        if (!errors.isEmpty()) {
+            throw new ReLangTypeCheckException(errors, source.getName(), source.getCharacters().toString());
+        }
+        return new CheckedSource(source, tree, checker.types, checker.functionSignatures);
+    }
 
     /**
      * Run the type checker on a parsed source tree.
@@ -303,7 +326,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                         : null; // null = needs inference
                 functionSignatures.put(name, new FunctionSignature(
                         name,
-                        params,
+                        List.copyOf(params),
                         requiredCount,
                         returnType,
                         sourceRangeFromToken(fb.ID().getSymbol(), fb.ID().getText())
@@ -318,7 +341,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                         : null; // null = needs inference
                 functionSignatures.put(name, new FunctionSignature(
                         name,
-                        params,
+                        List.copyOf(params),
                         requiredCount,
                         returnType,
                         sourceRangeFromToken(fe.ID().getSymbol(), fe.ID().getText())
@@ -906,8 +929,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                     addError(ctx, TypeDiagnostics.declaredAssignmentMismatch(declaredType, rhsType));
                 }
             }
+            types.put(ctx, declaredType);
             currentScope.define(varName, declaredType, sourceRangeFromToken(ctx.ID().getSymbol(), varName));
         } else {
+            types.put(ctx, rhsType);
             currentScope.define(varName, rhsType, sourceRangeFromToken(ctx.ID().getSymbol(), varName));
         }
         return ReLangType.UnitType.INSTANCE;

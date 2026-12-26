@@ -12,6 +12,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 
 /**
  * Represents the suspended execution state that can be serialized and restored later.
@@ -205,6 +206,11 @@ public class ResumableState implements Serializable {
 
     public void pushFrame(FrameState frame) {
         frames.add(frame);
+    }
+
+    /** Inspect the stack in pop order without consuming any frames. */
+    public List<FrameState> framesInnermostFirst() {
+        return List.copyOf(frames.reversed());
     }
 
     public FrameState popFrame() {

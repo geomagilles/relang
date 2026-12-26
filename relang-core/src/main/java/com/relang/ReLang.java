@@ -1,8 +1,9 @@
 package com.relang;
 
-import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.api.CallTarget;
+import com.oracle.truffle.api.Option;
 import com.oracle.truffle.api.RootCallTarget;
+import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.ProvidedTags;
@@ -10,18 +11,24 @@ import com.oracle.truffle.api.instrumentation.StandardTags;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.source.SourceSection;
+import com.relang.bytecode.BytecodeProgram;
+import com.relang.diagnostics.InlineDiagnosticRenderer;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.ReLangMetaType;
 import com.relang.nodes.ReLangSuspendException;
 import com.relang.nodes.ResumableState;
 import com.relang.nodes.SuspendedResult;
-import com.relang.diagnostics.InlineDiagnosticRenderer;
 import com.relang.parser.ReLangDiagnosticTruffleException;
 import com.relang.parser.ReLangSyntaxException;
 import com.relang.parser.ReLangTypeCheckException;
+import com.relang.parser.ReLangTruffleParser;
+import com.relang.parser.ReLangTypeChecker;
 import com.relang.parser.TypeError;
-
-import java.util.Map;
+import org.graalvm.options.OptionCategory;
+import org.graalvm.options.OptionDescriptors;
+import org.graalvm.options.OptionKey;
+import org.graalvm.options.OptionStability;
+import org.graalvm.options.OptionType;
 
 @TruffleLanguage.Registration(id = ReLang.ID, name = "ReLang", defaultMimeType = "application/x-relang", characterMimeTypes = "application/x-relang")
 @ProvidedTags({StandardTags.ExpressionTag.class, StandardTags.StatementTag.class,
@@ -29,6 +36,22 @@ import java.util.Map;
                StandardTags.CallTag.class})
 public final class ReLang extends TruffleLanguage<ReLangContext> {
     static final String ID = "relang";
+
+    enum Backend { AST, BYTECODE }
+
+    @Option(name = "Backend", category = OptionCategory.USER, stability = OptionStability.STABLE,
+            help = "Select the interpreter backend (ast or experimental bytecode).")
+    static final OptionKey<Backend> BACKEND = new OptionKey<>(Backend.AST, new OptionType<>("Backend", value ->
+            switch (value) {
+                case "ast" -> Backend.AST;
+                case "bytecode" -> Backend.BYTECODE;
+                default -> throw new IllegalArgumentException("Expected ast or bytecode for relang.Backend");
+            }));
+
+    @Override
+    protected OptionDescriptors getOptionDescriptors() {
+        return new ReLangOptionDescriptors();
+    }
 
     @Override
     protected ReLangContext createContext(Env env) {
@@ -45,49 +68,26 @@ public final class ReLang extends TruffleLanguage<ReLangContext> {
     }
 
     @Override
-    protected CallTarget parse(ParsingRequest request) throws Exception {
-        var lspRequest = LspDiagnosticsHelper.isLspRequest();
-        var sourceCode = request.getSource().getCharacters().toString();
-        var sourceHash = ResumableState.computeSourceHash(sourceCode);
-
-        // Step 1: ANTLR parse
-        final com.relang.parser.ReLangParser.SourceContext tree;
+    protected CallTarget parse(ParsingRequest request) {
+        var source = request.getSource();
+        var context = ReLangContext.get(null);
         try {
-            tree = com.relang.parser.ReLangTruffleParser.parseAntlr(request.getSource());
-        } catch (ReLangSyntaxException syntaxException) {
-            if (lspRequest) {
-                throw toTruffleSyntaxError(request, syntaxException);
+            var checked = ReLangTypeChecker.parseAndCheck(source);
+            if (context.getEnv().getOptions().get(BACKEND) == Backend.BYTECODE) {
+                return BytecodeProgram.compile(this, checked);
             }
-            throw syntaxException;
+
+            var functions = ReLangTruffleParser.buildTruffleNodes(this, checked.tree(), source);
+            context.getFunctionRegistry().putAll(functions);
+            var entry = functions.get("");
+            return new TopLevelRootNode(this, entry.callTarget(), source.getCharacters().toString()).getCallTarget();
+        } catch (ReLangSyntaxException e) {
+            if (LspDiagnosticsHelper.isLspRequest()) throw toTruffleSyntaxError(request, e);
+            throw e;
+        } catch (ReLangTypeCheckException e) {
+            if (LspDiagnosticsHelper.isLspRequest()) throw toTruffleTypeError(request, e.getErrors());
+            throw e;
         }
-
-        // Step 2: Type check
-        var checker = new com.relang.parser.ReLangTypeChecker();
-        var typeErrors = checker.check(tree);
-        if (!typeErrors.isEmpty()) {
-            if (lspRequest) {
-                throw toTruffleTypeError(request, typeErrors);
-            }
-            throw new ReLangTypeCheckException(typeErrors, request.getSource().getName(), sourceCode);
-        }
-
-        // Step 3: Build Truffle nodes
-        Map<String, FunctionDescriptor> functions = com.relang.parser.ReLangTruffleParser.buildTruffleNodes(this, tree, request.getSource());
-        ReLangContext context = ReLangContext.get(null);
-        context.getFunctionRegistry().putAll(functions);
-        context.setCurrentSourceHash(sourceHash);
-
-        // Verify source hash if resuming - fail fast if code changed
-        ResumableState resumeState = context.getResumptionState();
-        if (resumeState != null && resumeState.getSourceHash() != null) {
-            resumeState.verifySourceHash(sourceCode);
-        }
-
-        // Get the entry point (main body or main function)
-        FunctionDescriptor entryDesc = functions.containsKey("") ? functions.get("") : functions.get("main");
-
-        // Wrap in a top-level node that catches ReLangSuspendException
-        return new TopLevelRootNode(this, entryDesc.callTarget()).getCallTarget();
     }
 
     private static RuntimeException toTruffleSyntaxError(ParsingRequest request, ReLangSyntaxException syntaxException) {
@@ -152,10 +152,14 @@ public final class ReLang extends TruffleLanguage<ReLangContext> {
      */
     private static class TopLevelRootNode extends RootNode {
         private final RootCallTarget entryPoint;
+        private final String source;
+        private final String sourceHash;
 
-        TopLevelRootNode(ReLang language, RootCallTarget entryPoint) {
+        TopLevelRootNode(ReLang language, RootCallTarget entryPoint, String source) {
             super(language, FrameDescriptor.newBuilder().build());
             this.entryPoint = entryPoint;
+            this.source = source;
+            this.sourceHash = ResumableState.computeSourceHash(source);
         }
 
         @Override
@@ -164,8 +168,18 @@ public final class ReLang extends TruffleLanguage<ReLangContext> {
 
             // On resume, restore the awaitable table from the saved state
             ResumableState resumeState = context.getResumptionState();
-            if (resumeState != null && resumeState.getAwaitableTable() != null) {
-                context.restoreAwaitableTable(resumeState.getAwaitableTable());
+            context.setCurrentSourceHash(sourceHash);
+            if (resumeState != null) {
+                resumeState.verifySourceHash(source);
+                // AST paths contain only non-negative statement indices.
+                for (var saved : resumeState.framesInnermostFirst()) {
+                    if (saved.getExecutionPath().stream().anyMatch(index -> index < 0)) {
+                        throw new IllegalArgumentException("Incompatible checkpoint layout for the AST backend");
+                    }
+                }
+                if (resumeState.getAwaitableTable() != null) {
+                    context.restoreAwaitableTable(resumeState.getAwaitableTable());
+                }
             }
 
             try {

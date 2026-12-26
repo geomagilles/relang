@@ -11,9 +11,10 @@ The [canonical draft](../relang-spec-v0.1-canonique.md) and
 ## What the experiment established
 
 [PR #19](https://github.com/geomagilles/relang/pull/19) replaces the instruction
-scan from [PR #18](https://github.com/geomagilles/relang/pull/18). It runs in
-the core test source set. The production interpreter, launcher and compiler still
-use the AST.
+scan from [PR #18](https://github.com/geomagilles/relang/pull/18). Phase 2 moves the backend into
+`relang-core`. [Select it per polyglot context](../../../relang-core/README.md#experimental-bytecode-dsl-backend)
+with `relang.Backend=bytecode`. The interpreter, launcher and compiler default to the AST.
+The external effect probe stays in the test source set.
 
 | Question | Evidence | Remaining limit |
 |---|---|---|
@@ -26,29 +27,32 @@ use the AST.
 Run from the repository root with the [matching toolchain](../../../README.md#prerequisites).
 
 ```sh
-./gradlew :relang-core:test --tests 'com.relang.bytecode.DurableContinuationTest' \
-          :relang-core:nativeBytecodeTest
+./gradlew :relang-core:test --tests 'com.relang.bytecode.*' \
+          :relang-core:nativeBytecodeTest :relang-native:test
 ```
 
 The [test suite](../../../relang-core/src/test/java/com/relang/bytecode/DurableContinuationTest.java)
-uses live `continueWith` calls as its reference. The JVM and native tasks each run the
-same 11 tests. Only the eight process scenarios launch external runners. The native
-task runs each of those scenarios both entirely in native processes and alternating
-between a JVM and the native executable.
+uses live `continueWith` calls as its reference. Both core tasks run its 11 tests.
+The JVM task also covers the language entry point. The native bytecode task runs eight
+scenarios both entirely in native processes and alternating between a JVM and the native
+runner. The [native interpreter suite](../../../relang-native/src/test/java/com/relang/NativeInterpreterTest.java)
+also runs the typed two-wait program through the actual `relang` executable.
 
 ## How a checkpoint works today
 
-1. **Compile.** [BytecodeCompiler](../../../relang-core/src/test/java/com/relang/bytecode/BytecodeCompiler.java)
-   uses the production ANTLR parser for a subset of ReLang. Token index plus one
+1. **Compile.** [BytecodeLowering](../../../relang-core/src/main/java/com/relang/bytecode/BytecodeLowering.java)
+   uses checked types and function signatures to plan evaluation and saved slots.
+   [BytecodeCompiler](../../../relang-core/src/main/java/com/relang/bytecode/BytecodeCompiler.java)
+   emits Truffle roots from that plan. Token index plus one
    identifies each call or await. Zero means normal entry. Negative program counters
    select loop headers internally. For each site the compiler records its function,
    expected callee and slot count. One ordered set of in-scope variables and pending
    operands drives both save and reload instructions. It includes earlier arguments,
    intermediate results and loop counters. It can include unused variables.
-2. **Suspend.** [DurableRoot](../../../relang-core/src/test/java/com/relang/bytecode/DurableRoot.java)
+2. **Suspend.** [DurableRoot](../../../relang-core/src/main/java/com/relang/bytecode/DurableRoot.java)
    yields a `Suspension(site, pending, slots)`. A caller yields its own record around the
    child's continuation. The innermost record points to the pending handle.
-3. **Encode.** [BytecodeProgram.capture](../../../relang-core/src/test/java/com/relang/bytecode/BytecodeProgram.java)
+3. **Encode.** [BytecodeProgram.capture](../../../relang-core/src/main/java/com/relang/bytecode/BytecodeProgram.java)
    follows that chain from caller to callee. Each frame has `execution_path = [-1, site]`
    and a map of string slot numbers to typed values. Here `-1` is a frame layout marker.
    Handle values reference entries in a shared table by ID. The
@@ -60,8 +64,9 @@ between a JVM and the native executable.
 4. **Restore.** A new process recompiles the same source and decodes the snapshot.
    [ResumableState](../../../relang-core/src/main/java/com/relang/nodes/ResumableState.java)
    registers the handles before decoding references to them. The adapter verifies the
-   source hash, frame layout, caller chain, slot counts and presence, and pending handle.
-   The runner supplies an integer answer. The deepest frame receives its saved slots
+   source hash, frame layout, caller chain, slot counts, known slot types and awaited handle.
+   A pending handle leaves the checkpoint unchanged. The host or test runner resolves the
+   handle with an integer answer before resumption. The deepest frame receives its saved slots
    and that answer at its generated label. Its return value resumes its caller. A new
    suspension retains callers still waiting on the stack.
 
@@ -74,7 +79,7 @@ The `effect` function is a test probe that appends its argument to a log and ret
 work=$(mktemp -d)
 runner=relang-core/build/native/bytecodePoc/runner
 cat > "$work/program.re" <<'PROGRAM'
-fn pay(n) {
+fn pay(n: Int): Int {
     let h = pending();
     return effect(n) + await h;
 }
@@ -92,8 +97,8 @@ effects do not run again. IDs below are specific to this source and compiler bui
 
 | Frame | Path | Saved values |
 |---|---|---|
-| Entry, waiting for `pay` | `[-1, 31]` | Slot 0 holds the earlier result of `effect(2)`. |
-| `pay`, waiting for `h` | `[-1, 20]` | Slot 0 holds `n = 3`, slot 1 references `h`, and slot 2 holds the result of `effect(n)`, also 3. |
+| Entry, waiting for `pay` | `[-1, 35]` | Slot 0 holds the earlier result of `effect(2)`. |
+| `pay`, waiting for `h` | `[-1, 24]` | Slot 0 holds `n = 3`, slot 1 references `h`, and slot 2 holds the result of `effect(n)`, also 3. |
 
 The initial log is `2, 3`. With answer 7, `pay` returns 10 and the caller computes
 `2 + 10`. Only 12 is appended. The final result is 12. Snapshot size varies with the saved values.
@@ -120,17 +125,22 @@ Move the native and mixed checks into a dedicated CI job with a pinned GraalVM.
 Add a test that varies bytecode instrumentation while preserving the logical layout.
 Revisit the design if resumption ever requires scanning instructions or persisting VM objects.
 
-### 2. Share the frontend — next implementation step
+### 2. Share the frontend — implemented for the experimental subset
 
-At the existing parse and type-check boundary, select one backend for the whole execution.
-Extract a small typed representation for resolved calls, evaluation order, source spans,
-branches, suspension sites and the values each site must restore. Keep the existing
-diagnostic path. Reject unsupported constructs before running any code. Start with
-one end-to-end typed function containing two awaits and a nested call.
+[ReLang.parse](../../../relang-core/src/main/java/com/relang/ReLang.java) parses and checks the
+source once. The AST builder consumes the checked tree by default. Bytecode lowering uses
+the same tree, resolved signatures and expression types. The [typed plan](../../../relang-core/src/main/java/com/relang/bytecode/BytecodePlan.java)
+records evaluation order, branches, source spans and the slots saved at each suspension.
+Unsupported constructs, including those in unused functions, produce `RL2019` before any
+code runs. There is no per-function fallback.
 
-**Exit criterion.** The same source passes the production type checker and runs on the
-experimental backend through the normal language entry point. Invalid input produces
-the same diagnostic codes and source locations. No test-only builtin is needed for execution.
+**Exit criterion met.** [Integration tests](../../../relang-core/src/test/java/com/relang/bytecode/BytecodeBackendTest.java)
+compare syntax and type diagnostics including source locations. A typed function calls
+`twice` and awaits twice in one expression. With inputs 5 and 11 the outer call returns 42
+across fresh polyglot contexts and Protobuf round trips, using only ReLang builtins.
+Three separate native interpreter processes give the same result.
+Both backends reject the other backend's checkpoint layout. The bytecode host currently
+accepts integer resolutions. Failure propagation and snapshot compatibility remain open.
 
 ### 3. Reach language parity — S4 decision
 

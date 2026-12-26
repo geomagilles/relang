@@ -113,7 +113,7 @@ public sealed interface ReLangType
     // --- Concrete types ---
 
     record IntType() implements ReLangType {
-        static final IntType INSTANCE = new IntType();
+        public static final IntType INSTANCE = new IntType();
         @Override public String displayName() { return "Int"; }
     }
 
@@ -123,7 +123,7 @@ public sealed interface ReLangType
     }
 
     record BoolType() implements ReLangType {
-        static final BoolType INSTANCE = new BoolType();
+        public static final BoolType INSTANCE = new BoolType();
         @Override public String displayName() { return "Bool"; }
     }
 

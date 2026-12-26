@@ -16,6 +16,18 @@ public class AwaitableTable implements Serializable {
 
     private final Map<String, AwaitableHandle> handles = new HashMap<>();
 
+    public AwaitableHandle pending() {
+        var handle = new AwaitableHandle();
+        register(handle);
+        return handle;
+    }
+
+    public AwaitableHandle resolved(Object value) {
+        var handle = pending();
+        handle.resolve(value);
+        return handle;
+    }
+
     public void register(AwaitableHandle handle) {
         handles.put(handle.getId(), handle);
     }

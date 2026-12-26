@@ -28,15 +28,15 @@ class DurableContinuationTest {
     @Test
     void resumesNestedCallsInFreshProcessesWithoutReplayingEffects() throws Exception {
         var source = """
-                fn payment(x) {
+                fn payment(x: Int): Int {
                     let saved = effect(x + 30);
                     return effect((await pending()) * 2 + saved);
                 }
-                fn order(x) {
+                fn order(x: Int): Int {
                     let saved = effect(x + 20);
                     return effect(payment(saved) * 2 + saved);
                 }
-                fn main(x) {
+                fn main(x: Int): Int {
                     let saved = effect(x + 10);
                     return effect(order(saved) * 2 + saved);
                 }
@@ -61,7 +61,7 @@ class DurableContinuationTest {
     @Test
     void recursiveCallersSurviveFurtherSuspensions() throws Exception {
         check("""
-                fn recurse(n) {
+                fn recurse(n: Int): Int {
                     if (n == 0) { return await pending(); }
                     let value = effect(n) + recurse(n - 1);
                     return effect(value) + await pending();
@@ -73,7 +73,7 @@ class DurableContinuationTest {
     @Test
     void preservesEarlierOperandsAndArgumentsAcrossAwaits() throws Exception {
         check("""
-                fn combine(a, b) { return a * 100 + b; }
+                fn combine(a: Int, b: Int): Int { return a * 100 + b; }
                 let h = pending();
                 combine(effect(2) + await h, effect(3) * await pending() + await h + await resolved(1));
                 """, List.of(4L, 5L), List.of(1, 1), 620, List.of(2, 3));
@@ -82,7 +82,7 @@ class DurableContinuationTest {
     @Test
     void rangeCallsRecursiveFunctionWithTwoPendingAwaitsInOneExpression() throws Exception {
         check("""
-                fn work(n) {
+                fn work(n: Int): Int {
                     if (n > 0) { return effect(n) + work(n - 1); }
                     return effect(10) + await pending() * effect(20) + await pending();
                 }
@@ -128,14 +128,14 @@ class DurableContinuationTest {
     @Test
     void rejectsLegacyCallerBeforeRunningTheCallee() {
         var source = "fn pay() { return effect(await pending()); } pay();";
-        var first = new BytecodeProgram(source, ignored -> fail());
+        var first = BytecodeRunner.probe(source, new ResumableState(), ignored -> fail());
         var state = first.capture(first.start(), new ResumableState());
         var callee = state.popFrame();
         var caller = state.popFrame();
         state.pushFrame(new FrameState(caller.getLocals(), List.of(0)));
         state.pushFrame(callee);
-        var restored = new BytecodeProgram(source, ignored -> fail());
-        assertThrows(IllegalArgumentException.class, () -> restored.resume(state, 42));
+        var restored = BytecodeRunner.probe(source, state, ignored -> fail());
+        assertThrows(IllegalArgumentException.class, () -> restored.resume(state));
         assertEquals(2, state.getFrameCount());
         assertTrue(state.getAwaitableTable().get(state.getAwaitedHandleId()).isPending());
     }
@@ -143,24 +143,24 @@ class DurableContinuationTest {
     @Test
     void rejectsAValidSiteFromTheWrongFunctionBeforeAnyEffect() {
         var source = "fn pay() { return effect(await pending()); } pay();";
-        var program = new BytecodeProgram(source, ignored -> fail());
+        var program = BytecodeRunner.probe(source, new ResumableState(), ignored -> fail());
         var state = program.capture(program.start(), new ResumableState());
         var callee = state.popFrame();
         state.popFrame();
         // A second await site cannot be the caller of pay().
         state.pushFrame(new FrameState(callee.getLocals(), callee.getExecutionPath()));
         state.pushFrame(callee);
-        assertThrows(IllegalArgumentException.class, () -> program.resume(state, 42));
+        assertThrows(IllegalArgumentException.class, () -> program.resume(state));
         assertTrue(state.getAwaitableTable().get(state.getAwaitedHandleId()).isPending());
     }
 
     @Test
     void rejectsChangedSourceBeforeAnyEffect() {
         var source = "let x = await pending(); effect(x);";
-        var first = new BytecodeProgram(source, ignored -> fail());
+        var first = BytecodeRunner.probe(source, new ResumableState(), ignored -> fail());
         var state = first.capture(first.start(), new ResumableState());
-        var changed = new BytecodeProgram(source.replace("effect(x)", "effect(42)"), ignored -> fail());
-        assertThrows(StateCodeMismatchException.class, () -> changed.resume(state, 1));
+        var changed = BytecodeRunner.probe(source.replace("effect(x)", "effect(42)"), state, ignored -> fail());
+        assertThrows(StateCodeMismatchException.class, () -> changed.resume(state));
     }
 
     private void check(String source, List<Long> answers, List<Integer> depths,
@@ -182,7 +182,7 @@ class DurableContinuationTest {
                                    long expected, List<Integer> effects) {
         var liveEffects = new ArrayList<Object>();
         var prefixes = new ArrayList<List<String>>();
-        var live = new BytecodeProgram(source, liveEffects::add);
+        var live = BytecodeRunner.probe(source, new ResumableState(), liveEffects::add);
         var callers = new ArrayDeque<ContinuationResult>();
         var result = live.start();
         var inputs = answers.iterator();

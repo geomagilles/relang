@@ -8,7 +8,8 @@ This module contains:
 
 - **ANTLR Grammar** (`ReLang.g4`) - Language syntax definition
 - **Truffle AST Nodes** - Executable node classes for all language constructs
-- **Parser** - Converts ANTLR parse tree to Truffle AST
+- **Frontend** - Parses and type-checks source once for either interpreter
+- **Bytecode DSL** - Experimental backend for a subset of ReLang
 - **Runtime** - Context, function registry, and execution engine
 - **Resumability** - Checkpoint/resume state management
 - **Launcher** - CLI entry point with REPL and file execution
@@ -218,21 +219,54 @@ expr        : expr ('*'|'/') expr
 ./gradlew :relang-core:test --tests "com.relang.ReLangTest.testArithmetic"
 ```
 
-### Durable Bytecode DSL experiment
+### Experimental Bytecode DSL backend
 
-```bash
-# Start a fresh JVM for each step
-./gradlew :relang-core:test --tests 'com.relang.bytecode.DurableContinuationTest'
+The AST interpreter remains the default. Select bytecode for a whole polyglot context
+with the `relang.Backend` option. Both backends use the same ANTLR parser, type checker
+and diagnostic renderer.
 
-# Build the test runner with Native Image and exercise native and mixed restarts
-./gradlew :relang-core:nativeBytecodeTest
+```java
+try (var context = Context.newBuilder("relang").option("relang.Backend", "bytecode").build()) {
+    var result = context.eval("relang", """
+            fn twice(x: Int): Int { return x * 2; }
+            twice(await resolved(20)) + await resolved(2);
+            """);
+    System.out.println(result.asLong()); // 42
+}
 ```
 
-For the second command, use the [matching GraalVM JDK](../README.md#prerequisites).
+The subset includes block functions with positional arguments, recursion, local bindings,
+integer addition, subtraction, multiplication and comparisons, conditionals, `while`, range
+loops, `pending()`, `resolved(x)` and `await`. Unsupported code anywhere in a well-typed
+source raises `RL2019` before execution. Use `ast` for other features such as named arguments,
+expression-bodied functions and manual checkpoints.
+
+For a pending wait, use the existing host protocol with polyglot bindings enabled.
+[BytecodeBackendTest](src/test/java/com/relang/bytecode/BytecodeBackendTest.java) shows how
+to persist a `SuspendedResult`, resolve the awaited handle with a Java `long`, then pass
+the result back through `resumeState` in a fresh context. An unresolved handle leaves the
+checkpoint pending. Use the same backend throughout the execution.
+
+For the native interpreter, pass the polyglot option before the file name on every run.
+
+```bash
+relang -Dpolyglot.relang.Backend=bytecode program.re --state-format protobuf --state-out state.pb
+```
+
+```bash
+# Run the language entry point and fresh-JVM recovery tests
+./gradlew :relang-core:test --tests 'com.relang.bytecode.*'
+
+# Exercise the native interpreter and the standalone runner, including mixed restarts
+./gradlew :relang-native:test :relang-core:nativeBytecodeTest
+```
+
+For Native Image tests, use the [matching GraalVM JDK](../README.md#prerequisites).
 The native runner is a separate test executable in `build/native/bytecodePoc/`.
 
-The [test compiler](src/test/java/com/relang/bytecode/BytecodeCompiler.java) uses the ReLang
-parser. For each call and `await`, it pairs a conditional yield with a forward branch target
+The [lowering pass](src/main/java/com/relang/bytecode/BytecodeLowering.java) turns checked
+expressions into typed operations in evaluation order. For each call and `await`, the
+[compiler](src/main/java/com/relang/bytecode/BytecodeCompiler.java) pairs a conditional yield with a forward branch target
 identified by the source token position. The yield saves in-scope variables, earlier operands,
 arguments and loop counters. The matching branch restores those slots and consumes the resume
 value as the result of the suspended expression. A fresh process can enter that branch directly,
@@ -243,10 +277,8 @@ live continuations with a new process for each resume. The native task tests bot
 execution and alternating JVM and native processes sharing a Protobuf checkpoint.
 The test-only function `effect(x)` logs and returns its input. Tests compare the append-only
 log at every suspension and at completion. Try changing the source snippets in that test.
-The subset includes integer arithmetic, positional calls, recursion, conditionals, `while`,
-range loops, `pending()`, `resolved(x)` and `await`.
 
-The [checkpoint adapter](src/test/java/com/relang/bytecode/BytecodeProgram.java) uses the
+The [checkpoint adapter](src/main/java/com/relang/bytecode/BytecodeProgram.java) uses the
 existing Protobuf schema. Each frame stores a layout marker and a resume ID in its execution
 path. Use the same source and compiler build across restarts. The adapter rejects legacy
 yield ordinals and AST paths before executing a restored frame.

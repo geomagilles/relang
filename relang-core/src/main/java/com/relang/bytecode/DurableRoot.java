@@ -11,7 +11,7 @@ import com.oracle.truffle.api.nodes.RootNode;
 import com.relang.ReLang;
 import com.relang.nodes.AwaitableHandle;
 
-/** Test-only operations for the source compiler. Each call receives the current run in argument 0. */
+/** Operations for the source compiler. Each call receives the current run in argument 0. */
 @GenerateBytecode(languageClass = ReLang.class, enableYield = true, enableBlockScoping = false)
 public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     protected DurableRoot(ReLang language, FrameDescriptor descriptor) {

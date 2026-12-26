@@ -1,5 +1,7 @@
 package com.relang;
 
+import com.relang.proto.ResumableStateProtos.LocalValue;
+import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -125,6 +127,37 @@ public class NativeInterpreterTest {
 
         assertEquals(EX_OK, resumeResult.exitCode());
         assertTrue(resumeResult.stdout().contains("Result: 20"));
+    }
+
+    @Test
+    void resumesTypedBytecodeInFreshNativeProcesses(@TempDir Path tempDir) throws Exception {
+        var program = tempDir.resolve("two-awaits.re");
+        Files.writeString(program, """
+                fn twice(x: Int): Int { return x * 2; }
+                fn work(n: Int): Int { return twice(n + await pending()) + await pending(); }
+                fn outer(n: Int): Int { return work(n) + 1; }
+                outer(10);
+                """);
+        var option = "-Dpolyglot.relang.Backend=bytecode";
+        var file = tempDir.resolve("state.pb");
+        var step = runRelang(option, program.toString(), "--state-format", "protobuf", "--state-out", file.toString());
+        int waits = 0;
+        for (long answer : new long[]{5, 11}) {
+            assertEquals(EX_TEMPFAIL, step.exitCode(), step.stderr());
+            var state = ResumableStateProto.parseFrom(Files.readAllBytes(file));
+            assertEquals(3, state.getFramesCount());
+            assertEquals(++waits, state.getAwaitablesCount());
+            var id = state.getAwaitedHandleId();
+            var handle = state.getAwaitablesOrThrow(id);
+            assertEquals("PENDING", handle.getStatus());
+            var resolved = handle.toBuilder().setStatus("RESOLVED")
+                    .setResult(LocalValue.newBuilder().setLongValue(answer)).build();
+            Files.write(file, state.toBuilder().putAwaitables(id, resolved).build().toByteArray());
+            step = runRelang(option, program.toString(), "--state-format", "protobuf",
+                    "--state-in", file.toString(), "--state-out", file.toString());
+        }
+        assertEquals(EX_OK, step.exitCode(), step.stderr());
+        assertTrue(step.stdout().contains("Result: 42"), step.stdout());
     }
 
     @Test

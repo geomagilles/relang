@@ -16,7 +16,6 @@ dependencies {
 
     // Annotation processor for Truffle DSL
     annotationProcessor libs.graalvm.truffle.dsl.processor
-    testAnnotationProcessor libs.graalvm.truffle.dsl.processor
 
     // JSON serialization for ResumableState
     implementation libs.gson
@@ -51,7 +50,7 @@ test {
     inputs.files(rootProject.fileTree('specs/v0.1') { include '*.md' })
 }
 
-// Keep the experimental interpreter out of the shipped interpreter and the ordinary JVM build.
+// Build the standalone recovery probe only when native bytecode tests are requested.
 def bytecodeRunner = layout.buildDirectory.file('native/bytecodePoc/runner')
 tasks.register('compileBytecodePoc', Exec) {
     dependsOn testClasses

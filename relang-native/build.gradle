@@ -6,6 +6,7 @@ plugins {
 dependencies {
     implementation project(':relang-core')
 
+    testImplementation libs.protobuf.java
     testImplementation libs.junit.jupiter
     testRuntimeOnly libs.junit.platform.launcher
 }
