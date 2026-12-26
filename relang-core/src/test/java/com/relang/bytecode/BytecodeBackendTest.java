@@ -16,6 +16,33 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BytecodeBackendTest {
     @Test
+    void resumesWithDeclarationAndAssignmentBlockResults() {
+        var source = Source.create("relang", """
+                let value = if true { let n = 1; } else { let n = 2; };
+                let x = 0;
+                let other = if true { x = 3; } else { x = 4; };
+                checkpoint;
+                value + other;
+                """);
+        try (var context = context("bytecode")) {
+            SuspendedResult suspended = context.eval(source).asHostObject();
+            context.getPolyglotBindings().putMember("resumeState", suspended);
+            assertEquals(4L, context.eval(source).asLong());
+        }
+    }
+
+    @Test
+    void dispatchesUnknownLogicalOperandsAtRuntime() {
+        try (var context = context("bytecode")) {
+            var handle = "let h = await resolved(resolved(1)); ";
+            assertEquals("(1 & 2)", context.eval("relang", handle + "await (h and resolved(2));").toString());
+            assertEquals(1L, context.eval("relang", handle + "await (h or resolved(2));").asLong());
+            assertFalse(context.eval("relang", "await resolved(false) and await pending();").asBoolean());
+            assertTrue(context.eval("relang", "await resolved(true) or await pending();").asBoolean());
+        }
+    }
+
+    @Test
     void omitsOnlyProvenSynchronousContinuationSites() {
         var source = com.oracle.truffle.api.source.Source.newBuilder("relang", """
                 fn inc(x: Int): Int = x + 1;

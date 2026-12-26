@@ -177,6 +177,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
         @Specialization
         static Object run(BytecodePlan.Operator op, Object value, SourceSection location) {
             return switch (op) {
+                case IS_HANDLE -> value instanceof AwaitableHandle;
                 case SIZE -> (long) ((ReLangList) value).elements().size();
                 case NEGATE -> {
                     if (value instanceof Long n) yield -n;
@@ -213,8 +214,13 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             var op = operator.symbol();
             if (op.equals("element")) return ((ReLangList) left).elements().get(Math.toIntExact((long) right));
             if (op.equals("and") || op.equals("or")) {
-                var a = (AwaitableHandle) left;
-                return a.owner().combine(op.equals("and"), a, (AwaitableHandle) right);
+                if (left instanceof AwaitableHandle a && right instanceof AwaitableHandle b) {
+                    return a.owner().combine(op.equals("and"), a, b);
+                }
+                // A Boolean left operand reaches this operation only after the short-circuit test.
+                if (left instanceof Boolean && right instanceof Boolean) return right;
+                throw ReLangTypeError.at(operator.location(),
+                        RuntimeDiagnostics.logicalOperandMustBeBool(op, left instanceof Boolean ? right : left));
             }
             if (op.equals("&")) return ReLangProductNode.combine(left, right);
             if (op.equals("matches")) return ReLangMatchNode.MatchArmNode.valuesEqual(left, right);
