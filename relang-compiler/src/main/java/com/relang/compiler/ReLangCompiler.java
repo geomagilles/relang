@@ -147,7 +147,6 @@ public class ReLangCompiler {
             // Run native-image
             List<String> command = new ArrayList<>();
             command.add(nativeImageCmd);
-            command.add("--no-fallback");
             command.add("-H:+ReportExceptionStackTraces");
             command.add("-H:+UnlockExperimentalVMOptions");
             // Initialize Truffle and ReLang classes at build time

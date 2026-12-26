@@ -23,11 +23,12 @@ import com.relang.parser.TypeError;
 
 import java.util.Map;
 
-@TruffleLanguage.Registration(id = "relang", name = "ReLang", defaultMimeType = "application/x-relang", characterMimeTypes = "application/x-relang")
+@TruffleLanguage.Registration(id = ReLang.ID, name = "ReLang", defaultMimeType = "application/x-relang", characterMimeTypes = "application/x-relang")
 @ProvidedTags({StandardTags.ExpressionTag.class, StandardTags.StatementTag.class,
                StandardTags.RootBodyTag.class, StandardTags.RootTag.class,
                StandardTags.CallTag.class})
 public final class ReLang extends TruffleLanguage<ReLangContext> {
+    static final String ID = "relang";
 
     @Override
     protected ReLangContext createContext(Env env) {

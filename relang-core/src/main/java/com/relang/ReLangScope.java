@@ -69,13 +69,13 @@ public final class ReLangScope implements TruffleObject {
     }
 
     @ExportMessage
-    boolean hasLanguage() {
+    boolean hasLanguageId() {
         return true;
     }
 
     @ExportMessage
-    Class<ReLang> getLanguage() {
-        return ReLang.class;
+    String getLanguageId() {
+        return ReLang.ID;
     }
 
     @ExportMessage

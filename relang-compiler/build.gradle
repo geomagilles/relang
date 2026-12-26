@@ -44,7 +44,6 @@ graalvmNative {
             imageName = 'relangc'
             mainClass = 'com.relang.compiler.ReLangCompiler'
             buildArgs.addAll([
-                '--no-fallback',
                 '-H:+ReportExceptionStackTraces'
             ])
         }

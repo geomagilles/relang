@@ -1,4 +1,3 @@
-import * as path from 'path';
 import * as net from 'net';
 import { workspace, ExtensionContext, window, commands } from 'vscode';
 import {
@@ -77,7 +76,7 @@ async function startLspClient(context: ExtensionContext) {
     try {
         await client.start();
         context.subscriptions.push(client);
-    } catch (error) {
+    } catch {
         // Connection failed - LSP features won't be available but syntax highlighting still works
         console.log('ReLang LSP not available - syntax highlighting only mode');
     }
