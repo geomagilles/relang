@@ -13,7 +13,6 @@ import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.source.SourceSection;
 import com.relang.bytecode.BytecodeProgram;
 import com.relang.diagnostics.InlineDiagnosticRenderer;
-import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.ReLangMetaType;
 import com.relang.nodes.ReLangSuspendException;
 import com.relang.nodes.ResumableState;
@@ -168,39 +167,31 @@ public final class ReLang extends TruffleLanguage<ReLangContext> {
 
             // On resume, restore the awaitable table from the saved state
             ResumableState resumeState = context.getResumptionState();
-            context.setCurrentSourceHash(sourceHash);
+            context.begin(resumeState);
             if (resumeState != null) {
-                resumeState.verifySourceHash(source);
+                resumeState.verify(source, "ast", context.bindings());
                 // AST paths contain only non-negative statement indices.
                 for (var saved : resumeState.framesInnermostFirst()) {
                     if (saved.getExecutionPath().stream().anyMatch(index -> index < 0)) {
                         throw new IllegalArgumentException("Incompatible checkpoint layout for the AST backend");
                     }
                 }
-                if (resumeState.getAwaitableTable() != null) {
-                    context.restoreAwaitableTable(resumeState.getAwaitableTable());
+                if (resumeState.closed()) throw new IllegalArgumentException("Execution already closed");
+                var table = context.getAwaitableTable();
+                if (table.blocked() || resumeState.getAwaitedHandleId() != null
+                        && table.get(resumeState.getAwaitedHandleId()).isPending()) {
+                    return context.getEnv().asGuestValue(new SuspendedResult(resumeState));
                 }
             }
 
             try {
-                return entryPoint.call();
+                return context.finish(entryPoint.call());
             } catch (ReLangSuspendException e) {
-                // Set the source hash on the state for validation on resume
-                e.getState().setSourceHash(context.getCurrentSourceHash());
-
-                // Persist the awaitable table in the state
-                AwaitableTable table = context.getAwaitableTable();
-                if (!table.isEmpty()) {
-                    e.getState().setAwaitableTable(table);
-                }
-
-                // Record which awaitable caused the suspension (if any)
-                if (e.getAwaitedHandleId() != null) {
-                    e.getState().setAwaitedHandleId(e.getAwaitedHandleId());
-                }
-
-                // Convert exception to SuspendedResult for the host
-                return context.getEnv().asGuestValue(new SuspendedResult(e.getState()));
+                var state = e.getState();
+                state.setAwaitedHandleId(e.getAwaitedHandleId());
+                state.capture(sourceHash, "ast", context.bindings(), resumeState == null ? null : resumeState.header(),
+                        context.getAwaitableTable(), null);
+                return context.getEnv().asGuestValue(new SuspendedResult(state));
             }
         }
     }

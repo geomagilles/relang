@@ -1,10 +1,10 @@
 # Migrating ReLang to the Truffle Bytecode DSL
 
-**Recommendation.** Keep bytecode opt-in alongside the AST interpreter.
-The shared JVM and native interpreter suites now pass on both backends. Proceed to
-phase 4 to qualify checkpoint compatibility and crash recovery against the
-[durable runtime contract](Governance/01-runtime-contract.md). Keep the AST as the
-default until the release criteria below pass. This is an implementation proposal.
+**Recommendation.** Keep the AST default and bytecode opt-in. The local worker now
+passes the Phase 4 crash tests on both backends. Proceed with Phase 5 measurements
+and tooling checks. Require [snapshot review](Governance/08-snapshot-v1.md) before
+merging the format change. Production providers still need to demonstrate how they
+reconcile uncertain outcomes under the [durable runtime contract](Governance/01-runtime-contract.md).
 The [canonical draft](../relang-spec-v0.1-canonique.md) and
 [failure model](../relang-failures-proposal.md) govern observable behavior.
 
@@ -19,10 +19,11 @@ The external effect probe stays in the test source set.
 | Question | Evidence | Remaining limit |
 |---|---|---|
 | Can the compiler select a resume point itself? | Each user function call, `await` and manual checkpoint gets a generated save operation and matching restore label. | IDs depend on the source and the compiler's slot layout. |
-| Can a caller survive a second suspension in a callee? | Recursive tests retain the unresumed callers. The combined range and recursion example suspends four times and returns 110. | A separate Protobuf test restores 3,002 bytecode frames. Cancellation and crash recovery remain open. |
+| Can a caller survive a second suspension in a callee? | Recursive tests retain the unresumed callers. The combined range and recursion example suspends four times and returns 110. | A separate Protobuf test restores 3,002 bytecode frames. Spawn recovery remains open. |
 | Can another process restore the checkpoint? | Ten scenarios exercise 31 resumes per mode across fresh JVMs, native processes and alternating JVM/native processes. | Tested locally on macOS arm64 with GraalVM CE 25.6.5.1. The native runner is experimental. |
 | Are earlier effects repeated? | Each restart matches the live continuation's effect log at every suspension and the expected final sequence and value. | The probe appends to a file. It cannot establish delivery guarantees for an external service. |
-| What gets rejected? | Tests reject modified source, legacy layouts and resume sites from the wrong function. | Complete schema, type and build compatibility checks remain open. |
+| What gets rejected? | Tests reject modified source, legacy or future formats, wrong builds, bindings and backends, corrupt state and stale writes. | Each execution needs its original build. Host adapters must version their own bindings. |
+| What if a worker dies during a send? | Across 16 crash boundaries a controlled provider records one physical send, one effect and one result consumed. | Recovery can wait indefinitely if the provider cannot confirm a receipt or invalidate an attempt. |
 
 Run from the repository root with the [matching toolchain](../../../README.md#prerequisites).
 
@@ -52,16 +53,19 @@ also checks the selected backend through the actual `relang` executable.
 2. **Suspend.** [DurableRoot](../../../relang-core/src/main/java/com/relang/bytecode/DurableRoot.java)
    yields a `Suspension(site, pending, slots)`. The driver stacks caller continuations on
    the heap and starts each callee. A return resumes its caller. An unresolved wait or
-   manual checkpoint returns control to the host.
+   manual checkpoint returns control to the host. A managed worker also commits
+   completed handle creations and observable reads before evaluating dependent code.
 3. **Encode.** [BytecodeProgram.capture](../../../relang-core/src/main/java/com/relang/bytecode/BytecodeProgram.java)
    walks the callers from outermost to innermost and saves the suspended frame last.
    Each frame has `execution_path = [-2, site]` and a map from binding names or temporary
    keys to typed values. The layout marker rejects phase 2 snapshots (`-1`).
    Handle values reference entries in a shared table by ID. The
-   [existing Protobuf schema](../../../relang-core/src/main/proto/resumable_state.proto)
-   also stores the source hash and awaited handle ID. The
+   [versioned Protobuf schema](../../../relang-core/src/main/proto/resumable_state.proto)
+   also stores the source hash, awaited handle ID, header, operation history, buffered
+   signals, terminal result and integrity checksum. The
    [runner](../../../relang-core/src/test/java/com/relang/bytecode/BytecodeRunner.java)
-   writes `ResumableState.toProtoBytes()` to `state.pb`. The source stays in `program.re`.
+   commits `state.pb` via [CheckpointStore](../../../relang-core/src/main/java/com/relang/nodes/CheckpointStore.java).
+   The source stays in `program.re`.
    Truffle objects, bytecode, the effect log and the compiler's site table stay outside the snapshot.
 4. **Restore.** A new process recompiles the same source and decodes the snapshot.
    [ResumableState](../../../relang-core/src/main/java/com/relang/nodes/ResumableState.java)
@@ -94,13 +98,16 @@ protoc --proto_path=relang-core/src/main/proto \
 cat "$work/effects.log"
 ```
 
-The observed snapshot was 304 bytes. Its contents explain why the two earlier
-effects do not run again. IDs below are specific to this source and compiler build.
+The observed format 1 snapshot was 563 bytes, up from 304 bytes for the same Phase 3
+probe. The additional 259 bytes include execution and build identity, integrity checks
+and handle metadata. This small example exceeds the proposed 20% size budget. Measure
+representative workloads in Phase 5 before deciding on rollout. IDs below are specific
+to this source and compiler build.
 
 | Frame | Path | Saved values |
 |---|---|---|
-| Entry, waiting for `pay` | `[-2, 5]` | `$3` holds the earlier result of `effect(2)`. |
-| `pay`, waiting for `h` | `[-2, 3]` | `n` holds 3, `h` references the pending handle and `$5` holds the result of `effect(n)`, also 3. |
+| Entry, waiting for `pay` | `[-2, 6]` | `$3` holds the earlier result of `effect(2)`. |
+| `pay`, waiting for `h` | `[-2, 4]` | `n` holds 3, `h` references the pending handle and `$6` holds the result of `effect(n)`, also 3. |
 
 The initial log is `2, 3`. With answer 7, `pay` returns 10 and the caller computes
 `2 + 10`. Only 12 is appended. The final result is 12. Snapshot size varies with the saved values.
@@ -159,25 +166,32 @@ Keep the AST default while snapshot compatibility, failure recovery and runtime 
 remain open. Use the matching build to resume existing runs, including AST runs whose
 saved operands or lexical slots may differ across builds.
 
-### 4. Qualify durability — S5 and S6
+### 4. Qualify durability — S5 and S6, local worker implemented
 
-- Publish a [snapshot RFC](Governance/05-snapshot-rfc-policy.md) before changing
-  production storage. Specify an explicit backend and format version, exact compiled
-  module and binding identity, frame layout, logical site and typed slots. Keep legacy
-  AST snapshots on their matching builds. Reject incompatible input before workflow
-  execution or dispatch, preserving the original state. Test JSON and Protobuf readers.
-- Replace direct file overwrites with atomic, versioned storage. Fence stale writers.
-  Persist operation identity, evaluated arguments, policy, deadline, pending record and
-  continuation together before dispatch. Commit a resolution before exposing it.
-  Resuming without a resolution must leave the wait pending.
-- Qualify successful results, typed `Failure`, alias preservation and failure propagation
-  across restarts. At S6 include committed race winners, timers and signals. Track
-  unknown external outcomes independently and reconcile them before any unsafe retry.
+- [RFC 08](Governance/08-snapshot-v1.md) defines the JSON and Protobuf contract.
+  Keep earlier executions on their original builds. The worker refuses incompatible
+  checkpoints before executing workflow code or sending a request.
+- [DurableWorker](../../../relang-core/src/main/java/com/relang/nodes/DurableWorker.java)
+  atomically commits the pending operation and continuation, then a send intent.
+  It commits a resolution before acknowledgement or consumption. Unresolved waits
+  retain their revision. A stale writer must reload the authoritative file.
+- [Recovery tests](../../../relang-core/src/test/java/com/relang/nodes/DurableWorkerTest.java)
+  cover aliases, suspended predicates, failure propagation, deadlines, signals, ordered
+  branches, committed observations and winners. An unknown outcome blocks the workflow
+  even after another branch wins. Reconciliation can settle a canceled owner's request
+  without reopening the owner.
 
 **Exit criterion.** Pass the [golden recovery tests](Governance/03-golden-resume-tests.md)
 with crashes before and after each commit, dispatch and acknowledgement. Count physical
 attempts, provider effects and consumed results separately. Block release on duplicate
 committed effects, lost state, blind retries or silent acceptance of incompatible snapshots.
+
+**Local results.** The [crash harness](../../../relang-core/src/test/java/com/relang/nodes/GoldenRecoveryTest.java)
+compares fresh JVMs against a [versioned trace](../../../relang-core/src/test/resources/recovery/golden-v1.tsv).
+It exercises a nested payment and an approval with a controlled clock. The test
+provider retains receipts and can fence delayed sends. Preserve a single authoritative
+file per execution. Review [S5](Governance/spec-delta-S5.md) and [S6](Governance/spec-delta-S6.md)
+before expanding these results to distributed storage or real providers.
 
 ### 5. Verify tooling and operating costs
 

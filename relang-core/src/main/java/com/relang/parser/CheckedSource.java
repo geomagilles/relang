@@ -20,6 +20,18 @@ public record CheckedSource(Source source, ReLangParser.SourceContext tree,
         functions = Map.copyOf(functions);
     }
 
+    public static boolean commits(ReLangParser.ExprContext expr) {
+        return switch (expr) {
+            case ReLangParser.ExprCallContext call -> switch (call.ID().getText()) {
+                case "pending", "resolved", "timer", "request", "now" -> true;
+                default -> false;
+            };
+            case ReLangParser.ExprReceiveContext ignored -> true;
+            case ReLangParser.ExprHandleMethodContext ignored -> true;
+            default -> false;
+        };
+    }
+
     public ReLangType typeOf(ParserRuleContext node) {
         return Objects.requireNonNull(types.get(node), "Missing type for checked node");
     }

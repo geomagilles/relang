@@ -1,6 +1,9 @@
 package com.relang;
 
-import com.relang.proto.ResumableStateProtos.LocalValue;
+import com.relang.nodes.CheckpointStore;
+import com.relang.nodes.DurableWorker;
+import com.relang.nodes.ReLangRecord;
+import org.graalvm.polyglot.Source;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -9,6 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -154,14 +158,54 @@ public class NativeInterpreterTest {
             var id = state.getAwaitedHandleId();
             var handle = state.getAwaitablesOrThrow(id);
             assertEquals("PENDING", handle.getStatus());
-            var resolved = handle.toBuilder().setStatus("RESOLVED")
-                    .setResult(LocalValue.newBuilder().setLongValue(answer)).build();
-            Files.write(file, state.toBuilder().putAwaitables(id, resolved).build().toByteArray());
+            var source = Source.create("relang", Files.readString(program));
+            var host = new DurableWorker(new CheckpointStore(file, "protobuf"), source, "bytecode");
+            host.resolve(id, answer);
             step = runRelang(option, program.toString(), "--state-format", "protobuf",
                     "--state-in", file.toString(), "--state-out", file.toString());
         }
         assertEquals(EX_OK, step.exitCode(), step.stderr());
         assertTrue(step.stdout().contains("Result: 42"), step.stdout());
+    }
+
+    @Test
+    void sharesSignalAndTimerStateAcrossJvmAndNativeWorkers(@TempDir Path tempDir) throws Exception {
+        var program = tempDir.resolve("approval.re");
+        Files.writeString(program, """
+                signal Approval { amount: Int }
+                fn approve(n: Int): Int {
+                    let t = timer(at: now());
+                    let approval = receive<Approval>();
+                    let answer = (await approval)!;
+                    checkpoint;
+                    let fired = (await t)!;
+                    return n + answer.amount;
+                }
+                approve(40);
+                """);
+        var file = tempDir.resolve("state.json");
+        var backend = System.getProperty("polyglot.relang.Backend", "ast");
+        var host = new DurableWorker(new CheckpointStore(file, "json"),
+                Source.create("relang", Files.readString(program)), backend);
+        var initial = host.run(null);
+        var waiting = initial.state().getAwaitedHandleId();
+        assertNotNull(waiting);
+        var approval = new ReLangRecord("Approval", Map.of("amount", 2L));
+        host.signal("A", "Approval", approval);
+        var step = runRelang(program, "--state-in", file.toString(), "--state-out", file.toString());
+        assertEquals(EX_TEMPFAIL, step.exitCode(), step.stderr());
+        var checkpoint = host.load();
+        assertEquals("CHECKPOINT", checkpoint.state().header().getLifecycle());
+        assertEquals(checkpoint.revision(), host.signal("A", "Approval", approval).revision());
+        var table = checkpoint.state().getAwaitableTable();
+        assertEquals(2, table.getAll().size());
+        assertEquals(waiting, table.signals().getFirst().consumedBy());
+        var completed = host.run(checkpoint);
+        assertEquals(42L, completed.state().terminalResult());
+        var replay = runRelang(program, "--state-in", file.toString(), "--state-out", file.toString());
+        assertEquals(EX_OK, replay.exitCode(), replay.stderr());
+        assertTrue(replay.stdout().contains("Result: 42"), replay.stdout());
+        assertEquals(completed.revision(), host.load().revision());
     }
 
     @Test

@@ -10,6 +10,7 @@ import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.FrameState;
 import com.relang.nodes.ReLangBytes;
+import com.relang.nodes.ReLangDurableBuiltin;
 import com.relang.nodes.ReLangDuration;
 import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ReLangJson;
@@ -33,6 +34,7 @@ public final class BytecodeProgram {
     // Version 2 uses named bindings and module-wide site IDs, including manual checkpoints.
     static final int FRAME_VERSION = -2;
     private final ArrayDeque<ContinuationResult> callers = new ArrayDeque<>();
+    private String bindings = ResumableState.DEFAULT_BINDINGS;
     private final String source;
     private final BytecodeCompiler.Program program;
     private final AwaitableTable handles;
@@ -51,8 +53,9 @@ public final class BytecodeProgram {
             public Object execute(VirtualFrame frame) {
                 var context = ReLangContext.get(this);
                 var state = context.getResumptionState();
-                var run = new BytecodeProgram(source, program,
-                        state == null ? null : state.getAwaitableTable());
+                context.begin(state);
+                var run = new BytecodeProgram(source, program, context.getAwaitableTable());
+                run.bindings = context.bindings();
                 var result = state == null ? run.start() : run.resume(state);
                 if (result instanceof ContinuationResult) {
                     result = run.capture(result, state == null ? new ResumableState() : state);
@@ -60,16 +63,19 @@ public final class BytecodeProgram {
                 if (result instanceof ResumableState suspended) {
                     return context.getEnv().asGuestValue(new SuspendedResult(suspended));
                 }
-                return result;
+                return context.finish(result);
             }
         }.getCallTarget();
     }
 
+    AwaitableTable handles() { return handles; }
+
     Object invoke(String name, Object[] args) {
         return switch (name) {
+            case "timer", "request" -> ReLangDurableBuiltin.invoke(handles, name, args, 2);
             case "pending" -> handles.pending();
             case "resolved" -> handles.resolved(args[2]);
-            case "now" -> ReLangTimestamp.now();
+            case "now" -> new ReLangTimestamp(handles.now());
             case "json" -> new ReLangJson(args[2].toString());
             case "Failure" -> new ReLangFailure(args[2].toString());
             default -> new DurableRoot.Call(name, args);
@@ -99,12 +105,12 @@ public final class BytecodeProgram {
 
     // Any durable callers that have not resumed yet remain below the live stack.
     ResumableState capture(Object pending, ResumableState state) {
-        state.setSourceHash(ResumableState.computeSourceHash(source));
-        state.setAwaitableTable(handles.isEmpty() ? null : handles);
         for (var caller : callers) saveFrame(caller, state);
         callers.clear();
         var reason = saveFrame((ContinuationResult) pending, state);
+        state.automatic(reason == DurableRoot.Manual.COMMIT);
         state.setAwaitedHandleId(reason instanceof DurableRoot.Waiting wait ? wait.handle().getId() : null);
+        state.capture(ResumableState.computeSourceHash(source), "bytecode", bindings, state.header(), handles, null);
         return state;
     }
 
@@ -121,12 +127,15 @@ public final class BytecodeProgram {
         if (state.getSourceHash() == null) throw new IllegalArgumentException("Missing source hash");
         state.verifySourceHash(source);
         validateStack(state);
+        state.verify(source, "bytecode", bindings);
+        if (state.closed()) throw new IllegalArgumentException("Execution already closed");
+        if (handles.blocked()) return state;
         Object result = ReLangUnit.SINGLETON;
         if (state.getAwaitedHandleId() != null) {
             var handle = handles.get(state.getAwaitedHandleId());
             if (handle == null) throw new IllegalArgumentException("Missing awaited handle");
             if (handle.isPending()) return state;
-            result = handle.getResult();
+            result = handle.observe();
             if (result == null) throw new IllegalArgumentException("Missing await result");
         }
         while (!state.isEmpty() && !(result instanceof ContinuationResult)) {
@@ -194,6 +203,8 @@ public final class BytecodeProgram {
             case ReLangType.AwaitableType ignored -> value instanceof AwaitableHandle handle
                     && handles.get(handle.getId()) == handle;
             case ReLangType.UserType ignored -> value instanceof ReLangRecord;
+            case ReLangType.ListType list -> value instanceof com.relang.nodes.ReLangList input
+                    && input.elements().stream().allMatch(item -> accepts(list.element(), item));
             case ReLangType.ProductType product -> value instanceof ReLangProduct p && acceptsProduct(product, p);
             case ReLangType.OptionalType optional -> accepts(optional.inner(), value);
             case ReLangType.UnionType union -> union.alternatives().stream().anyMatch(t -> accepts(t, value));

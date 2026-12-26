@@ -53,6 +53,10 @@ import com.relang.nodes.ReLangBuiltinJsonNode;
 import com.relang.nodes.ReLangFieldAccessNode;
 import com.relang.nodes.ReLangConstructNode;
 import com.relang.nodes.ReLangProductNode;
+import com.relang.nodes.ReLangPropagateNode;
+import com.relang.nodes.ReLangDurableBuiltin;
+import com.relang.nodes.ReLangCommitNode;
+import com.relang.nodes.ReLangTraversalNode;
 import org.antlr.v4.runtime.BaseErrorListener;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
@@ -74,9 +78,11 @@ public class ReLangTruffleParser {
         final Source source;
         final Map<ReLangParser.ExprStringContext, List<Literals.Part>> templates;
         final boolean resumable;
+        final CheckedSource checked;
         int temporaryCount;
 
-        ParseContext(Source source, Map<ReLangParser.ExprStringContext, List<Literals.Part>> templates, boolean resumable) {
+        ParseContext(Source source, Map<ReLangParser.ExprStringContext, List<Literals.Part>> templates, boolean resumable, CheckedSource checked) {
+            this.checked = checked;
             this.resumable = resumable;
             this.templates = templates;
             this.source = source;
@@ -187,16 +193,16 @@ public class ReLangTruffleParser {
      * Build Truffle nodes from a pre-parsed ANTLR tree.
      */
     public static Map<String, FunctionDescriptor> buildTruffleNodes(ReLang language, ReLangParser.SourceContext tree, Source source) {
-        return buildTruffleNodes(language, tree, source, Map.of(), true);
+        return buildTruffleNodes(language, tree, source, Map.of(), true, null);
     }
 
     public static Map<String, FunctionDescriptor> buildTruffleNodes(ReLang language, CheckedSource checked) {
-        return buildTruffleNodes(language, checked.tree(), checked.source(), checked.templates(), checked.canSuspend());
+        return buildTruffleNodes(language, checked.tree(), checked.source(), checked.templates(), checked.canSuspend(), checked);
     }
 
     private static Map<String, FunctionDescriptor> buildTruffleNodes(
             ReLang language, ReLangParser.SourceContext tree, Source source,
-            Map<ReLangParser.ExprStringContext, List<Literals.Part>> templates, boolean resumable) {
+            Map<ReLangParser.ExprStringContext, List<Literals.Part>> templates, boolean resumable, CheckedSource checked) {
         Map<String, FunctionDescriptor> functions = new HashMap<>();
 
         // Parse functions first (hoisting)
@@ -204,7 +210,7 @@ public class ReLangTruffleParser {
             switch (funcCtx) {
                 case ReLangParser.FunctionBlockContext fb -> {
                     var functionName = fb.ID().getText();
-                    var context = new ParseContext(source, templates, resumable);
+                    var context = new ParseContext(source, templates, resumable, checked);
                     var paramInfo = parseTypedParams(context, fb.typedParameters());
                     var body = parseBlock(context, fb.block());
 
@@ -222,7 +228,7 @@ public class ReLangTruffleParser {
                 }
                 case ReLangParser.FunctionExprContext fe -> {
                     var functionName = fe.ID().getText();
-                    var context = new ParseContext(source, templates, resumable);
+                    var context = new ParseContext(source, templates, resumable, checked);
                     var paramInfo = parseTypedParams(context, fe.typedParameters());
                     var bodyExpr = parseExpr(context, fe.expr());
 
@@ -239,7 +245,7 @@ public class ReLangTruffleParser {
         }
 
         // Parse main body (top-level statements)
-        var mainContext = new ParseContext(source, templates, resumable);
+        var mainContext = new ParseContext(source, templates, resumable, checked);
         List<ReLangNode> mainNodes = new ArrayList<>();
         if (tree.command().isEmpty()) {
             // If no main code, minimal dummy
@@ -271,6 +277,12 @@ public class ReLangTruffleParser {
         var jsonRoot = new ReLangBuiltinJsonNode(language);
         functions.put("json", new FunctionDescriptor(jsonRoot.getCallTarget(), List.of("text"), 1));
 
+        functions.put("timer", new FunctionDescriptor(new ReLangDurableBuiltin(language, "timer").getCallTarget(),
+                List.of("d"), 1));
+        functions.put("request", new FunctionDescriptor(new ReLangDurableBuiltin(language, "request").getCallTarget(),
+                List.of("name", "argument", "attempts", "timeout"), 4));
+        functions.put("<receive>", new FunctionDescriptor(new ReLangDurableBuiltin(language, "<receive>").getCallTarget(),
+                List.of("type"), 1));
         return functions;
     }
 
@@ -405,6 +417,24 @@ public class ReLangTruffleParser {
             case ReLangParser.ExprParenContext paren -> parseExpr(context, paren.expr());
             case ReLangParser.ExprIdContext id -> ReLangReadLocalVarNodeGen.create(context.getSlot(id.ID().getText()));
             case ReLangParser.ExprCallContext call -> parseCallExpr(context, operands, call);
+            case ReLangParser.ExprListContext list -> new ReLangTraversalNode.Literal(list.expr().stream()
+                    .map(item -> operands.save(parseExpr(context, item))).toArray(ReLangNode[]::new));
+            case ReLangParser.ExprTraversalContext traversal -> {
+                var input = operands.save(parseExpr(context, traversal.receiver));
+                var name = traversal.item == null ? "it" : traversal.item.getText();
+                var outer = context.locals.get(name);
+                int item = context.declare(name);
+                var predicate = parseExpr(context, traversal.predicate);
+                if (outer == null) context.locals.remove(name);
+                else context.locals.put(name, outer);
+                yield new ReLangTraversalNode(input, predicate, traversal.method.getText(), context.temporary(), item);
+            }
+            case ReLangParser.ExprHandleMethodContext method ->
+                    new ReLangFieldAccessNode(parseExpr(context, method.expr()), method.ID().getText());
+            case ReLangParser.ExprReceiveContext receive ->
+                    new ReLangInvokeNode("<receive>", new ReLangNode[]{new StringLiteralNode(receive.ID().getText())});
+            case ReLangParser.ExprPropagateContext prop -> new ReLangPropagateNode(parseExpr(context, prop.expr()),
+                    context.checked != null && context.checked.typeOf(prop.expr()) instanceof ReLangType.UnionType);
             case ReLangParser.ExprFieldAccessContext fa -> new ReLangFieldAccessNode(parseExpr(context, fa.expr()), fa.ID().getText());
             case ReLangParser.ExprConstructContext con -> parseConstructExpr(context, operands, con);
             case ReLangParser.ExprIfElseContext ifElse -> parseIf(context, ifElse.expr(), ifElse.block());
@@ -415,7 +445,13 @@ public class ReLangTruffleParser {
             case null -> throw new IllegalArgumentException("Expression context cannot be null");
             default -> throw new IllegalArgumentException("Unknown expr type: " + ctx.getText());
         };
-        return operands.finish(withSourceSection(context, ctx, node));
+        var expression = operands.finish(withSourceSection(context, ctx, node));
+        if (CheckedSource.commits(ctx) || context.checked != null
+                && (ctx instanceof ReLangParser.ExprAndContext || ctx instanceof ReLangParser.ExprOrContext)
+                && context.checked.typeOf(ctx) instanceof ReLangType.AwaitableType) {
+            return new ReLangCommitNode(expression, context.temporary());
+        }
+        return expression;
     }
 
     private static ReLangNode parseBinaryExpr(ParseContext context, Operands operands, ReLangParser.ExprBinaryContext bin) {
@@ -452,7 +488,7 @@ public class ReLangTruffleParser {
                     }
                     case ReLangParser.CallArgNamedContext named -> {
                         args.add(operands.save(parseExpr(context, named.expr())));
-                        argNames.add(named.ID().getText());
+                        argNames.add(funcName.equals("timer") ? "d" : named.ID().getText());
                     }
                     default -> throw new IllegalArgumentException("Unknown call arg type: " + callArg.getClass().getSimpleName());
                 }

@@ -12,6 +12,11 @@ final class TypeDiagnostics {
         // Utility class
     }
 
+    static Spec awaitInPredicate() {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, "Direct await in a collection predicate",
+                "Move the await to a named function called from the predicate.");
+    }
+
     static Spec duplicateDeclaration(String kind, String name) {
         return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, kind + " '" + name + "' is already defined",
                 "Choose a unique name for this declaration.");

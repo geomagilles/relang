@@ -1,324 +1,350 @@
 package com.relang.nodes;
 
-import com.google.gson.*;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
-import com.relang.proto.ResumableStateProtos.AwaitableHandleProto;
-import com.relang.proto.ResumableStateProtos.ResumableStateProto;
+import com.relang.RuntimeIdentity;
+import com.relang.proto.ResumableStateProtos.*;
 
-import java.io.Serial;
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 
-/**
- * Represents the suspended execution state that can be serialized and restored later.
- * Contains a stack of FrameState objects representing the call stack at suspension,
- * an AwaitableTable tracking all awaitables, and the ID of the awaitable that
- * caused the last suspension (if any).
- * <p>
- * Includes a source code hash to detect code changes between suspend and resume,
- * preventing subtle bugs from mismatched execution paths.
- * <p>
- * Supports multiple serialization formats:
- * <ul>
- *   <li>Java serialization (Serializable)</li>
- *   <li>JSON (toJson/fromJson)</li>
- *   <li>Protocol Buffers (toProto/fromProto)</li>
- * </ul>
- */
+/** Portable continuation and its execution-local event journal. Legacy data is inspection-only. */
 public class ResumableState implements Serializable {
-
-    @Serial
-    private static final long serialVersionUID = 3L;
-
+    private static final long serialVersionUID = 4L;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
-    // Stack of frames stored as ArrayList (last element = top of stack)
+    public static final String DEFAULT_BINDINGS = "relang-builtins-v1";
     private final ArrayList<FrameState> frames = new ArrayList<>();
-    // SHA-256 hash of the source code at suspension time
     private String sourceHash;
-    // Table tracking all awaitables in this execution
     private AwaitableTable awaitableTable;
-    // ID of the awaitable that caused the last suspension (null for manual checkpoint)
     private String awaitedHandleId;
+    private SnapshotHeader header;
+    private Object terminalResult;
+    private boolean automatic;
 
-    /**
-     * Compute SHA-256 hash of source code.
-     */
     public static String computeSourceHash(String sourceCode) {
         try {
-            var digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(sourceCode.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hash);
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(sourceCode.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {
-            throw new RuntimeException("SHA-256 not available", e);
+            throw new IllegalStateException(e);
         }
     }
 
-    /**
-     * Deserialize a ResumableState from a JSON string.
-     */
+    public SnapshotHeader header() { return header; }
+    public Object terminalResult() { return terminalResult; }
+    public boolean closed() { return terminalResult != null || header != null && header.getLifecycle().equals("CANCELED"); }
+    public boolean automatic() { return automatic; }
+    public void automatic(boolean value) { automatic = value; }
+    public String getSourceHash() { return sourceHash; }
+    public void setSourceHash(String sourceHash) { this.sourceHash = sourceHash; }
+    public AwaitableTable getAwaitableTable() { return awaitableTable; }
+    public void setAwaitableTable(AwaitableTable table) { this.awaitableTable = table; }
+    public String getAwaitedHandleId() { return awaitedHandleId; }
+    public void setAwaitedHandleId(String id) { this.awaitedHandleId = id; }
+    public void pushFrame(FrameState frame) { frames.add(frame); }
+    public List<FrameState> framesInnermostFirst() { return List.copyOf(frames.reversed()); }
+    public FrameState popFrame() { return frames.removeLast(); }
+    public FrameState peekFrame() { return frames.isEmpty() ? null : frames.getLast(); }
+    public boolean isEmpty() { return frames.isEmpty(); }
+    public int getFrameCount() { return frames.size(); }
+
+    public void verifySourceHash(String source) {
+        if (!computeSourceHash(source).equals(sourceHash)) {
+            throw new StateCodeMismatchException("[RL3006] Source code has changed since suspension. Use the original source.");
+        }
+    }
+
+    private ByteString continuationHash() {
+        var builder = ResumableStateProto.newBuilder();
+        for (var frame : frames) builder.addFrames(frame.toProto());
+        if (awaitedHandleId != null) builder.setAwaitedHandleId(awaitedHandleId);
+        return SnapshotCodec.checksum(builder.build());
+    }
+
+    private static String codeVersion(String sourceDigest, String bindings) {
+        return computeSourceHash(RuntimeIdentity.VERSION + ":" + sourceDigest + ":" + bindings);
+    }
+
+    private static String layout(String backend) {
+        return switch (backend) {
+            case "ast" -> "statement-path-v1";
+            case "bytecode" -> "named-sites-v2";
+            default -> throw new SnapshotException(null, "Unknown backend");
+        };
+    }
+
+    public void capture(String sourceDigest, String backend, String bindings, SnapshotHeader previous,
+                        AwaitableTable table, Object terminal) {
+        sourceHash = sourceDigest;
+        terminalResult = terminal;
+        awaitableTable = table;
+        var time = table.now();
+        var lifecycle = terminal instanceof ReLangFailure ? "FAILED" : terminal != null ? "COMPLETED"
+                : automatic ? "COMMIT" : awaitedHandleId == null ? "CHECKPOINT" : "WAITING";
+        var builder = previous == null ? SnapshotHeader.newBuilder().setSnapshotVersion(1)
+                .setBackend(backend).setFrameLayout(layout(backend)).setBindingVersion(bindings)
+                .setCodeVersion(codeVersion(sourceDigest, bindings)).setExecutionId(table.executionId()).setCreatedAt(time)
+                : previous.toBuilder();
+        header = builder.setCapturedAt(time).setStateVersion(Math.incrementExact(builder.getStateVersion()))
+                .setLifecycle(lifecycle).setContinuationHash(continuationHash()).build();
+    }
+
+    void advanceRevision(boolean canceled) {
+        var next = header.toBuilder().setStateVersion(Math.incrementExact(header.getStateVersion()))
+                .setCapturedAt(awaitableTable.now());
+        if (canceled) next.setLifecycle("CANCELED");
+        header = next.build();
+    }
+
+    public void verify(String source, String backend, String bindings) {
+        verifySourceHash(source);
+        require(header != null, "Legacy snapshot");
+        require(header.getBackend().equals(backend) && header.getFrameLayout().equals(layout(backend)),
+                "Incompatible checkpoint layout");
+        require(header.getCodeVersion().equals(codeVersion(sourceHash, bindings)), "Incompatible compiled module");
+        require(header.getBindingVersion().equals(bindings), "Incompatible host bindings");
+        validate();
+    }
+
+    private void require(boolean valid, String reason) {
+        if (!valid) throw new SnapshotException(header, reason);
+    }
+
+    private void validateValue(Object value) {
+        require(StateValueCodec.findUnsupported(value, awaitableTable) == null, "Unsupported value or foreign handle");
+    }
+
+    void validate() {
+        require(header != null && header.getSnapshotVersion() == 1, "Unsupported snapshot version");
+        require(header.getStateVersion() > 0 && !header.getExecutionId().isBlank() && sourceHash != null
+                && header.getExecutionId().equals(awaitableTable.executionId()), "Invalid execution identity");
+        require(header.getContinuationHash().equals(continuationHash()), "Corrupt continuation");
+        var phase = header.getLifecycle();
+        require(switch (phase) {
+            case "WAITING" -> awaitedHandleId != null && awaitableTable.get(awaitedHandleId) != null && !isEmpty() && !closed();
+            case "COMMIT", "CHECKPOINT" -> awaitedHandleId == null && !isEmpty() && !closed();
+            case "COMPLETED" -> isEmpty() && terminalResult != null && !(terminalResult instanceof ReLangFailure);
+            case "FAILED" -> isEmpty() && terminalResult instanceof ReLangFailure;
+            case "CANCELED" -> terminalResult == null;
+            default -> false;
+        }, "Invalid lifecycle or awaited handle");
+        for (var frame : frames) frame.getLocals().values().forEach(this::validateValue);
+        validateValue(terminalResult);
+        var orders = new HashSet<Long>();
+        for (var handle : awaitableTable.getAll().values()) {
+            var op = handle.operation();
+            validateValue(handle.getResult());
+            validateValue(op.argument());
+            require(!handle.getId().isBlank() && handle.sequence() > 0 && orders.add(handle.sequence()), "Invalid handle identity");
+            require(handle.observations() >= 0 && (!handle.isPending() || handle.observations() == 0), "Invalid read count");
+            require(handle.isPending() ? handle.resolutionOrder() == 0 : handle.resolutionOrder() > 0, "Invalid resolution order");
+            require(handle.isPending() == (handle.getResult() == null)
+                    && handle.isFailed() == (handle.getResult() instanceof ReLangFailure), "Invalid resolution");
+            var composite = op.kind() == Operation.Kind.AND || op.kind() == Operation.Kind.OR;
+            require(composite ? op.children().size() >= 2 : op.children().isEmpty(), "Invalid branch count");
+            for (var child : op.children()) {
+                var branch = awaitableTable.get(child);
+                require(branch != null && branch.sequence() < handle.sequence(), "Invalid branch reference");
+            }
+            if (op.kind() == Operation.Kind.OR && handle.isResolved()) {
+                require(op.children().contains(op.winner()) && awaitableTable.get(op.winner()).isResolved(), "Missing race winner");
+            } else require(op.winner().isEmpty(), "Unexpected race winner");
+            if (composite && handle.isFailed()) {
+                var failure = (ReLangFailure) handle.getResult();
+                require(failure.detail() != null && failure.getMessage().equals(op.kind() == Operation.Kind.OR ? "OrFailed" : "AndFailed")
+                        && ((ReLangRecord) failure.member("meta")).getField("sourceId").equals(handle.getId()), "Invalid aggregate failure");
+            }
+            if (op.kind() == Operation.Kind.REQUEST) {
+                require(op.argument() != null && op.maxAttempts() > 0 && !op.name().isBlank()
+                        && op.attempts().size() <= op.maxAttempts(), "Invalid operation policy");
+                for (var a : op.attempts()) {
+                    require(!a.id().isBlank() && (a.outcome() == Operation.Outcome.UNKNOWN) == a.evidence().isEmpty()
+                            && (a == op.attempts().getLast() || a.outcome() == Operation.Outcome.INVALIDATED), "Invalid attempt history");
+                }
+                require(!op.uncertain() || handle.isPending(), "Uncertain operation already resolved");
+            } else require(op.attempts().isEmpty(), "Unexpected attempt");
+        }
+        var deliveries = new HashSet<String>();
+        for (var signal : awaitableTable.signals()) {
+            validateValue(signal.value());
+            if (signal.consumedBy().isEmpty()) continue;
+            var target = awaitableTable.get(signal.consumedBy());
+            require(deliveries.add(signal.consumedBy()) && target != null && target.isResolved()
+                    && target.operation().kind() == Operation.Kind.RECEIVE
+                    && target.operation().name().equals(signal.type()), "Invalid signal consumption");
+        }
+    }
+
+    private void decoded(ByteString checksum) {
+        if (header == null) {
+            require(checksum.isEmpty(), "Missing snapshot header");
+            return;
+        }
+        if (awaitableTable == null) awaitableTable = new AwaitableTable();
+        awaitableTable.executionId(header.getExecutionId());
+        automatic = header.getLifecycle().equals("COMMIT");
+        validate();
+        require(!checksum.isEmpty() && checksum.equals(toProto().getChecksum()), "Corrupt checkpoint checksum");
+    }
+
+    public String toJson() {
+        var root = new JsonObject();
+        if (sourceHash != null) root.addProperty("sourceHash", sourceHash);
+        if (header != null) {
+            root.add("header", SnapshotCodec.header(header));
+            root.addProperty("checksum", HexFormat.of().formatHex(toProto().getChecksum().toByteArray()));
+        }
+        var stack = new JsonArray();
+        for (var frame : frames) stack.add(frame.toJsonObject());
+        root.add("frames", stack);
+        if (awaitedHandleId != null) root.addProperty("awaitedHandleId", awaitedHandleId);
+        if (terminalResult != null) root.add("terminalResult", StateValueCodec.toJson(terminalResult));
+        if (awaitableTable != null && !awaitableTable.isEmpty()) {
+            var handles = new JsonObject();
+            for (var handle : awaitableTable.getAll().values()) {
+                var obj = new JsonObject();
+                obj.addProperty("id", handle.getId());
+                obj.addProperty("createdAt", handle.getCreatedAt());
+                obj.addProperty("sequence", handle.sequence());
+                obj.addProperty("observations", handle.observations());
+                obj.addProperty("cancellationRequested", handle.cancellationRequested());
+                obj.addProperty("status", handle.getStatus().name());
+                obj.add("operation", SnapshotCodec.operation(handle.operation()));
+                if (!handle.isPending()) {
+                    obj.addProperty("resolutionOrder", handle.resolutionOrder());
+                    obj.addProperty("resolvedAt", handle.resolvedAt());
+                    obj.add("result", StateValueCodec.toJson(handle.getResult()));
+                }
+                handles.add(handle.getId(), obj);
+            }
+            root.add("awaitables", handles);
+            var events = new JsonArray();
+            for (var signal : awaitableTable.signals()) {
+                var event = new JsonObject();
+                event.addProperty("id", signal.id());
+                event.addProperty("type", signal.type());
+                event.add("value", StateValueCodec.toJson(signal.value()));
+                event.addProperty("consumedBy", signal.consumedBy());
+                events.add(event);
+            }
+            root.add("signals", events);
+        }
+        return GSON.toJson(root);
+    }
+
     public static ResumableState fromJson(String json) {
         var root = JsonParser.parseString(json).getAsJsonObject();
         var state = new ResumableState();
-
-        // Restore source hash if present
-        if (root.has("sourceHash") && !root.get("sourceHash").isJsonNull()) {
-            state.setSourceHash(root.get("sourceHash").getAsString());
-        }
-
-        // Restore awaitable table if present (must be done before frames for handle references)
-        AwaitableTable table = null;
-        if (root.has("awaitables") && !root.get("awaitables").isJsonNull()) {
-            table = new AwaitableTable();
-            var awaitablesObj = root.getAsJsonObject("awaitables");
-            for (var key : awaitablesObj.keySet()) {
-                var handleObj = awaitablesObj.getAsJsonObject(key);
-                var id = handleObj.get("id").getAsString();
-                var createdAt = handleObj.get("createdAt").getAsLong();
-                var status = AwaitableHandle.Status.valueOf(handleObj.get("status").getAsString());
-                table.register(new AwaitableHandle(id, createdAt, status, null));
+        if (root.has("header")) state.header = SnapshotCodec.header(root.getAsJsonObject("header"));
+        if (root.has("sourceHash")) state.sourceHash = root.get("sourceHash").getAsString();
+        if (root.has("awaitedHandleId")) state.awaitedHandleId = root.get("awaitedHandleId").getAsString();
+        var table = new AwaitableTable();
+        if (root.has("awaitables")) {
+            var handles = root.getAsJsonObject("awaitables");
+            var ordered = handles.entrySet().stream().sorted(Comparator.comparingLong(e ->
+                    e.getValue().getAsJsonObject().has("sequence") ? e.getValue().getAsJsonObject().get("sequence").getAsLong() : 0)).toList();
+            for (var entry : ordered) {
+                var obj = entry.getValue().getAsJsonObject();
+                var id = obj.get("id").getAsString();
+                state.require(entry.getKey().equals(id), "Mismatched handle ID");
+                table.register(new AwaitableHandle(id, obj.get("createdAt").getAsLong(),
+                        AwaitableHandle.Status.valueOf(obj.get("status").getAsString()), null));
             }
-            // Results may refer to any other handle, so read them once all handles are registered
-            for (var key : awaitablesObj.keySet()) {
-                var handleObj = awaitablesObj.getAsJsonObject(key);
-                if (handleObj.has("result")) {
-                    table.get(handleObj.get("id").getAsString())
-                            .restoreResult(StateValueCodec.fromJson(handleObj.get("result"), table));
-                }
+            for (var entry : ordered) {
+                var obj = entry.getValue().getAsJsonObject();
+                var h = table.get(entry.getKey());
+                if (obj.has("observations")) h.restoreObservations(obj.get("observations").getAsLong());
+                if (obj.has("cancellationRequested") && obj.get("cancellationRequested").getAsBoolean()) h.requestCancellation();
+                if (obj.has("operation")) table.attach(h, obj.get("sequence").getAsLong(),
+                        SnapshotCodec.operation(obj.getAsJsonObject("operation"), table));
+                if (obj.has("result")) h.restoreResult(StateValueCodec.fromJson(obj.get("result"), table),
+                        obj.has("resolvedAt") ? obj.get("resolvedAt").getAsLong() : 0,
+                        obj.has("resolutionOrder") ? obj.get("resolutionOrder").getAsLong() : 0);
             }
-            state.setAwaitableTable(table);
         }
-
-        // Restore awaited handle ID if present
-        if (root.has("awaitedHandleId") && !root.get("awaitedHandleId").isJsonNull()) {
-            state.setAwaitedHandleId(root.get("awaitedHandleId").getAsString());
+        if (root.has("signals")) {
+            for (var elem : root.getAsJsonArray("signals")) {
+                var s = elem.getAsJsonObject();
+                table.restoreSignal(new AwaitableTable.Signal(s.get("id").getAsString(), s.get("type").getAsString(),
+                        StateValueCodec.fromJson(s.get("value"), table), s.get("consumedBy").getAsString()));
+            }
         }
-
-        // Restore frames (pass awaitable table for handle references)
-        var framesArray = root.getAsJsonArray("frames");
-        for (var elem : framesArray) {
-            state.pushFrame(FrameState.fromJsonObject(elem.getAsJsonObject(), table));
-        }
-
+        state.awaitableTable = table;
+        for (var elem : root.getAsJsonArray("frames")) state.pushFrame(FrameState.fromJsonObject(elem.getAsJsonObject(), table));
+        if (root.has("terminalResult")) state.terminalResult = StateValueCodec.fromJson(root.get("terminalResult"), table);
+        state.decoded(root.has("checksum") ? ByteString.copyFrom(HexFormat.of().parseHex(root.get("checksum").getAsString())) : ByteString.EMPTY);
         return state;
     }
 
-    /**
-     * Deserialize a ResumableState from a Protocol Buffer message.
-     */
+    public ResumableStateProto toProto() {
+        var builder = ResumableStateProto.newBuilder();
+        if (sourceHash != null) builder.setSourceHash(sourceHash);
+        if (header != null) builder.setHeader(header);
+        if (awaitedHandleId != null) builder.setAwaitedHandleId(awaitedHandleId);
+        if (terminalResult != null) builder.setTerminalResult(StateValueCodec.toProto(terminalResult));
+        for (var frame : frames) builder.addFrames(frame.toProto());
+        if (awaitableTable != null) {
+            for (var h : awaitableTable.getAll().values()) {
+                var entry = AwaitableHandleProto.newBuilder().setId(h.getId()).setCreatedAt(h.getCreatedAt())
+                        .setStatus(h.getStatus().name()).setSequence(h.sequence()).setObservations(h.observations())
+                        .setResolutionOrder(h.resolutionOrder()).setCancellationRequested(h.cancellationRequested())
+                        .setOperation(SnapshotCodec.proto(h.operation()));
+                if (!h.isPending()) entry.setResult(StateValueCodec.toProto(h.getResult())).setResolvedAt(h.resolvedAt());
+                builder.putAwaitables(h.getId(), entry.build());
+            }
+            for (var signal : awaitableTable.signals()) {
+                builder.addSignals(SignalProto.newBuilder().setId(signal.id()).setType(signal.type())
+                        .setValue(StateValueCodec.toProto(signal.value())).setConsumedBy(signal.consumedBy()));
+            }
+        }
+        if (header != null) builder.setChecksum(SnapshotCodec.checksum(builder.build()));
+        return builder.build();
+    }
+
     public static ResumableState fromProto(ResumableStateProto proto) {
         var state = new ResumableState();
-
-        // Restore source hash if present
-        if (proto.hasSourceHash()) {
-            state.setSourceHash(proto.getSourceHash());
+        if (proto.hasHeader()) state.header = proto.getHeader();
+        if (proto.hasSourceHash()) state.sourceHash = proto.getSourceHash();
+        if (proto.hasAwaitedHandleId()) state.awaitedHandleId = proto.getAwaitedHandleId();
+        var table = new AwaitableTable();
+        var ordered = proto.getAwaitablesMap().values().stream().sorted(Comparator.comparingLong(AwaitableHandleProto::getSequence)).toList();
+        for (var h : ordered) {
+            state.require(h.equals(proto.getAwaitablesMap().get(h.getId())), "Mismatched handle ID");
+            table.register(new AwaitableHandle(h.getId(), h.getCreatedAt(), AwaitableHandle.Status.valueOf(h.getStatus()), null));
         }
-
-        // Restore awaitable table (must be done before frames for handle references)
-        AwaitableTable table = null;
-        if (!proto.getAwaitablesMap().isEmpty()) {
-            table = new AwaitableTable();
-            for (var entry : proto.getAwaitablesMap().entrySet()) {
-                var handleProto = entry.getValue();
-                var status = AwaitableHandle.Status.valueOf(handleProto.getStatus());
-                table.register(new AwaitableHandle(
-                        handleProto.getId(),
-                        handleProto.getCreatedAt(),
-                        status,
-                        null
-                ));
-            }
-            // Results may refer to any other handle, so read them once all handles are registered
-            for (var handleProto : proto.getAwaitablesMap().values()) {
-                if (handleProto.hasResult()) {
-                    table.get(handleProto.getId())
-                            .restoreResult(StateValueCodec.fromProto(handleProto.getResult(), table));
-                }
-            }
-            state.setAwaitableTable(table);
+        for (var h : ordered) {
+            var handle = table.get(h.getId());
+            handle.restoreObservations(h.getObservations());
+            if (h.getCancellationRequested()) handle.requestCancellation();
+            if (h.hasOperation()) table.attach(handle, h.getSequence(), SnapshotCodec.operation(h.getOperation(), table));
+            if (h.hasResult()) handle.restoreResult(StateValueCodec.fromProto(h.getResult(), table), h.getResolvedAt(), h.getResolutionOrder());
         }
-
-        // Restore awaited handle ID
-        if (proto.hasAwaitedHandleId()) {
-            state.setAwaitedHandleId(proto.getAwaitedHandleId());
-        }
-
-        for (var frameProto : proto.getFramesList()) {
-            state.pushFrame(FrameState.fromProto(frameProto, table));
-        }
-
+        for (var s : proto.getSignalsList()) table.restoreSignal(new AwaitableTable.Signal(s.getId(), s.getType(),
+                StateValueCodec.fromProto(s.getValue(), table), s.getConsumedBy()));
+        state.awaitableTable = table;
+        for (var frame : proto.getFramesList()) state.pushFrame(FrameState.fromProto(frame, table));
+        if (proto.hasTerminalResult()) state.terminalResult = StateValueCodec.fromProto(proto.getTerminalResult(), table);
+        if (proto.hasHeader()) state.require(proto.getChecksum().equals(SnapshotCodec.checksum(proto.toBuilder().clearChecksum().build())),
+                "Corrupt checkpoint checksum");
+        state.decoded(proto.getChecksum());
         return state;
     }
 
-    /**
-     * Deserialize a ResumableState from Protocol Buffer bytes.
-     */
     public static ResumableState fromProtoBytes(byte[] bytes) throws InvalidProtocolBufferException {
         return fromProto(ResumableStateProto.parseFrom(bytes));
     }
 
-    public String getSourceHash() {
-        return sourceHash;
-    }
-
-    public void setSourceHash(String sourceHash) {
-        this.sourceHash = sourceHash;
-    }
-
-    public AwaitableTable getAwaitableTable() {
-        return awaitableTable;
-    }
-
-    public void setAwaitableTable(AwaitableTable awaitableTable) {
-        this.awaitableTable = awaitableTable;
-    }
-
-    public String getAwaitedHandleId() {
-        return awaitedHandleId;
-    }
-
-    public void setAwaitedHandleId(String awaitedHandleId) {
-        this.awaitedHandleId = awaitedHandleId;
-    }
-
-    /**
-     * Verify that the given source code matches this state's hash.
-     *
-     * @throws StateCodeMismatchException if the code has changed
-     */
-    public void verifySourceHash(String currentSourceCode) {
-        if (sourceHash == null) {
-            return;  // No hash stored, skip verification
-        }
-        var currentHash = computeSourceHash(currentSourceCode);
-        if (!sourceHash.equals(currentHash)) {
-            throw new StateCodeMismatchException(
-                    "Source code has changed since suspension. " +
-                            "Stored hash: " + sourceHash.substring(0, 16) + "..., " +
-                            "Current hash: " + currentHash.substring(0, 16) + "..."
-            );
-        }
-    }
-
-    public void pushFrame(FrameState frame) {
-        frames.add(frame);
-    }
-
-    /** Inspect the stack in pop order without consuming any frames. */
-    public List<FrameState> framesInnermostFirst() {
-        return List.copyOf(frames.reversed());
-    }
-
-    public FrameState popFrame() {
-        if (frames.isEmpty()) {
-            throw new IllegalStateException("Cannot pop from empty frame stack");
-        }
-        return frames.removeLast();
-    }
-
-    public FrameState peekFrame() {
-        if (frames.isEmpty()) {
-            return null;
-        }
-        return frames.getLast();
-    }
-
-    public boolean isEmpty() {
-        return frames.isEmpty();
-    }
-
-    public int getFrameCount() {
-        return frames.size();
-    }
-
-    /**
-     * Serialize this state to a JSON string.
-     */
-    public String toJson() {
-        var root = new JsonObject();
-
-        // Include source hash for validation on resume
-        if (sourceHash != null) {
-            root.addProperty("sourceHash", sourceHash);
-        }
-
-        var framesArray = new JsonArray();
-        for (var frame : frames) {
-            framesArray.add(frame.toJsonObject());
-        }
-        root.add("frames", framesArray);
-
-        // Include awaitable table
-        if (awaitableTable != null && !awaitableTable.isEmpty()) {
-            var awaitablesObj = new JsonObject();
-            for (var entry : awaitableTable.getAll().entrySet()) {
-                var handleObj = new JsonObject();
-                var handle = entry.getValue();
-                handleObj.addProperty("id", handle.getId());
-                handleObj.addProperty("createdAt", handle.getCreatedAt());
-                handleObj.addProperty("status", handle.getStatus().name());
-                if (handle.getResult() != null) {
-                    handleObj.add("result", StateValueCodec.toJson(handle.getResult()));
-                }
-                awaitablesObj.add(entry.getKey(), handleObj);
-            }
-            root.add("awaitables", awaitablesObj);
-        }
-
-        // Include awaited handle ID
-        if (awaitedHandleId != null) {
-            root.addProperty("awaitedHandleId", awaitedHandleId);
-        }
-
-        return GSON.toJson(root);
-    }
-
-    /**
-     * Serialize this state to a Protocol Buffer message.
-     */
-    public ResumableStateProto toProto() {
-        var builder = ResumableStateProto.newBuilder();
-
-        // Include source hash for validation on resume
-        if (sourceHash != null) {
-            builder.setSourceHash(sourceHash);
-        }
-
-        for (var frame : frames) {
-            builder.addFrames(frame.toProto());
-        }
-
-        // Include awaitable table
-        if (awaitableTable != null && !awaitableTable.isEmpty()) {
-            for (var entry : awaitableTable.getAll().entrySet()) {
-                var handle = entry.getValue();
-                var handleBuilder = AwaitableHandleProto.newBuilder()
-                        .setId(handle.getId())
-                        .setCreatedAt(handle.getCreatedAt())
-                        .setStatus(handle.getStatus().name());
-                if (handle.getResult() != null) {
-                    handleBuilder.setResult(StateValueCodec.toProto(handle.getResult()));
-                }
-                builder.putAwaitables(entry.getKey(), handleBuilder.build());
-            }
-        }
-
-        // Include awaited handle ID
-        if (awaitedHandleId != null) {
-            builder.setAwaitedHandleId(awaitedHandleId);
-        }
-
-        return builder.build();
-    }
-
-    /**
-     * Serialize this state to Protocol Buffer bytes.
-     */
-    public byte[] toProtoBytes() {
-        return toProto().toByteArray();
-    }
+    public byte[] toProtoBytes() { return toProto().toByteArray(); }
 }

@@ -52,6 +52,22 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private ReLangType currentFunctionReturnType = null;
     private boolean insideLoop = false;
     private boolean canSuspend;
+    private boolean inPredicate;
+    private final Set<String> signalTypes = new HashSet<>();
+
+    // Shape is a property of the expression and its unmodified aliases, never of *T alone.
+    private record Shape(String kind, List<ReLangType> children, List<SourceRange> aliases) {
+        static Shape primitive() { return new Shape("primitive", List.of(), List.of()); }
+        Shape alias(SourceRange declaration) {
+            var path = new ArrayList<>(aliases);
+            path.add(declaration);
+            return new Shape(kind, children, List.copyOf(path));
+        }
+    }
+    private final Map<ReLangParser.ExprContext, Shape> shapes = new IdentityHashMap<>();
+    private final Map<SourceRange, Shape> inferredShapes = new HashMap<>();
+    private final Set<SourceRange> reassigned = new HashSet<>();
+    private final Map<ReLangParser.ExprContext, Shape> inspected = new IdentityHashMap<>();
 
     /** Tracks which functions are currently being inferred, to detect recursion. */
     private final Set<String> inferring = new HashSet<>();
@@ -198,6 +214,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             visit(cmd.statement());
         }
 
+        inspected.forEach((expr, shape) -> {
+            if (shape.aliases().stream().anyMatch(reassigned::contains)) {
+                addError(expr, TypeDiagnostics.unknownFieldOnType(expr.getText(), ReLangType.UnknownType.INSTANCE));
+            }
+        });
         return List.copyOf(errors);
     }
 
@@ -220,6 +241,16 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 new ReLangType.AwaitableType(ReLangType.UnknownType.INSTANCE),
                 null
         ));
+        functionSignatures.put("timer", new FunctionSignature("timer",
+                List.of(new ParamSignature("d", new ReLangType.UnionType(
+                        List.of(ReLangType.DurationType.INSTANCE, ReLangType.TimestampType.INSTANCE)), null)), 1,
+                new ReLangType.AwaitableType(ReLangType.TimestampType.INSTANCE), null));
+        functionSignatures.put("request", new FunctionSignature("request", List.of(
+                new ParamSignature("name", ReLangType.StringType.INSTANCE, null),
+                new ParamSignature("argument", ReLangType.UnknownType.INSTANCE, null),
+                new ParamSignature("attempts", ReLangType.IntType.INSTANCE, null),
+                new ParamSignature("timeout", ReLangType.DurationType.INSTANCE, null)), 4,
+                new ReLangType.AwaitableType(ReLangType.UnknownType.INSTANCE), null));
         // now() -> Timestamp
         functionSignatures.put("now", new FunctionSignature(
                 "now",
@@ -254,6 +285,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
             case ReLangParser.DeclTypeContext td -> {
                 var name = td.ID(0).getText();
+                if (td.start.getText().equals("signal")) signalTypes.add(name);
                 String parent = td.ID().size() > 1 ? td.ID(1).getText() : null;
                 var fields = new LinkedHashMap<String, ReLangType>();
                 for (var field : td.fieldDecl()) {
@@ -274,6 +306,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private ReLangType resolveType(ReLangParser.TypeRefContext ctx) {
         if (ctx == null) return ReLangType.UnknownType.INSTANCE;
         return switch (ctx) {
+            case ReLangParser.TypeRefListContext list -> new ReLangType.ListType(resolveType(list.typeRef()));
             case ReLangParser.TypeRefSimpleContext simple -> resolveTypeAtom(simple.typeRefAtom());
             case ReLangParser.TypeRefProductContext product -> {
                 var components = new ArrayList<ReLangType>();
@@ -316,6 +349,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 yield ReLangType.UnknownType.INSTANCE;
             }
         };
+        if (ctx.getText().startsWith("*")) return new ReLangType.AwaitableType(base);
         return optional ? new ReLangType.OptionalType(base) : base;
     }
 
@@ -625,6 +659,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     public ReLangType visitExprAnd(ReLangParser.ExprAndContext ctx) {
         var left = visit(ctx.left);
         var right = visit(ctx.right);
+        if (left instanceof ReLangType.AwaitableType a && right instanceof ReLangType.AwaitableType b) {
+            return coordinate(ctx, "and", ctx.left, ctx.right, a, b);
+        }
         if (left instanceof ReLangType.UnknownType || right instanceof ReLangType.UnknownType) {
             return ReLangType.UnknownType.INSTANCE;
         }
@@ -641,6 +678,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     public ReLangType visitExprOr(ReLangParser.ExprOrContext ctx) {
         var left = visit(ctx.left);
         var right = visit(ctx.right);
+        if (left instanceof ReLangType.AwaitableType a && right instanceof ReLangType.AwaitableType b) {
+            return coordinate(ctx, "or", ctx.left, ctx.right, a, b);
+        }
         if (left instanceof ReLangType.UnknownType || right instanceof ReLangType.UnknownType) {
             return ReLangType.UnknownType.INSTANCE;
         }
@@ -651,6 +691,97 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             addError(ctx, TypeDiagnostics.logicalOperandMustBeBool("or", right));
         }
         return ReLangType.BoolType.INSTANCE;
+    }
+
+    @Override
+    public ReLangType visitExprList(ReLangParser.ExprListContext ctx) {
+        ReLangType element = ReLangType.UnknownType.INSTANCE;
+        for (var item : ctx.expr()) {
+            var type = visit(item);
+            if (element instanceof ReLangType.UnknownType) element = type;
+            else if (!type.isAssignableTo(element)) addError(item, TypeDiagnostics.declaredAssignmentMismatch(element, type));
+        }
+        return new ReLangType.ListType(element);
+    }
+
+    @Override
+    public ReLangType visitExprTraversal(ReLangParser.ExprTraversalContext ctx) {
+        var input = visit(ctx.receiver);
+        var method = ctx.method.getText();
+        if (!(input instanceof ReLangType.ListType list) || !Set.of("any", "all", "find").contains(method)) {
+            addError(ctx, TypeDiagnostics.unknownFieldOnType(method, input));
+            return ReLangType.UnknownType.INSTANCE;
+        }
+        var outer = currentScope;
+        boolean previous = inPredicate;
+        inPredicate = true;
+        currentScope = new Scope(outer);
+        var name = ctx.item == null ? "it" : ctx.item.getText();
+        currentScope.defineParameter(name, list.element(), sourceRangeFromToken(ctx.item == null ? ctx.method : ctx.item, name));
+        checkBoolCondition(visit(ctx.predicate), ctx.predicate, method);
+        currentScope = outer;
+        inPredicate = previous;
+        return method.equals("find") ? new ReLangType.OptionalType(list.element()) : ReLangType.BoolType.INSTANCE;
+    }
+
+    private ReLangType coordinate(ReLangParser.ExprContext ctx, String kind, ReLangParser.ExprContext left,
+                                  ReLangParser.ExprContext right, ReLangType.AwaitableType a, ReLangType.AwaitableType b) {
+        canSuspend = true;
+        var children = new ArrayList<ReLangType>();
+        var shape = shapes.get(left);
+        if (shape != null && shape.kind().equals(kind)) children.addAll(shape.children());
+        else children.add(a);
+        var rightShape = shapes.get(right);
+        if (rightShape != null && rightShape.kind().equals(kind)) children.addAll(rightShape.children());
+        else children.add(b);
+        shapes.put(ctx, new Shape(kind, List.copyOf(children), List.of()));
+        var results = children.stream().map(t -> ((ReLangType.AwaitableType) t).inner()).toList();
+        var distinct = results.stream().distinct().toList();
+        return new ReLangType.AwaitableType(kind.equals("and") ? new ReLangType.ProductType(results)
+                : distinct.size() == 1 ? distinct.getFirst() : new ReLangType.UnionType(distinct));
+    }
+
+    @Override
+    public ReLangType visitExprReceive(ReLangParser.ExprReceiveContext ctx) {
+        canSuspend = true;
+        shapes.put(ctx, Shape.primitive());
+        var name = ctx.ID().getText();
+        if (!signalTypes.contains(name)) addError(ctx, TypeDiagnostics.unknownType(name));
+        return new ReLangType.AwaitableType(new ReLangType.UserType(name));
+    }
+
+    @Override
+    public ReLangType visitExprPropagate(ReLangParser.ExprPropagateContext ctx) {
+        var type = visit(ctx.expr());
+        if (type instanceof ReLangType.UnionType union) {
+            var successes = union.alternatives().stream().filter(t -> !(t instanceof ReLangType.FailureType)).toList();
+            return successes.size() == 1 ? successes.getFirst() : new ReLangType.UnionType(successes);
+        }
+        return type.unwrapOptional();
+    }
+
+    @Override
+    public ReLangType visitExprHandleMethod(ReLangParser.ExprHandleMethodContext ctx) {
+        var type = visit(ctx.expr());
+        var name = ctx.ID().getText();
+        canSuspend = true;
+        if (type instanceof ReLangType.AwaitableType handle) {
+            switch (name) {
+                case "isResolved", "isSucceeded", "isFailed" -> { return ReLangType.BoolType.INSTANCE; }
+                case "resolvedAt" -> { return new ReLangType.OptionalType(ReLangType.TimestampType.INSTANCE); }
+                case "data" -> { return new ReLangType.OptionalType(handle.inner()); }
+                case "failure" -> { return new ReLangType.OptionalType(ReLangType.FailureType.INSTANCE); }
+                case "awaitables" -> {
+                    var shape = shapes.get(ctx.expr());
+                    if (shape != null && !shape.children().isEmpty()) {
+                        inspected.put(ctx, shape);
+                        return new ReLangType.ProductType(shape.children());
+                    }
+                }
+            }
+        }
+        addError(ctx, TypeDiagnostics.unknownFieldOnType(name, type));
+        return ReLangType.UnknownType.INSTANCE;
     }
 
     // ---- Visitor overrides: Product ----
@@ -684,12 +815,16 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             addUndefinedOrOutOfScopeError(ctx, name);
             return ReLangType.UnknownType.INSTANCE;
         }
+        var shape = inferredShapes.get(currentScope.lookupDeclaration(name));
+        if (shape != null) shapes.put(ctx, shape);
         return type;
     }
 
     @Override
     public ReLangType visitExprParen(ReLangParser.ExprParenContext ctx) {
-        return visit(ctx.expr());
+        var type = visit(ctx.expr());
+        if (shapes.containsKey(ctx.expr())) shapes.put(ctx, shapes.get(ctx.expr()));
+        return type;
     }
 
     // ---- Visitor overrides: Function call ----
@@ -703,6 +838,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             return ReLangType.UnknownType.INSTANCE;
         }
 
+        if (sig.declarationRange() == null && sig.returnType() instanceof ReLangType.AwaitableType) {
+            shapes.put(ctx, Shape.primitive());
+            canSuspend = true;
+        }
+        if (funcName.equals("now")) canSuspend = true;
         var expectedSignature = signatureFor(sig);
         var callArgs = ctx.callArguments() != null ? ctx.callArguments().callArg() : List.<ReLangParser.CallArgContext>of();
         var argCount = callArgs.size();
@@ -738,7 +878,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 case ReLangParser.CallArgNamedContext named -> {
                     seenNamed = true;
                     var argumentName = named.ID().getText();
-                    var parameterIndex = findParameterIndex(sig, argumentName);
+                    var parameterIndex = funcName.equals("timer") && argumentName.equals("at")
+                            ? 0 : findParameterIndex(sig, argumentName);
                     if (parameterIndex < 0) {
                         addError(
                                 named,
@@ -784,6 +925,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
             var argType = visit(argExpr);
             var paramType = sig.params().get(i).type();
+            if (funcName.equals("timer") && callArgs.getFirst() instanceof ReLangParser.CallArgNamedContext named) {
+                paramType = named.ID().getText().equals("at") ? ReLangType.TimestampType.INSTANCE : ReLangType.DurationType.INSTANCE;
+            }
             if (paramType instanceof ReLangType.UnknownType || argType instanceof ReLangType.UnknownType) {
                 continue;
             }
@@ -815,8 +959,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     public ReLangType visitExprAwait(ReLangParser.ExprAwaitContext ctx) {
         canSuspend = true;
         var inner = visit(ctx.expr());
+        if (inPredicate) addError(ctx, TypeDiagnostics.awaitInPredicate());
         if (inner instanceof ReLangType.AwaitableType awaitable) {
-            return awaitable.inner();
+            if (awaitable.inner() instanceof ReLangType.UnknownType) return awaitable.inner();
+            return new ReLangType.UnionType(List.of(awaitable.inner(), ReLangType.FailureType.INSTANCE));
         }
         if (inner instanceof ReLangType.UnknownType) {
             return ReLangType.UnknownType.INSTANCE;
@@ -832,6 +978,17 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var receiverType = visit(ctx.expr());
         var fieldName = ctx.ID().getText();
 
+        if (receiverType instanceof ReLangType.AwaitableType) {
+            var shape = shapes.get(ctx.expr());
+            if (shape != null && shape.kind().equals("primitive")
+                    && (fieldName.equals("id") || fieldName.equals("createdAt"))) {
+                inspected.put(ctx, shape);
+                return fieldName.equals("id") ? ReLangType.StringType.INSTANCE : ReLangType.TimestampType.INSTANCE;
+            }
+        }
+        if (receiverType instanceof ReLangType.FailureType || receiverType instanceof ReLangType.UnionType) {
+            if (Set.of("meta", "variant", "message", "operation", "cause").contains(fieldName)) return ReLangType.UnknownType.INSTANCE;
+        }
         if (receiverType instanceof ReLangType.UserType ut) {
             var typeInfo = userTypes.get(ut.name());
             if (typeInfo != null && typeInfo.fields().containsKey(fieldName)) {
@@ -914,7 +1071,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             currentScope.define(varName, declaredType, sourceRangeFromToken(ctx.ID().getSymbol(), varName));
         } else {
             types.put(ctx, rhsType);
-            currentScope.define(varName, rhsType, sourceRangeFromToken(ctx.ID().getSymbol(), varName));
+            var range = sourceRangeFromToken(ctx.ID().getSymbol(), varName);
+            currentScope.define(varName, rhsType, range);
+            var shape = shapes.get(ctx.expr());
+            if (shape != null) inferredShapes.put(range, shape.alias(range));
         }
         return ReLangType.UnitType.INSTANCE;
     }
@@ -930,6 +1090,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             addUndefinedOrOutOfScopeError(ctx, varName);
         } else {
             var declarationRange = currentScope.lookupDeclaration(varName);
+            reassigned.add(declarationRange);
             // Check parameter immutability
             if (currentScope.isParameter(varName)) {
                 addError(
