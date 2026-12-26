@@ -51,3 +51,4 @@ Any serialization format is acceptable if it preserves:
 
 - [How to Suspend and Resume](howto-suspend-resume.md)
 - [How Resumability Works](explanation-resumability.md)
+- [Runtime Versioning and Compatibility](explanation-runtime-versioning.md)
