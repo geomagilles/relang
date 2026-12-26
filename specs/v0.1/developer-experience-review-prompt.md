@@ -1,0 +1,226 @@
+# Review ReLang v0.1 for developer experience and language design
+
+Act as an independent programming language designer with expertise in type
+systems, compiler diagnostics and durable execution. Also take the perspective
+of an application developer who has to ship, maintain and debug a workflow.
+Review every ADR in `specs/v0.1/design-decisions.md`. Write the review in
+English and leave the repository unchanged.
+
+> If you were designing a modern language for durable workflows from scratch,
+> which of these decisions would you keep, change, simplify or eliminate?
+> What difference would each choice make to the person writing the workflow?
+
+Give the most attention to **everyday developer experience** and **the quality
+of the language design**. Use comparisons and independent challenges to test
+your conclusions. Assess the writing of the ADRs separately.
+
+## Review in three passes
+
+The current record spans about 13,300 words and 60 ADRs. Work through every
+batch below before delivering one consolidated review. Do not pause for approval
+between batches or turn each batch into a separate report.
+
+### Pass 1 — Map the decisions
+
+Read the introduction, both indexes, revision notes and integration checklist.
+Build a coverage table from the actual ADR headings and status lines. The
+current baseline has 36 user-validated records, including the deferral in
+3c.3, and 24 proposals. Adapt the table if the file has changed.
+
+Evaluate the validated design on its own and then with the proposed extensions.
+For example, 6.2 revises the closure rule in 3c.5. Proposal 13.2 explains how
+delivery could work under that rule. A problem with the proposed delivery
+protocol need not invalidate the user's choice. Preserve this distinction in
+every finding. Reconsider both kinds of decisions on their merits.
+
+### Pass 2 — Review small groups in depth
+
+Read the full text of every ADR in the current group, including examples,
+alternatives and consequences. Ranges include intervening headings in document
+order. Use the four review dimensions below. Each ADR has one primary group.
+Revisit dependencies as needed. The last column refers to the scenarios below.
+
+| Batch | Primary ADRs | Count | Focus | Scenarios |
+|---|---|---:|---|---|
+| A | 1, 2, 3a, 3b, 3c.1, 3c.3–3c.5 | 8 | Bindings, suspension, failure boundaries and finality | 2, 6 |
+| B | 3c.2–3c.2.6, 10.5, 12.2 | 9 | Optional operations, conversions and parsing | 1 |
+| C | 4.1–4.3, 4.7–4.8, 7.1–7.2, 10.3–10.4 | 9 | Selection, identity, ordering and inferred types | 3, 4 |
+| D | 4.4–4.6, 5.1–5.2, 6.1–6.2, 7.3, 13.2–13.3 | 10 | Ownership, explicit cancellation, causes and delivery | 3, 5, 6 |
+| E | 8.1–8.7, 13.1 | 9 | Bounded work, scheduling and runtime quotas | 7 |
+| F | 4.9, 4.9a, 9.1–9.3, 15.1–15.2 | 7 | Purity, collection effects, inference and diagnostics | 4, 7 |
+| G | 10.1–10.2, 11.1–11.2, 12.1, 14.1–14.2, 15.3 | 8 | Domain modeling, refactoring, compatibility and debugging | 8, 9 |
+
+Consult only the relevant parts of the canonical specification, failure model,
+grammar and guides in `specs/v0.1/` for each question. An intentional difference
+from the draft matters when it creates a concrete developer problem. Label
+assumptions and distinguish design walkthroughs from tests you actually ran.
+
+After each batch, update a compact working table with the ADR ID, status,
+developer task tested, provisional finding ID or “no material issue”, and any
+dependency to verify. Retain the smallest reproducer and a source anchor for
+each finding. Keep the table and evidence available across passes without
+copying whole ADRs. If resuming after an interruption, check the source revision,
+revisit changed records and continue from the first uncovered ADR.
+
+### Pass 3 — Test interactions and reconcile findings
+
+Revisit the original passages behind each material finding. Check whether a
+later decision already resolves it. Trace at least these interactions end to end.
+
+- A change from inline to spawned execution affects propagation, discarded
+  outcomes, terminal state and available diagnostics (A, D, G).
+- A heterogeneous race affects inferred types, branch identification,
+  cancellation and late signal delivery (B, C, D).
+- A bounded transformation returning a composite affects capacity, surviving
+  work, purity checks and what the editor can explain (C, D, E, F).
+
+Merge findings with the same root cause, retaining all affected ADR references.
+Resolve contradictory recommendations using the same developer task and
+durability guarantees. Check the coverage table against the source headings.
+If any record could not be assessed, identify it and explain the gap.
+
+## 1. Developer experience
+
+Start with what the developer wants to accomplish. For each representative task,
+write the shortest clear solution you would recommend to a teammate. Show the
+ordinary success path before adding failures, concurrency or recovery. Identify
+where ReLang makes the task unusually easy as well as where it gets in the way.
+
+Read the code from three perspectives.
+
+- **Newcomer.** Given the snippet and visible signatures alone, what would a
+  developer reasonably expect? What would they need to look up? Compare that
+  expectation with the ADRs. Label predictions about users as hypotheses.
+- **Everyday author.** How naturally does the code express the business intent?
+  Look for repetitive checks, unnecessary names, punctuation, nesting and
+  ceremony. Show where a shorter spelling improves clarity and where it hides
+  a meaningful effect. Can the author discover the next operation in an editor?
+- **Maintainer on call.** Six months later, can someone determine what ran,
+  what is pending, who owns it and what will happen on resume? Can they safely
+  extract a helper, add a type annotation or change a dependency without
+  rereading distant code?
+
+Evaluate readability aloud and in a diff. Test pairs of similar expressions
+whose behavior differs materially. Explain which visual cue carries the
+distinction. For recurring friction, show exactly what the developer must
+write, remember or inspect each time. Consider both plain text and an editor
+with LSP support. Where tooling could help, give the actual hint or diagnostic
+you would want to see, its source location and the suggested correction.
+
+## 2. Programming language design
+
+For each important observation, identify the underlying language rule. State
+the rule in one sentence, predict what it implies in a neighboring case and
+check that prediction. Use minimal examples to expose exceptions.
+
+| Area | Questions to investigate |
+|---|---|
+| Syntax and grammar | Can a reader and a parser agree on grouping, precedence and scope? Parenthesize ambiguous examples. Check postfix operators, trailing lambdas, line breaks and the two uses of `await`. |
+| Types and inference | Derive the types of intermediate expressions, including optionals, unions, products and heterogeneous handles. Can an annotation, alias or helper change an operation's availability or meaning? |
+| Effects and control flow | Trace evaluation order, short-circuiting, suspension, purity, early returns and panic. Which effects can a caller predict from a signature? Which require inspecting an implementation? |
+| Orthogonality and composition | Do the same concepts behave consistently in isolation and in combination? Can a smaller set of primitives express the same workflows without sacrificing clarity or guarantees? |
+| Concurrency and ownership | Compare the lifetime of a handle, its underlying work and its owner. Trace shared operands, cancellation through resolved composites and work surviving parent completion. |
+| Durability | Identify what must be persisted to preserve observable behavior. Move a crash across a commit boundary and explain whether dispatch, ordering, identity or signal consumption changes. |
+| Diagnostics and evolution | Which mistakes can the compiler explain locally? Which surface only at runtime? Would a future feature such as first-class functions or structured concurrency force a breaking reinterpretation of today's syntax? |
+
+Separate an underspecified rule from a rule that is precise but surprising.
+When proposing a change, show its impact on typing, evaluation, tooling and
+recovery wherever relevant. Explain how existing idioms would migrate.
+
+## 3. Comparative language design
+
+Choose the closest precedents for the issues you find. Use this table as a
+guide to comparison. Favor a few well-supported comparisons over a survey.
+
+| Language | Lens |
+|---|---|
+| Go | Simplicity, explicit error handling, concurrency |
+| Rust | Type safety, propagation, ownership and composability |
+| Kotlin | Null safety, expressive APIs and suspension |
+| Swift | Readable call sites, optionals and structured concurrency |
+| TypeScript | Union narrowing, inference and discoverability |
+| Python | Conciseness, accessibility and readability |
+| Erlang and Elixir | Failure isolation, process lifetimes and supervision |
+
+Compare the same developer task under equivalent assumptions. For each
+precedent, explain what it buys, what it costs and which assumptions break
+when execution can resume after a crash. Show how a borrowed idea would fit
+ReLang. Cite primary language documentation for specific behavior. Familiarity
+alone is weak evidence for adopting a feature.
+
+## 4. Independent challenge
+
+Treat accepted decisions as open to criticism. Reconstruct the strongest
+reason for the current choice before challenging it. Look for individually
+reasonable decisions that together make the language harder to learn or use.
+
+For the highest-impact issues, compare keeping the current rule, making the
+smallest effective correction and simplifying the design more radically.
+Try removing a keyword, method, overload or special case. Show which concrete
+program becomes easier and which capability or guarantee might be lost.
+Apply the same criteria to all alternatives, including your preferred one.
+Keep the existing choice if it performs best. Explain what evidence would
+change your recommendation.
+
+## Walk through these scenarios
+
+Use the smallest useful ReLang snippets. For each, connect the developer's
+intent to the inferred type, observable behavior and any surprising outcome.
+Reuse examples across sections to avoid repetition.
+
+1. Calculate an optional price, index a list and cast a payload. Compare
+   `items[i]?.name` with `(items[i]?)?.name`. Include an effectful right operand.
+2. Refactor an inline fallible helper into a spawned child. Follow `try`, `!`,
+   an ignored result and a child panic through the caller's return type.
+3. Race a request against a deadline. Let the request fail first. Repeat with
+   a signal arriving between selection and cancellation after a crash.
+4. Request two approvals, including a duplicate handle and a case where success
+   becomes impossible. Inspect the optional list, identify a winner and repeat
+   the selection with a larger threshold.
+5. Share an operand across composites. Cancel an already resolved composite.
+   Explain which other work could be affected and how to diagnose it.
+6. Start a background notification. Compare successful and unsuccessful parent
+   termination, including a crash before dispatch.
+7. Compare `urls.map { fetch(it) }.await(10)` with `urls.mapAwait(10) { fetch(it) }`.
+   Include out-of-order results, duplicate handles and a composite transformation.
+   Apply the proposed sliding window and counting rules in 8.4 and 8.5. Show
+   how many external requests can remain active under a limit of three.
+8. Model order and payment identifiers, compare mixed numbers near the binary64
+   precision boundary, then refactor a record and add a sealed alternative.
+   Check which call sites and matches require changes.
+9. Resume a suspended workflow after a deployment changes the compiled code or
+   snapshot format. Explain what the operator can diagnose and which actions
+   remain safe when a previously committed request is still outstanding.
+
+## Return a prioritized review
+
+1. **Verdict.** Identify the strongest design choices and up to three changes
+   that would most improve everyday development. Explain the common principle
+   behind related findings.
+2. **Findings.** Group by developer impact across all batches. Give each
+   distinct issue a stable ID, severity, affected ADRs with their status,
+   and precise source references. Include the developer's task, minimal code,
+   plausible expectation, actual rule and practical consequence. Show a
+   before/after example, the strongest objection to your remedy and why you
+   still recommend it. Label the remedy as a language, diagnostic, tooling or
+   documentation change. Clearly mark proposed syntax.
+3. **Open questions and editorial issues.** Keep these separate from confirmed
+   design problems. For editorial issues, suggest replacement wording that
+   preserves the decision history and rationale.
+4. **Coverage.** Map every ADR to findings, “no material issue” or an explicit
+   gap. Group IDs sharing the same status and outcome. Report reviewed versus
+   expected counts for user-validated and proposed decisions separately.
+   End with the single decision most worth revisiting first, if any, and a
+   small developer task that would test the recommendation.
+
+Keep the verdict under 200 words. Give full examples and trade-offs for the
+most consequential findings. Summarize lower-impact issues in a table with
+source references and concrete remedies. Reuse a single example when several
+ADRs contribute to the same issue. Preserve all material findings without
+repeating the batch notes or producing 60 individual summaries.
+
+Rank by consequence, frequency and how hard a mistake is to detect or recover
+from. Give priority to silent errors, lost work and unintended external effects.
+Also surface small costs paid in nearly every workflow. Avoid unsupported
+numerical scores, duplicate findings and feature proposals without a clear
+developer benefit.
