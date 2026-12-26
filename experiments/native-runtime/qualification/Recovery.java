@@ -4,6 +4,7 @@ import com.relang.proto.StepProtos.StepResponse;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -24,7 +25,9 @@ public final class Recovery {
         return release.resolve(System.mapLibraryName("relang"));
     }
 
-    private static void reject(Path store, boolean format) throws Throwable {
+    private enum Refusal { FORMAT, MISSING_ARTIFACT, HISTORY }
+
+    private static void reject(Path store, Refusal expected) throws Throwable {
         try (var files = Files.list(store.resolve("executions"));
              var runner = new WorkflowRunner(store)) {
             var record = files.filter(p -> p.toString().endsWith(".run")).findFirst().orElseThrow();
@@ -34,9 +37,11 @@ public final class Recovery {
                 runner.complete(ID, event, 2);
                 throw new AssertionError("Unexpected resume");
             } catch (Runner.Rejection e) {
-                check(format && e.code == -1 && e.getMessage().contains("Incompatible module format"));
+                check(expected == Refusal.FORMAT && e.code == -1 && e.getMessage().contains("Incompatible module format"));
+            } catch (NoSuchFileException e) {
+                check(expected == Refusal.MISSING_ARTIFACT);
             } catch (IOException e) {
-                check(!format);
+                check(expected == Refusal.HISTORY && "Incompatible runtime history".equals(e.getMessage()));
             }
             check(Arrays.equals(before, Files.readAllBytes(record)));
         }
@@ -49,7 +54,7 @@ public final class Recovery {
                 root.resolve("modules/" + saved.moduleId() + ".rbc")}) {
             var backup = Files.move(artifact, root.resolve("backup"));
             try {
-                reject(root, false);
+                reject(root, Refusal.MISSING_ARTIFACT);
             } finally {
                 Files.move(backup, artifact);
             }
@@ -59,7 +64,7 @@ public final class Recovery {
                     new WorkflowRunner.RuntimeId(99, patch.version(), patch.sha256()),
                     new WorkflowRunner.RuntimeId(1, RuntimeVersion.parse("0.2.0"), patch.sha256())}) {
                 store.save(ID, new WorkflowStore.Saved(saved.startedWith(), bad, saved.moduleId(), saved.response()));
-                reject(root, false);
+                reject(root, Refusal.HISTORY);
             }
         } finally {
             store.save(ID, saved);
@@ -138,11 +143,15 @@ public final class Recovery {
             check(patch.version().toString().equals("0.1.1"));
             if (!legacy) {
                 check(runner.installRuntime(library(old)).equals(saved.startedWith()));
+                // Simulate a distinct build of the same patch at the catalog boundary.
+                var rebuild = new WorkflowRunner.RuntimeId(patch.abi(), patch.version(), "0".repeat(64));
+                store.register(rebuild);
                 check(store.select(saved.runtime()).equals(patch));
+                check(store.select(rebuild).equals(rebuild));
             }
         }
         if (legacy) {
-            reject(root, true);
+            reject(root, Refusal.FORMAT);
             return;
         }
         faults(root, patch);

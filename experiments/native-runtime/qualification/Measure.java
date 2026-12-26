@@ -11,6 +11,9 @@ public final class Measure {
             var start = System.nanoTime();
             var actual = runner.step(handle, request);
             var elapsed = System.nanoTime() - start;
+            if (runner.shortBufferRetries() != 0) {
+                throw new AssertionError("Step retried for " + request.length + " -> " + response.length + " bytes");
+            }
             if (!Arrays.equals(actual, response)) throw new AssertionError("Unexpected response");
             return elapsed;
         }

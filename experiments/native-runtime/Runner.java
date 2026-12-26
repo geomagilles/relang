@@ -20,9 +20,14 @@ public final class Runner implements AutoCloseable {
     private final MemorySegment thread;
     private final MethodHandle close, load, unload, step, lastError;
     private final String version;
-    private Benchmark benchmark;
     final long libraryNanos;
     final long isolateNanos;
+    private Benchmark benchmark;
+    private long shortBufferRetries;
+
+    long shortBufferRetries() {
+        return shortBufferRetries;
+    }
 
     private MethodHandle bind(String name, FunctionDescriptor descriptor) {
         return Linker.nativeLinker().downcallHandle(library.findOrThrow(name), descriptor);
@@ -143,12 +148,14 @@ public final class Runner implements AutoCloseable {
     byte[] step(long handle, byte[] request) throws Throwable {
         try (var arena = Arena.ofConfined()) {
             var in = arena.allocateFrom(JAVA_BYTE, request);
-            int capacity = Math.max(request.length, 4096);
+            // A retained reply can fill the request plus new command and frame metadata.
+            int capacity = Math.max(Math.addExact(request.length, 4096), 8192);
             while (true) {
                 var out = arena.allocate(capacity);
                 int n = (int) step.invokeExact(thread, handle, in, request.length, out, capacity);
                 if (n <= 0) throw new Rejection(n, "Step rejected (" + n + "): " + lastError());
                 if (n <= capacity) return out.asSlice(0, n).toArray(JAVA_BYTE);
+                shortBufferRetries++;
                 capacity = n;
             }
         }

@@ -4,11 +4,15 @@ cd "$(dirname "$0")/.."
 base=$PWD/build/releases
 cp="$base/patch/classes:$(cat "$base/patch/cp")"
 tests=$base/recovery-tests
-javac -proc:none -implicit:none -sourcepath "" -cp "$cp" -d "$tests" qualification/Recovery.java
+javac -proc:none -implicit:none -sourcepath "" -cp "$cp" -d "$tests" qualification/Recovery.java \
+    Runner.java RuntimeVersion.java WorkflowRunner.java WorkflowStore.java
 work=$(mktemp -d "$base/check.XXXXXX")
 phase() {
     release=$base/$1
-    java --enable-native-access=ALL-UNNAMED -cp "$release/classes:$tests:$(cat "$release/cp"):$base/patch/classes" Recovery "$2" "$work/$3" "$base" "$4"
+    # Exercise the current runner against the archived patch. Keep historical hosts for old starts.
+    host=$release/classes
+    if [ "$1" = patch ]; then host=$tests; fi
+    java --enable-native-access=ALL-UNNAMED -cp "$host:$tests:$(cat "$release/cp")" Recovery "$2" "$work/$3" "$base" "$4"
 }
 phase old start control old
 phase old start upgrade old
