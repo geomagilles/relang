@@ -25,20 +25,29 @@ discussion, with suffixes to distinguish related choices.
 | Topic | Decision records |
 |---|---|
 | [1 and 2. Bindings and suspension](#1-and-2-bindings-and-suspension) | [1](#adr-1--make-reassignment-visible) · [2](#adr-2--infer-suspension-across-calls) |
-| [3. Failures and panics](#3-failures-and-panics) | [3a](#adr-3a--separate-propagation-from-optional-unwrapping) · [3b](#adr-3b--include-recoverable-failures-in-function-return-types) · [3c.1](#adr-3c1--distinguish-an-operation-failure-from-a-local-panic) · [3c.2](#adr-3c2--use-strict-operations-by-default) · [3c.2.1](#adr-3c21--attach-optionality-to-a-specific-operation) · [3c.2.2](#adr-3c22--accept-optional-operands-and-evaluate-eagerly) · [3c.2.3](#adr-3c23--use-suffixes-on-operators-and-closing-brackets) · [3c.2.4](#adr-3c24--pair-strict-and-optional-casts) · [3c.2.5](#adr-3c25--keep-panic-implicit-in-v01) · [3c.2.6](#adr-3c26--preserve-optional-member-navigation) · [3c.3](#adr-3c3--defer-repair-after-a-panic) · [3c.4](#adr-3c4--represent-a-child-panic-as-functionpanicked) · [3c.5](#adr-3c5--make-all-four-terminal-states-final-immediately) |
+| [3. Failures and panics](#3-failures-and-panics) | [3a](#adr-3a--separate-propagation-from-optional-unwrapping) · [3b](#adr-3b--include-recoverable-failures-in-function-return-types) · [3b.1](#adr-3b1--use-prefix-notation-for-fallible-types) · [3b.2](#adr-3b2--handle-failures-locally-with-catch) · [3b.3](#adr-3b3--propagate-failures-with-catch-return) · [3c.1](#adr-3c1--distinguish-an-operation-failure-from-a-local-panic) · [3c.2](#adr-3c2--use-strict-operations-by-default) · [3c.2.1](#adr-3c21--attach-optionality-to-a-specific-operation) · [3c.2.2](#adr-3c22--accept-optional-operands-and-evaluate-eagerly) · [3c.2.3](#adr-3c23--use-suffixes-on-operators-and-closing-brackets) · [3c.2.4](#adr-3c24--pair-strict-and-optional-casts) · [3c.2.5](#adr-3c25--keep-panic-implicit-in-v01) · [3c.2.6](#adr-3c26--preserve-optional-member-navigation) · [3c.3](#adr-3c3--defer-repair-after-a-panic) · [3c.4](#adr-3c4--represent-a-child-panic-as-functionpanicked) · [3c.5](#adr-3c5--make-all-four-terminal-states-final-immediately) |
 | [4. Coordination](#4-coordination) | [4.1](#adr-41--retain-infix-composition-and-use-ordinary-control-flow-for-selection) · [4.2](#adr-42--select-original-handles-and-compare-logical-identities) · [4.3](#adr-43--guarantee-the-count-or-return-none) · [4.4](#adr-44--separate-selection-from-cancellation) · [4.5](#adr-45--remove-implicit-cancellation-from-compositions) · [4.6](#adr-46--cancel-reachable-primitive-work-through-a-composite) · [4.7](#adr-47--deduplicate-by-logical-identity) · [4.8](#adr-48--preserve-durable-completion-order-and-consistent-prefixes) · [4.9](#adr-49--restrict-selection-predicates-to-stable-observations) · [4.9a](#adr-49a--infer-purity-without-a-function-type-modifier) |
 | [5 and 6. Discarding results and owning work](#5-and-6-discarding-results-and-owning-work) | [5.1](#adr-51--permit-fire-and-forget-calls) · [5.2](#adr-52--permit-silent-discard-of-recoverable-failures) · [6.1](#adr-61--keep-ownership-at-execution-level) · [6.2](#adr-62--let-existing-work-survive-successful-completion) |
+| [6. Compensation](#6-compensation) | [6.3](#adr-63--register-compensation-on-the-original-handle) · [6.4](#adr-64--preserve-the-original-failure-when-compensating) · [6.5](#adr-65--compensate-successful-effects-throughout-a-composition) · [6.6](#adr-66--preserve-the-winning-path-when-compensating-losers) · [6.7](#adr-67--compensate-in-parallel-and-sequence-calls-explicitly) · [6.8](#adr-68--resume-compensation-under-its-original-identity) |
 | [7. Awaitable metadata and failure causes](#7-awaitable-metadata-and-failure-causes) | [7.1](#adr-71--expose-identity-and-creation-time-on-every-handle) · [7.2](#adr-72--remove-awaitables-from-the-public-interface) · [7.3](#adr-73--preserve-the-causal-structure-of-composite-failures) |
 | [8. Bounded concurrency](#8-bounded-concurrency) | [8.1](#adr-81--add-a-dedicated-bounded-collection-operation) · [8.2a](#adr-82a--name-the-operation-mapawait-and-make-concurrency-optional) · [8.2b](#adr-82b--return-completed-handles) · [8.3](#adr-83--order-by-completion-and-deduplicate-by-identity) |
 
-**Three revisions that affect other records**
+**Revisions that affect other records**
 
+- ADR 3b.1 introduces `!T` as shorthand for `T | Failure`. Postfix `!`
+  still forces an optional (3a).
+- ADR 3b.3 replaces the prefix `try` originally chosen in 3a with
+  `catch return`. The two local forms of `catch` in 3b.2 remain available.
 - The final operator spelling puts `?` after the operator, including the closing
   bracket of a list access. The earlier prefix convention was withdrawn.
 - A collection can select the original handles and compare them by identity.
   This removed the need for the proposed `and { ... }` and `or { ... }` blocks.
 - Decision 6.2 changes the cleanup rule in 3c.5. A successful execution may
   finish while previously created external work continues.
+- ADRs [6.3–6.8](#6-compensation) attach compensation to operation
+  identities. An explicit call requests cancellation of pending targets
+  and compensates successes in parallel. Separate calls express sequence.
+  Neither `catch return` nor resolution of `and` or `or` starts compensation.
 
 ## 1 and 2. Bindings and suspension
 
@@ -89,20 +98,26 @@ hints. An ordinary call can suspend. Reserve prefix `await` for observing an
 awaitable. There is no source-level `sync` or `suspend` declaration.
 
 ```relang
-fn load(url: String): HttpResponse | Failure {
+fn load(url: String): !HttpResponse {
     let request = http.get(url)
     return await request
 }
 
-fn status(url: String): Int | Failure {
-    let response = try load(url)
+fn status(url: String): !Int {
+    let response = load(url) catch return
     return response.status
 }
 ```
 
-**Why.** `http.get` returns a handle. `load` returns an outcome, and `status`
-can suspend through `load` even though it has no `await` token. Type information
-says what a call returns. The compiler separately knows whether the call may wait.
+**Why.** `http.get` returns a handle. The `!HttpResponse` return type of `load`
+describes its possible outcomes (3b.1). The compiler infers separately that
+`status` can suspend through `load` even though it has no `await` token.
+It also considers a possible wait in a `catch` fallback (3b.2), even though
+only a failure takes that path. The early return in 3b.3 adds no wait.
+Registering a handler with `compensateWith` leaves the original handle
+available immediately. Calls to `compensate` and `compensateLosers` can
+suspend and yield their results directly. Consecutive calls therefore
+sequence compensation without another `await` (6.7).
 
 **Recovery.** Starting work may require a checkpoint to commit its intent before
 dispatch. This alone does not mean the caller waits for its result. If `load`
@@ -119,20 +134,21 @@ Restoring the call must reuse the existing request.
 special parse so that the operator applies to the awaited result. Reading the
 same punctuation requires knowing the operand type and its surrounding syntax.
 
-**Decision.** Use `try expr` for early return of a `Failure`. Evaluate `expr`
-once. On success the expression yields its success value. Postfix `!` unwraps
-an optional and panics on `none`. Remove the special propagation rule for
-`await task!`.
+**Decision.** Use `expr catch return` (3b.3) to return a `Failure` early.
+Postfix `!` unwraps an optional and panics on `none`. Remove the special
+propagation rule for `await task!`.
 
 ```relang
-let response = try await request
+let response = await request catch return
 let name = user.name!
 ```
 
 **Why.** An unavailable service is something a caller can handle. Forcing a
-missing name asserts a local invariant. Keeping both meanings under `!` makes
-it easy to confuse the two. A `try` expression neither retries an operation
-nor catches a panic.
+missing name asserts a local invariant. Giving postfix `!` both jobs makes
+them easy to confuse. Prefix `!` in a type (3b.1) describes a possible
+failure. At the call site, `catch return` passes that failure to the caller
+and `catch fallback` (3b.2) supplies a local alternative. Neither operation
+retries the request or intercepts a local panic.
 
 **Equivalent control flow.** For a request returning `HttpResponse`, the first
 line above behaves like the following expression inside a fallible function.
@@ -151,18 +167,23 @@ let response = match await request {
 **Problem.** If the signature promises only `T` while the function can propagate
 a failure, callers must discover a second return path outside the type system.
 
-**Decision.** A function that can return a failure declares a type that admits
-it, usually `T | Failure`. Reject `try` if its operand cannot fail or if the
-enclosing function cannot return the propagated failure.
+**Decision.** A function that can return a failure has a return type that
+admits it, usually `!T` or equivalently `T | Failure` (3b.1). Check or infer
+the signature for `catch return` just as for an explicit `return failure`
+(3b.3).
 
 ```relang
-fn loadOrder(url: String): HttpResponse | Failure {
-    let response = try await http.get(url)
-    return response
+fn loadOrder(url: String): !HttpResponse {
+    return await http.get(url)
 }
 
-fn wrong(url: String): HttpResponse {
-    return try loadOrder(url)   // Rejected. The return type excludes Failure.
+fn wrong(url: String): Int {
+    let response = loadOrder(url) catch return  // Rejected. Int excludes Failure.
+    return response.status
+}
+
+fn loadOrDefault(url: String, default: HttpResponse): HttpResponse {
+    return loadOrder(url) catch default
 }
 ```
 
@@ -174,6 +195,207 @@ and propagating the same value. An implicit failure channel would make
 entry point a direct `Failure` commits `Failed`. Returning a record or list
 containing a failure as data commits `Completed`. The distinction also determines
 what happens to other work under 6.2.
+
+### ADR 3b.1 — Use prefix notation for fallible types
+
+**Status — User-validated.**
+
+**Problem.** Repeating `| Failure` in every fallible signature obscures the
+domain type. A shorter spelling must still distinguish a failed lookup from
+a successful lookup that found nothing.
+
+**Decision.** In type position, `!T` is syntactic sugar for `T | Failure`.
+The explicit union remains valid. Both spellings denote the same type.
+Expand the shorthand before applying the usual
+[union normalization rules](relang-types-proposal.md#42-union-normalization).
+The prefix adds no wrapper, implicit propagation or new runtime state.
+
+```relang
+fn displayName(request: *(User?)): !String {
+    let result: !User? = await request
+    let user: User? = result catch return
+    return user?.name ?? "Guest"
+}
+```
+
+The request can succeed with a user or with `none`. A failure returns early
+at `catch return`. A successful absence reaches the fallback. To supply a
+local default for failure as well, see 3b.2. If the caller requires a user,
+`(await request catch return)!` propagates failure first and panics on `none`.
+
+| Type | Expanded type | Meaning |
+|---|---|---|
+| `!T?` | `T? \| Failure` | The alternatives are `T`, `none` and `Failure`. |
+| `!*T` | `*T \| Failure` | Obtaining the handle can fail. |
+| `*!T` | `*(T \| Failure)` | The handle's declared result type includes failure. |
+| `[!T]` | `[T \| Failure]` | Each element can be a failure. |
+| `![T]` | `[T] \| Failure` | The whole list can be a failure. |
+| `!(A & B)` | `(A & B) \| Failure` | The whole product can be a failure. |
+
+An ordinary `*T` already yields `!T` when awaited (4.2). Awaiting `*!T`
+also yields `!T` because duplicate alternatives collapse. Given
+`start(): !*User`, write `let request = start() catch return` to obtain the
+handle, then `let user = await request catch return` to obtain the user.
+
+**Why.** Postfix `T!` would resemble the forced unwrap `value!` and put two
+suffixes together in `T?!`. Prefix notation keeps the domain type visible in
+`*User` → `!User` → `User` as the caller applies `await` and then `catch return`.
+Keeping `T?` for absence preserves its connection to `?.`, `??` and `as?`.
+
+**Consequence.** The same rules for matching, transfer and execution
+boundaries apply to both spellings. Returning a failure from an entry point
+of type `![T]` commits `Failed`. Returning a list of type `[!T]` commits
+`Completed` even when an element is a failure (3b).
+
+### ADR 3b.2 — Handle failures locally with catch
+
+**Status — User-validated.**
+
+**Problem.** A caller wants a guest profile if a lookup fails. A `match`
+must also spell out the success arm just to pass the profile through.
+`catch return` (3b.3) would exit the function before it could supply a default.
+
+**Decision.** Provide two forms for local recovery. Evaluate the left operand once.
+If its value is a top-level `Failure`, evaluate the fallback. Otherwise
+yield the value unchanged and skip the fallback entirely. A local panic
+bypasses both forms. `catch` binds more loosely than `await`.
+
+| Form | On failure |
+|---|---|
+| `expr catch fallback` | Evaluate the fallback expression. |
+| `expr catch { failure -> ... }` | Bind the original failure to the given name and evaluate the handler block. |
+
+```relang
+let profile = await fetchProfile(id) catch guestProfile()
+```
+
+For `fetchProfile(id): *Profile` and `guestProfile(): Profile`, this has
+the same meaning and type as the following `match`.
+
+```relang
+let profile = match await fetchProfile(id) {
+    p: Profile -> p
+    f: Failure -> guestProfile()
+}
+```
+
+Use the block form to inspect the cause or recover selectively. Here only
+a timeout uses the cache. The function returns any other failure unchanged.
+
+```relang
+fn loadProfile(id: String): !Profile {
+    let profile = await fetchProfile(id) catch { failure ->
+        if failure is not ActionTimedOut {
+            return failure
+        }
+        cachedProfile(id)
+    }
+    return profile
+}
+```
+
+The handler binds the original `Failure` to an immutable local name,
+preserving its identity, metadata and causes. Like a `match` arm, the block
+yields its final expression. An explicit `return` exits the enclosing function.
+For example, `catch { f -> return booking.compensate(f) }` waits for the
+requested corrections and returns the resulting failure (6.4). Omitting
+`return` here would yield that failure to the surrounding expression.
+
+**Types.** Require the left type to admit a top-level failure. Combine its
+success alternatives with the fallback's result using the same rules as
+`match`. For `!T`, a fallback of type `T` yields `T`. A fallback of type
+`!T` leaves the result fallible. A failure from the fallback passes to
+the next `catch` in a chain without re-entering the same handler.
+
+```relang
+let profile = await fetchProfile(id)
+    catch await fetchBackup(id)
+    catch guestProfile()
+```
+
+```relang
+let name = (findName(id) catch "Unavailable") ?? "Guest"
+```
+
+For `findName(id): !String?`, a failure gives `"Unavailable"`. A successful
+`none` passes through `catch` and selects `"Guest"` at `??`. A present name
+passes through both. A list of type `[!T]` has no top-level failure to handle.
+
+**Why.** `catch` names the branch taken on failure. `else` could also
+suggest absence, and another punctuation operator would be easy
+to confuse with `??` or postfix `!`. Keep `match` when the success path needs
+its own logic or the caller wants exhaustive dispatch.
+
+**Recovery.** Either fallback may suspend where the enclosing code permits
+it. Preserve the selected branch, any live failure binding and the partial
+evaluation at each checkpoint. Resume a committed fallback request under
+its existing identity. A pending operation in `Suspended(OutcomeUnknown)`
+has supplied no failure and cannot trigger the fallback.
+
+### ADR 3b.3 — Propagate failures with catch return
+
+**Status — User-validated.**
+
+**Problem.** The prefix `try` originally chosen in 3a left the consequence
+of failure unclear. Does the function return, panic or continue? Switching
+from propagation to a fallback also required editing both ends of a call.
+
+**Decision.** Replace `try expr` with `expr catch return`. This third form
+of `catch` is shorthand for `expr catch { f -> return f }`. Evaluate `expr`
+once. A top-level `Failure` returns immediately from the enclosing function
+with its identity, metadata and causes intact. Every other value, including
+`none`, continues unchanged. A local panic bypasses all three forms.
+
+```relang
+fn profileName(id: String): !String {
+    let profile: Profile = await fetchProfile(id) catch return
+    return profile.name
+}
+```
+
+**Choosing a form.** Assume `fetchProfile(id): *Profile`, a parameter
+`default: Profile` and helpers `guestProfile()` and `recover(f)` returning
+`Profile`. Each row is an alternative at the same call site.
+
+| Expression | Type if execution continues | On failure |
+|---|---|---|
+| `await fetchProfile(id)` | `!Profile` | Keep the failure as a value. |
+| `await fetchProfile(id) catch default` | `Profile` | Use the supplied profile. |
+| `await fetchProfile(id) catch guestProfile()` | `Profile` | Build a guest profile on demand. |
+| `await fetchProfile(id) catch none` | `Profile?` | Continue with absence. |
+| `await fetchProfile(id) catch { f -> recover(f) }` | `Profile` | Choose a profile using the failure. |
+| `await fetchProfile(id) catch return` | `Profile` | Return the original failure to the caller. |
+
+`default` is an ordinary identifier. Its value was supplied before the
+lookup. The fallback expression is lazy, so `catch guestProfile()` can
+defer the work of building it. The literal `none` is also an ordinary
+fallback. On a `!Profile?` result, `catch none` deliberately makes a
+failed lookup indistinguishable from a successful lookup with no profile.
+
+**Types and control flow.** Remove the top-level failure alternatives from
+the normalized operand type. The returning branch contributes no value, so
+`!Profile` yields `Profile` and `!Profile?` yields `Profile?`. Reject
+`catch return` if the operand cannot fail, if the function cannot return
+that failure (3b), or if an explicit return is forbidden in that context.
+To forward the entire outcome, simply write `return await fetchProfile(id)`.
+
+```relang
+let profile = await fetchProfile(id)
+    catch await fetchBackup(id)
+    catch return
+```
+
+A successful primary skips the backup. If both calls fail, the function
+returns the backup's failure. As in 3b.2, resume a suspended backup with
+its existing identity. The early return follows ordinary ownership and
+terminal rules (6.1–6.2). Even with registered handlers, `catch return`
+forwards the failure without compensating earlier effects (6.3).
+
+**Why.** The longer spelling puts the response to failure in one place.
+Changing `catch return` to `catch default` keeps the operation intact.
+Keeping `try` as an alias would give propagation two spellings. A handler
+block remains useful when the caller needs to inspect or log the failure
+before returning it.
 
 ### ADR 3c.1 — Distinguish an operation failure from a local panic
 
@@ -200,6 +422,11 @@ inline helper shares its caller's fate. A spawned child can fail independently,
 even on the same machine. Internal delivery uncertainty belongs to the runtime's
 [reconciliation protocol](relang-spec-v0.1-canonique.md#92-recovery-by-operation).
 An uncertain charge cannot be treated as a definitive refusal or failure.
+A valid decline passes through `catch` as domain data. The workflow can
+explicitly release earlier reservations with `stock.compensate()` before
+returning a decline. Only register a refund for a confirmed charge (6.3).
+A local panic terminates the execution even inside a fallback or a
+compensation handler.
 
 ### ADR 3c.2 — Use strict operations by default
 
@@ -315,9 +542,10 @@ let required = data as User
 ```
 
 **Why.** The two spellings state the caller's expectation. The earlier `?as`
-spelling was superseded with the other prefixes. A failed optional conversion
-does lose the reason for rejection. Detailed decoding diagnostics would need
-a separate API. ADR 10.5 proposes a boundary for v0.1.
+became `as?` along with the other optional operators. The type prefix in
+`!User` (3b.1) describes a union and cannot turn a mismatch into a failure.
+A failed optional conversion loses the reason for rejection. Detailed decoding
+diagnostics would need a separate API. ADR 10.5 proposes a boundary for v0.1.
 
 ### ADR 3c.2.5 — Keep panic implicit in v0.1
 
@@ -329,7 +557,9 @@ functions whose return types promise a domain decision.
 
 **Decision.** Leave explicit panic and assertion primitives out of v0.1.
 Strict operators and forced unwraps can already express local preconditions.
-No general catch mechanism is introduced.
+The `catch` forms in 3b.2–3b.3 handle failure values only. There is no
+special `catch panic` form. Propagating a failure leaves it recoverable
+by the caller. An invalid strict operation still panics locally.
 
 **Example.** A review that legitimately lacks enough approvals can return
 `none`. A caller with an independent guarantee can use
@@ -393,6 +623,10 @@ let result = await child                   // Can yield FunctionPanicked.
 
 **Decision.** When a child panic resolves a pending spawn handle, give the
 parent a runtime-created `FunctionPanicked` failure. The child stays `Panicked`.
+The parent can recover with `await child catch fallback` or propagate
+`FunctionPanicked` with `await child catch return`. In the latter case a
+parent entry point commits `Failed`. The same panic during an inline call
+never produces a value for `catch`.
 
 ```relang
 type FunctionPanicked : Failure {
@@ -424,8 +658,9 @@ the same charge to be issued again.
 **Decision.** Serialize competing terminal transitions. Commit one immutable
 outcome, `Completed`, `Failed`, `Canceled` or `Panicked`. Record any required
 cancellation requests with that transition. Continue reconciling outstanding
-evidence without running closed workflow code. Never roll back an effect or
-dispatch uncommitted intent.
+evidence without running closed workflow code. Closure never invokes a
+registered compensation or dispatches uncommitted intent. An explicit
+compensation runs while the execution is live (6.8).
 
 **Example.** A charge has an unknown outcome when the deadline wins. While
 the execution is live, persist the timer win and keep workflow code suspended
@@ -464,7 +699,7 @@ let order = user and stock
 let deadline = timer(30s)
 let first = [order, deadline].await(1)[0]
 if first == order {
-    let (customer & inventory) = try await order
+    let (customer & inventory) = await order catch return
     return prepare(customer, inventory)
 }
 return Timeout
@@ -477,6 +712,20 @@ blocks repeated control flow already available through `if` and `match`.
 Removing infix composition as well would lose typed heterogeneous products and
 the ability to race a whole subgraph against a timer.
 
+**Sequential fallback.** Compare these two alternatives. The race starts
+both operations. The fallback starts the backup only after the primary fails.
+
+```relang
+let raced = await (primary(id) or backup(id))
+let sequential = await primary(id) catch await backup(id)
+```
+
+If both providers fail, the race yields `OrFailed` with both causes (7.3).
+The sequential expression yields the backup's failure. If the backup handle
+already exists, `catch await backupHandle` delays only its observation.
+Keep the composite handle when the caller may need to compensate its
+branches. A single winning value cannot identify every effect (6.5–6.6).
+
 ### ADR 4.2 — Select original handles and compare logical identities
 
 **Status — User-validated.**
@@ -485,9 +734,10 @@ the ability to race a whole subgraph against a timer.
 value immediately discards which operation supplied it. The difference between
 first success and first completion also matters for timeouts.
 
-**Decision.** Prefix `await task` yields `T | Failure`. Collection
+**Decision.** For `task: *T`, prefix `await task` yields `!T` (3b.1). Collection
 `tasks.await(k)` is itself suspending and returns resolved handles. Awaiting a
-selected handle reuses its outcome immediately.
+selected handle reuses its outcome immediately. Apply `catch` to that outcome.
+Neither the handle nor the list of selected handles is itself fallible.
 
 ```relang
 let winner = [primary, backup].await(1)[0]
@@ -633,7 +883,10 @@ let context = b and c
 
 **Decision.** If `a` succeeds, `user` resolves and `b` may still satisfy
 `context`. If `c` fails, `context` resolves to `AndFailed` and `b` can still
-win `user`. Neither decision requests cancellation.
+win `user`. Neither decision requests cancellation or compensation.
+If `b` has a handler, `user.compensateLosers()` can then affect `context`
+by requesting cancellation of a pending `b` or reversing a successful one.
+It protects only the winning path of `user` (6.6).
 
 **Why.** Composition expresses dependencies. An expression cannot infer
 exclusive ownership from a reference. Automatic cancellation could save
@@ -673,8 +926,11 @@ Keeping ordinary resolution rules avoids all three problems.
 | A succeeds before cancellation reaches it | A can still win |
 | B had already won before the call | B stays the winner. A still receives a request if pending. |
 
-There is no `CompositeCanceled` variant. A durable request cannot roll back
-an external effect. Delivery uncertainty still requires reconciliation.
+There is no `CompositeCanceled` variant. A durable cancellation request
+cannot reverse an external effect. Delivery uncertainty still requires
+reconciliation. `group.compensate()` requests cancellation only for pending
+targets with handlers and also reverses their confirmed effects, including
+successes that raced with cancellation (6.5).
 
 ### ADR 4.7 — Deduplicate by logical identity
 
@@ -685,7 +941,8 @@ Counting occurrences could satisfy a two-person threshold with one response.
 
 **Decision.** Count each logical handle once, retaining its first position for
 tie-breaking. Apply this to selection and to the final result of `mapAwait`.
-Ordinary lists retain duplicates.
+Ordinary lists retain duplicates. Compensation also uses logical identity,
+including across overlapping graphs and repeated calls (6.8).
 
 ```relang
 let reviews = [alice, alice, bob]
@@ -729,7 +986,9 @@ order only for `await()` would make it disagree with an explicit full count.
 is useful for diagnostics. Two separate transitions can share the same timestamp.
 Sorting by `resolvedAt()` alone cannot recover their order. A checkpoint must
 preserve enough information to distinguish them. For input order, iterate the
-original collection after waiting.
+original collection after waiting. `tasks.await().compensate()` delays
+compensation until every handle resolves. `tasks.compensate()` can request
+cancellation and start correcting successes immediately (6.7).
 
 ### ADR 4.9 — Restrict selection predicates to stable observations
 
@@ -748,9 +1007,11 @@ let approved = reviews.await(2) {
 
 **Decision.** Require a pure, deterministic, non-suspending predicate. Permit
 immutable captured data and pure named helpers. Reject mutation of external
-state, creation of operations and reads of changing state. Reading the
-candidate's committed outcome is safe. An immutable binding to another
-pending handle does not make its changing status safe to read.
+state, creation of operations and reads of changing state. Registering a
+compensation changes the operation even if the handler never runs (6.3).
+It is therefore forbidden in a predicate. Reading the candidate's committed
+outcome is safe. An immutable binding to another pending handle does not
+make its changing status safe to read.
 
 **Execution contract**
 
@@ -824,9 +1085,9 @@ can decide whether a business dependency exists between two operations.
 
 **Counterexample.** If `chargeCustomer` and `sendConfirmation` both return
 handles, writing them on consecutive lines permits the message to arrive
-before payment succeeds. Use `try await chargeCustomer(order)` first when
-confirmation depends on payment. If the helper instead waits internally and
-returns `Payment | Failure`, the calls are sequential under ADR 2. Discarding
+before payment succeeds. Use `await chargeCustomer(order) catch return`
+first when confirmation depends on payment. If the helper waits internally and
+returns `!Payment`, the calls are sequential under ADR 2. Discarding
 the payment failure is then a separate choice.
 
 ### ADR 5.2 — Permit silent discard of recoverable failures
@@ -838,14 +1099,15 @@ success. A mandatory match or propagation rule would turn an intentional
 best-effort wait into boilerplate.
 
 **Decision.** A statement may discard a failure silently, including one
-returned by an ordinary function of type `T | Failure`.
+returned by an ordinary function with return type `!T`.
 
 | Statement | Intent |
 |---|---|
 | `sendEmail(user)` | Start work and discard its handle. |
 | `let email = sendEmail(user)` | Retain a handle for later observation. |
 | `await sendEmail(user)` | Wait for resolution and discard the outcome. |
-| `try await sendEmail(user)` | Wait and return early on failure. |
+| `await sendEmail(user) catch return` | Wait and return early on failure from a fallible function. |
+| `await sendEmail(user) catch { f -> log(f.meta.id) }` | For a `*Unit` email request, wait and log any failure before continuing. |
 
 ```relang
 fn finish(user: User): Unit {
@@ -856,8 +1118,15 @@ fn finish(user: User): Unit {
 
 **Boundary.** The explicit `return unit` makes the discarded outcome clear.
 Returning `await sendEmail(user)` from a fallible entry point, including as
-its result expression, can commit `Failed`. Discarding a value does not catch
-a panic. A programmer who needs success must request it explicitly.
+its result expression, can commit `Failed`. Returning a successful fallback
+instead commits `Completed`, with the consequences for outstanding work
+in 6.2. Neither discard nor `catch` suppresses a local panic.
+
+**Compensation.** Discarding `task.compensate()` can hide a failed
+correction. Use `return task.compensate(f)` to preserve both the reason
+for failure and any errors during correction (6.4). The warning in 15.2
+concerns a failure exit with outstanding effects, a separate decision
+from discarding a result.
 
 ### ADR 6.1 — Keep ownership at execution level
 
@@ -869,6 +1138,8 @@ same code moved into a helper could change which notifications are delivered.
 
 **Decision.** Inline calls share the owning execution. A function return or
 ordinary block exit leaves work running. v0.1 introduces no lexical `scope`.
+Compensation follows the same handle across inline calls. A helper chooses
+its targets explicitly, even when it registered the handlers itself (6.3).
 
 ```relang
 let request = fetchPrimary(id) or fetchBackup(id)
@@ -883,9 +1154,9 @@ would require rules for escaping handles, shared operands, nested scopes and
 restoring the ownership hierarchy. It would still leave the signal race in
 4.4 if cleanup happened after selection.
 
-**Cost.** Moving `try` before `request.cancel()` may skip explicit cleanup on
-an early return. A long-lived caller must decide whether to retain or cancel
-unneeded operations even after a helper exits.
+**Cost.** Writing `let result = await request catch return` would skip
+`request.cancel()` on failure. A long-lived caller must decide whether to
+retain or cancel unneeded operations even after a helper exits.
 
 ### ADR 6.2 — Let existing work survive successful completion
 
@@ -896,8 +1167,8 @@ on closure. That interpretation makes a final fire-and-forget notification
 unreliable even when the entire workflow succeeded.
 
 ```relang
-fn processOrder(order: Order): Unit | Failure {
-    try await chargeCustomer(order)
+fn processOrder(order: Order): !Unit {
+    await chargeCustomer(order) catch return
     sendConfirmation(order)
     return unit
 }
@@ -931,8 +1202,10 @@ calls without a new kind of handle.
 remaining consumer. Releasing it avoids indefinite retention. A successful
 parent does not guarantee delivery of its notification. The notification can
 fail later without changing the order's result. The same survival rule applies
-to a redundant external branch of a successful `or`. Cancel it explicitly
-before returning if that matters.
+to a redundant external branch of a successful `or`. While the execution
+is live, `compensateLosers()` requests cancellation of pending registered
+losers and reverses redundant successes (6.6).
+Registration alone does not schedule corrective work at closure.
 
 **Recovery gap.** Suppose the runtime commits the confirmation intent and the
 parent's success, then crashes before the first send. The draft's live-owner
@@ -940,6 +1213,325 @@ check would block dispatch after restart. The revised runtime contract must
 identify which work can still run, how retries are authorized, and who tracks
 its outcome. ADR 13.2 proposes a protocol that preserves the closed parent
 and the safeguards on uncertain external effects.
+
+## 6. Compensation
+
+### ADR 6.3 — Register compensation on the original handle
+
+**Status — User-validated.**
+
+**Problem.** Canceling a request cannot release a seat the airline has
+already booked. The corrective operation needs the booking reference,
+which may arrive after the code that started the request has returned.
+
+**Decision.** `task.compensateWith { ... }` registers a handler on the
+logical operation and returns the same `*T` handle. The handler receives
+the successful value as `it` or through an explicit parameter. It runs only
+on an explicit compensation request. The handler yields an awaitable
+so the runtime can start several corrections before waiting.
+
+```text
+*T.compensateWith(handler: (T) -> *U) -> *T
+```
+
+```relang
+fn reserve(trip: Trip): *Flight {
+    return bookFlight(trip).compensateWith { cancelFlight(it.id) }
+}
+
+fn abandon(flight: *Flight): !Unit {
+    return flight.compensate()
+}
+```
+
+Here `cancelFlight` is an airline action that reverses a confirmed booking.
+Calling `flight.cancel()` only requests cancellation of pending work (4.6).
+Calling `flight.compensate()` requests cancellation if still pending and
+invokes `cancelFlight` if the booking succeeds. Registration alone does
+neither. A later `await flight` still yields the original outcome.
+Choose an action whose success confirms the correction. As with other
+actions, a domain refusal returned as data does not become a `Failure`
+automatically (3c.1).
+
+**Ownership.** The association survives aliases, list extraction and inline
+calls in the same execution. A helper can compensate a handle it receives.
+Passing it gives the helper no authority over unrelated registrations.
+A live handle cannot cross `spawn`. Passing a booking ID to a child conveys
+only the ID. The parent retains its registration.
+
+**Why.** A function-local stack would lose the association when `reserve`
+returns. A shared stack would let one helper reverse another helper's work.
+Explicit receivers make the target visible without a `Saga` object, a
+`commit` statement or automatic compensation on return. A warning about
+an overlooked registration is a separate tooling proposal (15.2).
+
+### ADR 6.4 — Preserve the original failure when compensating
+
+**Status — User-validated.**
+
+**Problem.** If confirmation fails and the refund also fails, returning
+only the refund error loses the reason the workflow stopped. Returning
+only the first error hides the outstanding charge.
+
+**Decision.** Compensation calls can suspend (2). Each call waits for all
+targeted operations and their required corrections to settle, even after
+one correction fails. Failure or effective cancellation of a forward
+operation adds no compensation error. The same two forms apply to a
+handle, a composite or a list of handles.
+
+| Call | Result type | All corrections succeed or none apply | One or more corrections fail |
+|---|---|---|---|
+| `target.compensate()` | `!Unit` | `unit` | `CompensationFailed` with `original = none` |
+| `target.compensate(f)` | `Failure` | The exact input failure `f` | `CompensationFailed` with `original = f` |
+
+```relang
+let flight = reserve(trip)
+let ticket = await flight catch return
+let room = await bookHotel(trip) catch { failure ->
+    return flight.compensate(failure)
+}
+```
+
+The second form always yields a `Failure` value. The explicit `return`
+exits the function. Use the first form for a business decision such as
+abandoning a booking without an infrastructure failure.
+
+```relang
+type CompensationFailed : Failure {
+    meta: FailureMeta
+    original: Failure?
+    failures: [CompensationError]
+}
+
+type CompensationError {
+    operationId: String
+    cause: Failure
+}
+```
+
+**Invariants.** For each call with errors, the runtime constructs one
+`CompensationFailed` with fresh metadata and a nonempty `failures` list.
+Each entry identifies the forward operation by `operationId` and preserves
+the corrective operation's failure in `cause`. Preserve each failure's
+identity, metadata and complete cause tree (7.3). Report errors
+in source order, independent of dispatch or completion order. No live
+handles enter the failure value.
+
+**Why.** One aggregate shape covers one failed refund and a whole batch.
+The caller can match `CompensationFailed` to identify incomplete recovery.
+Using `catch return` on the first failed correction would skip other work
+and could replace the original failure.
+
+### ADR 6.5 — Compensate successful effects throughout a composition
+
+**Status — User-validated.**
+
+**Problem.** An `and` can fail while an operand is pending. An `or` can
+succeed even though two providers eventually confirm the same trip.
+The composite result alone cannot identify every effect to reverse.
+
+**Decision.** Each explicit compensation call selects distinct operations
+with registered handlers. For `group.compensate()` and `group.compensate(f)`,
+traverse the entire `and` or `or` graph, including the winner of a race and
+the descendants of failed composites. Apply the exclusions in 6.6 for
+`compensateLosers()`. Composition itself never starts compensation.
+
+At the start of the call, request best-effort cancellation of all pending
+targets in one durable step (6.8). Start correcting known successes
+immediately, subject to the concurrency limit in 6.7.
+Observe each remaining target independently. A late success becomes
+eligible as soon as it resolves, even while other cancellation requests
+are outstanding. Only completion of the call requires every outcome (6.4).
+
+```relang
+fn bookTrip(trip: Trip): !Booking {
+    let flight = bookFlight(trip).compensateWith { cancelFlight(it.id) }
+    let hotel = bookHotel(trip).compensateWith { cancelHotel(it.id) }
+    let car = bookCar(trip).compensateWith { cancelCar(it.id) }
+    let booking = flight and hotel and car
+
+    let (f & h & c) = await booking catch { failure ->
+        return booking.compensate(failure)
+    }
+    return await confirmBooking(f, h, c) catch { failure ->
+        booking.compensate(failure)
+    }
+}
+```
+
+| Forward operation | Effect of a full compensation request |
+|---|---|
+| Successful with a handler | Supply the recorded success value to the handler. |
+| Pending with a handler | Request cancellation immediately. Compensate a late success. |
+| Outcome unknown | Reconcile before deciding whether the effect occurred (6.8). |
+| Failed or effectively canceled primitive | Skip its handler. |
+| Unregistered primitive | Leave it alone, including if still pending. |
+| Shared or previously visited operation | Deduplicate cancellation requests and reuse the same logical correction. |
+
+**Example.** All three requests have started. The car fails first.
+
+| Time | Event | Workflow response |
+|---|---|---|
+| 100 ms | The join resolves to `AndFailed`. | The handler calls `booking.compensate(failure)` and requests cancellation of flight and hotel. |
+| 300 ms | The hotel succeeds despite cancellation. | Start `cancelHotel` immediately, while the flight is pending. |
+| 400 ms | `cancelHotel` succeeds. | Record the correction and keep observing the flight. |
+| 500 ms | The flight fails. | Skip `cancelFlight` and return the original `AndFailed`. |
+
+If flight cancellation takes effect, skip `cancelFlight`. If the flight
+succeeds despite cancellation, run `cancelFlight`. If both corrections
+fail, report the flight error before the hotel error in source order (6.4).
+
+**Why.** Canceling an unsent booking can avoid a charge and a refund.
+A cancellation request can also lose a race with the provider. A second
+fail-fast `and` over the corrections could return with a refund outstanding.
+An `or` would stop at the first success. The original join decision stays
+final throughout recovery.
+
+### ADR 6.6 — Preserve the winning path when compensating losers
+
+**Status — User-validated.**
+
+**Problem.** After a successful race a customer wants to keep one booking.
+A full compensation would cancel that booking along with the redundant ones.
+
+**Decision.** `race.compensateLosers()` is an explicit, suspending operation
+returning `!Unit`. For a successful `or`, preserve the effects required by
+the recorded winning path. Exclude those identities from both cancellation
+and compensation. Request cancellation of pending registered losers and
+compensate redundant successes, including late ones (6.5). On error return
+`CompensationFailed` with `original = none` and leave the winner intact.
+
+```relang
+let race = (flight and hotelA) or (flight and hotelB)
+let booking = await race catch { failure ->
+    return race.compensate(failure)
+}
+race.compensateLosers() catch return
+return booking
+```
+
+**Shared work.** Suppose the first branch wins. Both paths use the same
+`flight` handle. Protect its identity and `hotelA` before traversing the
+other branch. Request cancellation if `hotelB` is pending. Only a
+confirmed booking needs `cancelHotel`. If the caller later
+compensates the whole race, include the flight and both hotels, reusing
+any previous correction of `hotelB`.
+
+| Race | Recorded outcome | Corrections with `compensateLosers()` | Corrections with `compensate()` |
+|---|---|---|---|
+| `a or b` | A wins, B succeeds late | B | A and B |
+| `a or b` | A wins, B fails | No work | A |
+| `a or b` | Both primitives fail | No work | No work |
+| `(flight and hotel) or package` | Flight succeeds, hotel fails, package wins | Flight | Flight and package |
+
+**Why.** For a winning `and` both operands contribute. For a winning `or`
+follow the committed choice recursively. Subtract the protected identities
+from the reachable targets before dispatch. A failed branch can contain
+real bookings. Equal payloads do not establish sharing. Work shared with
+an unrelated graph remains the caller's responsibility (4.5).
+
+### ADR 6.7 — Compensate in parallel and sequence calls explicitly
+
+**Status — User-validated.**
+
+**Problem.** The earlier rule visited a list in reverse order. A pending
+shipment could delay an independent refund. List position alone cannot
+tell the runtime which effects depend on each other.
+
+**Decision.** Within one call, compensate eligible targets in parallel by
+default. This applies to lists and composites alike. Start each correction
+as soon as its forward success is known, subject to the supplied limit and
+runtime capacity. Source order determines how errors are reported (6.4).
+
+| Call | Execution |
+|---|---|
+| `[stock, payment, shipment].compensate()` | All three corrections can overlap. The mixed list uses the widening proposed in 10.3. |
+| `[a, b and c].compensate(f)` | A, B and C can overlap. Preserve `f` under 6.4. |
+| `reservations.compensate(concurrency: 3)` | Run up to three corrections at a time. |
+| `reservations.compensate(f, concurrency: 1)` | Run one ready correction at a time, preserving `f`. |
+
+**Bounded work.** A list's `concurrency` limits active corrections.
+Pending forward operations and cancellation requests consume no slots.
+Even at one slot, request cancellation of all pending targets at entry.
+If A is pending and B has succeeded, `[a, b].compensate(concurrency: 1)`
+can correct B immediately. The limit alone gives no ordering guarantee.
+
+**Sequencing.** Write separate statements when payment must be compensated
+before shipment and insurance. Each statement waits for its own call.
+
+```relang
+payment.compensate()
+(shipment and insurance).compensate()
+```
+
+The second call requests cancellation of its pending targets only when
+it begins. Shipment and insurance can then be compensated concurrently.
+The first statement discards its result (5.2), so even a failed refund
+allows the second call to run. Use `catch return` on the first call if a
+failed refund must stop the sequence.
+
+To attempt both steps and preserve the original failure, pass the failure
+returned by each call to the next.
+
+```relang
+let afterPayment = payment.compensate(failure)
+return (shipment and insurance).compensate(afterPayment)
+```
+
+If both steps fail, the second `CompensationFailed.original` holds the
+first aggregate, which retains `failure`. Within each call, independent
+errors remain together in its `failures` list.
+
+**Why.** Ordinary control flow already expresses dependencies. To undo
+three operations in strict reverse order, call `shipment.compensate()`,
+`payment.compensate()` and `stock.compensate()` in that order. Reversing
+a list changes its positions without sequencing the corrections.
+
+### ADR 6.8 — Resume compensation under its original identity
+
+**Status — User-validated.**
+
+**Problem.** A worker can stop after a refund is sent but before its reply
+is recorded. Issuing another refund after restart could credit the same
+charge twice.
+
+**Decision.** Persist the handler association, the values it needs and
+the forward identity. For a creation with an attached handler, commit the
+registration with the forward intent before dispatch. Registration on an
+existing handle cannot retroactively protect an earlier dispatch.
+
+**Starting compensation.** Atomically record the compensation request,
+the distinct target identities and all required cancellation requests
+before dispatching corrections. Serialize this transition with forward
+dispatch and resolution (4.6). A crash cannot leave a recorded compensation
+request without its cancellations. Recovery still checks for late successes.
+
+Preserve the following across suspension and recovery.
+
+1. The current call and its continuation, graph edges, protected winners,
+   original failure if supplied, source order and any concurrency limit.
+2. Each target's cancellation status, eligibility, handler progress,
+   occupied slot and corrective operation identity. Commit corrective
+   intent and the continuation together before sending.
+3. Resolved corrections and accumulated failures. Reuse an existing
+   correction across aliases, repeated calls and restarts, including a
+   previously recorded failure. Resume unfinished work under the same ID.
+
+**Recovery.** Apply the [delivery rules](relang-spec-v0.1-canonique.md#92-recovery-by-operation)
+to both the forward action and its correction. A timeout alone cannot
+establish that a charge or refund did not happen. While delivery remains
+uncertain, `Suspended(OutcomeUnknown)` blocks workflow progress. A new
+physical attempt requires the usual evidence or safe repetition guarantee
+and must respect the saved policy.
+
+**Boundary.** Registration authorizes no automatic action at closure.
+An explicit call can suspend before the function returns. Host
+cancellation and a local panic retain their terminal rules (3c.5, 6.2).
+Reconcile outstanding evidence without reopening the execution.
+
+**Why.** Identity deduplication gives one logical correction per target.
+Physical delivery still depends on the provider. A resumed worker must
+distinguish a saved result from an uncertain send.
 
 ## 7. Awaitable metadata and failure causes
 
@@ -961,7 +1553,9 @@ selected.createdAt == request.createdAt     // true
 **Decision.** Give every logical operation, including each composite, its own
 unique immutable `id` and immutable `createdAt`. Preserve both across checkpoints
 and recovery. Parameters, annotations, aliases and collection extraction keep
-the same access.
+the same access. `compensateWith` preserves both fields. The corrective
+operation has its own identity so a refund can be traced separately from
+the charge (6.4, 6.8).
 
 **Why.** Equality alone suffices for branching but cannot provide a stable log
 correlation key. Primitive-only metadata complicates generic observation and
@@ -1002,7 +1596,8 @@ most common uses of the helper.
 **Cost.** A caller receiving only a composite from another function cannot
 recover its live branches. This matters when an `and` fails while another
 branch is pending. The runtime must still retain graph edges for coordination,
-recovery and recursive cancellation through resolved composites.
+recovery, recursive cancellation and compensation, including the winning
+path through resolved composites (6.5–6.6).
 
 ### ADR 7.3 — Preserve the causal structure of composite failures
 
@@ -1038,6 +1633,11 @@ AndFailed
     └── causes[1]  ActionFailed    (backup)
 ```
 
+**Handling.** On the awaited join, `catch return` propagates the entire
+`AndFailed` value. A handler `catch { f -> ... }` can instead narrow `f`
+to `AndFailed` and inspect `f.cause` to reach the nested `OrFailed`. Its
+causes remain in operand order.
+
 **Why.** Using a list in both variants would allow an empty or multi-cause
 `AndFailed` even though exactly one failure decides the join. Propagating
 that first failure unchanged would erase the join's identity and metadata.
@@ -1054,6 +1654,11 @@ Keeping only metadata would force callers to retrieve out-of-band diagnostics.
    A parent observing the child failure receives a `FunctionFailed` whose
    `cause` is the tree above. No live handles cross that boundary.
 
+**Compensation.** If the caller passes this `AndFailed` to `compensate`,
+a successful correction returns the same tree. A failed correction adds
+a `CompensationFailed` wrapper (6.4). Its `original` holds the entire
+tree. Each corrective failure has its own cause tree. Appending those
+failures to `OrFailed.causes` would change the recorded race outcome.
 
 ## 8. Bounded concurrency
 
@@ -1129,7 +1734,7 @@ for request in requests {
 }
 ```
 
-**Why.** Returning `[U | Failure]` would make this operation an exception to
+**Why.** Returning `[!U]` would make this operation an exception to
 the selection model in 4.2. The extra `await` in the loop makes outcome
 extraction explicit and does not suspend again. Failed operations remain
 available for inspection alongside successful ones.
@@ -1159,7 +1764,9 @@ equal response bodies remain distinct.
 meaning of `await` inside the method name and breaking the equivalence above.
 Keep one rule for completion order. A concurrency limit can change the observed
 order by changing when work starts. A caller needing positional correspondence
-must preserve that association separately.
+must preserve that association separately. If the returned handles have
+registered handlers, their corrections can overlap. Use separate calls
+for dependencies (6.7).
 
 ## Proposed decisions
 
@@ -1254,6 +1861,13 @@ waiting to create its own second operand. A provider-wide bound belongs in
 the dispatch policy (13.1). To bound individual requests in source, return
 one freshly created primitive per input and start no other work in the helper.
 
+**Compensation.** Apply `tasks.compensate(concurrency: k)` to distinct
+active corrections across the whole target graph (6.7). Reserve a slot
+when starting a handler and release it when its returned handle settles.
+For `[a, b and c]` with a limit of two, at most two of the three corrections
+can be active. A pending forward handle consumes no slot. The runtime
+can still request every required cancellation immediately.
+
 ### ADR 8.6 — Validate concurrency separately from a selection count
 
 **Status — Proposed by Codex.**
@@ -1274,6 +1888,11 @@ urls.mapAwait(10) { fetch(it) }  // []
 urls.mapAwait(0) { fetch(it) }   // Panic, no invocation
 ```
 
+**Compensation.** Validate a supplied positive `Int` before requesting
+cancellation or starting any correction. Omitting `concurrency` places
+no per-call limit on parallel compensation (6.7). An empty list follows
+the no-work case in 6.4.
+
 **Why.** Zero as a sentinel for unbounded work turns a configuration mistake
 into maximum load. Zero as a valid slot count cannot make progress on nonempty
 input. Rejecting invalid configuration uniformly also keeps a production bug
@@ -1290,7 +1909,11 @@ handle. Only the first case supplies an item for the result list.
 **Decision.** Wait for every distinct returned handle. Include unsuccessful
 and canceled handles in the ordinary chronological result. Continue admitting
 inputs after a failed resolution. Require the transformation to yield `*U`.
-A body yielding `*U | Failure` needs an explicit choice in the enclosing code.
+A body yielding `!*U` can fail before producing a handle. If `start(it)`
+has that type, `start(it) catch backup(it)` supplies the required `*U` when
+`backup` returns a handle. A later failure of that handle remains a batch
+outcome. Use `start(item) catch return` in an explicit loop to propagate
+a startup failure out of the function (9.1).
 A panic terminates the execution. Host cancellation stops new admissions.
 Neither case returns a partial list.
 
@@ -1325,13 +1948,16 @@ same suspension when hidden inside a named helper.
 transformations, including direct `await`. Require exactly one result of the
 expected type for each normal invocation. Allow body-local variables and
 capture only immutable bindings. Reject writes to enclosing bindings and nonlocal
-`return`, `break`, `continue` or propagating `try` in an inline transformation.
-Use an explicit loop for those transfers of control. A named helper retains
-its own function boundary and may handle or propagate a failure there.
+`return`, `break` or `continue` in an inline transformation. This rules
+out both `catch return` and `catch { f -> return f }` (3b.3). Local recovery
+with a fallback value or a handler that yields a value is allowed. Use a
+loop for early exit from the enclosing function. A named helper retains
+its own function boundary and can use `catch return` there.
 
 ```relang
 let handles = urls.map { fetch(it) }             // Starts each request in turn
 let outcomes = urls.map { await fetch(it) }      // Waits inside each invocation
+let pages = urls.map { await fetch(it) catch cachedPage(it) }
 let done = urls.mapAwait(3) { fetch(it) }        // Up to three pending handles
 ```
 
@@ -1340,7 +1966,7 @@ Direct and wrapped waits now have the same sequencing. The second example
 does not overlap requests. A `mapAwait` body that waits for a lookup before
 returning a request can likewise leave slots idle. Show suspension at the call
 site through the LSP. Reject `urls.mapAwait { await fetch(it) }` because the
-extracted outcome has type `HttpResponse | Failure` and the call requires a handle.
+extracted outcome has type `!HttpResponse` and the call requires a handle.
 
 **Recovery.** Preserve the index, completed prefix, body locals and pending
 call frames. Restarting an interrupted traversal at index zero could recreate
@@ -1358,9 +1984,10 @@ an earlier match skips later calls.
 **Decision.** For `filter`, `find`, `any`, `all`, `reduce` and `sortedBy`, allow
 pure calculations and read-only inspection of the current handle element.
 Apply the capture and control-flow restrictions from 9.1.
-Reject starting or canceling work, logging, external mutation, clock or random
-reads and suspension, including through helpers. Pass accumulation explicitly
-through the reducer result. Evaluate in input order once per visited position,
+Reject starting or canceling work, registering or executing compensations,
+logging, external mutation, clock or random reads and suspension, including
+through helpers. Pass accumulation explicitly through the reducer result.
+Evaluate in input order once per visited position,
 short-circuit `find`, `any` and `all` as before, and cache each sort key once.
 Preserve input order for equal keys.
 
@@ -1391,10 +2018,22 @@ Looking only at whether a binding uses `let` misses that difference.
 **Decision.** Track which parameters a helper observes and whether it can
 suspend, start work, mutate external state or consult changing data. Propagate
 the information through calls, including recursive groups until the summaries
-stabilize. Permit observation in a selection predicate only when the observed
-handle is provably the current resolved candidate, including a direct alias.
-Immutable metadata such as `id` is stable for any handle. Treat unknown
-effects conservatively at a restricted call site.
+stabilize. Include the effects of every fallback or handler even when it
+rarely runs. Check `catch return` as an early return in its own function.
+Permit observation in a selection predicate only when the observed handle
+is provably the current resolved candidate, including a direct alias.
+Immutable metadata such as `id` is stable for any handle.
+Treat unknown effects conservatively at a restricted call site.
+
+**Deferred handlers.** `compensateWith` changes the registration at the
+call site. Its handler starts work later, unlike the immediate lambdas in
+the [draft](relang-lambdas-proposal.md). Require immutable, checkpointable
+captures and retain them by value. Check the handler against the successful
+payload type at registration. Require it to yield an awaitable without
+suspending or returning from the enclosing function. This lets the runtime
+invoke handlers in turn and overlap the returned work (6.3, 6.5). A named
+child can perform a longer corrective workflow under the usual transfer
+rules.
 
 ```relang
 fn succeeded(t: *Review): Bool = t.isSucceeded
@@ -1494,7 +2133,7 @@ let first = inputs.await(1)[0]               // *(User | Timestamp)
 if first == deadline {
     return Timeout
 }
-return try await request                     // User on success
+return await request                         // !User
 ```
 
 **Decision.** For a nonempty list literal of handles, infer a handle to the
@@ -1505,10 +2144,16 @@ produced by the arms of a transformation. An empty list needs an expected type.
 
 **Consequences.** Two handles can be compared by identity regardless of their
 success types. Equality supplies a Boolean, without narrowing the result type
-of `first`. Await the original variable for a precise type. Structural equality
-of otherwise comparable products, records and collections uses identity at
-handle positions. A handle anywhere in the type still prevents transfer across
-an execution boundary.
+of `first`. Here `await first` yields `!(User | Timestamp)`. Await the original
+`request` for the precise type `!User`. Structural equality of otherwise
+comparable products, records and collections uses identity at handle positions.
+A handle anywhere in the type still prevents transfer across an execution
+boundary.
+
+**Compensation.** Widening `[stock, payment, shipment]` in 6.7 preserves
+each registration. A handler attached before widening still receives its
+original success type. The list stores handles and can reverse their
+effects without extracting a common payload.
 
 **Why.** Wrapping each branch in a distinct record would add work just to
 identify a winner. Erasing to `Any` would lose exhaustiveness. Widening keeps
@@ -1525,8 +2170,9 @@ notation. Supporting both indefinitely would create two spellings for every
 diagnostic example.
 
 **Decision.** Use the following read-only properties on any `*T`. Retain
-`cancel()` and collection `await(...)` as calls. Keep `isResolved` as the term
-for a terminal handle. `Completed` already names successful execution closure.
+`cancel()`, collection `await(...)`, `compensateWith`, `compensate` and
+`compensateLosers` as calls. Use `isResolved` for a terminal handle.
+`Completed` already names successful execution closure.
 
 | Property | Type | Meaning |
 |---|---|---|
@@ -1617,11 +2263,15 @@ hide the complete public contract. Here adding `Deferred` to the domain makes
 the incomplete `match` a compile error. The cross-check catches a stale header
 before any workflow runs.
 
-**Coverage.** Check normalized alternatives after expanding aliases and
-optionals. A whole-group arm covers its remaining variants. Group membership
-and explicit variants must not count twice. A final `_` deliberately accepts
-future variants. Do not silently add it as a fix. Subjectless matches still
-need their final fallback.
+**Coverage.** Check normalized alternatives after expanding aliases, optionals
+and `!T` (3b.1). Matching `!Decision` requires covering `Failure` as well as
+the decision variants. A whole-group arm covers its remaining variants.
+Count each variant once even if the group and the variant both appear in
+the union. A final `_` deliberately accepts future variants. Do not silently
+add it as a fix. Subjectless matches still need their final fallback.
+Include `CompensationFailed` (6.4) in the sealed `Failure` membership
+list. `CompensationError` is a detail record. Adding it as another
+failure variant would require an extra, unreachable match arm.
 
 ### ADR 11.2 — Destructure records by field name in match arms
 
@@ -1696,17 +2346,51 @@ Preserve partial arguments across suspension. An object literal such as
 **Problem.** `await` is both a prefix token and a collection member name.
 Optional indexing and navigation also overlap at the closing bracket.
 
-**Decision.** Permit `await` specifically as a member after a dot. Keep prefix
-`await` and `try` at the same loose precedence, nesting from the right. Keep
-each safe operator at the precedence of its strict counterpart. Lex `?.` as
+**Decision.** Permit `await` specifically as a member after a dot. Nested
+prefix `await` operators group from the right. Keep each safe operator
+at the precedence of its strict counterpart. Lex `?.` as
 a unit. Attach a bare index or slice suffix `?` only to its closing bracket.
-A postfix `!` always binds to its immediate operand before prefix operators.
+In expressions, postfix `!` binds to its immediate operand before prefix
+operators.
+
+**Failure handling.** Parse `catch` as the loosest operator, below `await`
+and `??`. Group successive handlers from the left. A leading `catch` can
+continue the preceding expression on the next line. After `catch`, consume
+the single token `return` for propagation (3b.3). It takes no argument.
+Require a new line before a separate statement immediately following
+`catch return`. Otherwise `catch return default` could silently start a
+second statement with `default`. Ordinary `return` statements keep their
+existing syntax. There is no prefix `try` operator.
+
+In the local forms (3b.2), `{ name -> ... }` introduces a handler with one
+binding. Other fallbacks are ordinary expressions, including identifiers
+such as `default`, literals such as `none` and object literals.
+
+**Type syntax.** Parse the `!` from 3b.1 and the handle prefix `*` from
+right to left, before the optional suffix `?`, product `&` and union `|`.
+Use parentheses to apply a prefix to a whole product or union. Keep the
+removed cast spelling `as!` reserved for a migration diagnostic (3c.2.4).
+Otherwise an old `payload as! User` could parse as `payload as !User`.
 
 | Source | Reading |
 |---|---|
-| `try await a or b` | `try (await (a or b))` |
+| `!User?` | `(!User)?`, equivalent to `!(User?)` after union normalization |
+| `!*User` | `!(*User)` |
+| `*!User` | `*(!User)` |
+| `!A & B` | `(!A) & B`. Write `!(A & B)` for a fallible product. |
+| `(payload as? User)!` | Force the optional result of the cast |
+| `await a or b catch return` | `(await (a or b)) catch return` |
+| `await a catch await b catch c` | `((await a) catch (await b)) catch c` |
+| `await a catch await b catch return` | `((await a) catch (await b)) catch return` |
+| `await a catch return catch b` | Reject the second `catch`. The first leaves no failure to handle. |
+| `await (start() catch return)` | Return early if startup fails. Otherwise await the handle. |
+| `(findName(id) catch "Offline") ?? "Guest"` | Handle failure first, then absence. |
+| `await a catch { f -> report(f) }` | Bind `f` only in the failure branch of `(await a)`. |
+| `await book().compensateWith { undo(it.id) } catch return` | Attach the handler to the handle before awaiting. The trailing lambda binds `it`. |
+| `await group catch { f -> return group.compensate(f) }` | The handler binds `f`. The correction finishes before the return. |
+| `[a, b and c].compensate(f, concurrency: 2)` | One call on two list entries with up to two active corrections across A, B and C. |
 | `await task!` | `await (task!)` for an optional handle |
-| `(try await task)!` | Propagate failure, then force an optional success |
+| `(await task catch return)!` | Propagate failure, then force an optional success |
 | `tasks.await(2) { it.isSucceeded }` | One collection call with a trailing predicate |
 | `items[i]?.name` | Strict index followed by optional navigation |
 | `(items[i]?)?.name` | Safe index followed by optional navigation |
@@ -1717,6 +2401,8 @@ would bring back the exception removed in 3a. If `task` is a plain handle,
 reject `await task!` and explain both possible intentions. Parentheses are
 the explicit way to change the grouping. Keep the draft's same-line rule for
 an index or call suffix and apply the existing binary minus line rule to `-?`.
+In 6.7, the opening parenthesis on the line after `payment.compensate()`
+starts a new statement.
 
 
 ## 13. Language semantics and runtime policy
@@ -1739,13 +2425,15 @@ allow one attempt. A later policy change applies to new operations.
 |---|---|
 | One logical identity and at most one observed terminal outcome | Provider, transport and worker placement |
 | Input admission and completion order under 8.4 and 4.8 | Dispatch quotas and queue scheduling |
+| Immediate cancellation requests, parallel compensation, explicit sequencing and error order (6.4–6.8) | Provider capacity and physical overlap within those constraints |
 | No unsafe repeat of an uncertain effect | Permitted retries, attempt limit and backoff within that constraint |
 | Observable timeout, cancellation and parent closure semantics | Configured deadline and provider cancellation mechanism |
 
 **Example.** A provider quota of two can delay dispatch even for
 `urls.mapAwait(10) { fetch(it) }`. A configured retry can issue another physical
 attempt under the same ID. Calling `fetch(it)` again creates a new logical
-operation. A workflow timer winning selection never grants retry permission.
+operation, including when that call is a `catch` fallback. A workflow timer
+winning selection never grants retry permission.
 
 **Why.** Embedding provider policy into each workflow would couple source to
 deployment. Leaving all behavior to the host would make portable recovery
@@ -1788,9 +2476,12 @@ saved budget and deadline in every case.
 
 **Boundary.** A live workflow blocked on `OutcomeUnknown` still cannot execute
 a return. Uncertainty discovered after successful closure belongs to the
-remaining work. `Failed`, `Canceled` and `Panicked` request cancellation
+remaining work. Registering a handler leaves the corrective request
+unissued. A late success after closure never starts a correction.
+`Failed`, `Canceled` and `Panicked` request cancellation
 atomically, suppress new dispatch and retain evidence of earlier sends.
-An earlier explicit cancellation request also blocks fresh attempts. Continue
+An earlier cancellation request, including one issued by compensation,
+also blocks fresh attempts of the targeted forward operation. Continue
 tracking outstanding work independently of the closed parent result and
 expose its status by operation identity. Retain essential evidence while
 delivery is unresolved, even if ordinary logs expire.
@@ -1809,7 +2500,7 @@ needs an absent source. Removing `awaitables()` makes stable correlation even
 more valuable when a failure travels between executions.
 
 **Decision.** Require `FailureMeta.sourceId: String` for each new runtime
-failure. It identifies the originating handle at that boundary. Keep
+failure. It identifies the originating operation at that boundary. Keep
 `meta.id` as the distinct failure identity and preserve `meta.execution` and
 `failedAt`. Propagating inline preserves all four. An aggregate or child
 wrapper gets its own metadata and preserves the nested causes from 7.3.
@@ -1818,6 +2509,17 @@ wrapper gets its own metadata and preserves the nested causes from 7.3.
 FunctionFailed    sourceId = parent spawn S
   AndFailed       sourceId = child join J
     ActionFailed  sourceId = child action A
+```
+
+**Compensation.** Give the suspending compensation call an internal
+operation ID, even when its receiver is a list. Keep the failed
+confirmation, the original charge and the refund distinguishable (6.4).
+
+```text
+CompensationFailed                 sourceId = compensation K
+  original: ActionTimedOut         sourceId = confirmation F
+  failures[0]                   operationId = charge C
+    cause: ActionFailed            sourceId = refund R
 ```
 
 **Why.** Replacing every source with S would lose the failing operation.
@@ -1846,10 +2548,19 @@ of a particular keyword or from the worker currently running the code.
 | Change | Migration check |
 |---|---|
 | A reassigned `let` becomes immutable | Find writes and change only bindings that require `var`. |
-| Old `await t!` propagated failure | Inspect the old parse and operand type. Use `try await t` for failure propagation and update the enclosing return type. |
+| Old `await t!` propagated failure | Inspect the old parse and operand type. Use `await t catch return` for propagation and ensure the enclosing return type admits `Failure`. |
+| Earlier ADR examples used prefix `try` | Replace `try e` with `e catch return`, preserving the operand and grouping. For example, `(try await t)!` becomes `(await t catch return)!`. Leave identifiers named `try` alone. |
+| Old `as!` propagated conversion failure | Review the mismatch path. Use `as?` for absence or `as` for an invariant. Never reinterpret the old suffix as a type prefix. |
+| `catch` becomes a keyword | Rename existing identifiers called `catch` and their references. Existing `match` handlers remain valid. |
+| `CompensationFailed` joins `Failure` | Recheck exhaustive matches and failure decoders. Preserve the optional original and every correction error. |
+| A workflow adds `compensateWith` | Keep the handle and register before dispatch. Review which failure exits should invoke compensation. Never insert an external correction automatically. |
 | Brace construction becomes a named call | Convert only resolved constructors. Leave trailing lambdas, declarations and binding patterns intact. |
-| Automatic cancellation disappears | Identify private races needing cleanup. Inserting `cancel()` after selection cannot restore atomic withdrawal. |
+| `and` and `or` lose automatic cancellation on resolution | Identify private races needing cleanup. Inserting `cancel()` after selection cannot restore atomic withdrawal. |
+| Earlier examples compensated lists in reverse order | Split dependent corrections into separate calls in the required order. Check when each call requests cancellation. A limit of one cannot enforce that order. |
 | Terminal policy changes | Inspect abandoned effects on success and decide which require explicit cancellation before returning. |
+
+Existing `T | Failure` annotations remain valid. Adopting `!T` alone requires
+no state conversion. The version checks in 14.2 still apply.
 
 **Why.** A permanent compatibility mode would double the cases for every
 subsequent change. A blind rewrite can silently alter business behavior.
@@ -1890,6 +2601,9 @@ execution.
 for changes to persisted fields and invariants. Test older and newer readers,
 crashes at the transition and safe refusal. In particular, account for changed
 failure variants, resolution order, predicate progress and surviving intents.
+Include saved handlers and captures, protected winning paths, cancellation
+requests, active correction IDs and progress between calls (6.8) in
+compatibility checks.
 General migration and repair of a panicked execution remain deferred under 3c.3.
 
 ## 15. Diagnostics and developer tooling
@@ -1931,8 +2645,8 @@ example illustrates message content and does not allocate a new code.
 **Status — Proposed by Codex.**
 
 **Problem.** A developer reading `load(url)` cannot tell from its spelling
-whether it suspends. A quick fix that inserts `try` or `!` can change a
-workflow's terminal outcome.
+whether it suspends. A quick fix that inserts `catch return`, a fallback
+or postfix `!` can change a workflow's terminal outcome.
 
 **Decision.** Expose inferred return type, possible suspension and purity in
 hover information. Explain conditional reads such as a helper observing its
@@ -1943,10 +2657,27 @@ and inferred collection types. Preserve readable source without an editor.
 |---|---|
 | `var` never reassigned | Warn and offer a proven-safe change to `let`. |
 | `await task!` with `task: *User` | Identify the invalid unwrap. Show where the `!` binds and explain failure propagation separately. |
-| `try` inside a function returning only `User` | Show the missing `Failure` alternative and the choice to handle it locally or change the signature. |
+| `catch return` inside a function returning only `User` | Point to `return`. Explain that the function would return a failure. Suggest a local fallback or changing the signature to `!User`. |
+| `result catch return default` | Point to `default`. Use `catch default` to continue with that value or `catch { f -> return default }` to exit with it. |
+| `await group catch return` with a compensable sibling | Warn at the return and point to the registration. Show `catch { f -> return group.compensate(f) }` for review. |
+| `task.compensateWith { await undo(it.id) }` | Explain that the handler must return a handle. Show `{ undo(it.id) }`. |
+| `result!` with `result: !User` | Point to the postfix `!`. It requires an optional. Suggest `result catch return` to propagate failure or `result catch fallback` to recover locally. |
+| `task catch fallback` with `task: *User` | Explain that the handle has no failure alternative. Show `await task catch fallback` to handle its outcome. |
+| `await a catch return catch await b` | Point to the second `catch`. Show `await a catch await b catch return` to propagate only after both operations fail. |
+| `urls.map { await fetch(it) catch return }` | Explain the nonlocal return. Suggest a loop for early exit or a local fallback for each element. |
+| `name catch "Guest"` with `name: String?` | Explain that `none` is absence. Suggest `name ?? "Guest"`. |
 | `mapAwait` transform returns an extracted response | Show the expected handle type and the inferred outcome type at the body. |
 | Incomplete sealed match | List uncovered variants and offer explicit arm stubs for review. |
 | Standalone handle or failure discarded | Remain silent under 5.1 and 5.2. |
+
+**Outstanding compensation.** Warn on an explicit or implicit failure
+return, including `catch return`, when a registered effect could remain
+uncompensated on that path. Track aliases and pending siblings. Failure of
+the first registered primitive alone leaves nothing to reverse. A later
+failure after that primitive succeeds can warrant a warning. Exclude targets
+already covered by a compensation call. `compensateLosers()` leaves the
+winner protected. A successful business return such as `Declined` needs
+application judgment. Never add a compensation call as an automatic edit.
 
 **Why.** Inference keeps common code short but moves some explanations out of
 source. A type hint is cheap. Introducing propagation, panic, cancellation,
@@ -1968,6 +2699,11 @@ cancellation requests and available cause or panic references. Distinguish a
 requested cancellation from an effective one. Keep raw payloads out of default
 diagnostics.
 
+For compensation, distinguish pending cancellation, effective cancellation
+and a late success requiring correction. Show protected identities, active
+corrections and outcomes awaiting reconciliation. Link each failed
+correction to the original failure using the distinct IDs in 13.3.
+
 ```text
 Execution E     Suspended(OutcomeUnknown)
 Selection       Timer T won
@@ -1986,12 +2722,34 @@ cannot change the workflow result or erase evidence required for safe recovery.
 The following checks connect the proposed ADRs to the user-validated behavior.
 They describe future specification and implementation work.
 
+**Open integration questions.** Define how to handle a second registration
+through an alias and a handler on a composite whose members already have
+handlers. Specify how `compensateLosers()` behaves on a non-race handle
+or before a race resolves. These cases are outside the decisions in 6.3–6.8.
+
 | Exercise | Expected observation | ADRs |
 |---|---|---|
 | Crash after starting the fourth request, before recording the lambda's return | Restore the existing request and its slot without another send. | 8.4–8.7, 9.1 |
 | Move a status test into a helper and then make it read an unrelated pending handle | The first edit preserves selection behavior. The second reports the dependency. | 4.9, 9.2–9.3, 15.1 |
 | Race two different result types and recover before extracting the result | The winning handle retains its identity and the precise original remains usable. | 4.2, 10.3–10.4 |
 | Add a sealed variant and reorder fields | Report missing variants. Named construction and field patterns preserve unaffected meanings. | 11.1–12.1 |
+| Use `!User?` and `User? \| Failure` interchangeably | Both require the same match coverage. `catch return` preserves `none` and propagates the original failure. | 3a, 3b, 3b.1, 3b.3, 11.1 |
+| Compare `catch default`, `catch guestProfile()` and `catch none` | Resolve `default` as a binding. Only failure calls the helper in the second form. The last expression yields an optional. | 3b.2–3b.3, 12.2 |
+| Resume `await a catch await b catch return` during the fallback | Reuse the backup handle. If it fails, return its failure exactly as `catch { f -> return f }` would. | 3b.2–3b.3, 6.1–6.2, 12.2 |
+| Move `catch return` from a fallible helper into an inline `map` body | Reject the nonlocal return just as for the expanded handler. | 3b.3, 9.1, 15.2 |
+| Evaluate `(findName(id) catch offline()) ?? guest()` | A present name skips both calls. Only failure calls `offline()`. A successful `none` calls only `guest()`. | 3b.1, 3b.2, 12.2 |
+| Crash during a request started by `catch { f -> ... }` | Resume the selected handler with the original failure and committed request IDs. An uncertain primary cannot start the fallback. | 3b.2, 3c.1, 13.1, 13.3 |
+| Move a panicking inline helper into a child | Local panic bypasses `catch`. A parent can recover from `FunctionPanicked` or propagate it and finish as `Failed`. | 3b.2–3b.3, 3c.2.5, 3c.4 |
+| Compare `!*User` and `*!User` and parse a former `as!` cast | Preserve the order of the prefixes. Reject the old cast without regrouping it. | 3b.1, 3c.2.4, 12.2, 14.1 |
 | Parse both optional navigation spellings and the former `await t!` | Confirm grouping by syntax before checking types. | 3a, 3c.2.6, 12.2 |
+| Register a correction, alias its handle and pass it to an inline helper | Registration keeps the ID. Either alias can request the same correction. Passing the handle to a child fails type checking. | 6.1, 6.3, 6.8, 7.1 |
+| Compare `catch return` with `catch { f -> return group.compensate(f) }` after an `and` failure in an inline helper | Only the explicit call requests cancellation of pending registered targets. Correct a late success immediately while another target is pending. Return the original `AndFailed` if corrections succeed. | 3b.3, 4.5, 6.4–6.5, 15.2 |
+| Fail two independent corrections in reverse order while a third succeeds late | Wait for all three. Keep the original failure, both forward IDs and both causes in source order. Also test the overload without an original. | 6.4–6.5, 7.3, 11.1, 13.3 |
+| Compensate losers of `(flight and hotelA) or (flight and hotelB)`, then the whole race | Exclude the shared flight and winning hotel from cancellation and correction on the first call. Reverse each successful booking once across both calls. | 4.7, 6.5–6.6 |
+| Let `package` win after only the flight succeeds in `(flight and hotel) or package` | Reach the successful flight inside the failed join. Preserve the package during loser compensation. | 6.5–6.6, 7.2 |
+| Compensate `[a, b and c]` with A pending and B and C successful | Request cancellation of A immediately. B and C can overlap by default. With one slot either can start while A is pending. | 4.8, 6.7, 8.5–8.6, 10.3 |
+| Call `payment.compensate()` then `(shipment and insurance).compensate()` | The second call requests cancellation only after the first settles. Pass failures between calls to retain both aggregates. | 2, 5.2, 6.4, 6.7, 12.2 |
+| Crash at the start of compensation with a pending alias and an unregistered sibling | Restore the call and its cancellation requests atomically. Target the alias once and leave the unregistered sibling alone. | 4.6–4.7, 6.5, 6.8 |
+| Crash after sending a refund, then retry through an alias | Reconcile the original corrective ID. Never issue a fresh refund because a reply is missing. Closure cannot start an unused handler. | 3c.5, 6.8, 13.1–13.3, 14.2 |
 | Crash before or after a notification send at successful closure | Preserve the parent's result. Distinguish safe dispatch from uncertain delivery. | 6.2, 13.1–13.2, 15.3 |
 | Restore a nested child failure from an incompatible snapshot | Refuse before dispatch and preserve the original evidence. | 7.3, 13.3, 14.2 |

@@ -16,7 +16,7 @@ your conclusions. Assess the writing of the ADRs separately.
 
 ## Review in three passes
 
-The current record spans about 13,300 words and 60 ADRs. Work through every
+The current record spans about 19,700 words and 69 ADRs. Work through every
 batch below before delivering one consolidated review. Do not pause for approval
 between batches or turn each batch into a separate report.
 
@@ -24,7 +24,7 @@ between batches or turn each batch into a separate report.
 
 Read the introduction, both indexes, revision notes and integration checklist.
 Build a coverage table from the actual ADR headings and status lines. The
-current baseline has 36 user-validated records, including the deferral in
+current baseline has 45 user-validated records, including the deferral in
 3c.3, and 24 proposals. Adapt the table if the file has changed.
 
 Evaluate the validated design on its own and then with the proposed extensions.
@@ -42,13 +42,14 @@ Revisit dependencies as needed. The last column refers to the scenarios below.
 
 | Batch | Primary ADRs | Count | Focus | Scenarios |
 |---|---|---:|---|---|
-| A | 1, 2, 3a, 3b, 3c.1, 3c.3–3c.5 | 8 | Bindings, suspension, failure boundaries and finality | 2, 6 |
+| A | 1, 2, 3a, 3b–3b.3, 3c.1, 3c.3–3c.5 | 11 | Bindings, suspension, failure boundaries and finality | 2, 6 |
 | B | 3c.2–3c.2.6, 10.5, 12.2 | 9 | Optional operations, conversions and parsing | 1 |
 | C | 4.1–4.3, 4.7–4.8, 7.1–7.2, 10.3–10.4 | 9 | Selection, identity, ordering and inferred types | 3, 4 |
 | D | 4.4–4.6, 5.1–5.2, 6.1–6.2, 7.3, 13.2–13.3 | 10 | Ownership, explicit cancellation, causes and delivery | 3, 5, 6 |
 | E | 8.1–8.7, 13.1 | 9 | Bounded work, scheduling and runtime quotas | 7 |
 | F | 4.9, 4.9a, 9.1–9.3, 15.1–15.2 | 7 | Purity, collection effects, inference and diagnostics | 4, 7 |
 | G | 10.1–10.2, 11.1–11.2, 12.1, 14.1–14.2, 15.3 | 8 | Domain modeling, refactoring, compatibility and debugging | 8, 9 |
+| H | 6.3–6.8 | 6 | Explicit compensation, shared effects, failure preservation and recovery | 5, 6, 10 |
 
 Consult only the relevant parts of the canonical specification, failure model,
 grammar and guides in `specs/v0.1/` for each question. An intentional difference
@@ -73,6 +74,8 @@ later decision already resolves it. Trace at least these interactions end to end
   cancellation and late signal delivery (B, C, D).
 - A bounded transformation returning a composite affects capacity, surviving
   work, purity checks and what the editor can explain (C, D, E, F).
+- A failed join can have late successes. Trace their compensation through
+  aliases, cancellation, failure aggregation and restart (A, C, D, G, H).
 
 Merge findings with the same root cause, retaining all affected ADR references.
 Resolve contradictory recommendations using the same developer task and
@@ -170,8 +173,12 @@ Reuse examples across sections to avoid repetition.
 
 1. Calculate an optional price, index a list and cast a payload. Compare
    `items[i]?.name` with `(items[i]?)?.name`. Include an effectful right operand.
-2. Refactor an inline fallible helper into a spawned child. Follow `try`, `!`,
-   an ignored result and a child panic through the caller's return type.
+2. Refactor an inline fallible helper into a spawned child. Compare `!T` with
+   `T | Failure`. Trace `catch return`, a fallback expression, a handler block,
+   postfix `!`, an ignored result and a child panic through the caller's
+   return type. Compare a bound value in `catch default` with a call in
+   `catch guestProfile()`. Check when the call starts and what happens if
+   it fails or suspends.
 3. Race a request against a deadline. Let the request fail first. Repeat with
    a signal arriving between selection and cancellation after a crash.
 4. Request two approvals, including a duplicate handle and a case where success
@@ -191,6 +198,12 @@ Reuse examples across sections to avoid repetition.
 9. Resume a suspended workflow after a deployment changes the compiled code or
    snapshot format. Explain what the operator can diagnose and which actions
    remain safe when a previously committed request is still outstanding.
+10. Race `(flight and hotelA) or (flight and hotelB)` using the same flight
+    handle. Let the losing hotel succeed late. Compare `compensateLosers()`
+    with full compensation. Then fail a confirmation, compensate a list
+    with and without a concurrency limit and fail two corrections out of
+    order. Check the original failure, target IDs and recovery after a crash
+    during a refund. Compare `catch return` with explicit compensation.
 
 ## Return a prioritized review
 
@@ -217,7 +230,7 @@ Keep the verdict under 200 words. Give full examples and trade-offs for the
 most consequential findings. Summarize lower-impact issues in a table with
 source references and concrete remedies. Reuse a single example when several
 ADRs contribute to the same issue. Preserve all material findings without
-repeating the batch notes or producing 60 individual summaries.
+repeating the batch notes or producing an individual summary for each ADR.
 
 Rank by consequence, frequency and how hard a mistake is to detect or recover
 from. Give priority to silent errors, lost work and unintended external effects.
