@@ -74,6 +74,25 @@ exit before shutdown hooks. The event build uses the current runtime and two sim
 with the same bytecode format, a newer patch and a different language family. The benchmark build
 also tests two different binaries bearing the same version.
 
+### Prototype format compatibility
+
+The runner needs to recover the program and runtime after a process restart. Its local store is
+separate from [worker snapshots](../../relang-core/README.md#durable-execution).
+
+- `ReLang-step/2` modules include source references for the instrumented bytecode. The loader
+  rejects earlier module formats before reading the instructions. Recompile source for new runs.
+- [StepState](../../relang-core/src/main/proto/step.proto) binds the execution ID, operation counter
+  and continuation or terminal result to the module digest. Keep the original module for each execution.
+- `ReLang-runner/1` stores the execution ID, original and last-used runtime identities, module digest
+  and serialized response. Each runtime identity includes the ABI, runtime version and library digest.
+  The catalog records the highest installed patch for each ABI and language family within a generation.
+
+Use a fresh store for this prototype. Keep an earlier store and its matching binaries together if you
+need to return to the previous build. There is no migration of suspended executions between module
+formats. Reinstalling an older patch leaves the catalog unchanged. If a selected library is unavailable,
+restore the archived bytes before resuming. [CheckVersions](tests/CheckVersions.java) exercises that
+recovery path and verifies that failed attempts leave the execution unchanged.
+
 ## Run the checkpoint benchmarks
 
 The C driver uses Apple's monotonic clock and macOS shared libraries. Put Java 25, Apple clang and Python 3 on PATH.

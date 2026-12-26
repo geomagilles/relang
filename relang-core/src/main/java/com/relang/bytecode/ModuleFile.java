@@ -33,7 +33,7 @@ import java.util.TreeMap;
 
 /** Trusted compiler output. Truffle serializes instructions, ReLang serializes constants and resume layouts. */
 record ModuleFile(String id, BytecodeCompiler.Program program) {
-    private static final String VERSION = "ReLang-step/1/truffle-25.6.5.1";
+    private static final String VERSION = "ReLang-step/2/truffle-25.6.5.1";
 
     static byte[] encode(String source, BytecodeCompiler.Program program) throws IOException {
         var bytes = new ByteArrayOutputStream();
@@ -136,6 +136,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program) {
                 out.writeInt(shape.fields().size());
                 for (var name : shape.fields()) out.writeUTF(name);
             }
+            case Source ignored -> out.writeByte(8); // All roots share the module's source.
             default -> {
                 out.writeByte(7);
                 writeBytes(out, StateValueCodec.toProto(value).toByteArray());
@@ -157,6 +158,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program) {
                 yield new RecordShape(name, List.copyOf(fields));
             }
             case 7 -> StateValueCodec.fromProto(LocalValue.parseFrom(readBytes(in)), null);
+            case 8 -> source;
             default -> throw new IOException("Invalid constant type");
         };
     }

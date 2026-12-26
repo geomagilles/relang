@@ -138,6 +138,20 @@ public class NativeInterpreterTest {
     }
 
     @Test
+    void nativeInspectorCanAttachOnResume(@TempDir Path tempDir) throws Exception {
+        var source = samplesDir.resolve("checkpoint.re");
+        var state = tempDir.resolve("debug.pb").toString();
+        var paused = runRelang(source, "--state-format", "protobuf", "--state-out", state);
+        assertEquals(EX_TEMPFAIL, paused.exitCode(), paused.stderr());
+        var resumed = runRelang("-Dpolyglot.inspect.Suspend=false", source.toString(), "--inspect", "--inspect.port", "0",
+                "--state-format", "protobuf", "--state-in", state, "--state-out", state);
+        var log = resumed.stdout() + resumed.stderr();
+        assertEquals(EX_OK, resumed.exitCode(), log);
+        assertTrue(log.contains("Debugger listening on ws://127.0.0.1:"), log);
+        assertTrue(log.contains("Result: 20"), log);
+    }
+
+    @Test
     void resumesTypedBytecodeInFreshNativeProcesses(@TempDir Path tempDir) throws Exception {
         var program = tempDir.resolve("two-awaits.re");
         Files.writeString(program, """

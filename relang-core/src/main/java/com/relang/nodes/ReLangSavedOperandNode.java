@@ -36,6 +36,7 @@ public final class ReLangSavedOperandNode extends ReLangNode {
 
         @Override
         public void assignSourceSection(SourceSection section) {
+            super.assignSourceSection(section);
             operation.assignSourceSection(section);
         }
 

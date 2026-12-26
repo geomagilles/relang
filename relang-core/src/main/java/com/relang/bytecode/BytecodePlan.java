@@ -6,6 +6,7 @@ import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeChecker.FunctionSignature;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Typed operations in evaluation order. Slots are local to a function. Positive site IDs
@@ -14,7 +15,7 @@ import java.util.List;
 record BytecodePlan(List<Function> functions) {
     static final String ENTRY = "<entry>";
 
-    record Function(String name, int parameterCount, List<Slot> slots, List<Op> body) {}
+    record Function(String name, int parameterCount, List<Slot> slots, List<Op> body, SourceSection section) {}
     record Slot(int index, String name, ReLangType type) {
         String key() {
             return name == null ? "$" + index : name;
@@ -23,6 +24,7 @@ record BytecodePlan(List<Function> functions) {
     record Site(int id, SourceRange span, List<Slot> saved) {}
 
     sealed interface Op {}
+    record Statement(SourceSection section, Map<String, Integer> visible) implements Op {}
     record Constant(Slot target, Object value) implements Op {}
     record Copy(Slot target, Slot value) implements Op {}
     enum Operator {

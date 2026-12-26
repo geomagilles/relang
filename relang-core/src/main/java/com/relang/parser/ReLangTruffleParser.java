@@ -2,6 +2,8 @@ package com.relang.parser;
 
 import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.source.Source;
+import com.oracle.truffle.api.source.SourceSection;
+import org.antlr.v4.runtime.ParserRuleContext;
 import com.relang.FunctionDescriptor;
 import com.relang.ReLang;
 import com.relang.ReLangRootNode;
@@ -104,14 +106,24 @@ public class ReLangTruffleParser {
             return locals.containsKey(name) ? locals.get(name) : declare(name);
         }
 
-        com.oracle.truffle.api.source.SourceSection sourceSection(org.antlr.v4.runtime.ParserRuleContext ctx) {
-            if (source == null || ctx == null || ctx.getStart() == null) return null;
-            int startIndex = ctx.getStart().getStartIndex();
-            int stopIndex = ctx.getStop() != null ? ctx.getStop().getStopIndex() : startIndex;
-            int length = stopIndex - startIndex + 1;
-            if (startIndex < 0 || length <= 0 || startIndex + length > source.getLength()) return null;
-            return source.createSection(startIndex, length);
+        SourceSection sourceSection(ParserRuleContext ctx) {
+            return ReLangTruffleParser.section(source, ctx);
         }
+    }
+
+    /** ANTLR indexes Unicode code points. Truffle uses UTF-16 offsets. */
+    public static SourceSection section(Source source, ParserRuleContext ctx) {
+        if (source == null || ctx == null || ctx.start == null) return null;
+        int start = ctx.start.getStartIndex();
+        int end = (ctx.stop == null ? ctx.start : ctx.stop).getStopIndex() + 1;
+        if (start < 0 || end <= start || end > source.getLength()) return null;
+        if (ctx.start.getInputStream().size() != source.getLength()) {
+            var text = source.getCharacters();
+            int length = end - start;
+            start = Character.offsetByCodePoints(text, 0, start);
+            end = Character.offsetByCodePoints(text, start, length);
+        }
+        return source.createSection(start, end - start);
     }
 
     /** When a statement is re-entered, its earlier operands must keep their original values. */
@@ -223,7 +235,8 @@ public class ReLangTruffleParser {
                         fullBody = body;
                     }
 
-                    var rootNode = new ReLangRootNode(language, context.frameBuilder.build(), fullBody);
+                    var rootNode = new ReLangRootNode(language, context.frameBuilder.build(), fullBody,
+                            functionName, context.sourceSection(funcCtx));
                     functions.put(functionName, new FunctionDescriptor(rootNode.getCallTarget(), paramInfo.names, paramInfo.requiredCount));
                 }
                 case ReLangParser.FunctionExprContext fe -> {
@@ -231,13 +244,15 @@ public class ReLangTruffleParser {
                     var context = new ParseContext(source, templates, resumable, checked);
                     var paramInfo = parseTypedParams(context, fe.typedParameters());
                     var bodyExpr = parseExpr(context, fe.expr());
+                    bodyExpr.statementBindings(Map.copyOf(context.locals));
 
                     // Wrap expression body - parameter setup + expression as single block
                     List<ReLangNode> bodyNodes = new ArrayList<>(paramInfo.setupNodes);
                     bodyNodes.add(bodyExpr);
                     var fullBody = new ReLangBlockNode(bodyNodes.toArray(new ReLangNode[0]));
 
-                    var rootNode = new ReLangRootNode(language, context.frameBuilder.build(), fullBody);
+                    var rootNode = new ReLangRootNode(language, context.frameBuilder.build(), fullBody,
+                            functionName, context.sourceSection(funcCtx));
                     functions.put(functionName, new FunctionDescriptor(rootNode.getCallTarget(), paramInfo.names, paramInfo.requiredCount));
                 }
                 default -> throw new IllegalArgumentException("Unknown function type: " + funcCtx.getClass().getSimpleName());
@@ -257,7 +272,8 @@ public class ReLangTruffleParser {
         }
 
         var mainBody = new ReLangBlockNode(mainNodes.toArray(new ReLangNode[0]));
-        var mainRoot = new ReLangRootNode(language, mainContext.frameBuilder.build(), mainBody);
+        var mainRoot = new ReLangRootNode(language, mainContext.frameBuilder.build(), mainBody,
+                "<entry>", source == null ? null : source.createSection(0, source.getLength()));
 
         functions.put("", new FunctionDescriptor(mainRoot.getCallTarget(), List.of(), 0));
 
@@ -348,6 +364,7 @@ public class ReLangTruffleParser {
     }
 
     private static ReLangNode parseStatement(ParseContext context, ReLangParser.StatementContext ctx) {
+        var visible = Map.copyOf(context.locals);
         var node = switch (ctx) {
             case ReLangParser.StatementExprContext s -> parseExpr(context, s.expr());
             case ReLangParser.StatementAssignmentContext s -> parseAssignment(context, s.assignment());
@@ -365,6 +382,7 @@ public class ReLangTruffleParser {
             case null -> throw new IllegalArgumentException("Statement context cannot be null");
             default -> throw new IllegalArgumentException("Unknown statement type: " + ctx.getClass().getSimpleName());
         };
+        node.statementBindings(visible);
         return withSourceSection(context, ctx, node);
     }
 

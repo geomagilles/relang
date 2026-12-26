@@ -11,6 +11,7 @@ import com.relang.nodes.ReLangUnit;
 import com.relang.parser.CheckedSource;
 import com.relang.parser.Literals;
 import com.relang.parser.ReLangParser.*;
+import com.relang.parser.ReLangTruffleParser;
 import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeCheckException;
 import com.relang.parser.TypeError;
@@ -64,7 +65,7 @@ final class BytecodeLowering {
         var commands = checked.tree().command().stream().map(CommandContext::statement).toList();
         if (commands.isEmpty()) entry.body.add(new Return(entry.constant(0L, IntType.INSTANCE)));
         else entry.functionBody(commands);
-        functions.add(entry.finish(BytecodePlan.ENTRY, 0));
+        functions.add(entry.finish(BytecodePlan.ENTRY, 0, checked.source().createSection(0, checked.source().getLength())));
         return new BytecodePlan(List.copyOf(functions));
     }
 
@@ -92,8 +93,12 @@ final class BytecodeLowering {
             operands.clear();
         }
         if (fn instanceof FunctionBlockContext block) functionBody(block.block().statement());
-        else body.add(new Return(expression(((FunctionExprContext) fn).expr())));
-        return finish(name, count);
+        else {
+            var expr = ((FunctionExprContext) fn).expr();
+            statement(expr);
+            body.add(new Return(expression(expr)));
+        }
+        return finish(name, count, location(fn));
     }
 
     private void functionBody(List<StatementContext> statements) {
@@ -102,13 +107,20 @@ final class BytecodeLowering {
         body.add(new Return(result));
     }
 
-    private Function finish(String name, int parameterCount) {
-        return new Function(name, parameterCount, List.copyOf(slots), List.copyOf(body));
+    private Function finish(String name, int parameterCount, SourceSection section) {
+        return new Function(name, parameterCount, List.copyOf(slots), List.copyOf(body), section);
+    }
+
+    private void statement(ParserRuleContext ctx) {
+        var visible = new HashMap<String, Integer>();
+        variables.forEach((name, slot) -> visible.put(name, slot.index()));
+        body.add(new Statement(location(ctx), Map.copyOf(visible)));
     }
 
     private void statements(List<StatementContext> statements, Slot result) {
         if (statements.isEmpty() && result != null) body.add(new Constant(result, ReLangUnit.SINGLETON));
         for (var statement : statements) {
+            statement(statement);
             var target = statement == statements.getLast() ? result : null;
             switch (statement) {
                 case StatementLetContext s -> {
@@ -472,8 +484,7 @@ final class BytecodeLowering {
         while (ctx.getParent() instanceof ExprParenContext || ctx.getParent() instanceof StatementExprContext) {
             ctx = ctx.getParent();
         }
-        int start = ctx.start.getStartIndex();
-        return checked.source().createSection(start, ctx.stop.getStopIndex() - start + 1);
+        return ReLangTruffleParser.section(checked.source(), ctx);
     }
 
     private static SourceRange span(ParserRuleContext ctx) {

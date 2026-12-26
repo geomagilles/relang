@@ -53,10 +53,7 @@ public final class FileRunner {
 
         if (config.inspect()) {
             builder.allowExperimentalOptions(true)
-                   .option("inspect", "true")
-                   .option("inspect.Port", String.valueOf(config.inspectPort()));
-            System.out.println("Debugger listening on port " + config.inspectPort());
-            System.out.println("Connect Chrome DevTools to: chrome://inspect");
+                    .option("inspect", Integer.toString(config.inspectPort()));
         }
 
         try {
