@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      # relang-native and relang-intellij are left out: they need GraalVM
+      # native-image and a full IntelliJ IDEA download. Without native-image,
+      # the relang-compiler tests that produce executables skip themselves.
+      - name: Build and test
+        run: >-
+          ./gradlew --continue
+          :relang-core:build
+          :relang-lsp:build
+          :relang-compiler:build
+          :relang-textmate:check
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports
+          path: relang-*/build/reports/tests/
