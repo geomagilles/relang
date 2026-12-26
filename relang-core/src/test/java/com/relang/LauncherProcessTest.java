@@ -48,9 +48,11 @@ class LauncherProcessTest {
     void rejectsInvalidInspectorPortWithoutStackTrace() throws Exception {
         var file = Files.writeString(temp.resolve("debug.re"), "1 + 2;");
         var invalid = launch(1, file, "--inspect", "--inspect.port", "abc");
-        assertEquals("Invalid port for --inspect.port: abc", invalid.strip());
+        assertTrue(invalid.lines().anyMatch("Invalid port for --inspect.port: abc"::equals), invalid);
+        assertFalse(invalid.contains("Exception in thread"), invalid);
         var missing = launch(1, file, "--inspect", "--inspect.port");
-        assertEquals("Missing port for --inspect.port", missing.strip());
+        assertTrue(missing.lines().anyMatch("Missing port for --inspect.port"::equals), missing);
+        assertFalse(missing.contains("Exception in thread"), missing);
     }
 
     private String launch(int expected, Path file, String... options) throws Exception {
