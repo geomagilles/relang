@@ -59,7 +59,9 @@ try (var runner = new WorkflowRunner(store)) {
   with the same runtime generation, language compatibility family (`a.b`) and ABI.
   Several compatible ReLang releases can share a family. Reinstalling an older patch cannot downgrade an execution.
   Two distinct binaries with the same version keep separate digests. A workflow stays on its exact
-  binary until a strictly newer patch is available.
+  binary until a strictly newer patch is available. The first registered digest for a patch
+  stays the automatic upgrade target for older workflows. A same-label rebuild can be selected
+  explicitly for new starts. Use a higher qualified patch to change the upgrade target.
 - `complete` supplies an action result. `resume` advances an explicit checkpoint. `read` returns the last
   saved response without executing code. Resumes require no default and never consult the original
   deployment paths. The selected runtime must accept the original bytecode and checkpoint. Missing

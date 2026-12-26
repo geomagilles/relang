@@ -1,7 +1,7 @@
 # Module loading and event resumption on the shared runtime
 
 At the wait after a 1 MiB HTTP reply, releasing the body reduced the median resume
-from **836 µs to 5.58 µs** in C and **1,802 µs to 7.54 µs** in Java.
+from **851 µs to 5.67 µs** in C and **971 µs to 7.58 µs** in Java.
 Both hosts called the same native library. Each call decoded the incoming state
 and encoded its replacement.
 
@@ -13,11 +13,11 @@ Repeated loads used the same bytes with a fresh handle, unloaded outside timing.
 
 | Phase | Samples per host | C | Java 25 FFM |
 |---|---:|---:|---:|
-| Library lookup | 5 | 2,141 / 2,413 | 2,138 / 2,396 |
-| Create isolate | 5 | 714 / 865 | 1,441 / 1,720 |
-| First module load | 5 | 194 / 222 | 791 / 959 |
-| First execution | 5 | 316 / 463 | 845 / 997 |
-| Repeated module load | 200 | 34.0 / 40.5 | 46.9 / 73.2 |
+| Library lookup | 5 | 2,125 / 2,267 | 1,852 / 2,286 |
+| Create isolate | 5 | 722 / 753 | 1,385 / 1,400 |
+| First module load | 5 | 190 / 196 | 777 / 874 |
+| First execution | 5 | 292 / 310 | 871 / 1,023 |
+| Repeated module load | 200 | 33.8 / 40.7 | 44.0 / 70.1 |
 
 Startup samples have no warm-up within the process. The p95 of five is the maximum.
 The loader and OS caches may already be warm. Process launch, explicit symbol binding,
@@ -34,13 +34,13 @@ StepState bytes before and after that event, which are equal here.
 
 | Reply | State released / retained | C released | C retained | Java released | Java retained |
 |---|---:|---:|---:|---:|---:|
-| Empty | 242 / 260 | 6.42 / 9.33 | 6.83 / 10.4 | 8.54 / 12.3 | 9.04 / 12.6 |
-| 1 KiB | 243 / 1,288 | 6.33 / 10.0 | 8.00 / 11.2 | 8.04 / 11.2 | 9.96 / 14.2 |
-| 10 KiB | 243 / 10,504 | 6.21 / 10.5 | 13.0 / 20.1 | 7.63 / 14.9 | 31.3 / 47.7 |
-| 100 KiB | 244 / 102,669 | 5.00 / 7.58 | 67.4 / 140 | 6.83 / 9.96 | 136 / 243 |
-| 1 MiB | 244 / 1,048,845 | 5.58 / 11.7 | 836 / 2,523 | 7.54 / 18.8 | 1,802 / 4,050 |
+| Empty | 242 / 260 | 6.46 / 9.46 | 7.54 / 9.92 | 7.88 / 11.3 | 8.96 / 11.5 |
+| 1 KiB | 243 / 1,288 | 6.42 / 9.08 | 8.67 / 12.1 | 7.92 / 12.8 | 9.88 / 15.4 |
+| 10 KiB | 243 / 10,504 | 6.17 / 8.79 | 12.6 / 16.8 | 7.75 / 12.8 | 16.8 / 21.5 |
+| 100 KiB | 244 / 102,669 | 5.58 / 8.17 | 67.2 / 112 | 7.17 / 11.7 | 79.2 / 128 |
+| 1 MiB | 244 / 1,048,845 | 5.67 / 10.0 | 851 / 2,534 | 7.58 / 18.8 | 971 / 2,781 |
 
-Receiving the 1 MiB reply still costs 434 / 644 µs in C and 465 / 619 µs in Java
+Receiving the 1 MiB reply still costs 438 / 523 µs in C and 473 / 607 µs in Java
 when released immediately. See [all stages](results/unified/summary.csv) for the
 receive, carry and finish percentiles at every size.
 
@@ -53,15 +53,15 @@ with result 1,000. No completed operations accumulated in the serialized state.
 
 | Events | Samples per host | C | Java |
 |---|---:|---:|---:|
-| 1–250 | 1,250 | 10.3 / 15.0 | 12.3 / 16.7 |
-| 251–500 | 1,250 | 10.5 / 15.1 | 12.3 / 18.1 |
-| 501–750 | 1,250 | 10.6 / 14.7 | 12.2 / 17.5 |
-| 751–1,000 | 1,250 | 10.5 / 15.3 | 12.0 / 15.9 |
+| 1–250 | 1,250 | 9.96 / 14.9 | 11.8 / 16.7 |
+| 251–500 | 1,250 | 10.3 / 14.9 | 11.8 / 17.8 |
+| 501–750 | 1,250 | 9.83 / 14.2 | 12.0 / 17.9 |
+| 751–1,000 | 1,250 | 10.4 / 14.9 | 12.0 / 16.8 |
 
 ## Reproduce and interpret
 
 Use the [commands, exact revisions and digests](qualification/README.md).
-Harness commit `a1976472bfb876e1b1e73b29f8bc1e91a836f13e` measures the patch
+Harness commit `ea9a545df868527578f41866a9bdbaadbbe3673a` measures the patch
 library using modules from the old integrated compiler. Both revisions include
 #21 (`cfef29b1a34a012d6b9cd647b78fb6bfb09ed4d8`). The legacy negative control
 and [historical baseline](BENCHMARK.md) at interpreter revision `161e317` predate #21.
@@ -80,7 +80,9 @@ different guest programs. Differences cannot be attributed to #21 alone.
   replay identical events and exclude host-side Protobuf construction and validation.
 - [C](qualification/measure.c) times relang_step into a reusable 2 MiB buffer.
   [Java](qualification/Measure.java) times Runner.step including foreign memory
-  allocation, copies, any short-buffer retry and the returned byte array.
+  allocation, copies and the returned byte array. The runner reserves 4 KiB
+  beyond the request size with an 8 KiB minimum. The benchmark fails on any
+  short-buffer retry. Every reported sample executed the native step once.
   The native call includes input copying, Protobuf decoding, restore, execution,
   capture, encoding and output copying. No network, publication or durable store I/O.
 - Five fresh processes per host with alternating host order. Each warms up with

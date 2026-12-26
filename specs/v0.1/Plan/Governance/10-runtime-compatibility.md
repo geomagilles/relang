@@ -52,13 +52,19 @@ Never substitute recompiled source for archived bytecode.
 1. Before admission, build independent revisions, retain their digests and qualify
    **each** supported older writer against the candidate. Verify the reverse direction
    before advertising forward reads. A failing pair blocks admission for that line.
-   The prototype trusts installation. It has no format-aware catalog filter.
+   Qualification applies to the exact library digest. The first digest admitted
+   for an ABI and runtime label remains the automatic upgrade target until a higher
+   patch is admitted. A different build with that label can be archived and chosen
+   explicitly for new starts, but registration cannot replace the catalog target.
+   Give a rebuild a higher patch number and qualify it before rolling it out to
+   older workflows. The prototype trusts the first installation and has no
+   format-aware catalog filter.
 2. [WorkflowRunner](../../../../experiments/native-runtime/WorkflowRunner.java)
    archives artifacts by digest. New starts use the default as baseline. Resume
    validates original and last ABI and requires identical identity or strictly
    increasing patch on the original line. Select the highest installed patch for
-   that ABI, generation and family above the last pin. Equal labels keep the exact
-   baseline binary. An older installation cannot lower the high-water mark.
+   that ABI, generation and family above the last pin. A workflow already pinned to that
+   label keeps its exact binary. An older installation cannot lower the high-water mark.
    With no catalog entry or no newer patch, use the saved pin.
 3. On cache miss verify artifact digests before loading. Match the library version
    to the selected identity. Check response execution ID, module ID and position
@@ -75,9 +81,12 @@ Never substitute recompiled source for archived bytecode.
    wait. Reconcile external effects before repeating work.
 5. On a bad rollout stop admissions and affected writers. Preserve records and
    artifacts. Route new starts to a separate known-good store. Restore the prior
-   catalog offline only if no record advanced on the bad patch and all saved pins
-   remain available. Otherwise retain all used builds and ship a qualified higher
-   corrective patch. Never rewind committed state or edit a pin. No automatic
+   catalog offline only after checking every record. Neither the original nor the
+   last-used identity may name the bad build, and all saved pins must remain
+   available. This includes workflows started on the bad build that have never
+   resumed. Restoring a catalog alone leaves those workflows pinned to it.
+   If any record names the bad build, retain all used builds and ship a qualified
+   higher corrective patch. Never rewind committed state or edit a pin. No automatic
    migration exists. Drain incompatible workflows on the original stack, compile
    fresh modules for new executions and require a separate approved RFC for conversion.
 

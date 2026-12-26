@@ -30,6 +30,7 @@ Native Image builds can differ in bytes. Use each run's own archived libraries f
 All libraries advertise ABI 1. Each originating compiler compiles [the program](recovery.re) once.
 The format 3 control and upgrade use the same file. Each start persists its module,
 state and two outstanding commands before `Runtime.halt`. No shutdown hook runs.
+The upgrade uses the current Java runner with the archived patch library.
 Fresh JVMs deliver the second reply first on all three iterations of a nested function call.
 Both inputs and the host clock are fixed. The test treats published dispatches as effects.
 It checks six distinct IDs, names, ordered integer arguments and final result 9.
@@ -39,6 +40,7 @@ It compares the entire serialized response at start and after each completion.
 |---|---|
 | 3 → original 0.1.0 and 3 → 0.1.1 with 0.2.0 default | Identical responses. The upgrade preserves the original runtime identity and module digest on every step. |
 | Reinstall 0.1.0 after registering 0.1.1 | Catalog stays on 0.1.1. |
+| Register another digest for 0.1.1 at the catalog boundary | Older workflows still select the first digest. A baseline already pinned to the other digest keeps it. |
 | Missing selected library, missing module, invalid ABI or family in last-used identity | Resume failed, record bytes unchanged per fault. Restoring the artifacts and valid identity allowed the upgrade. |
 | 3 → historical reader | Load rejected before any step. |
 | 2 → integrated 0.1.1 in an isolated catalog | Explicit incompatible format error. Restoring the pre-install catalog let the historical runner finish the unchanged workflow. |
@@ -46,7 +48,7 @@ It compares the entire serialized response at start and after each completion.
 The historical library predates the required error query symbol. Use its own Java host
 to start and recover it. The negative resume uses the current host and the incompatible
 patch. Never mix these two example catalogs in service. Restoring the isolated catalog
-is safe here because no workflow advanced on the rejected build.
+is safe here because no record names the rejected build as its original or last runtime.
 
 This covers a process crash, simulated completions and local files. It does not qualify
 power loss, provider delivery, a real second ABI or language family, arbitrary newer
