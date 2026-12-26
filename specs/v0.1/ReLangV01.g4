@@ -36,7 +36,7 @@ typeAtom    : '*'* (path | '[' typeRef ']' | 'Map' '<' typeRef ',' typeRef '>'
             | '(' typeRef ')') '?'? ;
 
 block       : '{' statement* '}' ;
-statement   : 'let' binding (':' typeRef)? '=' expr
+statement   : ('let' | 'var') binding (':' typeRef)? '=' expr
             | ID '=' expr
             | returnStmt
             | 'for' binding 'in' expr block
@@ -52,8 +52,8 @@ conditionArm: expr '->' branch ','? ;
 branch      : block | returnStmt | 'break' | 'continue' | expr ;
 returnStmt  : 'return' ({sameLine()}? expr)? ;
 
-// A final top-level unwrap on the operand of await applies to the result (§6.2).
-expr        : 'await' expr | coalesce ;
+// Prefix await and try nest from the right. A postfix `!` stays with its operand (§10.2).
+expr        : ('await' | 'try') expr | coalesce ;
 coalesce    : disjunction ('??' coalesce)? ;
 disjunction : conjunction ('or' conjunction)* ;
 conjunction : testExpr ('and' testExpr)* ;
@@ -61,12 +61,12 @@ testExpr    : equality ('is' 'not'? typeAtom)? ;
 equality    : comparison (('==' | '!=') comparison)* ;
 comparison  : range (('<' | '<=' | '>' | '>=') range)* ;
 range       : sum (('..' | '..=') sum)? ;
-sum         : product (('+' | {sameLine()}? '-') product)* ;
-product     : cast (('*' | '/' | '%') cast)* ;
-cast        : unary (('as' | 'as!' | 'as?') typeAtom)* ;
-unary       : ('-' | 'not') unary | postfix ;
+sum         : product (('+' | '+?' | {sameLine()}? ('-' | '-?')) product)* ;
+product     : cast (('*' | '/' | '%' | '*?' | '/?' | '%?') cast)* ;
+cast        : unary (('as' | 'as?') typeAtom)* ;
+unary       : ('-' | '-?' | 'not') unary | postfix ;
 postfix     : primary suffix* ;
-suffix      : ('.' | '?.') ID
+suffix      : '.' (ID | 'await') | '?.' ID // `await` is also a collection member (§6.4).
             | {sameLine()}? '(' arguments? ')'
             | {sameLine()}? '[' (expr | sum ('..' | '..=') | ('..' | '..=') sum) ']' '?'?
             | lambda | '!'

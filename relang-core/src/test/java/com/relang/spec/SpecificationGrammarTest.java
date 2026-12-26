@@ -156,4 +156,61 @@ class SpecificationGrammarTest {
             checkSyntax("fn bad() = \"" + body + "\"", "reject");
         }
     }
+
+    @Test
+    void keepPostfixUnwrapInsideAwaitAndTry() {
+        for (var source : List.of("try await task!", "await task!", "try await a or b!")) {
+            var statement = statements(source).statement(0);
+            assertEquals(1, statement.getChildCount(), source);
+            var prefix = statement.expr();
+            assertEquals(2, prefix.getChildCount(), source);
+            assertTrue(prefix.getChild(1) instanceof ReLangV01Parser.ExprContext, source);
+        }
+        var forced = statements("(try await task)!");
+        assertEquals(1, Trees.findAllRuleNodes(forced, ReLangV01Parser.RULE_postfix).stream()
+                .filter(node -> node.getText().equals("(tryawaittask)!")).count());
+    }
+
+    @Test
+    void groupSafeArithmeticLikeStrictArithmetic() {
+        for (var operator : List.of("+?", "-?", "*?", "/?", "%?")) {
+            assertEquals(1, statements("a " + operator + " b").statement().size(), operator);
+        }
+        var products = Trees.findAllRuleNodes(statements("a +? b *? c"), ReLangV01Parser.RULE_product);
+        assertEquals(List.of("a", "b*?c"), products.stream().map(node -> node.getText()).toList());
+        assertEquals(2, statements("let a = 1\n-? b").statement().size());
+    }
+
+    @Test
+    void separateSafeIndexFromOptionalNavigation() {
+        assertEquals(List.of("[i]", "?.name"), suffixes("items[i]?.name"));
+        assertEquals(List.of("[i]?"), suffixes("items[i]?"));
+        assertEquals(List.of("[1..10]?"), suffixes("items[1..10]?"));
+        assertEquals(List.of("[i]?", "?.name"), suffixes("(items[i]?)?.name"));
+        assertEquals(List.of("[i]"), suffixes("items[i]??0"));
+    }
+
+    private static List<String> suffixes(String source) {
+        return Trees.findAllRuleNodes(statements(source), ReLangV01Parser.RULE_suffix).stream()
+                .map(suffix -> suffix.getText()).toList();
+    }
+
+    @Test
+    void parseCollectionAwaitAsMemberCall() {
+        for (var source : List.of("tasks.await()", "tasks.await(2) { it.isSucceeded() }",
+                "tasks.await { it.isSucceeded() }", "[a, b].await(1)[0]")) {
+            var tree = statements(source);
+            assertEquals(1, tree.statement().size(), source);
+            assertEquals(1, Trees.findAllRuleNodes(tree, ReLangV01Parser.RULE_expr).stream()
+                    .filter(node -> node.getText().equals(tree.statement(0).getText())).count(), source);
+        }
+    }
+
+    @Test
+    void rejectRemovedAndUnsupportedForms() {
+        for (var body : List.of("data as! User", "compute()?", "a ?+ b", "items?[0]", "data ?as User")) {
+            checkSyntax("fn bad() = " + body, "reject");
+        }
+        checkSyntax("var count = 0\ncount = count + 1", "statements");
+    }
 }

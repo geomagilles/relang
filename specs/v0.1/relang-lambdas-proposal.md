@@ -183,7 +183,7 @@ Lambdas are **syntactic sugar** — they execute immediately as part of the oper
 The lambda simply sees the current value of variables when it executes:
 
 ```relang statements
-let threshold = 100
+var threshold = 100
 let filtered = items.filter { it.price > threshold }  // uses threshold = 100
 threshold = 200                                        // runs AFTER filter completes
 ```
@@ -194,7 +194,7 @@ This is simpler than traditional closures and avoids serialization complexity.
 
 ## 7. Built-in Operations
 
-Each built-in operation visits input positions from first to last and invokes its lambda exactly once per visited position. Each invocation must return before the next begins. A propagated failure stops the traversal. Only `any`, `all` and `find` stop early on a predicate result. See the [stopping rules](relang-collections-proposal.md#4-transformations) and [checkpoint rules](relang-collections-proposal.md#10-durability).
+Each built-in operation visits input positions from first to last and invokes its lambda exactly once per visited position. Each invocation must return before the next begins. A panic stops the traversal and terminates the execution. Only `any`, `all` and `find` stop early on a predicate result. See the [stopping rules](relang-collections-proposal.md#4-transformations) and [checkpoint rules](relang-collections-proposal.md#10-durability).
 
 ### 7.1 Transformation
 
@@ -251,7 +251,18 @@ users.sortedBy { it.name }
 users.groupBy { it.department }
 ```
 
-### 7.6 Iteration
+### 7.6 Waiting
+
+Collection `await` takes an optional predicate and `mapAwait` a transformation that returns a handle.
+
+```relang statements
+let successes = tasks.await(2) { it.isSucceeded() }
+let loaded = urls.mapAwait(10) { fetch(it) }
+```
+
+A selection predicate has stricter rules than other lambdas. It must be pure, deterministic and non-suspending, and may capture only immutable data. The compiler checks named functions it calls. See the [canonical rules](relang-spec-v0.1-canonique.md#68-selection-and-bounded-batches).
+
+### 7.7 Iteration
 
 ```relang statements
 // forEach: execute for each element
@@ -332,16 +343,16 @@ When `fetch` starts an action and immediately returns its handle, all handles ex
 The restriction applies to the lambda body itself. A named function called from a lambda may use `await`. If that function suspends, the collection operation pauses inside the current invocation.
 
 ```relang program
-fn load(url: String): HttpResponse {
-    await http.get(url)!
+fn load(url: String): HttpResponse | Failure {
+    try await http.get(url)
 }
 
-fn loadInOrder(urls: [String]): [HttpResponse] {
+fn loadInOrder(urls: [String]): [HttpResponse | Failure] {
     urls.map { url -> load(url) }
 }
 ```
 
-Here each request must succeed before the next starts. Recovery restores the suspended call, index and previously collected responses. A propagated failure exits `loadInOrder` without visiting later URLs.
+Here each request resolves before the next starts. Recovery restores the suspended call, index and previously collected outcomes. The result keeps every failure as data. To stop at the first failure, use a loop with `try`. Whether `try` may appear directly in a lambda body is open in [ADR 9.1](design-decisions.md#adr-91--give-map-and-mapawait-the-same-transformation-rules).
 
 ---
 

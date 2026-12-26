@@ -15,7 +15,7 @@ The `shell` family executes shell commands and captures their output.
 - Working directory and environment control
 - No interactive sessions
 
-This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout or effective cancellation can produce `ActionTimedOut` or `ActionCanceled` once any [delivery uncertainty](relang-actions-proposal.md#91-resume-semantics) has cleared. A timer winning an `or` race returns a `Timestamp`. If both branches fail, handle `OrFailed`.
+This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout or effective cancellation can produce `ActionTimedOut` or `ActionCanceled` once any [delivery uncertainty](relang-actions-proposal.md#91-resume-semantics) has cleared. A timer winning an `or` race returns a `Timestamp` and leaves the action running until the workflow calls `cancel()`. If both branches fail, handle `OrFailed`.
 
 ---
 
@@ -109,7 +109,7 @@ type ShellOptions {
 ### Simple Command
 
 ```relang statements
-let result = await shell.run("echo", ["hello world"])!
+let result = try await shell.run("echo", ["hello world"])
 print(result.stdout)  // "hello world\n"
 ```
 
@@ -117,18 +117,18 @@ print(result.stdout)  // "hello world\n"
 
 ```relang statements
 let environment: Map<String, String> = { "NODE_ENV": "production" }
-let result = await shell.run("npm", ["install"], ShellOptions {
+let result = try await shell.run("npm", ["install"], ShellOptions {
     cwd: "/app",
     env: environment
-})!
+})
 ```
 
 ### Git Status Check
 
 ```relang statements
-let result = await shell.run("git", ["status", "--porcelain"], ShellOptions {
+let result = try await shell.run("git", ["status", "--porcelain"], ShellOptions {
     cwd: repoPath
-})!
+})
 
 if result.stdout != "" {
     print("Repository has uncommitted changes")
@@ -139,7 +139,7 @@ if result.stdout != "" {
 
 ```relang statements
 // Use shell.command() for pipes, redirects, globs
-let result = await shell.command("find . -name '*.txt' | wc -l")!
+let result = try await shell.command("find . -name '*.txt' | wc -l")
 let count: Int? = Int.parse(result.stdout.trim())
 ```
 
@@ -167,39 +167,39 @@ match await shell.run("make", ["build"]) {
 
 ```relang statements
 // grep: 0 = found, 1 = not found (both OK for checking)
-let result = await shell.run("grep", ["pattern", "file.txt"], ShellOptions {
+let result = try await shell.run("grep", ["pattern", "file.txt"], ShellOptions {
     successCodes: [0, 1]
-})!
+})
 ```
 
 ### Output Modes
 
 ```relang statements
 // Just get stdout as String
-let output: String = await shell.run("cat", ["data.txt"], ShellOptions {
+let output: String = try await shell.run("cat", ["data.txt"], ShellOptions {
     output: ShellOutputMode.Stdout
-})!
+})
 
 // Just check exit code
-let code: Int = await shell.run("test", ["-f", path], ShellOptions {
+let code: Int = try await shell.run("test", ["-f", path], ShellOptions {
     output: ShellOutputMode.Code,
     successCodes: [0, 1]
-})!
+})
 
 // Wait for completion and discard output
-await shell.run("cleanup", ["--quiet"], ShellOptions {
+try await shell.run("cleanup", ["--quiet"], ShellOptions {
     output: ShellOutputMode.None
-})!
+})
 ```
 
 ### Parallel Commands
 
 ```relang statements
-let (build & lint & test) = (await (
+let (build & lint & test) = try await (
     shell.run("make", ["build"]) and
     shell.run("make", ["lint"]) and
     shell.run("make", ["test"])
-))!
+)
 ```
 
 ### With Timeout
@@ -217,15 +217,15 @@ match winner {
 
 ```relang statements
 // Pass data via stdin
-let result = await shell.run("wc", ["-l"], ShellOptions {
+let result = try await shell.run("wc", ["-l"], ShellOptions {
     stdin: fileContent
-})!
+})
 
 // Chain with previous output
-let files = await shell.run("find", [".", "-name", "*.txt"])!
-let count = await shell.run("wc", ["-l"], ShellOptions {
+let files = try await shell.run("find", [".", "-name", "*.txt"])
+let count = try await shell.run("wc", ["-l"], ShellOptions {
     stdin: files.stdout
-})!
+})
 ```
 
 ---
@@ -236,14 +236,14 @@ let count = await shell.run("wc", ["-l"], ShellOptions {
 
 ```relang statements
 // UNSAFE: Command injection risk with shell.command()
-let result = await shell.command("cat ${userInput}")!  // DON'T DO THIS
+let result = try await shell.command("cat ${userInput}")  // DON'T DO THIS
 ```
 
 ### Safe Alternative
 
 ```relang statements
 // SAFE: Use shell.run() with explicit arguments
-let result = await shell.run("cat", [userInput])!
+let result = try await shell.run("cat", [userInput])
 ```
 
 ### When Shell Interpretation is Needed
@@ -251,11 +251,11 @@ let result = await shell.run("cat", [userInput])!
 ```relang statements
 // If you must use shell.command(), validate input first
 if isValidFilename(userInput) {
-    let result = await shell.command("cat '${userInput}'")!
+    let result = try await shell.command("cat '${userInput}'")
 }
 
 // Or use shell features with no user input
-let result = await shell.command("ls -la | grep '.txt\$'")!
+let result = try await shell.command("ls -la | grep '.txt\$'")
 ```
 
 ---

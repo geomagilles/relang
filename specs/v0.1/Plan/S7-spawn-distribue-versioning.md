@@ -33,9 +33,11 @@ OUT:
 2. Implement local scheduler, then abstract distributed scheduler.
 3. Implement `await spawn`:
    - child success -> value,
-   - child failure -> `FunctionFailed` with `cause`.
-4. Request best-effort cancellation of pending children on owner closure
-   and losing branches in coordination. Preserve the first terminal outcome.
+   - child failure -> `FunctionFailed` with `cause`,
+   - child panic -> `FunctionPanicked` with `panicId`.
+4. Request best-effort cancellation of pending children when the owner fails,
+   is canceled or panics. Let them continue after successful completion.
+   Preserve the first terminal outcome.
 5. Add version metadata:
    - `codeVersion` attached to execution,
    - `stateVersion` on snapshot.
@@ -75,7 +77,9 @@ OUT:
 - parent->child->grandchild chain preserves cause.
 - no duplicate child after a scheduler retry.
 - cancellation of an execution yields `FunctionCanceled` to its parent.
-- owner closure requests cancellation of previously unawaited children.
+- unsuccessful owner closure requests cancellation of previously unawaited children.
+- successful owner closure leaves them running.
+- parent spawn child panic -> `FunctionPanicked`, with the child still `Panicked`.
 - incompatible `codeVersion` refusal preserves state for the original build.
 
 ## Risks and Safeguards

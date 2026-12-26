@@ -380,10 +380,10 @@ Use `!` to require a present value.
 
 ```relang statements
 let maybeName: String? = getName()
-let name: String = maybeName!  // Propagates ValueFailed if absent
+let name: String = maybeName!  // Panics if absent
 ```
 
-If the value is `none`, the runtime creates and propagates `ValueFailed` with `operation = "unwrap"`. For `T? | Failure`, one `!` handles the failure alternative and retains the optional. See [optional unwrapping](relang-null-safety-proposal.md#37-unwrapping-an-await-result).
+If the value is `none`, the execution [panics](relang-spec-v0.1-canonique.md#36-panic). To propagate a failure, use `try`. For `T? | Failure`, `try` removes the failure alternative and retains the optional. See [optional results](relang-null-safety-proposal.md#37-optional-results-of-an-await).
 
 ### 4.4 Combining Operators
 
@@ -395,7 +395,7 @@ let company: Company? = getCompany()
 let city: String = user?.address?.city ?? "Unknown"
 
 // Safe navigation + force unwrap
-let email: String = user?.email!  // Propagates ValueFailed if absent
+let email: String = user?.email!  // Panics if absent
 
 // Chained safe navigation
 let zip: String? = company?.headquarters?.address?.zipCode
@@ -494,7 +494,7 @@ The `if`/`else` expression is equally concise and more readable.
 | `n: Type` | Type pattern with binding |
 | `x?.y` | Safe navigation |
 | `x ?? d` | Default value |
-| `x!` | Force unwrap |
+| `x!` | Force unwrap, panic on `none` |
 
 **Key principles**
 

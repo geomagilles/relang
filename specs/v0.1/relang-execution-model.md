@@ -15,7 +15,7 @@ physical dispatch. The explicit expression `await t` yields a value of type
 
 An inline call shares the caller's execution. A spawned function runs as a
 child with its own execution identity. Both use the same language-level
-failure contract.
+failure contract. A panic terminates the execution in which it occurs.
 
 ## 2. The Snapshot Model
 
@@ -24,10 +24,10 @@ failure contract.
 Consider a workflow with a dependent second operation.
 
 ```relang program
-fn example(): Int {
-    let a = await step1()!
+fn example(): Int | Failure {
+    let a = try await step1()
     let t = step2(a)
-    let b = await t!
+    let b = try await t
     a + b
 }
 ```
@@ -55,8 +55,10 @@ may run again. Output such as a log line may repeat. The runtime never
 dispatches a request again for a resolution already committed in the
 restored state.
 
-Dispatch or retry only while the operation is pending and its owner is live.
-A prior committed cancellation or closure prevents further dispatch.
+Dispatch or retry only while the operation is pending. A prior committed
+cancellation prevents further dispatch, and so does closure of the owner as
+`Failed`, `Canceled` or `Panicked`. Work committed before a successful closure
+may continue (§9.2).
 
 | Last known state at a crash | Recovery |
 |---|---|
@@ -105,7 +107,8 @@ code again.
 | `spawn` | Reattach to the child selected by the original creation ordinal (§4.3). |
 | `timer` | Restore the original absolute `fireAt` and resolve an overdue pending timer without adding the duration again. |
 | `receive<T>()` | Restore accepted messages and pending receives. Commit consumption together with resolution to avoid delivering the same message twice. |
-| `and` / `or` | Restore branch handles and the committed decision, including winner or failure. Late sibling completions cannot change it. |
+| `and` / `or` | Restore branch handles and the committed decision, including winner or failure causes. Late sibling completions cannot change it. |
+| Collection `await` / `mapAwait` | Restore resolution order, predicate progress and any committed selection. |
 
 Recovery cost depends on live state, pending work and the storage engine.
 Restoring a snapshot avoids executing the entire workflow history. It
@@ -120,7 +123,7 @@ A checkpoint retains enough state to restore the current computation.
 | Execution | Identity, creation time, parent reference, lifecycle status and version metadata |
 | Continuation | Stack, locals, intermediate values and program counter |
 | Observations | Already captured clock values and status reads, logical counters for creation and randomness |
-| Awaitables | Internal identities, saved inputs, states, results or failures, composite branch references |
+| Awaitables | Identities, creation times, saved inputs, states, results or failures, durable resolution order, composite branch references |
 | Timers and signals | Absolute deadlines, accepted signal IDs, buffered messages and pending receives |
 
 Ordinary data must be serializable recursively. Within an execution, a
@@ -171,16 +174,18 @@ A spawned call returns a handle. The child may run on another worker.
 
 ```relang statements
 let task = spawn processOrder("order-123")
-let result = await task!
+let result = try await task
 ```
 
 ### 3.4 Comparison: Inline vs Spawn
 
 | Aspect | `f()` (inline) | `spawn f()` (child) |
 |---|---|---|
-| Return | `T` | `*T` |
+| Return | The declared type, such as `T \| Failure` | `*T` |
 | Identity | Caller's `self.id` | New `self.id` linked by `self.parentId` |
-| Failure | An explicit return supplies a value. `!` propagates the original failure. | A failed child resolves a pending spawn handle with `FunctionFailed` and the original failure in `cause`. |
+| Failure | The caller receives the original failure as a value and may apply `try`. | A failed child resolves a pending spawn handle with `FunctionFailed` and the original failure in `cause`. |
+| Panic | Terminates the shared execution | The child becomes `Panicked`. The parent observes `FunctionPanicked`. |
+| Suspension | Suspends the caller. Inferred, with no marker at the call. | Creating the child does not wait for it. |
 | Inputs | May include local handles | Only transferable data |
 | Use case | Helpers, sequential work | Parallelism, distribution |
 
@@ -204,7 +209,7 @@ inline call:
 let t1 = spawn processOrder("order-1")
 let t2 = spawn processOrder("order-2")
 let t3 = spawn processOrder("order-3")
-let (r1 & r2 & r3) = await (t1 and t2 and t3)!
+let (r1 & r2 & r3) = try await (t1 and t2 and t3)
 ```
 
 Evaluate operands left to right, including the calls that create handles
@@ -214,8 +219,8 @@ resume at that position. This orders logical creation while leaving
 physical scheduling independent.
 
 The scheduler can overlap these children. The result tuple follows source
-order. A failed branch yields `AndFailed`, which the trailing `!` propagates
-before destructuring.
+order. A failed branch yields `AndFailed`, which `try` propagates before
+destructuring.
 
 ## 4. Execution Context (`self`)
 
@@ -244,11 +249,11 @@ fn example(): Info {
 ```relang program
 fn helper(): String = self.id
 
-fn main(): Unit {
+fn main(): Unit | Failure {
     log(self.id)
     log(helper())          // same ID
     let task = spawn helper()
-    let childId = await task!
+    let childId = try await task
     log(childId)           // new ID
 }
 ```
@@ -272,9 +277,9 @@ receive distinct ordinals. Inline calls share the current counter.
 `now()` reads the executing machine's UTC clock.
 
 ```relang program
-fn example(): Duration {
+fn example(): Duration | Failure {
     let start = now()
-    await doWork()!
+    try await doWork()
     let end = now()
     end - start
 }
@@ -285,9 +290,9 @@ The difference includes time spent suspended and any wall-clock adjustments.
 ### 5.2 Resume and Time
 
 ```relang program
-fn sampleTimes(): Timestamp & Timestamp {
+fn sampleTimes(): Timestamp & Timestamp | Failure {
     let t1 = now()           // 10:00, captured by the next checkpoint
-    await action()!
+    try await action()
     // Worker restarts and the workflow resumes at 10:30.
     let t2 = now()
     (t1 & t2)
@@ -349,9 +354,9 @@ counter. It saves the counter and any live results in the snapshot. Restoring
 a captured variable consumes no additional random value.
 
 ```relang program
-fn sample(): Float {
+fn sample(): Float | Failure {
     let value = random()
-    await action()!
+    try await action()
     value
 }
 ```
@@ -365,10 +370,10 @@ hold executable statements.
 
 ```relang program
 // orders.relang
-fn processOrder(orderId: String): OrderResult {
-    let order = await fetchOrder(orderId)!
+fn processOrder(orderId: String): OrderResult | Failure {
+    let order = try await fetchOrder(orderId)
     let total = calculateTotal(order.items)
-    let payment = await processPayment(order, total)!
+    let payment = try await processPayment(order, total)
     OrderResult { orderId: orderId, paymentId: payment.id }
 }
 
@@ -391,8 +396,8 @@ runtime.start(module="orders", function="processOrder", args=["order-123"])
 ```relang program
 import processOrder, OrderResult from orders
 
-fn submit(): OrderResult {
-    await spawn processOrder("order-123")!
+fn submit(): OrderResult | Failure {
+    try await spawn processOrder("order-123")
 }
 ```
 
@@ -404,10 +409,10 @@ whether to call inline or spawn.
 ### 9.1 Spawning Children
 
 ```relang program
-fn parent(): Result {
+fn parent(): Result | Failure {
     let child1 = spawn childFn("arg1")
     let child2 = spawn childFn("arg2")
-    let (r1 & r2) = await (child1 and child2)!
+    let (r1 & r2) = try await (child1 and child2)
     combine(r1, r2)
 }
 
@@ -421,17 +426,36 @@ fn childFn(arg: String): ChildResult {
 
 Every child has its own durable state. The creating execution owns its
 outstanding handles. Returning from an inline helper keeps the same owner.
-When the owner completes, fails or is canceled, the runtime requests
-best-effort cancellation of its outstanding work, including unawaited
-children. A child may still finish after its parent. There is no detached
-spawn or shielding primitive in v0.1.
 
-Coordination can also request cancellation of pending losers or siblings.
+| Owner outcome | Pending external actions and children | Local timers and receives |
+|---|---|---|
+| `Completed` | May continue | Release |
+| `Failed`, `Canceled` or `Panicked` | Request best-effort cancellation | Release |
+
+This lets a workflow end with a fire-and-forget notification.
+
+```relang program
+fn completeOrder(order: Order): Unit | Failure {
+    try await chargeCustomer(order)
+    sendConfirmation(order)
+    return unit
+}
+```
+
+`chargeCustomer` stands for an action that reports no business refusal. The
+confirmation may be delivered after the order completes, and it can fail
+without changing that result. The protocol for dispatching it after a restart
+is open in [ADR 13.2](design-decisions.md#adr-132--carry-committed-work-across-successful-parent-closure).
+There is no detached spawn or shielding primitive in v0.1.
+
+Coordination never requests cancellation of losers or siblings. Call `cancel()`
+on a handle, a composite or a list of handles to stop unneeded work.
 A committed result remains final. `and` reports `AndFailed` promptly and
-retains sibling handles as described in the [failure model](relang-failures-proposal.md).
+leaves sibling handles running as described in the [failure model](relang-failures-proposal.md).
 If the spawn handle is still pending, a child in `Canceled` resolves it
 with `FunctionCanceled`. A child in `Failed(f)` resolves it with
-`FunctionFailed` carrying `f` in `cause`.
+`FunctionFailed` carrying `f` in `cause`. A child in `Panicked` resolves it with
+`FunctionPanicked`.
 
 ### 9.3 Spawn deadlines
 
@@ -461,16 +485,18 @@ An execution has its own lifecycle, distinct from the state of any one
 | `Completed(value)` | The entry function returned a success, possibly containing nested failures. |
 | `Failed(failure)` | The entry function returned a failure directly or a failure propagated to the execution boundary. |
 | `Canceled` | A runtime cancellation request took effect before another terminal outcome. |
+| `Panicked(panicId)` | A local invariant violation terminated the execution. The panic record is durable. |
 
 For a root or a child, inspect the actual returned value. A function
 declaring `String | Failure` that returns a matched failure `f` ends in
-`Failed(f)`, just as if it had propagated `f` with `!`. A batch returning
+`Failed(f)`, just as if it had returned `f` early with `try`. A batch returning
 `[f]` ends in `Completed([f])`. The runtime never searches inside successful
 data for failures. An inline helper has no execution boundary, so its
 caller can inspect an explicitly returned `f` before deciding how to proceed.
 
-The last three states are terminal. Concurrent completion and cancellation
-have a single durable winner. Sending a cancellation request alone does
+The last four states are terminal. The first durable terminal transition wins
+and never waits for external work to settle. A panicked execution is not retried
+automatically, and `resume` leaves it closed. Sending a cancellation request alone does
 not establish which outcome won. Use `describe` to check the committed state.
 
 The operation names below describe the portable behavior. Wire format,
@@ -485,10 +511,9 @@ transport, authorization and management interfaces are runtime-specific.
 | `resume(executionId)` | Check compatibility, recover the saved continuation and continue when runnable. A pending wait remains pending. Refuse an incompatible build without changing the execution. |
 
 The runtime rejects unknown targets. See [Signals](relang-signals-proposal.md)
-for delivery, ordering and consumption. A host may request cancellation
-directly. The runtime can also request it on behalf of an owner or a
-composite (§9.2). v0.1 excludes a language-level cancellation command,
-general query handlers and a portable API for reading a worker's locals.
+for delivery, ordering and consumption. A host may request
+an execution's cancellation directly. Workflow code can cancel handles it holds
+(§9.2). v0.1 excludes general query handlers and a portable API for reading a worker's locals.
 
 ## 11. Debugging and Testing
 
@@ -555,8 +580,8 @@ execution is appropriate. A single source-level `await` may involve several
 durable writes for creation, status transitions and suspension.
 
 ```relang program
-fn example(): Result {
-    let (a & b & c) = await (step1() and step2() and step3())!
+fn example(): Result | Failure {
+    let (a & b & c) = try await (step1() and step2() and step3())
     combine(a, b, c)
 }
 ```
@@ -568,9 +593,9 @@ versioned reference can replace a large object when the runtime can retrieve
 the same data after a restart.
 
 ```relang program
-fn processByReference(): Result {
-    let dataRef = await fetchDataReference()!
-    let data = await loadData(dataRef)!
+fn processByReference(): Result | Failure {
+    let dataRef = try await fetchDataReference()
+    let data = try await loadData(dataRef)
     process(data)
 }
 ```
@@ -585,4 +610,5 @@ fn processByReference(): Result {
 | Code changes | Match the saved compiled module identity before restoring. |
 | Data | Reconstruct local handle aliases and transfer only serializable, handle-free values across executions. |
 | Functions | Call inline or spawn a child with its own identity and state. |
-| Cancellation | Request cancellation of pending work on owner termination. Late results cannot change a terminal execution. |
+| Panic | Terminate the execution and keep a durable record. |
+| Cancellation | Request it explicitly, or on an owner's unsuccessful termination. Late results cannot change a terminal execution. |

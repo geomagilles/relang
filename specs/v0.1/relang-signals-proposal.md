@@ -36,13 +36,13 @@ For each execution and qualified type, maintain a FIFO of accepted messages and 
 
 Pair the oldest unconsumed message with the oldest eligible receive. With no matching receive, keep the message buffered. With no message, `receive<T>()` returns a pending `*T` and awaiting it suspends. Atomically consume the message, record the successful handle resolution and checkpoint the continuation. Recovery restores either the unconsumed message or its recorded delivery. An accepted ID can resolve at most one handle. Reading the same resolved handle again returns its saved value.
 
-Cancellation and matching are serialized. A receive canceled before delivery leaves its message available for the next receiver. Once delivery commits, cancellation cannot undo it. In particular, if a timer wins a race and a receive completes before best-effort cancellation arrives, that receive has consumed its message. Closing an execution ends delivery of any remaining buffered messages.
+Cancellation and matching are serialized. A receive canceled before delivery leaves its message available for the next receiver. Once delivery commits, cancellation cannot undo it. In particular, a receive that loses a race to a timer stays pending. It consumes the next matching message unless the workflow cancels it first, and a message can arrive between the timer win and the `cancel()` call. The original handle then holds that message. Closing an execution ends delivery of any remaining buffered messages.
 
 ### Two buffered approvals
 
 ```relang statements
 let pair = receive<Approval>() and receive<Approval>()
-let (first & second) = await pair!
+let (first & second) = try await pair
 ```
 
 Suppose approvals A and B have already arrived in that order. The left operand creates the first receive and takes A. Its checkpoint retains the first handle and the position of the right operand. After a crash at that point, the workflow creates only the second receive, which takes B. The resulting pair is `(A & B)` in both runs.
@@ -73,11 +73,24 @@ match winner {
 }
 ```
 
+Name the receive when the workflow continues after the timer. Reuse that handle for the next wait instead of creating a second receive, or cancel it.
+
+```relang statements
+let approval = receive<Approval>()
+while true {
+    match await (approval or timer(24h)) {
+        a: Approval -> return onApproval(a)
+        ts: Timestamp -> remind()
+        f: Failure -> return f
+    }
+}
+```
+
 An explicit rejection is an `Approval` with `approved == false`. It wins the race as a successful delivery. The timer returns the firing timestamp. If both operands fail, the race yields `OrFailed`. See [Timers](relang-timers-proposal.md) for the distinction between first success and first completion.
 
 ## 5. Failures
 
-Directly awaiting a canceled receive yields `ActionCanceled` with `actionType` equal to `"receive"`. An inline helper can return it as data or propagate it unchanged with `!`. A child returning that failure directly resolves a pending spawn handle with `FunctionFailed` and the child failure in `cause`. Match the variant directly as described in the [failure model](relang-failures-proposal.md).
+Directly awaiting a canceled receive yields `ActionCanceled` with `actionType` equal to `"receive"`. An inline helper can return it as data or propagate it unchanged with `try`. A child returning that failure directly resolves a pending spawn handle with `FunctionFailed` and the child failure in `cause`. Match the variant directly as described in the [failure model](relang-failures-proposal.md).
 
 ## 6. Summary
 

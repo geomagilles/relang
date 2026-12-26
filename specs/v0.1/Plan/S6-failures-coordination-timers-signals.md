@@ -31,14 +31,17 @@ OUT:
 1. Implement the sealed `Failure` variants, `FailureMeta` and `ExecutionRef`.
 2. Validate the [failure invariants](../relang-failures-proposal.md), including
    mandatory source IDs for aggregate failures and acyclic child failure chains.
-3. Implement `x!` propagation (same failure in inline execution).
-   - Check the three `ValueFailed` operations for absent unwrap, failed conversion and integer arithmetic.
+3. Implement `try` propagation (same failure in inline execution).
+   - Reject `try` on an operand that cannot fail or in a function whose return type excludes `Failure`.
+   - Implement [panics](../relang-spec-v0.1-canonique.md#36-panic) for absent unwrap, failed `as` conversion, invalid list access and integer arithmetic.
 4. Implement coordination:
    - Evaluate both operands from left to right and restore partially created handles.
    - Resolve `and` as `AndFailed` when a branch fails.
    - Resolve `or` with the first success or `OrFailed` when all branches fail.
-5. Link aggregates to the composite by `meta.sourceId`. Preserve the source
-   order of the typed tuple returned by `composed.awaitables()` across resume.
+   - Leave pending operands running. Implement explicit `cancel()` through the composite graph.
+   - Implement collection `await` with [identity, order and threshold rules](../relang-spec-v0.1-canonique.md#68-selection-and-bounded-batches).
+5. Link aggregates to the composite by `meta.sourceId`. Commit `AndFailed.cause`
+   and `OrFailed.causes` in source order with the resolution.
 6. Persist the absolute timer deadline `fireAt` at creation.
 7. Implement the [signal contract](../relang-signals-proposal.md), including
    durable acceptance, deduplication, buffering and atomic consumption.
@@ -71,13 +74,14 @@ OUT:
 
 ## Mandatory Tests
 
-- Check `ValueFailed` operations for absent unwrap, failed conversion and [integer arithmetic failures](../relang-operators-proposal.md#integer-boundaries). Each arithmetic failure propagates without an explicit `!`.
-- Check [member access](../relang-types-proposal.md#44-handle-shape) on primitive and composite aliases. Reject shape-specific members after an annotation, reassignment, parameter binding, merge or extraction.
+- Panic on absent unwrap, failed `as` conversion, invalid list access and [integer arithmetic errors](../relang-operators-proposal.md#integer-boundaries). Check that each safe form returns `none` and still evaluates every operand.
+- Check `id`, `createdAt` and [identity comparison](../relang-equality-proposal.md#11-awaitable-equality) on primitive and composite handles after an annotation, reassignment, parameter binding, merge or extraction.
 - Preserve the result of a pending status read across a crash and a later transition.
 - `and` returns `AndFailed` on branch failure. Inspect sibling state after resume.
 - `or` returns the first success, including after an earlier branch failed.
 - If every branch fails, `or` returns `OrFailed`. Complete branches in reverse order
-  and check `awaitables()` still returns a typed tuple in source order.
+  and check `causes` stays in source order.
+- Check that a decided `or` or `and` cancels nothing and that a shared operand can still satisfy another composite.
 - Distinguish a task win, a timer win and `OrFailed` in the timeout pattern.
 - Deliver a signal before registration, during suspension and across a restart.
   Test duplicate messages and two competing receives of the same type.

@@ -1,5 +1,7 @@
 # ReLang v0.1 specification review
 
+> **Historical record.** The dispositions below describe the draft before the [validated design decisions](design-decisions.md) were integrated. Those decisions supersede parts of F1, F2, F9, F10, F12, F13, F14, F16, F17, F22, N4, N6 and N7. In particular, `try` replaces propagation with `!`, local invariant violations panic instead of producing `ValueFailed`, `awaitables()` and handle shapes are gone, and coordination no longer cancels pending operands.
+
 **Disposition of the 30 original findings** — The revised draft addresses 29 findings. F20 remains withdrawn. All six original blockers have a written resolution. Runtime conformance and recovery performance still need independent validation.
 
 An independent review of [revision 0c07f3f](https://github.com/geomagilles/relang/commit/0c07f3f84b7f57e0f96f88e782bdbebc933a4361) confirmed 27 fixes, reopened F2 and F16, and identified [ten additional issues](#independent-review-follow-up). This revision addresses the two remaining cases under their original IDs. The table counts only the original review.
@@ -68,7 +70,7 @@ The [original report at commit 36bab24](https://github.com/geomagilles/relang/bl
 
 ### F13 — Failure creation and propagation
 
-**Addressed.** The runtime owns failure construction. [Failures §4.2](relang-failures-proposal.md#42-propagation-in-same-execution-) distinguishes forwarding an existing failure from creating `ValueFailed` for an absent unwrap or invalid conversion. [Optional success](relang-null-safety-proposal.md#37-unwrapping-an-await-result) survives the first unwrap of an await result.
+**Addressed.** The runtime owns failure construction. [Failures §4.2](relang-failures-proposal.md#42-propagation-in-same-execution-try) distinguishes forwarding an existing failure from creating `ValueFailed` for an absent unwrap or invalid conversion. [Optional success](relang-null-safety-proposal.md#37-optional-results-of-an-await) survives the first unwrap of an await result.
 
 ### F14 — Union normalization
 
@@ -168,7 +170,7 @@ The [original report at commit 36bab24](https://github.com/geomagilles/relang/bl
 
 ### N7 — Handle member access
 
-**Addressed.** [Handle shape](relang-types-proposal.md#44-handle-shape) distinguishes a timer from a race of timers even when both have type `*Timestamp`. Inferred immutable aliases preserve known members. Reassignment, annotations and other contexts that lose this information permit only common operations.
+**Addressed.** [Handle shape](relang-types-proposal.md#44-handles) distinguishes a timer from a race of timers even when both have type `*Timestamp`. Inferred immutable aliases preserve known members. Reassignment, annotations and other contexts that lose this information permit only common operations.
 
 ### N8 — Ambiguous syntax
 

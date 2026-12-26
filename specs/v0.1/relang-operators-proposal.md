@@ -18,17 +18,18 @@ Each category of operators has a distinct purpose.
 | Access | Member and index access |
 | Type | Type conversion and testing |
 | Null-safety | Optional handling |
+| Propagation | Early return of a failure |
 | Range | Sequence generation |
 
 ### 1.1 Evaluation order
 
-After grouping expressions by [precedence](#11-precedence-table), evaluate operands from left to right. Evaluate a receiver before its arguments and supplied arguments in source order, even when named arguments appear in a different order from their parameters. Tuple components, list elements, object values and supplied record fields also follow source order. Evaluate omitted argument and field defaults afterwards in declaration order. A propagated failure prevents evaluation of later operands.
+After grouping expressions by [precedence](#11-precedence-table), evaluate operands from left to right. Evaluate a receiver before its arguments and supplied arguments in source order, even when named arguments appear in a different order from their parameters. Tuple components, list elements, object values and supplied record fields also follow source order. Evaluate omitted argument and field defaults afterwards in declaration order. An early return through `try` or a panic prevents evaluation of later operands.
 
-Evaluate only the selected branch of an `if` or `match`. Boolean `and` and `or` short-circuit. The right operand of `??` runs only on absence. Awaitable `and` and `or` evaluate **both** operands, even if the first handle has already resolved.
+Evaluate only the selected branch of an `if` or `match`. Boolean `and` and `or` short-circuit. The right operand of `??` runs only on absence. [Safe arithmetic](#23-safe-arithmetic), indexing, slicing and casts evaluate every operand, even after an absent one. Awaitable `and` and `or` evaluate **both** operands, even if the first handle has already resolved.
 
 ```relang statements
 let approvals = receive<Approval>() and receive<Approval>()
-let (first & second) = await approvals!
+let (first & second) = try await approvals
 ```
 
 With approvals A and B buffered in that order, the left receive consumes A and the right receive consumes B. If the execution stops after committing the left receive, recovery restores its handle and continues with the right operand. See [signal delivery](relang-signals-proposal.md#3-delivery-order-and-recovery).
@@ -57,7 +58,7 @@ With approvals A and B buffered in that order, the left receive consumes A and t
 
 Integer operations have success type `Int`. Check the exact result of each addition, subtraction, multiplication, division and unary negation against the signed 64-bit range. Division truncates toward zero. A nonzero remainder has the dividend's sign. Compute the remainder even when the corresponding quotient would overflow.
 
-An out-of-range result, integer division by zero or integer remainder by zero immediately propagates a fresh `ValueFailed` with `operation = "arithmetic"`, following the [failure propagation rules](relang-failures-proposal.md#4-propagation-semantics). No explicit `!` is needed. The failure retains its identity through inline calls. If the failure resolves a pending spawn handle, the parent observes `FunctionFailed` with that failure as its cause.
+An out-of-range result, integer division by zero or integer remainder by zero [panics](relang-spec-v0.1-canonique.md#36-panic) and terminates the execution. If a panicked child resolves a pending spawn handle, the parent observes `FunctionPanicked`.
 
 For the following cases, `min` is −2⁶³ and `max` is 2⁶³ − 1. Each row describes an independent evaluation.
 
@@ -67,9 +68,9 @@ For the following cases, `min` is −2⁶³ and `max` is 2⁶³ − 1. Each row 
 | `-7 % 3` | `-1` |
 | `7 % -3` | `1` |
 | `min % -1` | `0` |
-| `min / -1` or `-min` | Propagate `ValueFailed` |
-| `max + 1`, `min - 1` or `max * 2` | Propagate `ValueFailed` |
-| `1 / 0` or `1 % 0` | Propagate `ValueFailed` |
+| `min / -1` or `-min` | Panic |
+| `max + 1`, `min - 1` or `max * 2` | Panic |
+| `1 / 0` or `1 % 0` | Panic |
 
 ```relang program
 fn divide(d: Int): Int = 1 / d
@@ -79,15 +80,34 @@ fn inspectDivision(): Int | Failure {
 }
 ```
 
-The child fails before returning an integer. The await expression in `inspectDivision` yields the parent-side wrapper. For `Float` operations, including mixed operands after widening, use [IEEE 754 arithmetic](relang-primitives-proposal.md#22-float).
+The child panics before returning an integer. The await expression in `inspectDivision` yields `FunctionPanicked`. Calling `divide(0)` inline would panic the caller instead. For `Float` operations, including mixed operands after widening, use [IEEE 754 arithmetic](relang-primitives-proposal.md#22-float).
 
-### 2.3 String Concatenation
+### 2.3 Safe Arithmetic
+
+Each arithmetic operator has a safe form that returns an optional.
+
+| Operator | Yields `none` when |
+|---|---|
+| `+?` `-?` `*?` and unary `-?` | An operand is absent or the integer result overflows |
+| `/?` | An operand is absent, the integer divisor is zero or the quotient overflows |
+| `%?` | An operand is absent or the divisor is zero |
+
+```relang statements
+let total = price *? quantity
+let ratio = amount /? count
+let delta = -? balance
+let fallback = total ?? 0
+```
+
+Operands may have type `T` or `T?`. Evaluate each one once from left to right, even if an earlier one is absent. In `amount /? readCount()`, `readCount()` runs when `amount` is `none`. The marker covers only that operator, so a panic inside `readCount()` still terminates the execution. Floating-point operands follow IEEE 754, so `1.0 /? 0.0` is positive infinity.
+
+### 2.4 String Concatenation
 
 | Operator | Description | Example |
 |----------|-------------|---------|
 | `+` | Concatenation | `"a" + "b"` → `"ab"` |
 
-### 2.4 Duration Arithmetic
+### 2.5 Duration Arithmetic
 
 | Operator | Description | Example |
 |----------|-------------|---------|
@@ -96,7 +116,7 @@ The child fails before returning an integer. The await expression in `inspectDiv
 | `*` | Scale duration | `5s * 3` → `15s` |
 | `/` | Divide duration | `1m / 2` → `30s` |
 
-### 2.5 Timestamp Arithmetic
+### 2.6 Timestamp Arithmetic
 
 | Operator | Description | Result |
 |----------|-------------|--------|
@@ -117,7 +137,7 @@ The child fails before returning an integer. The await expression in `inspectDiv
 | `>` | Greater than | `a > b` |
 | `>=` | Greater than or equal | `a >= b` |
 
-Mixed `Int` and `Float` operands undergo numeric widening for all six operators. For example, `42 == 42.0` is true. Widening can lose precision for large integers. Comparing disjoint nonnumeric types such as `Int` and `String` is a compile error. [Equality](relang-equality-proposal.md) describes comparisons inside the same union or sealed type.
+Mixed `Int` and `Float` operands undergo numeric widening for all six operators. For example, `42 == 42.0` is true. Widening can lose precision for large integers. Comparing disjoint nonnumeric types such as `Int` and `String` is a compile error. [Equality](relang-equality-proposal.md) describes comparisons inside the same union or sealed type. On handles, `==` and `!=` compare [logical identity](relang-equality-proposal.md#11-awaitable-equality).
 
 ---
 
@@ -166,7 +186,7 @@ let both: *(User & Orders) = getUser() and getOrders()
 let any: *(Primary | Fallback) = tryPrimary() or tryFallback()
 ```
 
-The first success wins a race. If every branch fails, the result of `await` is `OrFailed`. A timer winning the race is a successful `Timestamp`, distinct from aggregate failure. [Union normalization](relang-types-proposal.md#42-union-normalization) keeps just one copy of each alternative. For two `*T` operands, `or` returns `*T` with no branch tag. See [the canonical specification](relang-spec-v0.1-canonique.md) for recovery and cancellation.
+The first success wins a race. If every branch fails, the result of `await` is `OrFailed`. A timer winning the race is a successful `Timestamp`, distinct from aggregate failure. [Union normalization](relang-types-proposal.md#42-union-normalization) keeps just one copy of each alternative. For two `*T` operands, `or` returns `*T` with no branch tag. Neither operator cancels the operands it leaves pending. To wait for a number of completions or to learn which operation finished, use [collection `await`](relang-awaitables-proposal.md#34-selecting-from-a-list).
 
 ---
 
@@ -211,6 +231,7 @@ list.length()
 ```relang statements
 list[0]             // first element
 list[-1]            // last element
+list[100]           // panics if out of bounds
 map["key"]          // V? for Map<String, V>, none if missing
 ```
 
@@ -221,7 +242,10 @@ Safe list access returns an optional.
 ```relang statements
 list[0]?            // first element or none
 list[100]?          // none if out of bounds
+list[1..10]?        // none if the slice is out of bounds
 ```
+
+The `?` follows the closing bracket. `items[i]?.name` is a strict index followed by optional navigation. Use `(items[i]?)?.name` for a safe index. There is no general postfix `?`.
 
 ### 7.4 Calls (`()`)
 
@@ -245,20 +269,20 @@ The compiler chooses a conversion from the static source and target types. The e
 |---|---|---|
 | Same normalized type | Identity | `T` |
 | `Int` to `Float` | Total, possibly rounded | `Float` |
-| `Float` to `Int` | Checked | `Int \| Failure` |
-| `Json` to a supported record | Checked | `T \| Failure` |
+| `Float` to `Int` | Checked | `Int`, or panic |
+| `Json` to a supported record | Checked | `T`, or panic |
 | Any other pair | Unsupported | Compile error |
 
 A `Float` converts to `Int` only if it is finite, integral and in the range from −2⁶³ inclusive to 2⁶³ exclusive. Fractions are rejected even when truncation would produce an in-range integer.
 
 To decode a record, use a JSON object with fields compatible with the declaration. Match keys by field name and ignore extra keys. Decode strings, Booleans and numbers into the corresponding `String`, `Bool`, `Int` or `Float` fields, applying the integral and range checks for `Int`. Preserve `Json` fields as JSON values. Apply the same rules recursively to nested records and lists. An omitted or null optional field becomes `none`. A missing required field or a mismatched value fails the conversion. A target that cannot be decoded by these rules, such as a record containing a handle, is rejected at compile time.
 
-For a checked conversion, `as` returns a fresh `ValueFailed` with `operation = "convert"` on bad input. `as!` propagates that failure and `as?` returns `none`. On success the forced form returns `T` and the optional form returns the value as `T?`. An unsupported pair is rejected even with `as!` or `as?`.
+For a checked conversion, `as` returns `T` and panics on bad input. `as?` returns `T?`, with `none` on bad input, and accepts an optional operand. It does not report why the value was rejected. An unsupported pair is a compile error with either form.
 
 ```relang statements
 let f: Float = 42 as Float
-let count: Int | Failure = 3.0 as Int  // 3
-let bad: Int | Failure = 3.5 as Int    // ValueFailed
+let count: Int = 3.0 as Int            // 3
+// let bad = 3.5 as Int                // Panics
 let missing: Int? = 3.5 as? Int        // none
 // let invalid = true as Int           // Compile error
 ```
@@ -266,12 +290,12 @@ let missing: Int? = 3.5 as? Int        // none
 ```relang program
 type User { id: String, email: String? }
 
-fn decode(data: Json): User | Failure {
-    data as User
+fn decode(data: Json): User? {
+    data as? User
 }
 ```
 
-For `{ "id": "u1" }`, `decode` produces a `User` with `email = none`. For `{ "id": 7 }`, it returns `ValueFailed`. To parse decimal text, use `Int.parse(s)`, which returns `Int?`.
+For `{ "id": "u1" }`, `decode` produces a `User` with `email = none`. For `{ "id": 7 }`, it returns `none`. Writing `data as User` instead asserts that the input is valid and panics otherwise. To parse decimal text, use `Int.parse(s)`, which returns `Int?`.
 
 ### 8.2 Type Test (`is`)
 
@@ -361,20 +385,24 @@ name ?? "Anonymous"     // default if none
 ### 9.3 Force Unwrap (`!`)
 
 ```relang statements
-value!                  // propagates Failure, or ValueFailed on absent optional
-await task!             // await and unwrap (special rule)
-data as! User           // force conversion
+value!                  // panics if none
+user.name!.length()
 ```
 
-A trailing `!` after an `await` expression applies to the await result.
+`!` applies only to an optional and binds to its immediate operand. It never propagates a failure. In `await task!`, it unwraps an optional handle before waiting. The compiler rejects that expression when `task` is a plain `*T`.
+
+### 9.4 Failure Propagation (`try`)
+
+`try` returns early from the current function if its operand is a `Failure`. Otherwise it yields the success value.
 
 ```relang statements
-await expr!             // parsed as: (await expr)!
-await http.get(url)!    // await, then unwrap
-await (t1 and t2)!      // await coordination, then unwrap
+let response = try await http.get(url)
+let pair = try await (t1 and t2)
+let order = try loadOrder(url)
+let nickname = (try await fetchNickname(id))!
 ```
 
-When the static type is `T? | Failure`, `!` removes the `Failure` alternative and leaves `T?`. An absent successful result stays `none`. Unwrapping that optional separately creates `ValueFailed` with `operation = "unwrap"` on absence. See [null safety](relang-null-safety-proposal.md#37-unwrapping-an-await-result).
+The last line propagates a failure, then panics if the successful result is `none`. Reject `try` when the operand cannot fail or the function's return type excludes `Failure`. When the static type is `T? | Failure`, `try` leaves `T?`. See [propagation](relang-failures-proposal.md#42-propagation-in-same-execution-try) and [null safety](relang-null-safety-proposal.md#37-optional-results-of-an-await).
 
 ---
 
@@ -411,10 +439,10 @@ The expression grammar uses the following order, highest first. A token has the 
 |-------|-----------|----------|---------|
 | 1 | `.` `?.` `[]` `[]?` `()` | Left to right | Access and calls |
 | 2 | `!` | Postfix | Force unwrap |
-| 3 | `-` (unary) `not` | Right | Unary |
-| 4 | `as` `as!` `as?` | Left | Type conversion |
-| 5 | `*` `/` `%` | Left | Multiplicative |
-| 6 | `+` `-` | Left | Additive |
+| 3 | `-` `-?` (unary) `not` | Right | Unary |
+| 4 | `as` `as?` | Left | Type conversion |
+| 5 | `*` `/` `%` `*?` `/?` `%?` | Left | Multiplicative |
+| 6 | `+` `-` `+?` `-?` | Left | Additive |
 | 7 | `..` `..=` | Non-associative | Range |
 | 8 | `<` `<=` `>` `>=` | Left | Relational |
 | 9 | `==` `!=` | Left | Equality |
@@ -422,9 +450,9 @@ The expression grammar uses the following order, highest first. A token has the 
 | 11 | `and` | Left | Boolean conjunction or coordination |
 | 12 | `or` | Left | Boolean disjunction or race |
 | 13 | `??` | Right | Default value |
-| 14 | `await` | Right | Await resolution |
+| 14 | `await` `try` | Right | Await resolution, failure propagation |
 
-One exception applies to a trailing unwrap on the operand of `await`. As described in §9.3, `await f()!` means `(await f())!`. Parenthesize the operand explicitly when an inner unwrap is intended.
+Grouping never depends on operand types. A postfix `!` always binds before prefix `await` and `try`. The levels of `try` and of the safe operators extend the existing table provisionally. [ADR 12.2](design-decisions.md#adr-122--parse-the-new-operators-without-type-directed-regrouping) proposes the final rules.
 
 The prefix `*` in types binds more tightly than `?`, followed by `&` and then `|`. In expressions, `&` separates components of a parenthesized tuple.
 
@@ -439,7 +467,11 @@ a?.b + c            // (a?.b) + c, grouping only, check optionality separately
 x as Float + 1      // (x as Float) + 1 for x: Int
 user?.name ?? "?"   // (user?.name) ?? "?"
 await t1 or t2      // await (t1 or t2)
-await http.get(u)!  // (await http.get(u))!
+try await a or b    // try (await (a or b))
+await task!         // await (task!), for an optional handle
+(try await task)!   // propagate a failure, then unwrap an optional
+a +? b *? c         // a +? (b *? c)
+xs[i]?.name         // (xs[i])?.name, a strict index
 ```
 
 ---
@@ -463,6 +495,7 @@ fn addMoney(a: Money, b: Money): Money {
 
 ### Arithmetic
 `+` `-` `*` `/` `%` (unary `-`)
+`+?` `-?` `*?` `/?` `%?` (unary `-?`)
 
 ### Comparison
 `==` `!=` `<` `<=` `>` `>=`
@@ -472,6 +505,7 @@ fn addMoney(a: Money, b: Money): Money {
 
 ### Coordination (Awaitable)
 `and` `or`
+`==` `!=` (identity)
 
 ### Data Construction
 `&` (product) `|` (sum, in types)
@@ -480,10 +514,13 @@ fn addMoney(a: Money, b: Money): Money {
 `.` `[]` `[]?` `()`
 
 ### Type
-`as` `as!` `as?` `is` `is not`
+`as` `as?` `is` `is not`
 
 ### Null-Safety
 `?.` `??` `!`
+
+### Propagation
+`try`
 
 ### Range
 `..` `..=`

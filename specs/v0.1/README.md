@@ -32,15 +32,15 @@ runtime.describe(id)
 
 The sender can submit a decision before `receive` runs. The runtime keeps it until a matching receive is available. If an acknowledgement is lost, reuse `decision-17` with the same payload. See [signal delivery](relang-signals-proposal.md).
 
-Both handles start at creation. `or` takes the first successful result. A negative decision is still a successfully delivered signal. If the timer wins, the workflow escalates. If both branches fail, the last arm returns `OrFailed` directly, so the host sees `Failed(f)` with that failure. A timer win requests cancellation of the other branch. It cannot undo an effect that has already occurred.
+Both handles start at creation. `or` takes the first successful result. A negative decision is still a successfully delivered signal. If the timer wins, the workflow escalates. If both branches fail, the last arm returns `OrFailed` directly, so the host sees `Failed(f)` with that failure. The race requests no cancellation. Here the losing receive or timer is released when the workflow completes. An external action that loses a race keeps running unless the workflow calls `cancel()`.
 
 ### Add an external action
 
-A second function can retrieve the order. The HTTP binding returns a handle. Use `await` to observe it, and `!` to propagate failure when there is no local recovery step.
+A second function can retrieve the order. The HTTP binding returns a handle. Use `await` to observe it, and `try` to return early on failure when there is no local recovery step.
 
 ```relang program
-fn loadOrder(url: String): HttpResponse {
-    await http.get(url)!
+fn loadOrder(url: String): HttpResponse | Failure {
+    try await http.get(url)
 }
 
 fn submit(url: String): HttpResponse | Failure {
@@ -49,7 +49,7 @@ fn submit(url: String): HttpResponse | Failure {
 }
 ```
 
-An inline `loadOrder(url)` propagates the original failure. A failed child observed by `submit` produces `FunctionFailed` with the original failure as its `cause`. See [payment outcomes](relang-actions-proposal.md#52-payment-outcomes) for an adapter that separates business refusals from infrastructure errors.
+An inline `loadOrder(url)` returns the original failure to its caller. A caller cannot tell from the spelling that the call may wait, but the compiler knows. A failed child observed by `submit` produces `FunctionFailed` with the original failure as its `cause`. See [payment outcomes](relang-actions-proposal.md#52-payment-outcomes) for an adapter that separates business refusals from infrastructure errors.
 
 ### Recover and deploy
 
@@ -57,7 +57,7 @@ A restart restores the existing handle and any recorded result. A missing provid
 
 ## Reading the draft
 
-The [language design decisions](design-decisions.md) record agreed revisions awaiting integration and identify open questions. This record is informative.
+The [language design decisions](design-decisions.md) record the validated choices integrated here and the proposals still awaiting a decision. Its [integration status](design-decisions.md#integration-status) lists what each open proposal blocks. This record is informative.
 
 The [canonical specification](relang-spec-v0.1-canonique.md), its [ANTLR source grammar](ReLangV01.g4) and the [failure model](relang-failures-proposal.md) are normative. The guides below illustrate their use. If a guide disagrees with a normative rule, follow the normative rule. The [implementation plan](Plan/README.md) tracks work separately. The draft describes intended behavior, and the current interpreter implements a subset.
 
@@ -82,6 +82,7 @@ Markdown fences labeled `relang program` contain declarations. `relang statement
 ## Scope decisions
 
 - Only inline collection lambdas are allowed. First-class functions and user generics are deferred to keep captured state and call resolution simple.
-- Use explicit loops for [dynamic batches](relang-collections-proposal.md#8-dynamic-batches). They preserve partial failures without a second coordination API.
+- Collection `await` and `mapAwait` cover [dynamic batches](relang-collections-proposal.md#8-dynamic-batches). An explicit loop remains available when results must follow input order.
+- Explicit panic, assertion and catch constructs, lexical scopes and detached spawns are left out.
 - Retry policy belongs to deployment configuration, where the runtime can evaluate provider guarantees. Streaming and a general cross-runtime consistency protocol are outside the v0.1 delivery model.
 - Portable cross-version migration and general queries are deferred. Matching builds and `describe` cover the initial operational contract.

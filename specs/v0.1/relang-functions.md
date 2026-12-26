@@ -111,7 +111,7 @@ createUser("Alice", age: 30, active: true)  // OK
 createUser(name: "Alice", 30, true)          // Error
 ```
 
-**Parameters are immutable** — to modify, shadow with `let`:
+**Parameters are immutable** — to derive a new value, shadow with `let`, or with `var` to reassign it:
 
 ```relang
 fn process(count: Int): Int {
@@ -173,7 +173,7 @@ fn process(flag: Bool): Unit {
 
 **Absent values and failure propagation**
 
-`Int.parse(s)` returns `none` for an invalid or out-of-range integer. Callers can match that absence. To propagate an existing failure, apply `!` to a result containing `Failure`. Applying `!` directly to an absent optional instead propagates a runtime `ValueFailed`. Domain validation can use ordinary records or optionals. See the [failure model](relang-failures-proposal.md).
+`Int.parse(s)` returns `none` for an invalid or out-of-range integer. Callers can match that absence. To propagate an existing failure, apply `try` to a result containing `Failure`. The function must then declare a return type that admits it. Applying `!` to an absent optional panics. Domain validation can use ordinary records or optionals. See the [failure model](relang-failures-proposal.md).
 
 ```relang program
 fn find(list: [Int], value: Int): Int? {
@@ -182,6 +182,23 @@ fn find(list: [Int], value: Int): Int? {
 
 fn parse(s: String): Int? = Int.parse(s)
 ```
+
+**Fallible functions** declare `Failure` in their return type. The compiler rejects `try` in a function whose return type excludes it.
+
+```relang program
+fn load(url: String): HttpResponse | Failure {
+    return try await http.get(url)
+}
+
+fn status(url: String): Int | Failure {
+    let response = try load(url)
+    return response.status
+}
+```
+
+**Inferred suspension.** `status` can wait through `load`, even though it contains no `await`. The compiler infers this through the call graph and tooling shows it. There is no `suspend` or `sync` declaration. Purity is inferred the same way, with no `pure` modifier.
+
+**Discarded results.** A statement may discard any result without a diagnostic. `sendEmail(user)` starts work and moves on. `await sendEmail(user)` waits and ignores the outcome. `try await sendEmail(user)` returns early on failure.
 
 ---
 
@@ -235,9 +252,9 @@ fn findFirst(list: [Int], target: Int): Int? {
 
 `return` is only needed for early exit. Start the return value on the same line. Prefer implicit return otherwise.
 
-The zero guard in `divide` returns `none` deliberately. The minimum integer divided by −1 still [propagates an arithmetic failure](relang-operators-proposal.md#integer-boundaries).
+The zero guard in `divide` returns `none` deliberately. The minimum integer divided by −1 still [panics](relang-operators-proposal.md#integer-boundaries). Use `a /? b` to return `none` for both cases.
 
-An inline caller can inspect a failure value returned by a function whose result type includes `Failure`. At a root or child boundary, a direct failure return has the same terminal state as propagation. A list containing that failure remains a successful result. See the [boundary rules](relang-failures-proposal.md#48-root-boundary).
+An inline caller can inspect a failure value returned by a function whose result type includes `Failure`. At a root or child boundary, a direct failure return has the same terminal state as an early return through `try`. A list containing that failure remains a successful result. See the [boundary rules](relang-failures-proposal.md#48-root-boundary).
 
 ### 3.3 Recursion
 
@@ -336,7 +353,7 @@ users.find { it.active }
 - Lambdas can **capture scope** — but are inline-only, for use with built-ins
 
 **Execution modes (functions only):**
-- `f()` — inline call, returns `T`
+- `f()` — inline call, returns the declared type
 - `spawn f()` — parallel call, returns `*T`
 
 See [Execution Model — Calling Modes](relang-execution-model.md#33-calling-modes) for details.

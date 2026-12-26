@@ -1,6 +1,8 @@
 # ReLang v0.1 language design decisions
 
 This record distinguishes two sources of decisions against draft `5695d27`.
+The user-validated decisions are now integrated into the specification. See the
+[integration status](#integration-status) for the parts that wait on a proposal.
 
 - **User-validated** — ADRs 1 through 8.3 record the choices confirmed in
   discussion. For 3c.3, the confirmed choice was to defer repair after panic.
@@ -9,12 +11,13 @@ This record distinguishes two sources of decisions against draft `5695d27`.
   not received user approval. Each ADR carries its own status.
 
 The [canonical specification](relang-spec-v0.1-canonique.md), [grammar](ReLangV01.g4)
-and [failure model](relang-failures-proposal.md) remain authoritative until revised.
+and [failure model](relang-failures-proposal.md) are authoritative.
 The [integration checklist](#integration-checklist) identifies behavior to verify
 when applying these decisions.
 
-**Reading the examples.** These illustrate the target design. Some use syntax
-the current parser cannot read. Names such as `chargeCustomer` stand for
+**Reading the examples.** These illustrate the target design. References to
+"the draft" describe the specification before integration. Some use syntax the
+interpreter's parser cannot read. Names such as `chargeCustomer` stand for
 application functions. Signatures with `T`, `U` and arrows describe built-ins.
 Earlier records retain the mix of status methods and properties used in the
 discussion. ADR 10.4 proposes a single spelling. Identifiers follow the
@@ -974,7 +977,7 @@ answers a different question and is absent while pending.
 
 **Status — User-validated.**
 
-**Problem.** The [typed helper in the draft](relang-failures-proposal.md#23-coordination-source-and-typed-introspection)
+**Problem.** The [typed helper in the draft](https://github.com/geomagilles/relang/blob/5695d27/specs/v0.1/relang-failures-proposal.md#23-coordination-source-and-typed-introspection)
 could recover `*A & *B` from a direct `a or b`. The type `*(A | B)` alone cannot
 recover operand order or even arity. For example, two alternatives returning
 `User` can collapse to the same success type as a single `*User` operation.
@@ -1980,6 +1983,56 @@ execution, display `Completed` and any unresolved background operation on
 separate lines. Tooling may follow causal metadata across retained records
 but must tolerate missing historical details. Loss of optional telemetry
 cannot change the workflow result or erase evidence required for safe recovery.
+
+## Integration status
+
+The specification reflects each of the 36 user-validated records. Section numbers
+refer to the [canonical specification](relang-spec-v0.1-canonique.md). A proposal
+in the last column must be settled before the remaining part can be specified.
+
+| ADR | Integrated in | Part waiting on a proposal |
+|---|---|---|
+| 1 | §2, §5.1, grammar | None |
+| 2 | §5.1 | None |
+| 3a | §6.2, §10.2, grammar | `try` directly inside a lambda (9.1). Final precedence (12.2) |
+| 3b | §5.1, §6.2 | None |
+| 3c.1 | §3.6, §7.1 | None |
+| 3c.2 | §3.6, §4.1, §4.3, §4.7 | None |
+| 3c.2.1 | §4.1, grammar | Final precedence and line rule of `-?` (12.2) |
+| 3c.2.2 | §4.1, §4.3, §4.7, §5.1 | None |
+| 3c.2.3 | §4.3, §10.2, grammar | None |
+| 3c.2.4 | §4.7, grammar | None |
+| 3c.2.5 | §3.6, §12 | None |
+| 3c.2.6 | §10.2, grammar | None |
+| 3c.3 | §3.5, §3.6, §12 | None. Repair stays deferred. |
+| 3c.4 | §6.7, §7.1 | None |
+| 3c.5 | §3.5 | None |
+| 4.1 | §6.4, §6.8 | Selection between a task and a timer (10.3) |
+| 4.2 | §4.7, §6.8, grammar | Lists and comparisons that mix success types (10.3) |
+| 4.3 | §6.8 | None |
+| 4.4 | §6.7, §6.8 | None |
+| 4.5 | §6.4 | None |
+| 4.6 | §6.7 | None |
+| 4.7 | §6.8 | None |
+| 4.8 | §3.2, §6.8 | None |
+| 4.9 | §6.8 | Predicates that pass the candidate to a helper (9.3) |
+| 4.9a | §5.1, §6.8 | Same as 4.9 |
+| 5.1 | §5.1 | None |
+| 5.2 | §5.1 | None |
+| 6.1 | §6.7 | None |
+| 6.2 | §6.7, §9.2 | Dispatch and recovery after a successful closure (13.2) |
+| 7.1 | §6.3 | None |
+| 7.2 | §6.3 | None |
+| 7.3 | §7.1, [failures §2.3](relang-failures-proposal.md#23-composite-causes) | None |
+| 8.1 | §6.8 | Admission of inputs and meaning of a slot (8.4, 8.5) |
+| 8.2a | §6.8 | Invalid limits (8.6) |
+| 8.2b | §6.8 | Batch behavior on failures (8.7) |
+| 8.3 | §6.8 | None |
+
+The specification keeps the draft's rule where a proposal would change it without
+blocking a validated decision. This applies to mixed numeric comparison (10.2),
+status methods such as `isSucceeded()` (10.4), brace constructors (12.1) and the
+optional `FailureMeta.sourceId` (13.3).
 
 ## Integration checklist
 

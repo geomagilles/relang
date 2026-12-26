@@ -6,7 +6,7 @@
 
 ## 1. Overview
 
-ReLang uses structural equality. Operand types determine whether comparison is allowed. A comparison of comparable records, lists, maps or tuples examines their contents recursively.
+ReLang uses structural equality for data and logical identity for handles. Operand types determine whether comparison is allowed. A comparison of comparable records, lists, maps or tuples examines their contents recursively.
 
 Two operands of the same normalized static type may be compared if that type supports equality. Direct mixed numeric operands widen to `Float`. An optional can be compared with `none`. For alternatives of a union or sealed group, use their shared type to compare by variant and payload. Unrelated types cause a compile error.
 
@@ -16,10 +16,10 @@ Two operands of the same normalized static type may be compared if that type sup
 
 | Operator | Meaning |
 |----------|---------|
-| `==` | Equal (structural) |
+| `==` | Equal |
 | `!=` | Not equal |
 
-There is no reference equality operator. All equality is structural.
+There is no reference equality operator. Data compares structurally and [handles](#11-awaitable-equality) by the operation they name.
 
 ---
 
@@ -298,22 +298,27 @@ integer == decimal   // false (distinct union alternatives)
 
 ## 11. Awaitable Equality
 
-A handle is ineligible for equality. This restriction applies recursively to types containing handles, including lists, maps, tuples, records and union alternatives.
-
-```relang
-let t1: *User = db.getUser("123")
-let t2: *User = db.getUser("123")
-
-t1 == t2    // ✗ Compile error: cannot compare awaitables
-```
-
-Compare the results after awaiting both handles.
+Two handles are equal when they name the same logical operation. Their results play no part. Aliases, collection extraction, selection and recovery preserve identity.
 
 ```relang statements
-let u1 = (await t1)!
-let u2 = (await t2)!
-u1 == u2    // ✓ OK: comparing User values
+let t1: *User = db.getUser("123")
+let t2: *User = db.getUser("123")
+let alias = t1
+
+t1 == alias                      // true, also after recovery
+t1 == t2                         // false, two separate operations
+(t1 or t2) == (t1 or t2)         // false, two separate compositions
 ```
+
+Use this to find which operation a [selection](relang-awaitables-proposal.md#34-selecting-from-a-list) returned. Comparing two fresh calls is always false. To compare results, await both handles.
+
+```relang statements
+let u1 = try await t1
+let u2 = try await t2
+u1 == u2    // compares User values
+```
+
+Lists, maps, tuples, records and unions that contain handles remain ineligible for equality. [ADR 10.3](design-decisions.md#adr-103--widen-the-result-type-of-a-handle-without-changing-identity) proposes extending identity to those positions and to handles with different success types.
 
 ---
 
@@ -369,7 +374,7 @@ match name {
 | Sealed types | Same variant + content |
 | Product (`A & B`) | Component-wise |
 | Sum (`A \| B`) | Same variant + value |
-| Awaitables | Not comparable |
+| Awaitables | Logical identity |
 | `Failure` | Variant, complete metadata, payload and nested causes |
 
 ---
@@ -384,9 +389,9 @@ ReLang values are immutable data. There's no meaningful concept of "same object"
 
 A comparison such as `0 == ""` usually signals a type mistake. ReLang diagnoses it at compile time. The direct numeric widening rule keeps comparison consistent with mixed arithmetic. Comparison of two values declared with the same union type preserves the distinction between alternatives.
 
-### 15.3 Why Can't Awaitables Be Compared?
+### 15.3 Why Compare Awaitables by Identity?
 
-Two handles created by calls with identical arguments may refer to independent operations, be at different stages of execution and resolve to different values. Compare their resolved data.
+Two handles created by calls with identical arguments refer to independent operations, can be at different stages and can resolve to different values. Comparing identity gives a stable answer at any stage and tells a caller which operation won a selection.
 
 ---
 
