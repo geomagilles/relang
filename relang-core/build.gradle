@@ -40,15 +40,23 @@ generateGrammarSource {
 // Exercise the draft specification without changing the interpreter's parser.
 sourceSets.test.antlr.srcDirs = [rootProject.file('specs/v0.1')]
 tasks.withType(Test).configureEach {
+    inputs.files(rootProject.fileTree('specs/v0.1') { include '*.md' })
     // The durability tests launch a standalone process for each checkpoint.
     doFirst {
         systemProperty 'relang.test.classpath', classpath.asPath
     }
 }
 
-test {
-    inputs.files(rootProject.fileTree('specs/v0.1') { include '*.md' })
+// Run the same language corpus twice. Keep the ordinary test task on the default AST.
+tasks.register('bytecodeTest', Test) {
+    group = 'verification'
+    description = 'Run the core suite with the Truffle bytecode backend selected.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform()
+    systemProperty 'polyglot.relang.Backend', 'bytecode'
 }
+check.dependsOn 'bytecodeTest'
 
 // Build the standalone recovery probe only when native bytecode tests are requested.
 def bytecodeRunner = layout.buildDirectory.file('native/bytecodePoc/runner')

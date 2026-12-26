@@ -460,10 +460,12 @@ public class ReLangResumabilityTest {
                     "Path element " + i + " should be a number");
         }
 
-        // The path should point past the checkpoint (index 4 = after checkpoint at index 3)
-        assertFalse(path.isEmpty(), "Path should not be empty");
-        int resumeIndex = path.get(path.size() - 1).getAsInt();
-        assertEquals(4, resumeIndex, "Should resume at statement after checkpoint");
+        // Check the backend selected by this Gradle task as well as the actual resume below.
+        if ("bytecode".equals(System.getProperty("polyglot.relang.Backend"))) {
+            assertEquals(JsonParser.parseString("[-2, 1]"), path, "First bytecode suspension site");
+        } else {
+            assertEquals(JsonParser.parseString("[4]"), path, "AST statement after checkpoint");
+        }
 
         // Verify round-trip
         SuspendedResult deserialized = SuspendedResult.fromJson(json);

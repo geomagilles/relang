@@ -10,7 +10,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -126,6 +125,35 @@ class DurableContinuationTest {
     }
 
     @Test
+    void restoresNamedArgumentsDefaultsRecordsAndMatchPatterns() throws Exception {
+        check("""
+                type Box { a: Int, b: Int }
+                fn make(x: Int, delta: Int = effect(2) + await pending(), extra: Int = effect(99)): Int {
+                    return x + delta + extra;
+                }
+                let value = make(extra: effect(1), x: effect(3));
+                let box = Box { a: effect(value), b: effect(4) + await pending() };
+                match box.a {
+                    effect(7) + await pending() -> effect(box.a + box.b),
+                    _ -> effect(99)
+                };
+                """, List.of(5L, 6L, 4L), List.of(2, 1, 1), 21, List.of(1, 3, 2, 11, 4, 7, 21));
+    }
+
+    @Test
+    void skipsShortCircuitedEffectsAndRestoresInterpolationAndProductOperands() throws Exception {
+        check("""
+                let skip = true or (effect(99) == await pending());
+                let message = "a=${effect(1)},b=${await pending()},c=${effect(2) + await pending()}";
+                let product = effect(3) & await pending();
+                match {
+                    message == "a=1,b=7,c=10" and product == (3 & 9) -> effect(42),
+                    _ -> effect(99)
+                };
+                """, List.of(7L, 8L, 9L), List.of(1, 1, 1), 42, List.of(1, 2, 3, 42));
+    }
+
+    @Test
     void rejectsLegacyCallerBeforeRunningTheCallee() {
         var source = "fn pay() { return effect(await pending()); } pay();";
         var first = BytecodeRunner.probe(source, new ResumableState(), ignored -> fail());
@@ -183,20 +211,14 @@ class DurableContinuationTest {
         var liveEffects = new ArrayList<Object>();
         var prefixes = new ArrayList<List<String>>();
         var live = BytecodeRunner.probe(source, new ResumableState(), liveEffects::add);
-        var callers = new ArrayDeque<ContinuationResult>();
         var result = live.start();
         var inputs = answers.iterator();
-        while (result instanceof ContinuationResult || !callers.isEmpty()) {
-            while (result instanceof ContinuationResult continuation) {
-                callers.push(continuation);
-                result = ((DurableRoot.Suspension) continuation.getResult()).pending();
-            }
-            if (result instanceof DurableRoot.Waiting waiting) {
-                prefixes.add(liveEffects.stream().map(Object::toString).toList());
-                waiting.handle().resolve(inputs.next());
-                result = waiting.handle().getResult();
-            }
-            result = callers.pop().continueWith(result);
+        while (result instanceof ContinuationResult continuation) {
+            var suspension = (DurableRoot.Suspension) continuation.getResult();
+            var waiting = (DurableRoot.Waiting) suspension.pending();
+            prefixes.add(liveEffects.stream().map(Object::toString).toList());
+            waiting.handle().resolve(inputs.next());
+            result = live.run(continuation.continueWith(waiting.handle().getResult()));
         }
         assertFalse(inputs.hasNext());
         assertEquals(expected, result);

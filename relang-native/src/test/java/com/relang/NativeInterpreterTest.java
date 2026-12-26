@@ -120,6 +120,10 @@ public class NativeInterpreterTest {
         assertEquals(EX_TEMPFAIL, suspendResult.exitCode());
         assertTrue(Files.exists(stateFile));
 
+        var state = ResumableStateProto.parseFrom(Files.readAllBytes(stateFile));
+        boolean bytecode = "bytecode".equals(System.getProperty("polyglot.relang.Backend"));
+        assertEquals(bytecode, state.getFrames(0).getExecutionPath(0) == -2);
+
         // Resume with protobuf format
         var resumeResult = runRelang(samplesDir.resolve("checkpoint.re"),
                 "--state-in", stateFile.toString(),
@@ -312,8 +316,11 @@ public class NativeInterpreterTest {
     }
 
     private ProcessResult execute(String... command) throws Exception {
-        var builder = new ProcessBuilder(command)
-                .redirectErrorStream(false);
+        var builder = new ProcessBuilder(command).redirectErrorStream(false);
+        var backend = System.getProperty("polyglot.relang.Backend");
+        if (backend != null && command.length > 1 && !command[1].startsWith("-Dpolyglot.relang.Backend=")) {
+            builder.command().add(1, "-Dpolyglot.relang.Backend=" + backend);
+        }
 
         var process = builder.start();
         var completed = process.waitFor(30, TimeUnit.SECONDS);

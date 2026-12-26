@@ -228,24 +228,25 @@ and diagnostic renderer.
 ```java
 try (var context = Context.newBuilder("relang").option("relang.Backend", "bytecode").build()) {
     var result = context.eval("relang", """
-            fn twice(x: Int): Int { return x * 2; }
-            twice(await resolved(20)) + await resolved(2);
+            fn scale(x: Int, by: Int = 2): Int = x * by;
+            scale(x: await resolved(20)) + await resolved(2);
             """);
     System.out.println(result.asLong()); // 42
 }
 ```
 
-The subset includes block functions with positional arguments, recursion, local bindings,
-integer addition, subtraction, multiplication and comparisons, conditionals, `while`, range
-loops, `pending()`, `resolved(x)` and `await`. Unsupported code anywhere in a well-typed
-source raises `RL2019` before execution. Use `ast` for other features such as named arguments,
-expression-bodied functions and manual checkpoints.
+The bytecode backend supports both function forms, named and default arguments, lexical
+scope, loops, lazy boolean operators, string interpolation, records, products, pattern
+matching and builtins. Both `await` and manual `checkpoint` statements can suspend inside
+nested calls. Backend selection applies to the whole program.
 
 For a pending wait, use the existing host protocol with polyglot bindings enabled.
 [BytecodeBackendTest](src/test/java/com/relang/bytecode/BytecodeBackendTest.java) shows how
 to persist a `SuspendedResult`, resolve the awaited handle with a Java `long`, then pass
 the result back through `resumeState` in a fresh context. An unresolved handle leaves the
-checkpoint pending. Use the same backend throughout the execution.
+checkpoint pending. A manual checkpoint resumes without a handle. Use the same backend,
+source and compiler build throughout the execution. The [parity tests](src/test/java/com/relang/bytecode/BackendParityTest.java)
+also show how to restore a string result and keep records and products across waits.
 
 For the native interpreter, pass the polyglot option before the file name on every run.
 
@@ -254,23 +255,25 @@ relang -Dpolyglot.relang.Backend=bytecode program.re --state-format protobuf --s
 ```
 
 ```bash
-# Run the language entry point and fresh-JVM recovery tests
-./gradlew :relang-core:test --tests 'com.relang.bytecode.*'
+# Run the same interpreter suites with each backend
+./gradlew :relang-core:test :relang-core:bytecodeTest
+./gradlew :relang-native:test :relang-native:bytecodeTest
 
-# Exercise the native interpreter and the standalone runner, including mixed restarts
-./gradlew :relang-native:test :relang-core:nativeBytecodeTest
+# Also test the standalone runner, including mixed JVM and native restarts
+./gradlew :relang-core:nativeBytecodeTest
 ```
 
 For Native Image tests, use the [matching GraalVM JDK](../README.md#prerequisites).
 The native runner is a separate test executable in `build/native/bytecodePoc/`.
 
 The [lowering pass](src/main/java/com/relang/bytecode/BytecodeLowering.java) turns checked
-expressions into typed operations in evaluation order. For each call and `await`, the
-[compiler](src/main/java/com/relang/bytecode/BytecodeCompiler.java) pairs a conditional yield with a forward branch target
-identified by the source token position. The yield saves in-scope variables, earlier operands,
-arguments and loop counters. The matching branch restores those slots and consumes the resume
-value as the result of the suspended expression. A fresh process can enter that branch directly,
-even inside a loop or conditional. No Truffle instruction metadata is needed.
+expressions into typed operations in evaluation order. For each user function call, `await`
+and checkpoint, the [compiler](src/main/java/com/relang/bytecode/BytecodeCompiler.java)
+pairs a yield with a restore label using a module-wide site ID. A heap stack holds caller continuations. The
+yield saves in-scope variables, earlier operands, arguments and loop counters. The matching
+branch restores those slots and consumes the resume value as the result of the suspended
+expression. A fresh process can enter that branch directly, even inside a loop or conditional.
+No Truffle instruction metadata is needed.
 
 The [test runner](src/test/java/com/relang/bytecode/DurableContinuationTest.java) compares
 live continuations with a new process for each resume. The native task tests both native-only
@@ -280,8 +283,8 @@ log at every suspension and at completion. Try changing the source snippets in t
 
 The [checkpoint adapter](src/main/java/com/relang/bytecode/BytecodeProgram.java) uses the
 existing Protobuf schema. Each frame stores a layout marker and a resume ID in its execution
-path. Use the same source and compiler build across restarts. The adapter rejects legacy
-yield ordinals and AST paths before executing a restored frame.
+path. The current layout (`[-2, site]`) stores named slots and rejects earlier experimental
+snapshots (including `[-1, site]`) and AST paths before executing a restored frame.
 The experiment covers completed checkpoints. A crash between an external effect and
 checkpoint persistence can still cause replay.
 

@@ -77,7 +77,7 @@ public final class ReLang extends TruffleLanguage<ReLangContext> {
                 return BytecodeProgram.compile(this, checked);
             }
 
-            var functions = ReLangTruffleParser.buildTruffleNodes(this, checked.tree(), source);
+            var functions = ReLangTruffleParser.buildTruffleNodes(this, checked);
             context.getFunctionRegistry().putAll(functions);
             var entry = functions.get("");
             return new TopLevelRootNode(this, entry.callTarget(), source.getCharacters().toString()).getCallTarget();

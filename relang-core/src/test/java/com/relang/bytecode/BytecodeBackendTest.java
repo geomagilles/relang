@@ -1,5 +1,6 @@
 package com.relang.bytecode;
 
+import com.relang.nodes.FrameState;
 import com.relang.nodes.SuspendedResult;
 import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeChecker;
@@ -25,15 +26,25 @@ class BytecodeBackendTest {
 
     @Test
     void defaultsToAstAndKeepsSelectionLocalToTheContext() {
-        var source = Source.create("relang", "fn twice(x: Int): Int = x * 2; twice(21);");
-        try (var engine = Engine.create();
-             var implicit = Context.newBuilder("relang").engine(engine).build();
-             var bytecode = Context.newBuilder("relang").engine(engine).option("relang.Backend", "bytecode").build();
-             var ast = Context.newBuilder("relang").engine(engine).option("relang.Backend", "ast").build()) {
-            assertEquals(42L, implicit.eval(source).asLong());
-            assertTrue(assertThrows(PolyglotException.class, () -> bytecode.eval(source)).getMessage().contains("RL2019"));
-            assertEquals(42L, ast.eval(source).asLong());
+        var source = Source.create("relang", "checkpoint; 42;");
+        try (var engine = Engine.newBuilder().useSystemProperties(false).build();
+             var implicit = Context.newBuilder("relang").engine(engine).allowAllAccess(true).build();
+             var bytecode = Context.newBuilder("relang").engine(engine).allowAllAccess(true)
+                     .option("relang.Backend", "bytecode").build();
+             var ast = Context.newBuilder("relang").engine(engine).allowAllAccess(true)
+                     .option("relang.Backend", "ast").build()) {
+            assertEquals(List.of(1), checkpointPath(implicit, source));
+            assertEquals(List.of(BytecodeProgram.FRAME_VERSION, 1), checkpointPath(bytecode, source));
+            assertEquals(List.of(1), checkpointPath(ast, source));
         }
+    }
+
+    private static List<Integer> checkpointPath(Context context, Source source) {
+        SuspendedResult suspended = context.eval(source).asHostObject();
+        var path = suspended.state().peekFrame().getExecutionPath();
+        context.getPolyglotBindings().putMember("resumeState", suspended);
+        assertEquals(42L, context.eval(source).asLong());
+        return path;
     }
 
     @Test
@@ -48,19 +59,16 @@ class BytecodeBackendTest {
         assertSameError("fn f(n: Int): Int { return n; }\nf(true);", "RL2001", "2:1");
         assertSameError("fn f(n) { return n; }\nf(42);", "RL2005", "1:6");
         assertSameError("checkpoint;\neffect(1);", "RL2004", "2:1");
+        assertSameError("let a = 1;\n\"x=${missing}\";", "RL2002", "2:6");
     }
 
     @Test
-    void rejectsUnsupportedCodeEvenAfterAnAwaitOrInAnUnusedFunction() {
-        for (var code : List.of("4 / 2;", "now();", "checkpoint;", "true == false;",
-                "fn unused(x: Int = 1): Int { return x; }",
-                "fn unused(x: Float): Int { return 1; }",
-                "fn unused(): Int { return 2 % 1; }",
-                "if false { let s = \"unsupported\"; }")) {
-            var diagnostic = error("bytecode", "await pending();\n" + code);
-            assertTrue(diagnostic.contains("RL2019"), diagnostic);
-            assertTrue(diagnostic.contains("program.re:2:"), diagnostic);
-        }
+    void validatesUnusedFunctionsBeforeAnEarlierAwaitCanRun() {
+        assertSameError("await pending();\nfn unused(x: Int = true): Int { return x; }", "RL2001", "2:");
+        assertSameError("await pending();\nfn unused(): Int { return missing; }", "RL2002", "2:");
+        assertSameError("await pending();\nfn now(): Int { return 1; }", "RL2020", "2:");
+        assertSameError("fn f(x: Int, x: Int) = x;", "RL2020", "1:");
+        assertSameError("fn f(x: Int = 1, y: Int) = y;", "RL2020", "1:");
     }
 
     @Test
@@ -125,12 +133,27 @@ class BytecodeBackendTest {
         var suspended = suspend("bytecode", TWO_AWAITS, null);
         resolve(suspended, 5L);
         var caller = suspended.state().framesInnermostFirst().get(1);
-        assertEquals(10L, caller.getLocals().put("0", true));
+        assertEquals(10L, caller.getLocals().put("n", true));
         var original = suspended.toProto();
         try (var context = context("bytecode")) {
             context.getPolyglotBindings().putMember("resumeState", suspended);
             var ex = assertThrows(PolyglotException.class, () -> context.eval("relang", TWO_AWAITS));
             assertTrue(ex.getMessage().contains("Invalid saved slot"), ex.getMessage());
+            assertEquals(original, suspended.toProto());
+        }
+    }
+
+    @Test
+    void rejectsThePreviousBytecodeLayoutBeforeConsumingAFrame() throws Exception {
+        var suspended = suspend("bytecode", TWO_AWAITS, null);
+        var state = suspended.state();
+        var frame = state.popFrame();
+        state.pushFrame(new FrameState(frame.getLocals(), List.of(-1, frame.getExecutionPath().getLast())));
+        var original = suspended.toProto();
+        try (var context = context("bytecode")) {
+            context.getPolyglotBindings().putMember("resumeState", suspended);
+            var ex = assertThrows(PolyglotException.class, () -> context.eval("relang", TWO_AWAITS));
+            assertTrue(ex.getMessage().contains("Incompatible checkpoint layout"), ex.getMessage());
             assertEquals(original, suspended.toProto());
         }
     }

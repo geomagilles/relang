@@ -1,5 +1,6 @@
 package com.relang.nodes;
 
+import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.NodeChild;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.NodeInfo;
@@ -55,5 +56,10 @@ public abstract class EqualsNode extends ReLangNode {
 
     static boolean isProduct(Object left, Object right) {
         return left instanceof ReLangProduct && right instanceof ReLangProduct;
+    }
+
+    @Fallback
+    protected Object invalidOperands(Object left, Object right) {
+        throw new ReLangTypeError(this, RuntimeDiagnostics.invalidBinaryOperands("==", left, right));
     }
 }

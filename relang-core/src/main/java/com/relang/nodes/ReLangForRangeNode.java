@@ -13,8 +13,15 @@ public final class ReLangForRangeNode extends ReLangNode {
     @Child private ReLangNode bodyNode;
     private final int varSlot;
     private final boolean inclusive;
+    private final int counterSlot;
 
     public ReLangForRangeNode(ReLangNode startNode, ReLangNode endNode, ReLangNode bodyNode, int varSlot, boolean inclusive) {
+        this(startNode, endNode, bodyNode, varSlot, inclusive, -1);
+    }
+
+    public ReLangForRangeNode(ReLangNode startNode, ReLangNode endNode, ReLangNode bodyNode,
+                              int varSlot, boolean inclusive, int counterSlot) {
+        this.counterSlot = counterSlot;
         this.startNode = startNode;
         this.endNode = endNode;
         this.bodyNode = bodyNode;
@@ -39,16 +46,22 @@ public final class ReLangForRangeNode extends ReLangNode {
             throw new ReLangTypeError(this, RuntimeDiagnostics.rangeBoundMustBeInt("end", endVal));
         }
 
-        long limit = inclusive ? end + 1 : end;
-        for (long i = start; i < limit; i++) {
-            frame.setObject(varSlot, i);
+        var saved = counterSlot < 0 ? null : frame.getValue(counterSlot);
+        if (saved != null) frame.setObject(counterSlot, null);
+        for (long i = saved instanceof Long current ? current : start; inclusive ? i <= end : i < end; i++) {
+            if (saved == null) frame.setObject(varSlot, i);
+            saved = null;
             try {
                 bodyNode.executeGeneric(frame);
+            } catch (ReLangSuspendException e) {
+                if (counterSlot >= 0) frame.setObject(counterSlot, i);
+                throw e;
             } catch (ReLangBreakException e) {
                 break;
             } catch (ReLangContinueException e) {
                 // continue to next iteration
             }
+            if (i == Long.MAX_VALUE) break;
         }
         return UNIT;
     }

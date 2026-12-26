@@ -1,15 +1,24 @@
 package com.relang.bytecode;
 
 import com.oracle.truffle.api.bytecode.BytecodeRootNode;
-import com.oracle.truffle.api.bytecode.ContinuationResult;
 import com.oracle.truffle.api.bytecode.GenerateBytecode;
 import com.oracle.truffle.api.bytecode.Operation;
 import com.oracle.truffle.api.bytecode.Variadic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.nodes.RootNode;
+import com.oracle.truffle.api.source.SourceSection;
 import com.relang.ReLang;
 import com.relang.nodes.AwaitableHandle;
+import com.relang.nodes.ReLangMatchNode;
+import com.relang.nodes.ReLangProduct;
+import com.relang.nodes.ReLangProductNode;
+import com.relang.nodes.ReLangRecord;
+import com.relang.nodes.ReLangTypeError;
+import com.relang.nodes.RuntimeDiagnostics;
+import com.relang.nodes.ToStringNode;
+
+import java.util.LinkedHashMap;
 
 /** Operations for the source compiler. Each call receives the current run in argument 0. */
 @GenerateBytecode(languageClass = ReLang.class, enableYield = true, enableBlockScoping = false)
@@ -18,6 +27,8 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
         super(language, descriptor);
     }
 
+    enum Manual { INSTANCE }
+    record Call(String function, Object[] arguments) {}
     record Waiting(AwaitableHandle handle) {}
     record Suspension(int site, Object pending, Object[] slots) {}
 
@@ -40,7 +51,10 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     @Operation
     public static final class Await {
         @Specialization
-        static Object run(AwaitableHandle handle) {
+        static Object run(Object value, SourceSection location) {
+            if (!(value instanceof AwaitableHandle handle)) {
+                throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidAwaitOperand(value));
+            }
             return handle.isPending() ? new Waiting(handle) : handle.getResult();
         }
     }
@@ -49,7 +63,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     public static final class Suspended {
         @Specialization
         static boolean run(Object result) {
-            return result instanceof Waiting || result instanceof ContinuationResult;
+            return result instanceof Waiting || result instanceof Call || result == Manual.INSTANCE;
         }
     }
 
@@ -64,13 +78,105 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     }
 
     @Operation
+    public static final class Construct {
+        @Specialization
+        static ReLangRecord run(BytecodePlan.RecordShape shape, @Variadic Object[] values) {
+            var fields = new LinkedHashMap<String, Object>();
+            for (int i = 0; i < values.length; i++) fields.put(shape.fields().get(i), values[i]);
+            return new ReLangRecord(shape.name(), fields);
+        }
+    }
+
+    @Operation
+    public static final class ReadField {
+        @Specialization
+        static Object run(Object receiver, String name, SourceSection location) {
+            if (receiver instanceof ReLangRecord record) return record.getField(name);
+            throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidFieldAccess(name, receiver));
+        }
+    }
+
+    @Operation
+    public static final class Unary {
+        @Specialization
+        static Object run(BytecodePlan.Operator op, Object value, SourceSection location) {
+            return switch (op) {
+                case NEGATE -> {
+                    if (value instanceof Long n) yield -n;
+                    if (value instanceof Double n) yield -n;
+                    throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidNegation(value));
+                }
+                case STRING -> value instanceof Double d ? ToStringNode.formatDouble(d) : value.toString();
+                case RANGE_START, RANGE_END -> {
+                    if (value instanceof Long) yield value;
+                    var bound = op == BytecodePlan.Operator.RANGE_START ? "start" : "end";
+                    throw ReLangTypeError.at(location, RuntimeDiagnostics.rangeBoundMustBeInt(bound, value));
+                }
+                case NO_MATCH -> throw ReLangTypeError.at(location, RuntimeDiagnostics.nonExhaustiveMatchOnSubject(value));
+                case NO_GUARD -> throw ReLangTypeError.at(location, RuntimeDiagnostics.nonExhaustiveSubjectlessMatch());
+                case NOT, CONDITION, GUARD, AND, OR -> {
+                    if (value instanceof Boolean b) yield op == BytecodePlan.Operator.NOT ? !b : b;
+                    var diagnostic = switch (op) {
+                        case NOT -> RuntimeDiagnostics.logicalOperandMustBeBool("not", value);
+                        case GUARD -> RuntimeDiagnostics.invalidSubjectlessMatchCondition(value);
+                        case AND -> RuntimeDiagnostics.logicalOperandMustBeBool("and", value);
+                        case OR -> RuntimeDiagnostics.logicalOperandMustBeBool("or", value);
+                        default -> RuntimeDiagnostics.conditionMustBeBool(value);
+                    };
+                    throw ReLangTypeError.at(location, diagnostic);
+                }
+            };
+        }
+    }
+
+    @Operation
     public static final class Binary {
         @Specialization
-        static Object run(String op, long a, long b) {
+        static Object run(BytecodePlan.BinaryOperator operator, Object left, Object right) {
+            var op = operator.symbol();
+            if (op.equals("&")) return ReLangProductNode.combine(left, right);
+            if (op.equals("matches")) return ReLangMatchNode.MatchArmNode.valuesEqual(left, right);
+            if (left instanceof Long a && right instanceof Long b) return integers(op, a, b);
+            if (left instanceof Number a && right instanceof Number b && !op.equals("%")) {
+                return floats(op, a.doubleValue(), b.doubleValue());
+            }
+            if (op.equals("+") && left instanceof String a && right instanceof String b) return a + b;
+            if ((op.equals("==") || op.equals("!=")) && comparable(left, right)) {
+                return op.equals("==") == left.equals(right);
+            }
+            throw ReLangTypeError.at(operator.location(), RuntimeDiagnostics.invalidBinaryOperands(op, left, right));
+        }
+
+        private static boolean comparable(Object left, Object right) {
+            return left instanceof String && right instanceof String
+                    || left instanceof Boolean && right instanceof Boolean
+                    || left instanceof ReLangProduct && right instanceof ReLangProduct
+                    || left instanceof ReLangRecord && right instanceof ReLangRecord;
+        }
+
+        private static Object floats(String op, double a, double b) {
             return switch (op) {
                 case "+" -> a + b;
                 case "-" -> a - b;
                 case "*" -> a * b;
+                case "/" -> a / b;
+                case "<" -> a < b;
+                case "<=" -> a <= b;
+                case ">" -> a > b;
+                case ">=" -> a >= b;
+                case "==" -> a == b;
+                case "!=" -> a != b;
+                default -> throw new UnsupportedOperationException(op);
+            };
+        }
+
+        private static Object integers(String op, long a, long b) {
+            return switch (op) {
+                case "+" -> a + b;
+                case "-" -> a - b;
+                case "*" -> a * b;
+                case "/" -> a / b;
+                case "%" -> a % b;
                 case "<" -> a < b;
                 case "<=" -> a <= b;
                 case ">" -> a > b;

@@ -6,6 +6,7 @@ import com.relang.FunctionDescriptor;
 import com.relang.ReLang;
 import com.relang.ReLangRootNode;
 import com.relang.nodes.ReLangNode;
+import com.relang.nodes.ReLangSavedOperandNode;
 import com.relang.nodes.ReLangAwaitNode;
 import com.relang.nodes.ReLangBlockNode;
 import com.relang.nodes.ReLangBuiltinResolvedNode;
@@ -69,18 +70,32 @@ public class ReLangTruffleParser {
     private static class ParseContext {
         final FrameDescriptor.Builder frameBuilder = FrameDescriptor.newBuilder();
         final Map<String, Integer> locals = new HashMap<>();
+        final Map<String, Integer> declarations = new HashMap<>();
         final Source source;
+        final Map<ReLangParser.ExprStringContext, List<Literals.Part>> templates;
+        final boolean resumable;
+        int temporaryCount;
 
-        ParseContext(Source source) {
+        ParseContext(Source source, Map<ReLangParser.ExprStringContext, List<Literals.Part>> templates, boolean resumable) {
+            this.resumable = resumable;
+            this.templates = templates;
             this.source = source;
         }
 
+        int temporary() {
+            return frameBuilder.addSlot(com.oracle.truffle.api.frame.FrameSlotKind.Object, "$operand" + temporaryCount++, null);
+        }
+
+        int declare(String name) {
+            var count = declarations.merge(name, 1, Integer::sum);
+            var key = count == 1 ? name : name + "#" + count;
+            int slot = frameBuilder.addSlot(com.oracle.truffle.api.frame.FrameSlotKind.Illegal, key, null);
+            locals.put(name, slot);
+            return slot;
+        }
+
         int getSlot(String name) {
-            if (!locals.containsKey(name)) {
-                int slot = frameBuilder.addSlot(com.oracle.truffle.api.frame.FrameSlotKind.Illegal, name, null);
-                locals.put(name, slot);
-            }
-            return locals.get(name);
+            return locals.containsKey(name) ? locals.get(name) : declare(name);
         }
 
         com.oracle.truffle.api.source.SourceSection sourceSection(org.antlr.v4.runtime.ParserRuleContext ctx) {
@@ -90,6 +105,28 @@ public class ReLangTruffleParser {
             int length = stopIndex - startIndex + 1;
             if (startIndex < 0 || length <= 0 || startIndex + length > source.getLength()) return null;
             return source.createSection(startIndex, length);
+        }
+    }
+
+    /** When a statement is re-entered, its earlier operands must keep their original values. */
+    private static final class Operands {
+        private final ParseContext context;
+        private final List<Integer> slots = new ArrayList<>();
+
+        Operands(ParseContext context) {
+            this.context = context;
+        }
+
+        ReLangNode save(ReLangNode operand) {
+            if (!context.resumable) return operand;
+            int slot = context.temporary();
+            slots.add(slot);
+            return new ReLangSavedOperandNode(operand, slot);
+        }
+
+        ReLangNode finish(ReLangNode node) {
+            if (slots.isEmpty()) return node;
+            return new ReLangSavedOperandNode.Scope(node, slots.stream().mapToInt(Integer::intValue).toArray());
         }
     }
 
@@ -150,6 +187,16 @@ public class ReLangTruffleParser {
      * Build Truffle nodes from a pre-parsed ANTLR tree.
      */
     public static Map<String, FunctionDescriptor> buildTruffleNodes(ReLang language, ReLangParser.SourceContext tree, Source source) {
+        return buildTruffleNodes(language, tree, source, Map.of(), true);
+    }
+
+    public static Map<String, FunctionDescriptor> buildTruffleNodes(ReLang language, CheckedSource checked) {
+        return buildTruffleNodes(language, checked.tree(), checked.source(), checked.templates(), checked.canSuspend());
+    }
+
+    private static Map<String, FunctionDescriptor> buildTruffleNodes(
+            ReLang language, ReLangParser.SourceContext tree, Source source,
+            Map<ReLangParser.ExprStringContext, List<Literals.Part>> templates, boolean resumable) {
         Map<String, FunctionDescriptor> functions = new HashMap<>();
 
         // Parse functions first (hoisting)
@@ -157,7 +204,7 @@ public class ReLangTruffleParser {
             switch (funcCtx) {
                 case ReLangParser.FunctionBlockContext fb -> {
                     var functionName = fb.ID().getText();
-                    var context = new ParseContext(source);
+                    var context = new ParseContext(source, templates, resumable);
                     var paramInfo = parseTypedParams(context, fb.typedParameters());
                     var body = parseBlock(context, fb.block());
 
@@ -175,7 +222,7 @@ public class ReLangTruffleParser {
                 }
                 case ReLangParser.FunctionExprContext fe -> {
                     var functionName = fe.ID().getText();
-                    var context = new ParseContext(source);
+                    var context = new ParseContext(source, templates, resumable);
                     var paramInfo = parseTypedParams(context, fe.typedParameters());
                     var bodyExpr = parseExpr(context, fe.expr());
 
@@ -192,7 +239,7 @@ public class ReLangTruffleParser {
         }
 
         // Parse main body (top-level statements)
-        var mainContext = new ParseContext(source);
+        var mainContext = new ParseContext(source, templates, resumable);
         List<ReLangNode> mainNodes = new ArrayList<>();
         if (tree.command().isEmpty()) {
             // If no main code, minimal dummy
@@ -277,10 +324,13 @@ public class ReLangTruffleParser {
     }
 
     private static ReLangNode parseBlock(ParseContext context, ReLangParser.BlockContext ctx) {
+        var outer = new HashMap<>(context.locals);
         List<ReLangNode> nodes = new ArrayList<>();
         for (var stmt : ctx.statement()) {
             nodes.add(parseStatement(context, stmt));
         }
+        context.locals.clear();
+        context.locals.putAll(outer);
         var node = new ReLangBlockNode(nodes.toArray(new ReLangNode[0]));
         return withSourceSection(context, ctx, node);
     }
@@ -290,12 +340,12 @@ public class ReLangTruffleParser {
             case ReLangParser.StatementExprContext s -> parseExpr(context, s.expr());
             case ReLangParser.StatementAssignmentContext s -> parseAssignment(context, s.assignment());
             case ReLangParser.StatementLetContext s -> parseLet(context, s);
-            case ReLangParser.StatementIfContext s -> parseIf(context, s);
-            case ReLangParser.StatementIfNoParensContext s -> parseIfNoParens(context, s);
-            case ReLangParser.StatementWhileContext s -> parseWhile(context, s);
-            case ReLangParser.StatementWhileNoParensContext s -> parseWhileNoParens(context, s);
-            case ReLangParser.StatementForRangeContext s -> parseForRange(context, s);
-            case ReLangParser.StatementForRangeInclusiveContext s -> parseForRangeInclusive(context, s);
+            case ReLangParser.StatementIfContext s -> parseIf(context, s.expr(), s.block());
+            case ReLangParser.StatementIfNoParensContext s -> parseIf(context, s.expr(), s.block());
+            case ReLangParser.StatementWhileContext s -> parseWhile(context, s.expr(), s.block());
+            case ReLangParser.StatementWhileNoParensContext s -> parseWhile(context, s.expr(), s.block());
+            case ReLangParser.StatementForRangeContext s -> parseForRange(context, s.ID().getText(), s.expr(), s.block(), false);
+            case ReLangParser.StatementForRangeInclusiveContext s -> parseForRange(context, s.ID().getText(), s.expr(), s.block(), true);
             case ReLangParser.StatementReturnContext s -> new ReLangReturnNode(parseExpr(context, s.expr()));
             case ReLangParser.StatementBreakContext ignored -> new ReLangBreakNode();
             case ReLangParser.StatementContinueContext ignored -> new ReLangContinueNode();
@@ -309,24 +359,23 @@ public class ReLangTruffleParser {
     private static ReLangNode parseLet(ParseContext context, ReLangParser.StatementLetContext ctx) {
         var varName = ctx.ID().getText();
         var valueNode = parseExpr(context, ctx.expr());
-        int slot = context.getSlot(varName);
+        int slot = context.declare(varName);
         return ReLangWriteLocalVarNodeGen.create(valueNode, slot);
     }
 
-    private static ReLangNode parseIf(ParseContext context, ReLangParser.StatementIfContext ctx) {
-        var condition = parseExpr(context, ctx.expr());
-        var thenPart = parseBlock(context, ctx.block(0));
-        ReLangNode elsePart = null;
-        if (ctx.block().size() > 1) {
-            elsePart = parseBlock(context, ctx.block(1));
-        }
-        return new ReLangIfNode(condition, thenPart, elsePart);
+    private static ReLangNode parseIf(ParseContext context, ReLangParser.ExprContext test,
+                                      List<ReLangParser.BlockContext> blocks) {
+        var operands = new Operands(context);
+        var condition = operands.save(parseExpr(context, test));
+        var thenPart = parseBlock(context, blocks.getFirst());
+        var elsePart = blocks.size() > 1 ? parseBlock(context, blocks.getLast()) : null;
+        return operands.finish(new ReLangIfNode(condition, thenPart, elsePart));
     }
 
-    private static ReLangNode parseWhile(ParseContext context, ReLangParser.StatementWhileContext ctx) {
-        var condition = parseExpr(context, ctx.expr());
-        var body = parseBlock(context, ctx.block());
-        return new ReLangWhileNode(condition, body);
+    private static ReLangNode parseWhile(ParseContext context, ReLangParser.ExprContext test,
+                                         ReLangParser.BlockContext block) {
+        return new ReLangWhileNode(parseExpr(context, test), parseBlock(context, block),
+                context.resumable ? context.temporary() : -1);
     }
 
     private static ReLangNode parseAssignment(ParseContext context, ReLangParser.AssignmentContext ctx) {
@@ -337,39 +386,40 @@ public class ReLangTruffleParser {
     }
 
     private static ReLangNode parseExpr(ParseContext context, ReLangParser.ExprContext ctx) {
+        var operands = new Operands(context);
         var node = switch (ctx) {
-            case ReLangParser.ExprBinaryContext bin -> parseBinaryExpr(context, bin);
+            case ReLangParser.ExprBinaryContext bin -> parseBinaryExpr(context, operands, bin);
             case ReLangParser.ExprIntContext intCtx -> new LongLiteralNode(Long.parseLong(intCtx.INT().getText().replace("_", "")));
             case ReLangParser.ExprFloatContext floatCtx -> new DoubleLiteralNode(Double.parseDouble(floatCtx.FLOAT().getText().replace("_", "")));
-            case ReLangParser.ExprStringContext strCtx -> parseStringExpr(context, strCtx);
+            case ReLangParser.ExprStringContext strCtx -> parseStringExpr(context, operands, strCtx);
             case ReLangParser.ExprTrueContext ignored -> new BooleanLiteralNode(true);
             case ReLangParser.ExprFalseContext ignored -> new BooleanLiteralNode(false);
             case ReLangParser.ExprNoneContext ignored -> new NoneLiteralNode();
             case ReLangParser.ExprUnitContext ignored -> new UnitLiteralNode();
             case ReLangParser.ExprNegateContext neg -> NegateNodeGen.create(parseExpr(context, neg.expr()));
-            case ReLangParser.ExprAwaitContext awaitCtx -> new ReLangAwaitNode(parseExpr(context, awaitCtx.expr()));
+            case ReLangParser.ExprAwaitContext awaitCtx -> new ReLangAwaitNode(operands.save(parseExpr(context, awaitCtx.expr())));
             case ReLangParser.ExprNotContext notCtx -> NotNodeGen.create(parseExpr(context, notCtx.expr()));
-            case ReLangParser.ExprAndContext andCtx -> new LogicalAndNode(parseExpr(context, andCtx.left), parseExpr(context, andCtx.right));
-            case ReLangParser.ExprOrContext orCtx -> new LogicalOrNode(parseExpr(context, orCtx.left), parseExpr(context, orCtx.right));
-            case ReLangParser.ExprProductContext prod -> new ReLangProductNode(parseExpr(context, prod.left), parseExpr(context, prod.right));
+            case ReLangParser.ExprAndContext andCtx -> new LogicalAndNode(operands.save(parseExpr(context, andCtx.left)), parseExpr(context, andCtx.right));
+            case ReLangParser.ExprOrContext orCtx -> new LogicalOrNode(operands.save(parseExpr(context, orCtx.left)), parseExpr(context, orCtx.right));
+            case ReLangParser.ExprProductContext prod -> new ReLangProductNode(operands.save(parseExpr(context, prod.left)), parseExpr(context, prod.right));
             case ReLangParser.ExprParenContext paren -> parseExpr(context, paren.expr());
             case ReLangParser.ExprIdContext id -> ReLangReadLocalVarNodeGen.create(context.getSlot(id.ID().getText()));
-            case ReLangParser.ExprCallContext call -> parseCallExpr(context, call);
+            case ReLangParser.ExprCallContext call -> parseCallExpr(context, operands, call);
             case ReLangParser.ExprFieldAccessContext fa -> new ReLangFieldAccessNode(parseExpr(context, fa.expr()), fa.ID().getText());
-            case ReLangParser.ExprConstructContext con -> parseConstructExpr(context, con);
-            case ReLangParser.ExprIfElseContext ifElse -> parseIfElseExpr(context, ifElse);
-            case ReLangParser.ExprMatchSubjectContext matchCtx -> parseMatchSubject(context, matchCtx);
-            case ReLangParser.ExprMatchSubjectlessContext matchCtx -> parseMatchSubjectless(context, matchCtx);
-            case ReLangParser.ExprDurationContext durCtx -> parseDurationLiteral(durCtx);
-            case ReLangParser.ExprBytesContext bytesCtx -> parseBytesLiteral(bytesCtx);
+            case ReLangParser.ExprConstructContext con -> parseConstructExpr(context, operands, con);
+            case ReLangParser.ExprIfElseContext ifElse -> parseIf(context, ifElse.expr(), ifElse.block());
+            case ReLangParser.ExprMatchSubjectContext matchCtx -> parseMatchSubject(context, operands, matchCtx);
+            case ReLangParser.ExprMatchSubjectlessContext matchCtx -> parseMatchSubjectless(context, operands, matchCtx);
+            case ReLangParser.ExprDurationContext durCtx -> new DurationLiteralNode(Literals.durationMillis(durCtx));
+            case ReLangParser.ExprBytesContext bytesCtx -> new BytesLiteralNode(Literals.bytes(bytesCtx));
             case null -> throw new IllegalArgumentException("Expression context cannot be null");
             default -> throw new IllegalArgumentException("Unknown expr type: " + ctx.getText());
         };
-        return withSourceSection(context, ctx, node);
+        return operands.finish(withSourceSection(context, ctx, node));
     }
 
-    private static ReLangNode parseBinaryExpr(ParseContext context, ReLangParser.ExprBinaryContext bin) {
-        var left = parseExpr(context, bin.left);
+    private static ReLangNode parseBinaryExpr(ParseContext context, Operands operands, ReLangParser.ExprBinaryContext bin) {
+        var left = operands.save(parseExpr(context, bin.left));
         var right = parseExpr(context, bin.right);
 
         return switch (bin.op.getText()) {
@@ -388,7 +438,7 @@ public class ReLangTruffleParser {
         };
     }
 
-    private static ReLangNode parseCallExpr(ParseContext context, ReLangParser.ExprCallContext call) {
+    private static ReLangNode parseCallExpr(ParseContext context, Operands operands, ReLangParser.ExprCallContext call) {
         var funcName = call.ID().getText();
         List<ReLangNode> args = new ArrayList<>();
         List<String> argNames = new ArrayList<>();
@@ -397,11 +447,11 @@ public class ReLangTruffleParser {
             for (var callArg : call.callArguments().callArg()) {
                 switch (callArg) {
                     case ReLangParser.CallArgPositionalContext pos -> {
-                        args.add(parseExpr(context, pos.expr()));
+                        args.add(operands.save(parseExpr(context, pos.expr())));
                         argNames.add(null);
                     }
                     case ReLangParser.CallArgNamedContext named -> {
-                        args.add(parseExpr(context, named.expr()));
+                        args.add(operands.save(parseExpr(context, named.expr())));
                         argNames.add(named.ID().getText());
                     }
                     default -> throw new IllegalArgumentException("Unknown call arg type: " + callArg.getClass().getSimpleName());
@@ -411,70 +461,44 @@ public class ReLangTruffleParser {
         return new ReLangInvokeNode(funcName, args.toArray(new ReLangNode[0]), argNames.toArray(new String[0]));
     }
 
-    private static ReLangNode parseConstructExpr(ParseContext context, ReLangParser.ExprConstructContext con) {
+    private static ReLangNode parseConstructExpr(ParseContext context, Operands operands, ReLangParser.ExprConstructContext con) {
         var typeName = con.ID().getText();
         var fieldNames = new ArrayList<String>();
         var fieldValues = new ArrayList<ReLangNode>();
         for (var fi : con.fieldInit()) {
             fieldNames.add(fi.ID().getText());
-            fieldValues.add(parseExpr(context, fi.expr()));
+            fieldValues.add(operands.save(parseExpr(context, fi.expr())));
         }
         return new ReLangConstructNode(typeName,
                 fieldNames.toArray(new String[0]),
                 fieldValues.toArray(new ReLangNode[0]));
     }
 
-    private static ReLangNode parseIfNoParens(ParseContext context, ReLangParser.StatementIfNoParensContext ctx) {
-        var condition = parseExpr(context, ctx.expr());
-        var thenPart = parseBlock(context, ctx.block(0));
-        ReLangNode elsePart = null;
-        if (ctx.block().size() > 1) {
-            elsePart = parseBlock(context, ctx.block(1));
-        }
-        return new ReLangIfNode(condition, thenPart, elsePart);
+    private static ReLangNode parseForRange(ParseContext context, String varName,
+                                             List<ReLangParser.ExprContext> bounds,
+                                             ReLangParser.BlockContext block, boolean inclusive) {
+        var operands = new Operands(context);
+        var startNode = operands.save(parseExpr(context, bounds.getFirst()));
+        var endNode = operands.save(parseExpr(context, bounds.getLast()));
+        var outer = context.locals.get(varName);
+        int slot = context.declare(varName);
+        var body = parseBlock(context, block);
+        if (outer == null) context.locals.remove(varName);
+        else context.locals.put(varName, outer);
+        return operands.finish(new ReLangForRangeNode(startNode, endNode, body, slot, inclusive,
+                context.resumable ? context.temporary() : -1));
     }
 
-    private static ReLangNode parseWhileNoParens(ParseContext context, ReLangParser.StatementWhileNoParensContext ctx) {
-        var condition = parseExpr(context, ctx.expr());
-        var body = parseBlock(context, ctx.block());
-        return new ReLangWhileNode(condition, body);
-    }
-
-    private static ReLangNode parseIfElseExpr(ParseContext context, ReLangParser.ExprIfElseContext ctx) {
-        var condition = parseExpr(context, ctx.expr());
-        var thenPart = parseBlock(context, ctx.block(0));
-        var elsePart = parseBlock(context, ctx.block(1));
-        return new ReLangIfNode(condition, thenPart, elsePart);
-    }
-
-    private static ReLangNode parseForRange(ParseContext context, ReLangParser.StatementForRangeContext ctx) {
-        var varName = ctx.ID().getText();
-        int slot = context.getSlot(varName);
-        var startNode = parseExpr(context, ctx.expr(0));
-        var endNode = parseExpr(context, ctx.expr(1));
-        var body = parseBlock(context, ctx.block());
-        return new ReLangForRangeNode(startNode, endNode, body, slot, false);
-    }
-
-    private static ReLangNode parseForRangeInclusive(ParseContext context, ReLangParser.StatementForRangeInclusiveContext ctx) {
-        var varName = ctx.ID().getText();
-        int slot = context.getSlot(varName);
-        var startNode = parseExpr(context, ctx.expr(0));
-        var endNode = parseExpr(context, ctx.expr(1));
-        var body = parseBlock(context, ctx.block());
-        return new ReLangForRangeNode(startNode, endNode, body, slot, true);
-    }
-
-    private static ReLangNode parseMatchSubject(ParseContext context, ReLangParser.ExprMatchSubjectContext ctx) {
-        var subject = parseExpr(context, ctx.expr());
+    private static ReLangNode parseMatchSubject(ParseContext context, Operands operands, ReLangParser.ExprMatchSubjectContext ctx) {
+        var subject = operands.save(parseExpr(context, ctx.expr()));
         var arms = new ArrayList<ReLangMatchNode.MatchArmNode>();
         for (var armCtx : ctx.matchArm()) {
-            arms.add(parseMatchArm(context, armCtx));
+            arms.add(parseMatchArm(context, operands, armCtx));
         }
         return new ReLangMatchNode(subject, arms.toArray(new ReLangMatchNode.MatchArmNode[0]));
     }
 
-    private static ReLangMatchNode.MatchArmNode parseMatchArm(ParseContext context, ReLangParser.MatchArmContext armCtx) {
+    private static ReLangMatchNode.MatchArmNode parseMatchArm(ParseContext context, Operands operands, ReLangParser.MatchArmContext armCtx) {
         var patternCtx = armCtx.matchPattern();
         var bodyNode = parseMatchBody(context, armCtx.matchBody());
 
@@ -484,21 +508,23 @@ public class ReLangTruffleParser {
             case ReLangParser.PatternNoneContext ignored ->
                 new ReLangMatchNode.MatchArmNode(ReLangMatchNode.MatchArmNode.MatchPatternKind.NONE, null, bodyNode);
             case ReLangParser.PatternExprContext exprCtx ->
-                new ReLangMatchNode.MatchArmNode(ReLangMatchNode.MatchArmNode.MatchPatternKind.LITERAL, parseExpr(context, exprCtx.expr()), bodyNode);
+                new ReLangMatchNode.MatchArmNode(ReLangMatchNode.MatchArmNode.MatchPatternKind.LITERAL, operands.save(parseExpr(context, exprCtx.expr())), bodyNode);
             case null -> throw new IllegalArgumentException("Match pattern cannot be null");
             default -> throw new IllegalArgumentException("Unknown match pattern: " + patternCtx.getClass().getSimpleName());
         };
     }
 
-    private static ReLangNode parseMatchSubjectless(ParseContext context, ReLangParser.ExprMatchSubjectlessContext ctx) {
+    private static ReLangNode parseMatchSubjectless(ParseContext context, Operands operands, ReLangParser.ExprMatchSubjectlessContext ctx) {
         var arms = new ArrayList<ReLangMatchSubjectlessNode.SubjectlessArmNode>();
         for (var armCtx : ctx.matchArm()) {
-            arms.add(parseSubjectlessArm(context, armCtx));
+            var arm = parseSubjectlessArm(context, operands, armCtx);
+            arm.assignSourceSection(context.sourceSection(armCtx.matchPattern()));
+            arms.add(arm);
         }
         return new ReLangMatchSubjectlessNode(arms.toArray(new ReLangMatchSubjectlessNode.SubjectlessArmNode[0]));
     }
 
-    private static ReLangMatchSubjectlessNode.SubjectlessArmNode parseSubjectlessArm(ParseContext context, ReLangParser.MatchArmContext armCtx) {
+    private static ReLangMatchSubjectlessNode.SubjectlessArmNode parseSubjectlessArm(ParseContext context, Operands operands, ReLangParser.MatchArmContext armCtx) {
         var patternCtx = armCtx.matchPattern();
         var bodyNode = parseMatchBody(context, armCtx.matchBody());
 
@@ -506,7 +532,7 @@ public class ReLangTruffleParser {
             case ReLangParser.PatternWildcardContext ignored ->
                 new ReLangMatchSubjectlessNode.SubjectlessArmNode(true, null, bodyNode);
             case ReLangParser.PatternExprContext exprCtx ->
-                new ReLangMatchSubjectlessNode.SubjectlessArmNode(false, parseExpr(context, exprCtx.expr()), bodyNode);
+                new ReLangMatchSubjectlessNode.SubjectlessArmNode(false, operands.save(parseExpr(context, exprCtx.expr())), bodyNode);
             case ReLangParser.PatternNoneContext ignored ->
                 new ReLangMatchSubjectlessNode.SubjectlessArmNode(true, null, bodyNode); // none in subjectless treated as wildcard
             case null -> throw new IllegalArgumentException("Match pattern cannot be null");
@@ -522,168 +548,17 @@ public class ReLangTruffleParser {
         }
     }
 
-    private static ReLangNode parseDurationLiteral(ReLangParser.ExprDurationContext ctx) {
-        var text = ctx.DURATION().getText();
-        long millis;
-        if (text.endsWith("ms")) {
-            millis = Long.parseLong(text.substring(0, text.length() - 2));
-        } else if (text.endsWith("min")) {
-            millis = Long.parseLong(text.substring(0, text.length() - 3)) * 60_000;
-        } else if (text.endsWith("h")) {
-            millis = Long.parseLong(text.substring(0, text.length() - 1)) * 3_600_000;
-        } else if (text.endsWith("s")) {
-            millis = Long.parseLong(text.substring(0, text.length() - 1)) * 1_000;
-        } else {
-            throw new RuntimeException("Invalid duration literal: " + text);
+    private static ReLangNode parseStringExpr(ParseContext context, Operands operands, ReLangParser.ExprStringContext ctx) {
+        var parts = context.templates.get(ctx);
+        if (parts == null) parts = Literals.string(ctx);
+        ReLangNode result = null;
+        for (var part : parts) {
+            ReLangNode next = switch (part) {
+                case Literals.Text text -> new StringLiteralNode(text.value());
+                case Literals.Embedded expr -> operands.save(ToStringNodeGen.create(parseExpr(context, expr.expression())));
+            };
+            result = result == null ? next : AddNodeGen.create(result, next);
         }
-        return new DurationLiteralNode(millis);
-    }
-
-    private static ReLangNode parseBytesLiteral(ReLangParser.ExprBytesContext ctx) {
-        var raw = ctx.BYTES_LITERAL().getText();
-        // Strip b" prefix and " suffix
-        var inner = raw.substring(2, raw.length() - 1);
-        var bytes = new java.io.ByteArrayOutputStream();
-        int i = 0;
-        while (i < inner.length()) {
-            if (inner.charAt(i) == '\\' && i + 1 < inner.length()) {
-                if (inner.charAt(i + 1) == 'x' && i + 3 < inner.length()) {
-                    var hex = inner.substring(i + 2, i + 4);
-                    bytes.write(Integer.parseInt(hex, 16));
-                    i += 4;
-                } else if (inner.charAt(i + 1) == '\\') {
-                    bytes.write('\\');
-                    i += 2;
-                } else if (inner.charAt(i + 1) == '"') {
-                    bytes.write('"');
-                    i += 2;
-                } else {
-                    bytes.write(inner.charAt(i));
-                    i++;
-                }
-            } else {
-                bytes.write(inner.charAt(i));
-                i++;
-            }
-        }
-        return new BytesLiteralNode(bytes.toByteArray());
-    }
-
-    private static ReLangNode parseStringExpr(ParseContext context, ReLangParser.ExprStringContext ctx) {
-        var raw = ctx.STRING().getText();
-        // Remove surrounding quotes
-        var inner = raw.substring(1, raw.length() - 1);
-
-        // Check if there are any interpolation expressions (unescaped ${)
-        if (!containsInterpolation(inner)) {
-            return new StringLiteralNode(processStringLiteral(raw));
-        }
-
-        // Parse interpolation segments
-        List<ReLangNode> segments = new ArrayList<>();
-        var sb = new StringBuilder();
-        int i = 0;
-        while (i < inner.length()) {
-            char c = inner.charAt(i);
-            if (c == '\\' && i + 1 < inner.length()) {
-                char next = inner.charAt(i + 1);
-                switch (next) {
-                    case 'n' -> { sb.append('\n'); i += 2; }
-                    case 't' -> { sb.append('\t'); i += 2; }
-                    case 'r' -> { sb.append('\r'); i += 2; }
-                    case '\\' -> { sb.append('\\'); i += 2; }
-                    case '"' -> { sb.append('"'); i += 2; }
-                    case '$' -> { sb.append('$'); i += 2; }
-                    default -> { sb.append(c); i++; }
-                }
-            } else if (c == '$' && i + 1 < inner.length() && inner.charAt(i + 1) == '{') {
-                // Flush text segment
-                if (!sb.isEmpty()) {
-                    segments.add(new StringLiteralNode(sb.toString()));
-                    sb.setLength(0);
-                }
-                // Find matching closing brace
-                int braceDepth = 1;
-                int start = i + 2;
-                int j = start;
-                while (j < inner.length() && braceDepth > 0) {
-                    if (inner.charAt(j) == '{') braceDepth++;
-                    else if (inner.charAt(j) == '}') braceDepth--;
-                    if (braceDepth > 0) j++;
-                }
-                if (braceDepth != 0) {
-                    throw new RuntimeException("Unclosed interpolation in string at position " + i);
-                }
-                // Parse the expression inside ${}
-                var exprText = inner.substring(start, j);
-                var lexer = new ReLangLexer(CharStreams.fromString(exprText));
-                var parser = new ReLangParser(new CommonTokenStream(lexer));
-                var exprCtx = parser.expr();
-                segments.add(parseExpr(context, exprCtx));
-                i = j + 1; // skip closing brace
-            } else {
-                sb.append(c);
-                i++;
-            }
-        }
-        // Flush remaining text
-        if (!sb.isEmpty()) {
-            segments.add(new StringLiteralNode(sb.toString()));
-        }
-
-        if (segments.isEmpty()) {
-            return new StringLiteralNode("");
-        }
-        if (segments.size() == 1) {
-            return segments.get(0);
-        }
-
-        // Build concatenation tree with toString conversion
-        ReLangNode result = ensureString(segments.get(0));
-        for (int k = 1; k < segments.size(); k++) {
-            result = AddNodeGen.create(result, ensureString(segments.get(k)));
-        }
-        return result;
-    }
-
-    private static boolean containsInterpolation(String inner) {
-        for (int i = 0; i < inner.length(); i++) {
-            char c = inner.charAt(i);
-            if (c == '\\') {
-                i++; // skip escaped character
-            } else if (c == '$' && i + 1 < inner.length() && inner.charAt(i + 1) == '{') {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static ReLangNode ensureString(ReLangNode node) {
-        if (node instanceof StringLiteralNode) return node;
-        return ToStringNodeGen.create(node);
-    }
-
-    private static String processStringLiteral(String raw) {
-        // raw includes surrounding quotes
-        var inner = raw.substring(1, raw.length() - 1);
-        var sb = new StringBuilder();
-        for (int i = 0; i < inner.length(); i++) {
-            char c = inner.charAt(i);
-            if (c == '\\' && i + 1 < inner.length()) {
-                char next = inner.charAt(i + 1);
-                switch (next) {
-                    case 'n' -> { sb.append('\n'); i++; }
-                    case 't' -> { sb.append('\t'); i++; }
-                    case 'r' -> { sb.append('\r'); i++; }
-                    case '\\' -> { sb.append('\\'); i++; }
-                    case '"' -> { sb.append('"'); i++; }
-                    case '$' -> { sb.append('$'); i++; }
-                    default -> sb.append(c);
-                }
-            } else {
-                sb.append(c);
-            }
-        }
-        return sb.toString();
+        return result == null ? new StringLiteralNode("") : result;
     }
 }

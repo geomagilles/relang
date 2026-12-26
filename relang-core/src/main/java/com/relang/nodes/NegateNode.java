@@ -1,5 +1,6 @@
 package com.relang.nodes;
 
+import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.NodeChild;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.NodeInfo;
@@ -16,5 +17,10 @@ public abstract class NegateNode extends ReLangNode {
     @Specialization
     protected double negateDouble(double value) {
         return -value;
+    }
+
+    @Fallback
+    protected Object invalidOperands(Object value) {
+        throw new ReLangTypeError(this, RuntimeDiagnostics.invalidNegation(value));
     }
 }
