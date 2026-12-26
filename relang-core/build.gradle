@@ -13,6 +13,7 @@ dependencies {
 
     // GraalVM tools for debugging
     runtimeOnly libs.graalvm.tools.dap
+    runtimeOnly libs.graalvm.tools.inspector
 
     // Annotation processor for Truffle DSL
     annotationProcessor libs.graalvm.truffle.dsl.processor

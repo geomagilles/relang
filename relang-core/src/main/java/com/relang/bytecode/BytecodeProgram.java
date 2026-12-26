@@ -38,6 +38,7 @@ public final class BytecodeProgram {
     private final String source;
     private final BytecodeCompiler.Program program;
     private final AwaitableTable handles;
+    private int debugDepth;
 
     BytecodeProgram(String source, BytecodeCompiler.Program program, AwaitableTable handles) {
         this.source = source;
@@ -49,6 +50,10 @@ public final class BytecodeProgram {
         var program = BytecodeCompiler.compile(language, BytecodeLowering.lower(checked));
         var source = checked.source().getCharacters().toString();
         return new RootNode(language) {
+            // This driver only transfers control between guest roots. It has no
+            // source location a debugger can step to when a root yields.
+            @Override public boolean isInternal() { return true; }
+
             @Override
             public Object execute(VirtualFrame frame) {
                 var context = ReLangContext.get(this);
@@ -78,23 +83,46 @@ public final class BytecodeProgram {
             case "now" -> new ReLangTimestamp(handles.now());
             case "json" -> new ReLangJson(args[2].toString());
             case "Failure" -> new ReLangFailure(args[2].toString());
-            default -> new DurableRoot.Call(name, args);
+            default -> invokeResumable(name, args);
         };
+    }
+
+    private Object invokeResumable(String name, Object[] args) {
+        // A yield looks like a return to the Truffle debugger. Keep an instrumented
+        // caller on the stack until the callee actually suspends, so an ordinary
+        // step-over skips its body. Deep recursion still uses the heap driver.
+        if (debugDepth < 16 && program.roots().get(BytecodePlan.ENTRY).getRootNode() instanceof DurableRoot entry
+                && entry.getBytecodeNode().getTagTree() != null) {
+            debugDepth++;
+            try {
+                return callDirect(name, args);
+            } finally {
+                debugDepth--;
+            }
+        }
+        return new DurableRoot.Call(name, args);
+    }
+
+    Object callDirect(String name, Object[] args) {
+        return program.roots().get(name).call(args);
     }
 
     Object start() {
         return run(program.roots().get(BytecodePlan.ENTRY).call(this, 0L));
     }
 
-    // User calls yield to this loop. Each guest activation occupies one heap continuation
-    // instead of recursively calling another Truffle root on the Java stack.
+    // Both paths retain one heap continuation per suspended guest activation.
     Object run(Object result) {
         while (true) {
             if (result instanceof ContinuationResult continuation) {
                 var saved = (DurableRoot.Suspension) continuation.getResult();
-                if (!(saved.pending() instanceof DurableRoot.Call call)) return continuation;
-                callers.addLast(continuation);
-                result = program.roots().get(call.function()).call(call.arguments());
+                if (saved.pending() instanceof DurableRoot.Call call) {
+                    callers.addLast(continuation);
+                    result = callDirect(call.function(), call.arguments());
+                } else if (saved.pending() instanceof ContinuationResult nested) {
+                    callers.addLast(continuation);
+                    result = nested;
+                } else return continuation;
             } else if (!callers.isEmpty()) {
                 result = callers.removeLast().continueWith(result);
             } else {

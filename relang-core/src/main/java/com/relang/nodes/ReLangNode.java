@@ -2,24 +2,48 @@ package com.relang.nodes;
 
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.dsl.TypeSystemReference;
+import com.oracle.truffle.api.frame.Frame;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.GenerateWrapper;
 import com.oracle.truffle.api.instrumentation.InstrumentableNode;
 import com.oracle.truffle.api.instrumentation.ProbeNode;
+import com.oracle.truffle.api.instrumentation.StandardTags;
 import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.truffle.api.interop.NodeLibrary;
+import com.oracle.truffle.api.interop.UnsupportedMessageException;
+import com.oracle.truffle.api.library.ExportLibrary;
+import com.oracle.truffle.api.library.ExportMessage;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.NodeInfo;
 import com.oracle.truffle.api.nodes.UnexpectedResultException;
 import com.oracle.truffle.api.source.SourceSection;
+import com.relang.ReLangScope;
 import com.relang.ReLangTypeSystem;
 import com.relang.ReLangTypeSystemGen;
 
+import java.util.Map;
+
+@ExportLibrary(NodeLibrary.class)
 @GenerateWrapper
 @TypeSystemReference(ReLangTypeSystem.class)
 @NodeInfo(language = "ReLang", description = "The abstract base node for all language nodes")
 public abstract class ReLangNode extends Node implements InstrumentableNode {
 
     @CompilationFinal private SourceSection sourceSection;
+    @CompilationFinal private Map<String, Integer> bindings;
+
+    public final void statementBindings(Map<String, Integer> visible) {
+        bindings = visible;
+    }
+
+    @ExportMessage final boolean hasScope(Frame frame) {
+        return bindings != null && frame != null;
+    }
+
+    @ExportMessage final Object getScope(Frame frame, boolean nodeEnter) throws UnsupportedMessageException {
+        if (!hasScope(frame)) throw UnsupportedMessageException.create();
+        return new ReLangScope(getRootNode().getName(), bindings, frame::getValue);
+    }
 
     /**
      * Unit value returned by statements that don't produce a meaningful result.
@@ -52,7 +76,7 @@ public abstract class ReLangNode extends Node implements InstrumentableNode {
 
     @Override
     public boolean hasTag(Class<? extends Tag> tag) {
-        return false;
+        return tag == StandardTags.StatementTag.class && bindings != null;
     }
 
     /**

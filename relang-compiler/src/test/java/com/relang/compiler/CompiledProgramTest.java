@@ -1,5 +1,6 @@
 package com.relang.compiler;
 
+import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
@@ -91,8 +92,10 @@ public class CompiledProgramTest {
     private static Path compileProgram(Path source, String outputName) throws Exception {
         var outputPath = tempDir.resolve(outputName);
 
+        // Validate one source with each frontend selection before building its executable.
+        var backend = outputName.equals("checkpoint") ? "bytecode" : "ast";
         var command = new String[]{
-                "java", "-cp", compilerClasspath,
+                "java", "-Dpolyglot.relang.Backend=" + backend, "-cp", compilerClasspath,
                 "com.relang.compiler.ReLangCompiler",
                 source.toString(),
                 "-o", outputPath.toString()
@@ -202,6 +205,30 @@ public class CompiledProgramTest {
 
         assertEquals(EX_OK, resumeResult.exitCode());
         assertTrue(resumeResult.stdout().contains("Result: 20"));
+    }
+
+    @Test
+    void compiledExecutablesSupportBytecodeAndRefuseCrossBackendResume() throws Exception {
+        var option = "-Dpolyglot.relang.Backend=bytecode";
+        var result = runProgram(fibonacciBinary, option);
+        assertEquals(EX_OK, result.exitCode(), result.stderr());
+        assertTrue(result.stdout().contains("Result: 55"), result.stdout());
+
+        var state = tempDir.resolve("bytecode.pb");
+        var start = runProgram(checkpointBinary, option, "--state-format", "protobuf", "--state-out", state.toString());
+        assertEquals(EX_TEMPFAIL, start.exitCode(), start.stderr());
+        var bytes = Files.readAllBytes(state);
+        assertEquals("bytecode", ResumableStateProto.parseFrom(bytes).getHeader().getBackend());
+        var wrong = runProgram(checkpointBinary, "--state-format", "protobuf", "--state-in", state.toString(),
+                "--state-out", state.toString());
+        assertEquals(EX_ERROR, wrong.exitCode());
+        assertTrue(wrong.stderr().contains("RL3006"), wrong.stderr());
+        assertArrayEquals(bytes, Files.readAllBytes(state));
+        var resumed = runProgram(checkpointBinary, option, "--state-format", "protobuf", "--state-in", state.toString(),
+                "--state-out", state.toString());
+        assertEquals(EX_OK, resumed.exitCode(), resumed.stderr());
+        assertTrue(resumed.stdout().contains("Result: 20"), resumed.stdout());
+        assertEquals("COMPLETED", ResumableStateProto.parseFrom(Files.readAllBytes(state)).getHeader().getLifecycle());
     }
 
     @Test

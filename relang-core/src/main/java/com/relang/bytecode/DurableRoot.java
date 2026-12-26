@@ -1,6 +1,7 @@
 package com.relang.bytecode;
 
 import com.oracle.truffle.api.bytecode.BytecodeRootNode;
+import com.oracle.truffle.api.bytecode.ContinuationResult;
 import com.oracle.truffle.api.bytecode.GenerateBytecode;
 import com.oracle.truffle.api.bytecode.Operation;
 import com.oracle.truffle.api.bytecode.Variadic;
@@ -22,13 +23,34 @@ import com.relang.nodes.ReLangTypeError;
 import com.relang.nodes.RuntimeDiagnostics;
 import com.relang.nodes.ToStringNode;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.Map;
 
 /** Operations for the source compiler. Each call receives the current run in argument 0. */
-@GenerateBytecode(languageClass = ReLang.class, enableYield = true, enableBlockScoping = false)
+@GenerateBytecode(languageClass = ReLang.class, enableYield = true, enableBlockScoping = false,
+        enableTagInstrumentation = true, tagTreeNodeLibrary = BytecodeScopes.class)
 public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     protected DurableRoot(ReLang language, FrameDescriptor descriptor) {
         super(language, descriptor);
+    }
+
+    private String name;
+    private final Map<Integer, Map<String, Integer>> scopes = new HashMap<>();
+
+    final void describe(BytecodePlan.Function function) {
+        name = function.name();
+        for (var op : function.body()) {
+            if (op instanceof BytecodePlan.Statement statement) {
+                scopes.put(statement.section().getCharIndex(), statement.visible());
+            }
+        }
+    }
+
+    @Override public final String getName() { return name; }
+
+    final Map<String, Integer> bindings(SourceSection section) {
+        return scopes.getOrDefault(section.getCharIndex(), Map.of());
     }
 
     enum Manual { INSTANCE, COMMIT }
@@ -94,7 +116,27 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     public static final class Suspended {
         @Specialization
         static boolean run(Object result) {
-            return result instanceof Waiting || result instanceof Call || result instanceof Manual;
+            return result instanceof Waiting || result instanceof Call || result instanceof Manual
+                    || result instanceof ContinuationResult;
+        }
+    }
+
+    @Operation
+    public static final class HasTarget {
+        @Specialization static boolean run(long pc) { return pc != 0; }
+    }
+
+    @Operation
+    public static final class BeforeTarget {
+        @Specialization static boolean run(long pc, long pivot) { return pc < pivot; }
+    }
+
+    @Operation
+    public static final class CallDirect {
+        @Specialization static Object run(BytecodeProgram program, String name, @Variadic(startOffset = 2) Object[] args) {
+            args[0] = program;
+            args[1] = 0L;
+            return program.callDirect(name, args);
         }
     }
 

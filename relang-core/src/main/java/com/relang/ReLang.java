@@ -6,6 +6,7 @@ import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.frame.VirtualFrame;
+import com.oracle.truffle.api.debug.DebuggerTags;
 import com.oracle.truffle.api.instrumentation.ProvidedTags;
 import com.oracle.truffle.api.instrumentation.StandardTags;
 import com.oracle.truffle.api.nodes.Node;
@@ -32,7 +33,7 @@ import org.graalvm.options.OptionType;
 @TruffleLanguage.Registration(id = ReLang.ID, name = "ReLang", defaultMimeType = "application/x-relang", characterMimeTypes = "application/x-relang")
 @ProvidedTags({StandardTags.ExpressionTag.class, StandardTags.StatementTag.class,
                StandardTags.RootBodyTag.class, StandardTags.RootTag.class,
-               StandardTags.CallTag.class})
+               StandardTags.CallTag.class, DebuggerTags.AlwaysHalt.class})
 public final class ReLang extends TruffleLanguage<ReLangContext> {
     static final String ID = "relang";
 
@@ -150,6 +151,8 @@ public final class ReLang extends TruffleLanguage<ReLangContext> {
      * Top-level wrapper that catches ReLangSuspendException and converts it to SuspendedResult.
      */
     private static class TopLevelRootNode extends RootNode {
+        @Override public boolean isInternal() { return true; }
+
         private final RootCallTarget entryPoint;
         private final String source;
         private final String sourceHash;

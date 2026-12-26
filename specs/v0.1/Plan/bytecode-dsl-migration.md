@@ -1,8 +1,8 @@
 # Migrating ReLang to the Truffle Bytecode DSL
 
-**Recommendation.** Keep the AST default and bytecode opt-in. The local worker now
-passes the Phase 4 crash tests on both backends. Proceed with Phase 5 measurements
-and tooling checks. Require [snapshot review](Governance/08-snapshot-v1.md) before
+**Recommendation.** Keep the AST default and bytecode opt-in. Both backends pass
+the local worker crash tests. Hold Phase 6 until the [Phase 5 measurements](../../../benchmarks/results.md)
+meet the agreed operating budgets on representative workloads. Require [snapshot review](Governance/08-snapshot-v1.md) before
 merging the format change. Production providers still need to demonstrate how they
 reconcile uncertain outcomes under the [durable runtime contract](Governance/01-runtime-contract.md).
 The [canonical draft](../relang-spec-v0.1-canonique.md) and
@@ -18,7 +18,7 @@ The external effect probe stays in the test source set.
 
 | Question | Evidence | Remaining limit |
 |---|---|---|
-| Can the compiler select a resume point itself? | Each user function call, `await` and manual checkpoint gets a generated save operation and matching restore label. | IDs depend on the source and the compiler's slot layout. |
+| Can the compiler select a resume point itself? | Each potentially suspending call, `await` and checkpoint gets a generated save operation and matching restore label. | IDs depend on the source and the compiler's slot layout. |
 | Can a caller survive a second suspension in a callee? | Recursive tests retain the unresumed callers. The combined range and recursion example suspends four times and returns 110. | A separate Protobuf test restores 3,002 bytecode frames. Spawn recovery remains open. |
 | Can another process restore the checkpoint? | Ten scenarios exercise 31 resumes per mode across fresh JVMs, native processes and alternating JVM/native processes. | Tested locally on macOS arm64 with GraalVM CE 25.6.5.1. The native runner is experimental. |
 | Are earlier effects repeated? | Each restart matches the live continuation's effect log at every suspension and the expected final sequence and value. | The probe appends to a file. It cannot establish delivery guarantees for an external service. |
@@ -29,7 +29,8 @@ Run from the repository root with the [matching toolchain](../../../README.md#pr
 
 ```sh
 ./gradlew :relang-core:test :relang-core:bytecodeTest \
-          :relang-native:test :relang-native:bytecodeTest :relang-core:nativeBytecodeTest
+          :relang-native:test :relang-native:bytecodeTest :relang-core:nativeBytecodeTest \
+          :relang-lsp:test :relang-compiler:test
 ```
 
 The `test` and `bytecodeTest` tasks run the same corpus with the default and opt-in
@@ -46,13 +47,14 @@ also checks the selected backend through the actual `relang` executable.
    [BytecodeCompiler](../../../relang-core/src/main/java/com/relang/bytecode/BytecodeCompiler.java)
    emits Truffle roots from that plan. Each call, wait or checkpoint gets a positive
    module-wide ID, including sites inside interpolations. Zero means normal entry. Negative
-   program counters select loop headers internally. For each resumable site the compiler records its function,
+   program counters select loop headers internally. Proven synchronous calls retain
+   their numbers during lowering and need no restore label. For each resumable site the compiler records its function,
    expected callee and slot count. One ordered set of in-scope variables and pending
    operands drives both save and reload instructions. It includes earlier arguments,
    intermediate results and loop counters. It can include unused variables.
 2. **Suspend.** [DurableRoot](../../../relang-core/src/main/java/com/relang/bytecode/DurableRoot.java)
    yields a `Suspension(site, pending, slots)`. The driver stacks caller continuations on
-   the heap and starts each callee. A return resumes its caller. An unresolved wait or
+   the heap for resumable calls. A return resumes its caller. An unresolved wait or
    manual checkpoint returns control to the host. A managed worker also commits
    completed handle creations and observable reads before evaluating dependent code.
 3. **Encode.** [BytecodeProgram.capture](../../../relang-core/src/main/java/com/relang/bytecode/BytecodeProgram.java)
@@ -100,9 +102,9 @@ cat "$work/effects.log"
 
 The observed format 1 snapshot was 563 bytes, up from 304 bytes for the same Phase 3
 probe. The additional 259 bytes include execution and build identity, integrity checks
-and handle metadata. This small example exceeds the proposed 20% size budget. Measure
-representative workloads in Phase 5 before deciding on rollout. IDs below are specific
-to this source and compiler build.
+and handle metadata. This small example exceeds the proposed 20% size budget
+across format versions. Phase 5 compares backends using the same format.
+IDs below are specific to this source and compiler build.
 
 | Frame | Path | Saved values |
 |---|---|---|
@@ -114,22 +116,23 @@ The initial log is `2, 3`. With answer 7, `pay` returns 10 and the caller comput
 
 ## Migration sequence and decision criteria
 
-### 0. Establish the baseline — in progress
+### 0. Establish the baseline — historical measurements unavailable
 
 Both backends now return 42 for `let x = await pending(); x;` and
 `let h = pending(); let x = await h; x;` when the host supplies 42. A regression test
 covers the AST bug that previously recreated the inline handle.
 
-Record cold startup, steady throughput, peak memory, snapshot bytes, native binary size
-and p95 time from reading a checkpoint to the first resumed instruction. Compare
-equivalent saved work, including deep recursion, long loops and many live handles.
-No performance advantage has been measured yet.
+Phase 0 recorded no performance numbers. The [benchmark harness](../../../benchmarks/README.md)
+compares the unchanged Phase 4 build with Phase 5 and runs both interpreters on the
+same sources. This allows comparisons with the preceding commit on this branch
+and isolates the effect of backend selection within a build.
 
 ### 1. Generate resume points — feasibility demonstrated
 
 Keep the ten restart scenarios and three rejection tests as regression coverage.
 Move the native and mixed checks into a dedicated CI job with a pinned GraalVM.
-Add a test that varies bytecode instrumentation while preserving the logical layout.
+The [debugger tests](../../../relang-core/src/test/java/com/relang/DebuggerTest.java)
+now vary instrumentation across Protobuf restarts in both directions.
 Revisit the design if resumption ever requires scanning instructions or persisting VM objects.
 
 ### 2. Share the frontend — implemented
@@ -193,16 +196,41 @@ provider retains receipts and can fence delayed sends. Preserve a single authori
 file per execution. Review [S5](Governance/spec-delta-S5.md) and [S6](Governance/spec-delta-S6.md)
 before expanding these results to distributed storage or real providers.
 
-### 5. Verify tooling and operating costs
+### 5. Verify tooling and operating costs — implemented, rollout on hold
 
-Exercise the real CLI, `relang-native`, `relangc`, LSP, debugger stepping, variable scopes
-and source mappings on the new backend. Benchmark the generated dispatch and saved slots
-before optimizing. The POC scans labels on entry and records all in-scope variables.
-Measure the benefit of omitting synchronous call sites and dead slots.
+**Tooling.** The [launcher](../../../relang-core/README.md#debugging-a-program)
+starts the Chrome inspector on a local port for either interpreter. Source statements
+report the function, UTF-16 position and visible lexical bindings. Tests cover
+shadowing, stepping into an expression body, stepping over a nested call, attaching
+after a checkpoint and resuming a 22-frame recursive wait after detaching. The
+[LSP session test](../../../relang-lsp/src/test/java/com/relang/lsp/InterpreterDiagnosticsTest.java)
+compares a diagnostic and its position with both interpreters and checks that an edit
+clears the error. Tests run the actual JVM and native launchers and the
+[binaries generated by relangc](../../../relang-compiler/src/test/java/com/relang/compiler/CompiledProgramTest.java).
+Selecting the wrong backend for a compiled program leaves its checkpoint intact.
 
-**Exit criterion.** Require functional parity on JVM and native targets. Proposed initial
-regression budgets against phase 0 are 10% for p95 restore latency, 20% for snapshot and
-binary sizes, and 15% for throughput loss. Review the measured trade-offs before adoption.
+**Debugger limits.** Source tags and local indexes serve live inspection only.
+Checkpoint reconstruction still uses compiler-assigned IDs and named slots.
+While instrumented, bytecode keeps up to 16 nested resumable calls on the VM stack
+so stepping over a call can follow the source. Actual suspension converts them
+to the usual durable frames. Deeper calls use the heap driver. The live debugger
+may therefore show only part of a deep stack. Lexical scopes are read-only.
+
+**Compiler changes.** Normal entry skips dispatch. A balanced tree selects validated
+resume and loop targets. The compiler eliminates continuation sites for functions
+proven synchronous through at most 32 levels, including their parameter defaults.
+Recursive cycles, waits and automatic commits retain their sites. The [isolated
+experiments](../../../benchmarks/BytecodeExperiment.java) compare synchronous calls
+with heap yields and measure the cost of retaining unused bindings. Keep all
+in-scope names in production so a debugger can inspect them after restore.
+
+**Exit criterion.** Require functional parity on JVM and native targets. The proposed
+limits are a 10% increase in p95 restore latency, 20% increases in snapshot and native
+binary sizes, and a 15% throughput loss. The [local results](../../../benchmarks/results.md)
+use the Phase 4 AST as a substitute baseline. The size checks pass. Both sample
+sizes show throughput losses above 15% on loops and dispatch despite gains on
+recursion. Profile those two workloads and repeat on deployment hardware before
+enabling bytecode for new executions.
 
 ### 6. Roll out and retain a rollback path
 

@@ -49,6 +49,35 @@ This module contains:
 ./gradlew :relang-core:run --args="--inspect program.re"
 ```
 
+### Debugging a program
+
+The launcher prints a Chrome DevTools URL when you pass `--inspect`. Open the URL
+to step through the source and inspect visible bindings. Use `--inspect.port 0`
+to select a free local port. The default is 4711.
+
+```sh
+./gradlew :relang-core:installDist
+JAVA_OPTS=-Dpolyglot.relang.Backend=bytecode \
+  relang-core/build/install/relang-core/bin/relang-core --inspect --inspect.port 0 program.re
+```
+
+Omit `JAVA_OPTS` for the default AST. The native launcher accepts
+`relang -Dpolyglot.relang.Backend=bytecode --inspect program.re`. The same
+`-D` option selects bytecode when running an executable produced by `relangc`.
+The debugger shows source-level bindings in the active lexical scope. Compiler
+temporaries and shadowed names are hidden. You can attach on a subsequent
+checkpoint resume, provided the backend, build and source are unchanged.
+
+To verify a live DevTools session on the JVM and native launchers, run this
+optional check from the repository root with Node.js 22.4+ and the matching
+GraalVM. It connects over loopback, steps over a nested call and reads the
+resulting local variable on each backend.
+
+```sh
+./gradlew :relang-core:installDist :relang-native:nativeCompile
+node relang-core/src/test/js/inspect.mjs
+```
+
 ## Architecture
 
 ### Package Structure
@@ -279,13 +308,18 @@ For Native Image tests, use the [matching GraalVM JDK](../README.md#prerequisite
 The native runner is a separate test executable in `build/native/bytecodePoc/`.
 
 The [lowering pass](src/main/java/com/relang/bytecode/BytecodeLowering.java) turns checked
-expressions into typed operations in evaluation order. For each user function call, `await`
+expressions into typed operations in evaluation order. For each resumable call, `await`
 and checkpoint, the [compiler](src/main/java/com/relang/bytecode/BytecodeCompiler.java)
 pairs a yield with a restore label using a module-wide site ID. A heap stack holds caller continuations. The
 yield saves in-scope variables, earlier operands, arguments and loop counters. The matching
 branch restores those slots and consumes the resume value as the result of the suspended
 expression. A fresh process can enter that branch directly, even inside a loop or conditional.
-No Truffle instruction metadata is needed.
+The compiler emits a balanced tree of branches for validated resume IDs and loop
+headers. Calls run directly when the compiler proves the entire call chain is
+synchronous within 32 levels. Recursive calls, waits and commit barriers keep
+their resume points. The debugger uses Truffle source tags independently of
+the durable IDs. See the [benchmark guide](../benchmarks/README.md) to compare
+both backends.
 
 The [test runner](src/test/java/com/relang/bytecode/DurableContinuationTest.java) compares
 live continuations with a new process for each resume. The native task tests both native-only

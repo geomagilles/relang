@@ -15,6 +15,31 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BytecodeBackendTest {
+    @Test
+    void omitsOnlyProvenSynchronousContinuationSites() {
+        var source = com.oracle.truffle.api.source.Source.newBuilder("relang", """
+                fn inc(x: Int): Int = x + 1;
+                fn chain(x: Int): Int = inc(inc(x));
+                fn readClock() { return now(); }
+                fn waitHere(x: Int = await pending()): Int = x;
+                fn recursive(n: Int): Int {
+                    if (n == 0) { return 0; }
+                    return recursive(n - 1);
+                }
+                readClock();
+                recursive(2);
+                chain(waitHere());
+                """, "sites.re").build();
+        var plan = BytecodeLowering.lower(ReLangTypeChecker.parseAndCheck(source));
+        var full = BytecodeCompiler.compile(null, plan, false);
+        var optimized = BytecodeCompiler.compile(null, plan);
+        var omitted = full.points().values().stream()
+                .filter(point -> !optimized.points().containsKey(point.site().id()))
+                .map(BytecodeCompiler.ResumePoint::callee).sorted().toList();
+        assertEquals(List.of("chain", "inc", "inc"), omitted);
+        optimized.points().forEach((id, site) -> assertEquals(full.points().get(id), site));
+    }
+
     private static final String TWO_AWAITS = """
             fn twice(x: Int): Int { return x * 2; }
             fn work(n: Int): Int {
