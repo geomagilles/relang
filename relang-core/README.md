@@ -221,25 +221,35 @@ expr        : expr ('*'|'/') expr
 ### Durable Bytecode DSL experiment
 
 ```bash
+# Start a fresh JVM for each step
 ./gradlew :relang-core:test --tests 'com.relang.bytecode.DurableContinuationTest'
+
+# Build the test runner with Native Image and exercise native and mixed restarts
+./gradlew :relang-core:nativeBytecodeTest
 ```
 
+For the second command, use the [matching GraalVM JDK](../README.md#prerequisites).
+The native runner is a separate test executable in `build/native/bytecodePoc/`.
+
 The [test compiler](src/test/java/com/relang/bytecode/BytecodeCompiler.java) uses the ReLang
-parser and emits a conditional yield after each call and `await`. It evaluates arguments and
-operands from left to right into named locals. This leaves no earlier operands on the Truffle
-stack when execution suspends. The test-only function `effect(x)` logs and returns its input.
+parser. For each call and `await`, it pairs a conditional yield with a forward branch target
+identified by the source token position. The yield saves in-scope variables, earlier operands,
+arguments and loop counters. The matching branch restores those slots and consumes the resume
+value as the result of the suspended expression. A fresh process can enter that branch directly,
+even inside a loop or conditional. No Truffle instruction metadata is needed.
 
 The [test runner](src/test/java/com/relang/bytecode/DurableContinuationTest.java) compares
-live continuations with a fresh JVM for each resume. It checks the append-only effect log
-at every suspension and at completion. Try changing the source snippets in that test.
+live continuations with a new process for each resume. The native task tests both native-only
+execution and alternating JVM and native processes sharing a Protobuf checkpoint.
+The test-only function `effect(x)` logs and returns its input. Tests compare the append-only
+log at every suspension and at completion. Try changing the source snippets in that test.
 The subset includes integer arithmetic, positional calls, recursion, conditionals, `while`,
 range loops, `pending()`, `resolved(x)` and `await`.
 
 The [checkpoint adapter](src/test/java/com/relang/bytecode/BytecodeProgram.java) uses the
-existing Protobuf schema with a POC-specific meaning for the execution path. Each frame
-stores a yield ordinal. The adapter finds the corresponding continuation target among
-Truffle 25.6 instruction constants after recompilation. This assumes identical source,
-compiler and Truffle versions. These files are incompatible with the AST interpreter.
+existing Protobuf schema. Each frame stores a layout marker and a resume ID in its execution
+path. Use the same source and compiler build across restarts. The adapter rejects legacy
+yield ordinals and AST paths before executing a restored frame.
 The experiment covers completed checkpoints. A crash between an external effect and
 checkpoint persistence can still cause replay.
 

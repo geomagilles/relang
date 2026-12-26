@@ -1,65 +1,138 @@
 package com.relang.bytecode;
 
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
+import com.oracle.truffle.api.bytecode.BytecodeLabel;
 import com.oracle.truffle.api.bytecode.BytecodeLocal;
 import com.oracle.truffle.api.source.Source;
+import com.relang.nodes.ReLangUnit;
 import com.relang.parser.ReLangParser.*;
 import com.relang.parser.ReLangTruffleParser;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.antlr.v4.runtime.tree.ParseTree;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /** Lower a subset of the existing ReLang grammar directly to structured Truffle bytecode. */
 final class BytecodeCompiler {
-    private final DurableRootGen.Builder b;
-    private final Map<String, BytecodeLocal> variables = new HashMap<>();
-    private int temporary;
+    static final String ENTRY = "<entry>";
 
-    private BytecodeCompiler(DurableRootGen.Builder builder) {
-        b = builder;
+    // The innermost frame awaits a handle. Every caller names the function it suspended in.
+    record ResumePoint(String function, String callee, int slotCount) {}
+    record Program(Map<String, DurableRoot> roots, Map<Integer, ResumePoint> points) {}
+
+    private final DurableRootGen.Builder b;
+    private final Program program;
+    private final String function;
+    private final Map<Integer, BytecodeLabel> labels = new TreeMap<>();
+    private final Map<String, BytecodeLocal> variables = new LinkedHashMap<>();
+    // Earlier operands, arguments and loop counters that must survive a nested yield.
+    private final List<BytecodeLocal> operands = new ArrayList<>();
+    private BytecodeLocal pc;
+    private BytecodeLabel nextIteration;
+
+    private BytecodeCompiler(DurableRootGen.Builder builder, Program program, String function) {
+        this.b = builder;
+        this.program = program;
+        this.function = function;
     }
 
-    static Map<String, DurableRoot> compile(String source) {
+    static Program compile(String source) {
         var tree = ReLangTruffleParser.parseAntlr(Source.newBuilder("relang", source, "program.re").build());
-        var roots = new LinkedHashMap<String, DurableRoot>();
+        var program = new Program(new HashMap<>(), new HashMap<>());
         if (!tree.typeDecl().isEmpty()) throw unsupported(tree.typeDecl(0));
         for (var fn : tree.function()) {
             if (!(fn instanceof FunctionBlockContext f)) throw unsupported(fn);
-            var root = function(f.typedParameters(), f.block().statement());
-            if (roots.putIfAbsent(f.ID().getText(), root) != null) {
-                throw new IllegalArgumentException("Duplicate function " + f.ID());
-            }
+            function(program, f.ID().getText(), f.typedParameters(), f.block().statement());
         }
-        roots.put("<entry>", function(null, tree.command().stream().map(CommandContext::statement).toList()));
-        return roots;
+        function(program, ENTRY, null, tree.command().stream().map(CommandContext::statement).toList());
+        return program;
     }
 
-    private static DurableRoot function(TypedParametersContext parameters, List<StatementContext> statements) {
-        return DurableRootGen.create(null, BytecodeConfig.DEFAULT, builder -> {
-            var compiler = new BytecodeCompiler(builder);
-            builder.beginRoot();
-            if (parameters != null) {
-                int index = 1;
-                for (var param : parameters.typedParam()) {
-                    if (param.expr() != null) throw unsupported(param);
-                    builder.beginStoreLocal(compiler.declare(param.ID().getText()));
-                    builder.emitLoadArgument(index++);
-                    builder.endStoreLocal();
-                }
+    private static void function(Program program, String name, TypedParametersContext parameters,
+                                 List<StatementContext> statements) {
+        var root = DurableRootGen.create(null, BytecodeConfig.DEFAULT, builder ->
+                new BytecodeCompiler(builder, program, name).emitFunction(parameters, statements)).getNode(0);
+        if (program.roots().putIfAbsent(name, root) != null) {
+            throw new IllegalArgumentException("Duplicate function " + name);
+        }
+    }
+
+    // PC zero enters normally. Positive IDs resume just after an await or call. Negative IDs
+    // are internal loop back edges. All labels share a block so even a nested site is reachable
+    // by a forward branch, without executing any preceding statements or testing old conditions.
+    private void emitFunction(TypedParametersContext parameters, List<StatementContext> statements) {
+        b.beginRoot();
+        pc = b.createLocal("pc", null);
+        b.beginStoreLocal(pc);
+        b.emitLoadArgument(1);
+        b.endStoreLocal();
+        b.beginWhile();
+        b.emitLoadConstant(true);
+        b.beginBlock();
+        nextIteration = b.createLabel();
+        emitDispatcher(statements);
+        if (parameters != null) {
+            int index = 2;
+            for (var param : parameters.typedParam()) {
+                if (param.expr() != null) throw unsupported(param);
+                b.beginStoreLocal(declare(param.ID().getText()));
+                b.emitLoadArgument(index++);
+                b.endStoreLocal();
             }
-            for (var statement : statements) {
-                if (statement == statements.getLast() && statement instanceof StatementExprContext expr) {
-                    compiler.emitReturn(expr.expr());
-                } else {
-                    compiler.statement(statement);
-                }
+        }
+        for (var statement : statements) {
+            if (statement == statements.getLast() && statement instanceof StatementExprContext expr) {
+                emitReturn(expr.expr());
+            } else {
+                statement(statement);
             }
-            builder.endRoot();
-        }).getNode(0);
+        }
+        b.beginReturn();
+        b.emitLoadConstant(ReLangUnit.SINGLETON);
+        b.endReturn();
+        b.emitLabel(nextIteration);
+        b.endBlock();
+        b.endWhile();
+        b.endRoot();
+    }
+
+    private void emitDispatcher(List<StatementContext> statements) {
+        // Check loop headers and normal entry before scanning potentially many resume sites.
+        labels.put(0, b.createLabel());
+        statements.forEach(this::collectLabels);
+        labels.forEach((id, label) -> {
+            b.beginIfThen();
+            b.beginBinary();
+            b.emitLoadConstant("==");
+            b.emitLoadLocal(pc);
+            b.emitLoadConstant(id.longValue());
+            b.endBinary();
+            b.emitBranch(label);
+            b.endIfThen();
+        });
+        b.emitLabel(labels.get(0));
+    }
+
+    private void collectLabels(ParseTree tree) {
+        switch (tree) {
+            case ExprAwaitContext await -> labels.put(id(await), b.createLabel());
+            case ExprCallContext call -> labels.put(id(call), b.createLabel());
+            case StatementContext s when s instanceof StatementWhileContext || s instanceof StatementWhileNoParensContext
+                    || s instanceof StatementForRangeContext || s instanceof StatementForRangeInclusiveContext ->
+                    labels.put(-id(s), b.createLabel());
+            default -> {}
+        }
+        for (int i = 0; i < tree.getChildCount(); i++) collectLabels(tree.getChild(i));
+    }
+
+    private static int id(ParserRuleContext ctx) {
+        return ctx.start.getTokenIndex() + 1;
     }
 
     private void statement(StatementContext statement) {
@@ -72,10 +145,10 @@ final class BytecodeCompiler {
                     store(lookup(s.assignment().ID().getText()), expression(s.assignment().expr()));
             case StatementReturnContext s -> emitReturn(s.expr());
             case StatementExprContext s -> expression(s.expr());
-            case StatementWhileContext s -> loop(s.expr(), s.block());
-            case StatementWhileNoParensContext s -> loop(s.expr(), s.block());
-            case StatementForRangeContext s -> range(s.ID().getText(), s.expr(), s.block(), false);
-            case StatementForRangeInclusiveContext s -> range(s.ID().getText(), s.expr(), s.block(), true);
+            case StatementWhileContext s -> loop(-id(s), s.expr(), s.block());
+            case StatementWhileNoParensContext s -> loop(-id(s), s.expr(), s.block());
+            case StatementForRangeContext s -> range(-id(s), s.ID().getText(), s.expr(), s.block(), false);
+            case StatementForRangeInclusiveContext s -> range(-id(s), s.ID().getText(), s.expr(), s.block(), true);
             case StatementIfContext s -> branch(s.expr(), s.block());
             case StatementIfNoParensContext s -> branch(s.expr(), s.block());
             default -> throw unsupported(statement);
@@ -83,35 +156,41 @@ final class BytecodeCompiler {
     }
 
     private void block(BlockContext block) {
-        var outer = new HashMap<>(variables);
-        b.beginBlock();
+        var outer = new LinkedHashMap<>(variables);
         block.statement().forEach(this::statement);
-        b.endBlock();
         variables.clear();
         variables.putAll(outer);
     }
 
-    private void loop(ExprContext condition, BlockContext body) {
-        b.beginWhile();
-        b.beginBlock();
-        b.emitLoadLocal(expression(condition));
-        b.endBlock();
+    private void loop(int header, ExprContext condition, BlockContext body) {
+        b.emitLabel(labels.get(header));
+        var exit = branchUnless(expression(condition));
         block(body);
-        b.endWhile();
+        repeat(header, exit);
     }
 
-    private void range(String name, List<ExprContext> bounds, BlockContext body, boolean inclusive) {
-        // Evaluate both bounds once. Keep the counter independent of assignments in the body.
-        var start = expression(bounds.getFirst());
-        var end = expression(bounds.getLast());
+    private void repeat(int header, BytecodeLabel exit) {
+        b.beginStoreLocal(pc);
+        b.emitLoadConstant((long) header);
+        b.endStoreLocal();
+        b.emitBranch(nextIteration);
+        b.emitLabel(exit);
+    }
+
+    private void range(int header, String name, List<ExprContext> bounds, BlockContext body, boolean inclusive) {
         var counter = temporary();
+        store(counter, expression(bounds.getFirst()));
+        operands.add(counter);
         var limit = temporary();
-        store(counter, start);
-        store(limit, end);
+        store(limit, expression(bounds.getLast()));
+        operands.add(limit);
         var variable = declare(name);
-        b.beginWhile();
+        b.emitLabel(labels.get(header));
+        var test = temporary();
+        b.beginStoreLocal(test);
         binary(inclusive ? "<=" : "<", counter, limit);
-        b.beginBlock();
+        b.endStoreLocal();
+        var exit = branchUnless(test);
         store(variable, counter);
         block(body);
         b.beginStoreLocal(counter);
@@ -121,9 +200,10 @@ final class BytecodeCompiler {
         b.emitLoadConstant(1L);
         b.endBinary();
         b.endStoreLocal();
-        b.endBlock();
-        b.endWhile();
+        repeat(header, exit);
         variables.remove(name);
+        operands.removeLast();
+        operands.removeLast();
     }
 
     private void binary(String op, BytecodeLocal left, BytecodeLocal right) {
@@ -134,19 +214,28 @@ final class BytecodeCompiler {
         b.endBinary();
     }
 
+    private BytecodeLabel branchUnless(BytecodeLocal test) {
+        var skip = b.createLabel();
+        b.beginIfThen();
+        b.beginNot();
+        b.emitLoadLocal(test);
+        b.endNot();
+        b.emitBranch(skip);
+        b.endIfThen();
+        return skip;
+    }
+
     private void branch(ExprContext condition, List<BlockContext> blocks) {
-        var test = expression(condition);
+        var otherwise = branchUnless(expression(condition));
+        block(blocks.getFirst());
         if (blocks.size() == 1) {
-            b.beginIfThen();
-            b.emitLoadLocal(test);
-            block(blocks.getFirst());
-            b.endIfThen();
+            b.emitLabel(otherwise);
         } else {
-            b.beginIfThenElse();
-            b.emitLoadLocal(test);
-            block(blocks.getFirst());
+            var end = b.createLabel();
+            b.emitBranch(end);
+            b.emitLabel(otherwise);
             block(blocks.getLast());
-            b.endIfThenElse();
+            b.emitLabel(end);
         }
     }
 
@@ -157,11 +246,9 @@ final class BytecodeCompiler {
         b.endReturn();
     }
 
-    // Finish each operand before opening its parent operation. Even when a later argument
-    // suspends, the earlier values are in named locals and the operand stack is empty.
     private BytecodeLocal expression(ExprContext expr) {
         if (expr instanceof ExprParenContext paren) return expression(paren.expr());
-        if (expr instanceof ExprIdContext id) return lookup(id.ID().getText());
+        if (expr instanceof ExprIdContext name) return lookup(name.ID().getText());
         var result = temporary();
         switch (expr) {
             case ExprIntContext n -> {
@@ -171,7 +258,9 @@ final class BytecodeCompiler {
             }
             case ExprBinaryContext binary -> {
                 var left = expression(binary.left);
+                operands.add(left);
                 var right = expression(binary.right);
+                operands.removeLast();
                 b.beginStoreLocal(result);
                 binary(binary.op.getText(), left, right);
                 b.endStoreLocal();
@@ -183,16 +272,17 @@ final class BytecodeCompiler {
                 b.emitLoadLocal(handle);
                 b.endAwait();
                 b.endStoreLocal();
-                yieldIfSuspended(result);
+                yieldIfSuspended(id(await), null, result);
             }
             case ExprCallContext call -> {
-                var args = new ArrayList<BytecodeLocal>();
+                int base = operands.size();
                 if (call.callArguments() != null) {
                     for (var arg : call.callArguments().callArg()) {
                         if (!(arg instanceof CallArgPositionalContext positional)) throw unsupported(arg);
-                        args.add(expression(positional.expr()));
+                        operands.add(expression(positional.expr()));
                     }
                 }
+                var args = operands.subList(base, operands.size());
                 b.beginStoreLocal(result);
                 b.beginInvoke();
                 b.emitLoadArgument(0);
@@ -200,33 +290,58 @@ final class BytecodeCompiler {
                 args.forEach(b::emitLoadLocal);
                 b.endInvoke();
                 b.endStoreLocal();
-                yieldIfSuspended(result);
+                args.clear();
+                yieldIfSuspended(id(call), call.ID().getText(), result);
             }
             default -> throw unsupported(expr);
         }
         return result;
     }
 
-    private void yieldIfSuspended(BytecodeLocal result) {
+    private void yieldIfSuspended(int site, String callee, BytecodeLocal result) {
+        // Generate the spill and reload instructions from the very same ordered slot list.
+        var slots = new LinkedHashSet<>(variables.values());
+        slots.addAll(operands);
+        program.points().put(site, new ResumePoint(function, callee, slots.size()));
+
         b.beginIfThen();
         b.beginSuspended();
         b.emitLoadLocal(result);
         b.endSuspended();
         b.beginStoreLocal(result);
         b.beginYield();
+        b.beginSave();
+        b.emitLoadConstant(site);
         b.emitLoadLocal(result);
+        slots.forEach(b::emitLoadLocal);
+        b.endSave();
         b.endYield();
         b.endStoreLocal();
         b.endIfThen();
+
+        // Both normal execution and an in-memory continueWith already have the result.
+        var done = b.createLabel();
+        b.emitBranch(done);
+        b.emitLabel(labels.get(site));
+        int index = 2;
+        for (var slot : slots) {
+            b.beginStoreLocal(slot);
+            b.emitLoadArgument(index++);
+            b.endStoreLocal();
+        }
+        b.beginStoreLocal(result);
+        b.emitLoadArgument(index);
+        b.endStoreLocal();
+        b.emitLabel(done);
     }
 
     private BytecodeLocal temporary() {
-        return b.createLocal("$" + temporary++, null);
+        return b.createLocal();
     }
 
     private BytecodeLocal declare(String name) {
         if (variables.containsKey(name)) throw new IllegalArgumentException("Duplicate variable " + name);
-        var local = b.createLocal(name + "#" + temporary++, null);
+        var local = b.createLocal(name, null);
         variables.put(name, local);
         return local;
     }

@@ -19,6 +19,23 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     }
 
     record Waiting(AwaitableHandle handle) {}
+    record Suspension(int site, Object pending, Object[] slots) {}
+
+    @Operation
+    public static final class Save {
+        @Specialization
+        static Suspension run(int site, Object pending, @Variadic Object[] slots) {
+            return new Suspension(site, pending, slots);
+        }
+    }
+
+    @Operation
+    public static final class Not {
+        @Specialization
+        static boolean run(boolean value) {
+            return !value;
+        }
+    }
 
     @Operation
     public static final class Await {
@@ -39,8 +56,9 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     @Operation
     public static final class Invoke {
         @Specialization
-        static Object run(BytecodeProgram program, String name, @Variadic(startOffset = 1) Object[] args) {
+        static Object run(BytecodeProgram program, String name, @Variadic(startOffset = 2) Object[] args) {
             args[0] = program;
+            args[1] = 0L;
             return program.invoke(name, args);
         }
     }

@@ -40,12 +40,45 @@ generateGrammarSource {
 
 // Exercise the draft specification without changing the interpreter's parser.
 sourceSets.test.antlr.srcDirs = [rootProject.file('specs/v0.1')]
-test {
-    // The durability test starts two standalone JVMs outside the Gradle test worker.
+tasks.withType(Test).configureEach {
+    // The durability tests launch a standalone process for each checkpoint.
     doFirst {
         systemProperty 'relang.test.classpath', classpath.asPath
     }
+}
+
+test {
     inputs.files(rootProject.fileTree('specs/v0.1') { include '*.md' })
+}
+
+// Keep the experimental interpreter out of the shipped interpreter and the ordinary JVM build.
+def bytecodeRunner = layout.buildDirectory.file('native/bytecodePoc/runner')
+tasks.register('compileBytecodePoc', Exec) {
+    dependsOn testClasses
+    def runnerClasspath = sourceSets.test.output.classesDirs + sourceSets.main.runtimeClasspath
+    inputs.files(runnerClasspath).withNormalizer(ClasspathNormalizer)
+    outputs.file(bytecodeRunner)
+    executable = providers.environmentVariable('GRAALVM_HOME')
+            .map { "${it}/bin/native-image" }.getOrElse('native-image')
+    doFirst {
+        def binary = bytecodeRunner.get().asFile
+        binary.parentFile.mkdirs()
+        args '-J--enable-native-access=ALL-UNNAMED',
+                '--initialize-at-build-time=com.relang,org.antlr.v4.runtime,com.google.gson,com.google.protobuf',
+                '-cp', runnerClasspath.asPath, '-o', binary.absolutePath, 'com.relang.bytecode.BytecodeRunner'
+    }
+}
+
+tasks.register('nativeBytecodeTest', Test) {
+    group = 'verification'
+    description = 'Test durable bytecode checkpoints across JVM and Native Image processes.'
+    dependsOn 'compileBytecodePoc'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform()
+    filter { includeTestsMatching 'com.relang.bytecode.DurableContinuationTest' }
+    inputs.file(bytecodeRunner)
+    systemProperty 'relang.bytecode.native', bytecodeRunner.get().asFile.absolutePath
 }
 
 application {

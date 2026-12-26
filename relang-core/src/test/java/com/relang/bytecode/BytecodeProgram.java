@@ -1,9 +1,6 @@
 package com.relang.bytecode;
 
-import com.oracle.truffle.api.Truffle;
 import com.oracle.truffle.api.bytecode.ContinuationResult;
-import com.oracle.truffle.api.bytecode.ContinuationRootNode;
-import com.oracle.truffle.api.bytecode.Instruction;
 import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.FrameState;
@@ -12,53 +9,42 @@ import com.relang.nodes.ResumableState;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 /** One run of the test interpreter. Only ResumableState crosses a process boundary. */
 final class BytecodeProgram {
+    // Negative marker distinguishes this layout from AST paths and the old single yield ordinal.
+    private static final int FRAME_VERSION = -1;
     private final String source;
     private final Consumer<Object> effect;
-    private final Map<String, DurableRoot> roots;
-    private final List<ContinuationRootNode> sites = new ArrayList<>();
+    private final BytecodeCompiler.Program program;
     private AwaitableTable handles = new AwaitableTable();
 
     BytecodeProgram(String source, Consumer<Object> effect) {
         this.source = source;
         this.effect = effect;
-        roots = BytecodeCompiler.compile(source);
-        // Truffle 25.6 exposes each yield target as an instruction constant. Assign ordinals
-        // in source/function order, independent of byte offsets. Requires the same compiler.
-        for (var root : roots.values()) {
-            for (var instruction : root.getBytecodeNode().getInstructions()) {
-                for (var arg : instruction.getArguments()) {
-                    if (arg.getKind() == Instruction.Argument.Kind.CONSTANT
-                            && arg.asConstant() instanceof ContinuationRootNode target) {
-                        sites.add(target);
-                    }
-                }
-            }
-        }
+        program = BytecodeCompiler.compile(source);
     }
 
     Object invoke(String name, Object[] args) {
         return switch (name) {
             case "effect" -> {
-                effect.accept(args[1]);
-                yield args[1];
+                effect.accept(args[2]);
+                yield args[2];
             }
             case "pending", "resolved" -> {
                 var handle = new AwaitableHandle();
-                if (name.equals("resolved")) handle.resolve(args[1]);
+                if (name.equals("resolved")) handle.resolve(args[2]);
                 handles.register(handle);
                 yield handle;
             }
-            default -> roots.get(name).getCallTarget().call(args);
+            default -> program.roots().get(name).getCallTarget().call(args);
         };
     }
 
     Object start() {
-        return roots.get("<entry>").getCallTarget().call(this);
+        return program.roots().get(BytecodeCompiler.ENTRY).getCallTarget().call(this, 0L);
     }
 
     // On a second suspension, keep any callers that have not yet resumed.
@@ -66,48 +52,69 @@ final class BytecodeProgram {
         state.setSourceHash(ResumableState.computeSourceHash(source));
         state.setAwaitableTable(handles);
         while (pending instanceof ContinuationResult continuation) {
-            var target = continuation.getContinuationRootNode();
-            int site = sites.indexOf(target);
-            if (site < 0) throw new IllegalStateException("Unregistered yield target");
-            var location = target.getLocation();
-            var node = location.getBytecodeNode();
-            int index = location.getBytecodeIndex();
-            var names = node.getLocalNames(index);
-            var values = node.getLocalValues(index, continuation.getFrame());
+            var saved = (DurableRoot.Suspension) continuation.getResult();
             var locals = new HashMap<String, Object>();
-            pending = continuation.getResult();
-            for (int i = 0; i < names.length; i++) {
-                // The yield's destination is overwritten by the resume value.
-                if (values[i] != null && values[i] != pending) locals.put((String) names[i], values[i]);
+            for (int i = 0; i < saved.slots().length; i++) {
+                locals.put(Integer.toString(i), saved.slots()[i]);
             }
-            state.pushFrame(new FrameState(locals, List.of(site)));
+            state.pushFrame(new FrameState(locals, List.of(FRAME_VERSION, saved.site())));
+            pending = saved.pending();
         }
         state.setAwaitedHandleId(((DurableRoot.Waiting) pending).handle().getId());
         return state;
     }
 
     Object resume(ResumableState state, long answer) {
+        if (state.getSourceHash() == null) throw new IllegalArgumentException("Missing source hash");
         state.verifySourceHash(source);
+        validateStack(state);
         handles = state.getAwaitableTable();
-        var handle = handles.get(state.getAwaitedHandleId());
+        var handle = handles == null ? null : handles.get(state.getAwaitedHandleId());
+        if (handle == null || !handle.isPending()) throw new IllegalArgumentException("Expected a pending handle");
         handle.resolve(answer);
         var result = handle.getResult();
         while (!state.isEmpty() && !(result instanceof ContinuationResult)) {
             var saved = state.popFrame();
-            var target = sites.get(saved.popPathIndex());
-            var root = (DurableRoot) target.getSourceRootNode();
-            var frame = Truffle.getRuntime().createMaterializedFrame(new Object[]{this}, root.getFrameDescriptor());
-            var location = target.getLocation();
-            var node = location.getBytecodeNode();
-            int index = location.getBytecodeIndex();
-            var names = node.getLocalNames(index);
-            for (int i = 0; i < names.length; i++) {
-                if (saved.getLocals().containsKey(names[i])) {
-                    node.setLocalValue(index, frame, i, saved.getLocals().get(names[i]));
-                }
-            }
-            result = target.getCallTarget().call(frame, result);
+            int site = saved.popPathIndex();
+            var point = program.points().get(site);
+            // The generated resume label consumes the slots followed by the returned value.
+            var args = new Object[point.slotCount() + 3];
+            args[0] = this;
+            args[1] = (long) site;
+            for (int i = 0; i < point.slotCount(); i++) args[i + 2] = saved.getLocals().get(Integer.toString(i));
+            args[args.length - 1] = result;
+            result = program.roots().get(point.function()).getCallTarget().call(args);
         }
         return result;
+    }
+
+    // Check callers too, before a callee can run effects. Preserve the stack on rejection.
+    private void validateStack(ResumableState state) {
+        var frames = new ArrayList<FrameState>();
+        String callee = null;
+        try {
+            while (!state.isEmpty()) {
+                var frame = state.popFrame();
+                frames.add(frame);
+                var path = frame.getExecutionPath();
+                if (path.size() != 2 || path.getFirst() != FRAME_VERSION) {
+                    throw new IllegalArgumentException("Incompatible checkpoint layout");
+                }
+                var point = program.points().get(path.getLast());
+                if (point == null || !Objects.equals(point.callee(), callee)) {
+                    throw new IllegalArgumentException("Invalid resume point for suspended call");
+                }
+                callee = point.function();
+                if (point.slotCount() != frame.getLocals().size()) throw new IllegalArgumentException("Invalid slot count");
+                for (int i = 0; i < point.slotCount(); i++) {
+                    if (frame.getLocals().get(Integer.toString(i)) == null) {
+                        throw new IllegalArgumentException("Missing saved slot " + i);
+                    }
+                }
+            }
+            if (!BytecodeCompiler.ENTRY.equals(callee)) throw new IllegalArgumentException("Missing entry frame");
+        } finally {
+            frames.reversed().forEach(state::pushFrame);
+        }
     }
 }
