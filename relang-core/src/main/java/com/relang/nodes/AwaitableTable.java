@@ -2,6 +2,7 @@ package com.relang.nodes;
 
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -170,7 +171,8 @@ public class AwaitableTable implements Serializable {
         var signal = new Signal(id, type, value, "");
         signals.put(id, signal);
         for (var handle : handles.values()) {
-            if (handle.isPending() && handle.operation().kind() == RECEIVE && handle.operation().name().equals(type)) {
+            if (handle.isPending() && !handle.cancellationRequested() && handle.operation().kind() == RECEIVE
+                    && handle.operation().name().equals(type)) {
                 consume(signal, handle);
                 break;
             }
@@ -197,7 +199,10 @@ public class AwaitableTable implements Serializable {
     }
 
     void transitioned(AwaitableHandle child) {
-        if (ticking) return;
+        // Timer ties settle in table order. Canceled receives can instead invalidate
+        // a nested group that the tick already visited, so notify its parents now.
+        var kind = child.operation().kind();
+        if (ticking && (!child.cancellationRequested() || kind == TIMER || kind == REQUEST)) return;
         for (var parent : parents.getOrDefault(child.getId(), List.of())) settle(parent);
     }
 
@@ -214,19 +219,51 @@ public class AwaitableTable implements Serializable {
             }
             if (winner != null) {
                 op.winner(winner.getId());
-                children.stream().filter(AwaitableHandle::isPending).forEach(AwaitableHandle::requestCancellation);
                 composite.resolve(winner.getResult());
+                cancelPendingChildren(composite);
                 return;
             }
             if (children.stream().allMatch(AwaitableHandle::isFailed)) {
                 composite.fail(ReLangFailure.aggregate("OrFailed", executionId, composite.getId(), now()));
             }
         } else if (children.stream().anyMatch(AwaitableHandle::isFailed)) {
-            children.stream().filter(AwaitableHandle::isPending).forEach(AwaitableHandle::requestCancellation);
             composite.fail(ReLangFailure.aggregate("AndFailed", executionId, composite.getId(), now()));
+            cancelPendingChildren(composite);
         } else if (children.stream().allMatch(AwaitableHandle::isResolved)) {
             composite.resolve(new ReLangProduct(children.stream().map(AwaitableHandle::getResult).toArray()));
         }
+    }
+
+    // A reference to a losing branch observes its cancellation. An independent pending
+    // composite still owns its children until it settles or is itself canceled.
+    private void cancelPendingChildren(AwaitableHandle composite) {
+        var pending = new ArrayDeque<AwaitableHandle>();
+        pending.add(composite);
+        while (!pending.isEmpty()) {
+            var parent = pending.removeFirst();
+            for (var id : parent.operation().children()) {
+                var child = get(id);
+                if (!child.isPending() || child.cancellationRequested()) continue;
+                if (parents.get(id).stream().anyMatch(other -> stillNeeded(other, parent))) continue;
+                child.requestCancellation();
+                if (child.operation().kind() == RECEIVE) {
+                    var time = now();
+                    child.fail(ReLangFailure.create("ActionCanceled", executionId, id, time, Map.of(
+                            "actionType", "receive", "actionName", child.operation().name(),
+                            "canceledAt", new ReLangTimestamp(time),
+                            "reason", new ReLangRecord("CancellationReason", Map.of("code", "sibling")))));
+                }
+                if (!child.operation().children().isEmpty()) pending.add(child);
+            }
+        }
+    }
+
+    private boolean stillNeeded(AwaitableHandle other, AwaitableHandle parent) {
+        if (other == parent || !other.isPending() || other.cancellationRequested()) return false;
+        // combine flattens chains of the same operator. Their intermediate groups
+        // remain in the table but do not protect the same branches from cancellation.
+        return other.operation().kind() != parent.operation().kind()
+                || !parent.operation().children().containsAll(other.operation().children());
     }
 
     public boolean blocked() {
@@ -238,5 +275,9 @@ public class AwaitableTable implements Serializable {
     }
     public AwaitableHandle get(String id) { return handles.get(id); }
     public Map<String, AwaitableHandle> getAll() { return java.util.Collections.unmodifiableMap(handles); }
+    public boolean canPersist(Object value) {
+        return value != null && StateValueCodec.findUnsupported(value, this) == null;
+    }
+
     public boolean isEmpty() { return handles.isEmpty() && signals.isEmpty(); }
 }

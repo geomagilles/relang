@@ -53,7 +53,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private boolean insideLoop = false;
     private boolean canSuspend;
     private boolean inPredicate;
-    private final Set<String> signalTypes = new HashSet<>();
+    private final Set<String> typeNames = new HashSet<>();
 
     // Shape is a property of the expression and its unmodified aliases, never of *T alone.
     private record Shape(String kind, List<ReLangType> children, List<SourceRange> aliases) {
@@ -77,7 +77,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     /** Registry of user-declared types (both sealed markers and concrete record types). */
     private final Map<String, UserTypeInfo> userTypes = new HashMap<>();
 
-    record UserTypeInfo(String name, String sealedParent, Map<String, ReLangType> fields, SourceRange declarationRange) {}
+    public enum DeclarationKind { SEALED, RECORD, SIGNAL }
+
+    public record UserTypeInfo(String name, DeclarationKind kind, String sealedParent,
+                               Map<String, ReLangType> fields, SourceRange declarationRange) {}
 
     // ---- Inner classes ----
 
@@ -191,9 +194,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         outOfScopeDeclarations.clear();
 
         // Pass 0: collect user type declarations
-        for (var typeDecl : tree.typeDecl()) {
-            collectTypeDeclaration(typeDecl);
-        }
+        collectTypes(tree);
 
         // Pass 1: register builtins and collect function signatures
         registerBuiltins();
@@ -283,15 +284,26 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         ));
     }
 
+    /** Register names first so fields can reference later declarations or their own type. */
+    public Map<String, UserTypeInfo> collectTypes(ReLangParser.SourceContext tree) {
+        for (var decl : tree.typeDecl()) {
+            if (decl instanceof ReLangParser.DeclSealedContext parent) typeNames.add(parent.ID().getText());
+            if (decl instanceof ReLangParser.DeclTypeContext record) typeNames.add(record.ID(0).getText());
+        }
+        tree.typeDecl().forEach(this::collectTypeDeclaration);
+        return Map.copyOf(userTypes);
+    }
+
     private void collectTypeDeclaration(ReLangParser.TypeDeclContext ctx) {
         switch (ctx) {
             case ReLangParser.DeclSealedContext sd -> {
                 var name = sd.ID().getText();
-                userTypes.put(name, new UserTypeInfo(name, null, Map.of(), sourceRangeFromToken(sd.ID().getSymbol(), sd.ID().getText())));
+                userTypes.put(name, new UserTypeInfo(name, DeclarationKind.SEALED, null, Map.of(),
+                        sourceRangeFromToken(sd.ID().getSymbol(), name)));
             }
             case ReLangParser.DeclTypeContext td -> {
                 var name = td.ID(0).getText();
-                if (td.start.getText().equals("signal")) signalTypes.add(name);
+                var kind = td.start.getText().equals("signal") ? DeclarationKind.SIGNAL : DeclarationKind.RECORD;
                 String parent = td.ID().size() > 1 ? td.ID(1).getText() : null;
                 var fields = new LinkedHashMap<String, ReLangType>();
                 for (var field : td.fieldDecl()) {
@@ -299,7 +311,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                     var fieldType = resolveType(field.typeRef());
                     fields.put(fieldName, fieldType);
                 }
-                userTypes.put(name, new UserTypeInfo(name, parent, fields, sourceRangeFromToken(td.ID(0).getSymbol(), td.ID(0).getText())));
+                userTypes.put(name, new UserTypeInfo(name, kind, parent, fields,
+                        sourceRangeFromToken(td.ID(0).getSymbol(), name)));
             }
             default -> {}
         }
@@ -349,7 +362,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             case "Json" -> ReLangType.JsonType.INSTANCE;
             case "Failure" -> ReLangType.FailureType.INSTANCE;
             default -> {
-                if (userTypes.containsKey(name)) {
+                if (typeNames.contains(name)) {
                     yield new ReLangType.UserType(name);
                 }
                 yield ReLangType.UnknownType.INSTANCE;
@@ -752,7 +765,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         canSuspend = true;
         shapes.put(ctx, Shape.primitive());
         var name = ctx.ID().getText();
-        if (!signalTypes.contains(name)) addError(ctx, TypeDiagnostics.unknownType(name));
+        var declaration = userTypes.get(name);
+        if (declaration == null || declaration.kind() != DeclarationKind.SIGNAL) {
+            addError(ctx, TypeDiagnostics.unknownType(name));
+        }
         return new ReLangType.AwaitableType(new ReLangType.UserType(name));
     }
 
@@ -1082,7 +1098,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             var shape = shapes.get(ctx.expr());
             if (shape != null) inferredShapes.put(range, shape.alias(range));
         }
-        return ReLangType.UnitType.INSTANCE;
+        return types.get(ctx);
     }
 
     @Override
@@ -1116,29 +1132,25 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 }
             }
         }
-        return ReLangType.UnitType.INSTANCE;
+        return rhsType;
     }
 
     @Override
     public ReLangType visitStatementIf(ReLangParser.StatementIfContext ctx) {
         var condType = visit(ctx.expr());
         checkBoolCondition(condType, ctx, "if");
-        visitBlock(ctx.block(0));
-        if (ctx.block().size() > 1) {
-            visitBlock(ctx.block(1));
-        }
-        return ReLangType.UnitType.INSTANCE;
+        var thenType = visitBlock(ctx.block(0));
+        var elseType = ctx.block().size() > 1 ? visitBlock(ctx.block(1)) : ReLangType.UnitType.INSTANCE;
+        return unifyTypes(thenType, elseType);
     }
 
     @Override
     public ReLangType visitStatementIfNoParens(ReLangParser.StatementIfNoParensContext ctx) {
         var condType = visit(ctx.expr());
         checkBoolCondition(condType, ctx, "if");
-        visitBlock(ctx.block(0));
-        if (ctx.block().size() > 1) {
-            visitBlock(ctx.block(1));
-        }
-        return ReLangType.UnitType.INSTANCE;
+        var thenType = visitBlock(ctx.block(0));
+        var elseType = ctx.block().size() > 1 ? visitBlock(ctx.block(1)) : ReLangType.UnitType.INSTANCE;
+        return unifyTypes(thenType, elseType);
     }
 
     @Override

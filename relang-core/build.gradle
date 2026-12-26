@@ -40,7 +40,13 @@ generateGrammarSource {
 
 // Exercise the draft specification without changing the interpreter's parser.
 sourceSets.test.antlr.srcDirs = [rootProject.file('specs/v0.1')]
+
+// Deep recursion in ReLang consumes the Java stack. The JVM default overflows after a few hundred
+// calls, at a depth that varies between runs, so tests and the launcher use the same explicit size.
+def interpreterJvmArgs = ['-Xss4m']
+
 tasks.withType(Test).configureEach {
+    jvmArgs interpreterJvmArgs
     inputs.files(rootProject.fileTree('specs/v0.1') { include '*.md' })
     // The durability tests launch a standalone process for each checkpoint.
     doFirst {
@@ -91,6 +97,7 @@ tasks.register('nativeBytecodeTest', Test) {
 
 application {
     mainClass = 'com.relang.ReLangLauncher'
+    applicationDefaultJvmArgs = interpreterJvmArgs
 }
 
 // Both Native Image and the JVM embed the same identity for this compiler and runtime.

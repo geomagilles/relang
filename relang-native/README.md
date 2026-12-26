@@ -195,7 +195,7 @@ Native Image requires explicit reflection configuration. The following classes a
 ```
 Error: Cannot find native-image executable
 ```
-Solution: Install GraalVM and run `gu install native-image`, or set `GRAALVM_HOME`.
+Solution: Install the [GraalVM version listed in the prerequisites](#prerequisites), which includes `native-image`, then set `GRAALVM_HOME` or add its `bin` directory to `PATH`.
 
 **Reflection errors:**
 ```
