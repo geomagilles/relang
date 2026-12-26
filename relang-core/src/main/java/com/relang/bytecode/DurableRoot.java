@@ -32,15 +32,16 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** Operations for the source compiler. Each call receives the current run in argument 0. */
-@GenerateBytecode(languageClass = ReLang.class, enableYield = true, enableBlockScoping = false,
+@GenerateBytecode(languageClass = ReLang.class, enableSerialization = true, enableYield = true, enableBlockScoping = false,
         enableTagInstrumentation = true, tagTreeNodeLibrary = BytecodeScopes.class)
 public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     protected DurableRoot(ReLang language, FrameDescriptor descriptor) {
         super(language, descriptor);
     }
 
-    private String name;
-    private final Map<Integer, Map<String, Integer>> scopes = new HashMap<>();
+    // Debugger metadata belongs to source execution. Step modules store their own function names.
+    private transient String name;
+    private final transient Map<Integer, Map<String, Integer>> scopes = new HashMap<>();
 
     final void describe(BytecodePlan.Function function, BytecodeExpressions expressions) {
         // Only materialized slots occupy a Truffle local. Durable slot keys are unchanged.
@@ -85,8 +86,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     public static final class Unwrap {
         @Specialization static Object run(BytecodeProgram program, Object value, boolean preserveNone) {
             if (value instanceof ReLangNone && !preserveNone) {
-                var table = program.handles();
-                return ReLangFailure.create("ValueFailed", table.executionId(), null, table.now(), Map.of("operation", "unwrap"));
+                return program.handles().failure("ValueFailed", Map.of("operation", "unwrap"));
             }
             return value;
         }

@@ -10,6 +10,7 @@ import com.relang.ReLangContext;
 import com.relang.diagnostics.DiagnosticCodes;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.FrameState;
+import com.relang.nodes.ReLangBytes;
 import com.relang.nodes.ReLangDuration;
 import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ReLangJson;
@@ -35,6 +36,7 @@ public final class BytecodeProgram {
     private final String sourceHash;
     private final BytecodeCompiler.Program program;
     private final AwaitableTable handles;
+    private final StepProgram.Actions actions;
     private int maxDepth = ReLang.MAX_CONTINUATION_DEPTH.getDefaultValue();
     private int restoredCallers;
     private int debugDepth;
@@ -44,9 +46,17 @@ public final class BytecodeProgram {
     }
 
     private BytecodeProgram(BytecodeCompiler.Program program, String sourceHash, AwaitableTable handles) {
+        this.actions = null;
         this.sourceHash = sourceHash;
         this.program = program;
         this.handles = handles == null ? new AwaitableTable() : handles;
+    }
+
+    BytecodeProgram(ModuleFile module, StepProgram.Actions actions) {
+        this.actions = actions;
+        this.sourceHash = null; // StepState pins the compiled module by digest.
+        this.program = module.program();
+        this.handles = actions.handles;
     }
 
     public static RootCallTarget compile(ReLang language, CheckedSource checked) {
@@ -88,11 +98,15 @@ public final class BytecodeProgram {
 
     @TruffleBoundary
     Object invoke(String name, Object[] args) {
+        if (actions != null) {
+            if (name.equals("dispatch")) return actions.dispatch((String) args[2], args[3]);
+            if (name.equals("bodySize")) return (long) ((ReLangBytes) args[2]).length();
+        }
         return switch (name) {
             case "timer" -> handles.timer(args[2]);
             case "request" -> handles.request((String) args[2], args[3], (long) args[4], (ReLangDuration) args[5]);
-            case "pending" -> handles.pending();
-            case "resolved" -> handles.resolved(args[2]);
+            case "pending" -> actions == null ? handles.pending() : actions.dispatch("pending", ReLangUnit.SINGLETON);
+            case "resolved" -> actions == null ? handles.resolved(args[2]) : actions.resolved(args[2]);
             case "now" -> new ReLangTimestamp(handles.now());
             case "json" -> new ReLangJson(args[2].toString());
             case "Failure" -> new ReLangFailure(args[2].toString());
@@ -165,7 +179,8 @@ public final class BytecodeProgram {
         var reason = saveFrame((ContinuationResult) pending, state);
         state.automatic(reason == DurableRoot.Manual.COMMIT);
         state.setAwaitedHandleId(reason instanceof DurableRoot.Waiting wait ? wait.handle().getId() : null);
-        state.capture(sourceHash, bindings, state.header(), handles, null);
+        // StepState carries the module identity and StepProgram saves only reachable handles.
+        if (actions == null) state.capture(sourceHash, bindings, state.header(), handles, null);
         return state;
     }
 
@@ -182,10 +197,12 @@ public final class BytecodeProgram {
     }
 
     Object resume(ResumableState state) {
-        if (state.getSourceHash() == null) throw new IllegalArgumentException("Missing source hash");
-        state.verifyModule(sourceHash, bindings);
-        validateStack(state);
-        state.validate();
+        if (actions == null) {
+            if (state.getSourceHash() == null) throw new IllegalArgumentException("Missing source hash");
+            state.verifyModule(sourceHash, bindings);
+            validateStack(state);
+            state.validate();
+        }
         if (state.closed()) throw new IllegalArgumentException("Execution already closed");
         if (handles.blocked()) return state;
         Object result = ReLangUnit.SINGLETON;
@@ -212,7 +229,7 @@ public final class BytecodeProgram {
         return result;
     }
 
-    private void validateStack(ResumableState state) {
+    void validateStack(ResumableState state) {
         String callee = null;
         for (var frame : state.framesInnermostFirst()) {
             var path = frame.getExecutionPath();

@@ -2,6 +2,7 @@ package com.relang.nodes;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import java.io.Serializable;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -22,6 +23,7 @@ public class AwaitableTable implements Serializable {
     private String executionId = UUID.randomUUID().toString();
     private transient LongSupplier clock;
     private transient boolean managed;
+    private long nextOperation = -1;
     private long sequence;
     private long resolutionSequence;
     private transient boolean ticking;
@@ -38,6 +40,34 @@ public class AwaitableTable implements Serializable {
     public long now() { return clock == null ? System.currentTimeMillis() : clock.getAsLong(); }
     public void manage(LongSupplier clock) { this.clock = clock; managed = true; }
     public boolean managed() { return managed; }
+
+    /** The external step host commits a batch of actions at the next wait and supplies its clock. */
+    public void beginStep(String id, long nowMillis) {
+        beginStep(id, nowMillis, 0);
+    }
+
+    public void beginStep(String id, long nowMillis, long nextOperation) {
+        if (managed) throw new IllegalStateException("Cannot step a managed session");
+        executionId = id;
+        clock = () -> nowMillis;
+        this.nextOperation = nextOperation;
+    }
+
+    public long nextOperation() { return nextOperation; }
+
+    // Generated failures and handles share the persisted sequence so retries reproduce both.
+    String newId() {
+        if (nextOperation < 0) return UUID.randomUUID().toString();
+        var key = executionId + "/" + nextOperation;
+        nextOperation = Math.incrementExact(nextOperation);
+        return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    /** A failure raised by the program itself, with an identity that a retried step reproduces. */
+    public ReLangFailure failure(String variant, Map<String, Object> fields) {
+        return ReLangFailure.create(variant, executionId, null, now(), fields, newId());
+    }
+
     public List<Signal> signals() { return List.copyOf(signals.values()); }
     void restoreSignal(Signal signal) {
         if (signals.putIfAbsent(signal.id(), signal) != null) throw new IllegalArgumentException("Duplicate signal");
@@ -48,7 +78,11 @@ public class AwaitableTable implements Serializable {
     }
 
     private AwaitableHandle create(Operation operation, long createdAt) {
-        var handle = new AwaitableHandle(UUID.randomUUID().toString(), createdAt, AwaitableHandle.Status.PENDING, null);
+        return create(operation, createdAt, newId());
+    }
+
+    private AwaitableHandle create(Operation operation, long createdAt, String id) {
+        var handle = new AwaitableHandle(id, createdAt, AwaitableHandle.Status.PENDING, null);
         register(handle);
         attach(handle, ++sequence, operation);
         return handle;
@@ -155,6 +189,8 @@ public class AwaitableTable implements Serializable {
 
     @TruffleBoundary
     public AwaitableHandle combine(boolean all, AwaitableHandle left, AwaitableHandle right) {
+        // A step host reports only action results, so nothing would resume a wait on the group.
+        if (nextOperation >= 0) throw new UnsupportedOperationException("Combining awaitables requires a durable worker");
         var kind = all ? AND : OR;
         var ids = new ArrayList<String>();
         for (var child : List.of(left, right)) {
