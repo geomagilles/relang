@@ -217,6 +217,73 @@ class DurableWorkerTest {
         assertEquals("s", host.run(host.load()).state().terminalResult());
     }
 
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresDynamicParametersAndNestedValues(String format) throws Exception {
+        var host = worker("""
+                type P { a: Int }
+                fn g(x: Int): Int { checkpoint; return 1; }
+                fn unwrap(x: Int?): Int { return x!; }
+                let l: [Int] = [await resolved("s")];
+                let x: Int? = await resolved("s");
+                let y = x!;
+                let p = P { a: await resolved("s") };
+                let z = p.a;
+                g(await resolved("s"));
+                g(unwrap(none));
+                checkpoint;
+                1;
+                """, format);
+        host.run(null);
+        for (int i = 0; i < 3; i++) {
+            var saved = host.load();
+            assertEquals("CHECKPOINT", saved.state().header().getLifecycle());
+            host.run(saved);
+        }
+        assertEquals(1L, host.load().state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void awaitingCanceledReceiveReturnsFailure(String format) throws Exception {
+        var host = worker("""
+                signal Go { n: Int }
+                let r = receive<Go>();
+                let first = await (r or timer(1s));
+                await r;
+                """, format);
+        host.run(null);
+        time.set(2001);
+        host.fireTimers();
+        var result = host.run(host.load()).state();
+        assertEquals("FAILED", result.header().getLifecycle());
+        assertEquals("ActionCanceled", assertInstanceOf(ReLangFailure.class, result.terminalResult()).getMessage());
+    }
+
+    @Test
+    void timerCancellationSettlesAnEarlierNestedReceiveGroup() throws Exception {
+        var host = worker("""
+                signal Go { n: Int }
+                let group = receive<Go>() and receive<Go>();
+                let first = await (group or timer(1s));
+                await group;
+                """, "protobuf");
+        host.run(null);
+        time.set(2001);
+        host.fireTimers();
+        var result = host.run(host.load()).state();
+        assertEquals("AndFailed", assertInstanceOf(ReLangFailure.class, result.terminalResult()).getMessage());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresMixedListWithInferredElementType(String format) throws Exception {
+        var host = worker("""
+                let xs = [1, await resolved("s")];
+                checkpoint;
+                xs;
+                """, format);
+        host.run(null);
+        assertEquals(new ReLangList(List.of(1L, "s")), host.run(host.load()).state().terminalResult());
+    }
+
     private static final class Crash extends RuntimeException {}
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})

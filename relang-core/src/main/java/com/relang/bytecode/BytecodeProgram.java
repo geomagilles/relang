@@ -14,7 +14,6 @@ import com.relang.nodes.ReLangJson;
 import com.relang.nodes.ReLangTimestamp;
 import com.relang.nodes.ReLangUnit;
 import com.relang.nodes.ResumableState;
-import com.relang.nodes.RuntimeValueTypes;
 import com.relang.nodes.SuspendedResult;
 import com.relang.parser.CheckedSource;
 
@@ -199,13 +198,14 @@ public final class BytecodeProgram {
     }
 
     private void validateSlots(BytecodePlan.Site site, FrameState frame) {
-        var types = RuntimeValueTypes.checkpoint(handles);
+        // An annotation does not constrain values arriving through an await, return or field.
+        // Validate the frame layout and persistability here. verify() checks the saved digest.
         var slots = site.saved();
         if (slots.size() != frame.getLocals().size()) throw new IllegalArgumentException("Invalid slot count");
         for (var slot : slots) {
-            if (!types.accepts(slot.type(), frame.getLocals().get(slot.key()))) {
+            if (!handles.canPersist(frame.getLocals().get(slot.key()))) {
                 throw new IllegalArgumentException("Invalid saved slot " + slot.key() + " at line "
-                        + site.span().startLine() + ", expected " + slot.type().displayName());
+                        + site.span().startLine());
             }
         }
     }
