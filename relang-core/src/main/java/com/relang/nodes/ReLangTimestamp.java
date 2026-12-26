@@ -5,10 +5,16 @@ import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
 
+import java.io.Serial;
+import java.io.Serializable;
 import java.time.Instant;
 
 @ExportLibrary(InteropLibrary.class)
-public final class ReLangTimestamp implements TruffleObject {
+public final class ReLangTimestamp implements TruffleObject, Serializable {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
+
     private final long epochMillis;
 
     public ReLangTimestamp(long epochMillis) {

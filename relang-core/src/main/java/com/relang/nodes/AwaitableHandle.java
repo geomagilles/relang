@@ -59,6 +59,11 @@ public class AwaitableHandle implements TruffleObject, Serializable {
         this.result = failure;
     }
 
+    /** Sets the result read from a saved state, leaving the saved status unchanged. */
+    void restoreResult(Object result) {
+        this.result = result;
+    }
+
     @ExportMessage
     boolean hasMembers() { return true; }
 

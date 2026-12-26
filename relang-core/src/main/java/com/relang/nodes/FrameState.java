@@ -1,11 +1,8 @@
 package com.relang.nodes;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.relang.proto.ResumableStateProtos.FrameStateProto;
-import com.relang.proto.ResumableStateProtos.LocalValue;
 
 import java.io.Serial;
 import java.io.Serializable;
@@ -26,8 +23,7 @@ import java.util.Stack;
  *   <li>Protocol Buffers (toProto/fromProto)</li>
  * </ul>
  * <p>
- * Supported local variable types: Long, Boolean, Double, String,
- * ReLangNone, ReLangUnit, AwaitableHandle.
+ * {@link StateValueCodec} defines the supported local variable types.
  */
 public final class FrameState implements Serializable {
 
@@ -66,21 +62,13 @@ public final class FrameState implements Serializable {
 
     private void validateAndCopyLocals(Map<String, Object> source) {
         for (var entry : source.entrySet()) {
-            var value = entry.getValue();
-            if (value == null
-                    || value instanceof Long
-                    || value instanceof Boolean
-                    || value instanceof Double
-                    || value instanceof String
-                    || value instanceof ReLangNone
-                    || value instanceof ReLangUnit
-                    || value instanceof AwaitableHandle) {
-                this.locals.put(entry.getKey(), value);
-            } else {
+            var unsupported = StateValueCodec.findUnsupported(entry.getValue());
+            if (unsupported != null) {
                 throw new IllegalArgumentException(
                         "Local variable '" + entry.getKey() + "' has non-serializable type: "
-                                + value.getClass().getName());
+                                + unsupported.getClass().getName());
             }
+            this.locals.put(entry.getKey(), entry.getValue());
         }
     }
 
@@ -114,35 +102,7 @@ public final class FrameState implements Serializable {
 
         var localsObj = new JsonObject();
         for (var entry : locals.entrySet()) {
-            switch (entry.getValue()) {
-                case Long l -> localsObj.addProperty(entry.getKey(), l);
-                case Boolean b -> localsObj.addProperty(entry.getKey(), b);
-                case Double d -> localsObj.addProperty(entry.getKey(), d);
-                case String s -> {
-                    var strMarker = new JsonObject();
-                    strMarker.addProperty("__type", "string");
-                    strMarker.addProperty("value", s);
-                    localsObj.add(entry.getKey(), strMarker);
-                }
-                case ReLangNone ignored -> {
-                    var noneMarker = new JsonObject();
-                    noneMarker.addProperty("__type", "none");
-                    localsObj.add(entry.getKey(), noneMarker);
-                }
-                case ReLangUnit ignored -> {
-                    var unitMarker = new JsonObject();
-                    unitMarker.addProperty("__type", "unit");
-                    localsObj.add(entry.getKey(), unitMarker);
-                }
-                case AwaitableHandle h -> {
-                    var handleObj = new JsonObject();
-                    handleObj.addProperty("__type", "awaitable");
-                    handleObj.addProperty("id", h.getId());
-                    localsObj.add(entry.getKey(), handleObj);
-                }
-                case null -> localsObj.add(entry.getKey(), JsonNull.INSTANCE);
-                default -> localsObj.add(entry.getKey(), JsonNull.INSTANCE);
-            }
+            localsObj.add(entry.getKey(), StateValueCodec.toJson(entry.getValue()));
         }
         obj.add("locals", localsObj);
 
@@ -170,43 +130,7 @@ public final class FrameState implements Serializable {
         var localsObj = obj.getAsJsonObject("locals");
 
         for (var key : localsObj.keySet()) {
-            var elem = localsObj.get(key);
-            if (elem.isJsonNull()) {
-                locals.put(key, null);
-            } else if (elem.isJsonObject()) {
-                var objElem = elem.getAsJsonObject();
-                if (objElem.has("__type")) {
-                    var type = objElem.get("__type").getAsString();
-                    switch (type) {
-                        case "none" -> locals.put(key, ReLangNone.SINGLETON);
-                        case "unit" -> locals.put(key, ReLangUnit.SINGLETON);
-                        case "string" -> locals.put(key, objElem.get("value").getAsString());
-                        case "awaitable" -> {
-                            var handleId = objElem.get("id").getAsString();
-                            if (awaitableTable != null) {
-                                var handle = awaitableTable.get(handleId);
-                                if (handle != null) {
-                                    locals.put(key, handle);
-                                }
-                            }
-                            // If no table or handle not found, skip (will be null)
-                        }
-                        default -> locals.put(key, null);
-                    }
-                } else {
-                    locals.put(key, null);
-                }
-            } else if (elem.getAsJsonPrimitive().isBoolean()) {
-                locals.put(key, elem.getAsBoolean());
-            } else if (elem.getAsJsonPrimitive().isNumber()) {
-                // Distinguish Long from Double: if the number has a decimal point, it's a Double
-                var numStr = elem.getAsJsonPrimitive().getAsString();
-                if (numStr.contains(".") || numStr.contains("e") || numStr.contains("E")) {
-                    locals.put(key, elem.getAsDouble());
-                } else {
-                    locals.put(key, elem.getAsLong());
-                }
-            }
+            locals.put(key, StateValueCodec.fromJson(localsObj.get(key), awaitableTable));
         }
 
         List<Integer> path = new ArrayList<>();
@@ -224,18 +148,7 @@ public final class FrameState implements Serializable {
         var builder = FrameStateProto.newBuilder();
 
         for (var entry : locals.entrySet()) {
-            var valueBuilder = LocalValue.newBuilder();
-            switch (entry.getValue()) {
-                case Long l -> valueBuilder.setLongValue(l);
-                case Boolean b -> valueBuilder.setBoolValue(b);
-                case Double d -> valueBuilder.setDoubleValue(d);
-                case String s -> valueBuilder.setStringValue(s);
-                case ReLangNone ignored -> valueBuilder.setNoneValue(true);
-                case ReLangUnit ignored -> valueBuilder.setUnitValue(true);
-                case AwaitableHandle h -> valueBuilder.setAwaitableRef(h.getId());
-                case null, default -> { /* empty LocalValue represents null */ }
-            }
-            builder.putLocals(entry.getKey(), valueBuilder.build());
+            builder.putLocals(entry.getKey(), StateValueCodec.toProto(entry.getValue()));
         }
 
         for (Integer idx : executionPath) {
@@ -259,25 +172,7 @@ public final class FrameState implements Serializable {
         Map<String, Object> locals = new HashMap<>();
 
         for (var entry : proto.getLocalsMap().entrySet()) {
-            var value = entry.getValue();
-            switch (value.getValueCase()) {
-                case LONG_VALUE -> locals.put(entry.getKey(), value.getLongValue());
-                case BOOL_VALUE -> locals.put(entry.getKey(), value.getBoolValue());
-                case DOUBLE_VALUE -> locals.put(entry.getKey(), value.getDoubleValue());
-                case STRING_VALUE -> locals.put(entry.getKey(), value.getStringValue());
-                case NONE_VALUE -> locals.put(entry.getKey(), ReLangNone.SINGLETON);
-                case UNIT_VALUE -> locals.put(entry.getKey(), ReLangUnit.SINGLETON);
-                case AWAITABLE_REF -> {
-                    var handleId = value.getAwaitableRef();
-                    if (awaitableTable != null) {
-                        var handle = awaitableTable.get(handleId);
-                        if (handle != null) {
-                            locals.put(entry.getKey(), handle);
-                        }
-                    }
-                }
-                default -> locals.put(entry.getKey(), null);
-            }
+            locals.put(entry.getKey(), StateValueCodec.fromProto(entry.getValue(), awaitableTable));
         }
 
         List<Integer> path = new ArrayList<>(proto.getExecutionPathList());

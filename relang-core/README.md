@@ -146,6 +146,18 @@ Two formats supported:
 }
 ```
 
+Integers, finite floats and booleans are plain JSON values. Other types are objects tagged with `__type`:
+```json
+{
+  "delay": {"__type": "duration", "value": 300000},
+  "user": {
+    "__type": "record",
+    "name": "User",
+    "fields": {"age": 36, "email": {"__type": "none"}}
+  }
+}
+```
+
 **Protocol Buffers** (compact binary):
 ```protobuf
 message ResumableStateProto {
@@ -274,7 +286,7 @@ To add a new runtime type (e.g. `Regex`) that works with the LSP hover, debugger
    if (value instanceof MyJavaPrimitive) return new ReLangLanguageView(value, ReLangMetaType.MY_TYPE);
    ```
 
-4. **Update serialization** — add to `ResumableState.FrameState` if the type needs checkpoint support.
+4. **Update serialization** — make the type `Serializable` and add it to `StateValueCodec` and to `LocalValue` in `resumable_state.proto`. Otherwise `checkpoint` and `await` fail when a variable holds a value of this type. Cover it in `ReLangStateValueTest`.
 
 Without steps 1-2, hovering over a value of the new type in VS Code / IntelliJ will show no type information.
 

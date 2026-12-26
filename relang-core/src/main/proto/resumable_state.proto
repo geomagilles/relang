@@ -15,7 +15,31 @@ message LocalValue {
     bool none_value = 5;      // true means none
     bool unit_value = 6;      // true means unit
     string awaitable_ref = 7; // reference to awaitable handle by id
+    bytes bytes_value = 8;
+    int64 duration_millis = 9;
+    int64 timestamp_millis = 10;   // milliseconds since the Unix epoch
+    string json_text = 11;
+    string failure_message = 12;
+    ProductValue product_value = 13;
+    RecordValue record_value = 14;
   }
+}
+
+// A product value, such as (42 & "ok")
+message ProductValue {
+  repeated LocalValue components = 1;
+}
+
+// An instance of a user-defined record type
+message RecordValue {
+  string type_name = 1;
+  // Repeated rather than a map, to keep the field order
+  repeated RecordField fields = 2;
+}
+
+message RecordField {
+  string name = 1;
+  LocalValue value = 2;
 }
 
 // A single stack frame's state
