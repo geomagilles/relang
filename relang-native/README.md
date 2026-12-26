@@ -125,7 +125,8 @@ Options:
   --state-in <file>     Load execution state before running
   --state-out <file>    Save state when checkpoint is hit
   --state-format <fmt>  State format: json (default) | protobuf
-  --inspect             Enable debugger
+  --inspect             Enable Chrome DevTools debugger
+  --inspect.port <n>    Inspector port (default 4711, use 0 for a free port)
   --help, -h            Show help
 
 Exit codes:

@@ -28,6 +28,7 @@ class LauncherProcessTest {
         assertEquals("bytecode", state.getHeader().getBackend());
         assertEquals(2, state.getFramesCount());
         var result = launch(0, file, "--state-in", checkpoint.toString(), "--state-out", checkpoint.toString());
+        assertFalse(result.contains("Debugger listening"), result);
         assertTrue(result.contains("Result: 42"), result);
         assertEquals("COMPLETED", ResumableStateProto.parseFrom(Files.readAllBytes(checkpoint)).getHeader().getLifecycle());
     }
@@ -43,12 +44,25 @@ class LauncherProcessTest {
         }
     }
 
+    @Test
+    void rejectsInvalidInspectorPortWithoutStackTrace() throws Exception {
+        var file = Files.writeString(temp.resolve("debug.re"), "1 + 2;");
+        var invalid = launch(1, file, "--inspect", "--inspect.port", "abc");
+        assertEquals("Invalid port for --inspect.port: abc", invalid.strip());
+        var missing = launch(1, file, "--inspect", "--inspect.port");
+        assertEquals("Missing port for --inspect.port", missing.strip());
+    }
+
     private String launch(int expected, Path file, String... options) throws Exception {
         var command = new ArrayList<String>();
         command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
-        command.addAll(List.of("-Dpolyglot.inspect.Suspend=false", "-cp", System.getProperty("relang.test.classpath"),
+        var arguments = List.of(options);
+        if (arguments.contains("--inspect")) {
+            command.add("-Dpolyglot.inspect.Suspend=false");
+        }
+        command.addAll(List.of("-cp", System.getProperty("relang.test.classpath"),
                 ReLangLauncher.class.getName(), file.toString(), "--state-format", "protobuf"));
-        command.addAll(List.of(options));
+        command.addAll(arguments);
         var log = temp.resolve("launcher.log");
         var process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
         if (!process.waitFor(30, TimeUnit.SECONDS)) {

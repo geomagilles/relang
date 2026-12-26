@@ -64,7 +64,17 @@ public class ReLangLauncher {
             switch (args[i]) {
                 case "--inspect" -> inspect = true;
                 case "--inspect.port" -> {
-                    if (i + 1 < args.length) inspectPort = Integer.parseInt(args[++i]);
+                    if (i + 1 == args.length) {
+                        System.err.println("Missing port for --inspect.port");
+                        System.exit(ExitCodes.ERROR);
+                    }
+                    var port = args[++i];
+                    try {
+                        inspectPort = Integer.parseInt(port);
+                    } catch (NumberFormatException e) {
+                        System.err.println("Invalid port for --inspect.port: " + port);
+                        System.exit(ExitCodes.ERROR);
+                    }
                 }
                 case "--state-in" -> {
                     if (i + 1 < args.length) stateIn = args[++i];
