@@ -28,15 +28,17 @@ runtime.signal("exec-42", "approval-17", orders.Approval { approved: true, revie
 1. Validate the target, signal declaration and payload against the target execution's code version. Reject unknown targets, unknown types and malformed payloads.
 2. Use `(executionId, signalId)` for deduplication across all channels of that execution. A retry with the same qualified type and payload returns the original acknowledgement. Conflicting reuse is rejected. Retries must preserve the ID even after an acknowledgement is lost.
 3. Accept new messages only while the target execution is live, including while suspended. Reject new messages for a terminal execution. Retain the deduplication record with the execution so a matching retry can recover a lost acknowledgement.
-4. Commit acceptance, including the deduplication record and the queued message or matched delivery, before acknowledging. Acceptance means the runtime has taken durable responsibility for the message. The workflow may still be suspended.
+4. Commit acceptance, including the deduplication record and queued message, before acknowledging. The sender can receive an acknowledgement while the message is still waiting for a match.
 
 ## 3. Delivery order and recovery
 
 For each execution and qualified type, maintain a FIFO of accepted messages and a FIFO of pending receives. Order concurrent sends by the runtime's durable acceptance order. Order competing receives by creation order. Different types have independent queues.
 
-Pair the oldest unconsumed message with the oldest eligible receive. With no matching receive, keep the message buffered. With no message, `receive<T>()` returns a pending `*T` and awaiting it suspends. Atomically consume the message, record the successful handle resolution and checkpoint the continuation. Recovery restores either the unconsumed message or its recorded delivery. An accepted ID can resolve at most one handle. Reading the same resolved handle again returns its saved value.
+`receive<T>()` returns a pending `*T` and queues a registration. Even an early message stays buffered until the registration commits. Pair the oldest unconsumed message with the oldest eligible receive on its channel. An accepted ID can resolve at most one handle. Reading that handle again returns the saved value.
 
-Cancellation and matching are serialized. A receive canceled before delivery leaves its message available for the next receiver. Once delivery commits, cancellation cannot undo it. In particular, a receive that loses a race to a timer stays pending. It consumes the next matching message unless the workflow cancels it first, and a message can arrive between the timer win and the `cancel()` call. The original handle then holds that message. Closing an execution ends delivery of any remaining buffered messages.
+Process one delivery at a time across the execution's channels. If it wakes the workflow, run to the next suspension or termination. Commit consumption, resolution, any explicit withdrawals and the resulting continuation or outcome together. Only then select the next eligible pair. A crash before commit retries the same event. A committed delivery survives a restart and cannot be undone by cancellation. Closing an execution ends delivery of remaining messages.
+
+When a timer wakes the caller, a losing receive stays pending unless the caller cancels it. Calling `cancel()` before suspending again withdraws it before another message can match, even if a message is already queued. If the caller waits for another operation first, that receive can consume a signal during the wait. See [the driver dispatch example in ADR 4.4](design-decisions.md#adr-44--separate-selection-from-cancellation).
 
 ### Two buffered approvals
 
@@ -45,14 +47,14 @@ let pair = receive<Approval>() and receive<Approval>()
 let (first & second) = await pair catch return
 ```
 
-Suppose approvals A and B have already arrived in that order. The left operand creates the first receive and takes A. Its checkpoint retains the first handle and the position of the right operand. After a crash at that point, the workflow creates only the second receive, which takes B. The resulting pair is `(A & B)` in both runs.
+Suppose approvals A and B have already arrived in that order. At `await pair` the runtime registers both receives in creation order. The first delivery gives A to the left receive. The join still needs B, so the workflow stays suspended. After a crash at this point, recovery restores both handles. The next delivery gives B to the right receive and resumes the workflow with `(A & B)`.
 
 ### Early approval
 
 1. The runtime accepts `approval-17` for `exec-42` while the workflow is still processing payment.
 2. A sender retries after losing the acknowledgement. The retry leaves one queued approval.
-3. The workflow creates `receive<Approval>()`. The runtime delivers the buffered approval to that handle.
-4. A crash after delivery restores the approval. A second receive waits for a new ID.
+3. The workflow creates the handle. At `await approvalTask` the runtime commits its registration and the wait.
+4. Delivery of the buffered approval resumes the workflow. A crash after commit preserves that delivery. A second receive waits for a new ID.
 
 ```relang statements
 let approvalTask = receive<Approval>()

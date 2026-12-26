@@ -198,7 +198,7 @@ fn status(url: String) {   // inferred !Int
 
 **Inferred suspension.** `status` can wait through `load`, even though it contains no `await`. The compiler infers this through the call graph and tooling shows it. There is no `suspend` or `sync` declaration. Purity is inferred the same way, with no `pure` modifier.
 
-**Discarded results.** A statement may discard any result without a diagnostic. `sendEmail(user)` starts work and moves on. `await sendEmail(user)` waits and ignores the outcome. `await sendEmail(user) catch return` returns early on failure.
+**Discarded results.** A statement may discard any result without a diagnostic. `sendEmail(user)` queues a command and moves on. `await sendEmail(user)` waits and ignores the outcome. `await sendEmail(user) catch return` returns early on failure.
 
 ---
 

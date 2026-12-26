@@ -10,6 +10,9 @@ format must preserve their meaning across serialization.
 1. Preserve the execution identity, creation time, parent link, lifecycle state,
    stack, program counter, locals, logical counters and version metadata
    (`snapshotVersion`, `codeVersion`, `stateVersion`, `capturedAt`).
+   Preserve queued events and their processing order. Commit one event
+   with all resulting commands, local withdrawals and the continuation at
+   suspension or the terminal outcome. Retry an interrupted event first.
    Include partially evaluated operands and active collection traversals.
    Save the selected `catch` branch, original failure binding and fallback progress.
    Restore the current invocation, index, partial results and cached sort keys.

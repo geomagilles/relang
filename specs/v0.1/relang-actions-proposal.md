@@ -6,7 +6,7 @@
 
 ## 1. Overview
 
-An action is a runtime operation that can perform external work such as an HTTP request, a database write or a container launch. Each invocation returns an awaitable `*T`. The workflow can start more work before it observes the outcome with `await`.
+An action is a runtime operation that can perform external work such as an HTTP request, a database write or a container launch. Each invocation returns an awaitable `*T`. The workflow can queue several actions before its first `await`.
 
 ## 2. Source and binding conventions
 
@@ -16,8 +16,8 @@ A built-in can have several documented call shapes. The compiler selects one by 
 
 ### 2.1 Durable invocation
 
-1. The runtime allocates a stable identity from the execution ID and a persisted creation ordinal.
-2. It commits the logical request, serialized inputs, effective policy, deadline if any, handle and continuation together before dispatch. The scheduler may defer physical work.
+1. The runtime queues the request locally with an identity derived from the execution ID and creation ordinal.
+2. At suspension or successful closure, it commits all eligible requests, serialized inputs, policies, deadlines and handles with the workflow state. The scheduler may defer physical work.
 3. It records each resolved result and exposes it through the same handle after recovery. Physical attempts and logical outcomes have distinct guarantees, described in §9.
 
 ### 2.2 Error boundary
@@ -162,7 +162,7 @@ task.createdAt  // when action was created
 
 ### 6.2 Action Status
 
-Read-only observations of a pending handle are checkpointed with the continuation before subsequent code runs. See [Lifecycle §3](relang-lifecycle-proposal.md#3-ordering-reads-and-recovery).
+Status reads use local state. The next suspension preserves live observations with the continuation. See [Lifecycle §3](relang-lifecycle-proposal.md#3-ordering-reads-and-recovery).
 
 ```relang statements
 task.isResolved()   // Bool — has completed (success or failure)
@@ -211,7 +211,7 @@ http:
     backoff: exponential
 ```
 
-The limit includes the original attempt. An operation override takes precedence over the family default. The runtime persists the effective policy at creation. Without explicit configuration, it allows one attempt. Retry eligibility still depends on §9. Attempt reports are separate from the terminal `Failure` returned to the workflow.
+The limit includes the original attempt. An operation override takes precedence over the family default. The runtime captures the effective policy at creation and persists it with the command batch. Without explicit configuration, it allows one attempt. Retry eligibility still depends on §9. Attempt reports are separate from the terminal `Failure` returned to the workflow.
 
 ### 7.3 Headers and Options
 
@@ -262,7 +262,7 @@ let resp = await http.get(url) catch return   // propagates Failure on error
 
 ### 9.1 Resume Semantics
 
-The [canonical recovery rules](relang-spec-v0.1-canonique.md#92-recovery-by-operation) govern every family. A committed cancellation prevents a new attempt, and so does closure of the owner as `Failed`, `Canceled` or `Panicked`. Work committed before a successful closure [may continue](relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation). Preserve evidence of already dispatched requests for reconciliation.
+The [canonical recovery rules](relang-spec-v0.1-canonique.md#92-recovery-by-operation) govern every family. A committed cancellation prevents a new attempt, and so does closure of the owner as `Failed`, `Canceled` or `Panicked`. Work committed before or at successful closure [may continue](relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation). Preserve evidence of already dispatched requests for reconciliation.
 
 | Last known state | Recovery behavior |
 |---|---|
@@ -344,7 +344,7 @@ The result is the response value alone. To identify the first successful endpoin
 
 ### 11.3 List of Actions
 
-Start all requests first, then observe each handle in input order. An empty list skips the loop. Each failure can be reported independently, and waiting on one handle leaves the others running. Use [`mapAwait`](relang-collections-proposal.md#8-dynamic-batches) to limit concurrency.
+Queue all requests, then observe each handle in input order. The first suspension submits the whole batch. An empty list skips the loop. Each failure can be reported independently, and waiting on one handle leaves the others running. Use [`mapAwait`](relang-collections-proposal.md#8-dynamic-batches) to limit concurrency.
 
 ```relang statements
 let urls = ["url1", "url2", "url3"]

@@ -9,9 +9,10 @@ Host operations and testing sketches use text blocks.
 
 ReLang resumes a durable orchestration by restoring its last committed state.
 An action, timer, signal receive or spawned function returns a handle of type
-`*T`. Creating the handle starts the operation logically. The runtime can defer
-physical dispatch. The explicit expression `await t` yields a value of type
-`T | Failure` and may suspend the execution.
+`*T`. Creating the handle records a command. The explicit expression
+`await t` yields a value of type `T | Failure`. If it suspends, the runtime
+commits the entire batch of commands with the continuation. A resolved
+handle supplies its result in the current transaction.
 
 An inline call shares the caller's execution. A spawned function runs as a
 child with its own execution identity. Both use the same language-level
@@ -32,20 +33,25 @@ fn example(): Int | Failure {
 }
 ```
 
-Creating `t` atomically persists the operation's identity, inputs, effective
-policy, deadline if any, pending state and the continuation that holds
-its handle **before dispatch**. A crash immediately after that commit
-restores the existing operation. If
-`await t` suspends, its checkpoint retains the local `a` and the pending
-handle. Only a committed successful resolution supplies the value of `b`.
+Assume both helpers return fresh action handles and both actions succeed.
 
-The runtime also checkpoints observed status transitions and long waits.
-It persists the outcome of an observation of a pending handle together with
-the continuation before dependent code runs. For example, after a committed
-`t.isResolved()` read of `false`, recovery preserves that result for the
-current branch even if `t` has since completed. A later read can see `true`.
-The runtime orders a racing transition and read consistently within the
-execution.
+1. At the first suspension, commit the command for `step1()` and the wait
+   for its result. Dispatch can now begin.
+2. Process the first result and resume the workflow. Bind `a`, record the
+   command for `step2(a)` and run to `await t`. Commit the first result,
+   the second command and the continuation holding `a` and `t` together.
+3. Process the second result, bind `b` and commit the sum as the outcome.
+
+If the worker stops during step 2 before commit, the runtime retries that
+event from the first checkpoint. No request for `step2` has been sent.
+After commit, recovery reuses `t` and its saved inputs, policy and deadline.
+
+Each transaction processes at most one event for this execution. Other
+events may queue while workflow code runs. The runtime checks for the next
+eligible delivery only after commit. This gives resumed code time to
+[withdraw a pending receive](relang-signals-proposal.md#3-delivery-order-and-recovery)
+before another signal can match it. A status read observes local state
+without opening a new transaction. See the [atomic boundaries](relang-spec-v0.1-canonique.md#91-atomic-boundaries).
 
 ### 2.2 Resume Behavior
 
@@ -57,7 +63,7 @@ restored state.
 
 Dispatch or retry only while the operation is pending. A prior committed
 cancellation prevents further dispatch, and so does closure of the owner as
-`Failed`, `Canceled` or `Panicked`. Work committed before a successful closure
+`Failed`, `Canceled` or `Panicked`. Work committed before or at successful closure
 may continue (§9.2).
 
 | Last known state at a crash | Recovery |
@@ -93,11 +99,13 @@ execution in `Suspended(OutcomeUnknown)` until reconciliation or closure.
 This suspension blocks the entire live workflow continuation, even for
 a discarded operation. Report the unresolved operation IDs separately
 from any committed race winner. Uncertainty discovered after successful
-closure belongs to the surviving work and cannot reopen the execution. The runtime can
-still record results, timer winners and signal deliveries, reconcile
-requests and accept host cancellation. Persist every unresolved operation
-ID that blocks progress. On restart, keep the execution suspended until
-all such uncertainties clear and its ordinary wait condition is met.
+closure belongs to the surviving work and cannot reopen the execution. The
+runtime can still record results and timer winners, accept signals, reconcile
+requests and accept host cancellation. Once the wait is satisfied, defer
+further signal matches until the continuation runs or the execution closes.
+Persist every unresolved operation ID that blocks progress. On restart,
+keep the execution suspended until all such uncertainties clear and its
+ordinary wait condition is met.
 A committed winner survives this pause. If cancellation closes the
 execution, preserve evidence for reconciliation without running workflow
 code again.
@@ -138,7 +146,7 @@ A checkpoint retains enough state to restore the current computation.
 | Continuation | Stack, locals, intermediate values and program counter |
 | Observations | Already captured clock values and status reads, logical counters for creation and randomness |
 | Awaitables | Identities, creation times, saved inputs, states, results or failures, durable resolution order, composite branch references |
-| Timers and signals | Absolute deadlines, accepted signal IDs, buffered messages and pending receives |
+| Events and timers | Queued events and processing order, absolute deadlines, accepted signal IDs, buffered messages and pending receives |
 | Compensation | Persistent handler associations and data, original failure, target order, protected winners, concurrency limit, cancellation and correction progress |
 
 Ordinary data must be serializable recursively. Within an execution, a
@@ -185,7 +193,7 @@ An inline call shares the current execution and returns its result directly.
 let total = calculateTotal(order.items)
 ```
 
-A spawned call returns a handle. The child may run on another worker.
+A spawned call queues child creation and returns a handle. After commit the child may run on another worker.
 
 ```relang statements
 let task = spawn processOrder("order-123")
@@ -227,11 +235,11 @@ let t3 = spawn processOrder("order-3")
 let (r1 & r2 & r3) = await (t1 and t2 and t3) catch return
 ```
 
-Evaluate operands left to right, including the calls that create handles
-in a single coordination expression. Each committed creation saves the
-intermediate handles and the position of the next operand. After a crash,
-resume at that position. This orders logical creation while leaving
-physical scheduling independent.
+Evaluate operands left to right. Here the three `spawn` calls queue commands.
+The single suspension commits all three and the wait for their join. The
+same three commands would be submitted if the first wait were `await t1`.
+If a helper suspends while evaluating an operand, its checkpoint also saves
+earlier operands and the position in the expression.
 
 The scheduler can overlap these children. The result tuple follows source
 order. A failed branch yields `AndFailed`, which `catch return` propagates before
@@ -324,10 +332,10 @@ let afterDelay = timer(5s)
 let atDeadline = timer(deadline)
 ```
 
-At creation, the runtime saves an absolute deadline for each timer. In the
-first case it computes `fireAt = now() + 5s` once. In the second it records
-the supplied timestamp. [Timers](relang-timers-proposal.md) explains how
-to distinguish a timer win from a failed race.
+The first timer computes `fireAt = now() + 5s` once at creation. The second
+uses the supplied timestamp. Both deadlines persist with the command batch.
+[Timers](relang-timers-proposal.md) explains how to distinguish a timer win
+from a failed race.
 
 ## 6. State Compatibility
 
@@ -600,9 +608,9 @@ provider-side effects and results observed by the workflow separately.
 
 ### 12.1 Checkpoint Frequency
 
-Create independent operations before awaiting their results when concurrent
-execution is appropriate. A single source-level `await` may involve several
-durable writes for creation, status transitions and suspension.
+Create independent handles before the first wait to submit their commands
+together. Each result gets its own transaction. The first two successes
+below leave the join pending. The third resumes the workflow.
 
 ```relang program
 fn example(): Result | Failure {

@@ -10,7 +10,7 @@ An awaitable has one owner execution. The [execution model](relang-execution-mod
 | `Succeeded` | true | true | false | Stored success value |
 | `Failed` | true | false | true | Stored `Failure` |
 
-A pending handle can reach one terminal state. The runtime persists the transition, result and resolution timestamp before exposing them. Later deliveries cannot replace a terminal result. A pending action with an uncertain external outcome keeps its handle while the runtime reconciles that outcome.
+A pending handle can reach one terminal state. The runtime commits the transition, result and resolution timestamp with the resulting workflow state. Later deliveries cannot replace a terminal result. A pending action with an uncertain external outcome keeps its handle while the runtime reconciles that outcome.
 
 ## 2. Read-only inspection
 
@@ -33,34 +33,24 @@ Any `*T`, including a composite, also exposes immutable `t.id: String` and `t.cr
 
 ## 3. Ordering reads and recovery
 
-The runtime serializes each observation with status transitions. When a read observes a pending handle, it commits the observed result and continuation before executing dependent code. A transition that commits first is visible to the read. A transition that commits later cannot change the value already returned. Two distinct reads may see different states.
+A read observes the current transaction's state. It submits no commands and lets no other event run. A saved observation survives suspension even when the handle resolves later.
 
 ```relang statements
 let t = http.get(url)
 let ready = t.isResolved()
-if ready {
-    match await t {
-        r: HttpResponse -> use(r)
-        f: Failure -> handleFailure(f)
-    }
-} else {
-    doOtherWork()
-}
+await t
+record(ready, t.isResolved())
 ```
 
-Consider a crash after a read of `false`.
-
-1. The runtime commits `false` and the continuation of the read. The pending request can resolve before the branch runs.
-2. If the worker crashes, the saved observation still selects the `else` branch. A fresh read may now return `true`.
-3. If `doOtherWork()` already created another action, the saved creation and continuation let the runtime reuse that handle. [Action recovery](relang-actions-proposal.md#9-durability-of-action-results) governs any unresolved dispatch.
-
-A crash before committing the read can cause the runtime to evaluate it again. In that case no dependent workflow code has run. The recovered read may see a later resolution.
+The first read returns `false` because the request is still queued locally. At `await t` the runtime commits the request, `ready` and the continuation. A crash before commit can repeat the read without sending a request. After commit, [action recovery](relang-actions-proposal.md#9-durability-of-action-results) reuses the saved request. On resumption, `record` receives `false` and `true` for either a success or a failure.
 
 ## 4. Cancellation and ownership
 
 Call `t.cancel()` on a handle or `ts.cancel()` on a list to request cancellation. On a composite the request reaches every distinct pending primitive in the graph, even if the composite has already resolved. A cancellation request leaves the handle pending until the runtime records an outcome. The first terminal result wins. A canceled action, timer or receive produces `ActionCanceled`. A canceled child resolves a pending spawn handle with `FunctionCanceled`. A failed child resolves it with `FunctionFailed` and a panicked child with `FunctionPanicked`. If a [spawn deadline](relang-execution-model.md#93-spawn-deadlines) already resolved it with `FunctionTimedOut`, later child outcomes leave the timeout intact.
 
-A composite can resolve before all siblings settle. The remaining operands keep running. Best-effort cancellation never rewrites an already committed outcome. Departure from an inline function does not close the execution. When the owner completes successfully, its pending external actions and children may continue. When it fails, is canceled or panics, the runtime requests their cancellation. Local timers and receives are released in every case. See [ownership](relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation).
+A composite can resolve before all siblings settle. The remaining operands keep running. Canceling a pending local receive withdraws it before the next [signal match](relang-signals-proposal.md#3-delivery-order-and-recovery). External cancellation remains best effort. A committed outcome never changes.
+
+Departure from an inline function does not close the execution. When the owner completes successfully, its pending external actions and children may continue. When it fails, is canceled or panics, the runtime requests their cancellation. Local timers and receives are released in every case. See [ownership](relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation).
 
 An explicit [compensation request](relang-spec-v0.1-canonique.md#69-explicit-compensation)
 cancels only pending registered targets on a best-effort basis. It can start

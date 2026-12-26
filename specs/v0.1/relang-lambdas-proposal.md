@@ -324,7 +324,7 @@ fn factorial(n: Int): Int {
 
 ### 8.5 No Await Inside Lambdas
 
-An inline lambda may start work and return a handle. It cannot contain `await`. For instance, `urls.map { url -> await fetch(url) }` is a compile error. Await the handles in the enclosing function.
+An inline lambda may queue work and return a handle. It cannot contain `await`. For instance, `urls.map { url -> await fetch(url) }` is a compile error. Await the handles in the enclosing function.
 
 ```relang statements
 let fetches = urls.map { url -> fetch(url) }
@@ -336,7 +336,7 @@ for task in fetches {
 }
 ```
 
-When `fetch` starts an action and immediately returns its handle, all handles exist before the first wait. The [collections guide](relang-collections-proposal.md#8-dynamic-batches) shows how to retain both successes and failures.
+When `fetch` returns an action handle without suspending, the first wait submits all queued requests together. The [collections guide](relang-collections-proposal.md#8-dynamic-batches) shows how to retain both successes and failures.
 
 The restriction applies to the lambda body itself. A named function called from a lambda may use `await`. If that function suspends, the collection operation pauses inside the current invocation.
 

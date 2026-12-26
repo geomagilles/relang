@@ -179,8 +179,10 @@ Reuse examples across sections to avoid repetition.
    return type. Compare a bound value in `catch default` with a call in
    `catch guestProfile()`. Check when the call starts and what happens if
    it fails or suspends.
-3. Race a request against a deadline. Let the request fail first. Repeat with
-   a signal arriving between selection and cancellation after a crash.
+3. Race a request against a deadline. Let the request fail first. Then race
+   a receive against a timer with a signal queued behind the timer win.
+   Crash before and after the commit. Compare immediate cancellation with
+   cancellation after another suspension (2, 4.4).
 4. Request two approvals, including a duplicate handle and a case where success
    becomes impossible. Inspect the optional list, identify a winner and repeat
    the selection with a larger threshold.

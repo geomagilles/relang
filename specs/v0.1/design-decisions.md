@@ -45,6 +45,10 @@ discussion, with suffixes to distinguish related choices.
   bracket of a list access. The earlier prefix convention was withdrawn.
 - A collection can select the original handles and compare them by identity.
   This removed the need for the proposed `and { ... }` and `or { ... }` blocks.
+- **R1 closed.** ADRs [2](#adr-2--infer-suspension-across-calls) and
+  [4.4](#adr-44--separate-selection-from-cancellation) put event delivery,
+  resumption and explicit withdrawal of a pending receive in one transaction
+  when the caller cancels before suspending again.
 - Decision 6.2 changes the cleanup rule in 3c.5. A successful execution may
   finish while previously created external work continues.
 - ADRs [6.3–6.8](#6-compensation) attach compensation to operation
@@ -122,10 +126,27 @@ available immediately. Calls to `compensate` and `compensateLosers` can
 suspend and yield their results directly. Consecutive calls therefore
 sequence compensation without another `await` (6.7).
 
-**Recovery.** Starting work may require a checkpoint to commit its intent before
-dispatch. This alone does not mean the caller waits for its result. If `load`
-suspends, preserve the continuation of `status` as well as that of `load`.
-Restoring the call must reuse the existing request.
+**Execution model.** Creating a handle records a command locally. In the example,
+`http.get` returns the handle without sending the request. When `await request`
+suspends, the runtime commits **all** commands accumulated by the execution
+with the continuation of both `load` and `status`. This includes work outside
+the awaited expression. Only committed commands can reach a worker, start a
+child, arm a timer or register a receive. Successful execution closure also
+commits eligible background work (5.1, 6.2).
+
+Process one event at a time per execution. Apply its resolutions and, if the
+wait is satisfied and the execution can resume, run the continuation until
+it suspends again or terminates. Commit consumption, coordination decisions,
+new commands, cancellations and the resulting state in one transaction.
+Only then can another event be applied, even if both were already queued.
+An inline return or an `await` of a resolved handle lets execution continue
+in the same transaction. A wait inside a helper, selection, `mapAwait` or
+compensation can end it.
+
+**Recovery.** A crash before commit leaves the input event available for
+another attempt from the previous checkpoint. After commit, reuse the saved
+continuation and operation identities. External delivery follows the
+[checkpoint and delivery rules](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules).
 
 ## 3. Failures and panics
 
@@ -670,6 +691,9 @@ the execution is live, persist the timer win and keep workflow code suspended
 for reconciliation. The timer proves nothing about the charge. If the host
 cancels the execution, commit `Canceled` immediately. A subsequent receipt
 can establish that the account was charged without reopening the workflow.
+If the timer beat a pending receive while reconciliation blocked the caller,
+keep later signals queued until the caller can resume and withdraw the
+receive (4.4) or the execution closes.
 
 **Revision.** The original choice also requested cancellation on every terminal
 path. ADR 6.2 replaces that part for `Completed`. The terminal result remains
@@ -847,28 +871,57 @@ displayResults(complete)
 impossibility. Use `task.cancel()` or `tasks.cancel()` explicitly. A resolved
 primitive keeps its result.
 
-**Trade-off.** A `cancelRemaining` parameter or a separate `race` method could
-commit withdrawal atomically with selection. The chosen API keeps the two
-operations independent. That distinction is observable after a crash.
+**R1 closed — explicit withdrawal before the next suspension.** A dispatcher
+can wait for a driver for each of two orders. The express customer may cancel
+while the standard order still needs a driver.
 
-```relang
-let approval = receive<Approval>()
-let deadline = timer(30s)
-let waits = [approval, deadline]
-let winner = waits.await(1)[0]
-waits.cancel()
+```relang statements
+let expressDriver = receive<DriverAvailable>()
+let standardDriver = receive<DriverAvailable>()
+let cancellation = receive<ExpressCanceled>()
+let standard = standardDriver or timer(10m)
+
+let first = await (expressDriver or cancellation) catch return
+if first is ExpressCanceled {
+    expressDriver.cancel()
+} else {
+    cancellation.cancel()
+}
+let second = await standard catch return
 ```
 
-| Time | Durable event |
-|---|---|
-| 30.000 s | The timer wins. |
-| 30.002 s | The worker stops before executing `waits.cancel()`. |
-| 30.500 s | The pending receive consumes an approval. |
-| 35.000 s | Recovery restores the timer winner. Canceling the resolved receive has no effect. |
+Suppose the runtime processes `ExpressCanceled` first and Alice's
+`DriverAvailable` second. Both events can already be in the inbox.
 
-The signal will be unavailable to a later receive. Calling `cancel()` on the
-very next line cannot guarantee atomic withdrawal. Cancellation before the
-match would leave the signal available under the [delivery rules](relang-signals-proposal.md).
+| Transaction | What commits |
+|---|---|
+| First `await` | Register all three receives and the timer together. Save the wait for the express race. |
+| `ExpressCanceled` | Consume the cancellation, resolve the race, run the branch, withdraw `expressDriver` and save the wait for `standard`. |
+| `DriverAvailable` | Deliver Alice to `standardDriver`, the oldest eligible receive on that channel. |
+
+A crash between the race decision and `expressDriver.cancel()` rolls back
+the whole second transaction. Recovery processes the cancellation again
+before matching Alice. A crash after commit restores the withdrawal. The
+same rule applies to `let winner = waits.await(1)[0]` followed by
+`waits.cancel()`. No `cancelRemaining` option or new race operator is needed.
+
+The dispatcher can also name the express race and cancel through its
+resolved handle (4.6). This is safe here because neither express operand
+is shared with the standard order.
+
+```relang statements
+let express = expressDriver or cancellation
+let first = await express catch return
+express.cancel()
+let second = await standard catch return
+```
+
+**Limit.** The guarantee applies when the decision wakes the caller. A race
+can also resolve while the caller waits for unrelated work. If the caller
+is waiting elsewhere or suspends again before canceling, the receive
+remains eligible and can consume the next signal. Cancellation
+cannot undo a [committed delivery](relang-signals-proposal.md#3-delivery-order-and-recovery).
+Keep the original handle when the next step still needs that message.
 
 ### ADR 4.5 — Remove implicit cancellation from compositions
 
@@ -888,6 +941,8 @@ let context = b and c
 **Decision.** If `a` succeeds, `user` resolves and `b` may still satisfy
 `context`. If `c` fails, `context` resolves to `AndFailed` and `b` can still
 win `user`. Neither decision requests cancellation or compensation.
+When a decision wakes the caller, it can explicitly withdraw a pending
+receive before the next event is processed (4.4).
 If `b` has a handler, `user.compensateLosers()` can then affect `context`
 by requesting cancellation of a pending `b` or reversing a successful one.
 It protects only the winning path of `user` (6.6).
@@ -914,9 +969,11 @@ order.cancel()
 ```
 
 **Decision.** Traverse the entire graph, including resolved composites.
-Request best-effort cancellation of each distinct pending primitive once.
-Commit the requests together before workflow code advances. Repetition is
-idempotent. Shared operands may affect other consumers, as in 4.5.
+Record one cancellation request per distinct pending primitive. Commit the
+requests together with the continuation (2). A pending local receive is
+withdrawn before the next match (4.4). Cancellation of external work remains
+best effort. Repetition is idempotent. Shared operands may affect other
+consumers, as in 4.5.
 
 **Alternatives.** Canceling only the composite would leave its work running.
 Forcing both the composite and its leaves into a canceled state would require
@@ -1013,8 +1070,9 @@ let approved = reviews.await(2) {
 immutable captured data and pure named helpers. Reject mutation of external
 state, creation of operations and reads of changing state. Registering a
 compensation changes the operation even if the handler never runs (6.3).
-It is therefore forbidden in a predicate. Reading the candidate's committed
-outcome is safe. An immutable binding to another pending handle does not
+It is therefore forbidden in a predicate. Reading the resolved candidate's
+outcome is safe, including when it resolves in the current transaction.
+An immutable binding to another pending handle does not
 make its changing status safe to read.
 
 **Execution contract**
@@ -1078,9 +1136,11 @@ fn notify(user: User): Unit {
 }
 ```
 
-**Decision.** Allow silent discard of the handle. Each call above starts an
-operation, assuming the three helpers return handles. No `let _ = ...`
-acknowledgment is required. The execution still owns the work.
+**Decision.** Allow silent discard of the handle. Assuming the three helpers
+return handles without suspending, each records a command in the same batch.
+An inline `notify` leaves that batch with its caller. If `notify` is the entry
+point, successful closure commits all three commands (6.2). No `let _ = ...`
+acknowledgment is required.
 
 **Why.** A mandatory discard binding or warning would penalize a deliberate
 use of the language. Tracking every handle through aliases, containers and
@@ -1108,7 +1168,7 @@ returned by an ordinary function with return type `!T`.
 
 | Statement | Intent |
 |---|---|
-| `sendEmail(user)` | Start work and discard its handle. |
+| `sendEmail(user)` | Record the command and discard its handle. |
 | `let email = sendEmail(user)` | Retain a handle for later observation. |
 | `await sendEmail(user)` | Wait for resolution and discard the outcome. |
 | `await sendEmail(user) catch return` | Wait and return early on failure from a fallible function. |
@@ -1142,7 +1202,8 @@ owned its operations, returning would request cancellation immediately. The
 same code moved into a helper could change which notifications are delivered.
 
 **Decision.** Inline calls share the owning execution. A function return or
-ordinary block exit leaves work running. v0.1 introduces no lexical `scope`.
+ordinary block exit preserves queued commands and running work. v0.1
+introduces no lexical `scope`.
 Compensation follows the same handle across inline calls. A helper chooses
 its targets explicitly, even when it registered the handlers itself (6.3).
 
@@ -1156,8 +1217,8 @@ return result
 **Why.** Explicit recursive cancellation already makes a private race easy to
 clean up. An optional scope could guarantee cleanup on early returns, but
 would require rules for escaping handles, shared operands, nested scopes and
-restoring the ownership hierarchy. It would still leave the signal race in
-4.4 if cleanup happened after selection.
+restoring the ownership hierarchy. Explicit cancellation before the next
+suspension already protects pending receives (4.4).
 
 **Cost.** Writing `let result = await request catch return` would skip
 `request.cancel()` on failure. A long-lived caller must decide whether to
@@ -1183,9 +1244,10 @@ This example assumes every successful charge yields a receipt. With the
 [canonical adapter](relang-spec-v0.1-canonique.md#11-short-canonical-example),
 a decline is also a successful result. Send confirmation only for a receipt.
 
-**Decision.** When this entry point completes successfully, allow the
-already created confirmation request to proceed independently. Clean up
-local coordination resources on every terminal path.
+**Decision.** Commit the queued confirmation request with the successful
+outcome of this entry point. It can then proceed independently, even without
+a final `await`. An unsuccessful closure suppresses dispatch of queued work.
+Clean up local coordination resources on every terminal path.
 
 | Terminal outcome | Pending external actions and child executions | Local timers and pending receives |
 |---|---|---|
@@ -1237,7 +1299,7 @@ which may arrive after the code that started the request has returned.
 logical operation and returns the same `*T` handle. The handler receives
 the successful value as `it` or through an explicit parameter. It runs only
 on an explicit compensation request. The handler yields an awaitable
-so the runtime can start several corrections before waiting.
+so the runtime can queue several corrections and submit them together.
 
 ```text
 *T.compensateWith(handler: (T) -> *U) -> *T
@@ -1690,9 +1752,9 @@ let complete = urls.mapAwait(10) { fetch(it) }
 ```
 
 **Decision.** Introduce a dedicated operation that can limit concurrent work
-while transforming the input. The first example starts all the requests and
-selects ten completions. The second asks to process the entire collection with
-a concurrency limit and waits for completion.
+while transforming the input. The first example queues all the requests,
+submits them together at the wait and selects ten completions. The second
+processes the entire collection with a concurrency limit and waits for completion.
 
 **Why.** Runtime quotas protect infrastructure but do not express a limit for
 one workflow or prevent large batches of committed intents. Adding a parameter
@@ -1840,10 +1902,10 @@ a ceiling. An exhausted runtime quota or a suspension inside the transformation
 can delay admission, so the example makes no latency guarantee.
 
 **Recovery.** Save the input cursor, partial invocation, previously returned
-handles, occupancy and durable resolution order. If D started before the crash,
-restore its handle even if the lambda had yet to return. Reconstruct available
-capacity from committed resolutions before admitting E. A crash must never
-duplicate D or silently skip E.
+handles, occupancy and durable resolution order. If a helper suspended
+after queuing D, restore its committed handle even if the lambda had yet
+to return. Reconstruct available capacity from committed resolutions before
+admitting E. A crash must never duplicate D or silently skip E.
 
 ### ADR 8.5 — Count distinct pending handles returned by the transformation
 
@@ -1862,7 +1924,7 @@ adds no occupancy. Release the slot on success, failure or effective cancellatio
 A cancellation request alone releases nothing. Work started but omitted from
 the return value is outside the bound.
 
-**Example.** Three composites can start six requests immediately. If a primary
+**Example.** Three composites can submit six requests at the first wait. If a primary
 wins, its composite releases a slot. The backup can remain pending while the
 next pair starts. More than six requests may therefore be outstanding. In a
 different batch, returned handles `[a, a, b]` occupy two slots while both
@@ -1969,7 +2031,7 @@ loop for early exit from the enclosing function. A named helper retains
 its own function boundary and can use `catch return` there.
 
 ```relang
-let handles = urls.map { fetch(it) }             // Starts each request in turn
+let handles = urls.map { fetch(it) }             // Queues each request in turn
 let outcomes = urls.map { await fetch(it) }      // Waits inside each invocation
 let pages = urls.map { await fetch(it) catch cachedPage(it) }
 let done = urls.mapAwait(3) { fetch(it) }        // Up to three pending handles
@@ -2210,10 +2272,10 @@ optional result and a pending operation can both have `data == none`. Read
 `isSucceeded` to distinguish them. Switching to properties costs a mechanical
 migration from the [draft methods](relang-lifecycle-proposal.md#2-read-only-inspection).
 
-**Durability.** A property read can observe changing state. Commit a pending
-observation with its continuation before dependent code runs. If `ready` was
-false, recovery uses that false value even if the operation has since completed.
-A fresh read may differ. The read-only spelling by itself never proves purity.
+**Durability.** A property read observes the current transaction's state (2).
+If `ready` was false at suspension, recovery preserves that value even if
+the operation has since completed. A fresh read after resumption may differ.
+The read-only spelling by itself never proves purity.
 
 ### ADR 10.5 — Keep conversion diagnostics separate from ordinary absence
 
@@ -2439,6 +2501,7 @@ allow one attempt. A later policy change applies to new operations.
 | Language or portable runtime contract | Deployment choice |
 |---|---|
 | One logical identity and at most one observed terminal outcome | Provider, transport and worker placement |
+| One event per execution transaction, including any resumption and cancellation before the next suspension (2, 4.4) | Storage engine and scheduling across executions |
 | Input admission and completion order under 8.4 and 4.8 | Dispatch quotas and queue scheduling |
 | Immediate cancellation requests, parallel compensation, explicit sequencing and error order (6.4–6.8) | Provider capacity and physical overlap within those constraints |
 | No unsafe repeat of an uncertain effect | Permitted retries, attempt limit and backoff within that constraint |
@@ -2466,7 +2529,8 @@ work or replay a closed parent.
 
 **Decision.** Serialize closure with dispatch, cancellation and resolution.
 In the same durable transition as `Completed`, preserve eligibility for the
-parent's already committed, still eligible external action and spawn intents.
+parent's eligible external action and spawn intents, including those first
+committed at successful closure (6.2).
 Retain their original identity, versioned binding, arguments, progress, policy,
 deadline and cancellation state. The runtime can deliver and reconcile these
 intents without evaluating another parent instruction. No new parent intent
@@ -2570,7 +2634,7 @@ of a particular keyword or from the worker currently running the code.
 | `CompensationFailed` joins `Failure` | Recheck exhaustive matches and failure decoders. Preserve the optional original and every correction error. |
 | A workflow adds `compensateWith` | Keep the handle and register before dispatch. Review which failure exits should invoke compensation. Never insert an external correction automatically. |
 | Brace construction becomes a named call | Convert only resolved constructors. Leave trailing lambdas, declarations and binding patterns intact. |
-| `and` and `or` lose automatic cancellation on resolution | Identify private races needing cleanup. Inserting `cancel()` after selection cannot restore atomic withdrawal. |
+| `and` and `or` lose automatic cancellation on resolution | Identify private races needing cleanup. Cancel pending receives before the next suspension to withdraw them atomically with resumption. Check shared operands first. |
 | Earlier examples compensated lists in reverse order | Split dependent corrections into separate calls in the required order. Check when each call requests cancellation. A limit of one cannot enforce that order. |
 | Terminal policy changes | Inspect abandoned effects on success and decide which require explicit cancellation before returning. |
 
@@ -2748,7 +2812,7 @@ requires separate implementation and conformance testing.
 | ADR | Integrated in | Open dependencies |
 |---|---|---|
 | 1 | §2, §5.1, grammar | None |
-| 2 | §5.1 | None |
+| 2 | §3.1–3.3, §5.1, §6.1–6.2, §9.1 | None |
 | 3a | §6.2, §10.2, grammar | Final precedence (12.2) |
 | 3b | §5.1, §6.2 | None |
 | 3b.1 | §4.4, §10.2, grammar | Final type precedence (12.2) |
@@ -2764,21 +2828,21 @@ requires separate implementation and conformance testing.
 | 3c.2.6 | §10.2, grammar | None |
 | 3c.3 | §3.5, §3.6, §12 | None. Repair stays deferred. |
 | 3c.4 | §6.7, §7.1 | None |
-| 3c.5 | §3.5 | None |
+| 3c.5 | §3.5, §9.2 | None |
 | 4.1 | §6.4, §6.8 | Selection between a task and a timer (10.3) |
 | 4.2 | §4.7, §6.8, grammar | Lists and comparisons that mix success types (10.3) |
 | 4.3 | §6.8 | None |
-| 4.4 | §6.7, §6.8 | None |
-| 4.5 | §6.4 | None |
-| 4.6 | §6.7 | None |
+| 4.4 | §6.6–6.8, §9.1–9.2 | None. R1 closed. |
+| 4.5 | §6.4, §6.7 | None |
+| 4.6 | §6.7, §9.1 | None |
 | 4.7 | §6.8 | None |
 | 4.8 | §3.2, §6.8 | None |
 | 4.9 | §6.8 | Predicates that pass the candidate to a helper (9.3) |
 | 4.9a | §5.1, §6.8 | Same as 4.9 |
-| 5.1 | §5.1 | None |
+| 5.1 | §5.1, §6.1, §9.1 | None |
 | 5.2 | §5.1 | None |
 | 6.1 | §6.7 | None |
-| 6.2 | §6.7, §9.2 | Dispatch, recovery and build retention after successful closure (13.2, 14.2) |
+| 6.2 | §6.7, §9.1–9.2 | Dispatch, recovery and build retention after successful closure (13.2, 14.2) |
 | 6.3 | §5.2, §6.9, §9.1 | Handler captures and effects (9.3), overlapping registrations |
 | 6.4 | §6.9, §7.1, [failures §4.9](relang-failures-proposal.md#49-compensation-failures) | None |
 | 6.5 | §6.9, §9.1 | Late child effects after a spawn timeout |
@@ -2813,7 +2877,8 @@ who reconciles its effects without changing the parent handle's outcome.
 
 | Exercise | Expected observation | ADRs |
 |---|---|---|
-| Crash after starting the fourth request, before recording the lambda's return | Restore the partial invocation, existing request ID and slot. Reconcile any uncertain send before retrying under the saved policy. | 8.4–8.7, 9.1 |
+| Queue cancellation then driver availability. Crash on either side of the cancellation commit. | The standard order receives Alice once. Repeat with an intervening suspension before cancellation and verify the express receive remains eligible. | 2, 4.4–4.6 |
+| Crash while a helper inside the fourth transformation is suspended on a request | Restore the partial invocation, existing request ID and slot. Reconcile any uncertain send before retrying under the saved policy. | 8.4–8.7, 9.1 |
 | Move a status test into a helper and then make it read an unrelated pending handle | The first edit preserves selection behavior. The second reports the dependency. | 4.9, 9.2–9.3, 15.1 |
 | Race two different result types and recover before extracting the result | The winning handle retains its identity and the precise original remains usable. | 4.2, 10.3–10.4 |
 | Add a sealed variant and reorder fields | Report missing variants. Named construction and field patterns preserve unaffected meanings. | 11.1–12.1 |

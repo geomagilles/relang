@@ -221,9 +221,9 @@
 ### RL-S5-402 - Durable creation and checkpoints
 - Description: Persist the pending operation and continuation before dispatch.
 - Steps:
-  1. Commit identity, creation ordinal, inputs and continuation together.
-  2. Checkpoint observed transitions and unresolved waits.
-  3. Record suspended execution state.
+  1. Record each command locally with identity, creation ordinal and inputs.
+  2. Commit the entire batch with the continuation at suspension or with successful closure.
+  3. Process each event and any resulting resumption in one transaction.
 - Acceptance criteria:
   - Crash before commit causes no dispatch.
   - The snapshot preserves the handle and continuation.
@@ -286,12 +286,13 @@
 ### RL-S6-503 - Durable timers and signals
 - Description: Persist deadlines and typed signal deliveries.
 - Steps:
-  1. Save absolute `fireAt` at timer creation.
+  1. Compute absolute `fireAt` at timer creation and commit it with the batch.
   2. Deduplicate accepted sends and pair buffered signals with eligible receives in FIFO order.
-  3. Commit consumption with resolution.
+  3. Commit consumption, resolution, resumption and local withdrawals before matching another signal.
 - Acceptance criteria:
   - Timer success is distinct from aggregate failure.
   - Redelivery after a crash cannot consume the signal twice.
+  - A pending receive canceled before the next suspension cannot consume the next queued message.
 - Dependances: RL-S5-403.
 - Estimation: 1.5 j.
 

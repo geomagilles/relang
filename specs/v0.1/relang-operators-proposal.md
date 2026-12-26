@@ -32,7 +32,7 @@ let approvals = receive<Approval>() and receive<Approval>()
 let (first & second) = await approvals catch return
 ```
 
-With approvals A and B buffered in that order, the left receive consumes A and the right receive consumes B. If the execution stops after committing the left receive, recovery restores its handle and continues with the right operand. See [signal delivery](relang-signals-proposal.md#3-delivery-order-and-recovery).
+The wait registers both receives in operand order. With approvals A and B buffered in that order, the first delivery resolves the left handle with A. A restart after that commit restores both handles. The next delivery resolves the right one with B. See [signal delivery](relang-signals-proposal.md#3-delivery-order-and-recovery).
 
 ---
 

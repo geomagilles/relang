@@ -11,9 +11,9 @@ let pause: *Timestamp = timer(5s)
 let approval: *Approval = receive<Approval>()
 ```
 
-The operations start logically at creation. The runtime can defer physical dispatch for scheduling or quota reasons. It first commits the handle, its inputs, its identity and the continuation atomically. Each ID derives from the execution ID and a persistent creation ordinal. A composite has its own ID.
+These four lines create handles and queue commands locally. If the next line is `await request`, that suspension submits all four commands together. The runtime commits their identities, inputs and the continuation before dispatch. Scheduling or quotas can delay physical work. Each ID derives from the execution ID and a persistent creation ordinal. A composite has its own ID.
 
-A call used as a statement may discard its handle. `sendEmail(user)` starts the operation and moves on, with no diagnostic. The execution still owns the work.
+A call used as a statement may discard its handle. `sendEmail(user)` queues the command and moves on, with no diagnostic. The execution still owns the work. Successful closure commits eligible commands even without another wait.
 
 A local list of handles can survive a suspension because the snapshot stores references to the execution's awaitable table. Handles cannot cross a `spawn` or external-action boundary, including inside another value. See [checkpoint eligibility](relang-types-proposal.md#7-checkpoint-eligibility).
 
@@ -109,13 +109,15 @@ let unanimous = reviews.await { it.data()?.approved ?? false }
 
 With five tasks, a second failure leaves at most three possible successes, so `successes` becomes `none` immediately while other tasks are still pending. Results follow durable completion order. Iterate the original list to restore input order.
 
-Selection never cancels work. The following steps are separate, and a crash or an event can occur between them.
+Selection leaves the other handles pending. To stop listening after the first approval, explicitly cancel the remaining receive before the next suspension.
 
 ```relang statements
 let waits = [firstApproval, secondApproval]
 let winner = waits.await(1)[0]
 waits.cancel()
 ```
+
+When the first approval wakes this code, its delivery and withdrawal of the other receive commit together. Even a second approval already in the inbox remains available for a later receive. A crash before commit retries the first delivery. See [signal delivery](relang-signals-proposal.md#3-delivery-order-and-recovery).
 
 A list that mixes success types, such as a request and a timer, depends on [ADR 10.3](design-decisions.md#adr-103--widen-the-result-type-of-a-handle-without-changing-identity). Use `or` only when first success is the intended policy. A failed request can finish before the timer, yet the timer still wins that race.
 

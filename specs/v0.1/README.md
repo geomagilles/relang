@@ -32,7 +32,9 @@ runtime.describe(id)
 
 The sender can submit a decision before `receive` runs. The runtime keeps it until a matching receive is available. If an acknowledgement is lost, reuse `decision-17` with the same payload. See [signal delivery](relang-signals-proposal.md).
 
-Both handles start at creation. `or` takes the first successful result. A negative decision is still a successfully delivered signal. If the timer wins, the workflow escalates. If both branches fail, the last arm returns `OrFailed` directly, so the host sees `Failed(f)` with that failure. The race requests no cancellation. Here the losing receive or timer is released when the workflow completes. An external action that loses a race may still finish, even if the workflow requests cancellation.
+Creating the handles queues two commands. At `await`, the runtime registers the receive and arms the timer in the same transaction. It then processes one event at a time. `or` takes the first successful result. A negative decision is still a successfully delivered signal. If the timer wins, the workflow escalates. If both branches fail, the last arm returns `OrFailed` directly, so the host sees `Failed(f)` with that failure.
+
+The race requests no cancellation. Here the losing receive or timer is released when the workflow completes. If the workflow continues, it can [cancel a pending receive](design-decisions.md#adr-44--separate-selection-from-cancellation) before the next suspension. An external action that loses a race may still finish, even if the workflow requests cancellation.
 
 ### Add an external action
 

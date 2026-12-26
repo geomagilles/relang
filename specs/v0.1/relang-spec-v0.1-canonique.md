@@ -20,7 +20,7 @@ A durable orchestration creates explicit external effects, saves progress at def
 
 ### 3.1 Principles
 
-An execution advances one workflow continuation at a time. External work and child executions may run concurrently. A checkpoint records a consistent continuation and its effect state. A runtime may use incremental storage if recovery is observationally equivalent to restoring that state.
+The runtime processes one event at a time per execution. On entry, and whenever an event enables resumption, run workflow code until the next suspension or terminal outcome. The event, the resulting continuation or outcome and the commands issued during that step form one transaction (§9.1). Only after commit may the runtime process the next event for that execution, even when several are queued. External work and other executions may run concurrently.
 
 ### 3.2 Execution state
 
@@ -31,14 +31,14 @@ Each execution owns the following durable state.
 - The next creation ordinal, awaitable table with composite graph edges, pending dispatches, unresolved outcome IDs, resolutions and coordination decisions.
 - The durable resolution order of handles, distinct from their timestamps, and the progress of each active selection (§6.8).
 - The selected `catch` branch, any live failure binding and fallback progress. Compensation registrations, target sets, protected winners and correction progress (§6.9, §9.1).
-- Absolute deadlines, signal queues, accepted signal IDs and pending receives.
+- Absolute deadlines, queued events and their processing order, accepted signal IDs and pending receives.
 - Random counter, execution status, terminal outcome or panic record, `codeVersion` and snapshot format version.
 
 A handle refers to a table entry in its originating execution. Aliases restore the same entry. A result shared by two references is consumed without repeating the work.
 
 ### 3.3 Resume
 
-Check compatibility before executing any workflow code or dispatching outstanding work. Restore the last committed state, including recorded responses, then reconcile outstanding requests under §9. Resume at the saved continuation when its wait condition is met. A stale worker must be unable to commit a conflicting continuation.
+Check compatibility before executing any workflow code or dispatching outstanding work. Restore the last committed state, including recorded responses, then reconcile outstanding requests under §9. Resume at the saved continuation when its wait condition is met. Retry an interrupted event before later events can overtake it. A stale worker must be unable to commit a conflicting continuation.
 
 ### 3.4 Code and snapshot compatibility
 
@@ -169,9 +169,9 @@ A function that can return a `Failure` has a return type that admits it, usually
 
 An ordinary call can suspend. Infer this property transitively through the call graph and expose it through tooling. There is no `suspend` or `sync` declaration, and a suspending call needs no `await`. If a callee suspends, preserve the continuation of every inline caller. Infer purity transitively in the same way (§6.8). There is no `pure` modifier.
 
-A statement may discard any value, including a handle or a `Failure`, without a diagnostic. Discarding a handle leaves its operation running. Discarding a value never suppresses a panic.
+A statement may discard any value, including a handle or a `Failure`, without a diagnostic. Discarding a handle preserves the queued command or running operation. Discarding a value never suppresses a panic.
 
-An inline call `f(...)` runs in the caller's execution. `spawn f(...)` starts a distinct child and returns a handle. Bind positional arguments before named arguments. Fill omitted parameters with their declared defaults. Reject missing required parameters, unknown names and duplicate bindings. Functions in a module have unique names. User generics and user overloading are outside v0.1.
+An inline call `f(...)` runs in the caller's execution. `spawn f(...)` queues the creation of a distinct child and returns a handle. Bind positional arguments before named arguments. Fill omitted parameters with their declared defaults. Reject missing required parameters, unknown names and duplicate bindings. Functions in a module have unique names. User generics and user overloading are outside v0.1.
 
 Only the runtime library can supply multiple call signatures. Filter by argument names and arity, then require a unique match by static type. Prefer an exact match to one requiring numeric widening. Reject ambiguity. An interface signature is descriptive notation, separate from a source declaration.
 
@@ -179,9 +179,9 @@ Evaluate the receiver and supplied arguments once in textual order, including na
 
 ### 5.2 Inline lambdas
 
-Collection operations invoke inline lambdas during traversal. A compensation registration retains a deferred handler (§6.9). Except for selection predicates (§6.8), a collection lambda can read enclosing locals, create handles and start children. It cannot contain `await` directly. A named function called from a lambda may suspend. Save its continuation along with the traversal state. Lambdas cannot be stored, returned or passed to user functions. `it` names the single implicit parameter.
+Collection operations invoke inline lambdas during traversal. A compensation registration retains a deferred handler (§6.9). Except for selection predicates (§6.8), a collection lambda can read enclosing locals, create handles and queue child executions. It cannot contain `await` directly. A named function called from a lambda may suspend. Save its continuation along with the traversal state. Lambdas cannot be stored, returned or passed to user functions. `it` names the single implicit parameter.
 
-For ordinary traversals, visit elements in input order. Selection instead tests each distinct resolved handle in durable resolution order and stops as soon as the answer is known (§6.8). Invoke the lambda exactly once per visited position in the logical execution. Each invocation returns before the next begins. Work started by an invocation may still be pending. Stop `find` and `any` at the first true predicate and `all` at the first false predicate. On empty input they return `none`, `false` and `true`, respectively. For `sortedBy`, compute and cache all keys in input order before sorting. Compare cached keys only and preserve input order for equal keys. A panic stops traversal and terminates the execution. A checkpoint inside an invocation preserves its partial evaluation, position, earlier keys and results. Recovery may repeat uncommitted local computation under §9, but must reuse committed effects.
+For ordinary traversals, visit elements in input order. Selection instead tests each distinct resolved handle in durable resolution order and stops as soon as the answer is known (§6.8). Invoke the lambda exactly once per visited position in the logical execution. Each invocation returns before the next begins. An invocation can leave commands queued or operations pending. Stop `find` and `any` at the first true predicate and `all` at the first false predicate. On empty input they return `none`, `false` and `true`, respectively. For `sortedBy`, compute and cache all keys in input order before sorting. Compare cached keys only and preserve input order for equal keys. A panic stops traversal and terminates the execution. A checkpoint inside an invocation preserves its partial evaluation, position, earlier keys and results. Recovery may repeat uncommitted local computation under §9, but must reuse committed effects.
 
 > **Open.** ADRs 9.1 to 9.3 propose the effects, captures and control transfers allowed in each kind of lambda. The rules for nonlocal returns from a collection lambda, including `catch return` and `catch { f -> return f }`, remain open. Local fallback expressions follow the effects allowed in their context. Call a named function, or use a loop to stop on the first failure.
 
@@ -193,11 +193,11 @@ One `.relang` file equals one module. A runtime supplies a source root. The path
 
 ### 6.1 Effect boundary
 
-Creating an action, timer, receive or spawned call returns a first-class handle `*T`. The type prefix `*` marks a handle. Creation starts work logically. Physical dispatch may be delayed by scheduling or quotas after the durable commit in §9. A handle represents one operation. It is distinct from its eventual result.
+Creating an action, timer, receive or spawned call allocates a first-class handle `*T` and records a command locally. Creation alone sends no request, starts no child, arms no timer and consumes no signal. At suspension the runtime submits **all** accumulated commands in the transaction, including those outside the awaited expression (§9.1). Scheduling and quotas can delay physical dispatch after commit. Successful execution closure also commits eligible background work (§6.7).
 
 ### 6.2 Await and propagation
 
-Prefix `await` observes `*T` and yields `!T`. Awaiting a pending handle suspends. Awaiting a resolved handle reuses its result. Reserve prefix `await` for handles. Collection `await` is a separate operation (§6.8).
+Prefix `await` observes `*T` and yields `!T`. Awaiting a pending handle suspends. Awaiting a resolved handle reuses its result in the current transaction. Reserve prefix `await` for handles. Collection `await` is a separate operation (§6.8).
 
 Evaluate the left operand of `catch` once. Its normalized type must admit a top-level failure. A successful value, including `none`, passes through unchanged and skips the handler. For a `Failure`, use the selected form below. A local panic bypasses all three forms.
 
@@ -243,13 +243,13 @@ A contiguous chain of the same operator on handles creates one composite. Keep i
 
 Resolve ties by durable resolution order, then by source position for a shared transition. Preserve the committed winning path on resume. A winner's value alone conveys no branch index. To select a first successful handle, use `tasks.await(1) { it.isSucceeded() }` and handle `none` if all fail. Unfiltered `tasks.await(1)` selects the first completion, including failure.
 
-Neither decision requests cancellation or compensation. The remaining operands stay pending and may still satisfy another expression that shares them. Preserve their terminal outcomes as they arrive. The first recorded failure resolves a join immediately. Workflow observation remains subject to §9.2. Commit the causes of an aggregate failure with its resolution (§7.1).
+Neither decision requests cancellation or compensation. Pending operands may still satisfy another expression that shares them. When a decision wakes the caller, it can explicitly withdraw a pending receive before the next event (§6.7). Preserve their terminal outcomes as they arrive. The first recorded failure resolves a join immediately. Workflow observation remains subject to §9.2. Commit the causes of an aggregate failure with its resolution (§7.1).
 
 The operators accept handles only. For dynamic batches, create a list of handles and use collection `await` (§6.8), or await each handle inside a loop. Choose between retaining failures and propagating them.
 
 ### 6.5 Timers and deadlines
 
-`timer(Duration)` and `timer(Timestamp)` return `*Timestamp`. Determine `fireAt` once at creation and persist that absolute UTC deadline. Resolve at or after the deadline with the firing timestamp. An overdue pending timer is eligible immediately on recovery. A resolved timer keeps its result.
+`timer(Duration)` and `timer(Timestamp)` return `*Timestamp`. Determine `fireAt` once at creation and persist that absolute UTC deadline with the command batch. Resolve at or after the deadline with the firing timestamp. An overdue pending timer is eligible immediately after commit or recovery. A resolved timer keeps its result.
 
 Use `task or timer(d)` for a deadline. Match success, `Timestamp` and `Failure` separately. A failed task cannot win. A later timer success can still win, and a failure of both branches yields `OrFailed`. See [timer examples](relang-timers-proposal.md). There is no `timeout` primitive.
 
@@ -259,8 +259,8 @@ Use `task or timer(d)` for a deadline. Match success, `Timestamp` and `Failure` 
 
 1. Validate the target, qualified signal type and payload against the target's version. Reject unknown targets and invalid payloads.
 2. Deduplicate by execution ID and signal ID while the execution record is retained. The same type and payload return the original acknowledgement even after termination. Reject conflicting reuse and new messages to terminal executions.
-3. Commit acceptance and either enqueue the message or deliver it before acknowledging. Buffer early messages durably. Match the oldest accepted message to the oldest pending receive for this execution and qualified type. Channels are independent.
-4. Commit consumption and handle resolution atomically. Cancellation before the match leaves the message available. Later cancellation cannot undo committed delivery. Closing an execution ends delivery of remaining messages.
+3. Durably accept and enqueue the message before acknowledging. Acceptance alone never consumes it. Match the oldest buffered message to the oldest eligible receive in creation order for this execution and qualified type. Each channel has its own FIFO. Only committed registrations are eligible.
+4. Process each match as one event under §9.1. Commit consumption, resolution and any resumed workflow step atomically. Recheck eligibility before the next match, including across channels and for messages already buffered. Withdrawal before a match leaves the message available. Cancellation cannot undo committed delivery. Closing an execution ends delivery of remaining messages.
 
 See the [early approval example](relang-signals-proposal.md).
 
@@ -268,7 +268,9 @@ See the [early approval example](relang-signals-proposal.md).
 
 An execution owns its handles until it closes. Inline calls share the owning execution. Returning from a function or leaving a block does not cancel work. v0.1 provides no lexical scope construct, detached spawn or shield.
 
-`task.cancel()` requests best-effort cancellation of a handle and `tasks.cancel()` of every handle in a list. On a composite, traverse the entire graph, including resolved composites, and request cancellation of each distinct pending primitive once. Commit all requests together before the workflow advances. Repetition has no additional effect. Canceling a resolved primitive keeps its result. A request leaves the handle pending until an outcome is recorded, and composites resolve by their ordinary rules. There is no composite cancellation variant. A shared operand may affect its other consumers. Cancellation never rolls back an external operation.
+`task.cancel()` requests cancellation of a handle and `tasks.cancel()` of every handle in a list. On a composite, traverse the entire graph, including resolved composites, and request cancellation of each distinct pending primitive once. Record the requests together in the current transaction. Repetition has no additional effect. Canceling a resolved primitive keeps its result. Composites resolve by their ordinary rules. There is no composite cancellation variant. A shared operand may affect its other consumers.
+
+Withdraw a pending local receive in that transaction, before another signal can match it. This also covers a receive created and canceled in the same step. External cancellation remains best effort. A request leaves the handle pending until an outcome is recorded and never rolls back an external operation.
 
 The terminal outcome of the owner determines what happens to its remaining work.
 
@@ -285,7 +287,7 @@ An effective runtime cancellation of an action, timer or receive produces `Actio
 
 A runtime deadline on a spawned call competes with child termination to resolve the parent's handle. The first durable handle resolution wins. A child that commits `Panicked` resolves a pending spawn handle with `FunctionPanicked`. If the deadline wins, commit `FunctionTimedOut` on that handle and a request to cancel the child together. The child remains independently observable through `describe` and may still complete, fail, panic or be canceled. Preserve its own terminal state. A late outcome cannot replace the parent's result. If child termination wins, ignore the deadline. A timer used in an `or` race follows §6.5 instead.
 
-Reading a pending handle's status is time-sensitive. Serialize the read with completion and checkpoint the value and continuation before the next instruction. Recovery after that read takes the recorded branch even if the handle has since resolved. A fresh read can see a later state. Reading immutable identity or a terminal result requires no additional checkpoint.
+Status reads observe the current transaction's state. A read neither submits queued commands nor processes another event. Preserve any live observation and the resulting continuation at commit. A fresh read after resumption can see a later state.
 
 ### 6.8 Selection and bounded batches
 
@@ -310,9 +312,9 @@ return handleBackup(await backup)
 - **Count.** Count each logical handle once, at its first position. An omitted `count` means every distinct handle. Zero returns an empty list. A negative count or one above the number of distinct handles panics.
 - **Order.** Return handles in durable resolution order, including those already resolved at the call. Break ties within a shared durable transition by first input position. A smaller successful selection is a prefix of a larger one over the same inputs and predicate. Do not derive the order from resolution timestamps.
 - **Threshold.** With a predicate, return exactly `count` matching handles, or `none` as soon as the matches plus all untested distinct handles (pending or already resolved) cannot reach `count`. Record either decision permanently.
-- **Cancellation.** Selection leaves every other handle running. A later `tasks.cancel()` is a separate step. A receive may consume a signal between the two, including across a crash.
+- **Cancellation.** Selection leaves other handles alone. If the selection wakes the caller and it calls `tasks.cancel()` before suspending again, withdrawal of pending receives commits with that selection. An intervening suspension leaves them eligible for delivery.
 
-A predicate must be pure, deterministic and non-suspending. It may read the candidate's committed outcome, immutable captured data and pure named functions. Reject mutation of outer state, registration or execution of compensation, creation or cancellation of operations and reads of changing state, including the status of another handle. Infer this through the call graph and report the call path that violates it. A pure predicate can still panic, which terminates the execution. Evaluate it only on resolved handles in durable resolution order. Commit at most one vote per logical handle per selection. Stop at the decision and restore committed votes on recovery. Uncommitted pure computation may repeat (§9).
+A predicate must be pure, deterministic and non-suspending. It may read the resolved candidate's outcome, including a resolution in the current transaction, read immutable captured data and call pure named functions. Reject mutation of outer state, registration or execution of compensation, creation or cancellation of operations and reads of changing state, including the status of another handle. Infer this through the call graph and report the call path that violates it. A pure predicate can still panic, which terminates the execution. Evaluate it only on resolved handles in durable resolution order. Commit at most one vote per logical handle per selection. Stop at the decision and restore committed votes on recovery. Uncommitted pure computation may repeat (§9).
 
 ```relang statements
 let minimum = 80
@@ -420,13 +422,15 @@ Expected business decisions belong to successful domain values, including declin
 
 ### 9.1 Atomic boundaries
 
-Before physical dispatch, durably commit the operation identity, evaluated arguments, effective retry policy, deadline if any, pending table entry and continuation after creation **together**. An interrupted commit exposes either the complete record or none of it. Dispatch only a committed intent. A crash before this commit can repeat local computation but cannot have dispatched that operation.
+1. On initial entry, run to suspension or termination. On subsequent steps, apply one event, such as a signal delivery, timer firing or action result, and propagate all resulting resolutions through the handle graph. If the wait remains unsatisfied, keep the saved continuation.
+2. When the wait is satisfied and §9.2 permits resumption, run the continuation **in the same transaction** until it suspends again or terminates. A wait inside an inline call, collection operation or compensation counts. Creating handles, composing them, reading status, calling `cancel()` and returning from an inline call do not themselves suspend.
+3. Atomically commit the consumed event, resolutions, winners, selection progress, local withdrawals, all new commands and the checkpoint (§3.2) or terminal outcome (§3.5). For each new operation include its identity, evaluated arguments, effective policy, deadline if any and pending entry. Apply §6.7 at closure. Make only committed, eligible intents available for physical dispatch. The transaction ends before waiting for a response.
 
-Also checkpoint unresolved awaits, observed status changes, time-sensitive reads (§6.7), entry to long suspension, and terminal transitions. Commit a resolution with its continuation and any winner or selection decision before exposing it to workflow code. Commit a program's cancellation requests with its continuation (§6.7). Each checkpoint preserves §3.2, including intermediate expression values. Log and print output may repeat after recovery.
+If a worker stops before commit, discard the entire uncommitted step and retry from the preceding checkpoint with the same event. No command from that attempt could have been dispatched. After commit, restore the resulting state without consuming that event again. A runtime may use incremental storage if it preserves these observations. Log and print output may repeat after recovery.
 
 For a `catch` fallback, save the selected branch, any bound failure, partial evaluation and committed work. A resumed backup cannot start the primary again or issue a second logical backup.
 
-For compensation, preserve three additional boundaries.
+For compensation, preserve the following state in these transactions.
 
 1. Commit a handler attached at creation with the forward intent before dispatch. Store its association with the operation ID and the values needed after the registering helper returns. A later registration cannot protect an earlier dispatch retroactively.
 2. Serialize entry to the compensation call with dispatch and resolution. Commit the request, distinct targets, graph edges, protected winner IDs, source order, original failure if any, concurrency limit and required cancellation requests atomically.
@@ -436,7 +440,7 @@ For compensation, preserve three additional boundaries.
 
 Dispatch and retry are permitted for pending operations owned by a live execution. Serialize the dispatch decision with cancellation and owner closure. Closure as `Failed`, `Canceled` or `Panicked` suppresses any later dispatch. An earlier committed cancellation blocks new attempts, including after a successful closure. If dispatch won, preserve evidence of uncertain delivery even after the execution closes. Reconciliation cannot reopen a closed execution.
 
-Closure as `Completed` permits previously committed, still eligible external actions and spawns to proceed (§6.7). Honor the saved deadlines and cancellations. Uncertainty discovered after closure belongs to the surviving work and cannot suspend the closed owner.
+Closure as `Completed` permits eligible external actions and spawns committed before or with that outcome to proceed (§6.7). Honor the saved deadlines and cancellations. Uncertainty discovered after closure belongs to the surviving work and cannot suspend the closed owner.
 
 > **Open.** ADR 13.2 proposes the protocol for this last case. It covers which intents may still be dispatched after a restart, how retries are authorized and who tracks the outcome. This draft states the policy and leaves the recovery protocol undefined.
 
@@ -456,11 +460,13 @@ Treat any attempt whose delivery cannot be established as possibly sent. Reconci
 
 Once an operation requires reconciliation, persist its ID in the owner's set of unresolved outcomes. While the owner is live and this set is nonempty, `Suspended(OutcomeUnknown)` takes precedence over ordinary waits. Continue recording external resolutions, race winners and cancellation requests. Do not advance workflow code, even when the unresolved handle was discarded. For example, if a timer wins while a charge is uncertain, persist the timer win. Neither the win nor a cancellation request clears the uncertainty.
 
+If reconciliation blocks an otherwise ready continuation, continue accepting signals but defer further signal matching until that continuation runs or the execution closes. This preserves the caller's opportunity to withdraw a pending receive (§6.7).
+
 Remove each ID only after recording the verified result or a safe transition back to dispatch under the preceding rules. If all prior attempts provably had no effect and cannot still apply, but cancellation, deadline or exhausted policy prevents another attempt, commit the corresponding cancellation, timeout or terminal family failure. When the last uncertainty clears, recheck the saved wait and use any committed winner. A host may still cancel the execution. Preserve outstanding evidence after closure without resuming code. After an unsuccessful closure, send no new attempts either.
 
 ### 9.3 Policy visibility
 
-The runtime resolves a per-action override before a family default and stores the effective policy at creation. Expose the family, operation, total attempt limit, delays, deadline and conditions permitting repetition through runtime diagnostics. Without explicit configuration use one attempt and no automatic repetition. A caller-supplied key alone does not establish provider deduplication. Require the guarantee to cover the same operation, key, payload and scope throughout the full delivery window, including delayed arrivals. No retry syntax is part of the language.
+The runtime resolves a per-action override before a family default and captures the effective policy at creation for inclusion in the command batch. Expose the family, operation, total attempt limit, delays, deadline and conditions permitting repetition through runtime diagnostics. Without explicit configuration use one attempt and no automatic repetition. A caller-supplied key alone does not establish provider deduplication. Require the guarantee to cover the same operation, key, payload and scope throughout the full delivery window, including delayed arrivals. No retry syntax is part of the language.
 
 ## 10. Source grammar
 

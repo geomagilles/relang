@@ -25,7 +25,7 @@ await timer(deadline) catch return
 
 `now()` reads the executing machine's current UTC wall clock. A stored clock value survives a checkpoint unchanged. A new read after recovery can return a different time.
 
-When creating a timer, compute its absolute deadline once. For a delay, `fireAt = now() + d`. For an absolute deadline, `fireAt = at`. Persist `fireAt`, the handle identity and the continuation atomically before scheduling the timer.
+When creating a timer, compute its absolute deadline once. For a delay, `fireAt = now() + d`. For an absolute deadline, `fireAt = at`. At suspension, commit `fireAt` and the handle identity with the command batch and continuation. Only then can the timer fire.
 
 Resume a pending timer using the saved deadline. An overdue timer is eligible immediately. A five-second timer recovered after four seconds has roughly one second remaining, even if the worker has changed. Commit one terminal resolution per timer ID. A late or duplicate wake-up cannot replace a recorded timestamp or cancellation.
 

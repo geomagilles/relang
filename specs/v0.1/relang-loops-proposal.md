@@ -343,7 +343,7 @@ fn contains(list: [Int], target: Int): Bool {
 
 ### 10.2 Overlapping independent operations
 
-For dependent work, await each result before starting the next operation. For independent work, start all operations before waiting. The loop below reports each result with its original index, even when individual items fail.
+For dependent work, await each result before starting the next operation. For independent work, create all handles before waiting. The first suspension submits the commands together. The loop below reports each result with its original index, even when individual items fail.
 
 ```relang statements
 let tasks = items.map { item -> spawn processItem(item) }

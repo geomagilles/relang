@@ -199,7 +199,7 @@ let original: Int? = counts["done"]    // none
 
 ## 10. Durability
 
-Checkpoints preserve lists, maps and the positions of active loops. For an active collection operation, also save its input, current index, continuation within the invocation and partial results, including accumulators or cached sort keys. A checkpoint after `audit.record` above resumes at the next expression for that order. Recovery reuses committed requests and completed keys. Local computation since the last checkpoint may repeat.
+Checkpoints preserve lists, maps and the positions of active loops. For an active collection operation, also save its input, current index, continuation within the invocation and partial results, including accumulators or cached sort keys. If `audit.record` above returns a handle without suspending, all three commands stay queued until the next suspension or successful closure. Recovery reuses committed requests and completed keys. Local computation since the last checkpoint may repeat.
 
 An element containing a handle is restored by reference to the same execution's awaitable table. Resolved results remain available. See [checkpoint eligibility](relang-types-proposal.md#7-checkpoint-eligibility) for rules governing transfer to children and external operations.
 

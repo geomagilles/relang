@@ -45,11 +45,11 @@ OUT:
    - Implement collection `await` with [identity, order and threshold rules](../relang-spec-v0.1-canonique.md#68-selection-and-bounded-batches).
 5. Link composite failures by `meta.sourceId`. Commit one decisive `AndFailed.cause`
    or all `OrFailed.causes` in source order with the resolution.
-6. Persist the absolute timer deadline `fireAt` at creation.
+6. Compute the absolute timer deadline `fireAt` at creation and persist it with the command batch.
 7. Implement the [signal contract](../relang-signals-proposal.md), including
-   durable acceptance, deduplication, buffering and atomic consumption.
-8. Serialize read-only introspection with transitions. Commit pending reads
-   and their continuation before any dependent code runs.
+   durable acceptance, deduplication and buffering. Commit each delivery
+   with the resumed step and any receive withdrawals before the next match.
+8. Read status locally. Preserve live observations at the next suspension.
 9. Implement [explicit compensation](../relang-spec-v0.1-canonique.md#69-explicit-compensation).
    - Register on the original identity. Atomically request cancellation of pending registered targets.
    - Protect shared winners for loser-only requests. Correct successes in parallel as they resolve.
@@ -96,6 +96,8 @@ OUT:
 - Distinguish a task win, a timer win and `OrFailed` in the timeout pattern.
 - Deliver a signal before registration, during suspension and across a restart.
   Test duplicate messages and two competing receives of the same type.
+  Run the [R1 crash scenarios](Governance/03-golden-resume-tests.md#scenarios-and-checks)
+  with immediate cancellation and with a suspension before cancellation.
 
 ## Risks and Safeguards
 

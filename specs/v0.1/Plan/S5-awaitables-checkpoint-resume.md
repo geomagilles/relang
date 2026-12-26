@@ -11,8 +11,8 @@ IN:
 - type `*T`.
 - `await`.
 - runtime awaitable table.
-- atomic creation and continuation persistence before dispatch.
-- checkpoints on suspension and observed status transitions.
+- local command accumulation and atomic submission at suspension or successful closure.
+- one event and its resulting workflow state per transaction.
 - resume from latest snapshot.
 
 OUT:
@@ -35,9 +35,10 @@ OUT:
    - status,
    - result/failure.
 2. Implement type check rule `await : *T -> T | Failure` (single awaitable only in S5).
-3. Commit creation identity, arguments, pending entry and continuation
-   atomically before dispatch. Checkpoint observed status transitions and
-   unresolved waits before suspension.
+3. Queue commands locally. At suspension commit every command, including
+   its identity, arguments and pending entry, with the continuation.
+   Process one event at a time. Include any resumption through the next
+   suspension or termination in the same [transaction](../relang-spec-v0.1-canonique.md#91-atomic-boundaries).
 4. Define snapshot schema v1:
    - execution metadata,
    - serialized locals,
@@ -84,8 +85,8 @@ OUT:
 - `await` suspends and resumes correctly (single awaitable / sequential chains only).
 - already resolved results are not replayed.
 - locals and repeated references to one handle are restored exactly.
-- crash before the creation commit never causes dispatch.
-- crash after the creation commit restores the original handle and continuation.
+- crash before the first suspension commits causes no dispatch.
+- crash after commit restores all submitted handles, including those outside the awaited expression.
 - snapshot corruption is detected with clear diagnostics.
 
 ## Risks and Safeguards
