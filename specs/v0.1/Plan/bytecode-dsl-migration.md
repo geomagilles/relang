@@ -1,7 +1,7 @@
 # Migrating ReLang to the Truffle Bytecode DSL
 
 **Recommendation.** Keep the AST default and bytecode opt-in. Both backends pass
-the local worker crash tests. Hold Phase 6 until the [Phase 5 measurements](../../../benchmarks/results.md)
+the local worker crash tests. Hold Phase 6 until the [follow-up measurements](../../../benchmarks/loop-dispatch.md)
 meet the agreed operating budgets on representative workloads. Require [snapshot review](Governance/08-snapshot-v1.md) before
 merging the format change. Production providers still need to demonstrate how they
 reconcile uncertain outcomes under the [durable runtime contract](Governance/01-runtime-contract.md).
@@ -20,7 +20,7 @@ The external effect probe stays in the test source set.
 |---|---|---|
 | Can the compiler select a resume point itself? | Each potentially suspending call, `await` and checkpoint gets a generated save operation and matching restore label. | IDs depend on the source and the compiler's slot layout. |
 | Can a caller survive a second suspension in a callee? | Recursive tests retain the unresumed callers. The combined range and recursion example suspends four times and returns 110. | A separate Protobuf test restores 3,002 bytecode frames. Spawn recovery remains open. |
-| Can another process restore the checkpoint? | Ten scenarios exercise 31 resumes per mode across fresh JVMs, native processes and alternating JVM/native processes. | Tested locally on macOS arm64 with GraalVM CE 25.6.5.1. The native runner is experimental. |
+| Can another process restore the checkpoint? | Eleven scenarios exercise 36 resumes per mode across fresh JVMs, native processes and alternating JVM/native processes. | Tested locally on macOS arm64 with GraalVM CE 25.6.5.1. The native runner is experimental. |
 | Are earlier effects repeated? | Each restart matches the live continuation's effect log at every suspension and the expected final sequence and value. | The probe appends to a file. It cannot establish delivery guarantees for an external service. |
 | What gets rejected? | Tests reject modified source, legacy or future formats, wrong builds, bindings and backends, corrupt state and stale writes. | Each execution needs its original build. Host adapters must version their own bindings. |
 | What if a worker dies during a send? | Across 16 crash boundaries a controlled provider records one physical send, one effect and one result consumed. | Recovery can wait indefinitely if the provider cannot confirm a receipt or invalidate an attempt. |
@@ -36,7 +36,7 @@ Run from the repository root with the [matching toolchain](../../../README.md#pr
 The `test` and `bytecodeTest` tasks run the same corpus with the default and opt-in
 backend respectively. Both are part of `check`. The [restart suite](../../../relang-core/src/test/java/com/relang/bytecode/DurableContinuationTest.java)
 uses live `continueWith` calls as its reference. The separate `nativeBytecodeTest` task
-runs its 13 tests, including native-only and alternating JVM/native restarts. The
+runs its 14 tests, including native-only and alternating JVM/native restarts. The
 [native interpreter suite](../../../relang-native/src/test/java/com/relang/NativeInterpreterTest.java)
 also checks the selected backend through the actual `relang` executable.
 
@@ -46,8 +46,8 @@ also checks the selected backend through the actual `relang` executable.
    uses checked types and function signatures to plan evaluation and saved slots.
    [BytecodeCompiler](../../../relang-core/src/main/java/com/relang/bytecode/BytecodeCompiler.java)
    emits Truffle roots from that plan. Each call, wait or checkpoint gets a positive
-   module-wide ID, including sites inside interpolations. Zero means normal entry. Negative
-   program counters select loop headers internally. Proven synchronous calls retain
+   module-wide ID, including sites inside interpolations. Zero means normal entry.
+   Structured Truffle loops handle back edges. Proven synchronous calls retain
    their numbers during lowering and need no restore label. For each resumable site the compiler records its function,
    expected callee and slot count. One ordered set of in-scope variables and pending
    operands drives both save and reload instructions. It includes earlier arguments,
@@ -129,7 +129,7 @@ and isolates the effect of backend selection within a build.
 
 ### 1. Generate resume points — feasibility demonstrated
 
-Keep the ten restart scenarios and three rejection tests as regression coverage.
+Keep the eleven restart scenarios and three rejection tests as regression coverage.
 Move the native and mixed checks into a dedicated CI job with a pinned GraalVM.
 The [debugger tests](../../../relang-core/src/test/java/com/relang/DebuggerTest.java)
 now vary instrumentation across Protobuf restarts in both directions.
@@ -217,7 +217,7 @@ to the usual durable frames. Deeper calls use the heap driver. The live debugger
 may therefore show only part of a deep stack. Lexical scopes are read-only.
 
 **Compiler changes.** Normal entry skips dispatch. A balanced tree selects validated
-resume and loop targets. The compiler eliminates continuation sites for functions
+resume targets. The compiler eliminates continuation sites for functions
 proven synchronous through at most 32 levels, including their parameter defaults.
 Recursive cycles, waits and automatic commits retain their sites. The [isolated
 experiments](../../../benchmarks/BytecodeExperiment.java) compare synchronous calls
@@ -226,10 +226,19 @@ in-scope names in production so a debugger can inspect them after restore.
 
 **Exit criterion.** Require functional parity on JVM and native targets. The proposed
 limits are a 10% increase in p95 restore latency, 20% increases in snapshot and native
-binary sizes, and a 15% throughput loss. The [local results](../../../benchmarks/results.md)
-use the Phase 4 AST as a substitute baseline. The size checks pass. Both sample
-sizes show throughput losses above 15% on loops and dispatch despite gains on
-recursion. Profile those two workloads and repeat on deployment hardware before
+binary sizes, and a 15% throughput loss. The [initial results](../../../benchmarks/results.md)
+use the Phase 4 AST as a substitute baseline. Both sample sizes showed throughput
+losses above 15% on loops and dispatch despite gains on recursion.
+
+**Loop and dispatch follow-up.** The compiler now groups nested resume sites by
+loop. Each enclosing block routes a restored ID to one child and the destination
+clears the ID before normal iteration continues. Adjacent single-use values can
+feed the next operation directly. The compiler resolves binary operators once
+and retains the original location for dynamic errors. The [follow-up benchmark](../../../benchmarks/loop-dispatch.md)
+compares the same eight programs with Phase 5. While loop throughput rose
+4.14× and median time to enter one of 96 resume sites fell 50.8%. Range
+throughput still trailed the current AST by 27.1% and restoring 48 handles
+took 11.4% longer at p95. Confirm those results on deployment hardware before
 enabling bytecode for new executions.
 
 ### 6. Roll out and retain a rollback path

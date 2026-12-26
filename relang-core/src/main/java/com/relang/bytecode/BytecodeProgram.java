@@ -36,12 +36,18 @@ public final class BytecodeProgram {
     private final ArrayDeque<ContinuationResult> callers = new ArrayDeque<>();
     private String bindings = ResumableState.DEFAULT_BINDINGS;
     private final String source;
+    private final String sourceHash;
     private final BytecodeCompiler.Program program;
     private final AwaitableTable handles;
     private int debugDepth;
 
     BytecodeProgram(String source, BytecodeCompiler.Program program, AwaitableTable handles) {
+        this(source, ResumableState.computeSourceHash(source), program, handles);
+    }
+
+    private BytecodeProgram(String source, String sourceHash, BytecodeCompiler.Program program, AwaitableTable handles) {
         this.source = source;
+        this.sourceHash = sourceHash;
         this.program = program;
         this.handles = handles == null ? new AwaitableTable() : handles;
     }
@@ -49,6 +55,7 @@ public final class BytecodeProgram {
     public static RootCallTarget compile(ReLang language, CheckedSource checked) {
         var program = BytecodeCompiler.compile(language, BytecodeLowering.lower(checked));
         var source = checked.source().getCharacters().toString();
+        var sourceHash = ResumableState.computeSourceHash(source);
         return new RootNode(language) {
             // This driver only transfers control between guest roots. It has no
             // source location a debugger can step to when a root yields.
@@ -59,7 +66,7 @@ public final class BytecodeProgram {
                 var context = ReLangContext.get(this);
                 var state = context.getResumptionState();
                 context.begin(state);
-                var run = new BytecodeProgram(source, program, context.getAwaitableTable());
+                var run = new BytecodeProgram(source, sourceHash, program, context.getAwaitableTable());
                 run.bindings = context.bindings();
                 var result = state == null ? run.start() : run.resume(state);
                 if (result instanceof ContinuationResult) {
@@ -138,7 +145,7 @@ public final class BytecodeProgram {
         var reason = saveFrame((ContinuationResult) pending, state);
         state.automatic(reason == DurableRoot.Manual.COMMIT);
         state.setAwaitedHandleId(reason instanceof DurableRoot.Waiting wait ? wait.handle().getId() : null);
-        state.capture(ResumableState.computeSourceHash(source), "bytecode", bindings, state.header(), handles, null);
+        state.capture(sourceHash, "bytecode", bindings, state.header(), handles, null);
         return state;
     }
 

@@ -177,14 +177,22 @@ final class BytecodeLowering {
     }
 
     private void loop(ExprContext condition, BlockContext block, Slot result) {
-        var header = new Label(-(++nextLabel));
+        int startIndex = body.size();
         var exit = label();
-        body.add(header);
         body.add(new BranchUnless(test(condition, CONDITION), exit, span(condition)));
-        loopBody(block, new Loop(exit, header));
-        body.add(new Jump(header));
+        var advance = label();
+        loopBody(block, new Loop(exit, advance));
+        body.add(advance);
+        finishLoop(startIndex, exit);
         body.add(exit);
         if (result != null) body.add(new Constant(result, ReLangUnit.SINGLETON));
+    }
+
+    private void finishLoop(int startIndex, Label exit) {
+        var iteration = body.subList(startIndex, body.size());
+        var repeat = new Repeat(exit, List.copyOf(iteration));
+        iteration.clear();
+        body.add(repeat);
     }
 
     private void loopBody(BlockContext block, Loop current) {
@@ -208,11 +216,10 @@ final class BytecodeLowering {
         operands.add(limit);
         var outer = variables.get(name);
         var variable = declare(name, IntType.INSTANCE);
-        var header = new Label(-(++nextLabel));
+        int startIndex = body.size();
         var exit = label();
         var advance = label();
         var test = temporary(BoolType.INSTANCE);
-        body.add(header);
         body.add(new Binary(test, inclusive ? "<=" : "<", counter, limit));
         body.add(new BranchUnless(test, exit, span(statement)));
         body.add(new Copy(variable, counter));
@@ -223,7 +230,7 @@ final class BytecodeLowering {
             body.add(new BranchUnless(test, exit, span(statement)));
         }
         body.add(new Binary(counter, "+", counter, constant(1L, IntType.INSTANCE)));
-        body.add(new Jump(header));
+        finishLoop(startIndex, exit);
         body.add(exit);
         if (result != null) body.add(new Constant(result, ReLangUnit.SINGLETON));
         if (outer == null) variables.remove(name);
@@ -300,12 +307,11 @@ final class BytecodeLowering {
         var name = traversal.item == null ? "it" : traversal.item.getText();
         var outer = variables.get(name);
         var item = declare(name, ((ReLangType.ListType) input.type()).element());
-        var header = new Label(-(++nextLabel));
+        int startIndex = body.size();
         var exhausted = label();
         var advance = label();
         var end = label();
         var test = temporary(BoolType.INSTANCE);
-        body.add(header);
         body.add(new Binary(test, "<", cursor, limit));
         body.add(new BranchUnless(test, exhausted, span(traversal)));
         body.add(new Binary(item, "element", input, cursor));
@@ -321,7 +327,7 @@ final class BytecodeLowering {
         body.add(new Jump(end));
         body.add(advance);
         body.add(new Binary(cursor, "+", cursor, constant(1L, IntType.INSTANCE)));
-        body.add(new Jump(header));
+        finishLoop(startIndex, exhausted);
         body.add(exhausted);
         body.add(new Constant(result, method.equals("find") ? ReLangNone.SINGLETON : method.equals("all")));
         body.add(end);

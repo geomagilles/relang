@@ -111,6 +111,24 @@ class DurableContinuationTest {
     }
 
     @Test
+    void routesRestoresThroughSiblingLoopsAndThenBackToTheOuterBlock() throws Exception {
+        check("""
+                let sum = 0;
+                for i in 1..=3 {
+                    if i == 2 { continue; }
+                    sum = sum + effect(i) + await pending();
+                }
+                let n = 0;
+                while n < 2 {
+                    n = n + 1;
+                    sum = sum + effect(10 + n) + await pending();
+                }
+                effect(sum + await pending());
+                """, List.of(1L, 2L, 3L, 4L, 5L), List.of(1, 1, 1, 1, 1), 42,
+                List.of(1, 3, 11, 12, 42));
+    }
+
+    @Test
     void preservesRangeBoundsAndNestedLoopCounters() throws Exception {
         check("""
                 let sum = 0;

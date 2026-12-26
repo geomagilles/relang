@@ -314,12 +314,19 @@ pairs a yield with a restore label using a module-wide site ID. A heap stack hol
 yield saves in-scope variables, earlier operands, arguments and loop counters. The matching
 branch restores those slots and consumes the resume value as the result of the suspended
 expression. A fresh process can enter that branch directly, even inside a loop or conditional.
-The compiler emits a balanced tree of branches for validated resume IDs and loop
-headers. Calls run directly when the compiler proves the entire call chain is
+The compiler emits structured Truffle loops. Normal iterations return directly
+to the loop guard. A loop with suspension sites has a single entry in its
+parent's dispatch tree. On restore, each enclosing loop routes the validated ID
+to the next block until the matching site reloads its slots and clears the ID.
+Calls run directly when the compiler proves the entire call chain is
 synchronous within 32 levels. Recursive calls, waits and commit barriers keep
-their resume points. The debugger uses Truffle source tags independently of
-the durable IDs. See the [benchmark guide](../benchmarks/README.md) to compare
-both backends.
+their resume points.
+
+[Expression folding](src/main/java/com/relang/bytecode/BytecodeExpressions.java)
+keeps adjacent single-use temporaries on the operand stack. Named variables and
+saved operands retain their logical slots. The debugger uses a separate mapping
+to the compact Truffle locals. See the [benchmark guide](../benchmarks/README.md)
+to compare both backends.
 
 The [test runner](src/test/java/com/relang/bytecode/DurableContinuationTest.java) compares
 live continuations with a new process for each resume. The native task tests both native-only

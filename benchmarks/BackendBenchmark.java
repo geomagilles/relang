@@ -30,10 +30,20 @@ public final class BackendBenchmark {
                     now();
                     n;
                     """;
+            case "range" -> """
+                    let total = 0;
+                    for i in 0..5000 { total = total + i; }
+                    checkpoint;
+                    now();
+                    total;
+                    """;
             case "handles" -> bindings("pending()") + "checkpoint; now(); " +
                     IntStream.range(0, 48).mapToObj(i -> "x" + i + ".isResolved()").collect(Collectors.joining(" or ")) + ";";
             case "calls" -> "fn inc(x: Int): Int = x + 1; let n = 0; " + "n = inc(n); ".repeat(48) + "checkpoint; now(); n;";
             case "dispatch" -> "if (false) { checkpoint; } ".repeat(96) + "checkpoint; now(); 42;";
+            case "branches" -> "let n = 96; " + IntStream.range(0, 96)
+                    .mapToObj(i -> "if (n == " + i + ") { checkpoint; } ").collect(Collectors.joining())
+                    + "checkpoint; now(); n;";
             case "locals" -> bindings("42") + "checkpoint; now(); x47;";
             default -> throw new IllegalArgumentException(name);
         };

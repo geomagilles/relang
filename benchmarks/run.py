@@ -51,7 +51,7 @@ def run(args, work):
             print(f"{backend},{target},{ms:.1f},{rss:.1f},{size}", flush=True)
 
     print("backend,workload,frames,slots,protobuf_bytes,executions_per_sec,p95_restore_us")
-    for case in ("recursive", "loop", "handles", "calls", "locals", "dispatch"):
+    for case in ("recursive", "loop", "handles", "calls", "locals", "dispatch", "range", "branches"):
         for backend in ("ast", "bytecode"):
             report(["java", "-cp", cp, "BackendBenchmark", backend, case, str(args.samples), work / "state.pb"],
                    args.forks, 5)
@@ -62,6 +62,9 @@ def run(args, work):
         for variant in ("calls-yield", "calls-direct", "locals-all", "locals-live"):
             command = ["java", "-cp", cp, "com.relang.bytecode.BytecodeExperiment", variant, str(args.samples)]
             report(command, args.forks, 4)
+        print("variant,sites,median_ns_per_entry")
+        report(["java", "-cp", cp, "com.relang.bytecode.BytecodeExperiment", "dispatch", str(args.samples)],
+               args.forks, 2)
 
 
 if __name__ == "__main__":

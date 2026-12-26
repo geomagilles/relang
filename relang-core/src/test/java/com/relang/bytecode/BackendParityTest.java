@@ -12,6 +12,56 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BackendParityTest {
     @Test
+    void optimizedGuardsPreserveLoopControlAndOperandOrder() {
+        sameValue("42", """
+                let i = 0;
+                let total = 0;
+                while i < 10 {
+                    i = i + 1;
+                    if i == 2 { continue; }
+                    if i == 5 { break; }
+                    total = total + i;
+                }
+                for j in 1..=4 { total = total + j; }
+                while total < 42 and i > 0 { total = total + 2; }
+                total;
+                """);
+        sameValue("42", """
+                let n = 20;
+                n = n + if true { n = 99; 22; } else { 0; };
+                n;
+                """);
+        sameValue("true", "let x = 1; (x & 2) == (1 & 2);");
+        sameFailure("let x: Int = none;\nwhile x < 42 { x = x + 1; }", "RL3001");
+        sameFailure("let x: Int = none;\nx = x + 1;", "RL3001");
+    }
+
+    @Test
+    void dispatchesBeforeInsideAndAfterSiblingLoops() throws Exception {
+        var source = """
+                let n = 0;
+                checkpoint;
+                while n < 2 {
+                    if false { checkpoint; }
+                    n = n + 1;
+                    checkpoint;
+                    continue;
+                }
+                for i in 1..=2 {
+                    checkpoint;
+                    n = n + i;
+                }
+                checkpoint;
+                n;
+                """;
+        for (var backend : List.of("ast", "bytecode")) {
+            SuspendedResult paused = null;
+            for (int i = 0; i < 6; i++) paused = next(backend, source, paused);
+            assertEquals("5", resume(backend, source, paused));
+        }
+    }
+
+    @Test
     void preservesEarlierReadsAndLexicalBindings() {
         sameValue("43", """
                 let x = 1;

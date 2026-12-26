@@ -1,25 +1,31 @@
 package com.relang.bytecode;
 
+import com.oracle.truffle.api.bytecode.BytecodeNode;
 import com.oracle.truffle.api.bytecode.BytecodeRootNode;
+import com.oracle.truffle.api.bytecode.ConstantOperand;
 import com.oracle.truffle.api.bytecode.ContinuationResult;
 import com.oracle.truffle.api.bytecode.GenerateBytecode;
+import com.oracle.truffle.api.bytecode.LocalAccessor;
 import com.oracle.truffle.api.bytecode.Operation;
 import com.oracle.truffle.api.bytecode.Variadic;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.FrameDescriptor;
+import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.source.SourceSection;
 import com.relang.ReLang;
+import com.relang.bytecode.BytecodePlan.BinaryKind;
 import com.relang.nodes.AwaitableHandle;
-import com.relang.nodes.ReLangMatchNode;
-import com.relang.nodes.ReLangList;
 import com.relang.nodes.ReLangFailure;
-import com.relang.nodes.ReLangPropagateNode;
-import com.relang.nodes.ReLangUnit;
+import com.relang.nodes.ReLangList;
+import com.relang.nodes.ReLangMatchNode;
 import com.relang.nodes.ReLangProduct;
 import com.relang.nodes.ReLangProductNode;
+import com.relang.nodes.ReLangPropagateNode;
 import com.relang.nodes.ReLangRecord;
 import com.relang.nodes.ReLangTypeError;
+import com.relang.nodes.ReLangUnit;
 import com.relang.nodes.RuntimeDiagnostics;
 import com.relang.nodes.ToStringNode;
 
@@ -38,13 +44,21 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     private String name;
     private final Map<Integer, Map<String, Integer>> scopes = new HashMap<>();
 
-    final void describe(BytecodePlan.Function function) {
-        name = function.name();
-        for (var op : function.body()) {
-            if (op instanceof BytecodePlan.Statement statement) {
-                scopes.put(statement.section().getCharIndex(), statement.visible());
-            }
+    final void describe(BytecodePlan.Function function, BytecodeExpressions expressions) {
+        // Only materialized slots occupy a Truffle local. Durable slot keys are unchanged.
+        var indices = new int[function.slots().size()];
+        int next = 1; // local zero holds the resume ID
+        for (var slot : function.slots()) {
+            if (expressions.get(slot) == null) indices[slot.index()] = next++;
         }
+        name = function.name();
+        BytecodePlan.operations(function.body()).forEach(op -> {
+            if (op instanceof BytecodePlan.Statement statement) {
+                var visible = new HashMap<String, Integer>();
+                statement.visible().forEach((name, slot) -> visible.put(name, indices[slot]));
+                scopes.put(statement.section().getCharIndex(), Map.copyOf(visible));
+            }
+        });
     }
 
     @Override public final String getName() { return name; }
@@ -127,8 +141,9 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     }
 
     @Operation
+    @ConstantOperand(type = long.class)
     public static final class BeforeTarget {
-        @Specialization static boolean run(long pc, long pivot) { return pc < pivot; }
+        @Specialization static boolean run(long pivot, long pc) { return pc < pivot; }
     }
 
     @Operation
@@ -207,26 +222,51 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     }
 
     @Operation
+    @ConstantOperand(type = LocalAccessor.class)
+    @ConstantOperand(type = BytecodePlan.BinaryOperator.class)
+    public static final class UpdateLocal {
+        @Specialization
+        static void run(VirtualFrame frame, LocalAccessor slot, BytecodePlan.BinaryOperator operator,
+                        Object right, @Bind BytecodeNode node) {
+            var left = slot.getObject(node, frame);
+            slot.setObject(node, frame, Binary.run(operator, left, right));
+        }
+    }
+
+    @Operation
+    @ConstantOperand(type = BytecodePlan.BinaryOperator.class)
+    @ConstantOperand(type = LocalAccessor.class)
+    @ConstantOperand(type = Object.class)
+    public static final class BinaryLocalConstant {
+        @Specialization
+        static Object run(VirtualFrame frame, BytecodePlan.BinaryOperator operator, LocalAccessor slot,
+                          Object right, @Bind BytecodeNode node) {
+            return Binary.run(operator, slot.getObject(node, frame), right);
+        }
+    }
+
+    @Operation
+    @ConstantOperand(type = BytecodePlan.BinaryOperator.class)
     public static final class Binary {
         @Specialization
         static Object run(BytecodePlan.BinaryOperator operator, Object left, Object right) {
-            var op = operator.symbol();
-            if (op.equals("element")) return ((ReLangList) left).elements().get(Math.toIntExact((long) right));
-            if (op.equals("and") || op.equals("or")) {
+            var op = operator.kind();
+            if (op == BinaryKind.ELEMENT) return ((ReLangList) left).elements().get(Math.toIntExact((long) right));
+            if (op == BinaryKind.AND || op == BinaryKind.OR) {
                 var a = (AwaitableHandle) left;
-                return a.owner().combine(op.equals("and"), a, (AwaitableHandle) right);
+                return a.owner().combine(op == BinaryKind.AND, a, (AwaitableHandle) right);
             }
-            if (op.equals("&")) return ReLangProductNode.combine(left, right);
-            if (op.equals("matches")) return ReLangMatchNode.MatchArmNode.valuesEqual(left, right);
+            if (op == BinaryKind.PRODUCT) return ReLangProductNode.combine(left, right);
+            if (op == BinaryKind.MATCHES) return ReLangMatchNode.MatchArmNode.valuesEqual(left, right);
             if (left instanceof Long a && right instanceof Long b) return integers(op, a, b);
-            if (left instanceof Number a && right instanceof Number b && !op.equals("%")) {
+            if (left instanceof Number a && right instanceof Number b && op != BinaryKind.MOD) {
                 return floats(op, a.doubleValue(), b.doubleValue());
             }
-            if (op.equals("+") && left instanceof String a && right instanceof String b) return a + b;
-            if ((op.equals("==") || op.equals("!=")) && comparable(left, right)) {
-                return op.equals("==") == left.equals(right);
+            if (op == BinaryKind.ADD && left instanceof String a && right instanceof String b) return a + b;
+            if ((op == BinaryKind.EQ || op == BinaryKind.NE) && comparable(left, right)) {
+                return (op == BinaryKind.EQ) == left.equals(right);
             }
-            throw ReLangTypeError.at(operator.location(), RuntimeDiagnostics.invalidBinaryOperands(op, left, right));
+            throw ReLangTypeError.at(operator.location(), RuntimeDiagnostics.invalidBinaryOperands(op.symbol, left, right));
         }
 
         private static boolean comparable(Object left, Object right) {
@@ -236,36 +276,36 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                     || left instanceof ReLangRecord && right instanceof ReLangRecord;
         }
 
-        private static Object floats(String op, double a, double b) {
+        private static Object floats(BinaryKind op, double a, double b) {
             return switch (op) {
-                case "+" -> a + b;
-                case "-" -> a - b;
-                case "*" -> a * b;
-                case "/" -> a / b;
-                case "<" -> a < b;
-                case "<=" -> a <= b;
-                case ">" -> a > b;
-                case ">=" -> a >= b;
-                case "==" -> a == b;
-                case "!=" -> a != b;
-                default -> throw new UnsupportedOperationException(op);
+                case ADD -> a + b;
+                case SUB -> a - b;
+                case MUL -> a * b;
+                case DIV -> a / b;
+                case LT -> a < b;
+                case LE -> a <= b;
+                case GT -> a > b;
+                case GE -> a >= b;
+                case EQ -> a == b;
+                case NE -> a != b;
+                default -> throw new UnsupportedOperationException(op.symbol);
             };
         }
 
-        private static Object integers(String op, long a, long b) {
+        private static Object integers(BinaryKind op, long a, long b) {
             return switch (op) {
-                case "+" -> a + b;
-                case "-" -> a - b;
-                case "*" -> a * b;
-                case "/" -> a / b;
-                case "%" -> a % b;
-                case "<" -> a < b;
-                case "<=" -> a <= b;
-                case ">" -> a > b;
-                case ">=" -> a >= b;
-                case "==" -> a == b;
-                case "!=" -> a != b;
-                default -> throw new UnsupportedOperationException(op);
+                case ADD -> a + b;
+                case SUB -> a - b;
+                case MUL -> a * b;
+                case DIV -> a / b;
+                case MOD -> a % b;
+                case LT -> a < b;
+                case LE -> a <= b;
+                case GT -> a > b;
+                case GE -> a >= b;
+                case EQ -> a == b;
+                case NE -> a != b;
+                default -> throw new UnsupportedOperationException(op.symbol);
             };
         }
     }
