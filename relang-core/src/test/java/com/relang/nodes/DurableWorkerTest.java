@@ -25,14 +25,13 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DurableWorkerTest {
     @TempDir Path dir;
-    private final String backend = System.getProperty("polyglot.relang.Backend", "ast");
     private final AtomicLong time = new AtomicLong(1000);
     private Consumer<DurableWorker.Boundary> fault = ignored -> {};
     private static final String REQUEST = "let h = request(\"pay\", 6 * 7, 2, 10s); await h;";
 
     private DurableWorker worker(String code, String format) {
         return new DurableWorker(new CheckpointStore(dir.resolve("state"), format), Source.create("relang", code),
-                backend, "provider-v1", time::get, event -> fault.accept(event));
+                "provider-v1", time::get, event -> fault.accept(event));
     }
 
     private static final class Crash extends RuntimeException {}
@@ -91,7 +90,7 @@ class DurableWorkerTest {
         var path = dir.resolve("state");
         var bytes = Files.readAllBytes(path);
         var calls = new AtomicInteger();
-        var other = new DurableWorker(new CheckpointStore(path, format), Source.create("relang", REQUEST), backend);
+        var other = new DurableWorker(new CheckpointStore(path, format), Source.create("relang", REQUEST));
         var id = initial.state().getAwaitedHandleId();
         assertThrows(SnapshotException.class, () -> other.dispatch(id, req -> calls.incrementAndGet()));
         assertThrows(StateCodeMismatchException.class, () -> worker(REQUEST + " ", format).load());
@@ -101,7 +100,8 @@ class DurableWorkerTest {
         for (var incompatible : List.of(header.toBuilder().setSnapshotVersion(2).build(),
                 header.toBuilder().setCodeVersion("other").build(),
                 header.toBuilder().setFrameLayout("other").build(),
-                header.toBuilder().setBackend(backend.equals("ast") ? "bytecode" : "ast").build())) {
+                header.toBuilder().setBackend("ast").build(),
+                header.toBuilder().setBackend("ast").setFrameLayout("statement-path-v1").build())) {
             var changed = state.toProto().toBuilder().setHeader(incompatible).clearChecksum();
             changed.setChecksum(SnapshotCodec.checksum(changed.build()));
             if (format.equals("protobuf")) Files.write(path, changed.build().toByteArray());

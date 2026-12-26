@@ -408,11 +408,9 @@ final class BytecodeCompiler {
                     emitValue(comparison);
                     return;
                 }
-                b.beginUnary();
-                b.emitLoadConstant(unary.operator());
+                b.beginUnary(unary.operator());
                 load(unary.input());
-                b.emitLoadConstant(unary.location());
-                b.endUnary();
+                b.endUnary(unary.location());
             }
         }
     }

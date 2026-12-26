@@ -130,7 +130,7 @@ public final class Literals {
         }
 
         // Embedded token positions are relative to the interpolation. Restore file positions
-        // before type checking so both backends report the same source range.
+        // before type checking so diagnostics refer to the original source.
         int offset = string.start.getStartIndex() + 1 + inner.codePointCount(0, start);
         int line = string.start.getLine();
         int column = string.start.getCharPositionInLine() + 1;

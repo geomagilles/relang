@@ -1,5 +1,8 @@
 # Bytecode loop and dispatch performance
 
+> Historical results with the fallback runtime. The [warmed qualification](qualification.md)
+> supersedes these measurements for the interpreter decision.
+
 Compare [Phase 5](https://github.com/geomagilles/relang/commit/057b98e2a893e813a99d7d2c0cfff5da01b6d9a0)
 with the optimized interpreter on macOS 26.5.1 arm64, GraalVM CE 25.6.5.1+2.1.
 Both runs use the same [harness](README.md) and sources, with five independent

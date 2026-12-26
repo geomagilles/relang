@@ -10,11 +10,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Stack;
 
 /**
  * Represents the state of a single stack frame for resumable execution.
- * Contains local variables and the execution path (statement indices).
+ * Stores named locals, a layout marker and a resume site.
  * <p>
  * Supports multiple serialization formats:
  * <ul>
@@ -31,33 +30,12 @@ public final class FrameState implements Serializable {
     private static final long serialVersionUID = 2L;
 
     private final HashMap<String, Object> locals;
-    private final ArrayList<Integer> executionPath;
+    private final List<Integer> executionPath;
 
-    /**
-     * Creates a new FrameState from a map of locals and a path stack.
-     *
-     * @param locals local variable values
-     * @param path   execution path as a stack of block indices
-     * @throws IllegalArgumentException if locals contain unsupported types
-     */
-    public FrameState(Map<String, Object> locals, Stack<Integer> path) {
-        this.locals = new HashMap<>();
-        validateAndCopyLocals(locals);
-        this.executionPath = new ArrayList<>(path);
-    }
-
-    /**
-     * Creates a new FrameState from a map of locals and a path list.
-     * Used for deserialization or direct construction.
-     *
-     * @param locals local variable values
-     * @param path   execution path as a list of block indices
-     * @throws IllegalArgumentException if locals contain unsupported types
-     */
     public FrameState(Map<String, Object> locals, List<Integer> path) {
         this.locals = new HashMap<>();
         validateAndCopyLocals(locals);
-        this.executionPath = new ArrayList<>(path);
+        this.executionPath = List.copyOf(path);
     }
 
     private void validateAndCopyLocals(Map<String, Object> source) {
@@ -76,23 +54,8 @@ public final class FrameState implements Serializable {
         return locals;
     }
 
-    public void pushPathIndex(int index) {
-        executionPath.add(index);
-    }
-
-    public int popPathIndex() {
-        if (executionPath.isEmpty()) {
-            return -1;
-        }
-        return executionPath.removeLast();
-    }
-
-    public boolean hasPath() {
-        return !executionPath.isEmpty();
-    }
-
     public List<Integer> getExecutionPath() {
-        return new ArrayList<>(executionPath);
+        return executionPath;
     }
 
     // ----- JSON Serialization -----
@@ -151,9 +114,7 @@ public final class FrameState implements Serializable {
             builder.putLocals(entry.getKey(), StateValueCodec.toProto(entry.getValue()));
         }
 
-        for (Integer idx : executionPath) {
-            builder.addExecutionPath(idx);
-        }
+        builder.addAllExecutionPath(executionPath);
 
         return builder.build();
     }
@@ -175,7 +136,6 @@ public final class FrameState implements Serializable {
             locals.put(entry.getKey(), StateValueCodec.fromProto(entry.getValue(), awaitableTable));
         }
 
-        List<Integer> path = new ArrayList<>(proto.getExecutionPathList());
-        return new FrameState(locals, path);
+        return new FrameState(locals, proto.getExecutionPathList());
     }
 }

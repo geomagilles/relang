@@ -8,7 +8,7 @@ import java.util.Arrays;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
-/** Compiles against the distribution under test, including the unmodified Phase 4 distribution. */
+/** Run each workload in a fresh process against the installed language. */
 public final class BackendBenchmark {
     private static String bindings(String value) {
         return IntStream.range(0, 48).mapToObj(i -> "let x" + i + " = " + value + ";\n").collect(Collectors.joining());
@@ -50,26 +50,31 @@ public final class BackendBenchmark {
     }
 
     public static void main(String[] args) throws Exception {
-        var backend = args[0];
-        var name = args[1];
-        var samples = Integer.parseInt(args[2]);
+        var name = args[0];
+        var samples = Integer.parseInt(args[1]);
+        var warmup = Integer.parseInt(args[2]);
         var file = Path.of(args[3]);
         var source = Source.create("relang", program(name));
-        try (var context = Context.newBuilder("relang").allowAllAccess(true)
-                .option("engine.WarnInterpreterOnly", "false").option("relang.Backend", backend).build()) {
+        try (var context = Context.newBuilder("relang").allowAllAccess(true).build()) {
             SuspendedResult paused = context.eval(source).asHostObject();
             var state = paused.state();
             var frames = state.framesInnermostFirst();
             var slots = frames.stream().mapToInt(frame -> frame.getLocals().size()).sum();
             Files.write(file, paused.toProtoBytes());
-            // Time executions to checkpoint separately from storage, context creation and compilation.
-            for (int i = 0; i < 80; i++) context.eval(source);
-            var start = System.nanoTime();
-            for (int i = 0; i < samples; i++) context.eval(source);
-            double rate = samples * 1e9 / (System.nanoTime() - start);
+            for (int i = 0; i < warmup; i++) context.eval(source);
+            System.err.println("BEGIN_THROUGHPUT");
+            var rates = new double[5];
+            for (int block = 0; block < rates.length; block++) {
+                var start = System.nanoTime();
+                for (int i = 0; i < samples; i++) context.eval(source);
+                rates[block] = samples * 1e9 / (System.nanoTime() - start);
+            }
+            System.err.println("END_THROUGHPUT");
+            Arrays.sort(rates);
             var elapsed = new long[samples];
             var bindings = context.getPolyglotBindings();
-            for (int i = -40; i < samples; i++) {
+            for (int i = -warmup; i < samples; i++) {
+                if (i == 0) System.err.println("BEGIN_RESTORE");
                 long[] reached = {0};
                 var begin = System.nanoTime();
                 var restored = SuspendedResult.fromProtoBytes(Files.readAllBytes(file));
@@ -85,8 +90,8 @@ public final class BackendBenchmark {
                 if (i >= 0) elapsed[i] = reached[0] - begin;
             }
             Arrays.sort(elapsed);
-            System.out.printf(java.util.Locale.ROOT, "%s,%s,%d,%d,%d,%.1f,%.1f%n", backend, name, frames.size(), slots,
-                    Files.size(file), rate, elapsed[(int) Math.ceil(samples * .95) - 1] / 1000.0);
+            System.out.printf(java.util.Locale.ROOT, "%s,%d,%d,%d,%.1f,%.1f%n", name, frames.size(), slots,
+                    Files.size(file), rates[rates.length / 2], elapsed[(int) Math.ceil(samples * .95) - 1] / 1000.0);
         }
     }
 }

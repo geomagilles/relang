@@ -1,5 +1,6 @@
 package com.relang.bytecode;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.bytecode.BytecodeNode;
 import com.oracle.truffle.api.bytecode.BytecodeRootNode;
 import com.oracle.truffle.api.bytecode.ConstantOperand;
@@ -19,15 +20,12 @@ import com.relang.bytecode.BytecodePlan.BinaryKind;
 import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ReLangList;
-import com.relang.nodes.ReLangMatchNode;
+import com.relang.nodes.ReLangNone;
 import com.relang.nodes.ReLangProduct;
-import com.relang.nodes.ReLangProductNode;
-import com.relang.nodes.ReLangPropagateNode;
 import com.relang.nodes.ReLangRecord;
 import com.relang.nodes.ReLangTypeError;
 import com.relang.nodes.ReLangUnit;
 import com.relang.nodes.RuntimeDiagnostics;
-import com.relang.nodes.ToStringNode;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -86,7 +84,11 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     @Operation
     public static final class Unwrap {
         @Specialization static Object run(BytecodeProgram program, Object value, boolean preserveNone) {
-            return ReLangPropagateNode.unwrap(value, program.handles(), preserveNone);
+            if (value instanceof ReLangNone && !preserveNone) {
+                var table = program.handles();
+                return ReLangFailure.create("ValueFailed", table.executionId(), null, table.now(), Map.of("operation", "unwrap"));
+            }
+            return value;
         }
     }
 
@@ -188,6 +190,8 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     }
 
     @Operation
+    @ConstantOperand(type = BytecodePlan.Operator.class)
+    @ConstantOperand(type = SourceSection.class, specifyAtEnd = true)
     public static final class Unary {
         @Specialization
         static Object run(BytecodePlan.Operator op, Object value, SourceSection location) {
@@ -198,7 +202,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                     if (value instanceof Double n) yield -n;
                     throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidNegation(value));
                 }
-                case STRING -> value instanceof Double d ? ToStringNode.formatDouble(d) : value.toString();
+                case STRING -> value instanceof Double d ? formatDouble(d) : value.toString();
                 case RANGE_START, RANGE_END -> {
                     if (value instanceof Long) yield value;
                     var bound = op == BytecodePlan.Operator.RANGE_START ? "start" : "end";
@@ -256,8 +260,8 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                 var a = (AwaitableHandle) left;
                 return a.owner().combine(op == BinaryKind.AND, a, (AwaitableHandle) right);
             }
-            if (op == BinaryKind.PRODUCT) return ReLangProductNode.combine(left, right);
-            if (op == BinaryKind.MATCHES) return ReLangMatchNode.MatchArmNode.valuesEqual(left, right);
+            if (op == BinaryKind.PRODUCT) return ReLangProduct.combine(left, right);
+            if (op == BinaryKind.MATCHES) return valuesEqual(left, right);
             if (left instanceof Long a && right instanceof Long b) return integers(op, a, b);
             if (left instanceof Number a && right instanceof Number b && op != BinaryKind.MOD) {
                 return floats(op, a.doubleValue(), b.doubleValue());
@@ -308,5 +312,21 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                 default -> throw new UnsupportedOperationException(op.symbol);
             };
         }
+    }
+
+    @TruffleBoundary
+    private static String formatDouble(double value) {
+        if (value == Math.floor(value) && Double.isFinite(value)) {
+            return Long.toString((long) value) + ".0";
+        }
+        return Double.toString(value);
+    }
+
+    private static boolean valuesEqual(Object a, Object b) {
+        if (a instanceof Long la && b instanceof Long lb) return la.longValue() == lb.longValue();
+        if (a instanceof Double da && b instanceof Double db) return da.doubleValue() == db.doubleValue();
+        if (a instanceof Boolean ba && b instanceof Boolean bb) return ba.booleanValue() == bb.booleanValue();
+        if (a instanceof String sa && b instanceof String sb) return sa.equals(sb);
+        return a instanceof ReLangNone && b instanceof ReLangNone;
     }
 }

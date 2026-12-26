@@ -5,7 +5,7 @@ package com.relang.nodes;
  * from different source code than what is currently being executed.
  * <p>
  * This prevents subtle bugs from mismatched execution paths, variable names,
- * or statement indices that would occur if code changed between suspend and resume.
+ * or resume sites that would occur if code changed between suspend and resume.
  */
 public class StateCodeMismatchException extends RuntimeException {
 

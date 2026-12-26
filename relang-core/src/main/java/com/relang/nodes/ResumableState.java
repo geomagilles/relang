@@ -24,6 +24,8 @@ import java.util.List;
 public class ResumableState implements Serializable {
     private static final long serialVersionUID = 4L;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
+    private static final String BACKEND = "bytecode";
+    private static final String FRAME_LAYOUT = "named-sites-v2";
     public static final String DEFAULT_BINDINGS = "relang-builtins-v1";
     private final ArrayList<FrameState> frames = new ArrayList<>();
     private String sourceHash;
@@ -60,12 +62,6 @@ public class ResumableState implements Serializable {
     public boolean isEmpty() { return frames.isEmpty(); }
     public int getFrameCount() { return frames.size(); }
 
-    public void verifySourceHash(String source) {
-        if (!computeSourceHash(source).equals(sourceHash)) {
-            throw new StateCodeMismatchException("[RL3006] Source code has changed since suspension. Use the original source.");
-        }
-    }
-
     private ByteString continuationHash() {
         var builder = ResumableStateProto.newBuilder();
         for (var frame : frames) builder.addFrames(frame.toProto());
@@ -77,15 +73,7 @@ public class ResumableState implements Serializable {
         return computeSourceHash(RuntimeIdentity.VERSION + ":" + sourceDigest + ":" + bindings);
     }
 
-    private static String layout(String backend) {
-        return switch (backend) {
-            case "ast" -> "statement-path-v1";
-            case "bytecode" -> "named-sites-v2";
-            default -> throw new SnapshotException(null, "Unknown backend");
-        };
-    }
-
-    public void capture(String sourceDigest, String backend, String bindings, SnapshotHeader previous,
+    public void capture(String sourceDigest, String bindings, SnapshotHeader previous,
                         AwaitableTable table, Object terminal) {
         sourceHash = sourceDigest;
         terminalResult = terminal;
@@ -94,7 +82,7 @@ public class ResumableState implements Serializable {
         var lifecycle = terminal instanceof ReLangFailure ? "FAILED" : terminal != null ? "COMPLETED"
                 : automatic ? "COMMIT" : awaitedHandleId == null ? "CHECKPOINT" : "WAITING";
         var builder = previous == null ? SnapshotHeader.newBuilder().setSnapshotVersion(1)
-                .setBackend(backend).setFrameLayout(layout(backend)).setBindingVersion(bindings)
+                .setBackend(BACKEND).setFrameLayout(FRAME_LAYOUT).setBindingVersion(bindings)
                 .setCodeVersion(codeVersion(sourceDigest, bindings)).setExecutionId(table.executionId()).setCreatedAt(time)
                 : previous.toBuilder();
         header = builder.setCapturedAt(time).setStateVersion(Math.incrementExact(builder.getStateVersion()))
@@ -108,14 +96,21 @@ public class ResumableState implements Serializable {
         header = next.build();
     }
 
-    public void verify(String source, String backend, String bindings) {
-        verifySourceHash(source);
+    public void verify(String source, String bindings) {
+        verifyModule(computeSourceHash(source), bindings);
+        validate();
+    }
+
+    /** Check the identity of the compiled program before interpreting its saved site IDs. */
+    public void verifyModule(String expectedSourceHash, String bindings) {
+        if (!expectedSourceHash.equals(sourceHash)) {
+            throw new StateCodeMismatchException("[RL3006] Source code has changed since suspension. Use the original source.");
+        }
         require(header != null, "Legacy snapshot");
-        require(header.getBackend().equals(backend) && header.getFrameLayout().equals(layout(backend)),
+        require(header.getBackend().equals(BACKEND) && header.getFrameLayout().equals(FRAME_LAYOUT),
                 "Incompatible checkpoint layout");
         require(header.getCodeVersion().equals(codeVersion(sourceHash, bindings)), "Incompatible compiled module");
         require(header.getBindingVersion().equals(bindings), "Incompatible host bindings");
-        validate();
     }
 
     private void require(boolean valid, String reason) {
@@ -126,7 +121,7 @@ public class ResumableState implements Serializable {
         require(StateValueCodec.findUnsupported(value, awaitableTable) == null, "Unsupported value or foreign handle");
     }
 
-    void validate() {
+    public void validate() {
         require(header != null && header.getSnapshotVersion() == 1, "Unsupported snapshot version");
         require(header.getStateVersion() > 0 && !header.getExecutionId().isBlank() && sourceHash != null
                 && header.getExecutionId().equals(awaitableTable.executionId()), "Invalid execution identity");

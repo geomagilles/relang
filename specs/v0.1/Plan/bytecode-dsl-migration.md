@@ -1,8 +1,9 @@
 # Migrating ReLang to the Truffle Bytecode DSL
 
-**Recommendation.** Keep the AST default and bytecode opt-in. Both backends pass
-the local worker crash tests. Hold Phase 6 until the [follow-up measurements](../../../benchmarks/loop-dispatch.md)
-meet the agreed operating budgets on representative workloads. Require [snapshot review](Governance/08-snapshot-v1.md) before
+**Decision.** Use the Truffle Bytecode DSL for all new executions. The
+[architecture decision](Governance/09-interpreter.md) records the qualification,
+tradeoffs and rollback procedure. The runtime has one compiler and one checkpoint
+layout. Keep existing executions on their original binaries. Require [snapshot review](Governance/08-snapshot-v1.md) before
 merging the format change. Production providers still need to demonstrate how they
 reconcile uncertain outcomes under the [durable runtime contract](Governance/01-runtime-contract.md).
 The [canonical draft](../relang-spec-v0.1-canonique.md) and
@@ -11,16 +12,15 @@ The [canonical draft](../relang-spec-v0.1-canonique.md) and
 ## What the experiment established
 
 [PR #19](https://github.com/geomagilles/relang/pull/19) replaces the instruction
-scan from [PR #18](https://github.com/geomagilles/relang/pull/18). Phase 2 moves the backend into
-`relang-core`. [Select it per polyglot context](../../../relang-core/README.md#experimental-bytecode-dsl-backend)
-with `relang.Backend=bytecode`. The interpreter, launcher and compiler default to the AST.
+scan from [PR #18](https://github.com/geomagilles/relang/pull/18). Phase 2 brought bytecode lowering into
+`relang-core`. The interpreter, launcher and compiler now share the same pipeline.
 The external effect probe stays in the test source set.
 
 | Question | Evidence | Remaining limit |
 |---|---|---|
 | Can the compiler select a resume point itself? | Each potentially suspending call, `await` and checkpoint gets a generated save operation and matching restore label. | IDs depend on the source and the compiler's slot layout. |
 | Can a caller survive a second suspension in a callee? | Recursive tests retain the unresumed callers. The combined range and recursion example suspends four times and returns 110. | A separate Protobuf test restores 3,002 bytecode frames. Spawn recovery remains open. |
-| Can another process restore the checkpoint? | Eleven scenarios exercise 36 resumes per mode across fresh JVMs, native processes and alternating JVM/native processes. | Tested locally on macOS arm64 with GraalVM CE 25.6.5.1. The native runner is experimental. |
+| Can another process restore the checkpoint? | Eleven scenarios exercise 36 resumes per mode across fresh JVMs, native processes and alternating JVM/native processes. | Tested locally on macOS arm64 with GraalVM CE 25.6.5.1. The effect probe is test-only. |
 | Are earlier effects repeated? | Each restart matches the live continuation's effect log at every suspension and the expected final sequence and value. | The probe appends to a file. It cannot establish delivery guarantees for an external service. |
 | What gets rejected? | Tests reject modified source, legacy or future formats, wrong builds, bindings and backends, corrupt state and stale writes. | Each execution needs its original build. Host adapters must version their own bindings. |
 | What if a worker dies during a send? | Across 16 crash boundaries a controlled provider records one physical send, one effect and one result consumed. | Recovery can wait indefinitely if the provider cannot confirm a receipt or invalidate an attempt. |
@@ -28,17 +28,15 @@ The external effect probe stays in the test source set.
 Run from the repository root with the [matching toolchain](../../../README.md#prerequisites).
 
 ```sh
-./gradlew :relang-core:test :relang-core:bytecodeTest \
-          :relang-native:test :relang-native:bytecodeTest :relang-core:nativeBytecodeTest \
+./gradlew :relang-core:test :relang-native:test :relang-core:nativeBytecodeTest \
           :relang-lsp:test :relang-compiler:test
 ```
 
-The `test` and `bytecodeTest` tasks run the same corpus with the default and opt-in
-backend respectively. Both are part of `check`. The [restart suite](../../../relang-core/src/test/java/com/relang/bytecode/DurableContinuationTest.java)
+The [restart suite](../../../relang-core/src/test/java/com/relang/bytecode/DurableContinuationTest.java)
 uses live `continueWith` calls as its reference. The separate `nativeBytecodeTest` task
 runs its 14 tests, including native-only and alternating JVM/native restarts. The
 [native interpreter suite](../../../relang-native/src/test/java/com/relang/NativeInterpreterTest.java)
-also checks the selected backend through the actual `relang` executable.
+also checks checkpoint compatibility through the actual `relang` executable.
 
 ## How a checkpoint works today
 
@@ -118,14 +116,12 @@ The initial log is `2, 3`. With answer 7, `pay` returns 10 and the caller comput
 
 ### 0. Establish the baseline — historical measurements unavailable
 
-Both backends now return 42 for `let x = await pending(); x;` and
+The interpreter returns 42 for `let x = await pending(); x;` and
 `let h = pending(); let x = await h; x;` when the host supplies 42. A regression test
 covers the AST bug that previously recreated the inline handle.
 
-Phase 0 recorded no performance numbers. The [benchmark harness](../../../benchmarks/README.md)
-compares the unchanged Phase 4 build with Phase 5 and runs both interpreters on the
-same sources. This allows comparisons with the preceding commit on this branch
-and isolates the effect of backend selection within a build.
+Phase 0 recorded no performance numbers. The [first comparison](../../../benchmarks/results.md)
+used Phase 4. Phase 5b repeated the workloads with Truffle guest compilation enabled.
 
 ### 1. Generate resume points — feasibility demonstrated
 
@@ -138,36 +134,32 @@ Revisit the design if resumption ever requires scanning instructions or persisti
 ### 2. Share the frontend — implemented
 
 [ReLang.parse](../../../relang-core/src/main/java/com/relang/ReLang.java) parses and checks the
-source once. The AST builder consumes the checked tree by default. Bytecode lowering uses
+source once. Bytecode lowering uses
 the same tree, resolved signatures and expression types. The [typed plan](../../../relang-core/src/main/java/com/relang/bytecode/BytecodePlan.java)
 records evaluation order, branches, source spans and the slots saved at each suspension.
 The checker validates argument bindings and parses embedded expressions in strings
-for both backends. There is no per-function fallback.
+before lowering.
 
 **Exit criterion met.** [Integration tests](../../../relang-core/src/test/java/com/relang/bytecode/BytecodeBackendTest.java)
-compare syntax and type diagnostics including source locations. A typed function calls
+verify syntax and type diagnostics including source locations. A typed function calls
 `twice` and awaits twice in one expression. With inputs 5 and 11 the outer call returns 42
 across fresh polyglot contexts and Protobuf round trips, using only ReLang builtins.
 Three separate native interpreter processes give the same result.
-Both backends reject the other backend's checkpoint layout.
+The current interpreter rejects the old AST layout.
 
 ### 3. Reach language parity — shared corpus passes
 
-Both backends implement primitives, lexical scope, control flow, named and default
+The interpreter implements primitives, lexical scope, control flow, named and default
 arguments, short-circuiting, records, products, pattern matching and builtins. The
-[parity tests](../../../relang-core/src/test/java/com/relang/bytecode/BackendParityTest.java)
-compare values, evaluation order, failure messages and locations. They also restore
-interruptions inside loops, arguments and nested calls. Both backends now report a
-guest diagnostic when an awaited value has an invalid operand type. The AST saves
-completed operands and loop progress. The bytecode driver handles recursive calls on the heap.
+[execution tests](../../../relang-core/src/test/java/com/relang/bytecode/ExecutionSemanticsTest.java)
+check values, evaluation order, failure messages and locations. They also restore
+interruptions inside loops, arguments and nested calls. Invalid dynamic operands produce guest diagnostics.
+The bytecode driver handles recursive calls on the heap.
 A test suspends `sum(3000)`, serializes 3,002 frames and resumes with 1 to return 4,501,501.
 
-**S4 decision.** Proceed with durability testing. The shared corpus passes on both
-backends with no unexplained differences in the covered cases. The restart probes also
-check effect order across suspended defaults, records, products and interpolations.
-Keep the AST default while snapshot compatibility, failure recovery and runtime costs
-remain open. Use the matching build to resume existing runs, including AST runs whose
-saved operands or lexical slots may differ across builds.
+**S4 decision.** Both interpreters passed the shared corpus before consolidation.
+Restart probes check effect order across suspended defaults, records, products
+and interpolations.
 
 ### 4. Qualify durability — S5 and S6, local worker implemented
 
@@ -199,15 +191,15 @@ before expanding these results to distributed storage or real providers.
 ### 5. Verify tooling and operating costs — implemented, rollout on hold
 
 **Tooling.** The [launcher](../../../relang-core/README.md#debugging-a-program)
-starts the Chrome inspector on a local port for either interpreter. Source statements
+starts the Chrome inspector on a local port for JVM and native executables. Source statements
 report the function, UTF-16 position and visible lexical bindings. Tests cover
 shadowing, stepping into an expression body, stepping over a nested call, attaching
 after a checkpoint and resuming a 22-frame recursive wait after detaching. The
 [LSP session test](../../../relang-lsp/src/test/java/com/relang/lsp/InterpreterDiagnosticsTest.java)
-compares a diagnostic and its position with both interpreters and checks that an edit
+compares a diagnostic and its position with the interpreter and checks that an edit
 clears the error. Tests run the actual JVM and native launchers and the
 [binaries generated by relangc](../../../relang-compiler/src/test/java/com/relang/compiler/CompiledProgramTest.java).
-Selecting the wrong backend for a compiled program leaves its checkpoint intact.
+Compiled programs persist terminal state after a Protobuf resume.
 
 **Debugger limits.** Source tags and local indexes serve live inspection only.
 Checkpoint reconstruction still uses compiler-assigned IDs and named slots.
@@ -237,14 +229,40 @@ feed the next operation directly. The compiler resolves binary operators once
 and retains the original location for dynamic errors. The [follow-up benchmark](../../../benchmarks/loop-dispatch.md)
 compares the same eight programs with Phase 5. While loop throughput rose
 4.14× and median time to enter one of 96 resume sites fell 50.8%. Range
-throughput still trailed the current AST by 27.1% and restoring 48 handles
-took 11.4% longer at p95. Confirm those results on deployment hardware before
-enabling bytecode for new executions.
+throughput still trailed the AST by 27.1% and restoring 48 handles
+took 11.4% longer at p95. These runs used the fallback runtime.
 
-### 6. Roll out and retain a rollback path
+### 5b. Qualify compiled execution — complete locally
 
-Enable bytecode for selected new executions, then expand only after the preceding checks
-pass. Compare traces with controlled providers in CI. Never run both backends against
-real effects for comparison. Roll back by routing new executions to AST and retaining
-the exact build for each in-flight execution. Retire a build only after those executions
-finish or an explicit migration produces separately validated compatible state.
+The [warmed measurements](../../../benchmarks/qualification.md) use the optimizing
+runtime. Truffle compilation traces distinguish the guest from the host driver.
+All eight bytecode workloads reached Tier 2. Seven AST workloads qualified.
+The 48-handle AST exceeded the code size limit. All comparable bytecode throughput
+medians improved. The while restore p95 exceeded the proposed regression budget
+in the first run. A longer paired comparison measured an 8.4% increase.
+Repeat on deployment hardware before rollout.
+
+### 6. Select one architecture — Bytecode DSL
+
+[ADR 09](Governance/09-interpreter.md) selects bytecode based on explicit operand
+capture, bounded host stack usage, durable recovery and guest compilation.
+It separates the code decision from production deployment approval.
+
+### 7. Consolidate — implemented
+
+The AST builder, executable AST nodes, function registry, backend option and
+second test matrix are gone. The parser, checker, compiler and worker share a
+single execution path. The format 1 header retains the interpreter and layout
+fields so incompatible snapshots fail closed. There is no checkpoint translator.
+
+### 8. Stabilize — ongoing release checks
+
+- Run the full corpus, native launchers, mixed-process recovery, debugger and
+  controlled crash checks on each release candidate.
+- Rerun the warmed benchmarks. Investigate compilation failures and latency
+  regressions before expanding deployment.
+- Keep the exact original executable, source and host bindings for each active
+  execution. Verify that the new build refuses an older snapshot without writing
+  to it and that the original build can finish it.
+- Complete snapshot review and provider reconciliation checks before production
+  rollout. Never duplicate external effects for a comparison.

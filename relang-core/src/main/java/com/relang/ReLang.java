@@ -1,34 +1,20 @@
 package com.relang;
 
 import com.oracle.truffle.api.CallTarget;
-import com.oracle.truffle.api.Option;
-import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.TruffleLanguage;
-import com.oracle.truffle.api.frame.FrameDescriptor;
-import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.debug.DebuggerTags;
 import com.oracle.truffle.api.instrumentation.ProvidedTags;
 import com.oracle.truffle.api.instrumentation.StandardTags;
 import com.oracle.truffle.api.nodes.Node;
-import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.source.SourceSection;
 import com.relang.bytecode.BytecodeProgram;
 import com.relang.diagnostics.InlineDiagnosticRenderer;
 import com.relang.nodes.ReLangMetaType;
-import com.relang.nodes.ReLangSuspendException;
-import com.relang.nodes.ResumableState;
-import com.relang.nodes.SuspendedResult;
 import com.relang.parser.ReLangDiagnosticTruffleException;
 import com.relang.parser.ReLangSyntaxException;
 import com.relang.parser.ReLangTypeCheckException;
-import com.relang.parser.ReLangTruffleParser;
 import com.relang.parser.ReLangTypeChecker;
 import com.relang.parser.TypeError;
-import org.graalvm.options.OptionCategory;
-import org.graalvm.options.OptionDescriptors;
-import org.graalvm.options.OptionKey;
-import org.graalvm.options.OptionStability;
-import org.graalvm.options.OptionType;
 
 @TruffleLanguage.Registration(id = ReLang.ID, name = "ReLang", defaultMimeType = "application/x-relang", characterMimeTypes = "application/x-relang")
 @ProvidedTags({StandardTags.ExpressionTag.class, StandardTags.StatementTag.class,
@@ -37,25 +23,9 @@ import org.graalvm.options.OptionType;
 public final class ReLang extends TruffleLanguage<ReLangContext> {
     static final String ID = "relang";
 
-    enum Backend { AST, BYTECODE }
-
-    @Option(name = "Backend", category = OptionCategory.USER, stability = OptionStability.STABLE,
-            help = "Select the interpreter backend (ast or experimental bytecode).")
-    static final OptionKey<Backend> BACKEND = new OptionKey<>(Backend.AST, new OptionType<>("Backend", value ->
-            switch (value) {
-                case "ast" -> Backend.AST;
-                case "bytecode" -> Backend.BYTECODE;
-                default -> throw new IllegalArgumentException("Expected ast or bytecode for relang.Backend");
-            }));
-
-    @Override
-    protected OptionDescriptors getOptionDescriptors() {
-        return new ReLangOptionDescriptors();
-    }
-
     @Override
     protected ReLangContext createContext(Env env) {
-        return new ReLangContext(this, env);
+        return new ReLangContext(env);
     }
 
     @Override
@@ -70,17 +40,8 @@ public final class ReLang extends TruffleLanguage<ReLangContext> {
     @Override
     protected CallTarget parse(ParsingRequest request) {
         var source = request.getSource();
-        var context = ReLangContext.get(null);
         try {
-            var checked = ReLangTypeChecker.parseAndCheck(source);
-            if (context.getEnv().getOptions().get(BACKEND) == Backend.BYTECODE) {
-                return BytecodeProgram.compile(this, checked);
-            }
-
-            var functions = ReLangTruffleParser.buildTruffleNodes(this, checked);
-            context.getFunctionRegistry().putAll(functions);
-            var entry = functions.get("");
-            return new TopLevelRootNode(this, entry.callTarget(), source.getCharacters().toString()).getCallTarget();
+            return BytecodeProgram.compile(this, ReLangTypeChecker.parseAndCheck(source));
         } catch (ReLangSyntaxException e) {
             if (LspDiagnosticsHelper.isLspRequest()) throw toTruffleSyntaxError(request, e);
             throw e;
@@ -144,58 +105,6 @@ public final class ReLang extends TruffleLanguage<ReLangContext> {
         @Override
         public SourceSection getSourceSection() {
             return sourceSection;
-        }
-    }
-
-    /**
-     * Top-level wrapper that catches ReLangSuspendException and converts it to SuspendedResult.
-     */
-    private static class TopLevelRootNode extends RootNode {
-        @Override public boolean isInternal() { return true; }
-
-        private final RootCallTarget entryPoint;
-        private final String source;
-        private final String sourceHash;
-
-        TopLevelRootNode(ReLang language, RootCallTarget entryPoint, String source) {
-            super(language, FrameDescriptor.newBuilder().build());
-            this.entryPoint = entryPoint;
-            this.source = source;
-            this.sourceHash = ResumableState.computeSourceHash(source);
-        }
-
-        @Override
-        public Object execute(VirtualFrame frame) {
-            ReLangContext context = ReLangContext.get(this);
-
-            // On resume, restore the awaitable table from the saved state
-            ResumableState resumeState = context.getResumptionState();
-            context.begin(resumeState);
-            if (resumeState != null) {
-                resumeState.verify(source, "ast", context.bindings());
-                // AST paths contain only non-negative statement indices.
-                for (var saved : resumeState.framesInnermostFirst()) {
-                    if (saved.getExecutionPath().stream().anyMatch(index -> index < 0)) {
-                        throw new IllegalArgumentException("Incompatible checkpoint layout for the AST backend");
-                    }
-                }
-                if (resumeState.closed()) throw new IllegalArgumentException("Execution already closed");
-                var table = context.getAwaitableTable();
-                if (table.blocked() || resumeState.getAwaitedHandleId() != null
-                        && table.get(resumeState.getAwaitedHandleId()).isPending()) {
-                    return context.getEnv().asGuestValue(new SuspendedResult(resumeState));
-                }
-            }
-
-            try {
-                return context.finish(entryPoint.call());
-            } catch (ReLangSuspendException e) {
-                var state = e.getState();
-                state.setAwaitedHandleId(e.getAwaitedHandleId());
-                state.capture(sourceHash, "ast", context.bindings(), resumeState == null ? null : resumeState.header(),
-                        context.getAwaitableTable(), null);
-                return context.getEnv().asGuestValue(new SuspendedResult(state));
-            }
         }
     }
 }

@@ -43,7 +43,7 @@ class GoldenRecoveryTest {
         var out = dir.resolve("worker.log");
         var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-ea", "-cp", System.getProperty("relang.test.classpath"), RecoveryProcess.class.getName(),
-                dir.toString(), System.getProperty("polyglot.relang.Backend", "ast"), format, fault)
+                dir.toString(), format, fault)
                 .redirectErrorStream(true).redirectOutput(out.toFile()).start();
         if (!process.waitFor(30, TimeUnit.SECONDS)) {
             process.destroyForcibly();

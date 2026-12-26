@@ -1,5 +1,6 @@
 package com.relang.bytecode;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.bytecode.ContinuationResult;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -10,7 +11,6 @@ import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.FrameState;
 import com.relang.nodes.ReLangBytes;
-import com.relang.nodes.ReLangDurableBuiltin;
 import com.relang.nodes.ReLangDuration;
 import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ReLangJson;
@@ -35,18 +35,16 @@ public final class BytecodeProgram {
     static final int FRAME_VERSION = -2;
     private final ArrayDeque<ContinuationResult> callers = new ArrayDeque<>();
     private String bindings = ResumableState.DEFAULT_BINDINGS;
-    private final String source;
     private final String sourceHash;
     private final BytecodeCompiler.Program program;
     private final AwaitableTable handles;
     private int debugDepth;
 
     BytecodeProgram(String source, BytecodeCompiler.Program program, AwaitableTable handles) {
-        this(source, ResumableState.computeSourceHash(source), program, handles);
+        this(program, ResumableState.computeSourceHash(source), handles);
     }
 
-    private BytecodeProgram(String source, String sourceHash, BytecodeCompiler.Program program, AwaitableTable handles) {
-        this.source = source;
+    private BytecodeProgram(BytecodeCompiler.Program program, String sourceHash, AwaitableTable handles) {
         this.sourceHash = sourceHash;
         this.program = program;
         this.handles = handles == null ? new AwaitableTable() : handles;
@@ -63,10 +61,16 @@ public final class BytecodeProgram {
 
             @Override
             public Object execute(VirtualFrame frame) {
+                return drive();
+            }
+
+            // Keep checkpoint I/O and host bindings outside the compiled guest roots.
+            @TruffleBoundary
+            private Object drive() {
                 var context = ReLangContext.get(this);
                 var state = context.getResumptionState();
                 context.begin(state);
-                var run = new BytecodeProgram(source, sourceHash, program, context.getAwaitableTable());
+                var run = new BytecodeProgram(program, sourceHash, context.getAwaitableTable());
                 run.bindings = context.bindings();
                 var result = state == null ? run.start() : run.resume(state);
                 if (result instanceof ContinuationResult) {
@@ -82,9 +86,11 @@ public final class BytecodeProgram {
 
     AwaitableTable handles() { return handles; }
 
+    @TruffleBoundary
     Object invoke(String name, Object[] args) {
         return switch (name) {
-            case "timer", "request" -> ReLangDurableBuiltin.invoke(handles, name, args, 2);
+            case "timer" -> handles.timer(args[2]);
+            case "request" -> handles.request((String) args[2], args[3], (long) args[4], (ReLangDuration) args[5]);
             case "pending" -> handles.pending();
             case "resolved" -> handles.resolved(args[2]);
             case "now" -> new ReLangTimestamp(handles.now());
@@ -145,7 +151,7 @@ public final class BytecodeProgram {
         var reason = saveFrame((ContinuationResult) pending, state);
         state.automatic(reason == DurableRoot.Manual.COMMIT);
         state.setAwaitedHandleId(reason instanceof DurableRoot.Waiting wait ? wait.handle().getId() : null);
-        state.capture(sourceHash, "bytecode", bindings, state.header(), handles, null);
+        state.capture(sourceHash, bindings, state.header(), handles, null);
         return state;
     }
 
@@ -160,9 +166,9 @@ public final class BytecodeProgram {
 
     Object resume(ResumableState state) {
         if (state.getSourceHash() == null) throw new IllegalArgumentException("Missing source hash");
-        state.verifySourceHash(source);
+        state.verifyModule(sourceHash, bindings);
         validateStack(state);
-        state.verify(source, "bytecode", bindings);
+        state.validate();
         if (state.closed()) throw new IllegalArgumentException("Execution already closed");
         if (handles.blocked()) return state;
         Object result = ReLangUnit.SINGLETON;
@@ -175,7 +181,7 @@ public final class BytecodeProgram {
         }
         while (!state.isEmpty() && !(result instanceof ContinuationResult)) {
             var saved = state.popFrame();
-            int site = saved.popPathIndex();
+            int site = saved.getExecutionPath().getLast();
             var point = program.points().get(site);
             var slots = point.site().saved();
             var args = new Object[slots.size() + 3];

@@ -1,5 +1,6 @@
 package com.relang.nodes;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.library.ExportLibrary;
@@ -58,6 +59,7 @@ public class AwaitableHandle implements TruffleObject, Serializable {
         this.operation = operation;
     }
 
+    @TruffleBoundary
     public Object member(String name) {
         return switch (name) {
             case "id" -> id;

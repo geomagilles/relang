@@ -204,7 +204,7 @@ final class BytecodeLowering {
 
     private void range(StatementContext statement, String name, List<ExprContext> bounds,
                        BlockContext block, boolean inclusive, Slot result) {
-        // The AST evaluates both bounds before checking their types.
+        // Evaluate both bounds before checking their types.
         var start = retain(bounds.getFirst());
         var end = expression(bounds.getLast());
         operands.removeLast();
@@ -486,7 +486,7 @@ final class BytecodeLowering {
     }
 
     private SourceSection location(ParserRuleContext ctx) {
-        // The AST attributes a standalone expression to its enclosing statement.
+        // Attribute a standalone expression to its enclosing statement.
         while (ctx.getParent() instanceof ExprParenContext || ctx.getParent() instanceof StatementExprContext) {
             ctx = ctx.getParent();
         }
@@ -500,9 +500,9 @@ final class BytecodeLowering {
 
     private ReLangTypeCheckException unsupported(ParserRuleContext ctx) {
         var token = ctx.start;
-        var error = new TypeError(DiagnosticCodes.UNSUPPORTED_BACKEND, token.getLine(), token.getCharPositionInLine(),
-                "The bytecode backend does not support this construct", token.getText(),
-                "Use the default AST backend for this program.");
+        var error = new TypeError(DiagnosticCodes.UNSUPPORTED_CONSTRUCT, token.getLine(), token.getCharPositionInLine(),
+                "Unsupported language construct", token.getText(),
+                null);
         var source = checked.source();
         return new ReLangTypeCheckException(List.of(error), source.getName(), source.getCharacters().toString());
     }

@@ -51,7 +51,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private Scope currentScope = new Scope(null);
     private ReLangType currentFunctionReturnType = null;
     private boolean insideLoop = false;
-    private boolean canSuspend;
     private boolean inPredicate;
     private final Set<String> signalTypes = new HashSet<>();
 
@@ -173,7 +172,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             throw new ReLangTypeCheckException(errors, source.getName(), source.getCharacters().toString());
         }
         return new CheckedSource(source, tree, checker.types, checker.functionSignatures,
-                checker.templates, checker.argumentIndices, checker.canSuspend);
+                checker.templates, checker.argumentIndices);
     }
 
     /**
@@ -726,7 +725,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     private ReLangType coordinate(ReLangParser.ExprContext ctx, String kind, ReLangParser.ExprContext left,
                                   ReLangParser.ExprContext right, ReLangType.AwaitableType a, ReLangType.AwaitableType b) {
-        canSuspend = true;
         var children = new ArrayList<ReLangType>();
         var shape = shapes.get(left);
         if (shape != null && shape.kind().equals(kind)) children.addAll(shape.children());
@@ -743,7 +741,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     @Override
     public ReLangType visitExprReceive(ReLangParser.ExprReceiveContext ctx) {
-        canSuspend = true;
         shapes.put(ctx, Shape.primitive());
         var name = ctx.ID().getText();
         if (!signalTypes.contains(name)) addError(ctx, TypeDiagnostics.unknownType(name));
@@ -764,7 +761,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     public ReLangType visitExprHandleMethod(ReLangParser.ExprHandleMethodContext ctx) {
         var type = visit(ctx.expr());
         var name = ctx.ID().getText();
-        canSuspend = true;
         if (type instanceof ReLangType.AwaitableType handle) {
             switch (name) {
                 case "isResolved", "isSucceeded", "isFailed" -> { return ReLangType.BoolType.INSTANCE; }
@@ -840,9 +836,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
         if (sig.declarationRange() == null && sig.returnType() instanceof ReLangType.AwaitableType) {
             shapes.put(ctx, Shape.primitive());
-            canSuspend = true;
         }
-        if (funcName.equals("now")) canSuspend = true;
         var expectedSignature = signatureFor(sig);
         var callArgs = ctx.callArguments() != null ? ctx.callArguments().callArg() : List.<ReLangParser.CallArgContext>of();
         var argCount = callArgs.size();
@@ -957,7 +951,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     @Override
     public ReLangType visitExprAwait(ReLangParser.ExprAwaitContext ctx) {
-        canSuspend = true;
         var inner = visit(ctx.expr());
         if (inPredicate) addError(ctx, TypeDiagnostics.awaitInPredicate());
         if (inner instanceof ReLangType.AwaitableType awaitable) {
@@ -1238,7 +1231,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     @Override
     public ReLangType visitStatementCheckpoint(ReLangParser.StatementCheckpointContext ctx) {
-        canSuspend = true;
         return ReLangType.UnitType.INSTANCE;
     }
 

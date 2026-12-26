@@ -68,13 +68,12 @@ public final class FileRunner {
     /** The native interpreter and compiled programs share the same fenced checkpoint protocol. */
     public static int execute(Source source, Context.Builder builder, String input, String output, String format) {
         try {
-            var backend = System.getProperty("polyglot.relang.Backend", "ast");
             var loaded = input == null ? null : new CheckpointStore(Path.of(input), format).read();
             if (output != null) {
                 var store = new CheckpointStore(Path.of(output), format);
-                var worker = new DurableWorker(store, source, backend);
+                var worker = new DurableWorker(store, source);
                 if (loaded != null && !Path.of(input).toAbsolutePath().normalize().equals(Path.of(output).toAbsolutePath().normalize())) {
-                    loaded.state().verify(source.getCharacters().toString(), backend, com.relang.nodes.ResumableState.DEFAULT_BINDINGS);
+                    loaded.state().verify(source.getCharacters().toString(), com.relang.nodes.ResumableState.DEFAULT_BINDINGS);
                     store.commit(null, loaded.state());
                 } else if (loaded == null && Files.exists(Path.of(output))) {
                     throw new IOException("State file already exists. Use --state-in to resume.");
@@ -90,7 +89,7 @@ public final class FileRunner {
             try (var context = builder.build()) {
                 if (loaded != null) {
                     var state = loaded.state();
-                    state.verify(source.getCharacters().toString(), backend, com.relang.nodes.ResumableState.DEFAULT_BINDINGS);
+                    state.verify(source.getCharacters().toString(), com.relang.nodes.ResumableState.DEFAULT_BINDINGS);
                     if (state.closed()) {
                         System.out.println("Result: " + state.terminalResult());
                         return ExitCodes.OK;
