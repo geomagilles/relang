@@ -7,6 +7,7 @@ import com.oracle.truffle.api.library.ExportMessage;
 
 import java.io.Serial;
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.Arrays;
 
 /**
@@ -71,5 +72,14 @@ public final class ReLangProduct implements TruffleObject, Serializable {
         }
         sb.append(")");
         return sb.toString();
+    }
+
+    public static ReLangProduct combine(Object left, Object right) {
+        var values = new ArrayList<>();
+        if (left instanceof ReLangProduct product) values.addAll(Arrays.asList(product.components));
+        else values.add(left);
+        if (right instanceof ReLangProduct product) values.addAll(Arrays.asList(product.components));
+        else values.add(right);
+        return new ReLangProduct(values.toArray());
     }
 }

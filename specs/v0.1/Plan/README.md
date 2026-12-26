@@ -4,9 +4,10 @@ This folder contains an S1 to S11 execution plan organized by feature, with enou
 
 ## Architecture baseline
 
-- The classic Truffle AST remains the production interpreter. Follow the
-  [Bytecode DSL migration plan](bytecode-dsl-migration.md) to evaluate the
-  second backend at S4 and qualify durable recovery at S5 before a default switch.
+- The Truffle Bytecode DSL is the only interpreter for new executions.
+  See [ADR 09](Governance/09-interpreter.md) for the architecture and rollback
+  procedure and the [migration plan](bytecode-dsl-migration.md) for the evidence.
+  Earlier sprint descriptions of AST nodes are historical.
 - Execution model: snapshot-first, without full application replay.
 - Durability: introduced early (S5) and extended later.
 - Priority normative contract:

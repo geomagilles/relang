@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class InterpreterDiagnosticsTest {
     @Test
-    void publishesAndClearsTheSameErrorsAsBothInterpreters() throws Exception {
+    void publishesAndClearsInterpreterDiagnostics() throws Exception {
         var address = InetAddress.getLoopbackAddress();
         try (var listener = new ServerSocket(0, 1, address);
              var executor = Executors.newSingleThreadExecutor();
@@ -48,13 +48,11 @@ class InterpreterDiagnosticsTest {
             var start = error.getAsJsonObject("range").getAsJsonObject("start");
             assertEquals(1, start.get("line").getAsInt());
             var fixed = invalid.replace("Int", "String");
-            for (var backend : new String[]{"ast", "bytecode"}) {
-                try (var context = Context.newBuilder("relang").option("relang.Backend", backend).build()) {
-                    var failure = assertThrows(PolyglotException.class, () -> context.eval("relang", invalid));
-                    assertTrue(failure.getMessage().contains(error.get("code").getAsString()), failure.getMessage());
-                    assertTrue(failure.getMessage().contains(":2:" + (start.get("character").getAsInt() + 1)), failure.getMessage());
-                    assertTrue(context.eval("relang", fixed).isString());
-                }
+            try (var context = Context.newBuilder("relang").build()) {
+                var failure = assertThrows(PolyglotException.class, () -> context.eval("relang", invalid));
+                assertTrue(failure.getMessage().contains(error.get("code").getAsString()), failure.getMessage());
+                assertTrue(failure.getMessage().contains(":2:" + (start.get("character").getAsInt() + 1)), failure.getMessage());
+                assertTrue(context.eval("relang", fixed).isString());
             }
             document.addProperty("text", fixed);
             var change = exchange(client, """

@@ -1,5 +1,6 @@
 package com.relang.nodes;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.relang.diagnostics.DiagnosticCode;
 import com.relang.diagnostics.DiagnosticCodes;
 
@@ -10,22 +11,6 @@ public final class RuntimeDiagnostics {
 
     private RuntimeDiagnostics() {
         // Utility class
-    }
-
-    static Spec unknownFunction(String functionName) {
-        return new Spec(
-                DiagnosticCodes.RUNTIME_UNKNOWN_FUNCTION,
-                "Function not found at runtime: '" + functionName + "'.",
-                "Check the function name and ensure it is declared before use."
-        );
-    }
-
-    static Spec unknownNamedArgument(String functionName, String argumentName) {
-        return new Spec(
-                DiagnosticCodes.RUNTIME_INVALID_ARGUMENT,
-                "Unknown parameter name '" + argumentName + "' in function '" + functionName + "'.",
-                "Use one of the function's declared parameter names."
-        );
     }
 
     public static Spec invalidBinaryOperands(String operator, Object left, Object right) {
@@ -114,14 +99,6 @@ public final class RuntimeDiagnostics {
         );
     }
 
-    static Spec resolvedArity(int actualArgumentCount) {
-        return new Spec(
-                DiagnosticCodes.RUNTIME_INVALID_ARGUMENT,
-                "resolved() requires exactly 1 argument, got " + actualArgumentCount + ".",
-                "Call `resolved(value)` with a single value."
-        );
-    }
-
     static Spec productIndexOutOfBounds(int index, int size) {
         return new Spec(
                 DiagnosticCodes.RUNTIME_INVALID_OPERATION,
@@ -130,6 +107,7 @@ public final class RuntimeDiagnostics {
         );
     }
 
+    @TruffleBoundary
     private static String typeName(Object value) {
         if (value == null || value instanceof ReLangNone) {
             return "None";

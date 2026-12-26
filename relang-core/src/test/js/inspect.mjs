@@ -6,14 +6,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-async function inspect(target, backend, source) {
+async function inspect(target, source) {
     const native = target === "native";
-    const option = "-Dpolyglot.relang.Backend=" + backend;
     const launcher = native ? "relang-native/build/native/nativeCompile/relang"
         : "relang-core/build/install/relang-core/bin/relang-core";
     const args = ["--inspect", "--inspect.port", "0", source];
-    if (native) args.unshift(option);
-    const child = spawn(launcher, args, { env: { ...process.env, JAVA_OPTS: option }, timeout: 15000 });
+    const child = spawn(launcher, args, { timeout: 15000 });
     let log = "", socket, id = 0, properties, locals;
     const stops = [];
     const send = (method, params = {}) => {
@@ -57,7 +55,7 @@ async function inspect(target, backend, source) {
         assert.deepEqual(stops, [["<entry>", 9], ["<entry>", 10]]);
         assert.deepEqual(locals, [["answer", 42]]);
         assert.match(log, /Result: 42/);
-        console.log(target, backend, "passed");
+        console.log(target, "passed");
     } finally {
         socket?.close();
     }
@@ -78,7 +76,7 @@ let answer = work(20);
 answer;
 `);
     for (const target of ["jvm", "native"]) {
-        for (const backend of ["ast", "bytecode"]) await inspect(target, backend, file);
+        await inspect(target, file);
     }
 } finally {
     rmSync(directory, { recursive: true });

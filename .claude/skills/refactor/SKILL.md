@@ -25,29 +25,12 @@ Use the optional scope supplied with the refactoring request.
 
 ## ReLang-Specific Patterns:
 
-### AST Nodes (in `nodes/` package)
-- All nodes extend `ReLangNode` and implement `executeGeneric(VirtualFrame, ResumableState)`
-- Use `@Child` for single child nodes, `@Children` for arrays
-- Use `@CompilationFinal` for fields that don't change after parsing
-- Keep `execute*` methods small and focused
-- Resumable nodes must handle state save/restore correctly
+### Bytecode and resumability
 
-### Parser (`ReLangTruffleParser.java`)
-- Visitor methods should be thin, delegating to node constructors
-- Keep grammar rule handling separate from AST construction
-- Handle all ANTLR parse tree to Truffle AST conversion here
-
-### Resumability System
-- `ResumableState` should remain immutable
-- `FrameState` captures local variables and execution path
-- State bubbles up through `ReLangBlockNode` and `ReLangRootNode`
-- Resume path uses block indices to skip completed statements
-
-### Common Patterns
-- Use `long` for all numeric values (ReLang's number type)
-- Use Truffle's `@Specialization` for type-specialized execute methods if needed
-- Follow existing naming: `ReLang[Feature]Node`
-- Use `ReLangSuspendException` for checkpoint unwinding
+Follow [Adding a language operation](../../../relang-core/README.md#adding-a-language-operation).
+Keep parsing and type checking separate from lowering. Preserve evaluation order, source sections,
+live operands and resume sites when changing the plan or compiler. Check how `BytecodeProgram`
+captures and restores each affected operation.
 
 ## Modern Java 25 Style
 
@@ -123,7 +106,7 @@ var context = Context.newBuilder("relang").build();
 var frames = new ArrayList<FrameState>();
 
 // KEEP explicit types when helpful
-ReLangNode leftNode = parseExpression(ctx.left);  // Type clarifies intent
+ReLangType type = visit(ctx.left);  // Type clarifies intent
 ```
 
 ### Other Modern Features
@@ -141,53 +124,11 @@ When refactoring, apply these Java idioms for GraalVM Truffle:
 - Prefer `Optional<T>` for methods that may not return a value
 - Avoid returning null from execute methods
 
-### Truffle Annotations
-| Annotation | Use Case |
-|------------|----------|
-| `@Child` | Single child node field |
-| `@Children` | Array of child nodes |
-| `@CompilationFinal` | Field set once, then constant |
-| `@Specialization` | Type-specialized execute variants |
-| `@NodeChild` | Declare child nodes on class |
+### Truffle Bytecode DSL
 
-```java
-// PREFER
-@Child private ReLangNode leftNode;
-@Child private ReLangNode rightNode;
-
-// AVOID
-private ReLangNode leftNode;  // Missing @Child annotation
-```
-
-### Execute Method Patterns
-```java
-// PREFER - clear, focused execute method
-@Override
-public Object executeGeneric(VirtualFrame frame, ResumableState state) {
-    long left = (long) leftNode.executeGeneric(frame, state);
-    long right = (long) rightNode.executeGeneric(frame, state);
-    return left + right;
-}
-
-// AVOID - mixing concerns
-@Override
-public Object executeGeneric(VirtualFrame frame, ResumableState state) {
-    // Don't do logging, validation, and execution all mixed together
-}
-```
-
-### Resumability Patterns
-```java
-// PREFER - clean state handling
-if (state != null && state.shouldSkipTo(currentIndex)) {
-    continue; // Skip already-executed statements on resume
-}
-
-// PREFER - proper suspension propagation
-if (result instanceof SuspendedResult suspended) {
-    return suspended.addFrameState(captureFrameState(frame));
-}
-```
+- Define operations in `DurableRoot` with `@Operation` and `@Specialization`.
+- Keep host I/O outside compiled guest roots.
+- Exercise changes with both direct calls and suspended continuations.
 
 ### Anti-Patterns to Fix
 | Anti-Pattern | Idiomatic Alternative |
@@ -206,7 +147,7 @@ if (result instanceof SuspendedResult suspended) {
 - Maintain backward compatibility for existing ReLang programs
 - Follow existing code style guidelines (see AGENTS.md)
 - Ensure all tests pass after refactoring
-- Keep AST node contracts (executeGeneric signature) unchanged
+- Preserve checkpoint compatibility and the observable behavior of bytecode operations
 
 ## When Refactoring Cannot Proceed:
 
@@ -239,29 +180,15 @@ if (result instanceof SuspendedResult suspended) {
 
 ## Examples
 
-### Example 1: Refactor Node
+### Example 1: Refactor by File
 
 ```bash
-/refactor ReLangBlockNode
+/refactor @relang-core/src/main/java/com/relang/bytecode/BytecodeLowering.java
 ```
 
-**Analysis:**
-- `ReLangBlockNode.java` has 200+ lines
-- Complex resumability logic mixed with execution
-- Opportunities: Extract ResumePathTracker, simplify execute method
+Look for duplicated lowering logic and verify operand order across suspension.
 
-### Example 2: Refactor by File
-
-```bash
-/refactor @src/main/java/com/relang/parser/ReLangTruffleParser.java
-```
-
-**Analysis:**
-- Large visitor class with many similar methods
-- Duplicate code in expression handling
-- Extract common patterns to helper methods
-
-### Example 3: Refactor Recent Changes
+### Example 2: Refactor Recent Changes
 
 ```bash
 /refactor
@@ -269,5 +196,5 @@ if (result instanceof SuspendedResult suspended) {
 
 **Analysis:**
 - Git diff shows changes in 3 files
-- New code duplicates existing pattern in nodes
-- Suggest extracting common base class
+- New code duplicates existing pattern in bytecode operations
+- Suggest extracting a shared helper

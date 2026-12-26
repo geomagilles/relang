@@ -25,4 +25,5 @@ Keep the following differences open for the language and integration work.
   A production connector must enforce that assertion. The controlled provider
   verifies the protocol, not an external system's guarantees.
 
-Keep bytecode opt-in pending RFC review and production qualification.
+The S6 recommendation to keep bytecode opt-in was superseded by
+[ADR 09](09-interpreter.md). RFC review and production qualification remain open.

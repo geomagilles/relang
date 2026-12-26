@@ -460,12 +460,7 @@ public class ReLangResumabilityTest {
                     "Path element " + i + " should be a number");
         }
 
-        // Check the backend selected by this Gradle task as well as the actual resume below.
-        if ("bytecode".equals(System.getProperty("polyglot.relang.Backend"))) {
-            assertEquals(JsonParser.parseString("[-2, 1]"), path, "First bytecode suspension site");
-        } else {
-            assertEquals(JsonParser.parseString("[4]"), path, "AST statement after checkpoint");
-        }
+        assertEquals(JsonParser.parseString("[-2, 1]"), path, "First bytecode suspension site");
 
         // Verify round-trip
         SuspendedResult deserialized = SuspendedResult.fromJson(json);

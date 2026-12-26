@@ -7,10 +7,9 @@ The core language implementation for ReLang, built on GraalVM's Truffle framewor
 This module contains:
 
 - **ANTLR Grammar** (`ReLang.g4`) - Language syntax definition
-- **Truffle AST Nodes** - Executable node classes for all language constructs
-- **Frontend** - Parses and type-checks source once for either interpreter
-- **Bytecode DSL** - Experimental backend for a subset of ReLang
-- **Runtime** - Context, function registry, and execution engine
+- **Frontend** - Parses and type-checks source once
+- **Bytecode DSL** - Emits Truffle operations and resume labels from a typed plan
+- **Runtime** - Manages continuations, host bindings and durable operations
 - **Resumability** - Checkpoint/resume state management
 - **Launcher** - CLI entry point with REPL and file execution
 
@@ -57,21 +56,18 @@ to select a free local port. The default is 4711.
 
 ```sh
 ./gradlew :relang-core:installDist
-JAVA_OPTS=-Dpolyglot.relang.Backend=bytecode \
-  relang-core/build/install/relang-core/bin/relang-core --inspect --inspect.port 0 program.re
+relang-core/build/install/relang-core/bin/relang-core --inspect --inspect.port 0 program.re
 ```
 
-Omit `JAVA_OPTS` for the default AST. The native launcher accepts
-`relang -Dpolyglot.relang.Backend=bytecode --inspect program.re`. The same
-`-D` option selects bytecode when running an executable produced by `relangc`.
+The native launcher accepts `relang --inspect program.re`.
 The debugger shows source-level bindings in the active lexical scope. Compiler
 temporaries and shadowed names are hidden. You can attach on a subsequent
-checkpoint resume, provided the backend, build and source are unchanged.
+checkpoint resume, provided the build and source are unchanged.
 
 To verify a live DevTools session on the JVM and native launchers, run this
 optional check from the repository root with Node.js 22.4+ and the matching
 GraalVM. It connects over loopback, steps over a nested call and reads the
-resulting local variable on each backend.
+resulting local variable on both launchers.
 
 ```sh
 ./gradlew :relang-core:installDist :relang-native:nativeCompile
@@ -80,91 +76,23 @@ node relang-core/src/test/js/inspect.mjs
 
 ## Architecture
 
-### Package Structure
+The [language entry point](src/main/java/com/relang/ReLang.java) sends the ANTLR
+tree and checked types to the [Bytecode DSL compiler](#bytecode-dsl). All entry
+points use this interpreter, including embedded programs produced by `relangc`.
+There is no backend selector. Remove `-Dpolyglot.relang.Backend` and
+`Context.Builder.option("relang.Backend", ...)` when starting new executions.
 
-```
-com.relang/
-├── ReLang.java              # Truffle language registration
-├── ReLangContext.java       # Per-context state (function registry, resume state)
-├── ReLangLauncher.java      # CLI entry point
-├── ReLangTruffleParser.java # ANTLR to Truffle AST converter
-├── nodes/
-│   ├── ReLangNode.java      # Abstract base node
-│   ├── ReLangRootNode.java  # Function entry point
-│   ├── ReLangBlockNode.java # Statement sequence
-│   ├── ReLangIfNode.java    # If/else control flow
-│   ├── ReLangWhileNode.java # While loop
-│   ├── ReLangReturnNode.java
-│   ├── ReLangCheckpointNode.java
-│   ├── ReLangInvokeNode.java
-│   ├── ReLangReadLocalVarNode.java
-│   ├── ReLangWriteLocalVarNode.java
-│   ├── ReLangReadArgumentNode.java
-│   ├── AddNode.java, SubNode.java, MulNode.java, DivNode.java
-│   ├── LessThanNode.java, EqualsNode.java
-│   ├── ResumableState.java  # Serializable execution state
-│   ├── SuspendedResult.java # Wrapper returned on checkpoint
-│   └── ReLangSuspendException.java
-└── proto/
-    └── ResumableStateProtos.java  # Generated Protobuf classes
-```
-
-### Truffle Integration
-
-ReLang registers with Truffle using annotations:
-
-```java
-@TruffleLanguage.Registration(
-    id = "relang",
-    name = "ReLang",
-    defaultMimeType = "application/x-relang"
-)
-public final class ReLang extends TruffleLanguage<ReLangContext> {
-    // ...
-}
-```
-
-### Node Execution
-
-Each AST node implements `executeGeneric(VirtualFrame frame)`:
-
-```java
-public class AddNode extends ReLangNode {
-    @Child private ReLangNode left;
-    @Child private ReLangNode right;
-
-    @Override
-    public Object executeGeneric(VirtualFrame frame) {
-        long l = (long) left.executeGeneric(frame);
-        long r = (long) right.executeGeneric(frame);
-        return l + r;
-    }
-}
-```
-
-### Resumability Implementation
-
-When `checkpoint;` is executed:
-
-1. `ReLangCheckpointNode` throws `ReLangSuspendException`
-2. `ReLangBlockNode` catches it, adds current statement index to path
-3. `ReLangRootNode` catches it, captures local variables
-4. Exception bubbles up, collecting state from each frame
-5. Launcher receives `SuspendedResult`, serializes to file
-
-On resume:
-
-1. Launcher loads state from file, injects via polyglot bindings
-2. `ReLangRootNode` pops frame state, restores local variables
-3. `ReLangBlockNode` reads path index, skips to saved position
-4. Execution continues normally
+The JVM distribution includes the optimizing Truffle runtime. Use the matching
+GraalVM to compile hot guest functions. Host bindings, checkpoint processing
+and provider operations run outside those compiled functions. Native executables
+use an ahead-of-time build of the interpreter without a runtime guest compiler.
 
 ### Durable execution
 
 The [version 1 snapshot](../specs/v0.1/Plan/Governance/08-snapshot-v1.md) supports
 JSON and [Protobuf](src/main/proto/resumable_state.proto). Both carry the same header,
 continuation, typed values, operation history, signals and terminal result. Use the same
-source, compiler build, backend and host binding version across restarts. Earlier snapshots
+source, compiler build and host binding version across restarts. Earlier snapshots
 require the original build.
 
 Use a new local file for each execution. Resume with the same input and output path to
@@ -185,7 +113,7 @@ and delivers a controlled response.
 ```java
 var source = Source.create("relang", "let h = request(\"quote\", 21, 1, 5s); await h;");
 var store = new CheckpointStore(Path.of("quote.pb"), "protobuf");
-var worker = new DurableWorker(store, source, "ast");
+var worker = new DurableWorker(store, source);
 var waiting = worker.run(null);
 var id = waiting.state().getAwaitedHandleId();
 worker.dispatch(id, request -> (long) request.argument() * 2);
@@ -241,6 +169,7 @@ expr        : expr ('*'|'/') expr
 | Dependency | Purpose |
 |------------|---------|
 | GraalVM Truffle API | Language implementation framework |
+| Truffle Runtime | JVM guest compilation |
 | GraalVM Polyglot | Host integration |
 | ANTLR 4 | Parser generator |
 | Gson | JSON serialization |
@@ -260,14 +189,10 @@ expr        : expr ('*'|'/') expr
 ./gradlew :relang-core:test --tests "com.relang.ReLangTest.testArithmetic"
 ```
 
-### Experimental Bytecode DSL backend
-
-The AST interpreter remains the default. Select bytecode for a whole polyglot context
-with the `relang.Backend` option. Both backends use the same ANTLR parser, type checker
-and diagnostic renderer.
+### Bytecode DSL
 
 ```java
-try (var context = Context.newBuilder("relang").option("relang.Backend", "bytecode").build()) {
+try (var context = Context.newBuilder("relang").build()) {
     var result = context.eval("relang", """
             fn scale(x: Int, by: Int = 2): Int = x * by;
             scale(x: await resolved(20)) + await resolved(2);
@@ -276,29 +201,21 @@ try (var context = Context.newBuilder("relang").option("relang.Backend", "byteco
 }
 ```
 
-The bytecode backend supports both function forms, named and default arguments, lexical
+The interpreter supports both function forms, named and default arguments, lexical
 scope, loops, lazy boolean operators, string interpolation, records, products, pattern
 matching and builtins. Both `await` and manual `checkpoint` statements can suspend inside
-nested calls. Backend selection applies to the whole program.
+nested calls.
 
 For a pending wait, use the existing host protocol with polyglot bindings enabled.
 [BytecodeBackendTest](src/test/java/com/relang/bytecode/BytecodeBackendTest.java) shows how
 to persist a `SuspendedResult`, resolve the awaited handle with a Java `long`, then pass
 the result back through `resumeState` in a fresh context. An unresolved handle leaves the
-checkpoint pending. A manual checkpoint resumes without a handle. Use the same backend,
-source and compiler build throughout the execution. The [parity tests](src/test/java/com/relang/bytecode/BackendParityTest.java)
+checkpoint pending. A manual checkpoint resumes without a handle. Use the same source
+and compiler build throughout the execution. The [execution tests](src/test/java/com/relang/bytecode/ExecutionSemanticsTest.java)
 also show how to restore a string result and keep records and products across waits.
 
-For the native interpreter, pass the polyglot option before the file name on every run.
-
 ```bash
-relang -Dpolyglot.relang.Backend=bytecode program.re --state-format protobuf --state-out state.pb
-```
-
-```bash
-# Run the same interpreter suites with each backend
-./gradlew :relang-core:test :relang-core:bytecodeTest
-./gradlew :relang-native:test :relang-native:bytecodeTest
+./gradlew :relang-core:test :relang-native:test
 
 # Also test the standalone runner, including mixed JVM and native restarts
 ./gradlew :relang-core:nativeBytecodeTest
@@ -314,12 +231,26 @@ pairs a yield with a restore label using a module-wide site ID. A heap stack hol
 yield saves in-scope variables, earlier operands, arguments and loop counters. The matching
 branch restores those slots and consumes the resume value as the result of the suspended
 expression. A fresh process can enter that branch directly, even inside a loop or conditional.
-The compiler emits a balanced tree of branches for validated resume IDs and loop
-headers. Calls run directly when the compiler proves the entire call chain is
+The compiler emits structured Truffle loops. Normal iterations return directly
+to the loop guard. A loop with suspension sites has a single entry in its
+parent's dispatch tree. On restore, each enclosing loop routes the validated ID
+to the next block until the matching site reloads its slots and clears the ID.
+Calls run directly when the compiler proves the entire call chain is
 synchronous within 32 levels. Recursive calls, waits and commit barriers keep
-their resume points. The debugger uses Truffle source tags independently of
-the durable IDs. See the [benchmark guide](../benchmarks/README.md) to compare
-both backends.
+their resume points.
+
+The driver allows 100,000 resumable callers per execution by default, including
+callers restored from a checkpoint. Exceeding the limit raises a runtime diagnostic
+at the call site. Set the limit on the polyglot context with
+`Context.newBuilder("relang").option("relang.MaxContinuationDepth", "20000").build()`.
+Choose a lower limit for large frames or many concurrent executions. The limit
+counts callers and does not bound total heap usage.
+
+[Expression folding](src/main/java/com/relang/bytecode/BytecodeExpressions.java)
+keeps adjacent single-use temporaries on the operand stack. Named variables and
+saved operands retain their logical slots. The debugger uses a separate mapping
+to the compact Truffle locals. See the [benchmark guide](../benchmarks/README.md)
+to measure warmed guest execution and file restoration.
 
 The [test runner](src/test/java/com/relang/bytecode/DurableContinuationTest.java) compares
 live continuations with a new process for each resume. The native task tests both native-only
@@ -358,23 +289,12 @@ Features:
 
 ## Extending
 
-### Adding a New Node
+### Adding a language operation
 
-1. Create node class extending `ReLangNode`:
-   ```java
-   public class MyNode extends ReLangNode {
-       @Child private ReLangNode operand;
-
-       @Override
-       public Object executeGeneric(VirtualFrame frame) {
-           // Implementation
-       }
-   }
-   ```
-
-2. Update `ReLangTruffleParser` to create the node from ANTLR
-
-3. If needed, update `ReLang.g4` and regenerate parser
+1. Check the grammar and type checker, including failure locations.
+2. Define evaluation order and saved operands in `BytecodePlan` and `BytecodeLowering`.
+3. Emit the operation in `BytecodeCompiler` and implement its semantics in `DurableRoot`.
+4. Test uninterrupted execution, suspension inside the operands and recovery in another process.
 
 ### Adding a New Runtime Type
 
@@ -407,7 +327,8 @@ To add a new runtime type (e.g. `Regex`) that works with the LSP hover, debugger
 
 Without steps 1-2, hovering over a value of the new type in VS Code / IntelliJ will show no type information.
 
-### GraalVM 25 API Notes
+### Debugger scopes
 
-- **`Node.setSourceSection()` was removed** in GraalVM 25. Source sections are stored in a `@CompilationFinal` field on `ReLangNode` and returned via an overridden `getSourceSection()`. See `ReLangNode.assignSourceSection()`.
-- **`TruffleLanguage.findLocalScopes()` was removed**. Variable scope for the debugger/LSP is provided by Truffle's default `NodeLibrary` which reads slot names from the `FrameDescriptor` automatically — no custom implementation needed as long as frame slots are named (which our parser does via `ParseContext.getSlot()`).
+[BytecodeScopes](src/main/java/com/relang/bytecode/BytecodeScopes.java) exposes read-only lexical bindings
+for an instrumented source location. The saved frame uses stable slot keys, independent
+of these debugger indexes or the internal instruction sequence.

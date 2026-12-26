@@ -1,5 +1,6 @@
 package com.relang.nodes;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import java.io.Serializable;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -152,6 +153,7 @@ public class AwaitableTable implements Serializable {
         handle.resolve(signal.value());
     }
 
+    @TruffleBoundary
     public AwaitableHandle combine(boolean all, AwaitableHandle left, AwaitableHandle right) {
         var kind = all ? AND : OR;
         var ids = new ArrayList<String>();

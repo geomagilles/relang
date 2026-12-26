@@ -4,6 +4,7 @@ import com.oracle.truffle.api.source.Source;
 import com.relang.bytecode.BytecodePlan.Checkpoint;
 import com.relang.bytecode.BytecodePlan.Function;
 import com.relang.bytecode.BytecodePlan.Site;
+import com.relang.nodes.ReLangUnit;
 import com.relang.nodes.ResumableState;
 import com.relang.parser.ReLangTypeChecker;
 
@@ -35,6 +36,10 @@ public final class BytecodeExperiment {
     public static void main(String[] args) throws Exception {
         var mode = args[0];
         int samples = Integer.parseInt(args[1]);
+        if (mode.equals("dispatch")) {
+            measureDispatch(samples);
+            return;
+        }
         boolean calls = mode.startsWith("calls");
         var code = calls ? CALLS : LOCALS;
         var source = Source.newBuilder("relang", code, "experiment.re").build();
@@ -70,5 +75,40 @@ public final class BytecodeExperiment {
         Arrays.sort(restore);
         System.out.printf(java.util.Locale.ROOT, "%s,%d,%d,%d,%.2f,%.2f%n", mode, sites, slots, bytes.length,
                 execution[samples / 2] / 1000.0, restore[(int) Math.ceil(samples * .95) - 1] / 1000.0);
+    }
+
+    // Measure the generated entry path separately from file I/O and snapshot validation.
+    // Each site returns a different literal, so a wrong branch fails the experiment.
+    private static void measureDispatch(int samples) {
+        int count = 96;
+        var code = "fn choose(i: Int): Int { " + IntStream.range(0, count)
+                .mapToObj(i -> "if i == " + i + " { checkpoint; return " + i + "; } ")
+                .collect(Collectors.joining()) + "return -1; } choose(0);";
+        var source = Source.newBuilder("relang", code, "dispatch.re").build();
+        var compiled = BytecodeCompiler.compile(null, BytecodeLowering.lower(ReLangTypeChecker.parseAndCheck(source)));
+        var root = compiled.roots().get("choose");
+        var run = new BytecodeProgram(code, compiled, null);
+        var sites = compiled.points().values().stream()
+                .filter(point -> point.function().equals("choose") && point.checkpoint())
+                .map(BytecodeCompiler.ResumePoint::site).sorted(java.util.Comparator.comparingInt(Site::id)).toList();
+        if (sites.size() != count) throw new AssertionError(sites.size());
+        var inputs = new Object[count][];
+        for (int i = 0; i < count; i++) {
+            var site = sites.get(i);
+            if (site.saved().size() != 1 || !"i".equals(site.saved().getFirst().key())) throw new AssertionError(site);
+            inputs[i] = new Object[]{run, (long) site.id(), (long) i, ReLangUnit.SINGLETON};
+        }
+        var times = new long[samples];
+        for (int sample = -200; sample < samples; sample++) {
+            long start = System.nanoTime();
+            for (int j = 0; j < count; j++) {
+                // 37 is coprime to 96. Visit every branch once per sweep.
+                int index = (j * 37 + sample + 200) % count;
+                if (!Long.valueOf(index).equals(root.call(inputs[index]))) throw new AssertionError(index);
+            }
+            if (sample >= 0) times[sample] = System.nanoTime() - start;
+        }
+        Arrays.sort(times);
+        System.out.printf(java.util.Locale.ROOT, "dispatch,%d,%.2f%n", count, (double) times[samples / 2] / count);
     }
 }

@@ -29,24 +29,22 @@ public final class DurableWorker {
 
     private final CheckpointStore store;
     private final Source source;
-    private final String backend;
     private final String bindings;
     private final LongSupplier clock;
     private final Consumer<Boundary> hook;
 
-    public DurableWorker(CheckpointStore store, Source source, String backend, String bindings,
+    public DurableWorker(CheckpointStore store, Source source, String bindings,
                          LongSupplier clock, Consumer<Boundary> hook) {
         this.store = store;
         this.source = source;
-        this.backend = backend;
         this.bindings = bindings;
         this.clock = clock;
         this.hook = hook;
         if (bindings.isBlank()) throw new IllegalArgumentException("Binding version required");
     }
 
-    public DurableWorker(CheckpointStore store, Source source, String backend) {
-        this(store, source, backend, ResumableState.DEFAULT_BINDINGS, System::currentTimeMillis, ignored -> {});
+    public DurableWorker(CheckpointStore store, Source source) {
+        this(store, source, ResumableState.DEFAULT_BINDINGS, System::currentTimeMillis, ignored -> {});
     }
 
     public Loaded load() throws IOException {
@@ -55,7 +53,7 @@ public final class DurableWorker {
 
     private Loaded verify(Loaded loaded) {
         var state = loaded.state();
-        state.verify(source.getCharacters().toString(), backend, bindings);
+        state.verify(source.getCharacters().toString(), bindings);
         if (!loaded.revision().checksum().equals(state.toProto().getChecksum())) {
             throw new SnapshotException(state.header(), "Uncommitted state mutation");
         }
@@ -69,7 +67,7 @@ public final class DurableWorker {
 
     public Loaded run(Loaded previous, Context.Builder builder) throws IOException {
         store.checkCurrent(previous);
-        try (var context = builder.allowAllAccess(true).option("relang.Backend", backend).build()) {
+        try (var context = builder.allowAllAccess(true).build()) {
             while (true) {
                 var old = previous == null ? null : verify(previous).state();
                 if (old != null && old.closed()) return previous;
@@ -89,7 +87,7 @@ public final class DurableWorker {
                 if (session.result() != null) {
                     var terminal = new ResumableState();
                     terminal.capture(ResumableState.computeSourceHash(source.getCharacters().toString()),
-                            backend, bindings, old == null ? null : old.header(), table, session.result());
+                            bindings, old == null ? null : old.header(), table, session.result());
                     return commit(previous, terminal, Boundary.BEFORE_TERMINAL, Boundary.AFTER_TERMINAL);
                 }
                 SuspendedResult suspended = value.asHostObject();

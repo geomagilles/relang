@@ -7,6 +7,8 @@ import com.relang.parser.ReLangTypeChecker.FunctionSignature;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Typed operations in evaluation order. Slots are local to a function. Positive site IDs
@@ -21,21 +23,47 @@ record BytecodePlan(List<Function> functions) {
             return name == null ? "$" + index : name;
         }
     }
-    record Site(int id, SourceRange span, List<Slot> saved) {}
+    record Site(int id, SourceSection location, List<Slot> saved) {}
 
     sealed interface Op {}
     record Statement(SourceSection section, Map<String, Integer> visible) implements Op {}
-    record Constant(Slot target, Object value) implements Op {}
-    record Copy(Slot target, Slot value) implements Op {}
+    sealed interface Value extends Op {
+        Slot target();
+    }
+    record Constant(Slot target, Object value) implements Value {}
+    record Copy(Slot target, Slot value) implements Value {}
     enum Operator {
         IS_HANDLE, SIZE, NEGATE, NOT, STRING, CONDITION, AND, OR, GUARD, RANGE_START, RANGE_END, NO_MATCH, NO_GUARD
     }
-    record Unary(Slot target, Operator operator, Slot input, SourceSection location) implements Op {}
+    record Unary(Slot target, Operator operator, Slot input, SourceSection location) implements Value {}
     record RecordShape(String name, List<String> fields) {}
     record Construct(Slot target, RecordShape shape, List<Slot> fields) implements Op {}
     record Field(Slot target, Slot receiver, String name, SourceSection location) implements Op {}
-    record BinaryOperator(String symbol, SourceSection location) {}
-    record Binary(Slot target, BinaryOperator operator, Slot left, Slot right) implements Op {
+    enum BinaryKind {
+        ADD("+"), SUB("-"), MUL("*"), DIV("/"), MOD("%"),
+        LT("<"), LE("<="), GT(">"), GE(">="), EQ("=="), NE("!="),
+        ELEMENT("element"), MATCHES("matches"), AND("and"), OR("or"), PRODUCT("&");
+
+        final String symbol;
+        BinaryKind(String symbol) { this.symbol = symbol; }
+
+        private static final Map<String, BinaryKind> BY_SYMBOL = Stream.of(values())
+                .collect(Collectors.toUnmodifiableMap(kind -> kind.symbol, kind -> kind));
+    }
+    record BinaryOperator(BinaryKind kind, SourceSection location) {
+        BinaryOperator(String symbol, SourceSection location) {
+            this(BinaryKind.BY_SYMBOL.get(symbol), location);
+            if (kind == null) throw new IllegalArgumentException("Unknown operator " + symbol);
+        }
+
+        boolean comparison() {
+            return switch (kind) {
+                case LT, LE, GT, GE, EQ, NE -> true;
+                default -> false;
+            };
+        }
+    }
+    record Binary(Slot target, BinaryOperator operator, Slot left, Slot right) implements Value {
         // Compiler-generated operations have no guest operator to diagnose.
         Binary(Slot target, String symbol, Slot left, Slot right) {
             this(target, new BinaryOperator(symbol, null), left, right);
@@ -48,7 +76,13 @@ record BytecodePlan(List<Function> functions) {
     record Propagate(Slot target, Slot value, boolean preserveNone) implements Op {}
     record Return(Slot value) implements Op {}
 
-    // Negative labels are loop headers. Other labels are ordinary forward branches.
+    // A repeat uses a structured Truffle back edge. All labels are forward targets.
+    record Repeat(Label exit, List<Op> body) implements Op {}
+
+    static Stream<Op> operations(List<Op> body) {
+        return body.stream().flatMap(op -> op instanceof Repeat loop ? operations(loop.body()) : Stream.of(op));
+    }
+
     record Label(int id) implements Op {}
     record Jump(Label target) implements Op {}
     record BranchUnless(Slot condition, Label target, SourceRange span) implements Op {}

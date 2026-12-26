@@ -35,7 +35,7 @@ public final class DiagnosticCodes {
     public static final DiagnosticCode TYPE_UNKNOWN_NAMED_ARGUMENT = new DiagnosticCode("RL2016", DiagnosticCategory.TYPE, "Unknown named argument");
     public static final DiagnosticCode TYPE_INVALID_CONTROL_FLOW = new DiagnosticCode("RL2017", DiagnosticCategory.TYPE, "Invalid control flow usage");
     public static final DiagnosticCode TYPE_OUT_OF_SCOPE_VARIABLE = new DiagnosticCode("RL2018", DiagnosticCategory.TYPE, "Out-of-scope variable");
-    public static final DiagnosticCode UNSUPPORTED_BACKEND = new DiagnosticCode("RL2019", DiagnosticCategory.TYPE, "Unsupported backend feature");
+    public static final DiagnosticCode UNSUPPORTED_CONSTRUCT = new DiagnosticCode("RL2019", DiagnosticCategory.TYPE, "Unsupported language construct");
     public static final DiagnosticCode TYPE_INVALID_DECLARATION = new DiagnosticCode("RL2020", DiagnosticCategory.TYPE, "Invalid declaration");
 
     // RL3xxx: runtime diagnostics
@@ -73,7 +73,7 @@ public final class DiagnosticCodes {
             TYPE_UNKNOWN_NAMED_ARGUMENT,
             TYPE_INVALID_CONTROL_FLOW,
             TYPE_OUT_OF_SCOPE_VARIABLE,
-            UNSUPPORTED_BACKEND,
+            UNSUPPORTED_CONSTRUCT,
             TYPE_INVALID_DECLARATION,
             RUNTIME_GENERIC,
             RUNTIME_INVALID_OPERATION,

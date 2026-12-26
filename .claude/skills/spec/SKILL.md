@@ -11,23 +11,17 @@ Create a detailed technical specification for a new feature in the ReLang progra
 
 1. **Review documentation** to understand project standards:
     - `AGENTS.md` - Project overview and architecture
-    - Existing AST nodes in `relang-core/src/main/java/com/relang/nodes/`
+    - [Adding a language operation](../../../relang-core/README.md#adding-a-language-operation)
     - Grammar file at `relang-core/src/main/antlr/com/relang/parser/ReLang.g4`
 
-2. **Read the codebase** to understand existing patterns:
-    - Explore similar node types in `nodes/` package
-    - Check how resumability is implemented in existing nodes
-    - Review parser in `ReLangTruffleParser.java`
-    - Check existing tests in `relang-core/src/test/java/com/relang/`
+2. Trace a similar operation from `ReLangTypeChecker` through `BytecodeLowering`,
+   `BytecodePlan`, `BytecodeCompiler` and `DurableRoot`.
 
-3. **Create specification with sensible defaults:**
-    - **Node Pattern**: Extend `ReLangNode` with `executeGeneric(VirtualFrame, ResumableState)`
-    - **Resumability**: Implement state capture in `FrameState` if node can suspend
-    - **Type System**: Use `long` and `boolean` types consistently
-    - **Testing**: Use JUnit 5 with GraalVM Polyglot Context
+3. Identify suspension sites, live operands and how `BytecodeProgram` restores them.
+   Review the corresponding polyglot and durable worker tests.
 
 4. **Write specification to `/docs/specs/spec_[feature_name].md`** containing:
-   ```markdown
+   ````markdown
    # Feature: [Name]
 
    ## Overview
@@ -42,40 +36,14 @@ Create a detailed technical specification for a new feature in the ReLang progra
    // Example code using the new feature
    ```
 
-   ### AST Node
-   - **Node Name**: `ReLang[Feature]Node`
-   - **Location**: `src/main/java/com/relang/nodes/`
-   - **Parent Class**: `ReLangNode` or appropriate base
-   - **Resumability**: Does this node need checkpoint support?
+   ### Bytecode and resumability
+   - Specify evaluation order, branches and source locations.
+   - Identify operations that can suspend and the slots saved at each site.
+   - Explain how execution continues without repeating earlier effects.
 
    ## Implementation Files
-
-   ### Grammar
-   - `src/main/antlr/com/relang/parser/ReLang.g4` - Grammar changes
-
-   ### Parser
-   - `src/main/java/com/relang/parser/ReLangTruffleParser.java` - Visitor changes
-
-   ### Nodes
-   - `src/main/java/com/relang/nodes/ReLang[Feature]Node.java` - New node
-
-   ### Tests
-   - `src/test/java/com/relang/ReLang[Feature]Test.java` - Feature tests
-
-   ## Node Implementation Details
-
-   ### Execute Method
-   ```java
-   @Override
-   public Object executeGeneric(VirtualFrame frame, ResumableState state) {
-       // Implementation details
-   }
-   ```
-
-   ### Resumability Support
-   - Does this node need to save/restore state?
-   - What state needs to be captured in `FrameState`?
-   - How does unwinding/rewinding work for this node?
+   - List grammar, type checker, lowering, compiler and runtime changes.
+   - Identify tests for normal execution and checkpoint recovery.
 
    ## Type Handling
    - Input types expected
@@ -91,7 +59,7 @@ Create a detailed technical specification for a new feature in the ReLang progra
 
    ## Open Questions
    - [Only if genuinely ambiguous]
-   ```
+   ````
 
 5. **Present the specification** to the user with:
     - Summary of the proposed solution
@@ -103,13 +71,9 @@ Create a detailed technical specification for a new feature in the ReLang progra
 
 **When in doubt:**
 
-- Extend `ReLangNode` and implement `executeGeneric(VirtualFrame, ResumableState)`
-- Support resumability if the node can cause suspension (calls functions, loops, etc.)
-- Use `@Child` annotation for child nodes, `@Children` for arrays
-- Follow existing naming conventions: `ReLang[Feature]Node`
-- Add grammar rules that integrate cleanly with existing expression/statement hierarchy
-- Return `long` for numeric operations, `boolean` for comparisons
-- Test with both regular execution and checkpoint/resume scenarios
+- Use existing bytecode operations where their semantics match.
+- Keep grammar, static types and runtime behavior consistent.
+- Include suspension inside operands and recovery in a fresh process.
 
 **Only ask questions when:**
 

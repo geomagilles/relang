@@ -36,7 +36,7 @@ Avoid:
 
 | Module            | Description                                                            | README                              |
 |-------------------|------------------------------------------------------------------------|-------------------------------------|
-| `relang-core`     | Truffle language implementation (parser, AST nodes, runtime, launcher) | [README](relang-core/README.md)     |
+| `relang-core`     | Truffle language implementation (parser, bytecode, runtime, launcher) | [README](relang-core/README.md)     |
 | `relang-lsp`      | Standalone LSP server launcher                                          | [README](relang-lsp/README.md)      |
 | `relang-native`   | Native image build for `relang` interpreter                            | [README](relang-native/README.md)   |
 | `relang-compiler` | Compiler (`relangc`) producing standalone native executables           | [README](relang-compiler/README.md) |
@@ -73,49 +73,18 @@ Avoid:
 
 ## Architecture
 
-ReLang is a custom programming language built on GraalVM's Truffle framework with support for resumable execution via
-checkpoints.
+ReLang runs on the Truffle Bytecode DSL. Start with
+[Adding a language operation](relang-core/README.md#adding-a-language-operation).
 
-### Core Components
+- `ReLang` registers the language as `relang`. `ReLangContext` manages host bindings and the active session.
+- `ReLangTruffleParser` parses the ANTLR grammar and maps source locations.
+  `ReLangTypeChecker.parseAndCheck` produces a `CheckedSource`.
+- `BytecodeLowering` turns checked expressions into a `BytecodePlan` with explicit evaluation order,
+  local slots and suspension sites.
+- `BytecodeCompiler` emits Truffle bytecode and resume points. `DurableRoot` defines the operations.
+- `BytecodeProgram` drives calls and continuations. At suspension it saves each site's live slots
+  and site ID in a `FrameState`. The resulting `ResumableState` includes the awaitable table.
+- To resume, bind the `SuspendedResult` as `resumeState` and evaluate the same source.
+  The driver validates the stack and restores the innermost frame first.
 
-**Language Registration** (`ReLang.java`): The Truffle language entry point registered with id `relang`. Handles parsing
-and context creation.
-
-**Context** (`ReLangContext.java`): Per-context state including function registry and resumption state for
-checkpoint/resume functionality.
-
-**Parser Pipeline**:
-
-- `ReLang.g4` - ANTLR4 grammar defining the language syntax
-- `ReLangTruffleParser.java` - Converts ANTLR parse tree to Truffle AST nodes
-
-**AST Nodes** (in `nodes/` package):
-
-- `ReLangNode` - Abstract base class with `executeGeneric(frame, state)` for resumable execution
-- `ReLangRootNode` - Function entry point, handles frame state save/restore during suspend/resume
-- `ReLangBlockNode` - Statement sequence execution with checkpoint path tracking
-- Arithmetic: `AddNode`, `SubNode`, `MulNode`, `DivNode`
-- Control flow: `ReLangIfNode`, `ReLangWhileNode`, `ReLangReturnNode`
-- Variables: `ReLangReadLocalVarNode`, `ReLangWriteLocalVarNode`, `ReLangReadArgumentNode`
-- Functions: `ReLangInvokeNode`
-
-### Resumability System
-
-The language implements checkpoint-based resumable execution:
-
-1. **Checkpoint** (`ReLangCheckpointNode`): Creates a `SuspendedResult` containing execution state
-2. **ResumableState**: Stack of `FrameState` objects representing the call stack at suspension
-3. **FrameState**: Contains local variables and execution path (block indices) for a single frame
-4. **Unwinding**: When checkpoint is hit, state bubbles up through `ReLangBlockNode` and `ReLangRootNode`, each adding
-   their frame state
-5. **Rewinding**: On resume, state is passed down; nodes restore locals and skip to the saved execution path index
-
-Resume is triggered by setting `resumeState` in polyglot bindings before re-evaluation.
-
-### Language Features
-
-- Types: `long`, `boolean`
-- Operators: `+`, `-`, `*`, `/`, `<`, `==`
-- Control flow: `if`/`else`, `while`, `return`
-- Functions: `fn name(params) { body }`
-- Checkpoints: `checkpoint;` statement for suspending execution
+Test both uninterrupted execution and recovery after suspension, including partially evaluated operands.

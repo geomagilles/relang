@@ -20,8 +20,7 @@ final class BytecodeScopes {
         if (!hasScope(node, frame)) throw UnsupportedMessageException.create();
         var bytecode = node.getBytecodeNode();
         var root = (DurableRoot) bytecode.getBytecodeRootNode();
-        // The compiler reserves local zero for the internal dispatch PC.
         return new ReLangScope(root.getName(), root.bindings(node.getSourceSection()),
-                index -> bytecode.getLocalValue(node.getEnterBytecodeIndex(), frame, index + 1));
+                index -> bytecode.getLocalValue(node.getEnterBytecodeIndex(), frame, index));
     }
 }
