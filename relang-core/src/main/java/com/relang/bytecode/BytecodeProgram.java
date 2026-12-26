@@ -8,24 +8,19 @@ import com.oracle.truffle.api.nodes.RootNode;
 import com.relang.ReLang;
 import com.relang.ReLangContext;
 import com.relang.diagnostics.DiagnosticCodes;
-import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.FrameState;
-import com.relang.nodes.ReLangBytes;
 import com.relang.nodes.ReLangDuration;
 import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ReLangJson;
-import com.relang.nodes.ReLangNone;
-import com.relang.nodes.ReLangProduct;
-import com.relang.nodes.ReLangRecord;
 import com.relang.nodes.ReLangTimestamp;
 import com.relang.nodes.ReLangTypeError;
 import com.relang.nodes.ReLangUnit;
 import com.relang.nodes.ResumableState;
 import com.relang.nodes.RuntimeDiagnostics;
+import com.relang.nodes.RuntimeValueTypes;
 import com.relang.nodes.SuspendedResult;
 import com.relang.parser.CheckedSource;
-import com.relang.parser.ReLangType;
 
 import java.util.ArrayDeque;
 import java.util.HashMap;
@@ -240,54 +235,14 @@ public final class BytecodeProgram {
     }
 
     private void validateSlots(BytecodePlan.Site site, FrameState frame) {
+        var types = RuntimeValueTypes.checkpoint(handles);
         var slots = site.saved();
         if (slots.size() != frame.getLocals().size()) throw new IllegalArgumentException("Invalid slot count");
         for (var slot : slots) {
-            if (!accepts(slot.type(), frame.getLocals().get(slot.key()))) {
+            if (!types.accepts(slot.type(), frame.getLocals().get(slot.key()))) {
                 throw new IllegalArgumentException("Invalid saved slot " + slot.key() + " at line "
                         + site.location().getStartLine() + ", expected " + slot.type().displayName());
             }
         }
-    }
-
-    private boolean accepts(ReLangType type, Object value) {
-        if (value == null) return false;
-        // ReLang permits none in any binding, and Int values widen to Float without conversion.
-        if (value instanceof ReLangNone) return true;
-        return switch (type) {
-            case ReLangType.IntType ignored -> value instanceof Long;
-            case ReLangType.FloatType ignored -> value instanceof Double || value instanceof Long;
-            case ReLangType.BoolType ignored -> value instanceof Boolean;
-            case ReLangType.StringType ignored -> value instanceof String;
-            case ReLangType.UnitType ignored -> value instanceof ReLangUnit;
-            case ReLangType.NoneType ignored -> false;
-            case ReLangType.BytesType ignored -> value instanceof ReLangBytes;
-            case ReLangType.DurationType ignored -> value instanceof ReLangDuration;
-            case ReLangType.TimestampType ignored -> value instanceof ReLangTimestamp;
-            case ReLangType.JsonType ignored -> value instanceof ReLangJson;
-            case ReLangType.FailureType ignored -> value instanceof ReLangFailure;
-            case ReLangType.AwaitableType ignored -> value instanceof AwaitableHandle handle
-                    && handles.get(handle.getId()) == handle;
-            case ReLangType.UserType ignored -> value instanceof ReLangRecord;
-            case ReLangType.ListType list -> value instanceof com.relang.nodes.ReLangList input
-                    && input.elements().stream().allMatch(item -> accepts(list.element(), item));
-            case ReLangType.ProductType product -> value instanceof ReLangProduct p && acceptsProduct(product, p);
-            case ReLangType.OptionalType optional -> accepts(optional.inner(), value);
-            case ReLangType.UnionType union -> union.alternatives().stream().anyMatch(t -> accepts(t, value));
-            case ReLangType.UnknownType ignored -> true;
-        };
-    }
-
-    private boolean acceptsProduct(ReLangType.ProductType type, ReLangProduct value) {
-        var components = type.components();
-        if (value.size() < components.size()) return false;
-        // An await of unknown type may yield a product. The & operator flattens it at runtime.
-        if (value.size() > components.size()) {
-            return components.stream().anyMatch(ReLangType.UnknownType.class::isInstance);
-        }
-        for (int i = 0; i < components.size(); i++) {
-            if (!accepts(components.get(i), value.get(i))) return false;
-        }
-        return true;
     }
 }
