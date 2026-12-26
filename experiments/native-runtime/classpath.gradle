@@ -1,0 +1,11 @@
+gradle.projectsEvaluated {
+    def core = gradle.rootProject.project(':relang-core')
+    core.tasks.register('demoClasspath') {
+        dependsOn core.tasks.named('classes')
+        doLast {
+            def output = gradle.startParameter.projectProperties.get('demoOutput')
+            new File(output, 'cp').text = core.sourceSets.main.runtimeClasspath.filter { !it.name.startsWith('dap-tool-') }.asPath
+            new File(output, 'ap').text = core.configurations.testAnnotationProcessor.asPath
+        }
+    }
+}
