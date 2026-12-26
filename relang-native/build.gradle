@@ -55,7 +55,9 @@ sourceSets {
 }
 
 dependencies {
-    stepImplementation project(':relang-core')
+    stepImplementation(project(':relang-core')) {
+        exclude group: 'org.graalvm.truffle', module: 'truffle-runtime'
+    }
     stepImplementation libs.protobuf.java
     stepImplementation libs.graalvm.polyglot
 }
