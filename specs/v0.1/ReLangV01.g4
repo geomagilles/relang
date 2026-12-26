@@ -10,6 +10,15 @@ package com.relang.spec;
     private boolean sameLine() {
         return _input.LT(-1).getLine() == _input.LT(1).getLine();
     }
+
+    // Neither "catch return value" nor old "try await task" can silently split
+    // into adjacent statements. The identifier try remains available.
+    private boolean startsStatement() {
+        if (_input.index() == 0 || !sameLine()) return true;
+        if (_input.index() > 1 && _input.LA(-1) == RETURN && _input.LA(-2) == CATCH) return false;
+        return !"try".equals(_input.LT(-1).getText())
+                || (_input.LA(1) != AWAIT && _input.LA(1) != ID);
+    }
 }
 
 program     : declaration* EOF ;
@@ -32,17 +41,18 @@ param       : ID ':' typeRef ('=' expr)? ;
 
 typeRef     : productType ('|' productType)* ;
 productType : typeAtom ('&' typeAtom)* ;
-typeAtom    : '*'* (path | '[' typeRef ']' | 'Map' '<' typeRef ',' typeRef '>'
+typeAtom    : ('*' | '!')* (path | '[' typeRef ']' | 'Map' '<' typeRef ',' typeRef '>'
             | '(' typeRef ')') '?'? ;
 
 block       : '{' statement* '}' ;
-statement   : 'let' binding (':' typeRef)? '=' expr
+statement   : {startsStatement()}? (
+              ('let' | 'var') binding (':' typeRef)? '=' expr
             | ID '=' expr
             | returnStmt
             | 'for' binding 'in' expr block
             | 'while' expr block
             | 'break' | 'continue'
-            | expr
+            | expr)
             ;
 binding     : ID | '(' binding ('&' binding)+ ')' | path '{' ID (',' ID)* '}' ;
 pattern     : ID ':' typeAtom | 'is' typeAtom | ID | literal
@@ -50,10 +60,13 @@ pattern     : ID ':' typeAtom | 'is' typeAtom | ID | literal
 arm         : pattern '->' branch ','? ;
 conditionArm: expr '->' branch ','? ;
 branch      : block | returnStmt | 'break' | 'continue' | expr ;
-returnStmt  : 'return' ({sameLine()}? expr)? ;
+returnStmt  : RETURN ({sameLine()}? expr)? ;
 
-// A final top-level unwrap on the operand of await applies to the result (§6.2).
-expr        : 'await' expr | coalesce ;
+// Apply handlers left to right, after the whole awaited expression (§10.2).
+expr        : prefixExpr catchClause* ;
+prefixExpr  : AWAIT prefixExpr | coalesce ;
+catchClause : CATCH (RETURN | handler | prefixExpr) ;
+handler     : '{' ID '->' statement+ '}' ;
 coalesce    : disjunction ('??' coalesce)? ;
 disjunction : conjunction ('or' conjunction)* ;
 conjunction : testExpr ('and' testExpr)* ;
@@ -61,12 +74,12 @@ testExpr    : equality ('is' 'not'? typeAtom)? ;
 equality    : comparison (('==' | '!=') comparison)* ;
 comparison  : range (('<' | '<=' | '>' | '>=') range)* ;
 range       : sum (('..' | '..=') sum)? ;
-sum         : product (('+' | {sameLine()}? '-') product)* ;
-product     : cast (('*' | '/' | '%') cast)* ;
-cast        : unary (('as' | 'as!' | 'as?') typeAtom)* ;
-unary       : ('-' | 'not') unary | postfix ;
+sum         : product (('+' | '+?' | {sameLine()}? ('-' | '-?')) product)* ;
+product     : cast (('*' | '/' | '%' | '*?' | '/?' | '%?') cast)* ;
+cast        : unary (('as' | 'as?') typeAtom)* ;
+unary       : ('-' | '-?' | 'not') unary | postfix ;
 postfix     : primary suffix* ;
-suffix      : ('.' | '?.') ID
+suffix      : ('.' | '?.') (ID | AWAIT) // Collection selection (§6.8).
             | {sameLine()}? '(' arguments? ')'
             | {sameLine()}? '[' (expr | sum ('..' | '..=') | ('..' | '..=') sum) ']' '?'?
             | lambda | '!'
@@ -94,6 +107,11 @@ entry       : (STRING | '-'? INT) ':' expr ;
 literal     : scalar | INTERPOLATED_STRING ;
 scalar      : INT | FLOAT | DURATION | BYTES | STRING | 'true' | 'false' | 'none' | 'unit' ;
 
+AWAIT    : 'await' ;
+CATCH    : 'catch' ;
+RETURN   : 'return' ;
+// Reject the removed cast spelling before it can become "as" followed by "!T".
+REMOVED_CAST : 'as!' ;
 fragment DIGITS : [0-9] ('_'? [0-9])* ;
 fragment EXP    : [eE] [+-]? DIGITS ;
 FLOAT    : DIGITS ('.' DIGITS EXP? | EXP) ;

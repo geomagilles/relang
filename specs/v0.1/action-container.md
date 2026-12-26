@@ -22,7 +22,7 @@ The `container` family runs container workloads and captures their output.
 - Container exec after start
 - Log streaming
 
-This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout or effective cancellation can produce `ActionTimedOut` or `ActionCanceled` once any [delivery uncertainty](relang-actions-proposal.md#91-resume-semantics) has cleared. A timer winning an `or` race returns a `Timestamp`. If both branches fail, handle `OrFailed`.
+This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout or effective cancellation can produce `ActionTimedOut` or `ActionCanceled` once any [delivery uncertainty](relang-actions-proposal.md#91-resume-semantics) has cleared. A timer winning an `or` race returns a `Timestamp` and leaves the action running. Keep the handle to request cancellation with `cancel()`. The action can still succeed after that request. If both branches fail, handle `OrFailed`.
 
 ---
 
@@ -151,7 +151,7 @@ The built-in `PullPolicy` constants are `Always`, `IfNotPresent` (default) and `
 ### Simple Container Run
 
 ```relang statements
-let result = await container.run("alpine:latest", ["echo", "hello"])!
+let result = await container.run("alpine:latest", ["echo", "hello"]) catch return
 print(result.stdout)  // "hello\n"
 ```
 
@@ -164,7 +164,7 @@ let result = await container.run("python:3.11", ["python", "script.py"], Contain
     env: { "PYTHONUNBUFFERED": "1" },
     memory: "256Mi",
     cpu: "500m"
-})!
+}) catch return
 ```
 
 ### Build Process
@@ -177,7 +177,7 @@ let build = await container.run("node:18", ["npm", "run", "build"], ContainerOpt
     ],
     workdir: "/app",
     memory: "1Gi"
-})!
+}) catch return
 ```
 
 ### Error Handling
@@ -204,11 +204,11 @@ match await container.run("tests:latest") {
 ### Parallel Container Runs
 
 ```relang statements
-let (build & lint & test) = (await (
+let (build & lint & test) = await (
     container.run("builder:latest", ["make", "build"]) and
     container.run("linter:latest", ["make", "lint"]) and
     container.run("tester:latest", ["make", "test"])
-))!
+) catch return
 ```
 
 ### With Timeout
@@ -233,7 +233,7 @@ let result = await container.run("app:latest", ContainerOptions {
         SecretRef { name: "db-credentials" },
         ConfigMapRef { name: "app-config" }
     ]
-})!
+}) catch return
 ```
 
 ### Data Processing Pipeline
@@ -242,15 +242,15 @@ let result = await container.run("app:latest", ContainerOptions {
 // Process data in isolated containers
 let extracted = await container.run("extractor:v1", ["extract", inputPath], ContainerOptions {
     mounts: [Mount { source: dataDir, target: "/data" }]
-})!
+}) catch return
 
 let transformed = await container.run("transformer:v1", ["transform"], ContainerOptions {
     mounts: [Mount { source: dataDir, target: "/data" }]
-})!
+}) catch return
 
 let loaded = await container.run("loader:v1", ["load", outputPath], ContainerOptions {
     mounts: [Mount { source: dataDir, target: "/data" }]
-})!
+}) catch return
 ```
 
 ### Output Modes
@@ -259,12 +259,12 @@ let loaded = await container.run("loader:v1", ["load", outputPath], ContainerOpt
 // Just get stdout
 let output: String = await container.run("processor:v1", ContainerOptions {
     output: ContainerOutputMode.Stdout
-})!
+}) catch return
 
 // Wait for completion and discard output
 await container.run("cleanup:v1", ContainerOptions {
     output: ContainerOutputMode.None
-})!
+}) catch return
 ```
 
 ### Stdin Piping
@@ -273,7 +273,7 @@ await container.run("cleanup:v1", ContainerOptions {
 // Pass data to container via stdin
 let result = await container.run("jq:latest", [".items[]"], ContainerOptions {
     stdin: jsonData
-})!
+}) catch return
 ```
 
 ---
@@ -291,7 +291,7 @@ let result = await container.run("gpu-job:latest", ContainerOptions {
     nodeSelector: { "gpu": "true" },
     memory: "16Gi",
     labels: { "job-type": "training" }
-})!
+}) catch return
 ```
 
 ---

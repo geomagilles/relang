@@ -15,7 +15,7 @@ The `http` family provides HTTP/1.1 and HTTP/2 request-response operations.
 - Full header and body control
 - Authentication helpers
 
-This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout or effective cancellation can produce `ActionTimedOut` or `ActionCanceled` once any [delivery uncertainty](relang-actions-proposal.md#91-resume-semantics) has cleared. A timer winning an `or` race returns a `Timestamp`. If both branches fail, handle `OrFailed`.
+This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout or effective cancellation can produce `ActionTimedOut` or `ActionCanceled` once any [delivery uncertainty](relang-actions-proposal.md#91-resume-semantics) has cleared. A timer winning an `or` race returns a `Timestamp` and leaves the action running. Keep the handle to request cancellation with `cancel()`. The action can still succeed after that request. If both branches fail, handle `OrFailed`.
 
 ---
 
@@ -239,24 +239,24 @@ Set `accept`, `acceptLanguage` and `acceptEncoding` on [HttpOptions](#options-ty
 ### Simple GET
 
 ```relang statements
-let resp = (await http.get("https://api.example.com/users"))!
+let resp = await http.get("https://api.example.com/users") catch return
 ```
 
 ### GET with Headers and Auth
 
 ```relang statements
-let resp = (await http.get("https://api.example.com/users", HttpOptions {
+let resp = await http.get("https://api.example.com/users", HttpOptions {
     headers: { "Accept": "application/json" },
     auth: Bearer { token: apiToken }
-}))!
+}) catch return
 ```
 
 ### POST JSON
 
 ```relang statements
-let resp = (await http.post("https://api.example.com/users",
+let resp = await http.post("https://api.example.com/users",
     JsonBody { value: { "name": "Alice", "email": "alice@example.com" } }
-))!
+) catch return
 ```
 
 ### POST with status as data
@@ -311,20 +311,20 @@ match await http.get(url) {
 ### Parallel Requests
 
 ```relang statements
-let (users & orders & products) = (await (
+let (users & orders & products) = await (
     http.get(usersUrl) and
     http.get(ordersUrl) and
     http.get(productsUrl)
-))!
+) catch return
 ```
 
 ### Racing Endpoints
 
 ```relang statements
-let data = (await (
+let data = await (
     http.get(primaryUrl) or
     http.get(fallbackUrl)
-))!
+) catch return
 ```
 
 ### Timeout Pattern (v0.1 Core)
@@ -343,9 +343,9 @@ match winner {
 Reuse the same key and payload only for retries of one logical operation. Check the provider's scope and retention period before relying on deduplication, as described in [Actions §9](relang-actions-proposal.md#9-durability-of-action-results).
 
 ```relang statements
-let resp = (await http.post(url, body, HttpOptions {
+let resp = await http.post(url, body, HttpOptions {
     idempotencyKey: "order-${orderId}"
-}))!
+}) catch return
 ```
 
 ### Conditional Requests (Caching)
@@ -392,7 +392,7 @@ match updated {
 
 ```relang statements
 // Check allowed methods
-let resp = (await http.options(url))!
+let resp = await http.options(url) catch return
 let allowedMethods = resp.header("Allow")
 ```
 

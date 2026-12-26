@@ -1,6 +1,6 @@
 # ReLang v0.1 canonical specification
 
-**Normative draft.** Read this document together with the [failure model](relang-failures-proposal.md) and the [source grammar](ReLangV01.g4). See the [index](README.md) for informative guides.
+**Normative draft.** Read this document together with the [failure model](relang-failures-proposal.md) and the [source grammar](ReLangV01.g4). See the [index](README.md) for informative guides. The [decision record](design-decisions.md) gives the rationale for validated choices. Notes marked **Open** name a proposed decision that this draft leaves unsettled.
 
 ## 1. Objective
 
@@ -8,10 +8,11 @@ A durable orchestration creates explicit external effects, saves progress at def
 
 ## 2. Core choices
 
-- `await` is explicit. No surface `checkpoint` or `retry` construct exists.
-- Records and collections are immutable. Local bindings may be reassigned with values of their static type.
+- `await` observes a handle. `!T` abbreviates `T | Failure`. Use `catch` to recover locally or `catch return` to propagate a failure. No surface `checkpoint` or `retry` construct exists.
+- The compiler infers which calls can suspend and which are pure. No source modifier declares either property.
+- Records and collections are immutable. `let` bindings are fixed. `var` bindings may be reassigned with values of their static type.
 - Modules contain declarations. The runtime starts a named function.
-- `Failure` is the common execution failure type. Expected business outcomes are ordinary domain values.
+- `Failure` is the common type for unsuccessful orchestrated operations. A violated local invariant panics the execution. Expected business outcomes are ordinary domain values.
 - The parser groups `and` and `or` independently of operand types. The type checker selects Boolean logic or coordination.
 - `now()` reads the executing machine's UTC clock.
 
@@ -26,10 +27,12 @@ An execution advances one workflow continuation at a time. External work and chi
 Each execution owns the following durable state.
 
 - `self.id`, `self.parentId` (absent at the root) and `self.createdAt` (UTC creation time).
-- Stack, typed locals, partial expression values, loop and collection traversal positions, cached keys, accumulators and program counter.
-- The next creation ordinal, awaitable table, pending dispatches, unresolved outcome IDs, resolutions and coordination decisions.
+- Stack, typed locals, partial expression values, loop and collection traversal positions, cached keys, accumulators and program counter. A partial safe operation includes its evaluated operands, even absent ones.
+- The next creation ordinal, awaitable table with composite graph edges, pending dispatches, unresolved outcome IDs, resolutions and coordination decisions.
+- The durable resolution order of handles, distinct from their timestamps, and the progress of each active selection (§6.8).
+- The selected `catch` branch, any live failure binding and fallback progress. Compensation registrations, target sets, protected winners and correction progress (§6.9, §9.1).
 - Absolute deadlines, signal queues, accepted signal IDs and pending receives.
-- Random counter, execution status, `codeVersion` and snapshot format version.
+- Random counter, execution status, terminal outcome or panic record, `codeVersion` and snapshot format version.
 
 A handle refers to a table entry in its originating execution. Aliases restore the same entry. A result shared by two references is consumed without repeating the work.
 
@@ -39,7 +42,7 @@ Check compatibility before executing any workflow code or dispatching outstandin
 
 ### 3.4 Code and snapshot compatibility
 
-`codeVersion` is an immutable runtime identifier for the exact compiled module set, including linked action signatures. Changing any compiled module requires a different identifier. Retain the matching build for live executions. Unchanged source elsewhere offers no compatibility exemption.
+`codeVersion` is an immutable runtime identifier for the exact compiled module set, including linked action signatures. Changing any compiled module requires a different identifier. Retain the matching build and bindings while live executions or surviving work depend on them. Unchanged source elsewhere offers no compatibility exemption.
 
 | Requested restore | Required behavior |
 |---|---|
@@ -60,13 +63,32 @@ The host addresses executions by ID. The following operations describe behavior 
 | `describe(executionId)` | Return identity, version, current state and, when suspended, the reason and outstanding wait IDs. |
 | `signal(executionId, signalId, payload)` | Accept a declared signal under §6.6 or reject with a reason. |
 | `cancel(executionId)` | Request best-effort cancellation. Repetition has no additional effect. |
-| `resume(executionId)` | Apply §§3.3–3.4. A pending wait remains pending. A terminal execution stays closed. |
+| `resume(executionId)` | Apply §§3.3–3.4. A pending wait remains pending. A terminal execution stays closed, including after a panic. |
 
-`Running` can become `Suspended(reason)` on a wait or uncertain outcome. Resume workflow code only when its wait condition is met and no `OutcomeUnknown` remains (§9.2). Accepted execution cancellation commits `Canceled`, even while suspended. Serialize terminal transitions so only one wins. No new work starts for a closed execution. Termination requests cancellation of its remaining work (§6.7).
+`Running` can become `Suspended(reason)` on a wait or uncertain outcome. Resume workflow code only when its wait condition is met and no `OutcomeUnknown` remains (§9.2). Accepted execution cancellation commits `Canceled`, even while suspended.
 
-At a root or child boundary, a propagated failure **or a returned value whose active top-level variant is a Failure** commits `Failed(failure)`. This includes explicit and implicit returns from a function declared to return `T | Failure`. Any other return commits `Completed(value)`. A list, record or product containing failures is ordinary successful data. An inline return crosses no execution boundary, so its caller can inspect a returned failure as data. Propagation with `!` instead follows §6.2.
+The terminal states are `Completed(value)`, `Failed(failure)`, `Canceled` and `Panicked(panicId)`. Serialize competing terminal transitions and commit exactly one immutable outcome together with any cancellation requests it requires (§6.7). Do not wait for outstanding external work to settle. Continue reconciling its evidence without running closed workflow code. No workflow code creates new work after closure. Closing an execution never invokes a registered compensation.
+
+At a root or child boundary, a failure returned early by `catch return` **or a returned value whose active top-level variant is a Failure** commits `Failed(failure)`. This includes explicit and implicit returns from a function declared to return `T | Failure`. Any other return commits `Completed(value)`. A list, record or product containing failures is ordinary successful data. An inline return crosses no execution boundary, so its caller can inspect a returned failure as data.
 
 Hosts reject unknown targets. Query handlers, debugger access to locals, transport protocols and retention periods remain runtime-specific.
+
+### 3.6 Panic
+
+A panic reports a violated local invariant. It terminates the current execution, including every inline caller, and commits `Panicked` with a durable panic record identified by `panicId`. It is not a `Failure`. `catch`, `match` and safe operators cannot intercept it. The runtime never retries a panicked execution automatically. Repair of a panicked execution is deferred beyond v0.1.
+
+The following strict operations panic on invalid runtime input.
+
+| Operation | Panics on |
+|---|---|
+| Signed integer arithmetic | Overflow (§4.1) |
+| Integer `/` and `%` | A zero divisor |
+| List index or slice | A position or slice outside the list |
+| A partial `as` cast | A value the supported conversion rejects (§4.7) |
+| Postfix `!` | `none` |
+| Collection `await(count)` | A negative count, or one above the number of distinct handles (§6.8) |
+
+Reject statically invalid programs before execution. v0.1 provides no `panic()`, assertion primitive or panic handler. A panic in a spawned child leaves the child `Panicked` and reaches the parent as `FunctionPanicked` (§7.1).
 
 ## 4. Types
 
@@ -74,7 +96,9 @@ Hosts reject unknown targets. Query handlers, debugger access to locals, transpo
 
 Core data types are `Int` (signed 64-bit), `Float` (binary64), `Bool`, `String`, `Bytes`, `Duration`, `Timestamp`, `Json`, `Unit` and `Failure`. The lone `Unit` value is `unit`. Duration suffixes `ms`, `s`, `m` (also `min`) and `h` denote milliseconds, seconds, minutes and hours. `Int.parse(s)` returns `Int?`, with `none` for invalid or out-of-range input.
 
-Check `Int` addition, subtraction, multiplication, unary negation and division for overflow. Integer division truncates toward zero. A nonzero remainder has the dividend's sign. Overflow or a zero divisor for integer `/` or `%` immediately propagates a fresh `ValueFailed` with operation `"arithmetic"` along the same failure path as `!`. In particular, −2⁶³ divided by −1 overflows, while its remainder is zero. Accept the literal spelling `-9223372036854775808` as the minimum signed integer. Reject out-of-range literals at compile time. Mixed numeric arithmetic promotes to `Float` before evaluation. Floating-point operations follow IEEE 754 binary64, including infinities and NaN. Remainder requires two integers.
+Check `Int` addition, subtraction, multiplication, unary negation and division for overflow. Integer division truncates toward zero. A nonzero remainder has the dividend's sign. Overflow or a zero divisor for integer `/` or `%` panics (§3.6). In particular, −2⁶³ divided by −1 overflows, while its remainder is zero. Accept the literal spelling `-9223372036854775808` as the minimum signed integer. Reject out-of-range literals at compile time. Mixed numeric arithmetic promotes to `Float` before evaluation. Floating-point operations follow IEEE 754 binary64, including infinities and NaN. Remainder requires two integers.
+
+The safe forms `+?`, `-?`, `*?`, `/?`, `%?` and unary `-?` accept numeric operands of type `T` or `T?` and return an optional. They yield `none` if an operand is absent or the strict operator would panic on the evaluated operands. Evaluate every operand once from left to right, even after an absent one. The marker covers that single operator. A panic or early return inside an operand keeps its ordinary effect. On floats the result follows IEEE 754, so only an absent operand yields `none`.
 
 ### 4.2 Optionals
 
@@ -82,7 +106,7 @@ Check `Int` addition, subtraction, multiplication, unary negation and division f
 
 ### 4.3 Collections
 
-Lists `[T]` are homogeneous and ordered. `sorted()` and `sortedBy` return new lists. Empty literals need a known element type. Indexing starts at zero and negative indices count from the end. `xs[i]?` returns `none` for an out-of-range index.
+Lists `[T]` are homogeneous and ordered. `sorted()` and `sortedBy` return new lists. Empty literals need a known element type. Indexing starts at zero and negative indices count from the end. `xs[i]` and `xs[a..b]` panic when the index or slice falls outside the list. `xs[i]?` and `xs[a..b]?` return `none` instead. They also accept an optional receiver, index or bound and evaluate all operands eagerly as in §4.1.
 
 `Map<K, V>` uses `String` or `Int` keys. A map context, including an optional map field, selects a map literal. Keys must be literals of the declared key type and unique by decoded value. Reject duplicate map keys at compile time, including different spellings of the same integer. Without a map context an object literal with string keys denotes `Json`. Integer keys require a map context. Use an annotation for ambiguous contexts.
 
@@ -94,7 +118,9 @@ Object literal keys, including JSON keys, cannot contain interpolation. `"\$x"` 
 
 A product `A & B` preserves order and multiplicity. Construct and destructure it with `(a & b)`. A longer product associates left. The comma separates arguments or fields. Type `&` binds tighter than `|`.
 
-A union carries one alternative. Expand optionals and aliases, flatten nested unions, remove duplicate alternatives and compare the resulting sets without regard to order. A singleton reduces to its only type. Thus `A | A` becomes `A`, `(T?)?` becomes `T?` and `T? | Failure` means `T | none | Failure`. Keep different numeric alternatives distinct. A `match` checks arms in source order and must cover every possible alternative or end in a wildcard. A subjectless `match` tests Boolean conditions and needs a final wildcard.
+In a type, `!T` abbreviates `T | Failure`. It adds no wrapper or implicit control flow. `!T?` admits a value, `none` or a failure. `!*T` allows failure when obtaining a handle, while `*!T` declares a handle whose result admits failure. Awaiting either `*T` or `*!T` yields `!T`. `[!T]` permits failure per item and `![T]` permits the whole operation to fail. For a fallible product write `!(A & B)`.
+
+A union carries one alternative. Expand fallible types, optionals and aliases, flatten nested unions, remove duplicate alternatives and compare the resulting sets without regard to order. A singleton reduces to its only type. Thus `A | A` becomes `A`, `(T?)?` becomes `T?` and `T? | Failure` means `T | none | Failure`. Keep different numeric alternatives distinct. A `match` checks arms in source order and must cover every possible alternative or end in a wildcard. A subjectless `match` tests Boolean conditions and needs a final wildcard.
 
 ### 4.5 Named data
 
@@ -116,34 +142,48 @@ Inline functions may accept and return handles. A child cannot receive a parent'
 
 ### 4.7 Equality and conversions
 
-Structural equality requires comparable values of the same normalized static type, except for an optional compared with `none` and direct numeric comparisons. Widen a mixed `Int`/`Float` pair to `Float` for comparison, including `==`. Thus `42 == 42.0` is true. Reject `42 == "42"`, unrelated nominal types and handles, including composite comparisons requiring handle equality. Within a union compare the active alternatives first. Different variants are unequal. Compare all record fields, including failure metadata, and corresponding collection elements or entries.
+Structural equality requires comparable values of the same normalized static type, except for an optional compared with `none` and direct numeric comparisons. Widen a mixed `Int`/`Float` pair to `Float` for comparison, including `==`. Thus `42 == 42.0` is true. Reject `42 == "42"` and unrelated nominal types. Within a union compare the active alternatives first. Different variants are unequal. Compare all record fields, including failure metadata and causes, and corresponding collection elements or entries.
+
+For handles, `==` and `!=` compare logical identity. Aliases, collection extraction, selection and recovery preserve it. Separately created operations differ even when their inputs and results match, and so do separately created composites over the same operands. Reject equality on a record, product or collection type containing handles.
+
+> **Open.** ADR 10.2 proposes exact mixed numeric comparison. ADR 10.3 proposes comparing handles with different success types and using identity at handle positions inside data.
 
 | Operation | Result |
 |---|---|
 | Identity or `Int as Float` | Target type. Widening can round. |
-| `Float as Int` | `Int \| Failure`. Require a finite integral value in the signed 64-bit range. |
-| `Json as R` for a decodable record | `R \| Failure`. Decode by field name into strings, Booleans, numbers, Json, lists, optional fields and nested decodable records. Apply the integral and range checks to integer fields. Ignore extra fields. Missing or null optional fields become `none`. Reject missing required fields and incompatible values. |
-| Unsupported pair | Compile error for every cast spelling. |
+| `Float as Int` | `Int`. Require a finite integral value in the signed 64-bit range. |
+| `Json as R` for a decodable record | `R`. Decode by field name into strings, Booleans, numbers, Json, lists, optional fields and nested decodable records. Apply the integral and range checks to integer fields. Ignore extra fields. Missing or null optional fields become `none`. Reject missing required fields and incompatible values. |
+| Unsupported pair | Compile error for both cast spellings. |
 
-Reject unsupported conversion targets such as records containing handles at compile time. A partial conversion failure produces `ValueFailed` with operation `"convert"`. For supported pairs `as?` returns an optional with `none` on failure and `as!` propagates failure. See [operators](relang-operators-proposal.md) for examples.
+Reject unsupported conversion targets such as records containing handles at compile time. For a supported pair, `as` panics when the value cannot be converted. `as?` returns an optional with `none` on a mismatch and also accepts an optional operand. There is no other cast form. See [operators](relang-operators-proposal.md) for examples.
 
 ## 5. Functions and modules
 
 ### 5.1 Named functions
 
-A top-level `fn` uses parameters and local variables. It may refer to declared functions, types, constants and built-ins. It cannot capture another call's locals. Closed functions may perform actions. v0.1 has no purity modifier.
+A top-level `fn` uses parameters and local variables. It may refer to declared functions, types, constants and built-ins. It cannot capture another call's locals. Closed functions may perform actions.
+
+`let` introduces an immutable binding and `var` a reassignable one. Parameters and loop iteration bindings are immutable. Warn when a `var` is never reassigned. `const` remains a module-level compile-time constant (§5.3). An immutable handle binding always names the same operation, whose state can still change.
+
+A function that can return a `Failure` has a return type that admits it, usually `!T` or equivalently `T | Failure`. Reject an annotation that excludes a failure the body can return. Without an annotation, infer the alternative from the body.
+
+An ordinary call can suspend. Infer this property transitively through the call graph and expose it through tooling. There is no `suspend` or `sync` declaration, and a suspending call needs no `await`. If a callee suspends, preserve the continuation of every inline caller. Infer purity transitively in the same way (§6.8). There is no `pure` modifier.
+
+A statement may discard any value, including a handle or a `Failure`, without a diagnostic. Discarding a handle leaves its operation running. Discarding a value never suppresses a panic.
 
 An inline call `f(...)` runs in the caller's execution. `spawn f(...)` starts a distinct child and returns a handle. Bind positional arguments before named arguments. Fill omitted parameters with their declared defaults. Reject missing required parameters, unknown names and duplicate bindings. Functions in a module have unique names. User generics and user overloading are outside v0.1.
 
 Only the runtime library can supply multiple call signatures. Filter by argument names and arity, then require a unique match by static type. Prefer an exact match to one requiring numeric widening. Reject ambiguity. An interface signature is descriptive notation, separate from a source declaration.
 
-Evaluate the receiver and supplied arguments once in textual order, including named arguments. Then evaluate omitted defaults in declaration order. Apply this same order to record fields and defaults. Evaluate list items, object entries, product elements and binary operands left to right. Evaluate both handles before coordinating them, even if the first is already resolved. Boolean `and` and `or` short-circuit. Evaluate the right side of `??` only for absence. A propagated failure prevents evaluation of later operands. Checkpoint the next position and all earlier values at every durable boundary (§9.1).
+Evaluate the receiver and supplied arguments once in textual order, including named arguments. Then evaluate omitted defaults in declaration order. Apply this same order to record fields and defaults. Evaluate list items, object entries, product elements and binary operands left to right. Evaluate both handles before coordinating them, even if the first is already resolved. Boolean `and` and `or` short-circuit. Evaluate the right side of `??` only for absence. Safe arithmetic, indexing, slicing and casts never short-circuit on absence. An early return through `catch return` or a panic prevents evaluation of later operands. Checkpoint the next position and all earlier values at every durable boundary (§9.1).
 
 ### 5.2 Inline lambdas
 
-Only built-in collection operations accept inline lambdas. The body can read enclosing locals, create handles and start children. It cannot contain `await` directly. A named function called from a lambda may suspend. Save its continuation along with the traversal state. Lambdas cannot be stored, returned or passed to user functions. `it` names the single implicit parameter.
+Collection operations invoke inline lambdas during traversal. A compensation registration retains a deferred handler (§6.9). Except for selection predicates (§6.8), a collection lambda can read enclosing locals, create handles and start children. It cannot contain `await` directly. A named function called from a lambda may suspend. Save its continuation along with the traversal state. Lambdas cannot be stored, returned or passed to user functions. `it` names the single implicit parameter.
 
-Visit elements in input order. Invoke the lambda exactly once per visited position in the logical execution. Each invocation returns before the next begins. Work started by an invocation may still be pending. Stop `find` and `any` at the first true predicate and `all` at the first false predicate. On empty input they return `none`, `false` and `true`, respectively. For `sortedBy`, compute and cache all keys in input order before sorting. Compare cached keys only and preserve input order for equal keys. A propagated failure stops traversal. A checkpoint inside an invocation preserves its partial evaluation, position, earlier keys and results. Recovery may repeat uncommitted local computation under §9, but must reuse committed effects.
+For ordinary traversals, visit elements in input order. Selection instead tests each distinct resolved handle in durable resolution order and stops as soon as the answer is known (§6.8). Invoke the lambda exactly once per visited position in the logical execution. Each invocation returns before the next begins. Work started by an invocation may still be pending. Stop `find` and `any` at the first true predicate and `all` at the first false predicate. On empty input they return `none`, `false` and `true`, respectively. For `sortedBy`, compute and cache all keys in input order before sorting. Compare cached keys only and preserve input order for equal keys. A panic stops traversal and terminates the execution. A checkpoint inside an invocation preserves its partial evaluation, position, earlier keys and results. Recovery may repeat uncommitted local computation under §9, but must reuse committed effects.
+
+> **Open.** ADRs 9.1 to 9.3 propose the effects, captures and control transfers allowed in each kind of lambda. The rules for nonlocal returns from a collection lambda, including `catch return` and `catch { f -> return f }`, remain open. Local fallback expressions follow the effects allowed in their context. Call a named function, or use a loop to stop on the first failure.
 
 ### 5.3 Modules
 
@@ -153,32 +193,59 @@ One `.relang` file equals one module. A runtime supplies a source root. The path
 
 ### 6.1 Effect boundary
 
-Creating an action, timer, receive or spawned call returns a first-class handle `*T`. Creation starts work logically. Physical dispatch may be delayed by scheduling or quotas after the durable commit in §9. A handle represents one operation. It is distinct from its eventual result.
+Creating an action, timer, receive or spawned call returns a first-class handle `*T`. The type prefix `*` marks a handle. Creation starts work logically. Physical dispatch may be delayed by scheduling or quotas after the durable commit in §9. A handle represents one operation. It is distinct from its eventual result.
 
 ### 6.2 Await and propagation
 
-`await` consumes `*T` and yields `T | Failure`. Awaiting a pending handle suspends. Awaiting a resolved handle reuses its result. `await e!` means `(await e)!`.
+Prefix `await` observes `*T` and yields `!T`. Awaiting a pending handle suspends. Awaiting a resolved handle reuses its result. Reserve prefix `await` for handles. Collection `await` is a separate operation (§6.8).
 
-For a result containing a `Failure` alternative, `!` propagates that failure unchanged and otherwise removes only the failure alternative. Therefore unwrapping `T? | Failure` preserves `none` as a successful optional result. Applying `!` to the optional itself propagates `ValueFailed` with operation `"unwrap"` if absent. Propagation exits the current function on its failure path even when the declared success type omits `Failure`.
+Evaluate the left operand of `catch` once. Its normalized type must admit a top-level failure. A successful value, including `none`, passes through unchanged and skips the handler. For a `Failure`, use the selected form below. A local panic bypasses all three forms.
+
+| Expression | On failure |
+|---|---|
+| `e catch fallback` | Evaluate the fallback lazily. `default` is an ordinary identifier and `none` an ordinary value. |
+| `e catch { f -> ... }` | Bind the original failure to immutable `f` and yield the final expression. An explicit `return` exits the enclosing function. |
+| `e catch return` | Return the original failure immediately, exactly as in `e catch { f -> return f }`. Preserve its identity, metadata and causes. |
+
+Remove top-level failure alternatives from the continuing success type. Combine that type with the fallback result as for a `match`. A returning branch contributes no value. A fallible fallback can feed another `catch` without re-entering the same handler. Reject propagation where an explicit return is forbidden or the function cannot return the failure (§5.1). No form automatically retries or compensates work.
+
+```relang program
+fn load(url: String, backup: String): !HttpResponse {
+    let response = await http.get(url)
+        catch await http.get(backup)
+        catch return
+    return response
+}
+
+fn loadOr(url: String, default: HttpResponse): HttpResponse {
+    return await http.get(url) catch default
+}
+```
+
+Only a failed first request starts the backup. A fallback can suspend wherever the enclosing code permits suspension. Restore the selected branch and its existing request after a crash (§9.1). `Suspended(OutcomeUnknown)` supplies no failure to handle.
+
+Postfix `!` unwraps an optional and panics on `none`. It always applies to its immediate operand. `await task!` therefore unwraps an optional handle before waiting. Reject `!` on a type that cannot be `none`, including a plain handle. For `task: *(User?)`, use `(await task catch return)!` to propagate failure before forcing the optional success.
 
 ### 6.3 Startup and identity
 
-Primitive handles expose stable `id` and `createdAt`. Assign a unique creation ordinal within the execution and persist it with the handle. An execution ID and ordinal together identify a logical operation across attempts. Composite handles have internal IDs for failure correlation but no public `id` property.
+Every handle, primitive or composite, exposes an immutable `id: String` and `createdAt: Timestamp`. Assign a unique creation ordinal within the execution and persist it with the handle. An execution ID and ordinal together identify a logical operation across attempts. A composite has its own identity and records when the composition was formed.
 
-The type `*T` alone guarantees only common operations such as `await` and status inspection. A direct action, timer, receive or spawn has known primitive shape. Direct handle coordination has known composite shape and retains its ordered operand types. Parentheses and direct aliases through inferred `let` bindings that are never reassigned preserve this knowledge. A type annotation, any reassignment to that binding anywhere in its scope, a parameter, a user function result, a control-flow merge or extraction from a collection, record or tuple erases it. Apply this rule to the entire binding, including reads before a reassignment. Reject `.id` and `.createdAt` unless the shape is known primitive, and `.awaitables()` unless it is known composite. Erasure changes no runtime identity.
+Parameters, annotations, aliases, reassignment, control-flow merges and collection extraction preserve identity and metadata access. No operation recovers the operands of a composite from its handle. Keep the original handles when individual branches matter. The runtime retains graph edges for coordination, recovery, cancellation and compensation.
 
-### 6.4 Coordination
+### 6.4 Composition
 
 | Expression | Handle type | Resolution |
 |---|---|---|
 | `a and b` | `*(A & B)` | Both succeed in either order and yield a product in source order, or the first recorded failure produces `AndFailed`. |
 | `a or b` | `*(A \| B)` | First recorded success wins. Only failure of every branch produces `OrFailed`. |
 
-For a chain of the same operator, retain the original branch handles in source order. Resolve ties by durable resolution order, then by source position for a shared transition. Preserve the committed winner on resume. A winner's value alone conveys no branch index. If two results have the same type, use distinct wrapper records when origin matters.
+A contiguous chain of the same operator on handles creates one composite. Keep its direct operands in source order, including repeated positions. For `a or a`, total failure records the same failure at both positions. Selection and compensation deduplicate by identity separately. Parenthesized subcompositions and previously bound intermediates keep their own identities. Thus `a or b or c` can fail with three direct causes, while `(a or b) or c` has two, including the inner `OrFailed`. A failed `and` at any arity has one decisive cause. A successful `and` follows the product rules in §4.4.
 
-Request best-effort cancellation of pending losers on `or` success and of pending siblings on `and` failure. The known composite's `awaitables()` returns a typed tuple of the child handles. The first recorded failure resolves a join immediately. Workflow observation remains subject to §9.2. Remaining handles may still be pending. Preserve their terminal outcomes as they arrive. See [failure aggregation](relang-failures-proposal.md#45-aggregation-or).
+Resolve ties by durable resolution order, then by source position for a shared transition. Preserve the committed winning path on resume. A winner's value alone conveys no branch index. To select a first successful handle, use `tasks.await(1) { it.isSucceeded() }` and handle `none` if all fail. Unfiltered `tasks.await(1)` selects the first completion, including failure.
 
-For dynamic batches create a list of handles, then await each inside a loop. The programmer chooses whether to retain failures or propagate them. The operators accept handles only. No list aggregation primitive or fixed checkpoint count is implied.
+Neither decision requests cancellation or compensation. The remaining operands stay pending and may still satisfy another expression that shares them. Preserve their terminal outcomes as they arrive. The first recorded failure resolves a join immediately. Workflow observation remains subject to §9.2. Commit the causes of an aggregate failure with its resolution (§7.1).
+
+The operators accept handles only. For dynamic batches, create a list of handles and use collection `await` (§6.8), or await each handle inside a loop. Choose between retaining failures and propagating them.
 
 ### 6.5 Timers and deadlines
 
@@ -199,30 +266,141 @@ See the [early approval example](relang-signals-proposal.md).
 
 ### 6.7 Ownership, cancellation and observation
 
-An execution owns its handles until it closes. Returning from an inline function does not cancel its work. Closing the owner requests cancellation of all pending work, including children. A child may finish before cancellation takes effect. v0.1 provides no detached spawn, shield or language-level cancel call. Cancellation never rolls back an external operation.
+An execution owns its handles until it closes. Inline calls share the owning execution. Returning from a function or leaving a block does not cancel work. v0.1 provides no lexical scope construct, detached spawn or shield.
+
+`task.cancel()` requests best-effort cancellation of a handle and `tasks.cancel()` of every handle in a list. On a composite, traverse the entire graph, including resolved composites, and request cancellation of each distinct pending primitive once. Commit all requests together before the workflow advances. Repetition has no additional effect. Canceling a resolved primitive keeps its result. A request leaves the handle pending until an outcome is recorded, and composites resolve by their ordinary rules. There is no composite cancellation variant. A shared operand may affect its other consumers. Cancellation never rolls back an external operation.
+
+The terminal outcome of the owner determines what happens to its remaining work.
+
+| Terminal outcome | Pending external actions and child executions | Local timers and pending receives |
+|---|---|---|
+| `Completed` | Previously created work may continue | Release |
+| `Failed`, `Canceled` or `Panicked` | Request best-effort cancellation | Release |
+
+Work that survives a successful owner can fail later without changing the owner's result. Successful completion does not guarantee its delivery. The losing external branch of an `or` also survives. Request cancellation before returning if that matters. A late success is still possible. To reverse registered losing effects, call `compensateLosers()` while the owner is live (§6.9).
 
 An effective runtime cancellation of an action, timer or receive produces `ActionCanceled`. A deadline or cancellation request alone cannot resolve an uncertain action (§9.2). A provider-reported error uses the family error contract. A child cancellation report that resolves a pending spawn handle yields `FunctionCanceled` to its parent. See [cancellation reasons](relang-failures-proposal.md#41-leaf-failure-creation).
 
-A runtime deadline on a spawned call competes with child termination to resolve the parent's handle. The first durable handle resolution wins. If the deadline wins, commit `FunctionTimedOut` on that handle and a request to cancel the child together. The child remains independently observable through `describe` and may still complete, fail or be canceled. Preserve its own terminal state. A late outcome cannot replace the parent's result. If child termination wins, ignore the deadline. A timer used in an `or` race follows §6.5 instead.
+> **Open.** Cancellation can precede child creation. The runtime must prevent a stale dispatch, but the protocol for resolving the spawn without a child report remains open.
+
+A runtime deadline on a spawned call competes with child termination to resolve the parent's handle. The first durable handle resolution wins. A child that commits `Panicked` resolves a pending spawn handle with `FunctionPanicked`. If the deadline wins, commit `FunctionTimedOut` on that handle and a request to cancel the child together. The child remains independently observable through `describe` and may still complete, fail, panic or be canceled. Preserve its own terminal state. A late outcome cannot replace the parent's result. If child termination wins, ignore the deadline. A timer used in an `or` race follows §6.5 instead.
 
 Reading a pending handle's status is time-sensitive. Serialize the read with completion and checkpoint the value and continuation before the next instruction. Recovery after that read takes the recorded branch even if the handle has since resolved. A fresh read can see a later state. Reading immutable identity or a terminal result requires no additional checkpoint.
+
+### 6.8 Selection and bounded batches
+
+The following built-ins operate on lists. The `count` and `concurrency` arguments may be omitted.
+
+```text
+[*T].await(count: Int)                                -> [*T]
+[*T].await(count: Int, predicate: (*T) -> Bool)       -> [*T]?
+[T].mapAwait(concurrency: Int, transform: (T) -> *U)  -> [*U]
+```
+
+Collection `await` suspends until it can decide, then returns original resolved handles. It includes failed and canceled handles unless a predicate rejects them. It is itself the wait, so it takes no prefix `await`. Awaiting a returned handle reuses its outcome without suspending.
+
+```relang statements
+let winner = [primary, backup].await(1)[0]
+if winner == primary {
+    return handlePrimary(await primary)
+}
+return handleBackup(await backup)
+```
+
+- **Count.** Count each logical handle once, at its first position. An omitted `count` means every distinct handle. Zero returns an empty list. A negative count or one above the number of distinct handles panics.
+- **Order.** Return handles in durable resolution order, including those already resolved at the call. Break ties within a shared durable transition by first input position. A smaller successful selection is a prefix of a larger one over the same inputs and predicate. Do not derive the order from resolution timestamps.
+- **Threshold.** With a predicate, return exactly `count` matching handles, or `none` as soon as the matches plus all untested distinct handles (pending or already resolved) cannot reach `count`. Record either decision permanently.
+- **Cancellation.** Selection leaves every other handle running. A later `tasks.cancel()` is a separate step. A receive may consume a signal between the two, including across a crash.
+
+A predicate must be pure, deterministic and non-suspending. It may read the candidate's committed outcome, immutable captured data and pure named functions. Reject mutation of outer state, registration or execution of compensation, creation or cancellation of operations and reads of changing state, including the status of another handle. Infer this through the call graph and report the call path that violates it. A pure predicate can still panic, which terminates the execution. Evaluate it only on resolved handles in durable resolution order. Commit at most one vote per logical handle per selection. Stop at the decision and restore committed votes on recovery. Uncommitted pure computation may repeat (§9).
+
+```relang statements
+let minimum = 80
+let approved = reviews.await(2) {
+    it.isSucceeded() and it.data()!.score >= minimum
+}
+```
+
+`mapAwait` applies `transform` to every input and waits for the returned handles. `concurrency` limits concurrent work while it processes the input. Omission adds no limit. The result contains each distinct returned handle once, in durable resolution order, and every handle in it is resolved. Without a limit, `xs.mapAwait { f(it) }` is equivalent to `xs.map { f(it) }.await()`. Result positions therefore do not correspond to input positions. A limit can change the order by changing when work starts.
+
+```relang statements
+let requests = urls.mapAwait(concurrency: 10) { http.get(it) }
+for request in requests {
+    record(request.id, await request)
+}
+```
+
+> **Open.** Several proposals affect this section. ADRs 8.4 to 8.7 cover how a limit admits inputs, what occupies a slot, invalid limits and failures during a batch. ADR 9.3 covers predicates that pass the candidate handle to a helper. ADR 10.3 covers lists that mix handles of different success types, such as a request and a timer. ADR 10.4 covers property spelling for handle inspection. An `or` race accepts different result types but selects the first success. If a request fails before a timer succeeds, `or` yields the timer value. First-completion selection would identify the failed request immediately.
+
+### 6.9 Explicit compensation
+
+Use `task.compensateWith { undo(it.id) }` to associate a corrective action with the original operation. Registration returns the same `*T`. The handler takes the successful payload as `it` or a named parameter and returns an awaitable `*U`. It runs only on an explicit request. An inline helper may return the registered handle or request compensation through any alias. Handles cannot cross a `spawn` boundary (§4.6).
+
+```relang program
+fn reserve(trip: Trip): !Booking {
+    let flight = bookFlight(trip).compensateWith { cancelFlight(it.id) }
+    let hotel = bookHotel(trip).compensateWith { cancelHotel(it.id) }
+    let car = bookCar(trip).compensateWith { cancelCar(it.id) }
+    let booking = flight and hotel and car
+    let (f & h & c) = await booking catch { failure ->
+        return booking.compensate(failure)
+    }
+    return await confirmBooking(f, h, c) catch { failure ->
+        booking.compensate(failure)
+    }
+}
+```
+
+The first handler exits the function because the join failed. The second yields the resulting failure to the enclosing `return`. A plain `catch return` would propagate without requesting compensation.
+
+| Call | Targets | Result |
+|---|---|---|
+| `target.compensate()` | Registered operations reachable from a handle or list | `!Unit`, with `unit` if all required corrections succeed or none apply |
+| `target.compensate(f)` | Same targets | `Failure`, preserving the exact input `f` if no correction fails |
+| `race.compensateLosers()` | Registered losers of a successful `or`, excluding all protected identities | `!Unit` |
+
+Each call can suspend. On correction errors return one [`CompensationFailed`](relang-failures-proposal.md#49-compensation-failures) for that call. Preserve `f` if supplied. Wait for every targeted outcome and required correction even after one correction fails.
+
+1. Traverse all branches of `and` and `or`, including failed composites and race winners, deduplicating by logical identity. For loser-only compensation, first protect the recorded winning path. Follow the selected operand of each winning `or` and every operand of a winning `and`. A shared flight in `(flight and hotelA) or (flight and hotelB)` stays protected. A full call includes that flight.
+2. At entry, durably request cancellation of all pending registered targets together (§9.1). Unregistered primitives remain untouched. This differs from `cancel()`, which reaches every pending primitive. Neither request changes a committed outcome.
+3. Start corrections for known successes immediately. Correct each late success as it arrives, even if other targets remain pending. Skip failed or effectively canceled primitives. Reconcile unknown outcomes under §9.2. A successful domain refusal is data, so choose a handler whose result confirms the intended correction.
+4. Run independent corrections in parallel by default. A list can supply `concurrency: k` with either form. Limit active corrections across the whole graph. Pending forward operations and cancellation requests consume no slots. One slot admits one ready correction at a time and gives no ordering guarantee.
+5. Reuse the same logical correction, including a recorded error, through aliases, repeated calls and restarts. An ordinary `await` still observes the original operation.
+
+Use successive calls to express dependencies. The second call requests cancellation only when it starts. Here even a failed refund permits both later corrections to run because the first result is discarded.
+
+```relang statements
+payment.compensate()
+(shipment and insurance).compensate()
+```
+
+Add `catch return` to the first call to stop on a failed correction. To attempt both stages and retain their errors, pass the failure along.
+
+```relang statements
+let afterPayment = payment.compensate(failure)
+return (shipment and insurance).compensate(afterPayment)
+```
+
+> **Open.** ADR 9.3 proposes capture and effect checks for deferred handlers. ADR 10.3 covers lists of different handle types. See the [integration questions](design-decisions.md#integration-checklist) for overlapping registrations and loser-only calls outside a decided race. A child can complete after the parent's spawn handle has permanently timed out (§6.7). The late report cannot trigger a success handler on that failed handle. Responsibility for reconciling such child effects remains open.
 
 ## 7. Canonical failure
 
 ### 7.1 Unique type
 
-The [sealed declarations and invariants](relang-failures-proposal.md#2-core-types) define the complete, runtime-owned `Failure` type. Only the runtime constructs failures. User code may return, match or propagate existing failures. There is no `raise` statement.
+The [sealed declarations and invariants](relang-failures-proposal.md#2-core-types) define the complete, runtime-owned `Failure` type. It covers unsuccessful orchestrated operations. Only the runtime constructs failures. User code may return, match, handle, discard or propagate existing failures. There is no `raise` statement. A local invariant violation panics instead (§3.6).
 
 | Variant | Meaning |
 |---|---|
 | `ActionFailed` | Request-level failure with a validated `actionType` and family `actionError` |
 | `ActionTimedOut`, `ActionCanceled` | Runtime deadline or effective cancellation |
 | `FunctionFailed` | Spawned child failed. Its failure is the required `cause`. |
+| `FunctionPanicked` | Spawned child panicked. It carries `functionName`, `childExecutionId` and `panicId`. |
 | `FunctionTimedOut`, `FunctionCanceled` | Child boundary timeout or cancellation |
-| `OrFailed`, `AndFailed` | Failed composition with a required `meta.sourceId` |
-| `ValueFailed` | Failed optional unwrap, checked conversion or integer arithmetic |
+| `OrFailed` | Every branch failed. `causes` holds one failure per operand in source order. |
+| `AndFailed` | A branch failed. `cause` holds the decisive failure. |
+| `CompensationFailed` | At least one correction failed. Preserve the optional original failure and ordered errors (§6.9). |
 
-Match the variant directly. Inline propagation preserves the entire value. A child failure that resolves a pending spawn handle gets a fresh parent-side wrapper. A direct failure return or unhandled propagation at the root terminates as `Failed(failure)`. Reports may use `failure.meta.id` to associate attempts, hosts, raw exceptions and traces. Language behavior is independent of report retention.
+Match the variant directly. Inline propagation preserves the entire value. A child failure that resolves a pending spawn handle gets a fresh parent-side wrapper. An aggregate failure commits immutable causes with its resolution, preserves nested composites and crosses execution boundaries without live handles. Later branch outcomes cannot change it. A failure returned at the root, directly or through `catch return`, terminates as `Failed(failure)`. Reports may use `failure.meta.id` to associate attempts, hosts, raw exceptions and traces. Language behavior is independent of report retention.
 
 ### 7.2 Business and infrastructure outcomes
 
@@ -244,11 +422,23 @@ Expected business decisions belong to successful domain values, including declin
 
 Before physical dispatch, durably commit the operation identity, evaluated arguments, effective retry policy, deadline if any, pending table entry and continuation after creation **together**. An interrupted commit exposes either the complete record or none of it. Dispatch only a committed intent. A crash before this commit can repeat local computation but cannot have dispatched that operation.
 
-Also checkpoint unresolved awaits, observed status changes, time-sensitive reads (§6.7), entry to long suspension, and terminal transitions. Commit a resolution with its continuation and any winner decision before exposing it to workflow code. Each checkpoint preserves §3.2, including intermediate expression values. Log and print output may repeat after recovery.
+Also checkpoint unresolved awaits, observed status changes, time-sensitive reads (§6.7), entry to long suspension, and terminal transitions. Commit a resolution with its continuation and any winner or selection decision before exposing it to workflow code. Commit a program's cancellation requests with its continuation (§6.7). Each checkpoint preserves §3.2, including intermediate expression values. Log and print output may repeat after recovery.
+
+For a `catch` fallback, save the selected branch, any bound failure, partial evaluation and committed work. A resumed backup cannot start the primary again or issue a second logical backup.
+
+For compensation, preserve three additional boundaries.
+
+1. Commit a handler attached at creation with the forward intent before dispatch. Store its association with the operation ID and the values needed after the registering helper returns. A later registration cannot protect an earlier dispatch retroactively.
+2. Serialize entry to the compensation call with dispatch and resolution. Commit the request, distinct targets, graph edges, protected winner IDs, source order, original failure if any, concurrency limit and required cancellation requests atomically.
+3. Save eligibility, handler progress, occupied slots and correction IDs. Commit each corrective intent with its continuation before sending. Retain the outcome and any accumulated errors. Reuse both the forward and corrective identity after recovery.
 
 ### 9.2 Recovery by operation
 
-Dispatch and retry are permitted only for pending operations owned by a live execution. Serialize the dispatch decision with cancellation and owner closure. If either took effect first, suppress the dispatch. If dispatch won, preserve evidence of uncertain delivery even after the execution closes. Reconciliation cannot reopen a closed execution.
+Dispatch and retry are permitted for pending operations owned by a live execution. Serialize the dispatch decision with cancellation and owner closure. Closure as `Failed`, `Canceled` or `Panicked` suppresses any later dispatch. An earlier committed cancellation blocks new attempts, including after a successful closure. If dispatch won, preserve evidence of uncertain delivery even after the execution closes. Reconciliation cannot reopen a closed execution.
+
+Closure as `Completed` permits previously committed, still eligible external actions and spawns to proceed (§6.7). Honor the saved deadlines and cancellations. Uncertainty discovered after closure belongs to the surviving work and cannot suspend the closed owner.
+
+> **Open.** ADR 13.2 proposes the protocol for this last case. It covers which intents may still be dispatched after a restart, how retries are authorized and who tracks the outcome. This draft states the policy and leaves the recovery protocol undefined.
 
 | Operation or state | Required behavior after recovery |
 |---|---|
@@ -258,13 +448,15 @@ Dispatch and retry are permitted only for pending operations owned by a live exe
 | `spawn` | Use the parent ID and creation ordinal as a stable child identity. Atomically create or find that child. |
 | Timer | Restore its recorded deadline and at most one terminal result. |
 | Signal receive | Restore the queued message or recorded consumption under §6.6. |
-| `and` or `or` | Restore the original branches and any committed aggregate decision. |
+| `and` or `or` | Restore the original branches and any committed aggregate decision and causes. |
+| Collection `await` or `mapAwait` | Restore the input handles, resolution order, predicate progress and any committed selection. |
+| Compensation | Restore the call and registrations. Check late successes, reuse settled corrections and reconcile uncertain sends under their original IDs. A recorded cancellation blocks fresh attempts of the targeted forward operation. |
 
 Treat any attempt whose delivery cannot be established as possibly sent. Reconciliation can supply a verified result under the original operation ID. Before redispatch without guaranteed deduplication or explicit repeatability, durably establish **both** that no earlier attempt took effect and that none can still take effect. Cover delayed requests and workers that may still send. For example, a provider can atomically invalidate all prior attempts and attest that none applied. A negative lookup, a worker lease expiry or a manual resume alone is insufficient. Every new attempt must respect the saved policy and remaining budget. If no safe attempt remains and the outcome is unknown, suspend for reconciliation.
 
-Once an operation requires reconciliation, persist its ID in the owner's set of unresolved outcomes. While this set is nonempty, `Suspended(OutcomeUnknown)` takes precedence over ordinary waits. Continue recording external resolutions, race winners and cancellation requests. Do not advance workflow code. For example, if a timer wins while a charge is uncertain, persist the timer win and request cancellation of the loser. Neither event clears the uncertainty.
+Once an operation requires reconciliation, persist its ID in the owner's set of unresolved outcomes. While the owner is live and this set is nonempty, `Suspended(OutcomeUnknown)` takes precedence over ordinary waits. Continue recording external resolutions, race winners and cancellation requests. Do not advance workflow code, even when the unresolved handle was discarded. For example, if a timer wins while a charge is uncertain, persist the timer win. Neither the win nor a cancellation request clears the uncertainty.
 
-Remove each ID only after recording the verified result or a safe transition back to dispatch under the preceding rules. If all prior attempts provably had no effect and cannot still apply, but cancellation, deadline or exhausted policy prevents another attempt, commit the corresponding cancellation, timeout or terminal family failure. When the last uncertainty clears, recheck the saved wait and use any committed winner. A host may still cancel the execution. Preserve outstanding evidence after closure without resuming code or sending new attempts.
+Remove each ID only after recording the verified result or a safe transition back to dispatch under the preceding rules. If all prior attempts provably had no effect and cannot still apply, but cancellation, deadline or exhausted policy prevents another attempt, commit the corresponding cancellation, timeout or terminal family failure. When the last uncertainty clears, recheck the saved wait and use any committed winner. A host may still cancel the execution. Preserve outstanding evidence after closure without resuming code. After an unsuccessful closure, send no new attempts either.
 
 ### 9.3 Policy visibility
 
@@ -276,14 +468,14 @@ The runtime resolves a per-action override before a family default and stores th
 
 ### 10.1 Statement and brace boundaries
 
-- Parse the longest expression allowed by the grammar. Call and index suffixes must begin on the same line as the preceding token. A leading `-` on a new line begins a unary expression. A return value must start on the `return` line. A leading `.` or `?.` can continue a chain across lines. Put a binary minus at the end of the previous line when continuing a subtraction.
-- Identifiers are case-sensitive. A control statement's body belongs to that statement. A trailing lambda is permitted only at a built-in lambda parameter. Resolve the shared `namedBraces` form after name lookup. If the path denotes a record type, `Point { x }` initializes the field from the same-named local. If it denotes a built-in collection operation expecting a lambda, `xs.map { it }` means `(xs).map { it }`. Reject an unresolved or ambiguous path. An explicit field initializer or an explicit lambda parameter removes the ambiguity.
+- Parse the longest expression allowed by the grammar. Call and index suffixes must begin on the same line as the preceding token. A leading `-` on a new line begins a unary expression. The same line rule applies to `-?`. A return value must start on the `return` line. A leading `.` or `?.` can continue a chain across lines. Put a binary minus at the end of the previous line when continuing a subtraction.
+- Identifiers are case-sensitive. A control statement's body belongs to that statement. A trailing lambda is permitted only at a built-in lambda parameter. Resolve the shared `namedBraces` form after name lookup. If the path denotes a record type, `Point { x }` initializes the field from the same-named local. If it denotes a built-in operation expecting a lambda, `xs.map { it }` means `(xs).map { it }`. Reject an unresolved or ambiguous path. An explicit field initializer or an explicit lambda parameter removes the ambiguity.
 - In a `match` arm an opening brace directly after `->` takes the block interpretation whenever both parses are possible. Thus `_ -> {}` yields `unit` regardless of expected type. Use `_ -> ({})` for the empty object expression and supply a map context for an empty map. A type mismatch never changes the parse.
 - A block ending in an expression yields that value. Other blocks yield `unit`. An `if` without an `else` is a statement. A `return`, `break` or `continue` must have an appropriate enclosing context. Bindings in a `for` iteration are fresh.
 
 ```relang statements
 let t = http.get(url)
-(await t)!                        // second statement
+[1, 2].map { it + 1 }             // second statement
 let copy = xs.map { it }
 let counts: Map<String, Int> = match flag {
     true -> ({ "ready": 1 })
@@ -294,10 +486,17 @@ let counts: Map<String, Int> = match flag {
 ### 10.2 Strings and expressions
 
 - Quoted strings support escaped characters, `$name` and `${expr}` interpolation. Escape a literal dollar as `\$`. Each unescaped dollar introduces an identifier or a braced expression. Balance nested braces and parse the entire contents with the `interpolation` entry. Reject missing delimiters, empty expressions, stray tokens and nested quoted strings. Evaluate interpolations once in source order. The `STRING` token excludes interpolation and is required for string keys and string constants.
-- From tight to loose, group access/call/index/safe navigation, postfix unwrap, unary, casts, multiplication, addition, ranges, comparisons, equality, `is`, `and`, `or`, `??`, then `await`. Postfix steps chain left to right. At the end of an unparenthesized `await` operand, move its final outer `!` to the result before type checking. `await (t!)` instead explicitly unwraps the operand.
+- From tight to loose, group access/call/index/safe navigation and postfix unwrap in source order, then unary, casts, multiplication, addition, ranges, comparisons, equality, `is`, `and`, `or`, `??`, prefix `await` and finally `catch`. Prefix `await` nests from the right. Apply successive handlers from the left. `await a or b catch return` means `(await (a or b)) catch return`.
+- A leading `catch` can continue an expression on the next line. `catch return` takes no value. A separate statement after it must start on a new line. Use `catch { f -> return default }` to return a different value. A brace with one binding and `->` introduces a handler. Other fallbacks include ordinary object literals.
+- `catch` is reserved. `try` is an identifier. Reject obsolete `try await task` and `try load()` instead of splitting them at a same-line statement boundary after `try`. Ordinary calls such as `try(x)` remain valid.
+- In types, read prefixes `!` and `*` from the right, then apply optional `?`, product `&` and union `|` in that order. Reject the removed cast token `as!` before interpreting a fallible type.
+- Each safe arithmetic operator has the precedence of its strict counterpart. The suffix `?` belongs only to the listed operators, `as?` and a closing index or slice bracket. There is no general postfix `?`.
+- `?.` is one token. `items[i]?.name` is a strict index followed by optional navigation. Write `(items[i]?)?.name` for a safe index.
+- `await` is a keyword that may also follow `.` or `?.` as a collection member name.
+- **Open.** ADR 12.2 proposes final precedence and line rules. The draft grammar uses the groupings above until that proposal is settled.
 - `&` constructs a product inside parentheses. Type syntax is separate from expression precedence. API signatures, runtime pseudocode and negative examples are identified in the [index](README.md).
 
-These modules each have one syntax error. The first uses a dynamic key, the second interpolates a constant and the third omits an operand inside an interpolation.
+The next three modules each have one syntax error. The first uses a dynamic key, the second interpolates a constant and the third omits an operand inside an interpolation.
 
 ```relang reject
 fn invalid(x: String) {
@@ -311,6 +510,16 @@ const TOKEN = "${now()}"
 
 ```relang reject
 fn broken(): String = "${1+}"
+```
+
+The following fragments use removed or unsupported forms.
+
+```relang reject
+fn invalid(data: Json): User = data as! User
+```
+
+```relang reject
+fn invalid(): Int? = compute()?
 ```
 
 ## 11. Short canonical example
@@ -337,12 +546,12 @@ fn process(order: Order): ChargeResult | Failure {
 }
 ```
 
-The adapter signature here is specific to the example. The following standalone module illustrates a dynamic batch. It preserves one outcome for each input, in order, and returns an empty list for empty input.
+The adapter signature here is specific to the example. The following standalone module illustrates a dynamic batch. It waits in input order, preserves one outcome for each input and returns an empty list for empty input.
 
 ```relang program
 fn fetchBatch(urls: [String]): [HttpResponse | Failure] {
     let tasks = urls.map { url -> http.get(url) }
-    let results: [HttpResponse | Failure] = []
+    var results: [HttpResponse | Failure] = []
     for task in tasks {
         let result = await task
         results = results.append(result)
@@ -353,4 +562,4 @@ fn fetchBatch(urls: [String]): [HttpResponse | Failure] {
 
 ## 12. Out of scope in v0.1
 
-First-class functions, user-defined generics and overloads, general inheritance, streaming HTTP/gRPC, package manifests, source-level retry policies, general state migration and multi-runtime consistency protocols are deferred. The delivery rules in §9 apply to every conforming runtime regardless of storage or scheduling strategy.
+First-class functions, user-defined generics and overloads, general inheritance, streaming HTTP/gRPC, package manifests, source-level retry policies, repair of a panicked execution, explicit panic and assertion primitives, general state migration and multi-runtime consistency protocols are deferred. The delivery rules in §9 apply to every conforming runtime regardless of storage or scheduling strategy.

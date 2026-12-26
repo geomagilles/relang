@@ -33,13 +33,18 @@ OUT:
 2. Implement local scheduler, then abstract distributed scheduler.
 3. Implement `await spawn`:
    - child success -> value,
-   - child failure -> `FunctionFailed` with `cause`.
-4. Request best-effort cancellation of pending children on owner closure
-   and losing branches in coordination. Preserve the first terminal outcome.
+   - child failure -> `FunctionFailed` with `cause`,
+   - child panic -> `FunctionPanicked` with `panicId`.
+4. Request best-effort cancellation of pending children when the owner fails,
+   is canceled or panics. Let them continue after successful completion.
+   Preserve the first terminal outcome. Keep earlier cancellations and deadlines in force.
+   Track [open spawn boundaries](../design-decisions.md#integration-checklist) separately,
+   including cancellation before creation and success after parent-side timeout.
 5. Add version metadata:
    - `codeVersion` attached to execution,
    - `stateVersion` on snapshot.
 6. On resume:
+   - retain the original build and bindings while live executions or surviving work require them,
    - restore only the original compiled module set with supported state,
    - refuse mismatches with `IncompatibleCode` and leave saved state unchanged.
 7. Expose lifecycle state and version through the host's `describe` operation.
@@ -75,7 +80,9 @@ OUT:
 - parent->child->grandchild chain preserves cause.
 - no duplicate child after a scheduler retry.
 - cancellation of an execution yields `FunctionCanceled` to its parent.
-- owner closure requests cancellation of previously unawaited children.
+- unsuccessful owner closure requests cancellation of previously unawaited children.
+- successful owner closure leaves them running.
+- parent spawn child panic -> `FunctionPanicked`, with the child still `Panicked`.
 - incompatible `codeVersion` refusal preserves state for the original build.
 
 ## Risks and Safeguards

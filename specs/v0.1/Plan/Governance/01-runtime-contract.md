@@ -11,19 +11,25 @@ format must preserve their meaning across serialization.
    stack, program counter, locals, logical counters and version metadata
    (`snapshotVersion`, `codeVersion`, `stateVersion`, `capturedAt`).
    Include partially evaluated operands and active collection traversals.
+   Save the selected `catch` branch, original failure binding and fallback progress.
    Restore the current invocation, index, partial results and cached sort keys.
 2. Encode the concrete variant of the sealed `Failure` type and its declared fields.
    - Every variant carries `meta` with `id`, `sourceId`, `failedAt` and `execution`.
      The `ExecutionRef` includes `executionId`, `functionName` and `parentExecutionId`.
-   - Only `FunctionFailed` embeds a child failure in `cause`. Reject cyclic chains.
-   - Require `sourceId = none` for `ValueFailed`. Validate its operation
-     against `"unwrap"`, `"convert"` and `"arithmetic"`.
+   - `FunctionFailed` and `AndFailed` embed one failure in `cause`. `OrFailed`
+     embeds one per operand in `causes`. Reject cyclic trees.
+   - For `CompensationFailed`, preserve the optional original and nonempty
+     source-ordered errors. Validate the forward IDs and complete failure
+     causes, including nested compensation failures.
+   - Preserve `FunctionPanicked.panicId`. Store a panicked execution's own
+     terminal record separately from `Failure`.
    - Validate each `ActionFailed.actionError` against its `actionType` on write and read.
    - Preserve `OrFailed.meta.sourceId` and `AndFailed.meta.sourceId`. Store the
-     composite and ordered branch references in the awaitable table. The typed
-     `awaitables()` helper must return the same handles in source order after resume.
-3. Preserve each awaitable's internal identity, creation time, status, resolution
-   time and result or failure when resolved. Restore aliases to the same entry.
+     composite and ordered branch references in the awaitable table for
+     coordination, recovery and recursive cancellation.
+3. Preserve each awaitable's identity, creation time, status, resolution
+   time and result or failure when resolved. Record the durable resolution order
+   separately from timestamps, and the progress of each active selection. Restore aliases to the same entry.
    Retain the recovery data needed for pending operations, including their
    stable identities, original arguments, effective retry policy, attempt
    records, timer deadlines and signal deliveries. Before an unprotected
@@ -37,7 +43,14 @@ format must preserve their meaning across serialization.
    Record a spawn deadline and its parent-side resolution independently
    of the child's terminal state. If the deadline wins, durably request
    child cancellation in the same commit.
-4. Keep operational attempt telemetry separate. A runtime report uses
+4. Commit a creation-time `compensateWith` registration with the original
+   intent. Persist the handler reference, required values and operation ID.
+   At compensation entry commit the target set, winner exclusions, source
+   order, original failure, concurrency limit and all required cancellation
+   requests together. Preserve per-target progress, active slots, corrective
+   intent IDs and results. Aliases and restarts reuse the same correction.
+   Never invoke an unused registration on closure.
+5. Keep operational attempt telemetry separate. A runtime report uses
    `failureId = failure.meta.id`. Dropping that report must leave matching,
    propagation and local branch inspection unchanged.
 
@@ -46,6 +59,7 @@ format must preserve their meaning across serialization.
 - Publish a typed schema, for example `runtime-contract-v1.json`, with a guide
   mapping each persisted value to its language type. Exclude live Truffle nodes,
   host resources and other process-local objects.
+- Retain the original build and bindings until surviving intents no longer depend on them.
 - Round-trip each variant, nested spawned failures and aggregates with reordered
   completion. Reject missing composite identifiers and invalid family/error pairs.
 - At root and child boundaries, round-trip a directly returned failure and

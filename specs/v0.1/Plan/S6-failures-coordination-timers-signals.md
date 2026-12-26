@@ -9,9 +9,10 @@ Stabilize failure and coordination semantics, which are essential for correct du
 IN:
 
 - sealed `Failure` variants and shared metadata.
-- inline failure propagation.
+- local `catch` recovery and inline failure propagation.
+- explicit compensation of registered effects and durable correction state.
 - `and`/`or` awaitables.
-- typed branch inspection in source order.
+- selection in durable resolution order and composite failure causes in operand order.
 - `timer(...)`, `receive<T>()`.
 
 OUT:
@@ -30,20 +31,29 @@ OUT:
 
 1. Implement the sealed `Failure` variants, `FailureMeta` and `ExecutionRef`.
 2. Validate the [failure invariants](../relang-failures-proposal.md), including
-   mandatory source IDs for aggregate failures and acyclic child failure chains.
-3. Implement `x!` propagation (same failure in inline execution).
-   - Check the three `ValueFailed` operations for absent unwrap, failed conversion and integer arithmetic.
+   source IDs for `AndFailed` and `OrFailed`, acyclic causes and nonempty correction errors.
+3. Normalize `!T` to `T | Failure` before type checking. Infer or check the alternative.
+   - Implement lazy fallback expressions and `catch { f -> ... }`. Save the selected branch on suspension.
+   - Implement `catch return` as an early return of the original failure.
+   - Reject `catch return` on an operand that cannot fail or in a function whose return type excludes `Failure`.
+   - Implement [panics](../relang-spec-v0.1-canonique.md#36-panic) for absent unwrap, failed `as` conversion, invalid list access and integer arithmetic.
 4. Implement coordination:
    - Evaluate both operands from left to right and restore partially created handles.
    - Resolve `and` as `AndFailed` when a branch fails.
    - Resolve `or` with the first success or `OrFailed` when all branches fail.
-5. Link aggregates to the composite by `meta.sourceId`. Preserve the source
-   order of the typed tuple returned by `composed.awaitables()` across resume.
+   - Leave pending operands running. Implement explicit `cancel()` through the composite graph.
+   - Implement collection `await` with [identity, order and threshold rules](../relang-spec-v0.1-canonique.md#68-selection-and-bounded-batches).
+5. Link composite failures by `meta.sourceId`. Commit one decisive `AndFailed.cause`
+   or all `OrFailed.causes` in source order with the resolution.
 6. Persist the absolute timer deadline `fireAt` at creation.
 7. Implement the [signal contract](../relang-signals-proposal.md), including
    durable acceptance, deduplication, buffering and atomic consumption.
 8. Serialize read-only introspection with transitions. Commit pending reads
    and their continuation before any dependent code runs.
+9. Implement [explicit compensation](../relang-spec-v0.1-canonique.md#69-explicit-compensation).
+   - Register on the original identity. Atomically request cancellation of pending registered targets.
+   - Protect shared winners for loser-only requests. Correct successes in parallel as they resolve.
+   - Respect list limits, explicit sequencing and stable error ordering. Persist all progress.
 
 ## Explicit Error Management and DevEx Tasks
 
@@ -52,8 +62,8 @@ OUT:
    - `or` all-failed,
    - timeout/signal errors.
 2. Render the concrete variant and `failure.meta.id`. Follow
-   `FunctionFailed.cause` for child failures and inspect composite branches in
-   source order for `OrFailed` and `AndFailed`.
+   `FunctionFailed.cause` for child failures and the decisive `AndFailed.cause`.
+   Inspect `OrFailed.causes` and `CompensationFailed.failures` in source order.
 3. Add contextual `help:` guidance:
    - manual retry,
    - fallback via `or timer(...)`,
@@ -66,18 +76,23 @@ OUT:
 ## Deliverables
 
 - v0.1-compliant failure semantics.
-- Stable coordination behavior.
+- Stable coordination and explicit compensation across restarts.
 - Durable timers/signals.
 
 ## Mandatory Tests
 
-- Check `ValueFailed` operations for absent unwrap, failed conversion and [integer arithmetic failures](../relang-operators-proposal.md#integer-boundaries). Each arithmetic failure propagates without an explicit `!`.
-- Check [member access](../relang-types-proposal.md#44-handle-shape) on primitive and composite aliases. Reject shape-specific members after an annotation, reassignment, parameter binding, merge or extraction.
+- Compare `!T?`, `!*T`, `*!T` and explicit unions. Test returning a failure, local recovery, successful absence and a panic bypassing `catch`.
+- Verify that `catch return` alone never runs a handler. Restore a suspended fallback without starting it again.
+- Exercise failed joins, shared winners, aliases, late successes and nested errors in the [restart scenarios](Governance/03-golden-resume-tests.md).
+
+- Panic on absent unwrap, failed `as` conversion, invalid list access and [integer arithmetic errors](../relang-operators-proposal.md#integer-boundaries). Check that each safe form returns `none` and still evaluates every operand.
+- Check `id`, `createdAt` and [identity comparison](../relang-equality-proposal.md#11-awaitable-equality) on primitive and composite handles after an annotation, reassignment, parameter binding, merge or extraction.
 - Preserve the result of a pending status read across a crash and a later transition.
 - `and` returns `AndFailed` on branch failure. Inspect sibling state after resume.
 - `or` returns the first success, including after an earlier branch failed.
 - If every branch fails, `or` returns `OrFailed`. Complete branches in reverse order
-  and check `awaitables()` still returns a typed tuple in source order.
+  and check `causes` stays in source order.
+- Check that a decided `or` or `and` cancels nothing and that a shared operand can still satisfy another composite.
 - Distinguish a task win, a timer win and `OrFailed` in the timeout pattern.
 - Deliver a signal before registration, during suspension and across a restart.
   Test duplicate messages and two competing receives of the same type.

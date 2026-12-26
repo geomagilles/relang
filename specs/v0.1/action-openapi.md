@@ -15,7 +15,7 @@ The `openapi` family generates typed clients from OpenAPI (Swagger) specificatio
 - Request/response types generated
 - Validation based on spec constraints
 
-This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout or effective cancellation can produce `ActionTimedOut` or `ActionCanceled` once any [delivery uncertainty](relang-actions-proposal.md#91-resume-semantics) has cleared. A timer winning an `or` race returns a `Timestamp`. If both branches fail, handle `OrFailed`.
+This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout or effective cancellation can produce `ActionTimedOut` or `ActionCanceled` once any [delivery uncertainty](relang-actions-proposal.md#91-resume-semantics) has cleared. A timer winning an `or` race returns a `Timestamp` and leaves the action running. Keep the handle to request cancellation with `cancel()`. The action can still succeed after that request. If both branches fail, handle `OrFailed`.
 
 ---
 
@@ -142,9 +142,9 @@ type Sold : PetStatus {}
 ### Generated Client Usage
 
 ```relang statements
-let pets = await petstore.listPets(limit: 10)!
-let pet = await petstore.getPet(petId: "abc123")!
-let newPet = await petstore.createPet(NewPet { name: "Fluffy" })!
+let pets = await petstore.listPets(limit: 10) catch return
+let pet = await petstore.getPet(petId: "abc123") catch return
+let newPet = await petstore.createPet(NewPet { name: "Fluffy" }) catch return
 ```
 
 ### Options Type
@@ -168,7 +168,7 @@ let pet = await petstore.getPet(
     options: OpenApiOptions {
         auth: Bearer { token: apiToken }
     }
-)!
+) catch return
 ```
 
 ---
@@ -188,9 +188,9 @@ openapi:
 ### Usage
 
 ```relang statements
-let pet = await petstore.getPet(petId)!
-let charge = await payments.createCharge(amount: 1000)!
-let stock = await inventory.checkStock(productId)!
+let pet = await petstore.getPet(petId) catch return
+let charge = await payments.createCharge(amount: 1000) catch return
+let stock = await inventory.checkStock(productId) catch return
 ```
 
 ---
@@ -200,7 +200,7 @@ let stock = await inventory.checkStock(productId)!
 ### Simple Calls
 
 ```relang statements
-let pets = await petstore.listPets(limit: 10)!
+let pets = await petstore.listPets(limit: 10) catch return
 
 for pet in pets.pets {
     print("${pet.name}: ${pet.status}")
@@ -213,7 +213,7 @@ for pet in pets.pets {
 let newPet = await petstore.createPet(NewPet {
     name: "Fluffy",
     status: Available {}
-})!
+}) catch return
 
 print("Created pet with id: ${newPet.id}")
 ```
@@ -245,11 +245,11 @@ match await petstore.getPet(petId: "unknown") {
 ### Parallel Calls
 
 ```relang statements
-let (pet & owner & vaccinations) = (await (
+let (pet & owner & vaccinations) = await (
     petstore.getPet(petId: id) and
     petstore.getOwner(petId: id) and
     petstore.getVaccinations(petId: id)
-))!
+) catch return
 ```
 
 ### Timeout Pattern (v0.1 Core)
@@ -267,11 +267,11 @@ match winner {
 
 ```relang statements
 // Coordinate multiple OpenAPI services
-let (pet & inventory & shipping) = (await (
+let (pet & inventory & shipping) = await (
     petstore.getPet(petId: id) and
     inventory.checkStock(productId: petFoodId) and
     shipping.estimateDelivery(address: customerAddress)
-))!
+) catch return
 ```
 
 ---

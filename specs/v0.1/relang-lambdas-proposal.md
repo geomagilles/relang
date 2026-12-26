@@ -1,20 +1,11 @@
-# ReLang Inlined Lambdas
-
-*Inline Anonymous Functions*
-
----
+# ReLang lambdas
 
 ## 1. Overview
 
-Lambdas are **syntactic sugar** for inline anonymous functions. They are used exclusively with built-in higher-order operations like `map`, `filter`, and `fold`.
-
-**Key characteristics:**
-- Inline only — cannot be stored in variables
-- No lambda types — purely syntactic
-- Transparent scope — can access variables from enclosing scope
-- Used with built-in operations only
-
----
+Supply lambdas directly to built-in operations. Collection operations invoke
+them during traversal. `compensateWith` registers a handler for a later explicit
+compensation call. User code cannot store a lambda, return it as a value or
+pass it to a user-defined function.
 
 ## 2. Basic Syntax
 
@@ -172,29 +163,36 @@ let scale = 2
 [1, 2, 3].map { x -> x * scale + offset }  // uses both → [12, 14, 16]
 ```
 
-### 6.3 Inline Execution (No Capture)
+### 6.3 Immediate and deferred invocation
 
-Lambdas are **syntactic sugar** — they execute immediately as part of the operation they're passed to. There is no "capture" because:
-
-- Lambdas cannot be stored in variables
-- Lambdas cannot be passed to user-defined functions
-- Lambdas cannot outlive their enclosing scope
-
-The lambda simply sees the current value of variables when it executes:
+An ordinary collection traversal runs its lambda during the call. A
+selection predicate reads only stable data. Snapshot a changing threshold
+before the selection.
 
 ```relang statements
-let threshold = 100
-let filtered = items.filter { it.price > threshold }  // uses threshold = 100
-threshold = 200                                        // runs AFTER filter completes
+let cutoff = threshold
+let approvals = reviews.await(2) { it.isSucceeded() and it.data()!.score >= cutoff }
 ```
 
-This is simpler than traditional closures and avoids serialization complexity.
+A [compensation handler](relang-spec-v0.1-canonique.md#69-explicit-compensation)
+can run after the registering helper returns. The runtime retains the
+association and required data with the original operation.
 
----
+```relang program
+fn reserve(trip: Trip): *Flight {
+    return bookFlight(trip).compensateWith { ticket -> cancelFlight(ticket.id) }
+}
+```
+
+The handler yields a handle so corrections can overlap. A call such as
+`await cancelFlight(ticket.id)` extracts an outcome instead. [ADR 9.3](design-decisions.md#adr-93--check-effects-through-helpers-and-captured-values)
+proposes the precise capture and effect restrictions. A `catch { f -> ... }`
+block handles a failure at the current expression and can return from its
+enclosing function. It never registers a deferred handler.
 
 ## 7. Built-in Operations
 
-Each built-in operation visits input positions from first to last and invokes its lambda exactly once per visited position. Each invocation must return before the next begins. A propagated failure stops the traversal. Only `any`, `all` and `find` stop early on a predicate result. See the [stopping rules](relang-collections-proposal.md#4-transformations) and [checkpoint rules](relang-collections-proposal.md#10-durability).
+An ordinary collection traversal visits input positions from first to last and invokes its lambda exactly once per visited position. Each invocation must return before the next begins. A panic stops the traversal and terminates the execution. `any`, `all` and `find` stop on a decisive result. Collection `await` visits distinct resolved candidates in durable resolution order and stops at success or impossibility. See the [stopping rules](relang-collections-proposal.md#4-transformations) and [checkpoint rules](relang-collections-proposal.md#10-durability).
 
 ### 7.1 Transformation
 
@@ -251,7 +249,18 @@ users.sortedBy { it.name }
 users.groupBy { it.department }
 ```
 
-### 7.6 Iteration
+### 7.6 Waiting
+
+Collection `await` takes an optional predicate and `mapAwait` a transformation that returns a handle.
+
+```relang statements
+let successes = tasks.await(2) { it.isSucceeded() }
+let loaded = urls.mapAwait(concurrency: 10) { fetch(it) }
+```
+
+A selection predicate has stricter rules than other lambdas. It must be pure, deterministic and non-suspending, and may capture only immutable data. The compiler checks named functions it calls. See the [canonical rules](relang-spec-v0.1-canonique.md#68-selection-and-bounded-batches).
+
+### 7.7 Iteration
 
 ```relang statements
 // forEach: execute for each element
@@ -332,16 +341,16 @@ When `fetch` starts an action and immediately returns its handle, all handles ex
 The restriction applies to the lambda body itself. A named function called from a lambda may use `await`. If that function suspends, the collection operation pauses inside the current invocation.
 
 ```relang program
-fn load(url: String): HttpResponse {
-    await http.get(url)!
+fn load(url: String): !HttpResponse {
+    return await http.get(url)
 }
 
-fn loadInOrder(urls: [String]): [HttpResponse] {
+fn loadInOrder(urls: [String]): [HttpResponse | Failure] {
     urls.map { url -> load(url) }
 }
 ```
 
-Here each request must succeed before the next starts. Recovery restores the suspended call, index and previously collected responses. A propagated failure exits `loadInOrder` without visiting later URLs.
+Here each request resolves before the next starts. Recovery restores the suspended call, index and previously collected outcomes. The result keeps every failure as data. To stop at the first failure, use a loop with `catch return`. Whether `catch return` may appear directly in a lambda body is open in [ADR 9.1](design-decisions.md#adr-91--give-map-and-mapawait-the-same-transformation-rules).
 
 ---
 
@@ -389,7 +398,7 @@ users.filter { it.isActive }
 ```
 
 **Key principles:**
-- Lambdas are syntactic sugar — inline only
+- Pass lambdas directly to built-ins. Only compensation registrations retain a handler for later use.
 - No lambda types — cannot store or pass
 - Transparent scope — access variables from enclosing scope (like blocks)
 - Used exclusively with built-in operations (`map`, `filter`, `fold`, etc.)

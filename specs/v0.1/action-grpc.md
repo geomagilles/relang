@@ -15,7 +15,7 @@ The `grpc` family provides typed RPC calls to gRPC services.
 - Metadata support (headers/trailers)
 - Generated clients from protobuf
 
-This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout or effective cancellation can produce `ActionTimedOut` or `ActionCanceled` once any [delivery uncertainty](relang-actions-proposal.md#91-resume-semantics) has cleared. A timer winning an `or` race returns a `Timestamp`. If both branches fail, handle `OrFailed`.
+This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout or effective cancellation can produce `ActionTimedOut` or `ActionCanceled` once any [delivery uncertainty](relang-actions-proposal.md#91-resume-semantics) has cleared. A timer winning an `or` race returns a `Timestamp` and leaves the action running. Keep the handle to request cancellation with `cancel()`. The action can still succeed after that request. If both branches fail, handle `OrFailed`.
 
 ---
 
@@ -112,7 +112,7 @@ action family userService : grpc {
 ### Generated Client Usage
 
 ```relang statements
-let user = await userService.getUser(GetUserRequest { userId: "123" })!
+let user = await userService.getUser(GetUserRequest { userId: "123" }) catch return
 ```
 
 ### With Options
@@ -124,7 +124,7 @@ let user = await userService.getUser(
         metadata: { "x-request-id": requestId },
         deadline: 5s
     }
-)!
+) catch return
 ```
 
 ### Options Type
@@ -156,7 +156,7 @@ type GetUserResponse {
 ```
 
 ```relang statements
-let resp: GetUserResponse = await userService.getUser.withMetadata(request)!
+let resp: GetUserResponse = await userService.getUser.withMetadata(request) catch return
 let user = resp.data
 let metadata = resp.metadata
 ```
@@ -172,7 +172,7 @@ let response: Bytes = await grpc.call(
     method: "GetUser",
     request: encodedRequest,
     options: options
-)!
+) catch return
 ```
 
 Prefer the generated client for compile-time request checks.
@@ -184,7 +184,7 @@ Prefer the generated client for compile-time request checks.
 ### Simple Unary Call
 
 ```relang statements
-let user = await userService.getUser(GetUserRequest { userId: id })!
+let user = await userService.getUser(GetUserRequest { userId: id }) catch return
 ```
 
 ### Timeout Pattern (v0.1 Core)
@@ -201,10 +201,10 @@ match winner {
 ### Parallel Calls
 
 ```relang statements
-let (user & orders) = (await (
+let (user & orders) = await (
     userService.getUser(GetUserRequest { userId: id }) and
     orderService.listOrders(ListOrdersRequest { userId: id })
-))!
+) catch return
 ```
 
 ### Error Handling
@@ -232,11 +232,11 @@ match await userService.getUser(request) {
 
 ```relang statements
 // Coordinate across services
-let (user & account & preferences) = (await (
+let (user & account & preferences) = await (
     userService.getUser(userReq) and
     accountService.getAccount(accountReq) and
     preferencesService.get(prefReq)
-))!
+) catch return
 ```
 
 ---

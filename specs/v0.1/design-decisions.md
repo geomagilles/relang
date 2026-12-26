@@ -1,6 +1,8 @@
 # ReLang v0.1 language design decisions
 
 This record distinguishes two sources of decisions against draft `5695d27`.
+The [integration status](#integration-status) maps each validated decision to
+the v0.1 specification and identifies remaining questions.
 
 - **User-validated** — ADRs 1 through 8.3 record the choices confirmed in
   discussion. For 3c.3, the confirmed choice was to defer repair after panic.
@@ -9,12 +11,13 @@ This record distinguishes two sources of decisions against draft `5695d27`.
   not received user approval. Each ADR carries its own status.
 
 The [canonical specification](relang-spec-v0.1-canonique.md), [grammar](ReLangV01.g4)
-and [failure model](relang-failures-proposal.md) remain authoritative until revised.
+and [failure model](relang-failures-proposal.md) are authoritative.
 The [integration checklist](#integration-checklist) identifies behavior to verify
 when applying these decisions.
 
-**Reading the examples.** These illustrate the target design. Some use syntax
-the current parser cannot read. Names such as `chargeCustomer` stand for
+**Reading the examples.** These illustrate the target design. References to
+"the draft" describe the specification before integration. Some use syntax the
+interpreter's parser cannot read. Names such as `chargeCustomer` stand for
 application functions. Signatures with `T`, `U` and arrows describe built-ins.
 Earlier records retain the mix of status methods and properties used in the
 discussion. ADR 10.4 proposes a single spelling. Identifiers follow the
@@ -702,6 +705,7 @@ if first == order {
     let (customer & inventory) = await order catch return
     return prepare(customer, inventory)
 }
+await deadline catch return  // A canceled timer also counts as resolved.
 return Timeout
 ```
 
@@ -1016,8 +1020,8 @@ make its changing status safe to read.
 **Execution contract**
 
 1. Evaluate only resolved handles.
-2. Evaluate at most once per logical handle per selection. Preserve progress
-   across recovery.
+2. Commit at most one vote per logical handle per selection. Restore committed
+   votes on recovery. Uncommitted pure computation may repeat.
 3. Visit in durable resolution order and stop on success or impossibility.
 4. A predicate panic terminates the execution. Treating it as a negative vote
    would turn a bug into a business decision.
@@ -1088,7 +1092,8 @@ handles, writing them on consecutive lines permits the message to arrive
 before payment succeeds. Use `await chargeCustomer(order) catch return`
 first when confirmation depends on payment. If the helper waits internally and
 returns `!Payment`, the calls are sequential under ADR 2. Discarding
-the payment failure is then a separate choice.
+the payment failure is then a separate choice. If the adapter can return a
+business decline, require a receipt before sending confirmation (6.2).
 
 ### ADR 5.2 — Permit silent discard of recoverable failures
 
@@ -1173,6 +1178,10 @@ fn processOrder(order: Order): !Unit {
     return unit
 }
 ```
+
+This example assumes every successful charge yields a receipt. With the
+[canonical adapter](relang-spec-v0.1-canonique.md#11-short-canonical-example),
+a decline is also a successful result. Send confirmation only for a receipt.
 
 **Decision.** When this entry point completes successfully, allow the
 already created confirmation request to proceed independently. Clean up
@@ -1568,7 +1577,7 @@ answers a different question and is absent while pending.
 
 **Status — User-validated.**
 
-**Problem.** The [typed helper in the draft](relang-failures-proposal.md#23-coordination-source-and-typed-introspection)
+**Problem.** The [typed helper in the draft](https://github.com/geomagilles/relang/blob/5695d27/specs/v0.1/relang-failures-proposal.md#23-coordination-source-and-typed-introspection)
 could recover `*A & *B` from a direct `a or b`. The type `*(A | B)` alone cannot
 recover operand order or even arity. For example, two alternatives returning
 `User` can collapse to the same success type as a single `*User` operation.
@@ -1609,6 +1618,11 @@ gone out of scope. Transferring live handles would violate execution ownership.
 
 **Decision.** Store the decisive cause on `AndFailed` and all branch causes on
 `OrFailed`. This follows the resolution rule of each operator.
+A contiguous chain of the same operator forms one composite. For
+`a or b or c`, total failure records three direct causes. Parentheses
+or a bound intermediate preserve nesting, so `(a or b) or c` has two
+direct causes, the first an `OrFailed`. A failed `and` chain always
+keeps one decisive cause.
 
 ```relang
 type AndFailed : Failure {
@@ -2131,6 +2145,7 @@ let deadline = timer(30s)                    // *Timestamp
 let inputs = [request, deadline]             // [*(User | Timestamp)]
 let first = inputs.await(1)[0]               // *(User | Timestamp)
 if first == deadline {
+    await deadline catch return              // Check that it fired.
     return Timeout
 }
 return await request                         // !User
@@ -2656,6 +2671,11 @@ and inferred collection types. Preserve readable source without an editor.
 | Situation | Suggested feedback |
 |---|---|
 | `var` never reassigned | Warn and offer a proven-safe change to `let`. |
+| `a ?? b and c` | Show `a ?? (b and c)` and the alternative `(a ?? b) and c`. Ask the developer to choose before regrouping. |
+| `x /? y` with two nonoptional floats | Explain that zero produces an IEEE result and that only absence could yield `none`. |
+| `tasks.await(k)` above the distinct count | Show the requested count and distinct handle count. A predicate cannot repair an invalid count. |
+| `urls.mapAwait(10)` | Hint `concurrency:` to distinguish a limit from a selection count. |
+| Selection reads a mutable threshold | Suggest a local immutable snapshot before selection. |
 | `await task!` with `task: *User` | Identify the invalid unwrap. Show where the `!` binds and explain failure propagation separately. |
 | `catch return` inside a function returning only `User` | Point to `return`. Explain that the function would return a failure. Suggest a local fallback or changing the signature to `!User`. |
 | `result catch return default` | Point to `default`. Use `catch default` to continue with that value or `catch { f -> return default }` to exit with it. |
@@ -2717,6 +2737,67 @@ separate lines. Tooling may follow causal metadata across retained records
 but must tolerate missing historical details. Loss of optional telemetry
 cannot change the workflow result or erase evidence required for safe recovery.
 
+## Integration status
+
+This table covers all 45 user-validated records, including the deferral in
+3c.3. Section numbers refer to the [canonical specification](relang-spec-v0.1-canonique.md).
+The final column tracks dependencies on the 24 proposals and unresolved
+boundaries. These entries describe the draft language. Runtime support
+requires separate implementation and conformance testing.
+
+| ADR | Integrated in | Open dependencies |
+|---|---|---|
+| 1 | §2, §5.1, grammar | None |
+| 2 | §5.1 | None |
+| 3a | §6.2, §10.2, grammar | Final precedence (12.2) |
+| 3b | §5.1, §6.2 | None |
+| 3b.1 | §4.4, §10.2, grammar | Final type precedence (12.2) |
+| 3b.2 | §6.2, §9.1, [failures §4.2](relang-failures-proposal.md#42-handling-failures), grammar | Lambda effects (9.1–9.3), final grouping (12.2) |
+| 3b.3 | §3.5, §5.1, §6.2, §10.2, grammar | Nonlocal returns in lambdas (9.1), line rules (12.2) |
+| 3c.1 | §3.6, §7.1 | None |
+| 3c.2 | §3.6, §4.1, §4.3, §4.7 | None |
+| 3c.2.1 | §4.1, grammar | Final precedence and line rule of `-?` (12.2) |
+| 3c.2.2 | §4.1, §4.3, §4.7, §5.1 | None |
+| 3c.2.3 | §4.3, §10.2, grammar | None |
+| 3c.2.4 | §4.7, grammar | None |
+| 3c.2.5 | §3.6, §12 | None |
+| 3c.2.6 | §10.2, grammar | None |
+| 3c.3 | §3.5, §3.6, §12 | None. Repair stays deferred. |
+| 3c.4 | §6.7, §7.1 | None |
+| 3c.5 | §3.5 | None |
+| 4.1 | §6.4, §6.8 | Selection between a task and a timer (10.3) |
+| 4.2 | §4.7, §6.8, grammar | Lists and comparisons that mix success types (10.3) |
+| 4.3 | §6.8 | None |
+| 4.4 | §6.7, §6.8 | None |
+| 4.5 | §6.4 | None |
+| 4.6 | §6.7 | None |
+| 4.7 | §6.8 | None |
+| 4.8 | §3.2, §6.8 | None |
+| 4.9 | §6.8 | Predicates that pass the candidate to a helper (9.3) |
+| 4.9a | §5.1, §6.8 | Same as 4.9 |
+| 5.1 | §5.1 | None |
+| 5.2 | §5.1 | None |
+| 6.1 | §6.7 | None |
+| 6.2 | §6.7, §9.2 | Dispatch, recovery and build retention after successful closure (13.2, 14.2) |
+| 6.3 | §5.2, §6.9, §9.1 | Handler captures and effects (9.3), overlapping registrations |
+| 6.4 | §6.9, §7.1, [failures §4.9](relang-failures-proposal.md#49-compensation-failures) | None |
+| 6.5 | §6.9, §9.1 | Late child effects after a spawn timeout |
+| 6.6 | §6.4, §6.9 | Calls before resolution or on a non-race handle |
+| 6.7 | §6.9, §10.1 | Heterogeneous handle lists (10.3) |
+| 6.8 | §3.2, §9.1, §9.2 | Compatibility of saved handler state (14.2) |
+| 7.1 | §6.3 | None |
+| 7.2 | §6.3 | None |
+| 7.3 | §7.1, [failures §2.3](relang-failures-proposal.md#23-composite-causes) | None |
+| 8.1 | §6.8 | Admission of inputs and meaning of a slot (8.4, 8.5) |
+| 8.2a | §6.8 | Invalid limits (8.6) |
+| 8.2b | §6.8 | Batch behavior on failures (8.7) |
+| 8.3 | §6.8 | None |
+
+The specification keeps the draft's rule where a proposal would change it without
+blocking a validated decision. This applies to mixed numeric comparison (10.2),
+status methods such as `isSucceeded()` (10.4), brace constructors (12.1) and the
+optional `FailureMeta.sourceId` (13.3).
+
 ## Integration checklist
 
 The following checks connect the proposed ADRs to the user-validated behavior.
@@ -2726,10 +2807,13 @@ They describe future specification and implementation work.
 through an alias and a handler on a composite whose members already have
 handlers. Specify how `compensateLosers()` behaves on a non-race handle
 or before a race resolves. These cases are outside the decisions in 6.3–6.8.
+Define the resolution of a spawn canceled before child creation. If a
+child succeeds after the parent has recorded `FunctionTimedOut`, identify
+who reconciles its effects without changing the parent handle's outcome.
 
 | Exercise | Expected observation | ADRs |
 |---|---|---|
-| Crash after starting the fourth request, before recording the lambda's return | Restore the existing request and its slot without another send. | 8.4–8.7, 9.1 |
+| Crash after starting the fourth request, before recording the lambda's return | Restore the partial invocation, existing request ID and slot. Reconcile any uncertain send before retrying under the saved policy. | 8.4–8.7, 9.1 |
 | Move a status test into a helper and then make it read an unrelated pending handle | The first edit preserves selection behavior. The second reports the dependency. | 4.9, 9.2–9.3, 15.1 |
 | Race two different result types and recover before extracting the result | The winning handle retains its identity and the precise original remains usable. | 4.2, 10.3–10.4 |
 | Add a sealed variant and reorder fields | Report missing variants. Named construction and field patterns preserve unaffected meanings. | 11.1–12.1 |

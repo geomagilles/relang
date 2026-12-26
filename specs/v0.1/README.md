@@ -11,7 +11,7 @@ Suppose an order needs a manual decision within 24 hours. Save the following mod
 ```relang program
 signal Approval { approved: Bool, reviewer: String }
 
-fn decide(): String | Failure {
+fn decide(): !String {
     let approval = receive<Approval>()
     let deadline = timer(24h)
     match await (approval or deadline) {
@@ -32,32 +32,49 @@ runtime.describe(id)
 
 The sender can submit a decision before `receive` runs. The runtime keeps it until a matching receive is available. If an acknowledgement is lost, reuse `decision-17` with the same payload. See [signal delivery](relang-signals-proposal.md).
 
-Both handles start at creation. `or` takes the first successful result. A negative decision is still a successfully delivered signal. If the timer wins, the workflow escalates. If both branches fail, the last arm returns `OrFailed` directly, so the host sees `Failed(f)` with that failure. A timer win requests cancellation of the other branch. It cannot undo an effect that has already occurred.
+Both handles start at creation. `or` takes the first successful result. A negative decision is still a successfully delivered signal. If the timer wins, the workflow escalates. If both branches fail, the last arm returns `OrFailed` directly, so the host sees `Failed(f)` with that failure. The race requests no cancellation. Here the losing receive or timer is released when the workflow completes. An external action that loses a race may still finish, even if the workflow requests cancellation.
 
 ### Add an external action
 
-A second function can retrieve the order. The HTTP binding returns a handle. Use `await` to observe it, and `!` to propagate failure when there is no local recovery step.
+The HTTP binding returns a handle. Use `await` to observe it. The result type `!HttpResponse` means `HttpResponse | Failure`. Return the whole outcome when the caller can decide what to do. Use `catch return` when success has more work to do here.
 
 ```relang program
-fn loadOrder(url: String): HttpResponse {
-    await http.get(url)!
+fn loadOrder(url: String): !HttpResponse {
+    return await http.get(url)
 }
 
-fn submit(url: String): HttpResponse | Failure {
+fn submit(url: String): !Int {
     let child = spawn loadOrder(url)
-    await child
+    let response = await child catch return
+    return response.status
+}
+
+fn statusOr(url: String, default: Int): Int {
+    return submit(url) catch default
 }
 ```
 
-An inline `loadOrder(url)` propagates the original failure. A failed child observed by `submit` produces `FunctionFailed` with the original failure as its `cause`. See [payment outcomes](relang-actions-proposal.md#52-payment-outcomes) for an adapter that separates business refusals from infrastructure errors.
+`default` is an ordinary parameter. Use `catch cachedStatus(url)` to defer work until failure, or `catch { f -> ... }` to inspect the failure. A successful `none` passes through. See [handling failures](relang-failures-proposal.md#42-handling-failures).
+
+An inline `loadOrder(url)` returns the original failure to its caller. A caller cannot tell from the spelling that the call may wait, but the compiler knows. A failed child observed by `submit` produces `FunctionFailed` with the original failure as its `cause`. See [payment outcomes](relang-actions-proposal.md#52-payment-outcomes) for an adapter that separates business refusals from infrastructure errors.
+
+### Reverse a successful effect
+
+```relang statements
+let flight = bookFlight(trip).compensateWith { cancelFlight(it.id) }
+let ticket = await flight catch return
+let room = await bookHotel(trip) catch { f -> return flight.compensate(f) }
+```
+
+The registration stays on the flight handle. If the hotel fails, the explicit call waits for cancellation of the booking and preserves the hotel failure. If reversing the booking fails too, `CompensationFailed` carries both errors. For parallel bookings, see [compensating a group](relang-awaitables-proposal.md#61-compensating-a-group).
 
 ### Recover and deploy
 
-A restart restores the existing handle and any recorded result. A missing provider record can mean that the first request is still in transit. If the outcome cannot be established and no safe retry remains, the runtime suspends for reconciliation. Even a [winning timer](relang-timers-proposal.md#when-a-charge-is-in-doubt) cannot release the workflow while the charge remains uncertain. Keep the original build available while executions are suspended. A version mismatch refuses portable resume and leaves the saved state intact. See [recovery and delivery](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules).
+A restart restores the existing handle and any recorded result. A missing provider record can mean that the first request is still in transit. If the outcome cannot be established and no safe retry remains, the runtime suspends for reconciliation. Even a [winning timer](relang-timers-proposal.md#when-a-charge-is-in-doubt) cannot release the workflow while the charge remains uncertain. Keep the original build and bindings available while executions or surviving work need them. A version mismatch refuses portable resume and leaves the saved state intact. See [recovery and delivery](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules).
 
 ## Reading the draft
 
-The [language design decisions](design-decisions.md) record agreed revisions awaiting integration and identify open questions. This record is informative.
+The [language design decisions](design-decisions.md) record the validated choices integrated here and the proposals still awaiting a decision. Its [integration status](design-decisions.md#integration-status) lists what each open proposal blocks. This record is informative.
 
 The [canonical specification](relang-spec-v0.1-canonique.md), its [ANTLR source grammar](ReLangV01.g4) and the [failure model](relang-failures-proposal.md) are normative. The guides below illustrate their use. If a guide disagrees with a normative rule, follow the normative rule. The [implementation plan](Plan/README.md) tracks work separately. The draft describes intended behavior, and the current interpreter implements a subset.
 
@@ -81,7 +98,8 @@ Markdown fences labeled `relang program` contain declarations. `relang statement
 
 ## Scope decisions
 
-- Only inline collection lambdas are allowed. First-class functions and user generics are deferred to keep captured state and call resolution simple.
-- Use explicit loops for [dynamic batches](relang-collections-proposal.md#8-dynamic-batches). They preserve partial failures without a second coordination API.
+- Built-ins accept inline collection lambdas and deferred compensation handlers. First-class functions and user generics remain deferred.
+- Collection `await` and `mapAwait` cover [dynamic batches](relang-collections-proposal.md#8-dynamic-batches). An explicit loop remains available when results must follow input order.
+- Local panics bypass `catch`. Explicit panic and assertion primitives, lexical task scopes and detached spawns remain outside v0.1.
 - Retry policy belongs to deployment configuration, where the runtime can evaluate provider guarantees. Streaming and a general cross-runtime consistency protocol are outside the v0.1 delivery model.
 - Portable cross-version migration and general queries are deferred. Matching builds and `describe` cover the initial operational contract.

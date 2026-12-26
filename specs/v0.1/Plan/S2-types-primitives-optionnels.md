@@ -25,6 +25,13 @@ OUT:
 - `relang-primitives-proposal.md`.
 - `relang-null-safety-proposal.md`.
 
+## Fallible type normalization
+
+Expand `!T` to `T | Failure` before union normalization. Distinguish `!*T`
+from `*!T`, and `[!T]` from `![T]`. Keep `T?` for absence. Reject `as!`
+as a removed cast spelling. [S6](S6-failures-coordination-timers-signals.md)
+covers the three `catch` forms and the sealed failure variants.
+
 ## Implementation Sequence
 
 1. Define the internal type model (`RelangType`).
@@ -76,7 +83,7 @@ Negative:
 
 - assign `none` to non-optional type.
 - comparison of unrelated types, such as `42 == "42"`.
-- reject out-of-range literals. Test overflow, division by zero and remainder by zero as runtime failures under S6.
+- reject out-of-range literals. Test overflow, division by zero and remainder by zero as panics under S6.
 - non-bool `if` condition.
 
 ## Risks and Safeguards

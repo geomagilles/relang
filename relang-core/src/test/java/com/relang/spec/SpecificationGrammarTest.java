@@ -156,4 +156,124 @@ class SpecificationGrammarTest {
             checkSyntax("fn bad() = \"" + body + "\"", "reject");
         }
     }
+
+    @Test
+    void parseFallibleTypesAndOptionalResults() {
+        for (var type : List.of("!T?", "!*T", "*!T", "!(A & B)", "!A & B", "[!T]", "![T]", "T? | Failure")) {
+            var binding = statements("let x: " + type + " = value").statement(0);
+            assertEquals(type.replace(" ", ""), binding.typeRef().getText());
+        }
+        var product = statements("let x: !A & B = value").statement(0).typeRef().productType(0);
+        assertEquals("!A", product.typeAtom(0).getText());
+        checkSyntax("fn name(t: *(User?)): !String = (await t catch return)!.name", "program");
+        checkSyntax("fn wrong(): User! = value", "reject");
+    }
+
+    @Test
+    void keepCatchOutsideAwaitAndPostfixUnwrap() {
+        var expr = statements("await a or b! catch return").statement(0).expr();
+        assertEquals("aorb!", expr.prefixExpr().prefixExpr().coalesce().getText());
+        assertEquals("return", expr.catchClause(0).RETURN().getText());
+        assertEquals(List.of("!"), suffixes("await task!"));
+        var forced = statements("(await task catch return)!");
+        assertTrue(Trees.findAllRuleNodes(forced, ReLangV01Parser.RULE_postfix).stream()
+                .anyMatch(node -> node.getText().equals("(awaittaskcatchreturn)!")));
+        var coalesce = statements("a ?? b and c catch fallback").statement(0).expr().prefixExpr().coalesce();
+        assertEquals("bandc", coalesce.coalesce().getText());
+    }
+
+    @Test
+    void parseCatchAsOneExpressionWithOrderedAlternatives() {
+        for (var fallback : List.of("return", "default", "none", "guest()", "{ f -> recover(f) }",
+                "{ f -> return booking.compensate(f) }", "{ \"error\": true }")) {
+            var tree = statements("let profile = await fetch() catch " + fallback);
+            assertEquals(1, tree.statement().size(), fallback);
+            assertEquals(1, tree.statement(0).expr().catchClause().size(), fallback);
+        }
+        var chain = statements("await a\n catch await b\n catch { f -> log(f) backup() } catch return");
+        assertEquals(1, chain.statement().size());
+        var clauses = chain.statement(0).expr().catchClause();
+        assertEquals(3, clauses.size());
+        assertEquals("awaitb", clauses.getFirst().prefixExpr().getText());
+        assertEquals("f", clauses.get(1).handler().ID().getText());
+        assertEquals(2, clauses.get(1).handler().statement().size());
+        assertEquals("return", clauses.getLast().RETURN().getText());
+        assertEquals(2, statements("let x = fetch() catch return\nuse(x)").statement().size());
+        checkSyntax("fn try(default: Int) = default", "program");
+        for (var body : List.of("let x = try await task", "let x = try load()", "let x = fetch() catch return default",
+                "fetch() catch { a, b -> a }", "fetch() catch { f -> }", "fetch() catch")) {
+            checkSyntax("fn bad() { " + body + " }", "reject");
+        }
+    }
+
+    @Test
+    void distinguishOptionalSuccessFromAFallbackWithinCatch() {
+        var fallbackOnly = statements("findName() catch backupName() ?? guest()").statement(0).expr();
+        assertEquals("backupName()??guest()", fallbackOnly.catchClause(0).prefixExpr().coalesce().getText());
+        var either = statements("(findName() catch backupName()) ?? guest()").statement(0).expr();
+        assertTrue(either.catchClause().isEmpty());
+        assertEquals("guest()", either.prefixExpr().coalesce().coalesce().getText());
+    }
+
+    @Test
+    void preserveCompositeBoundariesAndCompensationSequence() {
+        var flat = statements("a or b or c").statement(0).expr().prefixExpr().coalesce().disjunction();
+        var nested = statements("(a or b) or c").statement(0).expr().prefixExpr().coalesce().disjunction();
+        assertEquals(3, flat.conjunction().size());
+        assertEquals(2, nested.conjunction().size());
+        assertEquals(2, Trees.findAllRuleNodes(nested, ReLangV01Parser.RULE_disjunction).size());
+        var registration = statements("await book().compensateWith { undo(it.id) } catch return");
+        assertEquals(1, registration.statement().size());
+        assertEquals(1, Trees.findAllRuleNodes(registration.statement(0).expr().prefixExpr(),
+                ReLangV01Parser.RULE_lambda).size());
+        var sequence = statements("payment.compensate()\n(shipment and insurance).compensate()");
+        assertEquals(2, sequence.statement().size());
+        assertEquals("(shipmentandinsurance).compensate()", sequence.statement(1).getText());
+        assertEquals(1, statements("[a, b and c].compensate(f, concurrency: 2)").statement().size());
+    }
+
+    @Test
+    void groupSafeArithmeticLikeStrictArithmetic() {
+        for (var operator : List.of("+?", "-?", "*?", "/?", "%?")) {
+            assertEquals(1, statements("a " + operator + " b").statement().size(), operator);
+        }
+        var products = Trees.findAllRuleNodes(statements("a +? b *? c"), ReLangV01Parser.RULE_product);
+        assertEquals(List.of("a", "b*?c"), products.stream().map(node -> node.getText()).toList());
+        assertEquals(2, statements("let a = 1\n-? b").statement().size());
+        assertEquals(3, statements("let due = price\n-? discount()\nreturn due").statement().size());
+        assertEquals(2, statements("let due = price -?\ndiscount()\nreturn due").statement().size());
+    }
+
+    @Test
+    void separateSafeIndexFromOptionalNavigation() {
+        assertEquals(List.of("[i]", "?.name"), suffixes("items[i]?.name"));
+        assertEquals(List.of("[i]?"), suffixes("items[i]?"));
+        assertEquals(List.of("[1..10]?"), suffixes("items[1..10]?"));
+        assertEquals(List.of("[i]?", "?.name"), suffixes("(items[i]?)?.name"));
+        assertEquals(List.of("[i]"), suffixes("items[i]??0"));
+    }
+
+    private static List<String> suffixes(String source) {
+        return Trees.findAllRuleNodes(statements(source), ReLangV01Parser.RULE_suffix).stream()
+                .map(suffix -> suffix.getText()).toList();
+    }
+
+    @Test
+    void parseCollectionAwaitAsMemberCall() {
+        for (var source : List.of("tasks.await()", "tasks.await(2) { it.isSucceeded() }",
+                "tasks.await { it.isSucceeded() }", "[a, b].await(1)[0]", "tasks?.await(1)")) {
+            var tree = statements(source);
+            assertEquals(1, tree.statement().size(), source);
+            assertEquals(1, Trees.findAllRuleNodes(tree, ReLangV01Parser.RULE_expr).stream()
+                    .filter(node -> node.getText().equals(tree.statement(0).getText())).count(), source);
+        }
+    }
+
+    @Test
+    void rejectRemovedAndUnsupportedForms() {
+        for (var body : List.of("data as! User", "compute()?", "a ?+ b", "items?[0]", "data ?as User")) {
+            checkSyntax("fn bad() = " + body, "reject");
+        }
+        checkSyntax("var count = 0\ncount = count + 1", "statements");
+    }
 }

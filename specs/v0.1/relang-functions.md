@@ -111,7 +111,7 @@ createUser("Alice", age: 30, active: true)  // OK
 createUser(name: "Alice", 30, true)          // Error
 ```
 
-**Parameters are immutable** — to modify, shadow with `let`:
+**Parameters are immutable** — to derive a new value, shadow with `let`, or with `var` to reassign it:
 
 ```relang
 fn process(count: Int): Int {
@@ -173,7 +173,7 @@ fn process(flag: Bool): Unit {
 
 **Absent values and failure propagation**
 
-`Int.parse(s)` returns `none` for an invalid or out-of-range integer. Callers can match that absence. To propagate an existing failure, apply `!` to a result containing `Failure`. Applying `!` directly to an absent optional instead propagates a runtime `ValueFailed`. Domain validation can use ordinary records or optionals. See the [failure model](relang-failures-proposal.md).
+`Int.parse(s)` returns `none` for an invalid or out-of-range integer. Callers can match that absence. To propagate an existing failure, apply `catch return` to a result containing `Failure`. The inferred or declared return type must admit it. Applying `!` to an absent optional panics. Domain validation can use ordinary records or optionals. See the [failure model](relang-failures-proposal.md).
 
 ```relang program
 fn find(list: [Int], value: Int): Int? {
@@ -182,6 +182,23 @@ fn find(list: [Int], value: Int): Int? {
 
 fn parse(s: String): Int? = Int.parse(s)
 ```
+
+**Fallible functions** return a type that admits `Failure`. Write `!T` or `T | Failure`, or omit the annotation for inference. The compiler rejects `catch return` when a declared return type excludes the failure. Forwarding a whole result only requires `return`.
+
+```relang program
+fn load(url: String): !HttpResponse {
+    return await http.get(url)
+}
+
+fn status(url: String) {   // inferred !Int
+    let response = load(url) catch return
+    return response.status
+}
+```
+
+**Inferred suspension.** `status` can wait through `load`, even though it contains no `await`. The compiler infers this through the call graph and tooling shows it. There is no `suspend` or `sync` declaration. Purity is inferred the same way, with no `pure` modifier.
+
+**Discarded results.** A statement may discard any result without a diagnostic. `sendEmail(user)` starts work and moves on. `await sendEmail(user)` waits and ignores the outcome. `await sendEmail(user) catch return` returns early on failure.
 
 ---
 
@@ -235,9 +252,9 @@ fn findFirst(list: [Int], target: Int): Int? {
 
 `return` is only needed for early exit. Start the return value on the same line. Prefer implicit return otherwise.
 
-The zero guard in `divide` returns `none` deliberately. The minimum integer divided by −1 still [propagates an arithmetic failure](relang-operators-proposal.md#integer-boundaries).
+The zero guard in `divide` returns `none` deliberately. The minimum integer divided by −1 still [panics](relang-operators-proposal.md#integer-boundaries). Use `a /? b` to return `none` for both cases.
 
-An inline caller can inspect a failure value returned by a function whose result type includes `Failure`. At a root or child boundary, a direct failure return has the same terminal state as propagation. A list containing that failure remains a successful result. See the [boundary rules](relang-failures-proposal.md#48-root-boundary).
+An inline caller can inspect a failure value returned by a function whose result type includes `Failure`. At a root or child boundary, a direct failure return has the same terminal state as an early return through `catch return`. A list containing that failure remains a successful result. See the [boundary rules](relang-failures-proposal.md#48-root-boundary).
 
 ### 3.3 Recursion
 
@@ -320,10 +337,10 @@ Use lambdas with built-in operations instead (see next section).
 | Recursive | Yes | No |
 | Hoisted | Yes | No |
 | Scope capture | **No** — self-contained | **Yes** — sees enclosing scope |
-| Storable/passable | No | No (inline only) |
+| Storable/passable | No | No (built-in arguments only) |
 | Use case | Reusable logic | Inline with built-ins |
 
-**Lambdas** are syntactic sugar for built-in collection operations:
+**Lambdas** supply operations to built-ins. Here the collection calls them during traversal.
 
 ```relang statements
 [1, 2, 3].map { it * 2 }       // [2, 4, 6]
@@ -333,10 +350,10 @@ users.find { it.active }
 
 **Key distinction:**
 - Functions are **self-contained**. A spawned call requires transferable arguments and results.
-- Lambdas can **capture scope** — but are inline-only, for use with built-ins
+- Built-ins accept lambdas. A compensation handler can outlive its registering function within the same execution.
 
 **Execution modes (functions only):**
-- `f()` — inline call, returns `T`
+- `f()` — inline call, returns the declared type
 - `spawn f()` — parallel call, returns `*T`
 
 See [Execution Model — Calling Modes](relang-execution-model.md#33-calling-modes) for details.
