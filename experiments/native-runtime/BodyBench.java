@@ -1,13 +1,5 @@
-import java.lang.foreign.Arena;
-import java.lang.foreign.FunctionDescriptor;
-import java.lang.foreign.Linker;
-import java.lang.foreign.SymbolLookup;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
-
-import static java.lang.foreign.MemorySegment.NULL;
-import static java.lang.foreign.ValueLayout.*;
 
 public final class BodyBench {
     private static final int[] SIZES = {0, 1024, 10240, 102400, 1048576};
@@ -106,22 +98,6 @@ public final class BodyBench {
     }
 
     public static void main(String[] args) throws Throwable {
-        var lib = SymbolLookup.libraryLookup(Path.of(System.mapLibraryName("relang")).toAbsolutePath(), Arena.global());
-        var linker = Linker.nativeLinker();
-        var create = linker.downcallHandle(lib.findOrThrow("graal_create_isolate"),
-                FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-        var close = linker.downcallHandle(lib.findOrThrow("graal_tear_down_isolate"),
-                FunctionDescriptor.of(JAVA_INT, ADDRESS));
-        try (var arena = Arena.ofConfined()) {
-            var isolate = arena.allocate(ADDRESS);
-            var slot = arena.allocate(ADDRESS);
-            if ((int) create.invokeExact(NULL, isolate, slot) != 0) throw new IllegalStateException();
-            var thread = slot.get(ADDRESS, 0);
-            try {
-                new BodyBench(new Runner(thread), Integer.parseInt(args[0])).measure();
-            } finally {
-                if ((int) close.invokeExact(thread) != 0) throw new IllegalStateException();
-            }
-        }
+        Runner.withIsolate(runner -> new BodyBench(runner, Integer.parseInt(args[0])).measure());
     }
 }

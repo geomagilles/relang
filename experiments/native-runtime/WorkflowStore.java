@@ -1,0 +1,199 @@
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+
+import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
+import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
+import static java.nio.file.StandardOpenOption.CREATE;
+import static java.nio.file.StandardOpenOption.WRITE;
+
+/** Single-writer local store. The runtime identities are stored separately from the ReLang response. */
+final class WorkflowStore {
+    private static final String FORMAT = "ReLang-runner/1";
+    private final Path runtimes;
+    private final Path modules;
+    private final Path executions;
+
+    record Saved(WorkflowRunner.RuntimeId startedWith, WorkflowRunner.RuntimeId runtime,
+                 String moduleId, byte[] response) {}
+
+    WorkflowStore(Path directory) throws IOException {
+        runtimes = Files.createDirectories(directory.resolve("runtimes"));
+        modules = Files.createDirectories(directory.resolve("modules"));
+        executions = Files.createDirectories(directory.resolve("executions"));
+    }
+
+    // The OS releases the lock on channel close or process exit, including an abrupt restart.
+    FileChannel claim() throws IOException {
+        var channel = FileChannel.open(executions.resolve(".lock"), CREATE, WRITE);
+        try {
+            if (channel.tryLock() == null) throw new IOException("Workflow store already in use");
+            return channel;
+        } catch (OverlappingFileLockException e) {
+            channel.close();
+            throw new IOException("Workflow store already in use", e);
+        } catch (IOException e) {
+            channel.close();
+            throw e;
+        }
+    }
+
+    private static String digest(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private Path execution(String id) {
+        if (id.isBlank()) throw new IllegalArgumentException("Empty execution ID");
+        return executions.resolve(digest(id.getBytes(StandardCharsets.UTF_8)) + ".run");
+    }
+
+    private Path library(String hash) {
+        return runtimes.resolve(System.mapLibraryName("relang-" + hash));
+    }
+
+    private Path module(String hash) {
+        return modules.resolve(hash + ".rbc");
+    }
+
+    String installLibrary(Path source) throws IOException {
+        var bytes = Files.readAllBytes(source);
+        var hash = digest(bytes);
+        install(library(hash), hash, bytes);
+        return hash;
+    }
+
+    String installModule(Path source) throws IOException {
+        var bytes = Files.readAllBytes(source);
+        var hash = digest(bytes);
+        install(module(hash), hash, bytes);
+        return hash;
+    }
+
+    private static void install(Path path, String hash, byte[] bytes) throws IOException {
+        if (Files.notExists(path)) replace(path, bytes);
+        else verified(path, hash);
+    }
+
+    Path verifiedLibrary(String hash) throws IOException {
+        var path = library(hash);
+        verified(path, hash);
+        return path;
+    }
+
+    byte[] verifiedModule(String hash) throws IOException {
+        return verified(module(hash), hash);
+    }
+
+    private static byte[] verified(Path path, String hash) throws IOException {
+        var bytes = Files.readAllBytes(path);
+        if (!digest(bytes).equals(hash)) throw new IOException("Artifact digest mismatch: " + path);
+        return bytes;
+    }
+
+    // One atomic high-water mark per ABI and a.b line. Reinstalling an older build cannot lower it.
+    private Path catalog(WorkflowRunner.RuntimeId id) {
+        var version = id.version();
+        return runtimes.resolve("abi-" + id.abi() + "-" + version.runtimeGeneration() + "." + version.languageFamily() + ".latest");
+    }
+
+    WorkflowRunner.RuntimeId select(WorkflowRunner.RuntimeId baseline) throws IOException {
+        var path = catalog(baseline);
+        if (Files.notExists(path)) return baseline;
+        try (var in = new DataInputStream(Files.newInputStream(path))) {
+            var installed = readRuntime(in);
+            if (installed.abi() != baseline.abi() || !installed.version().sameLine(baseline.version())
+                    || in.read() != -1) throw new IOException("Invalid runtime catalog entry");
+            // Equal versions retain the exact build. A checkpoint never moves backwards.
+            return installed.version().newerPatchThan(baseline.version()) ? installed : baseline;
+        }
+    }
+
+    void register(WorkflowRunner.RuntimeId id) throws IOException {
+        if (!select(id).equals(id)) return;
+        var bytes = new ByteArrayOutputStream();
+        try (var out = new DataOutputStream(bytes)) {
+            writeRuntime(out, id);
+        }
+        replace(catalog(id), bytes.toByteArray());
+    }
+
+    private static WorkflowRunner.RuntimeId readRuntime(DataInputStream in) throws IOException {
+        try {
+            var id = new WorkflowRunner.RuntimeId(in.readInt(), RuntimeVersion.parse(in.readUTF()), in.readUTF());
+            if (!id.sha256().matches("[0-9a-f]{64}")) throw new IOException("Invalid library digest");
+            return id;
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Invalid runtime version", e);
+        }
+    }
+
+    private static void writeRuntime(DataOutputStream out, WorkflowRunner.RuntimeId id) throws IOException {
+        out.writeInt(id.abi());
+        out.writeUTF(id.version().toString());
+        out.writeUTF(id.sha256());
+    }
+
+    void requireNew(String id) {
+        if (!Files.notExists(execution(id))) throw new IllegalStateException("Execution already exists: " + id);
+    }
+
+    Saved read(String id) throws IOException {
+        try (var in = new DataInputStream(new ByteArrayInputStream(Files.readAllBytes(execution(id))))) {
+            if (!FORMAT.equals(in.readUTF()) || !id.equals(in.readUTF())) {
+                throw new IOException("Invalid execution header");
+            }
+            var origin = readRuntime(in);
+            var runtime = readRuntime(in);
+            var moduleId = in.readUTF();
+            // The input is an in-memory stream. Never resolve a path supplied by a workflow.
+            if (!moduleId.matches("[0-9a-f]{64}") || in.readInt() != in.available()) {
+                throw new IOException("Invalid pinned execution");
+            }
+            return new Saved(origin, runtime, moduleId, in.readAllBytes());
+        }
+    }
+
+    void save(String id, Saved saved) throws IOException {
+        var bytes = new ByteArrayOutputStream();
+        try (var out = new DataOutputStream(bytes)) {
+            out.writeUTF(FORMAT);
+            out.writeUTF(id);
+            writeRuntime(out, saved.startedWith());
+            writeRuntime(out, saved.runtime());
+            out.writeUTF(saved.moduleId());
+            out.writeInt(saved.response().length);
+            out.write(saved.response());
+        }
+        replace(execution(id), bytes.toByteArray());
+    }
+
+    // Write the complete pin, state and new commands together. A process restart sees either record.
+    private static void replace(Path path, byte[] bytes) throws IOException {
+        var temporary = Files.createTempFile(path.getParent(), ".staging-", ".tmp");
+        try {
+            try (var file = FileChannel.open(temporary, WRITE)) {
+                var buffer = ByteBuffer.wrap(bytes);
+                while (buffer.hasRemaining()) file.write(buffer);
+                file.force(true);
+            }
+            Files.move(temporary, path, ATOMIC_MOVE, REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+}

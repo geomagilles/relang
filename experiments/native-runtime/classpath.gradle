@@ -4,6 +4,7 @@ gradle.projectsEvaluated {
         dependsOn runtime.tasks.named('stepClasses'), runtime.configurations.stepRuntimeClasspath
         doLast {
             def output = gradle.startParameter.projectProperties.get('demoOutput')
+            new File(output, 'runtime-version').text = runtime.stepVersion.get()
             new File(output, 'cp').text = runtime.sourceSets.step.runtimeClasspath.filter { !it.name.startsWith('dap-tool-') }.asPath
         }
     }

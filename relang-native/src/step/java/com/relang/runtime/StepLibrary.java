@@ -6,15 +6,33 @@ import org.graalvm.nativeimage.c.function.CEntryPoint;
 import org.graalvm.nativeimage.c.type.CCharPointer;
 import org.graalvm.nativeimage.c.type.CTypeConversion;
 
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
 /** One runner thread per isolate. Module handles live only within the isolate. */
 public final class StepLibrary {
+    // Frozen by --initialize-at-build-time. The version labels a build, the runner pins its digest.
+    private static final byte[] VERSION = System.getProperty("relang.runtime.version")
+            .getBytes(StandardCharsets.UTF_8);
     private static final Map<Long, StepProgram> loaded = new HashMap<>();
     private static long next = 1;
 
     private StepLibrary() {}
+
+    @CEntryPoint(name = "relang_abi_version")
+    public static int abiVersion(IsolateThread thread) {
+        return 1;
+    }
+
+    /** UTF-8 bytes without a terminating NUL. The caller owns the buffer. */
+    @CEntryPoint(name = "relang_runtime_version")
+    public static int runtimeVersion(IsolateThread thread, CCharPointer output, int capacity) {
+        if (output.isNonNull() && capacity >= VERSION.length) {
+            CTypeConversion.asByteBuffer(output, VERSION.length).put(VERSION);
+        }
+        return VERSION.length;
+    }
 
     static StepProgram lookup(long handle) {
         return loaded.get(handle);

@@ -22,6 +22,58 @@ It compares each JVM and native response byte for byte, delivers the second resu
 checks duplicate and conflicting replies, evicts the module, and resumes Java state in a new native handle.
 The test supplies synthetic replies. A real runner owns persistence, publication, retries and action execution.
 
+## Resume across runtime upgrades
+
+[WorkflowRunner](WorkflowRunner.java) runs several native libraries in one Java 25 process. Each library
+has its own symbol lookup, isolate and module handles. The runner archives the exact library and module
+bytes under their SHA-256 digests. It keeps runtime selection metadata outside the ReLang state.
+
+Use the classes in `build/runner` with the classpath recorded in `build/cp` and enable native access
+with `--enable-native-access=ALL-UNNAMED`. For example, start a workflow with a trusted library and module.
+
+```java
+try (var runner = new WorkflowRunner(store)) {
+    runner.setDefaultRuntime(library010);
+    var started = runner.start("order-123", module, 1000);
+    var commands = started.response().getCommandsList();
+    // Publish the commands through the host.
+    runner.installRuntime(library011);
+    runner.setDefaultRuntime(library020);
+}
+```
+
+In another process, open the same directory and supply the worker's Protobuf `Completion`.
+
+```java
+try (var runner = new WorkflowRunner(store)) {
+    var next = runner.complete("order-123", completion, 2000);
+    // next.startedWith().version() is 0.1.0 and next.runtime().version() is 0.1.1.
+}
+```
+
+- `setDefaultRuntime` installs the library and selects the line for new starts. `installRuntime` registers
+  an additional build without changing the default. Both update the persistent catalog. Copying an
+  arbitrary library into the directory does not install it.
+- Starts and resumes select the highest installed [patch](../../relang-native/README.md#runtime-versions)
+  with the same runtime generation, language compatibility family (`a.b`) and ABI.
+  Several compatible ReLang releases can share a family. Reinstalling an older patch cannot downgrade an execution.
+  Two distinct binaries with the same version keep separate digests. A workflow stays on its exact
+  binary until a strictly newer patch is available.
+- `complete` supplies an action result. `resume` advances an explicit checkpoint. `read` returns the last
+  saved response without executing code. Resumes require no default and never consult the original
+  deployment paths. The selected runtime must accept the original bytecode and checkpoint. Missing
+  or corrupt selected artifacts and rejected steps leave the previous record intact.
+- [WorkflowStore](WorkflowStore.java) uses one local directory with an exclusive writer lock. It replaces
+  each workflow record atomically, including both runtime identities, module digest, state and the latest
+  commands. Use a trusted volume that supports atomic renames. Retain the whole directory across restarts.
+  This prototype keeps all artifacts and uses one platform thread. The host still needs durable command
+  delivery and deduplication before accepting another event.
+
+`./check.sh events` runs [CheckVersions](tests/CheckVersions.java) across four JVMs, including an abrupt
+exit before shutdown hooks. The event build uses the current runtime and two simulated releases
+with the same bytecode format, a newer patch and a different language family. The benchmark build
+also tests two different binaries bearing the same version.
+
 ## Run the checkpoint benchmarks
 
 The C driver uses Apple's monotonic clock and macOS shared libraries. Put Java 25, Apple clang and Python 3 on PATH.

@@ -12,49 +12,104 @@ import static java.lang.foreign.MemorySegment.NULL;
 import static java.lang.foreign.ValueLayout.*;
 
 // Java 25 with no ReLang dependencies. Each isolate runs on a single platform thread.
-public final class Runner {
-    private static final SymbolLookup LIB = SymbolLookup.libraryLookup(
-            Path.of(System.mapLibraryName("relang")).toAbsolutePath(), Arena.global());
-    private static MethodHandle bind(String name, FunctionDescriptor descriptor) {
-        return Linker.nativeLinker().downcallHandle(LIB.findOrThrow(name), descriptor);
+public final class Runner implements AutoCloseable {
+    static final int ABI = 1;
+
+    private final Arena arena;
+    private final SymbolLookup library;
+    private final MemorySegment thread;
+    private final MethodHandle close, load, unload, step;
+    private final String version;
+    private Benchmark benchmark;
+
+    private MethodHandle bind(String name, FunctionDescriptor descriptor) {
+        return Linker.nativeLinker().downcallHandle(library.findOrThrow(name), descriptor);
     }
-    private static final MethodHandle CREATE = bind("graal_create_isolate",
-            FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
-    private static final MethodHandle CLOSE = bind("graal_tear_down_isolate",
-            FunctionDescriptor.of(JAVA_INT, ADDRESS));
-    private static final MethodHandle LOAD = bind("relang_load",
-            FunctionDescriptor.of(JAVA_LONG, ADDRESS, ADDRESS, JAVA_INT));
-    private static final MethodHandle UNLOAD = bind("relang_unload",
-            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG));
-    private static final MethodHandle STEP_EVENT = bind("relang_step",
-            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT));
+
+    // Every symbol, including isolate management, must come from this particular library.
+    Runner(Path path) throws Throwable {
+        if (Thread.currentThread().isVirtual()) throw new IllegalStateException("Use a platform thread");
+        arena = Arena.ofConfined();
+        try {
+            library = SymbolLookup.libraryLookup(path.toAbsolutePath(), arena);
+            var create = bind("graal_create_isolate", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
+            close = bind("graal_tear_down_isolate", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+            var abi = bind("relang_abi_version", FunctionDescriptor.of(JAVA_INT, ADDRESS));
+            var slot = arena.allocate(ADDRESS);
+            if ((int) create.invokeExact(NULL, arena.allocate(ADDRESS), slot) != 0) {
+                throw new IllegalStateException("Isolate startup failed");
+            }
+            thread = slot.get(ADDRESS, 0);
+            try {
+                int supported = (int) abi.invokeExact(thread);
+                if (supported != ABI) throw new IllegalArgumentException("Unsupported runtime ABI " + supported);
+                version = readVersion();
+                load = bind("relang_load", FunctionDescriptor.of(JAVA_LONG, ADDRESS, ADDRESS, JAVA_INT));
+                unload = bind("relang_unload", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG));
+                step = bind("relang_step", FunctionDescriptor.of(JAVA_INT,
+                        ADDRESS, JAVA_LONG, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT));
+            } catch (Throwable problem) {
+                tearDown();
+                throw problem;
+            }
+        } catch (Throwable problem) {
+            arena.close();
+            throw problem;
+        }
+    }
+
+    private String readVersion() throws Throwable {
+        var query = bind("relang_runtime_version", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT));
+        int size = (int) query.invokeExact(thread, NULL, 0);
+        if (size <= 0 || size > 4096) throw new IllegalArgumentException("Invalid runtime version length");
+        var data = arena.allocate(size);
+        if ((int) query.invokeExact(thread, data, size) != size) throw new IllegalStateException("Version changed");
+        var label = new String(data.toArray(JAVA_BYTE), StandardCharsets.UTF_8);
+        if (label.isBlank()) throw new IllegalArgumentException("Empty runtime version");
+        return label;
+    }
+
+    String version() {
+        return version;
+    }
+
+    private void tearDown() throws Throwable {
+        if ((int) close.invokeExact(thread) != 0) throw new IllegalStateException("Isolate shutdown failed");
+    }
+
+    @Override
+    public void close() {
+        if (!arena.scope().isAlive()) return;
+        try {
+            tearDown();
+        } catch (Throwable problem) {
+            throw new IllegalStateException("Closing runtime " + version, problem);
+        }
+        arena.close();
+    }
 
     // Resolve these optional symbols only when running the benchmark adapters.
-    private static class Benchmark {
-        static final MethodHandle STEP = bind("relang_step_long", FunctionDescriptor.of(JAVA_INT,
+    private final class Benchmark {
+        final MethodHandle integer = bind("relang_step_long", FunctionDescriptor.of(JAVA_INT,
                 ADDRESS, JAVA_LONG, ADDRESS, JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_INT));
-        static final MethodHandle STEP_BYTES = bind("relang_step_bytes", FunctionDescriptor.of(JAVA_INT,
+        final MethodHandle bytes = bind("relang_step_bytes", FunctionDescriptor.of(JAVA_INT,
                 ADDRESS, JAVA_LONG, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT));
     }
 
-    private final MemorySegment thread;
-
-    Runner(MemorySegment thread) {
-        this.thread = thread;
+    long load(String path) throws Throwable {
+        return load(Files.readAllBytes(Path.of(path)));
     }
 
-    long load(String path) throws Throwable {
-        try (var arena = Arena.ofConfined()) {
-            var data = Files.readAllBytes(Path.of(path));
-            var handle = (long) LOAD.invokeExact(thread, arena.allocateFrom(JAVA_BYTE, data), data.length);
-            if (handle <= 0) throw new IllegalArgumentException("Invalid module " + path);
-            System.err.printf("Loaded %s (%d bytes) as handle %d%n", path, data.length, handle);
+    long load(byte[] data) throws Throwable {
+        try (var buffer = Arena.ofConfined()) {
+            var handle = (long) load.invokeExact(thread, buffer.allocateFrom(JAVA_BYTE, data), data.length);
+            if (handle <= 0) throw new IllegalArgumentException("Module rejected by runtime " + version);
             return handle;
         }
     }
 
     void unload(long handle) throws Throwable {
-        if ((int) UNLOAD.invokeExact(thread, handle) != 0) throw new IllegalStateException("Unknown handle");
+        if ((int) unload.invokeExact(thread, handle) != 0) throw new IllegalStateException("Unknown handle");
     }
 
     // Opaque Protobuf StepRequest -> StepResponse. Retrying an identical input is side-effect free.
@@ -64,7 +119,7 @@ public final class Runner {
             int capacity = Math.max(request.length, 4096);
             while (true) {
                 var out = arena.allocate(capacity);
-                int n = (int) STEP_EVENT.invokeExact(thread, handle, in, request.length, out, capacity);
+                int n = (int) step.invokeExact(thread, handle, in, request.length, out, capacity);
                 if (n <= 0) throw new IllegalArgumentException("Step rejected (" + n + ")");
                 if (n <= capacity) return out.asSlice(0, n).toArray(JAVA_BYTE);
                 capacity = n;
@@ -82,6 +137,7 @@ public final class Runner {
     }
 
     Transition step(long handle, Waiting event, long value, byte[] body) throws Throwable {
+        if (benchmark == null) benchmark = new Benchmark();
         try (var arena = Arena.ofConfined()) {
             var in = event == null ? NULL : arena.allocateFrom(JAVA_BYTE, event.snapshot());
             var op = event == null ? NULL : arena.allocateFrom(event.operationId());
@@ -91,10 +147,10 @@ public final class Runner {
             var out = arena.allocate(capacity);
             int n;
             if (body == null) {
-                n = (int) Benchmark.STEP.invokeExact(thread, handle, in, len, op, value, out, capacity);
+                n = (int) benchmark.integer.invokeExact(thread, handle, in, len, op, value, out, capacity);
             } else {
                 var payload = body.length == 0 ? NULL : arena.allocateFrom(JAVA_BYTE, body);
-                n = (int) Benchmark.STEP_BYTES.invokeExact(thread, handle, in, len, op, payload, body.length, out, capacity);
+                n = (int) benchmark.bytes.invokeExact(thread, handle, in, len, op, payload, body.length, out, capacity);
             }
             if (n <= 0) return new Rejected(n);
             var data = out.asSlice(0, n).asByteBuffer();
@@ -143,17 +199,8 @@ public final class Runner {
     }
 
     static void withIsolate(Session session) throws Throwable {
-        try (var arena = Arena.ofConfined()) {
-            var isolate = arena.allocate(ADDRESS);
-            var slot = arena.allocate(ADDRESS);
-            if ((int) CREATE.invokeExact(NULL, isolate, slot) != 0) throw new IllegalStateException("Isolate startup failed");
-            var thread = slot.get(ADDRESS, 0);
-            try {
-                System.out.println("PID " + ProcessHandle.current().pid() + ", isolate " + isolate.get(ADDRESS, 0));
-                session.run(new Runner(thread));
-            } finally {
-                if ((int) CLOSE.invokeExact(thread) != 0) throw new IllegalStateException("Isolate shutdown failed");
-            }
+        try (var runner = new Runner(Path.of(System.mapLibraryName("relang")))) {
+            session.run(runner);
         }
     }
 
