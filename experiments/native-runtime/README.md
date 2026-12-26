@@ -136,3 +136,11 @@ Tag 1 precedes a 36-byte operation ID and a serialized `StepState`. Tag 0 preced
 [SnapshotHandles](../../relang-core/src/main/java/com/relang/bytecode/SnapshotHandles.java) collects outstanding operations
 and handles reachable from saved frames, intermediate operands and other results. The [retained body](examples/retain.re)
 stays in a function frame across waits. The [immediate consumer](examples/consume.re) returns its length before the next wait.
+
+## Qualify releases and measure the shared runtime
+
+Follow the [independent release builds and recovery matrix](qualification/README.md)
+to test a patch before catalog admission. The [unified measurements](UNIFIED.md) cover
+startup, module loading, body lifetime and 1,000 sequential events through the public
+step ABI. The [compatibility RFC](../../specs/v0.1/Plan/Governance/10-runtime-compatibility.md)
+defines the proposed release gate and rollback procedure.
