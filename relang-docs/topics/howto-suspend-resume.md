@@ -49,3 +49,4 @@ Per v0.1 canonical spec:
 
 - [State Format Reference](reference-state-format.md)
 - [How Resumability Works](explanation-resumability.md)
+- [Runtime Versioning and Compatibility](explanation-runtime-versioning.md)
