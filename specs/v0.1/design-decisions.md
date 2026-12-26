@@ -1,6 +1,6 @@
 # ReLang v0.1 language design decisions
 
-This record distinguishes two sources of decisions against draft `5695d27`.
+This record distinguishes three sources of decisions against draft `5695d27`.
 The user-validated decisions are now integrated into the specification. See the
 [integration status](#integration-status) for the parts that wait on a proposal.
 
@@ -9,6 +9,9 @@ The user-validated decisions are now integrated into the specification. See the
 - **Proposed by Codex** — [ADRs 8.4 through 15.3](#proposed-decisions) give
   concrete recommendations for the remaining topics. These proposals have
   not received user approval. Each ADR carries its own status.
+- **Proposed by Claude** — [ADRs 16.1 and 16.2](#16-failure-ergonomics) compare
+  shorter ways to write and handle a failure with the current rule. They have not
+  received user approval either.
 
 The [canonical specification](relang-spec-v0.1-canonique.md), [grammar](ReLangV01.g4)
 and [failure model](relang-failures-proposal.md) are authoritative.
@@ -1190,6 +1193,7 @@ the existing draft, its rationale and examples describe the intended migration.
 | [13. Language semantics and runtime policy](#13-language-semantics-and-runtime-policy) | [13.1](#adr-131--separate-observable-guarantees-from-deployment-choices) · [13.2](#adr-132--carry-committed-work-across-successful-parent-closure) · [13.3](#adr-133--correlate-failures-with-the-operation-that-produced-them) |
 | [14. Evolution and compatibility](#14-evolution-and-compatibility) | [14.1](#adr-141--classify-source-changes-independently-of-resume-compatibility) · [14.2](#adr-142--pin-portable-recovery-to-compatible-code-and-state) |
 | [15. Diagnostics and developer tooling](#15-diagnostics-and-developer-tooling) | [15.1](#adr-151--share-one-diagnostic-across-cli-and-editor) · [15.2](#adr-152--show-inferred-behavior-and-limit-automatic-edits) · [15.3](#adr-153--explain-the-outcome-of-a-durable-workflow-across-restarts) |
+| [16. Failure ergonomics](#16-failure-ergonomics) | [16.1](#adr-161--keep-one-spelling-for-a-fallible-type) · [16.2](#adr-162--provide-a-fallback-for-a-failure-with-catch) |
 
 ## 8. Bounded concurrency continued
 
@@ -1984,6 +1988,156 @@ separate lines. Tooling may follow causal metadata across retained records
 but must tolerate missing historical details. Loss of optional telemetry
 cannot change the workflow result or erase evidence required for safe recovery.
 
+## 16. Failure ergonomics
+
+These two records answer one question. Writing and handling `T | Failure` takes
+more text than writing and handling `T?`. Should v0.1 shorten the type, the
+handling, or neither? They can be accepted or rejected independently.
+
+| Task | Current rule | With `T!` (16.1) | With `catch` (16.2) |
+|---|---|---|---|
+| Declare a fallible result | `HttpResponse \| Failure` | `HttpResponse!` | Unchanged |
+| Declare an optional, fallible result | `User? \| Failure` | `User?!` | Unchanged |
+| Declare a fallible pair | `A & B \| Failure` | `(A & B)!` | Unchanged |
+| Propagate | `try await task` | Unchanged | Unchanged |
+| Use a fallback value | A two-arm `match` | Unchanged | `await task catch fallback` |
+| Try a second operation after a failure | A two-arm `match` | Unchanged | `await a catch await b` |
+| Inspect the failure | `match` | Unchanged | Unchanged, use `match` |
+
+**Out of consideration.** Giving `T?` the meaning `T | Failure` would break the
+link between that suffix and `?.`, `??`, `as?`, `/?` and `[i]?`, which all produce
+or consume `none`. Merging absence into failure would also change outcomes. An
+entry function returning "not found" would then commit `Failed` under 3b and
+request cancellation of its pending work under 6.2.
+
+### ADR 16.1 — Keep one spelling for a fallible type
+
+**Status — Proposed by Claude.**
+
+**Problem.** Almost every function that waits for an operation declares
+`| Failure`. A suffix would be shorter and would mirror `T?`.
+
+```relang
+fn load(url: String): HttpResponse | Failure { … }   // Current rule
+fn load(url: String): HttpResponse! { … }            // Alternative
+```
+
+**Decision.** Keep `T | Failure` as the only spelling in v0.1. An author who
+finds the annotation heavy may omit it. The compiler already infers the
+alternative from the body, and tooling can display it.
+
+**The alternative in full.** `T!` would be an exact alias of `T | Failure`, with
+no new type. Union normalization, `try`, `match` and the entry-point rule in 3b
+would stay the same. At most one `!` could follow the optional suffix, so `User?!`
+means `User | none | Failure`.
+
+**Why not adopt it now.**
+
+- `x!` panics on `none` and never handles a failure. ADR 3a separated these two
+  ideas. `T!` would attach the same mark to failure again, one level up.
+- The suffix binds more tightly than `&` and less tightly than `*`. `A & B!`
+  means `A & (B | Failure)`, whereas `A & B | Failure` makes the whole pair
+  fallible. `*T!` means `(*T) | Failure`, a handle or a failure. The handle
+  most readers intend is plain `*T`, since `await` adds the alternative.
+- `payload as Int!` reads as a cast followed by an unwrap. It would parse as a
+  cast to `Int | Failure`.
+- `let r: Int!= load()` would lex `!=` as a comparison. The space before `=`
+  would become significant.
+- Two spellings of one type need a formatter rule and a choice in diagnostics.
+
+**What would change this decision.** Reconsider the alias if programs written
+against v0.1 show that authors annotate most fallible functions and find the
+union hard to scan. Adding an alias later keeps existing source valid. Removing
+one would require a migration.
+
+### ADR 16.2 — Provide a fallback for a failure with catch
+
+**Status — Proposed by Claude.**
+
+**Problem.** `??` supplies a default for `none` only. A default for a failure
+needs a complete `match`, even when the code has no use for the failure value.
+
+```relang
+let profile = match await fetchProfile(id) {
+    p: Profile -> p
+    f: Failure -> guestProfile()
+}
+```
+
+**Decision.** Add the infix operator `expr catch fallback`.
+
+```relang
+let profile = await fetchProfile(id) catch guestProfile()
+```
+
+1. Evaluate `expr` once. If the result is not a `Failure`, yield it and leave
+   the fallback unevaluated. Otherwise discard the failure, evaluate the fallback
+   and yield its value.
+2. For an operand of type `T | Failure` and a fallback of type `U`, the
+   result has type `T | U` after normalization. If the fallback can fail,
+   `Failure` remains in the type.
+3. Reject `catch` when the operand cannot be a `Failure`. For a plain handle,
+   suggest `await`.
+4. `none` is a success. `catch` never replaces it, and `??` never replaces a
+   failure.
+5. `catch` does not intercept a panic in the current execution.
+
+**Precedence.** `catch` binds more loosely than prefix `await` and `try`, and
+groups to the right.
+
+| Source | Reading |
+|---|---|
+| `await task catch fallback` | `(await task) catch fallback` |
+| `await a catch await b catch c` | `(await a) catch ((await b) catch c)` |
+| `await task catch x ?? y` | `(await task) catch (x ?? y)` |
+| `try await a catch await b` | `(try await a) catch (await b)`, rejected because `try` leaves no failure |
+| `try (await a catch await b)` | Try `a`, then `b`, then propagate the failure of `b` |
+
+The rejected form is a likely mistake. Its diagnostic should offer the last form.
+
+**Combining absence and failure.** A caller can merge them explicitly when the
+difference does not matter. For a lookup returning `User? | Failure`:
+
+```relang
+let user = await findUser(id) catch none               // User?
+let shown = (await findUser(id) catch none) ?? guest   // Same default for both
+```
+
+**Difference from `or`.** `await (a or b)` observes two operations already
+started. `await fetch(primary) catch await fetch(backup)` starts the second only
+after the first has failed.
+
+**Recovery.** Record which side was selected before evaluating the fallback. If
+the fallback suspends, resume inside it without awaiting the operand again. An
+operand suspended as `OutcomeUnknown` has no result yet, so the fallback waits
+for reconciliation.
+
+**Risks to accept.**
+
+- *A fallback hides the reason.* The source discards the failure, as 5.2 already
+  permits for a statement. The runtime record remains available to tooling.
+  Code that must log or branch on the failure uses `match`.
+- *A failure does not prove that nothing happened.* After `FunctionTimedOut`,
+  the child may still complete. `await spawn charge(o) catch await spawn chargeElsewhere(o)`
+  can therefore charge twice. `match` has the same hazard, but `catch` makes the
+  code easier to write.
+- *A child panic is recoverable at the parent.* `FunctionPanicked` is a `Failure`
+  under 3c.4, so `catch` replaces it like any other. A bug in a child can stay
+  hidden behind a default value.
+
+**Alternatives.**
+
+| Alternative | Benefit | Reason to prefer `catch` |
+|---|---|---|
+| Keep `match` only | No new syntax. Every recovery names the failure. | Common defaults stay four lines long. |
+| Extend `??` to failures | No new operator | An outage would silently select a default written for absence. `findUser(id) ?? createUser()` could create a duplicate user. |
+| Spell it `else` | Avoids any suggestion that panics are caught | It already introduces the other branch of `if`. |
+| Bind the failure, as in `catch f -> …` | Can log or select by variant | It duplicates `match`. It can be added later. |
+
+**Open question.** The word `catch` suggests exceptions to many readers, while
+3c.2.5 rules out a general catch mechanism. Confirm the spelling before
+integration. The semantics above do not depend on it.
+
 ## Integration status
 
 The specification reflects each of the 36 user-validated records. Section numbers
@@ -2048,3 +2202,4 @@ They describe future specification and implementation work.
 | Parse both optional navigation spellings and the former `await t!` | Confirm grouping by syntax before checking types. | 3a, 3c.2.6, 12.2 |
 | Crash before or after a notification send at successful closure | Preserve the parent's result. Distinguish safe dispatch from uncertain delivery. | 6.2, 13.1–13.2, 15.3 |
 | Restore a nested child failure from an incompatible snapshot | Refuse before dispatch and preserve the original evidence. | 7.3, 13.3, 14.2 |
+| Crash while the fallback of a `catch` is suspended | Resume inside the fallback. Neither await nor start the failed operand again. | 16.2 |
