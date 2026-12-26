@@ -16,6 +16,27 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BytecodeBackendTest {
     @Test
+    void restoresDynamicValuesCopiedInsideNestedLoops() {
+        var source = Source.create("relang", """
+                let result: Int = 0;
+                for i in 0..1 {
+                    while true {
+                        let value: Int = await resolved("dynamic");
+                        result = value;
+                        break;
+                    }
+                    checkpoint;
+                }
+                result;
+                """);
+        try (var context = context("bytecode")) {
+            SuspendedResult suspended = context.eval(source).asHostObject();
+            context.getPolyglotBindings().putMember("resumeState", suspended);
+            assertEquals("dynamic", context.eval(source).asString());
+        }
+    }
+
+    @Test
     void exposesTimerCallsInsideNestedLoopsToPlanValidation() {
         var source = com.oracle.truffle.api.source.Source.newBuilder("relang", """
                 for i in 0..3 {
