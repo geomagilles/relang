@@ -261,6 +261,8 @@ final class BytecodeLowering {
             case ExprProductContext p -> binary(result, "&", p.left, p.right);
             case ExprAndContext a when type instanceof ReLangType.AwaitableType -> binary(result, "and", a.left, a.right);
             case ExprOrContext o when type instanceof ReLangType.AwaitableType -> binary(result, "or", o.left, o.right);
+            case ExprAndContext a when type instanceof ReLangType.UnknownType -> dynamicLogical(result, AND, a.left, a.right);
+            case ExprOrContext o when type instanceof ReLangType.UnknownType -> dynamicLogical(result, OR, o.left, o.right);
             case ExprAndContext a -> logical(result, AND, a.left, a.right);
             case ExprOrContext o -> logical(result, OR, o.left, o.right);
             case ExprAwaitContext a -> {
@@ -354,6 +356,34 @@ final class BytecodeLowering {
         var second = expression(right);
         operands.removeLast();
         body.add(new Binary(result, new BinaryOperator(operator, location(left.getParent())), first, second));
+    }
+
+    private void dynamicLogical(Slot result, Operator op, ExprContext left, ExprContext right) {
+        var first = retain(left);
+        var isHandle = temporary(BoolType.INSTANCE);
+        var checkBoolean = label();
+        var evaluate = label();
+        var end = label();
+        var owner = left.getParent();
+        body.add(new Unary(isHandle, IS_HANDLE, first, location(owner)));
+        body.add(new BranchUnless(isHandle, checkBoolean, span(left)));
+        body.add(new Jump(evaluate));
+        body.add(checkBoolean);
+        body.add(new Unary(result, op, first, location(owner)));
+        body.add(new BranchUnless(result, op == AND ? end : evaluate, span(left)));
+        if (op == OR) body.add(new Jump(end));
+        body.add(evaluate);
+        var second = expression(right);
+        operands.removeLast();
+        var operator = new BinaryOperator(op == AND ? "and" : "or", location(owner));
+        body.add(new Binary(result, operator, first, second));
+        // Recompute after the RHS, which may have suspended and restored only live operands.
+        body.add(new Unary(isHandle, IS_HANDLE, result, location(owner)));
+        body.add(new BranchUnless(isHandle, end, span(left)));
+        operands.add(result);
+        body.add(new Checkpoint(temporary(UNIT), site(owner), true));
+        operands.removeLast();
+        body.add(end);
     }
 
     private void logical(Slot result, Operator op, ExprContext left, ExprContext right) {

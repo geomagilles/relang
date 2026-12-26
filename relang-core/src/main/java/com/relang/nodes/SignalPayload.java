@@ -23,10 +23,28 @@ final class SignalPayload {
         }
     }
 
+    private static boolean matches(Map<String, ReLangParser.DeclTypeContext> types,
+                                   ReLangParser.TypeRefContext type, Object value) {
+        return switch (type) {
+            case ReLangParser.TypeRefSimpleContext simple -> matches(types, simple.typeRefAtom().getText(), value);
+            case ReLangParser.TypeRefListContext list -> value instanceof ReLangList items && items.elements().stream()
+                    .allMatch(item -> matches(types, list.typeRef(), item));
+            case ReLangParser.TypeRefUnionContext union -> union.typeRefAtom().stream()
+                    .anyMatch(atom -> matches(types, atom.getText(), value));
+            case ReLangParser.TypeRefProductContext product -> {
+                var parts = product.typeRefAtom();
+                if (!(value instanceof ReLangProduct tuple) || tuple.size() != parts.size()) yield false;
+                for (int i = 0; i < parts.size(); i++) {
+                    if (!matches(types, parts.get(i).getText(), tuple.get(i))) yield false;
+                }
+                yield true;
+            }
+            default -> false;
+        };
+    }
+
     private static boolean matches(Map<String, ReLangParser.DeclTypeContext> types, String type, Object value) {
         if (type.endsWith("?")) return value instanceof ReLangNone || matches(types, type.substring(0, type.length() - 1), value);
-        if (type.startsWith("[")) return value instanceof ReLangList list && list.elements().stream()
-                .allMatch(element -> matches(types, type.substring(1, type.length() - 1), element));
         return switch (type) {
             case "Int" -> value instanceof Long;
             case "String" -> value instanceof String;
@@ -39,7 +57,7 @@ final class SignalPayload {
             default -> types.containsKey(type) && value instanceof ReLangRecord record && type.equals(record.getTypeName())
                     && record.getFields().size() == types.get(type).fieldDecl().size()
                     && types.get(type).fieldDecl().stream().allMatch(f -> record.hasField(f.ID().getText())
-                    && matches(types, f.typeRef().getText(), record.getField(f.ID().getText())));
+                    && matches(types, f.typeRef(), record.getField(f.ID().getText())));
         };
     }
 }

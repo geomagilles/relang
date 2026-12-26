@@ -35,6 +35,32 @@ class DurableWorkerTest {
                 backend, "provider-v1", time::get, event -> fault.accept(event));
     }
 
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void validatesUnionAndProductSignalFields(String format) throws Exception {
+        var host = worker("signal Reply { items: [Int | String], pair: Int & String } await receive<Reply>();", format);
+        host.run(null);
+        var pair = new ReLangProduct(new Object[]{1L, "ok"});
+        var items = new ReLangList(List.of(1L, "ok"));
+        var reply = new ReLangRecord("Reply", Map.of("items", items, "pair", pair));
+        for (var invalid : List.of(
+                new ReLangRecord("Reply", Map.of("items", new ReLangList(List.of(false)), "pair", pair)),
+                new ReLangRecord("Reply", Map.of("items", items, "pair", new ReLangProduct(new Object[]{"ok", 1L}))),
+                new ReLangRecord("Reply", Map.of("items", items, "pair", new ReLangProduct(new Object[]{1L}))))) {
+            assertThrows(IllegalArgumentException.class, () -> host.signal("A", "Reply", invalid));
+        }
+        host.signal("A", "Reply", reply);
+        assertEquals(reply, host.run(host.load()).state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresDynamicCoordinationAcrossRightOperandSuspension(String format) throws Exception {
+        var code = "let h = await resolved(resolved(1)); await (h and resolved(await pending()));";
+        var first = worker(code, format).run(null);
+        var host = worker(code, format);
+        host.resolve(first.state().getAwaitedHandleId(), 2L);
+        assertEquals(new ReLangProduct(new Object[]{1L, 2L}), host.run(host.load()).state().terminalResult());
+    }
+
     private static final class Crash extends RuntimeException {}
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
