@@ -36,11 +36,20 @@ public final class BytecodeProgram {
     private final String source;
     private final BytecodeCompiler.Program program;
     private final AwaitableTable handles;
+    private final StepProgram.Actions actions;
 
     BytecodeProgram(String source, BytecodeCompiler.Program program, AwaitableTable handles) {
+        this.actions = null;
         this.source = source;
         this.program = program;
         this.handles = handles == null ? new AwaitableTable() : handles;
+    }
+
+    BytecodeProgram(ModuleFile module, StepProgram.Actions actions) {
+        this.actions = actions;
+        this.source = null; // StepState pins the compiled module by digest.
+        this.program = module.program();
+        this.handles = actions.handles;
     }
 
     public static RootCallTarget compile(ReLang language, CheckedSource checked) {
@@ -66,10 +75,14 @@ public final class BytecodeProgram {
     }
 
     Object invoke(String name, Object[] args) {
+        if (actions != null) {
+            if (name.equals("dispatch")) return actions.dispatch((String) args[2], args[3]);
+            if (name.equals("bodySize")) return (long) ((ReLangBytes) args[2]).length();
+        }
         return switch (name) {
-            case "pending" -> handles.pending();
-            case "resolved" -> handles.resolved(args[2]);
-            case "now" -> ReLangTimestamp.now();
+            case "pending" -> actions == null ? handles.pending() : actions.dispatch("pending", ReLangUnit.SINGLETON);
+            case "resolved" -> actions == null ? handles.resolved(args[2]) : actions.resolved(args[2]);
+            case "now" -> actions == null ? ReLangTimestamp.now() : new ReLangTimestamp(actions.now);
             case "json" -> new ReLangJson(args[2].toString());
             case "Failure" -> new ReLangFailure(args[2].toString());
             default -> new DurableRoot.Call(name, args);
@@ -99,7 +112,7 @@ public final class BytecodeProgram {
 
     // Any durable callers that have not resumed yet remain below the live stack.
     ResumableState capture(Object pending, ResumableState state) {
-        state.setSourceHash(ResumableState.computeSourceHash(source));
+        if (actions == null) state.setSourceHash(ResumableState.computeSourceHash(source));
         state.setAwaitableTable(handles.isEmpty() ? null : handles);
         for (var caller : callers) saveFrame(caller, state);
         callers.clear();
@@ -118,8 +131,10 @@ public final class BytecodeProgram {
     }
 
     Object resume(ResumableState state) {
-        if (state.getSourceHash() == null) throw new IllegalArgumentException("Missing source hash");
-        state.verifySourceHash(source);
+        if (actions == null) {
+            if (state.getSourceHash() == null) throw new IllegalArgumentException("Missing source hash");
+            state.verifySourceHash(source);
+        }
         validateStack(state);
         Object result = ReLangUnit.SINGLETON;
         if (state.getAwaitedHandleId() != null) {

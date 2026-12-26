@@ -30,7 +30,7 @@ typedef struct {
 static graal_isolatethread_t *thread;
 static __typeof__(&relang_load) load;
 static __typeof__(&relang_unload) unload;
-static __typeof__(&relang_step) step;
+static __typeof__(&relang_step_long) step;
 static __typeof__(&relang_step_bytes) bytes;
 static long long (*phase)(graal_isolatethread_t *, int);
 static Wait a, b;
@@ -139,7 +139,7 @@ int main(int argc, char **argv) {
     __typeof__(&graal_tear_down_isolate) close_isolate = dlsym(lib, "graal_tear_down_isolate");
     load = dlsym(lib, "relang_load");
     unload = dlsym(lib, "relang_unload");
-    step = dlsym(lib, "relang_step");
+    step = dlsym(lib, "relang_step_long");
     bytes = dlsym(lib, "relang_step_bytes");
     if (profile)
         phase = dlsym(lib, "relang_phase");

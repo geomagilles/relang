@@ -2,7 +2,7 @@
 
 A 100 KiB response kept in the checkpoint took **116 µs** per native resume at the median. With 1 MiB it took **1.43 ms**. At the next wait after the function returned, the 1 MiB case had shrunk to **226 bytes** and the next native resume took **3.63 µs**. These measurements include decoding the old state and serializing its replacement.
 
-See [the reproduction steps](README.md) and the [per-stage data](results/comparison.csv).
+These are historical results from the pinned test interpreter. See [the reproduction steps](README.md#run-the-checkpoint-benchmarks) and the [per-stage data](results/comparison.csv).
 
 ## Same body in both checkpoints
 

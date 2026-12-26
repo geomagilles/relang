@@ -26,12 +26,16 @@ public final class Runner {
             FunctionDescriptor.of(JAVA_LONG, ADDRESS, ADDRESS, JAVA_INT));
     private static final MethodHandle UNLOAD = bind("relang_unload",
             FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG));
-    private static final MethodHandle STEP = bind("relang_step",
-            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_INT));
+    private static final MethodHandle STEP_EVENT = bind("relang_step",
+            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT));
 
-    private static final MethodHandle STEP_BYTES = bind("relang_step_bytes",
-            FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_INT, ADDRESS,
-                    ADDRESS, JAVA_INT, ADDRESS, JAVA_INT));
+    // Resolve these optional symbols only when running the benchmark adapters.
+    private static class Benchmark {
+        static final MethodHandle STEP = bind("relang_step_long", FunctionDescriptor.of(JAVA_INT,
+                ADDRESS, JAVA_LONG, ADDRESS, JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_INT));
+        static final MethodHandle STEP_BYTES = bind("relang_step_bytes", FunctionDescriptor.of(JAVA_INT,
+                ADDRESS, JAVA_LONG, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT));
+    }
 
     private final MemorySegment thread;
 
@@ -53,6 +57,21 @@ public final class Runner {
         if ((int) UNLOAD.invokeExact(thread, handle) != 0) throw new IllegalStateException("Unknown handle");
     }
 
+    // Opaque Protobuf StepRequest -> StepResponse. Retrying an identical input is side-effect free.
+    byte[] step(long handle, byte[] request) throws Throwable {
+        try (var arena = Arena.ofConfined()) {
+            var in = arena.allocateFrom(JAVA_BYTE, request);
+            int capacity = Math.max(request.length, 4096);
+            while (true) {
+                var out = arena.allocate(capacity);
+                int n = (int) STEP_EVENT.invokeExact(thread, handle, in, request.length, out, capacity);
+                if (n <= 0) throw new IllegalArgumentException("Step rejected (" + n + ")");
+                if (n <= capacity) return out.asSlice(0, n).toArray(JAVA_BYTE);
+                capacity = n;
+            }
+        }
+    }
+
     sealed interface Transition permits Waiting, Done, Rejected {}
     record Waiting(String operationId, byte[] snapshot) implements Transition {}
     record Done(long value) implements Transition {}
@@ -72,10 +91,10 @@ public final class Runner {
             var out = arena.allocate(capacity);
             int n;
             if (body == null) {
-                n = (int) STEP.invokeExact(thread, handle, in, len, op, value, out, capacity);
+                n = (int) Benchmark.STEP.invokeExact(thread, handle, in, len, op, value, out, capacity);
             } else {
                 var payload = body.length == 0 ? NULL : arena.allocateFrom(JAVA_BYTE, body);
-                n = (int) STEP_BYTES.invokeExact(thread, handle, in, len, op, payload, body.length, out, capacity);
+                n = (int) Benchmark.STEP_BYTES.invokeExact(thread, handle, in, len, op, payload, body.length, out, capacity);
             }
             if (n <= 0) return new Rejected(n);
             var data = out.asSlice(0, n).asByteBuffer();
@@ -119,7 +138,11 @@ public final class Runner {
         unload(restored);
     }
 
-    public static void main(String[] args) throws Throwable {
+    interface Session {
+        void run(Runner runner) throws Throwable;
+    }
+
+    static void withIsolate(Session session) throws Throwable {
         try (var arena = Arena.ofConfined()) {
             var isolate = arena.allocate(ADDRESS);
             var slot = arena.allocate(ADDRESS);
@@ -127,10 +150,14 @@ public final class Runner {
             var thread = slot.get(ADDRESS, 0);
             try {
                 System.out.println("PID " + ProcessHandle.current().pid() + ", isolate " + isolate.get(ADDRESS, 0));
-                new Runner(thread).run();
+                session.run(new Runner(thread));
             } finally {
                 if ((int) CLOSE.invokeExact(thread) != 0) throw new IllegalStateException("Isolate shutdown failed");
             }
         }
+    }
+
+    public static void main(String[] args) throws Throwable {
+        withIsolate(Runner::run);
     }
 }

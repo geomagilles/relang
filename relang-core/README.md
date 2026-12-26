@@ -49,6 +49,49 @@ This module contains:
 ./gradlew :relang-core:run --args="--inspect program.re"
 ```
 
+## Event-driven execution
+
+Use [StepProgram](src/main/java/com/relang/bytecode/StepProgram.java) to run checked bytecode under an external runner.
+The normal CLI and polyglot backends keep their existing behavior. The step compiler adds
+`dispatch(action, argument)` and the benchmark helper `bodySize(bytes)`.
+
+```relang
+let a = dispatch("load", 1);
+let b = dispatch("load", 2);
+let first = await a;
+let second = await b;
+first + second;
+```
+
+Compile once with `StepProgram.compile(source)` and save the returned `.rbc` bytes. Load them with
+`var program = StepProgram.load(bytes)`. The JVM and [native library](../relang-native/README.md#shared-library)
+both accept a serialized [StepRequest](src/main/proto/step.proto) and return a serialized `StepResponse`.
+Java also accepts the generated messages directly.
+
+```java
+var start = program.step(StepRequest.newBuilder().setStart("job-1").setNowMillis(123).build());
+var b = start.getCommands(1);
+var early = program.step(StepRequest.newBuilder().setState(start.getState()).setNowMillis(456)
+        .setCompletion(Completion.newBuilder().setOperationId(b.getOperationId())
+                .setValue(LocalValue.newBuilder().setLongValue(20))).build());
+```
+
+Use the generated classes in `com.relang.proto.StepProtos` and `com.relang.proto.ResumableStateProtos.LocalValue`.
+The [tests](src/test/java/com/relang/bytecode/StepProgramTest.java) show both reply orders.
+
+| Input | New commands | Returned state |
+|---|---|---|
+| Start with a unique execution ID | A and B in source order | Waiting on A |
+| B returns 20 | None | Waiting on A, with B saved |
+| A returns 10 | None | Result 30 |
+
+- Each step runs until an unresolved await, an explicit `checkpoint` or completion. Send `resume` for a checkpoint without an awaited ID. Supply the host clock in milliseconds for `now()` and handle creation.
+- A dispatch creates its command immediately. A step can return commands alongside a final result. `pending()` dispatches the action `pending` with a unit argument. `resolved(value)` stays local.
+- Arguments, replies and terminal results use [LocalValue](src/main/proto/resumable_state.proto). Use products or records for structured data and `failure_message` for an action failure. These values must contain no awaitable references.
+- Persist the entire `StepState` and enqueue new commands in one transaction, for example with an outbox. Serialize updates per execution or retry a failed compare-and-set against the latest state. Run workers only after commit. Use operation IDs as idempotency keys.
+- Retrying an identical request reproduces its commands. An identical completion for a retained handle has no effect, a conflicting completion is rejected, and a terminal execution stays closed. Completed handles that are unreachable from saved frames are pruned. The host must deduplicate late events for pruned IDs, which the core rejects as unknown.
+- Use trusted state and matching module bytes. The module ID is the SHA-256 digest of the compiled bytes. The module includes source text for diagnostic locations and loads without parsing. Retain the immutable bytes when deploying new versions.
+
 ## Architecture
 
 ### Package Structure

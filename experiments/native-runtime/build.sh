@@ -3,27 +3,28 @@ set -eu
 cd "$(dirname "$0")"
 : "${JAVA_HOME:?Set JAVA_HOME to GraalVM Community 25.6.5.1}"
 
-# Keep the measured interpreter and module format independent of the installed backend.
-revision=6e3b379a62157da1017c78f519e1d89111ddd0d5
+# Use the same compiler, interpreter and Protobuf classes as the JVM step API.
 out="$PWD/build"
-mkdir -p "$out/core" "$out/classes" "$out/generated" "$out/runtime" "$out/bulk/runtime"
-git -C ../.. archive "$revision" build.gradle gradle gradlew relang-core specs/v0.1 > "$out/core.tar"
-tar -xf "$out/core.tar" -C "$out/core"
-printf "rootProject.name = 'ReLang'\ninclude 'relang-core'\n" > "$out/core/settings.gradle"
-"$out/core/gradlew" -p "$out/core" -I "$PWD/classpath.gradle" "-PdemoOutput=$out" :relang-core:demoClasspath
-
-# Only the compiler and root operations come from the earlier test interpreter.
-compiler="$out/core/relang-core/src/test/java/com/relang/bytecode"
-sed 's/enableYield = true/enableSerialization = true, enableYield = true/' \
-    "$compiler/DurableRoot.java" > "$out/generated/DurableRoot.java"
-"$JAVA_HOME/bin/javac" -cp "$(cat "$out/cp")" -processorpath "$(cat "$out/ap")" \
-    -d "$out/classes" -s "$out/generated" "$compiler/BytecodeCompiler.java" \
-    "$out/generated/DurableRoot.java" src/*.java
-cp="$out/classes:$(cat "$out/cp")"
+mkdir -p "$out/benchmark-classes" "$out/runtime" "$out/bulk/runtime"
+case "${1:-benchmark}" in
+    events)
+        export GRAALVM_HOME="${GRAALVM_HOME:-$JAVA_HOME}"
+        ../../gradlew -p ../.. -I "$PWD/classpath.gradle" "-PdemoOutput=$out" \
+            :relang-native:demoClasspath :relang-native:stepLibrary
+        "$JAVA_HOME/bin/javac" -proc:none -cp "$(cat "$out/cp")" -d "$out/benchmark-classes" src/Compile.java
+        ;;
+    benchmark)
+        ../../gradlew -p ../.. -I "$PWD/classpath.gradle" "-PdemoOutput=$out" :relang-native:demoClasspath
+        "$JAVA_HOME/bin/javac" -proc:none -cp "$(cat "$out/cp")" -d "$out/benchmark-classes" src/*.java
+        ;;
+    *) echo "Usage: ./build.sh [events|benchmark]" >&2; exit 1 ;;
+esac
+cp="$out/benchmark-classes:$(cat "$out/cp")"
 for program in examples/*.re; do
     name=$(basename "$program" .re)
     "$JAVA_HOME/bin/java" -cp "$cp" com.relang.bytecode.Compile "$program" "$out/runtime/$name.rbc"
 done
+if [ "${1:-benchmark}" = events ]; then exit 0; fi
 cp "$out/runtime/"*.rbc "$out/bulk/runtime/"
 
 # RuntimeLibrary reads the variant flags when Native Image initializes it at build time.

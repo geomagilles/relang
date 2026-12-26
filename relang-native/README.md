@@ -27,6 +27,33 @@ ls -la relang-native/build/native/nativeCompile/relang
 
 Build time: ~1-2 minutes depending on hardware.
 
+## Shared library
+
+To embed the [event-driven core](../relang-core/README.md#event-driven-execution) in a runner, set
+`GRAALVM_HOME` to GraalVM Community 25.6.5.1 and build once from the repository root.
+
+```sh
+./gradlew :relang-native:stepLibrary
+```
+
+The shared library and C headers appear under `relang-native/build/native/stepLibrary/`.
+Create a GraalVM isolate once and use a single attached runner thread per isolate.
+
+| C entry point | Contract |
+|---|---|
+| `relang_load(thread, bytes, length)` | Load trusted `.rbc` bytes. Returns a positive isolate-local handle or −1 on error. |
+| `relang_step(thread, handle, input, length, output, capacity)` | Pass a [StepRequest](../relang-core/src/main/proto/step.proto) and receive a StepResponse. Returns the response length, −1 for an unknown handle or −4 for invalid input or execution failure. |
+| `relang_unload(thread, handle)` | Release the module. Returns 0 on success or −1 for an unknown handle. |
+
+The caller owns both buffers. A null or short output buffer returns the required length without writing.
+Retry with the same input and sufficient capacity. Each module and input request is limited to 16 MiB.
+Keep the handle for multiple executions and events. After a restart, load the module named by the persisted
+state's module ID and supply the state with the next event. Tear down the isolate when the runner exits.
+
+The earlier experimental integer `relang_step` has moved to the benchmark-only `relang_step_long`.
+Rebuild callers against the generated header and recompile programs. The old prototype snapshots and
+modules have a different format. See the [Java 25 runner and interoperability checks](../experiments/native-runtime/README.md).
+
 ## Usage
 
 ```bash

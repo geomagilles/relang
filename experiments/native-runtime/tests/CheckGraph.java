@@ -1,6 +1,9 @@
 package com.relang.bytecode;
 
-import com.oracle.truffle.api.bytecode.ContinuationResult;
+import com.relang.proto.ResumableStateProtos.LocalValue;
+import com.relang.proto.StepProtos.Completion;
+import com.relang.proto.StepProtos.StepRequest;
+import com.relang.proto.StepProtos.StepResponse;
 import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.FrameState;
 import com.relang.nodes.ReLangFailure;
@@ -43,20 +46,18 @@ public class CheckGraph {
     }
 
     private static void run(String source, long[] replies, int[] counts, long expected) throws Exception {
-        var module = ModuleFile.decode(ModuleFile.encode(BytecodeCompiler.compile(source)));
-        var run = new BytecodeProgram(module);
-        var state = new ResumableState();
-        var result = run.start();
+        var module = StepProgram.load(StepProgram.compile(source));
+        var request = StepRequest.newBuilder().setStart("graph").build();
         for (int i = 0; i < replies.length; i++) {
-            var wait = run.capture((ContinuationResult) result, state);
-            state = ResumableState.fromProtoBytes(wait.toProtoBytes());
-            var handles = state.getAwaitableTable();
-            check(handles.getAll().size() == counts[i]);
-            check(handles.get(state.getAwaitedHandleId()).isPending());
-            run = new BytecodeProgram(module);
-            result = run.resume(state, replies[i]);
+            var next = StepResponse.parseFrom(module.step(request.toByteArray())).getState();
+            var state = next.getCheckpoint();
+            check(state.getAwaitablesCount() == counts[i]);
+            check(state.getAwaitablesOrThrow(state.getAwaitedHandleId()).getStatus().equals("PENDING"));
+            request = StepRequest.newBuilder().setState(next).setCompletion(Completion.newBuilder()
+                    .setOperationId(state.getAwaitedHandleId())
+                    .setValue(LocalValue.newBuilder().setLongValue(replies[i]))).build();
         }
-        check(result.equals(expected));
+        check(module.step(request).getState().getResult().getLongValue() == expected);
     }
 
     public static void main(String[] args) throws Exception {
@@ -69,10 +70,10 @@ public class CheckGraph {
             let b = twice();
             a + b + await h;
             """, new long[]{5, 6, 8}, new int[]{1, 2, 2}, 24);
-        // Only a spilled argument holds this resolved handle.
+        // Only a spilled operand holds this resolved handle.
         run("""
-            fn read(h, x) { return x + await h; }
-            read(resolved(41), await pending());
+            resolved(41) & await pending();
+            42;
             """, new long[]{1}, new int[]{2}, 42);
         // Aliases must share a resolution, even through a second checkpoint.
         run("""

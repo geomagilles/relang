@@ -1,8 +1,10 @@
-package com.relang.bytecode;
+package com.relang.runtime;
 
-import com.oracle.truffle.api.bytecode.ContinuationResult;
-import com.relang.nodes.ResumableState;
-import com.relang.nodes.ReLangBytes;
+import com.google.protobuf.ByteString;
+import com.relang.proto.ResumableStateProtos.LocalValue;
+import com.relang.proto.StepProtos.Completion;
+import com.relang.proto.StepProtos.StepRequest;
+import com.relang.proto.StepProtos.StepState;
 import org.graalvm.nativeimage.IsolateThread;
 import org.graalvm.nativeimage.c.function.CEntryPoint;
 import org.graalvm.nativeimage.c.type.CCharPointer;
@@ -11,13 +13,10 @@ import org.graalvm.word.WordFactory;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.UUID;
 
-/** Trusted modules, one attached runner thread. Module handles live only within the isolate. */
+/** Benchmark adapters for the original single-wait examples. */
 public final class RuntimeLibrary {
-    private static final Map<Long, ModuleFile> loaded = new HashMap<>();
-    private static long next = 1;
     private static final String VARIANT = System.getProperty("relang.benchmark.variant", "reference");
     private static final boolean PROFILE = VARIANT.equals("profile");
     private static final boolean BULK = VARIANT.equals("bulk");
@@ -55,27 +54,9 @@ public final class RuntimeLibrary {
         return bytes;
     }
 
-    @CEntryPoint(name = "relang_load")
-    public static long load(IsolateThread thread, CCharPointer bytes, int length) {
-        try {
-            var module = ModuleFile.decode(copy(bytes, length));
-            var handle = next++;
-            loaded.put(handle, module);
-            return handle;
-        } catch (Throwable problem) {
-            System.err.println("Module rejected: " + problem);
-            return -1;
-        }
-    }
-
-    @CEntryPoint(name = "relang_unload")
-    public static int unload(IsolateThread thread, long handle) {
-        return loaded.remove(handle) == null ? -1 : 0;
-    }
-
     // Reply tag 0 = final signed int64. Tag 1 = 36 ASCII UUID bytes followed by a Protobuf snapshot.
-    @CEntryPoint(name = "relang_step")
-    public static int step(IsolateThread thread, long handle, CCharPointer input, int length,
+    @CEntryPoint(name = "relang_step_long")
+    public static int stepLong(IsolateThread thread, long handle, CCharPointer input, int length,
                            CCharPointer opId, long answer, CCharPointer output, int capacity) {
         return run(handle, input, length, opId, answer, WordFactory.nullPointer(), -1, output, capacity);
     }
@@ -94,38 +75,43 @@ public final class RuntimeLibrary {
                            long answer, CCharPointer body, int bodyLength,
                            CCharPointer output, int capacity) {
         try {
-            var module = loaded.get(handle);
+            var module = StepLibrary.lookup(handle);
             if (module == null) return -1;
-            var execution = new BytecodeProgram(module);
-            ResumableState state;
-            Object result;
+            var request = StepRequest.newBuilder();
             if (length == 0 && input.isNull() && opId.isNull()) {
-                state = new ResumableState();
-                result = execution.start();
+                request.setStart(UUID.randomUUID().toString());
             } else {
                 if (PROFILE) copyStart = System.nanoTime();
                 var inputBytes = copy(input, length);
                 if (PROFILE) decodeStart = System.nanoTime();
-                state = ResumableState.fromProtoBytes(inputBytes);
+                var state = StepState.parseFrom(inputBytes);
                 if (PROFILE) decodeEnd = System.nanoTime();
-                if (!module.id().equals(state.getSourceHash())) return -2;
-                if (opId.isNull() || !CTypeConversion.utf8ToJavaString(opId).equals(state.getAwaitedHandleId())) return -3;
-                Object reply = bodyLength < 0 ? Long.valueOf(answer)
-                        : new ReLangBytes(bodyLength == 0 ? new byte[0] : copy(body, bodyLength));
+                if (!module.id().equals(state.getModuleId())) return -2;
+                if (opId.isNull() || !CTypeConversion.utf8ToJavaString(opId)
+                        .equals(state.getCheckpoint().getAwaitedHandleId())) return -3;
+                var reply = LocalValue.newBuilder();
+                if (bodyLength < 0) reply.setLongValue(answer);
+                else reply.setBytesValue(bodyLength == 0 ? ByteString.EMPTY : ByteString.copyFrom(copy(body, bodyLength)));
+                request.setState(state).setCompletion(Completion.newBuilder()
+                        .setOperationId(state.getCheckpoint().getAwaitedHandleId()).setValue(reply));
                 if (PROFILE) replyReady = System.nanoTime();
-                result = execution.resume(state, reply);
             }
+            var response = module.step(request.build());
+            var nextState = response.getState();
             byte[] data;
-            if (result instanceof ContinuationResult pending) {
-                var suspended = execution.capture(pending, state);
-                var id = suspended.getAwaitedHandleId().getBytes(StandardCharsets.US_ASCII);
+            if (nextState.hasCheckpoint()) {
+                var awaited = nextState.getCheckpoint().getAwaitedHandleId();
+                if (response.getCommandsCount() != 1 || !response.getCommands(0).getAction().equals("pending")
+                        || !response.getCommands(0).getOperationId().equals(awaited)) return -4;
+                var id = awaited.getBytes(StandardCharsets.US_ASCII);
                 if (id.length != 36) return -4;
                 if (PROFILE) encodeStart = System.nanoTime();
-                var snapshot = suspended.toProtoBytes();
+                var snapshot = nextState.toByteArray();
                 if (PROFILE) encodeEnd = System.nanoTime();
                 data = ByteBuffer.allocate(37 + snapshot.length).put((byte) 1).put(id).put(snapshot).array();
             } else {
-                data = ByteBuffer.allocate(9).put((byte) 0).putLong((Long) result).array();
+                if (response.getCommandsCount() != 0 || !nextState.getResult().hasLongValue()) return -4;
+                data = ByteBuffer.allocate(9).put((byte) 0).putLong(nextState.getResult().getLongValue()).array();
             }
             if (capacity < data.length || output.isNull()) return -5;
             if (BULK) {

@@ -1,0 +1,50 @@
+syntax = "proto3";
+
+package com.relang.proto;
+
+import "resumable_state.proto";
+
+option java_package = "com.relang.proto";
+option java_outer_classname = "StepProtos";
+
+// Persist the entire state. The module ID identifies immutable .rbc bytes,
+// independent of the process-local handle returned by relang_load.
+message StepState {
+  string module_id = 1;
+  string execution_id = 2;
+  int64 next_operation = 3;
+  oneof position {
+    ResumableStateProto checkpoint = 4;
+    LocalValue result = 5;
+  }
+}
+
+message Completion {
+  string operation_id = 1;
+  // A failure_message resolves the operation to a ReLang Failure.
+  LocalValue value = 2;
+}
+
+message Continue {}
+
+message StepRequest {
+  StepState state = 1; // absent only on start
+  oneof event {
+    string start = 2; // host-assigned unique execution ID
+    Completion completion = 3;
+    Continue resume = 4; // only for an explicit checkpoint
+  }
+  int64 now_millis = 5; // host clock for this step, including now()
+}
+
+message Dispatch {
+  string operation_id = 1;
+  string action = 2;
+  LocalValue argument = 3;
+}
+
+message StepResponse {
+  StepState state = 1;
+  // Only newly created actions, in evaluation order. Commit with state.
+  repeated Dispatch commands = 2;
+}

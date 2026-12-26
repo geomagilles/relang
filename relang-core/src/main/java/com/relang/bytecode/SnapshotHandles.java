@@ -25,7 +25,7 @@ final class SnapshotHandles {
         if (handle.getResult() != null) results.addLast(handle);
     }
 
-    // These are the composite values supported by StateValueCodec in the pinned core.
+    // These are the composite values supported by StateValueCodec in saved execution state.
     private void visit(Object value) {
         switch (value) {
             case AwaitableHandle handle -> include(handle);

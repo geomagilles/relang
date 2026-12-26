@@ -150,8 +150,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     public static CheckedSource parseAndCheck(Source source) {
+        return parseAndCheck(source, List.of());
+    }
+
+    /** Additional builtins belong only to the caller's execution environment. */
+    public static CheckedSource parseAndCheck(Source source, List<FunctionSignature> builtins) {
         var tree = ReLangTruffleParser.parseAntlr(source);
         var checker = new ReLangTypeChecker();
+        for (var signature : builtins) checker.functionSignatures.put(signature.name(), signature);
         var errors = checker.check(tree);
         if (!errors.isEmpty()) {
             throw new ReLangTypeCheckException(errors, source.getName(), source.getCharacters().toString());

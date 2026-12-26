@@ -21,7 +21,7 @@ import com.relang.nodes.ToStringNode;
 import java.util.LinkedHashMap;
 
 /** Operations for the source compiler. Each call receives the current run in argument 0. */
-@GenerateBytecode(languageClass = ReLang.class, enableYield = true, enableBlockScoping = false)
+@GenerateBytecode(languageClass = ReLang.class, enableSerialization = true, enableYield = true, enableBlockScoping = false)
 public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     protected DurableRoot(ReLang language, FrameDescriptor descriptor) {
         super(language, descriptor);
