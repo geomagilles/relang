@@ -1,0 +1,127 @@
+# In-process ReLang checkpoint experiment
+
+How much time does a runner spend resuming a workflow when a large reply must survive another wait? This experiment loads compiled ReLang modules into one native library, feeds each serialized checkpoint to a fresh execution and measures the complete call from C and Java 25. See the [measurements](BENCHMARK.md) for the original benchmark and its limits.
+
+## Check Java and native interoperability
+
+Set `JAVA_HOME` to GraalVM Community 25.6.5.1 with Native Image. The Gradle build also needs a JDK 21 toolchain.
+Run from this directory.
+
+```sh
+./build.sh events
+./check.sh events
+```
+
+This builds the [shared library](../../relang-native/README.md#shared-library) and compiles the examples using
+[StepProgram](../../relang-core/README.md#event-driven-execution) in the current checkout.
+The [Java 25 runner](Runner.java) uses the foreign function and memory API. Its `step(long, byte[])`
+method passes the same Protobuf bytes as `StepProgram.step(byte[])`.
+
+[CheckEvents](tests/CheckEvents.java) drives [two HTTP actions and a store](examples/events.re).
+It compares each JVM and native response byte for byte, delivers the second result first,
+checks duplicate and conflicting replies, evicts the module, and resumes Java state in a new native handle.
+The test supplies synthetic replies. A real runner owns persistence, publication, retries and action execution.
+
+## Resume across runtime upgrades
+
+[WorkflowRunner](WorkflowRunner.java) runs several native libraries in one Java 25 process. Each library
+has its own symbol lookup, isolate and module handles. The runner archives the exact library and module
+bytes under their SHA-256 digests. It keeps runtime selection metadata outside the ReLang state.
+
+Use the classes in `build/runner` with the classpath recorded in `build/cp` and enable native access
+with `--enable-native-access=ALL-UNNAMED`. For example, start a workflow with a trusted library and module.
+
+```java
+try (var runner = new WorkflowRunner(store)) {
+    runner.setDefaultRuntime(library010);
+    var started = runner.start("order-123", module, 1000);
+    var commands = started.response().getCommandsList();
+    // Publish the commands through the host.
+    runner.installRuntime(library011);
+    runner.setDefaultRuntime(library020);
+}
+```
+
+In another process, open the same directory and supply the worker's Protobuf `Completion`.
+
+```java
+try (var runner = new WorkflowRunner(store)) {
+    var next = runner.complete("order-123", completion, 2000);
+    // next.startedWith().version() is 0.1.0 and next.runtime().version() is 0.1.1.
+}
+```
+
+- `setDefaultRuntime` installs the library and selects the line for new starts. `installRuntime` registers
+  an additional build without changing the default. Both update the persistent catalog. Copying an
+  arbitrary library into the directory does not install it.
+- Starts and resumes select the highest installed [patch](../../relang-native/README.md#runtime-versions)
+  with the same runtime generation, language compatibility family (`a.b`) and ABI.
+  Several compatible ReLang releases can share a family. Reinstalling an older patch cannot downgrade an execution.
+  Two distinct binaries with the same version keep separate digests. A workflow stays on its exact
+  binary until a strictly newer patch is available.
+- `complete` supplies an action result. `resume` advances an explicit checkpoint. `read` returns the last
+  saved response without executing code. Resumes require no default and never consult the original
+  deployment paths. The selected runtime must accept the original bytecode and checkpoint. Missing
+  or corrupt selected artifacts and rejected steps leave the previous record intact.
+- [WorkflowStore](WorkflowStore.java) uses one local directory with an exclusive writer lock. It replaces
+  each workflow record atomically, including both runtime identities, module digest, state and the latest
+  commands. Use a trusted volume that supports atomic renames. Retain the whole directory across restarts.
+  This prototype keeps all artifacts and uses one platform thread. The host still needs durable command
+  delivery and deduplication before accepting another event.
+
+`./check.sh events` runs [CheckVersions](tests/CheckVersions.java) across four JVMs, including an abrupt
+exit before shutdown hooks. The event build uses the current runtime and two simulated releases
+with the same bytecode format, a newer patch and a different language family. The benchmark build
+also tests two different binaries bearing the same version.
+
+### Prototype format compatibility
+
+The runner needs to recover the program and runtime after a process restart. Its local store is
+separate from [worker snapshots](../../relang-core/README.md#durable-execution).
+
+- `ReLang-step/2` modules include source references for the instrumented bytecode. The loader
+  rejects earlier module formats before reading the instructions. Recompile source for new runs.
+- [StepState](../../relang-core/src/main/proto/step.proto) binds the execution ID, operation counter
+  and continuation or terminal result to the module digest. Keep the original module for each execution.
+- `ReLang-runner/1` stores the execution ID, original and last-used runtime identities, module digest
+  and serialized response. Each runtime identity includes the ABI, runtime version and library digest.
+  The catalog records the highest installed patch for each ABI and language family within a generation.
+
+Use a fresh store for this prototype. Keep an earlier store and its matching binaries together if you
+need to return to the previous build. There is no migration of suspended executions between module
+formats. Reinstalling an older patch leaves the catalog unchanged. If a selected library is unavailable,
+restore the archived bytes before resuming. [CheckVersions](tests/CheckVersions.java) exercises that
+recovery path and verifies that failed attempts leave the execution unchanged.
+
+## Run the checkpoint benchmarks
+
+The C driver uses Apple's monotonic clock and macOS shared libraries. Put Java 25, Apple clang and Python 3 on PATH.
+The original host benchmark used JDK 25.0.1.
+
+```sh
+./build.sh
+./check.sh
+./measure.sh primary
+./measure.sh paired
+```
+
+The recorded [measurements](BENCHMARK.md) used the earlier test interpreter pinned by commit `161e317`.
+Use that revision to reproduce the historical setup. Current builds use the live compiler, typed resume layouts and
+event state. Their snapshot sizes and timings can differ.
+
+- **Checks** cover reachable results, aliases, cycles, nested suspensions, 1,001 sequential events, module identity and full Protobuf payloads before and after a reload.
+- **Primary** measures the reference runtime and a separate build with phase timers.
+- **Paired** alternates between the reference runtime and a build using bulk copies. The C driver checks the loaded variant before recording samples.
+
+Each benchmark prints the path of a fresh results directory under `build/`. Raw CSV files use nanoseconds. The summaries use microseconds. The [stage comparison](results/comparison.csv), [phase medians](results/phases.csv) and [copy comparison](results/copy-comparison.csv) preserve the original measurements. The two programs use deterministic byte arrays. No HTTP server, broker or database is involved.
+
+## Benchmark adapters
+
+The benchmark variants add `relang_step_long` and `relang_step_bytes` to the shared library.
+Both translate the single-wait [C driver](bodies.c) and [Java driver](BodyBench.java) inputs to the core step API.
+They support the benchmark programs, which issue one `pending()` action per wait and return an integer.
+Tag 1 precedes a 36-byte operation ID and a serialized `StepState`. Tag 0 precedes the final big-endian signed 64-bit result.
+
+[SnapshotHandles](../../relang-core/src/main/java/com/relang/bytecode/SnapshotHandles.java) collects outstanding operations
+and handles reachable from saved frames, intermediate operands and other results. The [retained body](examples/retain.re)
+stays in a function frame across waits. The [immediate consumer](examples/consume.re) returns its length before the next wait.

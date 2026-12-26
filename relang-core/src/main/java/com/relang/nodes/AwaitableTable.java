@@ -36,6 +36,17 @@ public class AwaitableTable implements Serializable {
     public long now() { return clock == null ? System.currentTimeMillis() : clock.getAsLong(); }
     public void manage(LongSupplier clock) { this.clock = clock; managed = true; }
     public boolean managed() { return managed; }
+
+    /** The external step host commits a batch of actions at the next wait and supplies its clock. */
+    public void beginStep(String id, long nowMillis) {
+        if (managed) throw new IllegalStateException("Cannot step a managed session");
+        executionId = id;
+        clock = () -> nowMillis;
+    }
+
+    public AwaitableHandle pending(String id) {
+        return create(Operation.local(), now(), id);
+    }
     public List<Signal> signals() { return List.copyOf(signals.values()); }
     void restoreSignal(Signal signal) {
         if (signals.putIfAbsent(signal.id(), signal) != null) throw new IllegalArgumentException("Duplicate signal");
@@ -46,7 +57,11 @@ public class AwaitableTable implements Serializable {
     }
 
     private AwaitableHandle create(Operation operation, long createdAt) {
-        var handle = new AwaitableHandle(UUID.randomUUID().toString(), createdAt, AwaitableHandle.Status.PENDING, null);
+        return create(operation, createdAt, UUID.randomUUID().toString());
+    }
+
+    private AwaitableHandle create(Operation operation, long createdAt, String id) {
+        var handle = new AwaitableHandle(id, createdAt, AwaitableHandle.Status.PENDING, null);
         register(handle);
         attach(handle, ++sequence, operation);
         return handle;

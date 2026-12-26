@@ -38,12 +38,21 @@ public final class BytecodeProgram {
     private final String source;
     private final BytecodeCompiler.Program program;
     private final AwaitableTable handles;
+    private final StepProgram.Actions actions;
     private int debugDepth;
 
     BytecodeProgram(String source, BytecodeCompiler.Program program, AwaitableTable handles) {
+        this.actions = null;
         this.source = source;
         this.program = program;
         this.handles = handles == null ? new AwaitableTable() : handles;
+    }
+
+    BytecodeProgram(ModuleFile module, StepProgram.Actions actions) {
+        this.actions = actions;
+        this.source = null; // StepState pins the compiled module by digest.
+        this.program = module.program();
+        this.handles = actions.handles;
     }
 
     public static RootCallTarget compile(ReLang language, CheckedSource checked) {
@@ -76,10 +85,14 @@ public final class BytecodeProgram {
     AwaitableTable handles() { return handles; }
 
     Object invoke(String name, Object[] args) {
+        if (actions != null) {
+            if (name.equals("dispatch")) return actions.dispatch((String) args[2], args[3]);
+            if (name.equals("bodySize")) return (long) ((ReLangBytes) args[2]).length();
+        }
         return switch (name) {
             case "timer", "request" -> ReLangDurableBuiltin.invoke(handles, name, args, 2);
-            case "pending" -> handles.pending();
-            case "resolved" -> handles.resolved(args[2]);
+            case "pending" -> actions == null ? handles.pending() : actions.dispatch("pending", ReLangUnit.SINGLETON);
+            case "resolved" -> actions == null ? handles.resolved(args[2]) : actions.resolved(args[2]);
             case "now" -> new ReLangTimestamp(handles.now());
             case "json" -> new ReLangJson(args[2].toString());
             case "Failure" -> new ReLangFailure(args[2].toString());
@@ -138,7 +151,10 @@ public final class BytecodeProgram {
         var reason = saveFrame((ContinuationResult) pending, state);
         state.automatic(reason == DurableRoot.Manual.COMMIT);
         state.setAwaitedHandleId(reason instanceof DurableRoot.Waiting wait ? wait.handle().getId() : null);
-        state.capture(ResumableState.computeSourceHash(source), "bytecode", bindings, state.header(), handles, null);
+        // StepState carries the module identity and StepProgram saves only reachable handles.
+        if (actions == null) {
+            state.capture(ResumableState.computeSourceHash(source), "bytecode", bindings, state.header(), handles, null);
+        }
         return state;
     }
 
@@ -152,10 +168,12 @@ public final class BytecodeProgram {
     }
 
     Object resume(ResumableState state) {
-        if (state.getSourceHash() == null) throw new IllegalArgumentException("Missing source hash");
-        state.verifySourceHash(source);
+        if (actions == null) {
+            if (state.getSourceHash() == null) throw new IllegalArgumentException("Missing source hash");
+            state.verifySourceHash(source);
+        }
         validateStack(state);
-        state.verify(source, "bytecode", bindings);
+        if (actions == null) state.verify(source, "bytecode", bindings);
         if (state.closed()) throw new IllegalArgumentException("Execution already closed");
         if (handles.blocked()) return state;
         Object result = ReLangUnit.SINGLETON;

@@ -23,7 +23,7 @@ import java.util.LinkedHashMap;
  * Awaitables are written as references to the {@link AwaitableTable}, at any depth.
  * In JSON, values without a direct JSON equivalent are objects tagged with {@code __type}.
  */
-final class StateValueCodec {
+public final class StateValueCodec {
 
     private static final String TYPE = "__type";
     private static final String VALUE = "value";
@@ -200,7 +200,7 @@ final class StateValueCodec {
 
     // ----- Protocol Buffers -----
 
-    static LocalValue toProto(Object value) {
+    public static LocalValue toProto(Object value) {
         var builder = LocalValue.newBuilder();
         switch (value) {
             case null -> { /* empty LocalValue represents null */ }
@@ -245,7 +245,7 @@ final class StateValueCodec {
     /**
      * @param awaitableTable table used to resolve awaitable references; may be null
      */
-    static Object fromProto(LocalValue value, AwaitableTable awaitableTable) {
+    public static Object fromProto(LocalValue value, AwaitableTable awaitableTable) {
         return switch (value.getValueCase()) {
             case LONG_VALUE -> value.getLongValue();
             case BOOL_VALUE -> value.getBoolValue();

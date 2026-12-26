@@ -1,0 +1,86 @@
+import com.google.protobuf.ByteString;
+import com.relang.bytecode.StepProgram;
+import com.relang.proto.ResumableStateProtos.LocalValue;
+import com.relang.proto.StepProtos.Completion;
+import com.relang.proto.StepProtos.StepRequest;
+import com.relang.proto.StepProtos.StepResponse;
+import com.relang.proto.StepProtos.StepState;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+
+/** Exercise the actual C ABI and compare each serialized transition with the core API. */
+public class CheckEvents {
+    private static void check(boolean ok) {
+        if (!ok) throw new AssertionError();
+    }
+
+    private static StepResponse step(Runner runner, long handle, StepProgram program, StepRequest request)
+            throws Throwable {
+        var input = request.toByteArray();
+        var output = runner.step(handle, input);
+        check(Arrays.equals(program.step(input), output));
+        return StepResponse.parseFrom(output);
+    }
+
+    private static StepRequest complete(StepState state, String id, LocalValue value) {
+        return StepRequest.newBuilder().setState(state).setCompletion(
+                Completion.newBuilder().setOperationId(id).setValue(value)).build();
+    }
+
+    private static void rejected(Runner runner, long handle, StepRequest request) throws Throwable {
+        try {
+            runner.step(handle, request.toByteArray());
+            throw new AssertionError("Expected rejection");
+        } catch (IllegalArgumentException expected) {
+            check(expected.getMessage().contains("rejected"));
+        }
+    }
+
+    private static void exercise(Runner runner, Path directory) throws Throwable {
+        var path = directory.resolve("events.rbc");
+        var program = StepProgram.load(Files.readAllBytes(path));
+        var handle = runner.load(path.toString());
+        var start = StepRequest.newBuilder().setStart("order-123").setNowMillis(1).build();
+        var first = step(runner, handle, program, start);
+        check(first.getCommandsCount() == 2);
+        var a = first.getCommands(0);
+        var b = first.getCommands(1);
+        check(a.getAction().equals("http.get") && a.getArgument().getStringValue().equals("/items"));
+        check(b.getAction().equals("http.get") && b.getArgument().getStringValue().equals("/prices"));
+
+        var prices = LocalValue.newBuilder().setBytesValue(ByteString.copyFrom(new byte[1024 * 1024])).build();
+        var early = step(runner, handle, program, complete(first.getState(), b.getOperationId(), prices));
+        check(early.getCommandsCount() == 0);
+        check(early.getState().getCheckpoint().getAwaitedHandleId().equals(a.getOperationId()));
+        check(early.equals(step(runner, handle, program, complete(early.getState(), b.getOperationId(), prices))));
+        var items = LocalValue.newBuilder().setStringValue("items").build();
+        rejected(runner, handle, complete(early.getState(), b.getOperationId(), items));
+
+        runner.unload(handle);
+        // Resume from Java-produced state after eviction. The 1 MiB result makes the output grow
+        // beyond the initial FFM buffer when the store command also carries the payload.
+        var javaState = program.step(complete(first.getState(), b.getOperationId(), prices)).getState();
+        var next = complete(javaState, a.getOperationId(), items);
+        rejected(runner, handle, next);
+        var wrong = runner.load(directory.resolve("quote.rbc").toString());
+        rejected(runner, wrong, next);
+        runner.unload(wrong);
+        handle = runner.load(path.toString());
+        var store = step(runner, handle, program, next);
+        check(store.getCommandsCount() == 1 && store.getCommands(0).getAction().equals("store"));
+        var args = store.getCommands(0).getArgument().getProductValue();
+        check(args.getComponents(0).equals(items) && args.getComponents(1).equals(prices));
+
+        var failure = LocalValue.newBuilder().setFailureMessage("store failed").build();
+        var done = step(runner, handle, program, complete(store.getState(), store.getCommands(0).getOperationId(), failure));
+        check(done.getState().getResult().equals(failure) && done.getCommandsCount() == 0);
+        runner.unload(handle);
+    }
+
+    public static void main(String[] args) throws Throwable {
+        Runner.withIsolate(runner -> exercise(runner, Path.of(args[0])));
+        System.out.println("Java and native event transitions matched byte for byte.");
+    }
+}

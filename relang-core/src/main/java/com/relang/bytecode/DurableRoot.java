@@ -28,15 +28,16 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** Operations for the source compiler. Each call receives the current run in argument 0. */
-@GenerateBytecode(languageClass = ReLang.class, enableYield = true, enableBlockScoping = false,
+@GenerateBytecode(languageClass = ReLang.class, enableSerialization = true, enableYield = true, enableBlockScoping = false,
         enableTagInstrumentation = true, tagTreeNodeLibrary = BytecodeScopes.class)
 public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     protected DurableRoot(ReLang language, FrameDescriptor descriptor) {
         super(language, descriptor);
     }
 
-    private String name;
-    private final Map<Integer, Map<String, Integer>> scopes = new HashMap<>();
+    // Debugger metadata belongs to source execution. Step modules store their own function names.
+    private transient String name;
+    private final transient Map<Integer, Map<String, Integer>> scopes = new HashMap<>();
 
     final void describe(BytecodePlan.Function function) {
         name = function.name();

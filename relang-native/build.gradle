@@ -54,3 +54,41 @@ graalvmNative {
         enabled = true
     }
 }
+
+// Keep shared-library entry points out of the standalone interpreter.
+sourceSets {
+    step
+}
+
+dependencies {
+    stepImplementation project(':relang-core')
+    stepImplementation libs.protobuf.java
+    stepImplementation libs.graalvm.polyglot
+}
+
+def stepClasspath = sourceSets.step.runtimeClasspath.filter { !it.name.startsWith('dap-tool-') }
+ext.stepVersion = providers.gradleProperty('relangRuntimeVersion').map { value ->
+    if (!(value ==~ /0(\.(0|[1-9][0-9]*)){2}/)) {
+        throw new GradleException("Expected a pre-production ReLang runtime version 0.b.c, got ${value}")
+    }
+    value
+}
+tasks.register('stepLibrary', Exec) {
+    group = 'build'
+    description = 'Build the in-process event-driven ReLang shared library.'
+    dependsOn stepClasses
+    inputs.property('relangRuntimeVersion', stepVersion)
+    inputs.files(stepClasspath).withNormalizer(ClasspathNormalizer)
+    def output = layout.buildDirectory.dir('native/stepLibrary')
+    outputs.dir(output)
+    executable = providers.environmentVariable('GRAALVM_HOME')
+            .map { "${it}/bin/native-image" }.getOrElse('native-image')
+    doFirst {
+        def directory = output.get().asFile
+        directory.mkdirs()
+        args '--shared', '-Ob', '-J--enable-native-access=ALL-UNNAMED',
+                "-Drelang.runtime.version=${stepVersion.get()}",
+                '--initialize-at-build-time=com.relang,org.antlr.v4.runtime,com.google.gson,com.google.protobuf',
+                '-cp', stepClasspath.asPath, '-o', new File(directory, 'librelang').absolutePath
+    }
+}
