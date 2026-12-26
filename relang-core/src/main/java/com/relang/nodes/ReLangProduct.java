@@ -5,6 +5,8 @@ import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
 
+import java.io.Serial;
+import java.io.Serializable;
 import java.util.Arrays;
 
 /**
@@ -13,7 +15,11 @@ import java.util.Arrays;
  * Supports structural equality.
  */
 @ExportLibrary(InteropLibrary.class)
-public final class ReLangProduct implements TruffleObject {
+public final class ReLangProduct implements TruffleObject, Serializable {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
+
     private final Object[] components;
 
     public ReLangProduct(Object[] components) {

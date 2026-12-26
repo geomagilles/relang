@@ -3,8 +3,6 @@ package com.relang.nodes;
 import com.google.gson.*;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.relang.proto.ResumableStateProtos.AwaitableHandleProto;
-import com.relang.proto.ResumableStateProtos.FrameStateProto;
-import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 
 import java.io.Serial;
@@ -36,7 +34,7 @@ public class ResumableState implements Serializable {
     @Serial
     private static final long serialVersionUID = 3L;
 
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
     // Stack of frames stored as ArrayList (last element = top of stack)
     private final ArrayList<FrameState> frames = new ArrayList<>();
     // SHA-256 hash of the source code at suspension time
@@ -81,11 +79,15 @@ public class ResumableState implements Serializable {
                 var id = handleObj.get("id").getAsString();
                 var createdAt = handleObj.get("createdAt").getAsLong();
                 var status = AwaitableHandle.Status.valueOf(handleObj.get("status").getAsString());
-                Object result = null;
-                if (handleObj.has("result") && !handleObj.get("result").isJsonNull()) {
-                    result = deserializeResultFromJson(handleObj.get("result"));
+                table.register(new AwaitableHandle(id, createdAt, status, null));
+            }
+            // Results may refer to any other handle, so read them once all handles are registered
+            for (var key : awaitablesObj.keySet()) {
+                var handleObj = awaitablesObj.getAsJsonObject(key);
+                if (handleObj.has("result")) {
+                    table.get(handleObj.get("id").getAsString())
+                            .restoreResult(StateValueCodec.fromJson(handleObj.get("result"), table));
                 }
-                table.register(new AwaitableHandle(id, createdAt, status, result));
             }
             state.setAwaitableTable(table);
         }
@@ -122,16 +124,19 @@ public class ResumableState implements Serializable {
             for (var entry : proto.getAwaitablesMap().entrySet()) {
                 var handleProto = entry.getValue();
                 var status = AwaitableHandle.Status.valueOf(handleProto.getStatus());
-                Object result = null;
-                if (handleProto.hasResult()) {
-                    result = deserializeResultFromProto(handleProto.getResult());
-                }
                 table.register(new AwaitableHandle(
                         handleProto.getId(),
                         handleProto.getCreatedAt(),
                         status,
-                        result
+                        null
                 ));
+            }
+            // Results may refer to any other handle, so read them once all handles are registered
+            for (var handleProto : proto.getAwaitablesMap().values()) {
+                if (handleProto.hasResult()) {
+                    table.get(handleProto.getId())
+                            .restoreResult(StateValueCodec.fromProto(handleProto.getResult(), table));
+                }
             }
             state.setAwaitableTable(table);
         }
@@ -251,7 +256,7 @@ public class ResumableState implements Serializable {
                 handleObj.addProperty("createdAt", handle.getCreatedAt());
                 handleObj.addProperty("status", handle.getStatus().name());
                 if (handle.getResult() != null) {
-                    handleObj.add("result", serializeResultToJson(handle.getResult()));
+                    handleObj.add("result", StateValueCodec.toJson(handle.getResult()));
                 }
                 awaitablesObj.add(entry.getKey(), handleObj);
             }
@@ -290,7 +295,7 @@ public class ResumableState implements Serializable {
                         .setCreatedAt(handle.getCreatedAt())
                         .setStatus(handle.getStatus().name());
                 if (handle.getResult() != null) {
-                    handleBuilder.setResult(serializeResultToProto(handle.getResult()));
+                    handleBuilder.setResult(StateValueCodec.toProto(handle.getResult()));
                 }
                 builder.putAwaitables(entry.getKey(), handleBuilder.build());
             }
@@ -309,80 +314,5 @@ public class ResumableState implements Serializable {
      */
     public byte[] toProtoBytes() {
         return toProto().toByteArray();
-    }
-
-    // ----- Result serialization helpers -----
-
-    private static JsonElement serializeResultToJson(Object value) {
-        return switch (value) {
-            case Long l -> new JsonPrimitive(l);
-            case Double d -> new JsonPrimitive(d);
-            case Boolean b -> new JsonPrimitive(b);
-            case String s -> new JsonPrimitive(s);
-            case ReLangNone ignored -> JsonNull.INSTANCE;
-            case ReLangUnit ignored -> {
-                var marker = new JsonObject();
-                marker.addProperty("__type", "unit");
-                yield marker;
-            }
-            case null -> JsonNull.INSTANCE;
-            default -> throw new IllegalArgumentException(
-                    "Cannot serialize result of type: " + value.getClass().getName());
-        };
-    }
-
-    private static Object deserializeResultFromJson(JsonElement elem) {
-        if (elem.isJsonNull()) {
-            return ReLangNone.SINGLETON;
-        } else if (elem.isJsonObject()) {
-            var obj = elem.getAsJsonObject();
-            if (obj.has("__type") && "unit".equals(obj.get("__type").getAsString())) {
-                return ReLangUnit.SINGLETON;
-            }
-            return null;
-        } else if (elem.isJsonPrimitive()) {
-            var prim = elem.getAsJsonPrimitive();
-            if (prim.isBoolean()) {
-                return prim.getAsBoolean();
-            } else if (prim.isNumber()) {
-                // Check if it has a decimal point
-                var numStr = prim.getAsString();
-                if (numStr.contains(".") || numStr.contains("e") || numStr.contains("E")) {
-                    return prim.getAsDouble();
-                }
-                return prim.getAsLong();
-            } else if (prim.isString()) {
-                return prim.getAsString();
-            }
-        }
-        return null;
-    }
-
-    private static LocalValue serializeResultToProto(Object value) {
-        var builder = LocalValue.newBuilder();
-        switch (value) {
-            case Long l -> builder.setLongValue(l);
-            case Double d -> builder.setDoubleValue(d);
-            case Boolean b -> builder.setBoolValue(b);
-            case String s -> builder.setStringValue(s);
-            case ReLangNone ignored -> builder.setNoneValue(true);
-            case ReLangUnit ignored -> builder.setUnitValue(true);
-            case null -> builder.setNoneValue(true);
-            default -> throw new IllegalArgumentException(
-                    "Cannot serialize result of type: " + value.getClass().getName());
-        }
-        return builder.build();
-    }
-
-    private static Object deserializeResultFromProto(LocalValue value) {
-        return switch (value.getValueCase()) {
-            case LONG_VALUE -> value.getLongValue();
-            case BOOL_VALUE -> value.getBoolValue();
-            case DOUBLE_VALUE -> value.getDoubleValue();
-            case STRING_VALUE -> value.getStringValue();
-            case NONE_VALUE -> ReLangNone.SINGLETON;
-            case UNIT_VALUE -> ReLangUnit.SINGLETON;
-            default -> null;
-        };
     }
 }
