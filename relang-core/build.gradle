@@ -16,6 +16,7 @@ dependencies {
 
     // Annotation processor for Truffle DSL
     annotationProcessor libs.graalvm.truffle.dsl.processor
+    testAnnotationProcessor libs.graalvm.truffle.dsl.processor
 
     // JSON serialization for ResumableState
     implementation libs.gson
@@ -40,6 +41,10 @@ generateGrammarSource {
 // Exercise the draft specification without changing the interpreter's parser.
 sourceSets.test.antlr.srcDirs = [rootProject.file('specs/v0.1')]
 test {
+    // The durability test starts two standalone JVMs outside the Gradle test worker.
+    doFirst {
+        systemProperty 'relang.test.classpath', classpath.asPath
+    }
     inputs.files(rootProject.fileTree('specs/v0.1') { include '*.md' })
 }
 
