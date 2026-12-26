@@ -2,9 +2,11 @@
 
 This folder contains an S1 to S11 execution plan organized by feature, with enough detail to delegate implementation to a team.
 
-## Architecture Assumptions (Locked)
+## Architecture baseline
 
-- Runtime: classic Truffle AST (no Bytecode DSL at the beginning).
+- The classic Truffle AST remains the production interpreter. Follow the
+  [Bytecode DSL migration plan](bytecode-dsl-migration.md) to evaluate the
+  second backend at S4 and qualify durable recovery at S5 before a default switch.
 - Execution model: snapshot-first, without full application replay.
 - Durability: introduced early (S5) and extended later.
 - Priority normative contract:

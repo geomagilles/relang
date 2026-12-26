@@ -1,0 +1,503 @@
+package com.relang.bytecode;
+
+import com.oracle.truffle.api.source.SourceSection;
+import com.relang.bytecode.BytecodePlan.*;
+import com.relang.diagnostics.DiagnosticCodes;
+import com.relang.diagnostics.SourceRange;
+import com.relang.nodes.ReLangBytes;
+import com.relang.nodes.ReLangDuration;
+import com.relang.nodes.ReLangNone;
+import com.relang.nodes.ReLangUnit;
+import com.relang.parser.CheckedSource;
+import com.relang.parser.Literals;
+import com.relang.parser.ReLangParser.*;
+import com.relang.parser.ReLangTruffleParser;
+import com.relang.parser.ReLangType;
+import com.relang.parser.ReLangTypeCheckException;
+import com.relang.parser.TypeError;
+import org.antlr.v4.runtime.ParserRuleContext;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static com.relang.bytecode.BytecodePlan.Operator.*;
+import static com.relang.parser.ReLangType.BoolType;
+import static com.relang.parser.ReLangType.IntType;
+
+/** Lower checked syntax to ordered operations. Every yield has a complete list of live values. */
+final class BytecodeLowering {
+    private static final ReLangType UNIT = new ReLangType.UnitType();
+    private static final ReLangType STRING_TYPE = new ReLangType.StringType();
+
+    // Interpolations have independent token streams. Allocate IDs across the entire module.
+    private static final class Sites { int next; }
+    private record Loop(Label exit, Label advance) {}
+
+    private final CheckedSource checked;
+    private final Sites sites;
+    private final List<Op> body = new ArrayList<>();
+    private final List<Slot> slots = new ArrayList<>();
+    private final Map<String, Slot> variables = new HashMap<>();
+    private final Map<String, Integer> declarations = new HashMap<>();
+    private final List<Slot> locals = new ArrayList<>();
+    private final List<Slot> operands = new ArrayList<>();
+    private Loop loop;
+    private int nextLabel;
+
+    private BytecodeLowering(CheckedSource checked, Sites sites) {
+        this.checked = checked;
+        this.sites = sites;
+    }
+
+    static BytecodePlan lower(CheckedSource checked) {
+        var sites = new Sites();
+        var entry = new BytecodeLowering(checked, sites);
+        var functions = new ArrayList<Function>();
+        for (var declaration : checked.tree().function()) {
+            var function = new BytecodeLowering(checked, sites);
+            var name = declaration instanceof FunctionBlockContext fn
+                    ? fn.ID().getText() : ((FunctionExprContext) declaration).ID().getText();
+            functions.add(function.function(name, declaration));
+        }
+        var commands = checked.tree().command().stream().map(CommandContext::statement).toList();
+        if (commands.isEmpty()) entry.body.add(new Return(entry.constant(0L, IntType.INSTANCE)));
+        else entry.functionBody(commands);
+        functions.add(entry.finish(BytecodePlan.ENTRY, 0, checked.source().createSection(0, checked.source().getLength())));
+        return new BytecodePlan(List.copyOf(functions));
+    }
+
+    private Function function(String name, FunctionContext fn) {
+        var params = fn instanceof FunctionBlockContext block
+                ? block.typedParameters() : ((FunctionExprContext) fn).typedParameters();
+        var signature = checked.functions().get(name);
+        for (var param : signature.params()) declare(param.name(), param.type());
+        int count = locals.size();
+
+        // Presence flags distinguish an omitted argument from an explicit none. Keep later
+        // arguments and flags live if an earlier default suspends.
+        if (params != null) {
+            for (int i = signature.requiredCount(); i < count; i++) {
+                operands.add(temporary(BoolType.INSTANCE));
+            }
+            for (int i = signature.requiredCount(); i < count; i++) {
+                var skip = label();
+                var value = params.typedParam(i).expr();
+                body.add(new BranchUnless(operands.get(i - signature.requiredCount()), skip, span(value)));
+                body.add(new Copy(locals.get(i), expression(value)));
+                body.add(skip);
+            }
+            count += operands.size();
+            operands.clear();
+        }
+        if (fn instanceof FunctionBlockContext block) functionBody(block.block().statement());
+        else {
+            var expr = ((FunctionExprContext) fn).expr();
+            statement(expr);
+            body.add(new Return(expression(expr)));
+        }
+        return finish(name, count, location(fn));
+    }
+
+    private void functionBody(List<StatementContext> statements) {
+        var result = temporary(new ReLangType.UnknownType());
+        statements(statements, result);
+        body.add(new Return(result));
+    }
+
+    private Function finish(String name, int parameterCount, SourceSection section) {
+        return new Function(name, parameterCount, List.copyOf(slots), List.copyOf(body), section);
+    }
+
+    private void statement(ParserRuleContext ctx) {
+        var visible = new HashMap<String, Integer>();
+        variables.forEach((name, slot) -> visible.put(name, slot.index()));
+        body.add(new Statement(location(ctx), Map.copyOf(visible)));
+    }
+
+    private void statements(List<StatementContext> statements, Slot result) {
+        if (statements.isEmpty() && result != null) body.add(new Constant(result, ReLangUnit.SINGLETON));
+        for (var statement : statements) {
+            statement(statement);
+            var target = statement == statements.getLast() ? result : null;
+            switch (statement) {
+                case StatementLetContext s -> {
+                    var value = expression(s.expr());
+                    var binding = declare(s.ID().getText(), checked.typeOf(s));
+                    body.add(new Copy(binding, value));
+                    copyResult(target, binding);
+                }
+                case StatementAssignmentContext s -> {
+                    var binding = variables.get(s.assignment().ID().getText());
+                    body.add(new Copy(binding, expression(s.assignment().expr())));
+                    copyResult(target, binding);
+                }
+                case StatementReturnContext s -> body.add(new Return(expression(s.expr())));
+                case StatementExprContext s -> copyResult(target, expression(s.expr()));
+                case StatementWhileContext s -> loop(s.expr(), s.block(), target);
+                case StatementWhileNoParensContext s -> loop(s.expr(), s.block(), target);
+                case StatementForRangeContext s -> range(s, s.ID().getText(), s.expr(), s.block(), false, target);
+                case StatementForRangeInclusiveContext s -> range(s, s.ID().getText(), s.expr(), s.block(), true, target);
+                case StatementIfContext s -> branch(s.expr(), s.block(), target);
+                case StatementIfNoParensContext s -> branch(s.expr(), s.block(), target);
+                case StatementBreakContext ignored -> body.add(new Jump(loop.exit()));
+                case StatementContinueContext ignored -> body.add(new Jump(loop.advance()));
+                case StatementCheckpointContext s ->
+                        body.add(new Checkpoint(target == null ? temporary(UNIT) : target, site(s), false));
+                default -> throw unsupported(statement);
+            }
+        }
+    }
+
+    private void copyResult(Slot target, Slot value) {
+        if (target != null) body.add(new Copy(target, value));
+    }
+
+    private void block(BlockContext block, Slot result) {
+        var outer = new HashMap<>(variables);
+        int base = locals.size();
+        statements(block.statement(), result);
+        locals.subList(base, locals.size()).clear();
+        variables.clear();
+        variables.putAll(outer);
+    }
+
+    private void branch(ExprContext condition, List<BlockContext> blocks, Slot result) {
+        var otherwise = label();
+        var end = label();
+        body.add(new BranchUnless(test(condition, CONDITION), otherwise, span(condition)));
+        block(blocks.getFirst(), result);
+        body.add(new Jump(end));
+        body.add(otherwise);
+        if (blocks.size() == 2) block(blocks.getLast(), result);
+        else if (result != null) body.add(new Constant(result, ReLangUnit.SINGLETON));
+        body.add(end);
+    }
+
+    private void loop(ExprContext condition, BlockContext block, Slot result) {
+        var header = new Label(-(++nextLabel));
+        var exit = label();
+        body.add(header);
+        body.add(new BranchUnless(test(condition, CONDITION), exit, span(condition)));
+        loopBody(block, new Loop(exit, header));
+        body.add(new Jump(header));
+        body.add(exit);
+        if (result != null) body.add(new Constant(result, ReLangUnit.SINGLETON));
+    }
+
+    private void loopBody(BlockContext block, Loop current) {
+        var outer = loop;
+        loop = current;
+        block(block, null);
+        loop = outer;
+    }
+
+    private void range(StatementContext statement, String name, List<ExprContext> bounds,
+                       BlockContext block, boolean inclusive, Slot result) {
+        // The AST evaluates both bounds before checking their types.
+        var start = retain(bounds.getFirst());
+        var end = expression(bounds.getLast());
+        operands.removeLast();
+        var counter = temporary(IntType.INSTANCE);
+        var limit = temporary(IntType.INSTANCE);
+        body.add(new Unary(counter, RANGE_START, start, location(statement)));
+        body.add(new Unary(limit, RANGE_END, end, location(statement)));
+        operands.add(counter);
+        operands.add(limit);
+        var outer = variables.get(name);
+        var variable = declare(name, IntType.INSTANCE);
+        var header = new Label(-(++nextLabel));
+        var exit = label();
+        var advance = label();
+        var test = temporary(BoolType.INSTANCE);
+        body.add(header);
+        body.add(new Binary(test, inclusive ? "<=" : "<", counter, limit));
+        body.add(new BranchUnless(test, exit, span(statement)));
+        body.add(new Copy(variable, counter));
+        loopBody(block, new Loop(exit, advance));
+        body.add(advance);
+        if (inclusive) {
+            body.add(new Binary(test, "<", counter, limit));
+            body.add(new BranchUnless(test, exit, span(statement)));
+        }
+        body.add(new Binary(counter, "+", counter, constant(1L, IntType.INSTANCE)));
+        body.add(new Jump(header));
+        body.add(exit);
+        if (result != null) body.add(new Constant(result, ReLangUnit.SINGLETON));
+        if (outer == null) variables.remove(name);
+        else variables.put(name, outer);
+        locals.removeLast();
+        operands.removeLast();
+        operands.removeLast();
+    }
+
+    private Slot expression(ExprContext expr) {
+        if (expr instanceof ExprParenContext paren) return expression(paren.expr());
+        if (expr instanceof ExprIdContext name) return variables.get(name.ID().getText());
+        var type = checked.typeOf(expr);
+        var result = temporary(type);
+        switch (expr) {
+            case ExprIntContext n -> body.add(new Constant(result, Long.parseLong(n.getText().replace("_", ""))));
+            case ExprFloatContext n -> body.add(new Constant(result, Double.parseDouble(n.getText().replace("_", ""))));
+            case ExprTrueContext ignored -> body.add(new Constant(result, true));
+            case ExprFalseContext ignored -> body.add(new Constant(result, false));
+            case ExprNoneContext ignored -> body.add(new Constant(result, ReLangNone.SINGLETON));
+            case ExprUnitContext ignored -> body.add(new Constant(result, ReLangUnit.SINGLETON));
+            case ExprDurationContext d -> body.add(new Constant(result, new ReLangDuration(Literals.durationMillis(d))));
+            case ExprBytesContext b -> body.add(new Constant(result, new ReLangBytes(Literals.bytes(b))));
+            case ExprStringContext s -> string(s, result);
+            case ExprNegateContext n -> body.add(new Unary(result, NEGATE, expression(n.expr()), location(n)));
+            case ExprNotContext n -> body.add(new Unary(result, NOT, expression(n.expr()), location(n)));
+            case ExprBinaryContext b -> binary(result, b.op.getText(), b.left, b.right);
+            case ExprProductContext p -> binary(result, "&", p.left, p.right);
+            case ExprAndContext a when type instanceof ReLangType.AwaitableType -> binary(result, "and", a.left, a.right);
+            case ExprOrContext o when type instanceof ReLangType.AwaitableType -> binary(result, "or", o.left, o.right);
+            case ExprAndContext a -> logical(result, AND, a.left, a.right);
+            case ExprOrContext o -> logical(result, OR, o.left, o.right);
+            case ExprAwaitContext a -> {
+                var handle = expression(a.expr());
+                body.add(new Await(result, handle, site(a), location(a)));
+            }
+            case ExprListContext list -> {
+                int base = operands.size();
+                for (var item : list.expr()) retain(item);
+                var values = operands.subList(base, operands.size());
+                body.add(new Construct(result, new RecordShape("<list>", List.of()), List.copyOf(values)));
+                values.clear();
+            }
+            case ExprTraversalContext traversal -> traverse(traversal, result);
+            case ExprReceiveContext r -> body.add(new Receive(result, r.ID().getText()));
+            case ExprHandleMethodContext m -> body.add(new Field(result, expression(m.expr()), m.ID().getText(), location(m)));
+            case ExprPropagateContext p -> body.add(new Propagate(result, expression(p.expr()),
+                    checked.typeOf(p.expr()) instanceof ReLangType.UnionType));
+            case ExprCallContext call -> invoke(call, result);
+            case ExprIfElseContext c -> branch(c.expr(), c.block(), result);
+            case ExprConstructContext c -> construct(c, result);
+            case ExprFieldAccessContext f -> body.add(new Field(result, expression(f.expr()), f.ID().getText(), location(f)));
+            case ExprMatchSubjectContext m -> match(m, m.expr(), m.matchArm(), result);
+            case ExprMatchSubjectlessContext m -> match(m, null, m.matchArm(), result);
+            default -> throw unsupported(expr);
+        }
+        if (CheckedSource.commits(expr) || (expr instanceof ExprAndContext || expr instanceof ExprOrContext)
+                && type instanceof ReLangType.AwaitableType) {
+            operands.add(result);
+            body.add(new Checkpoint(temporary(UNIT), site(expr), true));
+            operands.removeLast();
+        }
+        return result;
+    }
+
+    private void traverse(ExprTraversalContext traversal, Slot result) {
+        int base = operands.size();
+        var input = retain(traversal.receiver);
+        var cursor = constant(0L, IntType.INSTANCE);
+        var limit = temporary(IntType.INSTANCE);
+        body.add(new Unary(limit, SIZE, input, location(traversal)));
+        operands.add(cursor);
+        operands.add(limit);
+        var name = traversal.item == null ? "it" : traversal.item.getText();
+        var outer = variables.get(name);
+        var item = declare(name, ((ReLangType.ListType) input.type()).element());
+        var header = new Label(-(++nextLabel));
+        var exhausted = label();
+        var advance = label();
+        var end = label();
+        var test = temporary(BoolType.INSTANCE);
+        body.add(header);
+        body.add(new Binary(test, "<", cursor, limit));
+        body.add(new BranchUnless(test, exhausted, span(traversal)));
+        body.add(new Binary(item, "element", input, cursor));
+        var predicate = test(traversal.predicate, CONDITION);
+        var method = traversal.method.getText();
+        if (method.equals("all")) {
+            body.add(new Unary(test, NOT, predicate, location(traversal)));
+            predicate = test;
+        }
+        body.add(new BranchUnless(predicate, advance, span(traversal)));
+        if (method.equals("find")) body.add(new Copy(result, item));
+        else body.add(new Constant(result, method.equals("any")));
+        body.add(new Jump(end));
+        body.add(advance);
+        body.add(new Binary(cursor, "+", cursor, constant(1L, IntType.INSTANCE)));
+        body.add(new Jump(header));
+        body.add(exhausted);
+        body.add(new Constant(result, method.equals("find") ? ReLangNone.SINGLETON : method.equals("all")));
+        body.add(end);
+        if (outer == null) variables.remove(name);
+        else variables.put(name, outer);
+        locals.removeLast();
+        operands.subList(base, operands.size()).clear();
+    }
+
+    // Snapshot an earlier read before evaluating a sibling that may mutate the binding or yield.
+    private Slot retain(ExprContext expr) {
+        var value = expression(expr);
+        if (value.name() != null) {
+            var snapshot = temporary(value.type());
+            body.add(new Copy(snapshot, value));
+            value = snapshot;
+        }
+        operands.add(value);
+        return value;
+    }
+
+    private void binary(Slot result, String operator, ExprContext left, ExprContext right) {
+        var first = retain(left);
+        var second = expression(right);
+        operands.removeLast();
+        body.add(new Binary(result, new BinaryOperator(operator, location(left.getParent())), first, second));
+    }
+
+    private void logical(Slot result, Operator op, ExprContext left, ExprContext right) {
+        var end = label();
+        body.add(new Copy(result, test(left, op)));
+        if (op == AND) body.add(new BranchUnless(result, end, span(left)));
+        else {
+            var evaluate = label();
+            body.add(new BranchUnless(result, evaluate, span(left)));
+            body.add(new Jump(end));
+            body.add(evaluate);
+        }
+        body.add(new Copy(result, test(right, op)));
+        body.add(end);
+    }
+
+    private void string(ExprStringContext string, Slot result) {
+        body.add(new Constant(result, ""));
+        operands.add(result);
+        for (var part : checked.templates().get(string)) {
+            var next = switch (part) {
+                case Literals.Text text -> constant(text.value(), STRING_TYPE);
+                case Literals.Embedded expr -> unary(STRING, expr.expression(), STRING_TYPE);
+            };
+            body.add(new Binary(result, "+", result, next));
+        }
+        operands.removeLast();
+    }
+
+    private void construct(ExprConstructContext expr, Slot result) {
+        var fields = expr.fieldInit();
+        var names = fields.stream().map(field -> field.ID().getText()).toList();
+        int base = operands.size();
+        for (var field : fields) retain(field.expr());
+        var values = operands.subList(base, operands.size());
+        body.add(new Construct(result, new RecordShape(expr.ID().getText(), names), List.copyOf(values)));
+        values.clear();
+    }
+
+    private void match(ExprContext expr, ExprContext subject, List<MatchArmContext> arms, Slot result) {
+        var value = subject == null ? null : retain(subject);
+        var end = label();
+        for (var arm : arms) {
+            var next = label();
+            var pattern = arm.matchPattern();
+            if (pattern instanceof PatternExprContext p) {
+                var matches = value == null ? test(p.expr(), GUARD) : temporary(BoolType.INSTANCE);
+                if (value != null) body.add(new Binary(matches, "matches", value, expression(p.expr())));
+                body.add(new BranchUnless(matches, next, span(pattern)));
+            } else if (value != null && pattern instanceof PatternNoneContext) {
+                var matches = temporary(BoolType.INSTANCE);
+                body.add(new Binary(matches, "matches", value, constant(ReLangNone.SINGLETON, new ReLangType.NoneType())));
+                body.add(new BranchUnless(matches, next, span(pattern)));
+            }
+            var action = arm.matchBody();
+            if (action.block() != null) block(action.block(), result);
+            else body.add(new Copy(result, expression(action.expr())));
+            body.add(new Jump(end));
+            body.add(next);
+        }
+        if (value != null) operands.removeLast();
+        var input = value == null ? constant(ReLangUnit.SINGLETON, UNIT) : value;
+        body.add(new Unary(result, value == null ? NO_GUARD : NO_MATCH, input, location(expr)));
+        body.add(end);
+    }
+
+    private void invoke(ExprCallContext call, Slot result) {
+        var function = checked.functions().get(call.ID().getText());
+        var bound = new Slot[function.params().size()];
+        int base = operands.size();
+        if (call.callArguments() != null) {
+            for (var arg : call.callArguments().callArg()) {
+                var expr = arg instanceof CallArgPositionalContext pos ? pos.expr() : ((CallArgNamedContext) arg).expr();
+                bound[checked.argumentIndices().get(arg)] = retain(expr);
+            }
+        }
+        operands.subList(base, operands.size()).clear();
+        var arguments = new ArrayList<>(Arrays.asList(bound));
+        for (int i = function.requiredCount(); i < bound.length; i++) {
+            boolean missing = bound[i] == null;
+            if (missing) arguments.set(i, constant(ReLangNone.SINGLETON, new ReLangType.NoneType()));
+            arguments.add(constant(missing, BoolType.INSTANCE));
+        }
+        body.add(new Invoke(result, function, List.copyOf(arguments), site(call)));
+    }
+
+    private Slot test(ExprContext expr, Operator op) {
+        return unary(op, expr, BoolType.INSTANCE);
+    }
+
+    private Slot unary(Operator op, ExprContext expr, ReLangType type) {
+        var result = temporary(type);
+        var owner = switch (op) {
+            case CONDITION, AND, OR, GUARD -> expr.getParent();
+            default -> expr;
+        };
+        body.add(new Unary(result, op, expression(expr), location(owner)));
+        return result;
+    }
+
+    private Label label() {
+        return new Label(++nextLabel);
+    }
+
+    private Site site(ParserRuleContext expr) {
+        var saved = new ArrayList<>(locals);
+        saved.addAll(operands);
+        return new Site(++sites.next, span(expr), List.copyOf(saved));
+    }
+
+    private Slot constant(Object value, ReLangType type) {
+        var slot = temporary(type);
+        body.add(new Constant(slot, value));
+        return slot;
+    }
+
+    private Slot temporary(ReLangType type) {
+        var slot = new Slot(slots.size(), null, type);
+        slots.add(slot);
+        return slot;
+    }
+
+    private Slot declare(String name, ReLangType type) {
+        int count = declarations.merge(name, 1, Integer::sum);
+        var slot = new Slot(slots.size(), count == 1 ? name : name + "#" + count, type);
+        slots.add(slot);
+        locals.add(slot);
+        variables.put(name, slot);
+        return slot;
+    }
+
+    private SourceSection location(ParserRuleContext ctx) {
+        // The AST attributes a standalone expression to its enclosing statement.
+        while (ctx.getParent() instanceof ExprParenContext || ctx.getParent() instanceof StatementExprContext) {
+            ctx = ctx.getParent();
+        }
+        return ReLangTruffleParser.section(checked.source(), ctx);
+    }
+
+    private static SourceRange span(ParserRuleContext ctx) {
+        return new SourceRange(ctx.start.getLine(), ctx.start.getCharPositionInLine(),
+                ctx.stop.getLine(), ctx.stop.getCharPositionInLine() + ctx.stop.getText().length());
+    }
+
+    private ReLangTypeCheckException unsupported(ParserRuleContext ctx) {
+        var token = ctx.start;
+        var error = new TypeError(DiagnosticCodes.UNSUPPORTED_BACKEND, token.getLine(), token.getCharPositionInLine(),
+                "The bytecode backend does not support this construct", token.getText(),
+                "Use the default AST backend for this program.");
+        var source = checked.source();
+        return new ReLangTypeCheckException(List.of(error), source.getName(), source.getCharacters().toString());
+    }
+}

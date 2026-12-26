@@ -1,0 +1,272 @@
+package com.relang.bytecode;
+
+import com.oracle.truffle.api.bytecode.BytecodeRootNode;
+import com.oracle.truffle.api.bytecode.ContinuationResult;
+import com.oracle.truffle.api.bytecode.GenerateBytecode;
+import com.oracle.truffle.api.bytecode.Operation;
+import com.oracle.truffle.api.bytecode.Variadic;
+import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.frame.FrameDescriptor;
+import com.oracle.truffle.api.nodes.RootNode;
+import com.oracle.truffle.api.source.SourceSection;
+import com.relang.ReLang;
+import com.relang.nodes.AwaitableHandle;
+import com.relang.nodes.ReLangMatchNode;
+import com.relang.nodes.ReLangList;
+import com.relang.nodes.ReLangFailure;
+import com.relang.nodes.ReLangPropagateNode;
+import com.relang.nodes.ReLangUnit;
+import com.relang.nodes.ReLangProduct;
+import com.relang.nodes.ReLangProductNode;
+import com.relang.nodes.ReLangRecord;
+import com.relang.nodes.ReLangTypeError;
+import com.relang.nodes.RuntimeDiagnostics;
+import com.relang.nodes.ToStringNode;
+
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/** Operations for the source compiler. Each call receives the current run in argument 0. */
+@GenerateBytecode(languageClass = ReLang.class, enableYield = true, enableBlockScoping = false,
+        enableTagInstrumentation = true, tagTreeNodeLibrary = BytecodeScopes.class)
+public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
+    protected DurableRoot(ReLang language, FrameDescriptor descriptor) {
+        super(language, descriptor);
+    }
+
+    private String name;
+    private final Map<Integer, Map<String, Integer>> scopes = new HashMap<>();
+
+    final void describe(BytecodePlan.Function function) {
+        name = function.name();
+        for (var op : function.body()) {
+            if (op instanceof BytecodePlan.Statement statement) {
+                scopes.put(statement.section().getCharIndex(), statement.visible());
+            }
+        }
+    }
+
+    @Override public final String getName() { return name; }
+
+    final Map<String, Integer> bindings(SourceSection section) {
+        return scopes.getOrDefault(section.getCharIndex(), Map.of());
+    }
+
+    enum Manual { INSTANCE, COMMIT }
+
+    @Operation
+    public static final class Barrier {
+        @Specialization static Object run(BytecodeProgram program) {
+            return program.handles().managed() ? Manual.COMMIT : ReLangUnit.SINGLETON;
+        }
+    }
+
+    @Operation
+    public static final class Receive {
+        @Specialization static Object run(BytecodeProgram program, String type) {
+            return program.handles().receive(type);
+        }
+    }
+
+    @Operation
+    public static final class Unwrap {
+        @Specialization static Object run(BytecodeProgram program, Object value, boolean preserveNone) {
+            return ReLangPropagateNode.unwrap(value, program.handles(), preserveNone);
+        }
+    }
+
+    @Operation
+    public static final class IsFailure {
+        @Specialization static boolean run(Object value) { return value instanceof ReLangFailure; }
+    }
+
+    record Call(String function, Object[] arguments) {}
+    record Waiting(AwaitableHandle handle) {}
+    record Suspension(int site, Object pending, Object[] slots) {}
+
+    @Operation
+    public static final class Save {
+        @Specialization
+        static Suspension run(int site, Object pending, @Variadic Object[] slots) {
+            return new Suspension(site, pending, slots);
+        }
+    }
+
+    @Operation
+    public static final class Not {
+        @Specialization
+        static boolean run(boolean value) {
+            return !value;
+        }
+    }
+
+    @Operation
+    public static final class Await {
+        @Specialization
+        static Object run(Object value, SourceSection location) {
+            if (!(value instanceof AwaitableHandle handle)) {
+                throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidAwaitOperand(value));
+            }
+            return handle.isPending() ? new Waiting(handle) : handle.observe();
+        }
+    }
+
+    @Operation
+    public static final class Suspended {
+        @Specialization
+        static boolean run(Object result) {
+            return result instanceof Waiting || result instanceof Call || result instanceof Manual
+                    || result instanceof ContinuationResult;
+        }
+    }
+
+    @Operation
+    public static final class HasTarget {
+        @Specialization static boolean run(long pc) { return pc != 0; }
+    }
+
+    @Operation
+    public static final class BeforeTarget {
+        @Specialization static boolean run(long pc, long pivot) { return pc < pivot; }
+    }
+
+    @Operation
+    public static final class CallDirect {
+        @Specialization static Object run(BytecodeProgram program, String name, @Variadic(startOffset = 2) Object[] args) {
+            args[0] = program;
+            args[1] = 0L;
+            return program.callDirect(name, args);
+        }
+    }
+
+    @Operation
+    public static final class Invoke {
+        @Specialization
+        static Object run(BytecodeProgram program, String name, @Variadic(startOffset = 2) Object[] args) {
+            args[0] = program;
+            args[1] = 0L;
+            return program.invoke(name, args);
+        }
+    }
+
+    @Operation
+    public static final class Construct {
+        @Specialization
+        static Object run(BytecodePlan.RecordShape shape, @Variadic Object[] values) {
+            if (shape.name().equals("<list>")) return new ReLangList(java.util.List.of(values));
+            var fields = new LinkedHashMap<String, Object>();
+            for (int i = 0; i < values.length; i++) fields.put(shape.fields().get(i), values[i]);
+            return new ReLangRecord(shape.name(), fields);
+        }
+    }
+
+    @Operation
+    public static final class ReadField {
+        @Specialization
+        static Object run(Object receiver, String name, SourceSection location) {
+            if (receiver instanceof AwaitableHandle handle) return handle.member(name);
+            if (receiver instanceof ReLangFailure failure) return failure.member(name);
+            if (receiver instanceof ReLangRecord record) return record.getField(name);
+            throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidFieldAccess(name, receiver));
+        }
+    }
+
+    @Operation
+    public static final class Unary {
+        @Specialization
+        static Object run(BytecodePlan.Operator op, Object value, SourceSection location) {
+            return switch (op) {
+                case SIZE -> (long) ((ReLangList) value).elements().size();
+                case NEGATE -> {
+                    if (value instanceof Long n) yield -n;
+                    if (value instanceof Double n) yield -n;
+                    throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidNegation(value));
+                }
+                case STRING -> value instanceof Double d ? ToStringNode.formatDouble(d) : value.toString();
+                case RANGE_START, RANGE_END -> {
+                    if (value instanceof Long) yield value;
+                    var bound = op == BytecodePlan.Operator.RANGE_START ? "start" : "end";
+                    throw ReLangTypeError.at(location, RuntimeDiagnostics.rangeBoundMustBeInt(bound, value));
+                }
+                case NO_MATCH -> throw ReLangTypeError.at(location, RuntimeDiagnostics.nonExhaustiveMatchOnSubject(value));
+                case NO_GUARD -> throw ReLangTypeError.at(location, RuntimeDiagnostics.nonExhaustiveSubjectlessMatch());
+                case NOT, CONDITION, GUARD, AND, OR -> {
+                    if (value instanceof Boolean b) yield op == BytecodePlan.Operator.NOT ? !b : b;
+                    var diagnostic = switch (op) {
+                        case NOT -> RuntimeDiagnostics.logicalOperandMustBeBool("not", value);
+                        case GUARD -> RuntimeDiagnostics.invalidSubjectlessMatchCondition(value);
+                        case AND -> RuntimeDiagnostics.logicalOperandMustBeBool("and", value);
+                        case OR -> RuntimeDiagnostics.logicalOperandMustBeBool("or", value);
+                        default -> RuntimeDiagnostics.conditionMustBeBool(value);
+                    };
+                    throw ReLangTypeError.at(location, diagnostic);
+                }
+            };
+        }
+    }
+
+    @Operation
+    public static final class Binary {
+        @Specialization
+        static Object run(BytecodePlan.BinaryOperator operator, Object left, Object right) {
+            var op = operator.symbol();
+            if (op.equals("element")) return ((ReLangList) left).elements().get(Math.toIntExact((long) right));
+            if (op.equals("and") || op.equals("or")) {
+                var a = (AwaitableHandle) left;
+                return a.owner().combine(op.equals("and"), a, (AwaitableHandle) right);
+            }
+            if (op.equals("&")) return ReLangProductNode.combine(left, right);
+            if (op.equals("matches")) return ReLangMatchNode.MatchArmNode.valuesEqual(left, right);
+            if (left instanceof Long a && right instanceof Long b) return integers(op, a, b);
+            if (left instanceof Number a && right instanceof Number b && !op.equals("%")) {
+                return floats(op, a.doubleValue(), b.doubleValue());
+            }
+            if (op.equals("+") && left instanceof String a && right instanceof String b) return a + b;
+            if ((op.equals("==") || op.equals("!=")) && comparable(left, right)) {
+                return op.equals("==") == left.equals(right);
+            }
+            throw ReLangTypeError.at(operator.location(), RuntimeDiagnostics.invalidBinaryOperands(op, left, right));
+        }
+
+        private static boolean comparable(Object left, Object right) {
+            return left instanceof String && right instanceof String
+                    || left instanceof Boolean && right instanceof Boolean
+                    || left instanceof ReLangProduct && right instanceof ReLangProduct
+                    || left instanceof ReLangRecord && right instanceof ReLangRecord;
+        }
+
+        private static Object floats(String op, double a, double b) {
+            return switch (op) {
+                case "+" -> a + b;
+                case "-" -> a - b;
+                case "*" -> a * b;
+                case "/" -> a / b;
+                case "<" -> a < b;
+                case "<=" -> a <= b;
+                case ">" -> a > b;
+                case ">=" -> a >= b;
+                case "==" -> a == b;
+                case "!=" -> a != b;
+                default -> throw new UnsupportedOperationException(op);
+            };
+        }
+
+        private static Object integers(String op, long a, long b) {
+            return switch (op) {
+                case "+" -> a + b;
+                case "-" -> a - b;
+                case "*" -> a * b;
+                case "/" -> a / b;
+                case "%" -> a % b;
+                case "<" -> a < b;
+                case "<=" -> a <= b;
+                case ">" -> a > b;
+                case ">=" -> a >= b;
+                case "==" -> a == b;
+                case "!=" -> a != b;
+                default -> throw new UnsupportedOperationException(op);
+            };
+        }
+    }
+}

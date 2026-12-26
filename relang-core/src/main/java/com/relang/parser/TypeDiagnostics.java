@@ -12,6 +12,21 @@ final class TypeDiagnostics {
         // Utility class
     }
 
+    static Spec awaitInPredicate() {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, "Direct await in a collection predicate",
+                "Move the await to a named function called from the predicate.");
+    }
+
+    static Spec duplicateDeclaration(String kind, String name) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, kind + " '" + name + "' is already defined",
+                "Choose a unique name for this declaration.");
+    }
+
+    static Spec requiredAfterDefault(String name) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, "Required parameter '" + name + "' follows a default",
+                "Place all required parameters before parameters with defaults.");
+    }
+
     static Spec missingTypeAnnotation(String parameterName) {
         return new Spec(
                 DiagnosticCodes.TYPE_MISSING_TYPE_ANNOTATION,

@@ -8,7 +8,8 @@ This module contains:
 
 - **ANTLR Grammar** (`ReLang.g4`) - Language syntax definition
 - **Truffle AST Nodes** - Executable node classes for all language constructs
-- **Parser** - Converts ANTLR parse tree to Truffle AST
+- **Frontend** - Parses and type-checks source once for either interpreter
+- **Bytecode DSL** - Experimental backend for a subset of ReLang
 - **Runtime** - Context, function registry, and execution engine
 - **Resumability** - Checkpoint/resume state management
 - **Launcher** - CLI entry point with REPL and file execution
@@ -46,6 +47,35 @@ This module contains:
 
 # Enable debugger
 ./gradlew :relang-core:run --args="--inspect program.re"
+```
+
+### Debugging a program
+
+The launcher prints a Chrome DevTools URL when you pass `--inspect`. Open the URL
+to step through the source and inspect visible bindings. Use `--inspect.port 0`
+to select a free local port. The default is 4711.
+
+```sh
+./gradlew :relang-core:installDist
+JAVA_OPTS=-Dpolyglot.relang.Backend=bytecode \
+  relang-core/build/install/relang-core/bin/relang-core --inspect --inspect.port 0 program.re
+```
+
+Omit `JAVA_OPTS` for the default AST. The native launcher accepts
+`relang -Dpolyglot.relang.Backend=bytecode --inspect program.re`. The same
+`-D` option selects bytecode when running an executable produced by `relangc`.
+The debugger shows source-level bindings in the active lexical scope. Compiler
+temporaries and shadowed names are hidden. You can attach on a subsequent
+checkpoint resume, provided the backend, build and source are unchanged.
+
+To verify a live DevTools session on the JVM and native launchers, run this
+optional check from the repository root with Node.js 22.4+ and the matching
+GraalVM. It connects over loopback, steps over a nested call and reads the
+resulting local variable on each backend.
+
+```sh
+./gradlew :relang-core:installDist :relang-native:nativeCompile
+node relang-core/src/test/js/inspect.mjs
 ```
 
 ## Architecture
@@ -129,46 +159,58 @@ On resume:
 3. `ReLangBlockNode` reads path index, skips to saved position
 4. Execution continues normally
 
-### State Serialization
+### Durable execution
 
-Two formats supported:
+The [version 1 snapshot](../specs/v0.1/Plan/Governance/08-snapshot-v1.md) supports
+JSON and [Protobuf](src/main/proto/resumable_state.proto). Both carry the same header,
+continuation, typed values, operation history, signals and terminal result. Use the same
+source, compiler build, backend and host binding version across restarts. Earlier snapshots
+require the original build.
 
-**JSON** (human-readable):
-```json
-{
-  "sourceHash": "a1b2c3...",
-  "frames": [
-    {
-      "locals": {"x": 42, "flag": true},
-      "executionPath": [1, 2]
-    }
-  ]
-}
+Use a new local file for each execution. Resume with the same input and output path to
+commit further progress. The CLI returns 75 at a manual checkpoint or pending wait.
+Using only `--state-in` leaves the file unchanged. Avoid copying an execution to
+several writable paths, since the revision check applies to one file.
+
+```sh
+relang program.re --state-format protobuf --state-out run.pb
+relang program.re --state-format protobuf --state-in run.pb --state-out run.pb
 ```
 
-Integers, finite floats and booleans are plain JSON values. Other types are objects tagged with `__type`:
-```json
-{
-  "delay": {"__type": "duration", "value": 300000},
-  "user": {
-    "__type": "record",
-    "name": "User",
-    "fields": {"age": 36, "email": {"__type": "none"}}
-  }
-}
+[DurableWorker](src/main/java/com/relang/nodes/DurableWorker.java) owns the durable
+protocol. It commits handle creation, status observations and terminal results. The
+host supplies the provider, timer ticks and signals. This example starts a fresh execution
+and delivers a controlled response.
+
+```java
+var source = Source.create("relang", "let h = request(\"quote\", 21, 1, 5s); await h;");
+var store = new CheckpointStore(Path.of("quote.pb"), "protobuf");
+var worker = new DurableWorker(store, source, "ast");
+var waiting = worker.run(null);
+var id = waiting.state().getAwaitedHandleId();
+worker.dispatch(id, request -> (long) request.argument() * 2);
+var done = worker.run(worker.load());
+System.out.println(done.state().terminalResult()); // 42
 ```
 
-**Protocol Buffers** (compact binary):
-```protobuf
-message ResumableStateProto {
-  string source_hash = 1;
-  repeated FrameStateProto frames = 2;
-}
-```
+For external providers, pass an explicit binding version, clock and event hook to
+the full constructor. Reopen with `worker.load()` after a crash. Check the operation
+history before dispatch. If the reply was lost, `confirm` records a verified receipt.
+Only `invalidate` with evidence of no previous effect and a provider fence against
+delayed sends can permit another attempt. The worker preserves an already committed
+race winner during reconciliation. Check `cancellationRequested()` on pending
+siblings before scheduling external work. A late response can still be recorded.
+Use `signal` with a stable delivery ID and a
+record matching its `signal` declaration. Use `fireTimers()` to advance due timers.
+
+[Recovery tests](src/test/java/com/relang/nodes/DurableWorkerTest.java) show both
+storage formats, failure propagation, signal deduplication and interrupted traversals.
+Direct polyglot evaluation exposes caller-managed snapshots. Use the worker when
+effects require atomic persistence.
 
 ## Grammar
 
-The language is defined in `src/main/antlr/ReLang.g4`:
+The full grammar is in [ReLang.g4](src/main/antlr/com/relang/parser/ReLang.g4).
 
 ```antlr
 program     : function* statement* EOF ;
@@ -218,30 +260,80 @@ expr        : expr ('*'|'/') expr
 ./gradlew :relang-core:test --tests "com.relang.ReLangTest.testArithmetic"
 ```
 
-### Durable Bytecode DSL experiment
+### Experimental Bytecode DSL backend
 
-```bash
-./gradlew :relang-core:test --tests 'com.relang.bytecode.DurableContinuationTest'
+The AST interpreter remains the default. Select bytecode for a whole polyglot context
+with the `relang.Backend` option. Both backends use the same ANTLR parser, type checker
+and diagnostic renderer.
+
+```java
+try (var context = Context.newBuilder("relang").option("relang.Backend", "bytecode").build()) {
+    var result = context.eval("relang", """
+            fn scale(x: Int, by: Int = 2): Int = x * by;
+            scale(x: await resolved(20)) + await resolved(2);
+            """);
+    System.out.println(result.asLong()); // 42
+}
 ```
 
-The [test compiler](src/test/java/com/relang/bytecode/BytecodeCompiler.java) uses the ReLang
-parser and emits a conditional yield after each call and `await`. It evaluates arguments and
-operands from left to right into named locals. This leaves no earlier operands on the Truffle
-stack when execution suspends. The test-only function `effect(x)` logs and returns its input.
+The bytecode backend supports both function forms, named and default arguments, lexical
+scope, loops, lazy boolean operators, string interpolation, records, products, pattern
+matching and builtins. Both `await` and manual `checkpoint` statements can suspend inside
+nested calls. Backend selection applies to the whole program.
+
+For a pending wait, use the existing host protocol with polyglot bindings enabled.
+[BytecodeBackendTest](src/test/java/com/relang/bytecode/BytecodeBackendTest.java) shows how
+to persist a `SuspendedResult`, resolve the awaited handle with a Java `long`, then pass
+the result back through `resumeState` in a fresh context. An unresolved handle leaves the
+checkpoint pending. A manual checkpoint resumes without a handle. Use the same backend,
+source and compiler build throughout the execution. The [parity tests](src/test/java/com/relang/bytecode/BackendParityTest.java)
+also show how to restore a string result and keep records and products across waits.
+
+For the native interpreter, pass the polyglot option before the file name on every run.
+
+```bash
+relang -Dpolyglot.relang.Backend=bytecode program.re --state-format protobuf --state-out state.pb
+```
+
+```bash
+# Run the same interpreter suites with each backend
+./gradlew :relang-core:test :relang-core:bytecodeTest
+./gradlew :relang-native:test :relang-native:bytecodeTest
+
+# Also test the standalone runner, including mixed JVM and native restarts
+./gradlew :relang-core:nativeBytecodeTest
+```
+
+For Native Image tests, use the [matching GraalVM JDK](../README.md#prerequisites).
+The native runner is a separate test executable in `build/native/bytecodePoc/`.
+
+The [lowering pass](src/main/java/com/relang/bytecode/BytecodeLowering.java) turns checked
+expressions into typed operations in evaluation order. For each resumable call, `await`
+and checkpoint, the [compiler](src/main/java/com/relang/bytecode/BytecodeCompiler.java)
+pairs a yield with a restore label using a module-wide site ID. A heap stack holds caller continuations. The
+yield saves in-scope variables, earlier operands, arguments and loop counters. The matching
+branch restores those slots and consumes the resume value as the result of the suspended
+expression. A fresh process can enter that branch directly, even inside a loop or conditional.
+The compiler emits a balanced tree of branches for validated resume IDs and loop
+headers. Calls run directly when the compiler proves the entire call chain is
+synchronous within 32 levels. Recursive calls, waits and commit barriers keep
+their resume points. The debugger uses Truffle source tags independently of
+the durable IDs. See the [benchmark guide](../benchmarks/README.md) to compare
+both backends.
 
 The [test runner](src/test/java/com/relang/bytecode/DurableContinuationTest.java) compares
-live continuations with a fresh JVM for each resume. It checks the append-only effect log
-at every suspension and at completion. Try changing the source snippets in that test.
-The subset includes integer arithmetic, positional calls, recursion, conditionals, `while`,
-range loops, `pending()`, `resolved(x)` and `await`.
+live continuations with a new process for each resume. The native task tests both native-only
+execution and alternating JVM and native processes sharing a Protobuf checkpoint.
+The test-only function `effect(x)` logs and returns its input. Tests compare the append-only
+log at every suspension and at completion. Try changing the source snippets in that test.
 
-The [checkpoint adapter](src/test/java/com/relang/bytecode/BytecodeProgram.java) uses the
-existing Protobuf schema with a POC-specific meaning for the execution path. Each frame
-stores a yield ordinal. The adapter finds the corresponding continuation target among
-Truffle 25.6 instruction constants after recompilation. This assumes identical source,
-compiler and Truffle versions. These files are incompatible with the AST interpreter.
-The experiment covers completed checkpoints. A crash between an external effect and
-checkpoint persistence can still cause replay.
+The [checkpoint adapter](src/main/java/com/relang/bytecode/BytecodeProgram.java) uses the
+versioned Protobuf schema. Each frame stores a layout marker and a resume ID in its execution
+path. The current layout (`[-2, site]`) stores named slots and rejects earlier experimental
+snapshots (including `[-1, site]`) and AST paths before executing a restored frame.
+The [crash harness](src/test/java/com/relang/nodes/GoldenRecoveryTest.java) also
+restarts the managed worker at each commit, dispatch and acknowledgement boundary.
+A real provider must support reconciliation for uncertain external outcomes.
 
 ### Test Files
 

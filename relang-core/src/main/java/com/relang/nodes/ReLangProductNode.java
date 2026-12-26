@@ -22,6 +22,10 @@ public class ReLangProductNode extends ReLangNode {
         var leftVal = left.executeGeneric(frame);
         var rightVal = right.executeGeneric(frame);
 
+        return combine(leftVal, rightVal);
+    }
+
+    public static ReLangProduct combine(Object leftVal, Object rightVal) {
         // Flatten nested products: (a & b) & c -> (a, b, c)
         var components = new ArrayList<>();
         if (leftVal instanceof ReLangProduct lp) {

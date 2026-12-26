@@ -13,10 +13,10 @@ dependencies {
 
     // GraalVM tools for debugging
     runtimeOnly libs.graalvm.tools.dap
+    runtimeOnly libs.graalvm.tools.inspector
 
     // Annotation processor for Truffle DSL
     annotationProcessor libs.graalvm.truffle.dsl.processor
-    testAnnotationProcessor libs.graalvm.truffle.dsl.processor
 
     // JSON serialization for ResumableState
     implementation libs.gson
@@ -40,14 +40,78 @@ generateGrammarSource {
 
 // Exercise the draft specification without changing the interpreter's parser.
 sourceSets.test.antlr.srcDirs = [rootProject.file('specs/v0.1')]
-test {
-    // The durability test starts two standalone JVMs outside the Gradle test worker.
+tasks.withType(Test).configureEach {
+    inputs.files(rootProject.fileTree('specs/v0.1') { include '*.md' })
+    // The durability tests launch a standalone process for each checkpoint.
     doFirst {
         systemProperty 'relang.test.classpath', classpath.asPath
     }
-    inputs.files(rootProject.fileTree('specs/v0.1') { include '*.md' })
+}
+
+// Run the same language corpus twice. Keep the ordinary test task on the default AST.
+tasks.register('bytecodeTest', Test) {
+    group = 'verification'
+    description = 'Run the core suite with the Truffle bytecode backend selected.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform()
+    systemProperty 'polyglot.relang.Backend', 'bytecode'
+}
+check.dependsOn 'bytecodeTest'
+
+// Build the standalone recovery probe only when native bytecode tests are requested.
+def bytecodeRunner = layout.buildDirectory.file('native/bytecodePoc/runner')
+tasks.register('compileBytecodePoc', Exec) {
+    dependsOn testClasses
+    def runnerClasspath = sourceSets.test.output.classesDirs + sourceSets.main.runtimeClasspath
+    inputs.files(runnerClasspath).withNormalizer(ClasspathNormalizer)
+    outputs.file(bytecodeRunner)
+    executable = providers.environmentVariable('GRAALVM_HOME')
+            .map { "${it}/bin/native-image" }.getOrElse('native-image')
+    doFirst {
+        def binary = bytecodeRunner.get().asFile
+        binary.parentFile.mkdirs()
+        args '-J--enable-native-access=ALL-UNNAMED',
+                '--initialize-at-build-time=com.relang,org.antlr.v4.runtime,com.google.gson,com.google.protobuf',
+                '-cp', runnerClasspath.asPath, '-o', binary.absolutePath, 'com.relang.bytecode.BytecodeRunner'
+    }
+}
+
+tasks.register('nativeBytecodeTest', Test) {
+    group = 'verification'
+    description = 'Test durable bytecode checkpoints across JVM and Native Image processes.'
+    dependsOn 'compileBytecodePoc'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform()
+    filter { includeTestsMatching 'com.relang.bytecode.DurableContinuationTest' }
+    inputs.file(bytecodeRunner)
+    systemProperty 'relang.bytecode.native', bytecodeRunner.get().asFile.absolutePath
 }
 
 application {
     mainClass = 'com.relang.ReLangLauncher'
 }
+
+// Both Native Image and the JVM embed the same identity for this compiler and runtime.
+def runtimeInputs = files(fileTree('src/main'), 'build.gradle', rootProject.file('gradle/libs.versions.toml'))
+def buildIdentity = layout.buildDirectory.dir('generated/sources/runtimeIdentity')
+tasks.register('generateRuntimeIdentity') {
+    inputs.files(runtimeInputs).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(buildIdentity)
+    doLast {
+        def digest = java.security.MessageDigest.getInstance('SHA-256')
+        runtimeInputs.files.sort { rootProject.relativePath(it) }.each { file ->
+            digest.update(rootProject.relativePath(file).getBytes('UTF-8'))
+            digest.update(java.security.MessageDigest.getInstance('SHA-256').digest(file.bytes))
+        }
+        def target = buildIdentity.get().file('com/relang/RuntimeIdentity.java').asFile
+        target.parentFile.mkdirs()
+        target.text = """package com.relang;
+public final class RuntimeIdentity {
+    public static final String VERSION = "${digest.digest().encodeHex()}";
+}
+"""
+    }
+}
+sourceSets.main.java.srcDir(tasks.named('generateRuntimeIdentity'))

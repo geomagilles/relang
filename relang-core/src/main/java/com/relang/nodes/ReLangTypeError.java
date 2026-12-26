@@ -25,6 +25,15 @@ public class ReLangTypeError extends AbstractTruffleException {
         this(buildDiagnostic(node, code, message, help), node);
     }
 
+    public static ReLangTypeError at(SourceSection section, RuntimeDiagnostics.Spec spec) {
+        return new ReLangTypeError(new Node() {
+            @Override
+            public SourceSection getSourceSection() {
+                return section;
+            }
+        }, spec);
+    }
+
     public ReLangDiagnostic getDiagnostic() {
         return diagnostic;
     }

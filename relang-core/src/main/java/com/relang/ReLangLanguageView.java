@@ -2,7 +2,6 @@ package com.relang;
 
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.TruffleObject;
-import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
@@ -22,6 +21,16 @@ public final class ReLangLanguageView implements TruffleObject {
     ReLangLanguageView(Object delegate, ReLangMetaType metaType) {
         this.delegate = delegate;
         this.metaType = metaType;
+    }
+
+    @ExportMessage
+    boolean hasLanguageId() {
+        return true;
+    }
+
+    @ExportMessage
+    String getLanguageId() {
+        return ReLang.ID;
     }
 
     @ExportMessage

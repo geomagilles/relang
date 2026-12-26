@@ -11,7 +11,7 @@ source
 
 typeDecl
     : 'sealed' ID                                              # DeclSealed
-    | 'type' ID (':' ID)? '{' fieldDecl (',' fieldDecl)* ','? '}'  # DeclType
+    | ('type' | 'signal') ID (':' ID)? '{' (fieldDecl (',' fieldDecl)* ','?)? '}'  # DeclType
     ;
 
 fieldDecl
@@ -32,13 +32,14 @@ typedParam
     ;
 
 typeRef
-    : typeRefAtom '&' typeRefAtom ('&' typeRefAtom)*           # TypeRefProduct
+    : '[' typeRef ']'                                         # TypeRefList
+    | typeRefAtom '&' typeRefAtom ('&' typeRefAtom)*           # TypeRefProduct
     | typeRefAtom '|' typeRefAtom ('|' typeRefAtom)*           # TypeRefUnion
     | typeRefAtom                                               # TypeRefSimple
     ;
 
 typeRefAtom
-    : ID '?'?
+    : '*'? ID '?'?
     ;
 
 command
@@ -73,6 +74,11 @@ expr
     : 'await' expr                                               # ExprAwait
     | 'not' expr                                                 # ExprNot
     | '-' expr                                                   # ExprNegate
+    | receiver=expr '.' method=ID '{' (item=ID '->')? predicate=expr '}'   # ExprTraversal
+    | '[' (expr (',' expr)* ','?)? ']'                           # ExprList
+    | expr '.' ID '(' ')'                                      # ExprHandleMethod
+    | expr '!'                                                  # ExprPropagate
+    | 'receive' '<' ID '>' '(' ')'                              # ExprReceive
     | expr '.' ID                                                # ExprFieldAccess
     | left=expr op=('*'|'/'|'%') right=expr                     # ExprBinary
     | left=expr op=('+'|'-') right=expr                          # ExprBinary

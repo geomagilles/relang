@@ -1,5 +1,10 @@
 package com.relang;
 
+import com.relang.nodes.CheckpointStore;
+import com.relang.nodes.DurableWorker;
+import com.relang.nodes.ReLangRecord;
+import org.graalvm.polyglot.Source;
+import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -7,6 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -118,6 +124,10 @@ public class NativeInterpreterTest {
         assertEquals(EX_TEMPFAIL, suspendResult.exitCode());
         assertTrue(Files.exists(stateFile));
 
+        var state = ResumableStateProto.parseFrom(Files.readAllBytes(stateFile));
+        boolean bytecode = "bytecode".equals(System.getProperty("polyglot.relang.Backend"));
+        assertEquals(bytecode, state.getFrames(0).getExecutionPath(0) == -2);
+
         // Resume with protobuf format
         var resumeResult = runRelang(samplesDir.resolve("checkpoint.re"),
                 "--state-in", stateFile.toString(),
@@ -125,6 +135,91 @@ public class NativeInterpreterTest {
 
         assertEquals(EX_OK, resumeResult.exitCode());
         assertTrue(resumeResult.stdout().contains("Result: 20"));
+    }
+
+    @Test
+    void nativeInspectorCanAttachOnResume(@TempDir Path tempDir) throws Exception {
+        var source = samplesDir.resolve("checkpoint.re");
+        var state = tempDir.resolve("debug.pb").toString();
+        var paused = runRelang(source, "--state-format", "protobuf", "--state-out", state);
+        assertEquals(EX_TEMPFAIL, paused.exitCode(), paused.stderr());
+        var resumed = runRelang("-Dpolyglot.inspect.Suspend=false", source.toString(), "--inspect", "--inspect.port", "0",
+                "--state-format", "protobuf", "--state-in", state, "--state-out", state);
+        var log = resumed.stdout() + resumed.stderr();
+        assertEquals(EX_OK, resumed.exitCode(), log);
+        assertTrue(log.contains("Debugger listening on ws://127.0.0.1:"), log);
+        assertTrue(log.contains("Result: 20"), log);
+    }
+
+    @Test
+    void resumesTypedBytecodeInFreshNativeProcesses(@TempDir Path tempDir) throws Exception {
+        var program = tempDir.resolve("two-awaits.re");
+        Files.writeString(program, """
+                fn twice(x: Int): Int { return x * 2; }
+                fn work(n: Int): Int { return twice(n + await pending()) + await pending(); }
+                fn outer(n: Int): Int { return work(n) + 1; }
+                outer(10);
+                """);
+        var option = "-Dpolyglot.relang.Backend=bytecode";
+        var file = tempDir.resolve("state.pb");
+        var step = runRelang(option, program.toString(), "--state-format", "protobuf", "--state-out", file.toString());
+        int waits = 0;
+        for (long answer : new long[]{5, 11}) {
+            assertEquals(EX_TEMPFAIL, step.exitCode(), step.stderr());
+            var state = ResumableStateProto.parseFrom(Files.readAllBytes(file));
+            assertEquals(3, state.getFramesCount());
+            assertEquals(++waits, state.getAwaitablesCount());
+            var id = state.getAwaitedHandleId();
+            var handle = state.getAwaitablesOrThrow(id);
+            assertEquals("PENDING", handle.getStatus());
+            var source = Source.create("relang", Files.readString(program));
+            var host = new DurableWorker(new CheckpointStore(file, "protobuf"), source, "bytecode");
+            host.resolve(id, answer);
+            step = runRelang(option, program.toString(), "--state-format", "protobuf",
+                    "--state-in", file.toString(), "--state-out", file.toString());
+        }
+        assertEquals(EX_OK, step.exitCode(), step.stderr());
+        assertTrue(step.stdout().contains("Result: 42"), step.stdout());
+    }
+
+    @Test
+    void sharesSignalAndTimerStateAcrossJvmAndNativeWorkers(@TempDir Path tempDir) throws Exception {
+        var program = tempDir.resolve("approval.re");
+        Files.writeString(program, """
+                signal Approval { amount: Int }
+                fn approve(n: Int): Int {
+                    let t = timer(at: now());
+                    let approval = receive<Approval>();
+                    let answer = (await approval)!;
+                    checkpoint;
+                    let fired = (await t)!;
+                    return n + answer.amount;
+                }
+                approve(40);
+                """);
+        var file = tempDir.resolve("state.json");
+        var backend = System.getProperty("polyglot.relang.Backend", "ast");
+        var host = new DurableWorker(new CheckpointStore(file, "json"),
+                Source.create("relang", Files.readString(program)), backend);
+        var initial = host.run(null);
+        var waiting = initial.state().getAwaitedHandleId();
+        assertNotNull(waiting);
+        var approval = new ReLangRecord("Approval", Map.of("amount", 2L));
+        host.signal("A", "Approval", approval);
+        var step = runRelang(program, "--state-in", file.toString(), "--state-out", file.toString());
+        assertEquals(EX_TEMPFAIL, step.exitCode(), step.stderr());
+        var checkpoint = host.load();
+        assertEquals("CHECKPOINT", checkpoint.state().header().getLifecycle());
+        assertEquals(checkpoint.revision(), host.signal("A", "Approval", approval).revision());
+        var table = checkpoint.state().getAwaitableTable();
+        assertEquals(2, table.getAll().size());
+        assertEquals(waiting, table.signals().getFirst().consumedBy());
+        var completed = host.run(checkpoint);
+        assertEquals(42L, completed.state().terminalResult());
+        var replay = runRelang(program, "--state-in", file.toString(), "--state-out", file.toString());
+        assertEquals(EX_OK, replay.exitCode(), replay.stderr());
+        assertTrue(replay.stdout().contains("Result: 42"), replay.stdout());
+        assertEquals(completed.revision(), host.load().revision());
     }
 
     @Test
@@ -279,8 +374,11 @@ public class NativeInterpreterTest {
     }
 
     private ProcessResult execute(String... command) throws Exception {
-        var builder = new ProcessBuilder(command)
-                .redirectErrorStream(false);
+        var builder = new ProcessBuilder(command).redirectErrorStream(false);
+        var backend = System.getProperty("polyglot.relang.Backend");
+        if (backend != null && command.length > 1 && !command[1].startsWith("-Dpolyglot.relang.Backend=")) {
+            builder.command().add(1, "-Dpolyglot.relang.Backend=" + backend);
+        }
 
         var process = builder.start();
         var completed = process.waitFor(30, TimeUnit.SECONDS);
