@@ -8,6 +8,7 @@ import com.oracle.truffle.api.instrumentation.StandardTags;
 import com.relang.ReLang;
 import com.relang.bytecode.BytecodePlan.*;
 import com.relang.nodes.ReLangUnit;
+import com.relang.parser.ReLangType;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -44,13 +45,14 @@ final class BytecodeCompiler {
         var roots = new HashMap<String, RootCallTarget>();
         var points = new HashMap<Integer, ResumePoint>();
         for (var function : plan.functions()) {
+            var dynamic = dynamicSlots(function);
             for (var op : function.body()) {
                 if (op instanceof Await await) {
-                    points.put(await.site().id(), new ResumePoint(function.name(), null, await.site(), false));
+                    points.put(await.site().id(), new ResumePoint(function.name(), null, storageSite(await.site(), dynamic), false));
                 } else if (op instanceof Checkpoint checkpoint) {
-                    points.put(checkpoint.site().id(), new ResumePoint(function.name(), null, checkpoint.site(), true));
+                    points.put(checkpoint.site().id(), new ResumePoint(function.name(), null, storageSite(checkpoint.site(), dynamic), true));
                 } else if (op instanceof Invoke call && resumable(call, directCalls)) {
-                    points.put(call.site().id(), new ResumePoint(function.name(), call.function().name(), call.site(), false));
+                    points.put(call.site().id(), new ResumePoint(function.name(), call.function().name(), storageSite(call.site(), dynamic), false));
                 }
             }
             var root = DurableRootGen.create(language, BytecodeConfig.DEFAULT, builder ->
@@ -59,6 +61,34 @@ final class BytecodeCompiler {
             roots.put(function.name(), root.getCallTarget());
         }
         return new Program(Map.copyOf(roots), Map.copyOf(points));
+    }
+
+    // Unknown values can enter annotated locals, and user functions can return a propagated
+    // failure or an implicit block result outside their declared type. Follow copies through
+    // aliases and loop back edges without changing the types used to compile expressions.
+    private static Set<Slot> dynamicSlots(Function function) {
+        var dynamic = new HashSet<Slot>();
+        for (var slot : function.slots()) {
+            if (slot.type() instanceof ReLangType.UnknownType) dynamic.add(slot);
+        }
+        for (var op : function.body()) {
+            if (op instanceof Invoke call && call.function().declarationRange() != null) dynamic.add(call.target());
+        }
+        boolean changed;
+        do {
+            changed = false;
+            for (var op : function.body()) {
+                if (op instanceof Copy copy && dynamic.contains(copy.value())) changed |= dynamic.add(copy.target());
+            }
+        } while (changed);
+        return dynamic;
+    }
+
+    private static Site storageSite(Site site, Set<Slot> dynamic) {
+        if (dynamic.isEmpty()) return site;
+        var saved = site.saved().stream().map(slot -> dynamic.contains(slot)
+                ? new Slot(slot.index(), slot.name(), new ReLangType.UnknownType()) : slot).toList();
+        return new Site(site.id(), site.span(), saved);
     }
 
     // Start with non-suspending leaves. Include a caller only once every user

@@ -1,6 +1,7 @@
 package com.relang.nodes;
 
 import java.io.Serializable;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -137,7 +138,8 @@ public class AwaitableTable implements Serializable {
         var signal = new Signal(id, type, value, "");
         signals.put(id, signal);
         for (var handle : handles.values()) {
-            if (handle.isPending() && handle.operation().kind() == RECEIVE && handle.operation().name().equals(type)) {
+            if (handle.isPending() && !handle.cancellationRequested() && handle.operation().kind() == RECEIVE
+                    && handle.operation().name().equals(type)) {
                 consume(signal, handle);
                 break;
             }
@@ -181,7 +183,7 @@ public class AwaitableTable implements Serializable {
             }
             if (winner != null) {
                 op.winner(winner.getId());
-                children.stream().filter(AwaitableHandle::isPending).forEach(AwaitableHandle::requestCancellation);
+                cancelPendingChildren(composite);
                 composite.resolve(winner.getResult());
                 return;
             }
@@ -189,11 +191,36 @@ public class AwaitableTable implements Serializable {
                 composite.fail(ReLangFailure.aggregate("OrFailed", executionId, composite.getId(), now()));
             }
         } else if (children.stream().anyMatch(AwaitableHandle::isFailed)) {
-            children.stream().filter(AwaitableHandle::isPending).forEach(AwaitableHandle::requestCancellation);
+            cancelPendingChildren(composite);
             composite.fail(ReLangFailure.aggregate("AndFailed", executionId, composite.getId(), now()));
         } else if (children.stream().allMatch(AwaitableHandle::isResolved)) {
             composite.resolve(new ReLangProduct(children.stream().map(AwaitableHandle::getResult).toArray()));
         }
+    }
+
+    // A reference to a losing branch observes its cancellation. An independent pending
+    // composite still owns its children until it settles or is itself canceled.
+    private void cancelPendingChildren(AwaitableHandle composite) {
+        var pending = new ArrayDeque<AwaitableHandle>();
+        pending.add(composite);
+        while (!pending.isEmpty()) {
+            var parent = pending.removeFirst();
+            for (var id : parent.operation().children()) {
+                var child = get(id);
+                if (!child.isPending() || child.cancellationRequested()) continue;
+                if (parents.get(id).stream().anyMatch(other -> stillNeeded(other, parent))) continue;
+                child.requestCancellation();
+                if (!child.operation().children().isEmpty()) pending.add(child);
+            }
+        }
+    }
+
+    private boolean stillNeeded(AwaitableHandle other, AwaitableHandle parent) {
+        if (other == parent || !other.isPending() || other.cancellationRequested()) return false;
+        // combine flattens chains of the same operator. Their intermediate groups
+        // remain in the table but do not protect the same branches from cancellation.
+        return other.operation().kind() != parent.operation().kind()
+                || !parent.operation().children().containsAll(other.operation().children());
     }
 
     public boolean blocked() {

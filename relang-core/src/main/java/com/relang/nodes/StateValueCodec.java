@@ -206,7 +206,8 @@ final class StateValueCodec {
             case null -> { /* empty LocalValue represents null */ }
             case Long l -> builder.setLongValue(l);
             case Boolean b -> builder.setBoolValue(b);
-            case Double d -> builder.setDoubleValue(d);
+            // JSON preserves NaN as text, so the continuation digest must ignore NaN payload bits.
+            case Double d -> builder.setDoubleValue(d.isNaN() ? Double.NaN : d);
             case String s -> builder.setStringValue(s);
             case ReLangNone ignored -> builder.setNoneValue(true);
             case ReLangUnit ignored -> builder.setUnitValue(true);
