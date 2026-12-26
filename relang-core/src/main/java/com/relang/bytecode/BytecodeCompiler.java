@@ -8,11 +8,8 @@ import com.oracle.truffle.api.instrumentation.StandardTags;
 import com.relang.ReLang;
 import com.relang.bytecode.BytecodePlan.*;
 import com.relang.nodes.ReLangUnit;
-import com.relang.parser.ReLangType;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -52,18 +49,16 @@ final class BytecodeCompiler {
         var directCalls = optimizeCalls ? synchronousFunctions(plan) : Set.<String>of();
         var roots = new HashMap<String, RootCallTarget>();
         var points = new HashMap<Integer, ResumePoint>();
-        var dynamic = dynamicSlots(plan);
         for (var function : plan.functions()) {
-            var operations = BytecodePlan.operations(function.body()).toList();
-            for (var op : operations) {
+            BytecodePlan.operations(function.body()).forEach(op -> {
                 if (op instanceof Await await) {
-                    points.put(await.site().id(), new ResumePoint(function.name(), null, storageSite(await.site(), dynamic), false));
+                    points.put(await.site().id(), new ResumePoint(function.name(), null, await.site(), false));
                 } else if (op instanceof Checkpoint checkpoint) {
-                    points.put(checkpoint.site().id(), new ResumePoint(function.name(), null, storageSite(checkpoint.site(), dynamic), true));
+                    points.put(checkpoint.site().id(), new ResumePoint(function.name(), null, checkpoint.site(), true));
                 } else if (op instanceof Invoke call && resumable(call, directCalls)) {
-                    points.put(call.site().id(), new ResumePoint(function.name(), call.function().name(), storageSite(call.site(), dynamic), false));
+                    points.put(call.site().id(), new ResumePoint(function.name(), call.function().name(), call.site(), false));
                 }
-            }
+            });
             var expressions = new BytecodeExpressions(function);
             var root = DurableRootGen.create(language, BytecodeConfig.DEFAULT, builder ->
                     new BytecodeCompiler(builder, function, directCalls, expressions).emitFunction(function)).getNode(0);
@@ -71,60 +66,6 @@ final class BytecodeCompiler {
             roots.put(function.name(), root.getCallTarget());
         }
         return new Program(Map.copyOf(roots), Map.copyOf(points));
-    }
-
-    // An annotated binding can contain an unknown result or a propagated failure.
-    // Follow data flow across calls and loop back edges. Slots are function-local
-    // records, so use identity to distinguish equal slots in different functions.
-    private static Set<Slot> dynamicSlots(BytecodePlan plan) {
-        var functions = new HashMap<String, Function>();
-        for (var function : plan.functions()) functions.put(function.name(), function);
-        var uses = new IdentityHashMap<Slot, List<Slot>>();
-        var pending = new ArrayDeque<Slot>();
-        for (var function : plan.functions()) {
-            for (var slot : function.slots()) {
-                if (slot.type() instanceof ReLangType.UnknownType) pending.add(slot);
-            }
-            BytecodePlan.operations(function.body()).forEach(op -> {
-                switch (op) {
-                    case Invoke call when functions.containsKey(call.function().name()) -> {
-                        pending.add(call.target());
-                        var parameters = functions.get(call.function().name()).slots();
-                        for (int i = 0; i < call.arguments().size(); i++) {
-                            link(uses, call.arguments().get(i), parameters.get(i));
-                        }
-                    }
-                    case Await await -> pending.add(await.target());
-                    case Copy copy -> link(uses, copy.value(), copy.target());
-                    case Propagate unwrap -> link(uses, unwrap.value(), unwrap.target());
-                    case Construct c -> c.fields().forEach(field -> link(uses, field, c.target()));
-                    case Field field -> link(uses, field.receiver(), field.target());
-                    case Unary unary -> link(uses, unary.input(), unary.target());
-                    case Binary binary -> {
-                        link(uses, binary.left(), binary.target());
-                        link(uses, binary.right(), binary.target());
-                    }
-                    default -> {}
-                }
-            });
-        }
-        var dynamic = Collections.newSetFromMap(new IdentityHashMap<Slot, Boolean>());
-        while (!pending.isEmpty()) {
-            var slot = pending.removeFirst();
-            if (dynamic.add(slot)) pending.addAll(uses.getOrDefault(slot, List.of()));
-        }
-        return dynamic;
-    }
-
-    private static void link(Map<Slot, List<Slot>> uses, Slot from, Slot to) {
-        uses.computeIfAbsent(from, ignored -> new ArrayList<>()).add(to);
-    }
-
-    private static Site storageSite(Site site, Set<Slot> dynamic) {
-        if (dynamic.isEmpty()) return site;
-        var saved = site.saved().stream().map(slot -> dynamic.contains(slot)
-                ? new Slot(slot.index(), slot.name(), new ReLangType.UnknownType()) : slot).toList();
-        return new Site(site.id(), site.location(), saved);
     }
 
     // Start with non-suspending leaves. Include a caller only once every user

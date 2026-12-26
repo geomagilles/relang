@@ -70,7 +70,9 @@ also checks checkpoint compatibility through the actual `relang` executable.
 4. **Restore.** A new process recompiles the same source and decodes the snapshot.
    [ResumableState](../../../relang-core/src/main/java/com/relang/nodes/ResumableState.java)
    registers the handles before decoding references to them. The adapter verifies the
-   source hash, frame layout, caller chain, slot counts, known slot types and awaited handle.
+   source hash, frame layout, caller chain, slot keys and counts, saved values and awaited handle.
+   Capture and resume both require persistable values and handles owned by the execution.
+   A declared type cannot predict every runtime value, including a failed action.
    A pending handle leaves the checkpoint unchanged. The deepest frame receives its saved
    slots and the handle result at its generated label. A manual checkpoint receives `unit`.
    When the frame returns, the driver resumes its caller with the return value. A new

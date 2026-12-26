@@ -238,7 +238,7 @@ class BytecodeBackendTest {
     }
 
     @Test
-    void validatesTypedCallerSlotsBeforeResumingTheInnermostFrame() throws Exception {
+    void rejectsModifiedCallerSlotsBeforeResumingTheInnermostFrame() throws Exception {
         var suspended = suspend(TWO_AWAITS, null);
         resolve(suspended, 5L);
         var caller = suspended.state().framesInnermostFirst().get(1);
@@ -247,7 +247,7 @@ class BytecodeBackendTest {
         try (var context = context()) {
             context.getPolyglotBindings().putMember("resumeState", suspended);
             var ex = assertThrows(PolyglotException.class, () -> context.eval("relang", TWO_AWAITS));
-            assertTrue(ex.getMessage().contains("Invalid saved slot"), ex.getMessage());
+            assertTrue(ex.getMessage().contains("Corrupt continuation"), ex.getMessage());
             assertEquals(original, suspended.toProto());
         }
     }
