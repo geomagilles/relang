@@ -1,6 +1,7 @@
 package com.relang;
 
 import com.oracle.truffle.api.CallTarget;
+import com.oracle.truffle.api.Option;
 import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.api.debug.DebuggerTags;
 import com.oracle.truffle.api.instrumentation.ProvidedTags;
@@ -15,6 +16,10 @@ import com.relang.parser.ReLangSyntaxException;
 import com.relang.parser.ReLangTypeCheckException;
 import com.relang.parser.ReLangTypeChecker;
 import com.relang.parser.TypeError;
+import org.graalvm.options.OptionCategory;
+import org.graalvm.options.OptionDescriptors;
+import org.graalvm.options.OptionKey;
+import org.graalvm.options.OptionStability;
 
 @TruffleLanguage.Registration(id = ReLang.ID, name = "ReLang", defaultMimeType = "application/x-relang", characterMimeTypes = "application/x-relang")
 @ProvidedTags({StandardTags.ExpressionTag.class, StandardTags.StatementTag.class,
@@ -22,6 +27,15 @@ import com.relang.parser.TypeError;
                StandardTags.CallTag.class, DebuggerTags.AlwaysHalt.class})
 public final class ReLang extends TruffleLanguage<ReLangContext> {
     static final String ID = "relang";
+
+    @Option(name = "MaxContinuationDepth", category = OptionCategory.USER, stability = OptionStability.STABLE,
+            help = "Maximum number of resumable callers per execution.")
+    public static final OptionKey<Integer> MAX_CONTINUATION_DEPTH = new OptionKey<>(100_000);
+
+    @Override
+    protected OptionDescriptors getOptionDescriptors() {
+        return new ReLangOptionDescriptors();
+    }
 
     @Override
     protected ReLangContext createContext(Env env) {

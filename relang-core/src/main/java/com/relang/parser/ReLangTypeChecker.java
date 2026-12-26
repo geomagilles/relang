@@ -1069,7 +1069,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             var shape = shapes.get(ctx.expr());
             if (shape != null) inferredShapes.put(range, shape.alias(range));
         }
-        return ReLangType.UnitType.INSTANCE;
+        return types.get(ctx);
     }
 
     @Override
@@ -1103,29 +1103,25 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 }
             }
         }
-        return ReLangType.UnitType.INSTANCE;
+        return rhsType;
     }
 
     @Override
     public ReLangType visitStatementIf(ReLangParser.StatementIfContext ctx) {
         var condType = visit(ctx.expr());
         checkBoolCondition(condType, ctx, "if");
-        visitBlock(ctx.block(0));
-        if (ctx.block().size() > 1) {
-            visitBlock(ctx.block(1));
-        }
-        return ReLangType.UnitType.INSTANCE;
+        var thenType = visitBlock(ctx.block(0));
+        var elseType = ctx.block().size() > 1 ? visitBlock(ctx.block(1)) : ReLangType.UnitType.INSTANCE;
+        return unifyTypes(thenType, elseType);
     }
 
     @Override
     public ReLangType visitStatementIfNoParens(ReLangParser.StatementIfNoParensContext ctx) {
         var condType = visit(ctx.expr());
         checkBoolCondition(condType, ctx, "if");
-        visitBlock(ctx.block(0));
-        if (ctx.block().size() > 1) {
-            visitBlock(ctx.block(1));
-        }
-        return ReLangType.UnitType.INSTANCE;
+        var thenType = visitBlock(ctx.block(0));
+        var elseType = ctx.block().size() > 1 ? visitBlock(ctx.block(1)) : ReLangType.UnitType.INSTANCE;
+        return unifyTypes(thenType, elseType);
     }
 
     @Override

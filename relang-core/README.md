@@ -239,6 +239,13 @@ Calls run directly when the compiler proves the entire call chain is
 synchronous within 32 levels. Recursive calls, waits and commit barriers keep
 their resume points.
 
+The driver allows 100,000 resumable callers per execution by default, including
+callers restored from a checkpoint. Exceeding the limit raises a runtime diagnostic
+at the call site. Set the limit on the polyglot context with
+`Context.newBuilder("relang").option("relang.MaxContinuationDepth", "20000").build()`.
+Choose a lower limit for large frames or many concurrent executions. The limit
+counts callers and does not bound total heap usage.
+
 [Expression folding](src/main/java/com/relang/bytecode/BytecodeExpressions.java)
 keeps adjacent single-use temporaries on the operand stack. Named variables and
 saved operands retain their logical slots. The debugger uses a separate mapping

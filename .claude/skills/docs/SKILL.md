@@ -10,7 +10,7 @@ Reorganize the documentation for the topic or directory requested by the user.
 Example topics:
 
 - "resumability system and checkpoint execution"
-- "AST nodes and Truffle framework integration"
+- "Truffle Bytecode DSL operations and resume points"
 - "parser pipeline and ANTLR grammar"
 - "the entire docs/ directory"
 
@@ -22,6 +22,8 @@ Example topics:
 4. **Clear Separation**: Concepts (why) vs Implementation (how)
 5. **Strong Index**: README.md for navigation
 
+For interpreter changes, check [Adding a language operation](../../../relang-core/README.md#adding-a-language-operation).
+
 ## Documentation Structure
 
 ReLang uses a flat documentation structure:
@@ -30,10 +32,10 @@ ReLang uses a flat documentation structure:
 docs/
 ├── README.md                    # Index + quick reference
 ├── architecture.md              # High-level system design
-├── nodes.md                     # AST node hierarchy
+├── bytecode.md                     # Bytecode compilation and execution
 ├── parser.md                    # ANTLR grammar and parsing
 ├── resumability.md              # Checkpoint/resume system
-├── types.md                     # Type system (long, boolean)
+├── types.md                     # Type checking and runtime values
 └── extending.md                 # Adding new language features
 ```
 
@@ -58,7 +60,7 @@ ReLang is a custom programming language built on GraalVM's Truffle framework wit
 | Document | Description | When to Read |
 |----------|-------------|--------------|
 | [architecture.md](architecture.md) | System overview | Understanding the big picture |
-| [nodes.md](nodes.md) | AST node hierarchy | Implementing new nodes |
+| [bytecode.md](bytecode.md) | Bytecode compilation and execution | Adding operations |
 | [resumability.md](resumability.md) | Checkpoint system | Understanding suspend/resume |
 
 ## Quick Reference
@@ -69,14 +71,15 @@ ReLang is a custom programming language built on GraalVM's Truffle framework wit
 |-------|----------|---------|
 | `ReLang` | `com.relang/` | Language entry point |
 | `ReLangContext` | `com.relang/` | Per-context state |
-| `ReLangRootNode` | `com.relang/` | Function entry point |
+| `DurableRoot` | `com.relang.bytecode/` | Bytecode operations |
+| `BytecodeProgram` | `com.relang.bytecode/` | Calls, capture and resume |
 | `ResumableState` | `com.relang.nodes/` | Checkpoint state container |
 
 ### Common Tasks
 
 | Task | Documentation |
 |------|---------------|
-| Add new operator | [nodes.md](nodes.md#operators) |
+| Add new operator | [bytecode.md](bytecode.md#operators) |
 | Add checkpoint support | [resumability.md](resumability.md) |
 
 ## Commands

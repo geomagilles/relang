@@ -15,6 +15,54 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BytecodeBackendTest {
     @Test
+    void restoresDynamicValuesCopiedInsideNestedLoops() {
+        var source = Source.create("relang", """
+                let result: Int = 0;
+                for i in 0..1 {
+                    while true {
+                        let value: Int = await resolved("dynamic");
+                        result = value;
+                        break;
+                    }
+                    checkpoint;
+                }
+                result;
+                """);
+        try (var context = context()) {
+            SuspendedResult suspended = context.eval(source).asHostObject();
+            context.getPolyglotBindings().putMember("resumeState", suspended);
+            assertEquals("dynamic", context.eval(source).asString());
+        }
+    }
+
+    @Test
+    void resumesWithDeclarationAndAssignmentBlockResults() {
+        var source = Source.create("relang", """
+                let value = if true { let n = 1; } else { let n = 2; };
+                let x = 0;
+                let other = if true { x = 3; } else { x = 4; };
+                checkpoint;
+                value + other;
+                """);
+        try (var context = context()) {
+            SuspendedResult suspended = context.eval(source).asHostObject();
+            context.getPolyglotBindings().putMember("resumeState", suspended);
+            assertEquals(4L, context.eval(source).asLong());
+        }
+    }
+
+    @Test
+    void dispatchesUnknownLogicalOperandsAtRuntime() {
+        try (var context = context()) {
+            var handle = "let h = await resolved(resolved(1)); ";
+            assertEquals("(1 & 2)", context.eval("relang", handle + "await (h and resolved(2));").toString());
+            assertEquals(1L, context.eval("relang", handle + "await (h or resolved(2));").asLong());
+            assertFalse(context.eval("relang", "await resolved(false) and await pending();").asBoolean());
+            assertTrue(context.eval("relang", "await resolved(true) or await pending();").asBoolean());
+        }
+    }
+
+    @Test
     void omitsOnlyProvenSynchronousContinuationSites() {
         var source = com.oracle.truffle.api.source.Source.newBuilder("relang", """
                 fn inc(x: Int): Int = x + 1;
@@ -76,6 +124,43 @@ class BytecodeBackendTest {
         assertError("await pending();\nfn now(): Int { return 1; }", "RL2020", "2:");
         assertError("fn f(x: Int, x: Int) = x;", "RL2020", "1:");
         assertError("fn f(x: Int = 1, y: Int) = y;", "RL2020", "1:");
+    }
+
+    @Test
+    void reportsRunawayRecursionAtTheCallSite() {
+        var source = Source.create("relang", "fn f(n: Int): Int {\n  return f(n + 1);\n} f(0);");
+        try (var context = Context.newBuilder("relang").option("relang.MaxContinuationDepth", "32").build()) {
+            var error = assertThrows(PolyglotException.class, () -> context.eval(source));
+            assertTrue(error.isGuestException());
+            assertTrue(error.getMessage().contains("Maximum continuation depth of 32 exceeded"), error.getMessage());
+            assertEquals(2, error.getSourceLocation().getStartLine());
+            assertEquals("f(n + 1)", error.getSourceLocation().getCharacters().toString());
+        }
+    }
+
+    @Test
+    void rejectsAnOverLimitCheckpointBeforeConsumingIt() throws Exception {
+        var suspended = suspend(TWO_AWAITS, null);
+        var original = suspended.toProto();
+        try (var context = Context.newBuilder("relang").allowAllAccess(true)
+                .option("relang.MaxContinuationDepth", "1").build()) {
+            context.getPolyglotBindings().putMember("resumeState", suspended);
+            var error = assertThrows(PolyglotException.class, () -> context.eval("relang", TWO_AWAITS));
+            assertTrue(error.getMessage().contains("Maximum continuation depth of 1 exceeded"), error.getMessage());
+            assertEquals(original, suspended.toProto());
+        }
+    }
+
+    @Test
+    void countsDurableCallersAfterResuming() throws Exception {
+        var source = "fn f(): Int { checkpoint; return f(); } f();";
+        var first = suspend(source, null);
+        try (var context = Context.newBuilder("relang").allowAllAccess(true)
+                .option("relang.MaxContinuationDepth", "1").build()) {
+            context.getPolyglotBindings().putMember("resumeState", first);
+            var error = assertThrows(PolyglotException.class, () -> context.eval("relang", source));
+            assertTrue(error.getMessage().contains("Maximum continuation depth of 1 exceeded"), error.getMessage());
+        }
     }
 
     @Test
@@ -189,8 +274,8 @@ class BytecodeBackendTest {
                 .map(BytecodePlan.Await.class::cast).toList();
         assertEquals(2, awaits.size());
         var second = awaits.getLast().site();
-        assertEquals(3, second.span().startLine());
-        assertEquals(TWO_AWAITS.lines().toList().get(2).lastIndexOf("await"), second.span().startColumn());
+        assertEquals(3, second.location().getStartLine());
+        assertEquals(TWO_AWAITS.lines().toList().get(2).lastIndexOf("await"), second.location().getStartColumn() - 1);
         assertEquals(2, second.saved().size());
         assertEquals("n", second.saved().getFirst().name());
         var twice = work.body().stream().filter(BytecodePlan.Invoke.class::isInstance)

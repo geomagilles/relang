@@ -34,6 +34,71 @@ class DurableWorkerTest {
                 "provider-v1", time::get, event -> fault.accept(event));
     }
 
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresDynamicCoordinationAcrossRightOperandSuspension(String format) throws Exception {
+        var code = "let h = await resolved(resolved(1)); await (h and resolved(await pending()));";
+        var first = worker(code, format).run(null);
+        var host = worker(code, format);
+        host.resolve(first.state().getAwaitedHandleId(), 2L);
+        assertEquals(new ReLangProduct(new Object[]{1L, 2L}), host.run(host.load()).state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresAnnotatedActionTimeout(String format) throws Exception {
+        var code = """
+                let result: Int = await request("pay", 42, 1, 1s);
+                checkpoint;
+                result;
+                """;
+        var host = worker(code, format);
+        host.run(null);
+        time.set(2001);
+        host.fireTimers();
+        host.run(host.load());
+        var restarted = worker(code, format);
+        var result = restarted.run(restarted.load()).state().terminalResult();
+        assertEquals("ActionTimedOut", assertInstanceOf(ReLangFailure.class, result).getMessage());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresDynamicValuesInTypedSlots(String format) throws Exception {
+        var code = """
+                fn unwrap(x: Int?): Int { return x!; }
+                fn implicit(): Unit { let n = 1; }
+                let n: Int = await resolved("s");
+                let y = unwrap(none);
+                let v = implicit();
+                checkpoint;
+                v;
+                """;
+        var host = worker(code, format);
+        host.run(null);
+        var saved = host.load();
+        assertEquals("s", saved.state().peekFrame().getLocals().get("n"));
+        assertInstanceOf(ReLangFailure.class, saved.state().peekFrame().getLocals().get("y"));
+        assertEquals(1L, host.run(saved).state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresDynamicParametersAndNestedValues(String format) throws Exception {
+        var code = """
+                type P { a: Int }
+                fn g(x: Int): Int {
+                    let l: [Int] = [x];
+                    let p = P { a: x };
+                    let field = p.a;
+                    let optional: Int? = x;
+                    let y = optional!;
+                    checkpoint;
+                    return y;
+                }
+                g(await resolved("dynamic"));
+                """;
+        var host = worker(code, format);
+        host.run(null);
+        assertEquals("dynamic", host.run(host.load()).state().terminalResult());
+    }
+
     private static final class Crash extends RuntimeException {}
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})

@@ -7,6 +7,7 @@ import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.RootNode;
 import com.relang.ReLang;
 import com.relang.ReLangContext;
+import com.relang.diagnostics.DiagnosticCodes;
 import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.FrameState;
@@ -18,8 +19,10 @@ import com.relang.nodes.ReLangNone;
 import com.relang.nodes.ReLangProduct;
 import com.relang.nodes.ReLangRecord;
 import com.relang.nodes.ReLangTimestamp;
+import com.relang.nodes.ReLangTypeError;
 import com.relang.nodes.ReLangUnit;
 import com.relang.nodes.ResumableState;
+import com.relang.nodes.RuntimeDiagnostics;
 import com.relang.nodes.SuspendedResult;
 import com.relang.parser.CheckedSource;
 import com.relang.parser.ReLangType;
@@ -38,6 +41,8 @@ public final class BytecodeProgram {
     private final String sourceHash;
     private final BytecodeCompiler.Program program;
     private final AwaitableTable handles;
+    private int maxDepth = ReLang.MAX_CONTINUATION_DEPTH.getDefaultValue();
+    private int restoredCallers;
     private int debugDepth;
 
     BytecodeProgram(String source, BytecodeCompiler.Program program, AwaitableTable handles) {
@@ -71,6 +76,7 @@ public final class BytecodeProgram {
                 var state = context.getResumptionState();
                 context.begin(state);
                 var run = new BytecodeProgram(program, sourceHash, context.getAwaitableTable());
+                run.maxDepth = context.getEnv().getOptions().get(ReLang.MAX_CONTINUATION_DEPTH);
                 run.bindings = context.bindings();
                 var result = state == null ? run.start() : run.resume(state);
                 if (result instanceof ContinuationResult) {
@@ -104,7 +110,8 @@ public final class BytecodeProgram {
         // A yield looks like a return to the Truffle debugger. Keep an instrumented
         // caller on the stack until the callee actually suspends, so an ordinary
         // step-over skips its body. Deep recursion still uses the heap driver.
-        if (debugDepth < 16 && program.roots().get(BytecodePlan.ENTRY).getRootNode() instanceof DurableRoot entry
+        if (restoredCallers + callers.size() + debugDepth < maxDepth && debugDepth < 16
+                && program.roots().get(BytecodePlan.ENTRY).getRootNode() instanceof DurableRoot entry
                 && entry.getBytecodeNode().getTagTree() != null) {
             debugDepth++;
             try {
@@ -130,10 +137,10 @@ public final class BytecodeProgram {
             if (result instanceof ContinuationResult continuation) {
                 var saved = (DurableRoot.Suspension) continuation.getResult();
                 if (saved.pending() instanceof DurableRoot.Call call) {
-                    callers.addLast(continuation);
+                    pushCaller(continuation, saved.site());
                     result = callDirect(call.function(), call.arguments());
                 } else if (saved.pending() instanceof ContinuationResult nested) {
-                    callers.addLast(continuation);
+                    pushCaller(continuation, saved.site());
                     result = nested;
                 } else return continuation;
             } else if (!callers.isEmpty()) {
@@ -142,6 +149,19 @@ public final class BytecodeProgram {
                 return result;
             }
         }
+    }
+
+    private void pushCaller(ContinuationResult continuation, int site) {
+        if (restoredCallers + callers.size() >= maxDepth) {
+            throw depthExceeded(program.points().get(site).site());
+        }
+        callers.addLast(continuation);
+    }
+
+    private ReLangTypeError depthExceeded(BytecodePlan.Site site) {
+        return ReLangTypeError.at(site.location(), new RuntimeDiagnostics.Spec(DiagnosticCodes.RUNTIME_GENERIC,
+                "Maximum continuation depth of " + maxDepth + " exceeded.",
+                "Check for unbounded recursion or raise relang.MaxContinuationDepth."));
     }
 
     // Any durable callers that have not resumed yet remain below the live stack.
@@ -157,10 +177,13 @@ public final class BytecodeProgram {
 
     private Object saveFrame(ContinuationResult continuation, ResumableState state) {
         var saved = (DurableRoot.Suspension) continuation.getResult();
-        var slots = program.points().get(saved.site()).site().saved();
+        var site = program.points().get(saved.site()).site();
+        var slots = site.saved();
         var locals = new HashMap<String, Object>();
         for (int i = 0; i < slots.size(); i++) locals.put(slots.get(i).key(), saved.slots()[i]);
-        state.pushFrame(new FrameState(locals, List.of(FRAME_VERSION, saved.site())));
+        var frame = new FrameState(locals, List.of(FRAME_VERSION, saved.site()));
+        validateSlots(site, frame);
+        state.pushFrame(frame);
         return saved.pending();
     }
 
@@ -181,6 +204,7 @@ public final class BytecodeProgram {
         }
         while (!state.isEmpty() && !(result instanceof ContinuationResult)) {
             var saved = state.popFrame();
+            restoredCallers = state.getFrameCount();
             int site = saved.getExecutionPath().getLast();
             var point = program.points().get(site);
             var slots = point.site().saved();
@@ -208,6 +232,7 @@ public final class BytecodeProgram {
             if (callee == null && point.checkpoint() != (state.getAwaitedHandleId() == null)) {
                 throw new IllegalArgumentException("Suspension reason does not match resume point");
             }
+            if (callee != null && state.getFrameCount() - 1 > maxDepth) throw depthExceeded(point.site());
             callee = point.function();
             validateSlots(point.site(), frame);
         }
@@ -220,7 +245,7 @@ public final class BytecodeProgram {
         for (var slot : slots) {
             if (!accepts(slot.type(), frame.getLocals().get(slot.key()))) {
                 throw new IllegalArgumentException("Invalid saved slot " + slot.key() + " at line "
-                        + site.span().startLine() + ", expected " + slot.type().displayName());
+                        + site.location().getStartLine() + ", expected " + slot.type().displayName());
             }
         }
     }

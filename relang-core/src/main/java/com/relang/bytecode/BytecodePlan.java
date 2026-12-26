@@ -23,7 +23,7 @@ record BytecodePlan(List<Function> functions) {
             return name == null ? "$" + index : name;
         }
     }
-    record Site(int id, SourceRange span, List<Slot> saved) {}
+    record Site(int id, SourceSection location, List<Slot> saved) {}
 
     sealed interface Op {}
     record Statement(SourceSection section, Map<String, Integer> visible) implements Op {}
@@ -33,7 +33,7 @@ record BytecodePlan(List<Function> functions) {
     record Constant(Slot target, Object value) implements Value {}
     record Copy(Slot target, Slot value) implements Value {}
     enum Operator {
-        SIZE, NEGATE, NOT, STRING, CONDITION, AND, OR, GUARD, RANGE_START, RANGE_END, NO_MATCH, NO_GUARD
+        IS_HANDLE, SIZE, NEGATE, NOT, STRING, CONDITION, AND, OR, GUARD, RANGE_START, RANGE_END, NO_MATCH, NO_GUARD
     }
     record Unary(Slot target, Operator operator, Slot input, SourceSection location) implements Value {}
     record RecordShape(String name, List<String> fields) {}
