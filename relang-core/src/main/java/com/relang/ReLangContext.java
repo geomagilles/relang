@@ -2,8 +2,12 @@ package com.relang;
 
 import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.api.interop.InteropLibrary;
+import com.oracle.truffle.api.interop.HeapIsolationException;
+import com.oracle.truffle.api.interop.UnknownIdentifierException;
+import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.nodes.Node;
 import com.relang.nodes.AwaitableTable;
+import com.relang.nodes.DurableSession;
 import com.relang.nodes.FrameState;
 import com.relang.nodes.ResumableState;
 import com.relang.nodes.SuspendedResult;
@@ -13,7 +17,7 @@ import java.util.Map;
 
 /**
  * Per-context state for ReLang execution.
- * Manages function registry, resumption state, and source code hash.
+ * Manages the function registry, active execution and host bindings.
  */
 public final class ReLangContext {
 
@@ -21,11 +25,10 @@ public final class ReLangContext {
             TruffleLanguage.ContextReference.create(ReLang.class);
     private final TruffleLanguage.Env env;
     private final Map<String, FunctionDescriptor> functionRegistry = new HashMap<>();
-    private final AwaitableTable awaitableTable = new AwaitableTable();
+    private AwaitableTable awaitableTable = new AwaitableTable();
+    private DurableSession session;
     // The frame state for the currently executing function during resume
     private FrameState activeFrameState;
-    // SHA-256 hash of the current source code, used for state validation
-    private String currentSourceHash;
 
     public ReLangContext(ReLang language, TruffleLanguage.Env env) {
         this.env = env;
@@ -33,14 +36,6 @@ public final class ReLangContext {
 
     public static ReLangContext get(Node node) {
         return REF.get(node);
-    }
-
-    public String getCurrentSourceHash() {
-        return currentSourceHash;
-    }
-
-    public void setCurrentSourceHash(String hash) {
-        this.currentSourceHash = hash;
     }
 
     public TruffleLanguage.Env getEnv() {
@@ -56,22 +51,23 @@ public final class ReLangContext {
      * Host can set: context.getPolyglotBindings().putMember("resumeState", suspendedResult);
      */
     public ResumableState getResumptionState() {
-        try {
-            Object bindings = env.getPolyglotBindings();
-            InteropLibrary interop = InteropLibrary.getFactory().getUncached();
+        var result = binding("resumeState", SuspendedResult.class);
+        return result == null ? null : result.state();
+    }
 
-            if (interop.isMemberReadable(bindings, "resumeState")) {
-                Object value = interop.readMember(bindings, "resumeState");
-                if (interop.isHostObject(value) && interop.asHostObject(value) instanceof SuspendedResult result) {
-                    return result.state();
-                }
-            }
-        } catch (SecurityException e) {
-            // Polyglot bindings not accessible - not resuming
-        } catch (Exception e) {
-            // Ignore other errors reading bindings
+    private <T> T binding(String name, Class<T> type) {
+        try {
+            var bindings = env.getPolyglotBindings();
+            var interop = InteropLibrary.getFactory().getUncached();
+            if (!interop.isMemberReadable(bindings, name)) return null;
+            var value = interop.readMember(bindings, name);
+            if (interop.isHostObject(value)) return type.cast(interop.asHostObject(value));
+            throw new IllegalArgumentException("[RL3006] Invalid host binding " + name);
+        } catch (SecurityException ignored) {
+            return null;
+        } catch (UnknownIdentifierException | UnsupportedMessageException | HeapIsolationException e) {
+            throw new IllegalStateException("[RL3006] Unreadable host binding " + name, e);
         }
-        return null;
     }
 
     public FrameState getActiveFrameState() {
@@ -86,11 +82,18 @@ public final class ReLangContext {
         return awaitableTable;
     }
 
-    /**
-     * Restore awaitable table entries from a resumed state.
-     * Merges the given table's entries into this context's table.
-     */
-    public void restoreAwaitableTable(AwaitableTable table) {
-        this.awaitableTable.getAll().putAll(table.getAll());
+    public void begin(ResumableState state) {
+        session = binding("durableSession", DurableSession.class);
+        awaitableTable = state != null && state.getAwaitableTable() != null ? state.getAwaitableTable()
+                : session == null ? new AwaitableTable() : session.table();
+    }
+
+    public String bindings() {
+        return session == null ? ResumableState.DEFAULT_BINDINGS : session.bindings();
+    }
+
+    public Object finish(Object result) {
+        if (session != null) session.complete(result);
+        return result;
     }
 }

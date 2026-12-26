@@ -1,18 +1,15 @@
 package com.relang.bytecode;
 
 import com.oracle.truffle.api.bytecode.ContinuationResult;
+import com.relang.nodes.FrameState;
 import com.relang.nodes.ResumableState;
 import com.relang.nodes.StateCodeMismatchException;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -23,17 +20,22 @@ class DurableContinuationTest {
     @TempDir Path dir;
 
     @Test
-    void resumesNestedCallsInFreshJvmWithoutReplayingEffects() throws Exception {
+    void inlineAwaitConsumesTheAnswerWithoutCreatingAnotherHandle() throws Exception {
+        check("let x = await pending(); effect(x);", List.of(42L), List.of(1), 42, List.of(42));
+    }
+
+    @Test
+    void resumesNestedCallsInFreshProcessesWithoutReplayingEffects() throws Exception {
         var source = """
-                fn payment(x) {
+                fn payment(x: Int): Int {
                     let saved = effect(x + 30);
                     return effect((await pending()) * 2 + saved);
                 }
-                fn order(x) {
+                fn order(x: Int): Int {
                     let saved = effect(x + 20);
                     return effect(payment(saved) * 2 + saved);
                 }
-                fn main(x) {
+                fn main(x: Int): Int {
                     let saved = effect(x + 10);
                     return effect(order(saved) * 2 + saved);
                 }
@@ -58,7 +60,7 @@ class DurableContinuationTest {
     @Test
     void recursiveCallersSurviveFurtherSuspensions() throws Exception {
         check("""
-                fn recurse(n) {
+                fn recurse(n: Int): Int {
                     if (n == 0) { return await pending(); }
                     let value = effect(n) + recurse(n - 1);
                     return effect(value) + await pending();
@@ -70,7 +72,7 @@ class DurableContinuationTest {
     @Test
     void preservesEarlierOperandsAndArgumentsAcrossAwaits() throws Exception {
         check("""
-                fn combine(a, b) { return a * 100 + b; }
+                fn combine(a: Int, b: Int): Int { return a * 100 + b; }
                 let h = pending();
                 combine(effect(2) + await h, effect(3) * await pending() + await h + await resolved(1));
                 """, List.of(4L, 5L), List.of(1, 1), 620, List.of(2, 3));
@@ -79,7 +81,7 @@ class DurableContinuationTest {
     @Test
     void rangeCallsRecursiveFunctionWithTwoPendingAwaitsInOneExpression() throws Exception {
         check("""
-                fn work(n) {
+                fn work(n: Int): Int {
                     if (n > 0) { return effect(n) + work(n - 1); }
                     return effect(10) + await pending() * effect(20) + await pending();
                 }
@@ -93,84 +95,167 @@ class DurableContinuationTest {
     }
 
     @Test
+    void skipsPreviousConditionsAndRestoresTheLoopBackEdge() throws Exception {
+        check("""
+                let i = 0;
+                while (effect(i) < await pending()) {
+                    if (effect(i + 10) == 10) {
+                        i = i + await pending();
+                    } else {
+                        i = effect(i + 20) - 20 + await pending();
+                    }
+                }
+                effect(i + 100);
+                """, List.of(2L, 1L, 2L, 1L, 2L), List.of(1, 1, 1, 1, 1), 102,
+                List.of(0, 10, 1, 11, 21, 2, 102));
+    }
+
+    @Test
+    void preservesRangeBoundsAndNestedLoopCounters() throws Exception {
+        check("""
+                let sum = 0;
+                for i in effect(1)..await pending() {
+                    for j in effect(1)..=2 {
+                        sum = sum + effect(i * 10 + j) + await pending();
+                    }
+                }
+                effect(sum);
+                """, List.of(3L, 1L, 2L, 3L, 4L), List.of(1, 1, 1, 1, 1), 76,
+                List.of(1, 1, 11, 12, 1, 21, 22, 76));
+    }
+
+    @Test
+    void restoresNamedArgumentsDefaultsRecordsAndMatchPatterns() throws Exception {
+        check("""
+                type Box { a: Int, b: Int }
+                fn make(x: Int, delta: Int = effect(2) + await pending(), extra: Int = effect(99)): Int {
+                    return x + delta + extra;
+                }
+                let value = make(extra: effect(1), x: effect(3));
+                let box = Box { a: effect(value), b: effect(4) + await pending() };
+                match box.a {
+                    effect(7) + await pending() -> effect(box.a + box.b),
+                    _ -> effect(99)
+                };
+                """, List.of(5L, 6L, 4L), List.of(2, 1, 1), 21, List.of(1, 3, 2, 11, 4, 7, 21));
+    }
+
+    @Test
+    void skipsShortCircuitedEffectsAndRestoresInterpolationAndProductOperands() throws Exception {
+        check("""
+                let skip = true or (effect(99) == await pending());
+                let message = "a=${effect(1)},b=${await pending()},c=${effect(2) + await pending()}";
+                let product = effect(3) & await pending();
+                match {
+                    message == "a=1,b=7,c=10" and product == (3 & 9) -> effect(42),
+                    _ -> effect(99)
+                };
+                """, List.of(7L, 8L, 9L), List.of(1, 1, 1), 42, List.of(1, 2, 3, 42));
+    }
+
+    @Test
+    void rejectsLegacyCallerBeforeRunningTheCallee() {
+        var source = "fn pay() { return effect(await pending()); } pay();";
+        var first = BytecodeRunner.probe(source, new ResumableState(), ignored -> fail());
+        var state = first.capture(first.start(), new ResumableState());
+        var callee = state.popFrame();
+        var caller = state.popFrame();
+        state.pushFrame(new FrameState(caller.getLocals(), List.of(0)));
+        state.pushFrame(callee);
+        var restored = BytecodeRunner.probe(source, state, ignored -> fail());
+        assertThrows(IllegalArgumentException.class, () -> restored.resume(state));
+        assertEquals(2, state.getFrameCount());
+        assertTrue(state.getAwaitableTable().get(state.getAwaitedHandleId()).isPending());
+    }
+
+    @Test
+    void rejectsAValidSiteFromTheWrongFunctionBeforeAnyEffect() {
+        var source = "fn pay() { return effect(await pending()); } pay();";
+        var program = BytecodeRunner.probe(source, new ResumableState(), ignored -> fail());
+        var state = program.capture(program.start(), new ResumableState());
+        var callee = state.popFrame();
+        state.popFrame();
+        // A second await site cannot be the caller of pay().
+        state.pushFrame(new FrameState(callee.getLocals(), callee.getExecutionPath()));
+        state.pushFrame(callee);
+        assertThrows(IllegalArgumentException.class, () -> program.resume(state));
+        assertTrue(state.getAwaitableTable().get(state.getAwaitedHandleId()).isPending());
+    }
+
+    @Test
     void rejectsChangedSourceBeforeAnyEffect() {
         var source = "let x = await pending(); effect(x);";
-        var first = new BytecodeProgram(source, ignored -> fail());
+        var first = BytecodeRunner.probe(source, new ResumableState(), ignored -> fail());
         var state = first.capture(first.start(), new ResumableState());
-        var changed = new BytecodeProgram(source.replace("effect(x)", "effect(42)"), ignored -> fail());
-        assertThrows(StateCodeMismatchException.class, () -> changed.resume(state, 1));
+        var changed = BytecodeRunner.probe(source.replace("effect(x)", "effect(42)"), state, ignored -> fail());
+        assertThrows(StateCodeMismatchException.class, () -> changed.resume(state));
     }
 
     private void check(String source, List<Long> answers, List<Integer> depths,
                        long expected, List<Integer> effects) throws Exception {
+        var trace = liveTrace(source, answers, depths, expected, effects);
+        var jvm = List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-ea", "-cp", System.getProperty("relang.test.classpath"), BytecodeRunner.class.getName());
+        var binary = System.getProperty("relang.bytecode.native");
+        if (binary == null) {
+            trace.checkRestarts(dir, List.of(jvm));
+        } else {
+            var image = List.of(binary);
+            trace.checkRestarts(Files.createDirectory(dir.resolve("native")), List.of(image));
+            trace.checkRestarts(Files.createDirectory(dir.resolve("mixed")), List.of(jvm, image));
+        }
+    }
+
+    private static Trace liveTrace(String source, List<Long> answers, List<Integer> depths,
+                                   long expected, List<Integer> effects) {
         var liveEffects = new ArrayList<Object>();
         var prefixes = new ArrayList<List<String>>();
-        var live = new BytecodeProgram(source, liveEffects::add);
-        var callers = new ArrayDeque<ContinuationResult>();
+        var live = BytecodeRunner.probe(source, new ResumableState(), liveEffects::add);
         var result = live.start();
         var inputs = answers.iterator();
-        while (result instanceof ContinuationResult || !callers.isEmpty()) {
-            while (result instanceof ContinuationResult continuation) {
-                callers.push(continuation);
-                result = continuation.getResult();
-            }
-            if (result instanceof DurableRoot.Waiting waiting) {
-                prefixes.add(liveEffects.stream().map(Object::toString).toList());
-                waiting.handle().resolve(inputs.next());
-                result = waiting.handle().getResult();
-            }
-            result = callers.pop().continueWith(result);
+        while (result instanceof ContinuationResult continuation) {
+            var suspension = (DurableRoot.Suspension) continuation.getResult();
+            var waiting = (DurableRoot.Waiting) suspension.pending();
+            prefixes.add(liveEffects.stream().map(Object::toString).toList());
+            waiting.handle().resolve(inputs.next());
+            result = live.run(continuation.continueWith(waiting.handle().getResult()));
         }
         assertFalse(inputs.hasNext());
         assertEquals(expected, result);
         assertEquals(effects.stream().map(Integer::longValue).toList(), liveEffects);
-
-        Files.writeString(dir.resolve("program.re"), source);
-        Files.createFile(dir.resolve("effects.log"));
-        runJvm("start");
-        for (var i = 0; i < answers.size(); i++) {
-            assertFalse(Files.exists(dir.resolve("result")));
-            assertEquals(prefixes.get(i), Files.readAllLines(dir.resolve("effects.log")));
-            var proto = ResumableStateProto.parseFrom(Files.readAllBytes(dir.resolve("state.pb")));
-            assertEquals("PENDING", proto.getAwaitablesOrThrow(proto.getAwaitedHandleId()).getStatus());
-            assertEquals(depths.get(i), proto.getFramesCount());
-            runJvm(answers.get(i).toString());
-        }
-        assertEquals(Long.toString(expected), Files.readString(dir.resolve("result")));
-        assertEquals(effects.stream().map(Object::toString).toList(), Files.readAllLines(dir.resolve("effects.log")));
+        return new Trace(source, answers, depths, prefixes, expected, effects.stream().map(Object::toString).toList());
     }
 
-    private void runJvm(String input) throws Exception {
+    private record Trace(String source, List<Long> answers, List<Integer> depths, List<List<String>> prefixes,
+                         long expected, List<String> effects) {
+        void checkRestarts(Path dir, List<List<String>> runners) throws Exception {
+            Files.writeString(dir.resolve("program.re"), source);
+            Files.createFile(dir.resolve("effects.log"));
+            runProcess(dir, runners.getFirst(), "start");
+            for (var i = 0; i < answers.size(); i++) {
+                assertFalse(Files.exists(dir.resolve("result")));
+                assertEquals(prefixes.get(i), Files.readAllLines(dir.resolve("effects.log")));
+                var proto = ResumableStateProto.parseFrom(Files.readAllBytes(dir.resolve("state.pb")));
+                assertEquals("PENDING", proto.getAwaitablesOrThrow(proto.getAwaitedHandleId()).getStatus());
+                assertEquals(depths.get(i), proto.getFramesCount());
+                runProcess(dir, runners.get((i + 1) % runners.size()), answers.get(i).toString());
+            }
+            assertEquals(Long.toString(expected), Files.readString(dir.resolve("result")));
+            assertEquals(effects, Files.readAllLines(dir.resolve("effects.log")));
+        }
+    }
+
+    private static void runProcess(Path dir, List<String> runner, String input) throws Exception {
+        var command = new ArrayList<>(runner);
+        command.add(dir.toString());
+        command.add(input);
         var output = dir.resolve("process.log");
-        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-ea", "-cp", System.getProperty("relang.test.classpath"),
-                DurableContinuationTest.class.getName(), dir.toString(), input)
+        var process = new ProcessBuilder(command)
                 .redirectErrorStream(true).redirectOutput(output.toFile()).start();
         if (!process.waitFor(30, TimeUnit.SECONDS)) {
             process.destroyForcibly();
-            fail("Child JVM timed out");
+            fail("Runner timed out: " + runner.getFirst());
         }
         assertEquals(0, process.exitValue(), Files.readString(output));
-    }
-
-    public static void main(String[] args) throws IOException {
-        var dir = Path.of(args[0]);
-        var file = dir.resolve("state.pb");
-        var program = new BytecodeProgram(Files.readString(dir.resolve("program.re")), value -> {
-            try {
-                Files.writeString(dir.resolve("effects.log"), value + "\n",
-                        StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        });
-        boolean start = args[1].equals("start");
-        var state = start ? new ResumableState() : ResumableState.fromProtoBytes(Files.readAllBytes(file));
-        var result = start ? program.start() : program.resume(state, Long.parseLong(args[1]));
-        if (result instanceof ContinuationResult) {
-            Files.write(file, program.capture(result, state).toProtoBytes());
-        } else {
-            Files.writeString(dir.resolve("result"), result.toString());
-        }
     }
 }

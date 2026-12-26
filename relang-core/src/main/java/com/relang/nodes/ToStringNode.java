@@ -17,6 +17,10 @@ public abstract class ToStringNode extends ReLangNode {
 
     @Specialization
     protected String fromDouble(double value) {
+        return formatDouble(value);
+    }
+
+    public static String formatDouble(double value) {
         // Format cleanly: 3.0 instead of 3.0, but 3.14 stays 3.14
         if (value == Math.floor(value) && !Double.isInfinite(value)) {
             long longVal = (long) value;

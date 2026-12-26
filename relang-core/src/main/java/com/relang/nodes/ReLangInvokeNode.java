@@ -40,7 +40,7 @@ public final class ReLangInvokeNode extends ReLangNode {
 
     @Override
     public boolean hasTag(Class<? extends Tag> tag) {
-        return tag == StandardTags.CallTag.class || tag == StandardTags.ExpressionTag.class;
+        return super.hasTag(tag) || tag == StandardTags.CallTag.class || tag == StandardTags.ExpressionTag.class;
     }
 
     @Override

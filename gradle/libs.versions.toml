@@ -16,6 +16,7 @@ graalvm-truffle-dsl-processor = { module = "org.graalvm.truffle:truffle-dsl-proc
 graalvm-polyglot = { module = "org.graalvm.polyglot:polyglot", version.ref = "graalvm" }
 graalvm-tools-lsp = { module = "org.graalvm.tools:lsp-tool", version.ref = "graalvm" }
 graalvm-tools-dap = { module = "org.graalvm.tools:dap-tool", version.ref = "graalvm" }
+graalvm-tools-inspector = { module = "org.graalvm.tools:chromeinspector-tool", version.ref = "graalvm" }
 
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 

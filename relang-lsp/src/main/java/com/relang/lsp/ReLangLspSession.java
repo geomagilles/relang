@@ -29,7 +29,6 @@ final class ReLangLspSession implements Closeable {
     private final BufferedInputStream in;
     private final BufferedOutputStream out;
     private final Map<String, String> documents = new HashMap<>();
-    private boolean shutdownRequested;
 
     ReLangLspSession(Socket socket) throws IOException {
         this.socket = socket;
@@ -38,7 +37,7 @@ final class ReLangLspSession implements Closeable {
     }
 
     void run() throws IOException {
-        while (true) {
+        while (!socket.isClosed()) {
             var body = readMessageBody();
             if (body == null) {
                 return;
@@ -80,13 +79,8 @@ final class ReLangLspSession implements Closeable {
             case "textDocument/didChange" -> handleDidChange(message.getAsJsonObject("params"));
             case "textDocument/didClose" -> handleDidClose(message.getAsJsonObject("params"));
             case "textDocument/codeAction" -> handleCodeAction(id, message.getAsJsonObject("params"));
-            case "shutdown" -> handleShutdown(id);
-            case "exit" -> {
-                if (!shutdownRequested) {
-                    socket.close();
-                }
-                close();
-            }
+            case "shutdown" -> sendResponse(id, null);
+            case "exit" -> close();
             default -> {
                 if (id != null) {
                     sendError(id, -32601, "Method not supported: " + method);
@@ -158,11 +152,6 @@ final class ReLangLspSession implements Closeable {
         payload.addProperty("uri", uri);
         payload.add("diagnostics", new JsonArray());
         sendNotification("textDocument/publishDiagnostics", payload);
-    }
-
-    private void handleShutdown(JsonElement id) throws IOException {
-        shutdownRequested = true;
-        sendResponse(id, null);
     }
 
     private void handleCodeAction(JsonElement id, JsonObject params) throws IOException {

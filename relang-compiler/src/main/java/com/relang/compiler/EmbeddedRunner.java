@@ -1,18 +1,14 @@
 package com.relang.compiler;
 
-import com.google.protobuf.InvalidProtocolBufferException;
-import com.relang.nodes.SuspendedResult;
+import com.relang.launcher.FileRunner;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
-import org.graalvm.polyglot.Value;
 
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 
 /**
  * Generic runner for compiled ReLang executables.
@@ -82,61 +78,9 @@ public class EmbeddedRunner {
             return EX_ERROR;
         }
 
-        // Load state if specified
-        SuspendedResult resumeState = null;
-        if (stateIn != null) {
-            try {
-                resumeState = loadState(stateIn, stateFormat);
-            } catch (Exception e) {
-                System.err.println("Error loading state: " + e.getMessage());
-                return EX_ERROR;
-            }
-        }
-
-        try (Context context = Context.newBuilder("relang")
-                .allowAllAccess(true)
-                .option("engine.WarnInterpreterOnly", "false")
-                .build()) {
-
-            // Inject resume state if available
-            if (resumeState != null) {
-                context.getPolyglotBindings().putMember("resumeState", resumeState);
-            }
-
-            Source source = Source.newBuilder("relang", sourceCode, "embedded.re").build();
-            Value result = context.eval(source);
-
-            // Check if execution was suspended
-            if (result != null && result.isHostObject()) {
-                Object hostObj = result.asHostObject();
-                if (hostObj instanceof SuspendedResult suspended) {
-                    // Save state if output file specified
-                    if (stateOut != null) {
-                        try {
-                            saveState(suspended, stateOut, stateFormat);
-                            System.out.println("State saved to: " + stateOut);
-                        } catch (Exception e) {
-                            System.err.println("Error saving state: " + e.getMessage());
-                            return EX_ERROR;
-                        }
-                    }
-                    return EX_TEMPFAIL;  // Suspended
-                }
-            }
-
-            if (result != null && !result.isNull()) {
-                System.out.println("Result: " + result);
-            }
-            return EX_OK;
-
-        } catch (IOException e) {
-            System.err.println("Error: " + e.getMessage());
-            return EX_ERROR;
-        } catch (Exception e) {
-            System.err.println("Error: " + e.getMessage());
-            e.printStackTrace();
-            return EX_ERROR;
-        }
+        var source = Source.newBuilder("relang", sourceCode, "embedded.re").buildLiteral();
+        var builder = Context.newBuilder("relang").allowAllAccess(true).option("engine.WarnInterpreterOnly", "false");
+        return FileRunner.execute(source, builder, stateIn, stateOut, stateFormat);
     }
 
     private static String loadEmbeddedSource() throws IOException {
@@ -152,35 +96,6 @@ public class EmbeddedRunner {
                 }
                 return sb.toString();
             }
-        }
-    }
-
-    private static SuspendedResult loadState(String path, String format) throws IOException {
-        Path stateFile = Path.of(path);
-        if (!Files.exists(stateFile)) {
-            throw new IOException("State file not found: " + path);
-        }
-
-        if (format.equals("protobuf")) {
-            byte[] bytes = Files.readAllBytes(stateFile);
-            try {
-                return SuspendedResult.fromProtoBytes(bytes);
-            } catch (InvalidProtocolBufferException e) {
-                throw new IOException("Invalid protobuf state file: " + e.getMessage());
-            }
-        } else {
-            String json = Files.readString(stateFile);
-            return SuspendedResult.fromJson(json);
-        }
-    }
-
-    private static void saveState(SuspendedResult state, String path, String format) throws IOException {
-        Path stateFile = Path.of(path);
-
-        if (format.equals("protobuf")) {
-            Files.write(stateFile, state.toProtoBytes());
-        } else {
-            Files.writeString(stateFile, state.toJson());
         }
     }
 

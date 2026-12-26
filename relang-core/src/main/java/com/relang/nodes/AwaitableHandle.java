@@ -26,6 +26,52 @@ public class AwaitableHandle implements TruffleObject, Serializable {
     private final long createdAt;
     private Status status;
     private Object result;
+    private long resolvedAt;
+    private long sequence;
+    private long observations;
+    private long resolutionOrder;
+    private boolean cancellationRequested;
+
+    public long resolutionOrder() { return resolutionOrder; }
+    public boolean cancellationRequested() { return cancellationRequested; }
+    void requestCancellation() { cancellationRequested = true; }
+
+    public long observations() { return observations; }
+    void restoreObservations(long count) { observations = count; }
+
+    /** Count workflow reads separately from host inspection and provider deliveries. */
+    public Object observe() {
+        if (isPending()) throw new IllegalStateException("Pending handle");
+        observations = Math.incrementExact(observations);
+        return result;
+    }
+    private AwaitableTable owner;
+    private Operation operation = Operation.local();
+
+    public long resolvedAt() { return resolvedAt; }
+    public long sequence() { return sequence; }
+    public Operation operation() { return operation; }
+    public AwaitableTable owner() { return owner; }
+    void attach(AwaitableTable table, long sequence, Operation operation) {
+        this.owner = table;
+        this.sequence = sequence;
+        this.operation = operation;
+    }
+
+    public Object member(String name) {
+        return switch (name) {
+            case "id" -> id;
+            case "createdAt" -> new ReLangTimestamp(createdAt);
+            case "isResolved" -> !isPending();
+            case "isSucceeded" -> isResolved();
+            case "isFailed" -> isFailed();
+            case "resolvedAt" -> isPending() ? ReLangNone.SINGLETON : new ReLangTimestamp(resolvedAt);
+            case "data" -> isResolved() ? result : ReLangNone.SINGLETON;
+            case "failure" -> isFailed() ? result : ReLangNone.SINGLETON;
+            case "awaitables" -> new ReLangProduct(operation.children().stream().map(owner::get).toArray());
+            default -> throw new IllegalArgumentException("Unknown awaitable member " + name);
+        };
+    }
 
     public AwaitableHandle() {
         this.id = UUID.randomUUID().toString();
@@ -50,18 +96,32 @@ public class AwaitableHandle implements TruffleObject, Serializable {
     public boolean isFailed() { return status == Status.FAILED; }
 
     public void resolve(Object value) {
-        this.status = Status.RESOLVED;
-        this.result = value;
+        if (value instanceof ReLangFailure failure) fail(failure);
+        else complete(Status.RESOLVED, value);
     }
 
     public void fail(Object failure) {
-        this.status = Status.FAILED;
-        this.result = failure;
+        if (!(failure instanceof ReLangFailure)) throw new IllegalArgumentException("Expected Failure");
+        complete(Status.FAILED, failure);
     }
 
-    /** Sets the result read from a saved state, leaving the saved status unchanged. */
-    void restoreResult(Object result) {
+    private void complete(Status terminal, Object value) {
+        if (!isPending() || operation.uncertain()) throw new IllegalStateException("Handle cannot transition");
+        if (value == null || StateValueCodec.findUnsupported(value, owner) != null) throw new IllegalArgumentException("Invalid resolution");
+        status = terminal;
+        result = value;
+        resolvedAt = owner == null ? System.currentTimeMillis() : owner.now();
+        if (owner != null) {
+            resolutionOrder = owner.nextResolutionOrder();
+            owner.transitioned(this);
+        }
+    }
+
+    void restoreResult(Object result, long time, long order) {
+        resolutionOrder = order;
+        if (owner != null) owner.restoreResolutionOrder(order);
         this.result = result;
+        this.resolvedAt = time;
     }
 
     @ExportMessage

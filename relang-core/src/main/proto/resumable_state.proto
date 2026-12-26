@@ -22,8 +22,13 @@ message LocalValue {
     string failure_message = 12;
     ProductValue product_value = 13;
     RecordValue record_value = 14;
+    // Concrete failure variant with its declared fields and FailureMeta.
+    RecordValue failure = 15;
+    ListValue list_value = 16;
   }
 }
+
+message ListValue { repeated LocalValue elements = 1; }
 
 // A product value, such as (42 & "ok")
 message ProductValue {
@@ -58,6 +63,13 @@ message AwaitableHandleProto {
   string status = 3;  // PENDING, RESOLVED, FAILED
   // Result value (for resolved/failed awaitables)
   optional LocalValue result = 4;
+  optional int64 resolved_at = 5;
+  OperationProto operation = 6;
+  int64 sequence = 7;
+  int64 observations = 8;
+  // A single timer tick can resolve several handles with the same order.
+  int64 resolution_order = 9;
+  bool cancellation_requested = 10;
 }
 
 // The complete resumable state (call stack)
@@ -74,4 +86,48 @@ message ResumableStateProto {
 
   // ID of the awaitable that caused the last suspension
   optional string awaited_handle_id = 4;
+  SnapshotHeader header = 5;
+  bytes checksum = 6;
+  repeated SignalProto signals = 7;
+  optional LocalValue terminal_result = 8;
+}
+
+message SnapshotHeader {
+  int32 snapshot_version = 1;
+  string backend = 2;
+  string frame_layout = 3;
+  string code_version = 4;
+  string binding_version = 5;
+  string execution_id = 6;
+  int64 created_at = 7;
+  int64 state_version = 8;
+  int64 captured_at = 9;
+  string lifecycle = 10;
+  bytes continuation_hash = 11;
+  optional string parent_execution_id = 12;
+}
+
+message OperationProto {
+  string kind = 1;
+  string name = 2;
+  optional LocalValue argument = 3;
+  int64 deadline = 4;
+  int32 max_attempts = 5;
+  repeated string children = 6;
+  string winner = 7;
+  repeated AttemptProto attempts = 8;
+}
+
+message AttemptProto {
+  string id = 1;
+  int64 started_at = 2;
+  string outcome = 3;
+  string evidence = 4;
+}
+
+message SignalProto {
+  string id = 1;
+  string type = 2;
+  LocalValue value = 3;
+  string consumed_by = 4;
 }

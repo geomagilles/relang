@@ -5,9 +5,8 @@ import com.relang.diagnostics.DiagnosticCodes;
 import com.relang.diagnostics.ReLangDiagnostic;
 import com.relang.diagnostics.SourceRange;
 import com.relang.parser.ReLangSyntaxException;
-import com.relang.parser.ReLangTruffleParser;
+import com.relang.parser.ReLangTypeCheckException;
 import com.relang.parser.ReLangTypeChecker;
-import com.relang.parser.TypeError;
 
 import java.util.List;
 
@@ -29,10 +28,10 @@ final class ReLangDiagnosticsEngine {
             var sourceName = uri == null || uri.isBlank() ? "<memory>" : uri;
             var source = Source.newBuilder("relang", sourceText, sourceName).build();
 
-            var tree = ReLangTruffleParser.parseAntlr(source);
-            var checker = new ReLangTypeChecker();
-            var typeErrors = checker.check(tree);
-            return typeErrors.stream().map(TypeError::toDiagnostic).toList();
+            ReLangTypeChecker.parseAndCheck(source);
+            return List.of();
+        } catch (ReLangTypeCheckException typeException) {
+            return typeException.getDiagnostics();
         } catch (ReLangSyntaxException syntaxException) {
             return syntaxException.getDiagnostics();
         } catch (Exception e) {

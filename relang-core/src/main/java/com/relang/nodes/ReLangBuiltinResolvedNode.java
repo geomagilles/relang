@@ -24,13 +24,7 @@ public final class ReLangBuiltinResolvedNode extends RootNode {
             throw new ReLangTypeError(this, RuntimeDiagnostics.resolvedArity(args.length));
         }
 
-        var handle = new AwaitableHandle();
-        handle.resolve(args[0]);
-
-        var context = ReLangContext.get(this);
-        context.getAwaitableTable().register(handle);
-
-        return handle;
+        return ReLangContext.get(this).getAwaitableTable().resolved(args[0]);
     }
 
     @Override

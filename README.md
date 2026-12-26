@@ -213,6 +213,7 @@ Options:
   --state-out <file>    Save state when checkpoint is hit
   --state-format <fmt>  State format: json (default) | protobuf
   --inspect             Enable Chrome DevTools debugger
+  --inspect.port <n>    Inspector port (default 4711, use 0 for a free port)
   --help, -h            Show help
 
 Exit codes:
@@ -220,6 +221,10 @@ Exit codes:
   1   Runtime or parse error
   75  Suspended at checkpoint (state saved)
 ```
+
+The AST is the default interpreter. See [debugging a program](relang-core/README.md#debugging-a-program)
+for inspector and backend selection examples. The [benchmarks](benchmarks/README.md)
+compare startup, throughput, checkpoint size and restore latency on both backends.
 
 ## Architecture
 
