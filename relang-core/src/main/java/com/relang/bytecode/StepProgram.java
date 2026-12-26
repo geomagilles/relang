@@ -69,6 +69,8 @@ public final class StepProgram {
 
     /** Wire entry point used directly by the shared library. */
     public byte[] step(byte[] request) {
+        // Match the native boundary even when parsing would discard duplicate fields.
+        checkRequestSize(request.length);
         try {
             return step(StepRequest.parseFrom(request)).toByteArray();
         } catch (InvalidProtocolBufferException e) {
@@ -78,9 +80,7 @@ public final class StepProgram {
 
     /** Throws {@link StepException} without a new state when the request cannot be applied. */
     public StepResponse step(StepRequest request) {
-        if (request.getSerializedSize() > MAX_REQUEST_BYTES) {
-            throw new StepException(TOO_LARGE, "Step request exceeds " + MAX_REQUEST_BYTES + " bytes");
-        }
+        checkRequestSize(request.getSerializedSize());
         var start = request.hasStart();
         if (start == request.hasState() || request.getEventCase() == StepRequest.EventCase.EVENT_NOT_SET) {
             throw new StepException(INVALID_REQUEST, "Expected a start without state or an event with state");
@@ -129,6 +129,12 @@ public final class StepProgram {
             throw new StepException(PROGRAM_FAILED, describe(e), e);
         }
         return response(next, actions);
+    }
+
+    private static void checkRequestSize(int size) {
+        if (size > MAX_REQUEST_BYTES) {
+            throw new StepException(TOO_LARGE, "Step request exceeds " + MAX_REQUEST_BYTES + " bytes");
+        }
     }
 
     private static String describe(RuntimeException e) {
