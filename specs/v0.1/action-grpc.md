@@ -15,7 +15,7 @@ The `grpc` family provides typed RPC calls to gRPC services.
 - Metadata support (headers/trailers)
 - Generated clients from protobuf
 
-This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout or effective cancellation can produce `ActionTimedOut` or `ActionCanceled` once any [delivery uncertainty](relang-actions-proposal.md#91-resume-semantics) has cleared. A timer winning an `or` race returns a `Timestamp`. If both branches fail, handle `OrFailed`.
+This guide follows the [action contract](relang-actions-proposal.md). Plain text blocks describe built-in interfaces and generated bindings. ReLang blocks are source fragments. A runtime timeout or effective cancellation can produce `ActionTimedOut` or `ActionCanceled` once any [delivery uncertainty](relang-actions-proposal.md#91-resume-semantics) has cleared. A timer winning an `or` race returns a `Timestamp` and leaves the action running until the workflow calls `cancel()`. If both branches fail, handle `OrFailed`.
 
 ---
 
@@ -112,19 +112,19 @@ action family userService : grpc {
 ### Generated Client Usage
 
 ```relang statements
-let user = await userService.getUser(GetUserRequest { userId: "123" })!
+let user = try await userService.getUser(GetUserRequest { userId: "123" })
 ```
 
 ### With Options
 
 ```relang statements
-let user = await userService.getUser(
+let user = try await userService.getUser(
     GetUserRequest { userId: "123" },
     GrpcOptions {
         metadata: { "x-request-id": requestId },
         deadline: 5s
     }
-)!
+)
 ```
 
 ### Options Type
@@ -156,7 +156,7 @@ type GetUserResponse {
 ```
 
 ```relang statements
-let resp: GetUserResponse = await userService.getUser.withMetadata(request)!
+let resp: GetUserResponse = try await userService.getUser.withMetadata(request)
 let user = resp.data
 let metadata = resp.metadata
 ```
@@ -166,13 +166,13 @@ let metadata = resp.metadata
 Use serialized request bytes when no generated client is available.
 
 ```relang statements
-let response: Bytes = await grpc.call(
+let response: Bytes = try await grpc.call(
     target: "users.example.com:443",
     service: "users.UserService",
     method: "GetUser",
     request: encodedRequest,
     options: options
-)!
+)
 ```
 
 Prefer the generated client for compile-time request checks.
@@ -184,7 +184,7 @@ Prefer the generated client for compile-time request checks.
 ### Simple Unary Call
 
 ```relang statements
-let user = await userService.getUser(GetUserRequest { userId: id })!
+let user = try await userService.getUser(GetUserRequest { userId: id })
 ```
 
 ### Timeout Pattern (v0.1 Core)
@@ -201,10 +201,10 @@ match winner {
 ### Parallel Calls
 
 ```relang statements
-let (user & orders) = (await (
+let (user & orders) = try await (
     userService.getUser(GetUserRequest { userId: id }) and
     orderService.listOrders(ListOrdersRequest { userId: id })
-))!
+)
 ```
 
 ### Error Handling
@@ -232,11 +232,11 @@ match await userService.getUser(request) {
 
 ```relang statements
 // Coordinate across services
-let (user & account & preferences) = (await (
+let (user & account & preferences) = try await (
     userService.getUser(userReq) and
     accountService.getAccount(accountReq) and
     preferencesService.get(prefReq)
-))!
+)
 ```
 
 ---

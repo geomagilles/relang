@@ -20,7 +20,7 @@ let b: Int = -17
 let c: Int = 1_000_000
 ```
 
-Arithmetic supports `+`, `-`, `*`, `/` and `%`. Integer division truncates toward zero. A nonzero remainder has the sign of the dividend. Overflow, including negation of the minimum value, and division or remainder by zero propagate `ValueFailed` with `operation = "arithmetic"`. See [integer boundaries](relang-operators-proposal.md#integer-boundaries).
+Arithmetic supports `+`, `-`, `*`, `/` and `%`. Integer division truncates toward zero. A nonzero remainder has the sign of the dividend. Overflow, including negation of the minimum value, and division or remainder by zero panic. The [safe forms](relang-operators-proposal.md#23-safe-arithmetic) such as `/?` return `none` instead. See [integer boundaries](relang-operators-proposal.md#integer-boundaries).
 
 `Int.parse(s)` returns `Int?`. Invalid text and integers outside the signed 64-bit range produce `none`, allowing the caller to handle bad input as ordinary data.
 
@@ -32,7 +32,7 @@ let tooLarge: Int? = Int.parse("9223372036854775808")  // none
 
 ### 2.2 `Float`
 
-A `Float` is an IEEE 754 binary64 value. Floating-point operations use IEEE 754 behavior, including signed infinities and NaN. For example, `1.0 / 0.0` produces positive infinity and `0.0 / 0.0` produces NaN. Neither propagates an integer arithmetic failure.
+A `Float` is an IEEE 754 binary64 value. Floating-point operations use IEEE 754 behavior, including signed infinities and NaN. For example, `1.0 / 0.0` produces positive infinity and `0.0 / 0.0` produces NaN. Neither panics, and the safe forms return the same values.
 
 ```relang statements
 let x: Float = 3.14
@@ -42,7 +42,7 @@ let z: Float = 1.0e6
 
 Mixed numeric arithmetic and comparisons, including `==` and `!=`, promote the `Int` operand to `Float`. Large integers may lose precision. The remainder operator `%` requires two integers.
 
-The reverse conversion `x as Int` on a `Float` returns `Int | Failure`. Only finite, integral values in the signed 64-bit range convert successfully. A fractional value produces `ValueFailed` with operation `"convert"`. See [type conversion](relang-operators-proposal.md#81-type-conversion-as).
+The reverse conversion `x as Int` on a `Float` returns `Int` and panics unless the value is finite, integral and in the signed 64-bit range. `x as? Int` returns `none` for such a value. See [type conversion](relang-operators-proposal.md#81-type-conversion-as).
 
 ## 3. Scalars
 

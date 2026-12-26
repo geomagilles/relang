@@ -260,7 +260,7 @@
 - Description: Implement Failure variants, shared metadata and validation.
 - Steps:
   1. Define `Failure`, `FailureMeta`, `ExecutionRef` and `CancellationReason`.
-  2. Reject invalid family/error pairs, absent aggregate source IDs and cyclic child chains.
+  2. Reject invalid family/error pairs, absent aggregate source IDs or causes and cyclic causal trees.
   3. Preserve every variant through serialization.
 - Acceptance criteria:
   - Invalid failures are rejected.
@@ -273,10 +273,10 @@
 - Steps:
   1. Persist the composite and original branch references.
   2. Resolve `or` on first success and `and` on failure or complete success.
-  3. Preserve the tuple returned by `awaitables()` in source order.
+  3. Commit `AndFailed.cause` and `OrFailed.causes` in source order. Cancel no operand.
 - Acceptance criteria:
   - An all-failed race returns `OrFailed`.
-  - A failed join returns `AndFailed` with inspectable sibling handles.
+  - A failed join returns `AndFailed` with its cause. The original sibling handles remain usable.
 - Dependances: RL-S6-501.
 - Estimation: 1.5 j.
 
@@ -311,7 +311,7 @@
 - Steps:
   1. Implement `spawn` with stable child identity and `parentId`.
   2. Add an injectable scheduler and retry a launch.
-  3. Reject handle transfers and request child cancellation when the owner terminates.
+  3. Reject handle transfers and request child cancellation when the owner fails, is canceled or panics.
 - Acceptance criteria:
   - Duplicate launch reattaches to the same child.
   - Distinct launches have distinct identities.

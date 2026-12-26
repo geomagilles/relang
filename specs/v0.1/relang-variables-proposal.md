@@ -6,7 +6,7 @@
 
 ## 1. Overview
 
-Declare local variables with `let`. Reassignment changes the value bound to a local name while preserving its static type. User-defined record fields remain immutable.
+Declare an immutable binding with `let` and a reassignable one with `var`. Reassignment changes the value bound to a `var` while preserving its static type. User-defined record fields remain immutable.
 
 ## 2. Declarations
 
@@ -28,36 +28,40 @@ let email: String? = none
 ## 3. Reassignment
 
 ```relang statements
-let count = 0
+var count = 0
 count = count + 1
 
-let n: Int = 1
+var n: Int = 1
 n = 2
-// n = "x"  // Compile error. Expected Int.
+// n = "x"      // Compile error. Expected Int.
+
+let limit = 10
+// limit = 20   // Compile error. `let` bindings are immutable.
 ```
+
+Function parameters and loop iteration bindings are immutable. The compiler warns when a `var` is never reassigned. Use `const` for [compile-time constants](relang-modules-proposal.md#101-no-implicit-initialization).
 
 Reassignment also works with immutable collections. Keep the updated collection by rebinding the local variable.
 
 ```relang statements
-let names: [String] = []
+var names: [String] = []
 names = names.append("Alice")
 ```
 
-For handles the compiler checks the entire binding for reassignment. Any reassignment loses the [handle shape](relang-types-proposal.md#44-handle-shape) from the declaration onward, even before the first assignment to that variable. Shadowing introduces a separate binding.
+A `let` bound to a handle always names the same operation, even as that operation moves from pending to resolved. A `var` can name different operations over time. Either way, the current handle exposes its [identity and creation time](relang-awaitables-proposal.md#33-identity-and-metadata).
 
 ```relang statements
 let original = timer(1s)
-let current = original
-let id = original.id
+var current = original
+let same = current == original       // true
 current = original or timer(2s)
+let changed = current != original    // true
 let result = await current
 ```
 
-Both values of `current` have type `*Timestamp`. The compiler rejects `current.id` before the reassignment and `current.awaitables()` afterwards. The original binding retains its primitive shape.
-
 ## 4. Shadowing
 
-A new `let` inside a nested scope introduces a fresh binding. Its initializer still sees the outer binding. The outer value remains unchanged after the block.
+A new `let` or `var` inside a nested scope introduces a fresh binding. Its initializer still sees the outer binding. The outer value remains unchanged after the block.
 
 ```relang statements
 let x = 10
@@ -82,7 +86,7 @@ let u = User { id: "u1", name: "Alice" }
 let u2 = User { id: u.id, name: "Bob" }
 ```
 
-## 6. Destructuring with `let`
+## 6. Destructuring
 
 Use a [tuple pattern](relang-tuples-proposal.md) when the value has a known product type.
 
@@ -106,10 +110,10 @@ match result {
 }
 ```
 
-To propagate a failure instead of handling it locally, use `await e!`.
+To propagate a failure instead of handling it locally, use `try await e`. The enclosing function's return type must admit `Failure`.
 
 ```relang statements
-let resp = await http.get(url)!
+let resp = try await http.get(url)
 ```
 
 ## 8. Scope and recovery
@@ -122,7 +126,7 @@ Prefer descriptive names. Keep shadowing local to short blocks. Use immutable up
 
 ## 10. Summary
 
-- `let` introduces a local binding.
+- `let` introduces an immutable binding and `var` a reassignable one.
 - Assignment keeps the binding's type.
 - Record fields and collection elements are immutable.
 - Snapshots preserve local state for recovery.

@@ -94,7 +94,7 @@ Example:
 
 ```relang statements
 let joined = getUser() and getOrders()
-let (user & orders) = (await joined)!
+let (user & orders) = try await joined
 ```
 
 `and` does not introduce a separate tuple model; it reuses the same product type.

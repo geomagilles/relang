@@ -36,7 +36,16 @@ let last = items[-1]
 let maybeFirst = items[0]?
 ```
 
-Indices start at zero. Negative indices count from the end. Use `items[i]?` to get `none` when the index is outside the list. The unchecked form requires an in-range index for portable behavior.
+Indices start at zero. Negative indices count from the end. `items[i]` panics when the index is outside the list. Use `items[i]?` to get `none` instead. Slices follow the same rule.
+
+```relang statements
+let items = [10, 20, 30]
+let last = items[-1]?         // 30
+let missing = items[3]?       // none
+let subset = items[1..10]?    // none
+```
+
+The safe forms accept an optional list, index or bound and evaluate every operand. `items[i]?.name` is a strict index followed by optional navigation. Write `(items[i]?)?.name` for a safe index.
 
 ### 3.3 Immutable construction
 
@@ -56,7 +65,7 @@ let exists = xs.any { x -> x == target }
 let allOk = xs.all { x -> x >= 0 }
 ```
 
-Each operation invokes its [inline lambda](relang-lambdas-proposal.md#7-built-in-operations) once per visited element in input order. Each invocation returns before the next begins. An action it starts may still be running. A propagated failure stops iteration immediately.
+Each operation invokes its [inline lambda](relang-lambdas-proposal.md#7-built-in-operations) once per visited element in input order. Each invocation returns before the next begins. An action it starts may still be running. A panic stops iteration and terminates the execution.
 
 | Operation | Stop at the first element where | Result there | Result if none, including empty input |
 |---|---|---|---|
@@ -115,7 +124,7 @@ Create the handles up front and observe each one outside the lambda. The [canoni
 ```relang program
 fn failedRequests(urls: [String]): [Int & Failure] {
     let tasks = urls.map { url -> http.get(url) }
-    let errors: [Int & Failure] = []
+    var errors: [Int & Failure] = []
     for (index & task) in tasks.enumerate() {
         match await task {
             response: HttpResponse -> unit
@@ -130,7 +139,18 @@ fn failedRequests(urls: [String]): [Int & Failure] {
 
 Calls can overlap. Results are collected in input order, so an earlier slow request may delay observation of a later success. An empty input returns an empty list. A failed request contributes a `Failure` value without canceling its siblings. The loop can suspend at each unresolved handle. No fixed checkpoint count follows from the batch size.
 
-For a fixed number of handles, use the binary [coordination operators](relang-awaitables-proposal.md). The `and` result is a product and the `or` result is a union. Neither operator takes a list argument.
+To observe results as they complete, use collection `await`. To limit concurrent work, use `mapAwait`.
+
+```relang statements
+let tasks = urls.map { url -> http.get(url) }
+let firstTen = tasks.await(10)          // ten completions, every request started
+let all = tasks.await()                 // every distinct handle, in completion order
+let bounded = urls.mapAwait(10) { url -> http.get(url) }
+```
+
+Both return resolved handles, including unsuccessful ones, in durable completion order. Each distinct handle appears once. The position of a result therefore says nothing about its input. Without a limit, `urls.mapAwait { fetch(it) }` is equivalent to `urls.map { fetch(it) }.await()`. The [canonical rules](relang-spec-v0.1-canonique.md#68-selection-and-bounded-batches) list the details still open for a limited batch.
+
+For a fixed number of handles, use the binary [coordination operators](relang-awaitables-proposal.md). The `and` result is a product and the `or` result is a union. Neither operator takes a list argument. No form cancels the remaining handles. Use `tasks.cancel()`.
 
 ## 9. Maps
 

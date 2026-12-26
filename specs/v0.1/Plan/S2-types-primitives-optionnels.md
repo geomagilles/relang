@@ -76,7 +76,7 @@ Negative:
 
 - assign `none` to non-optional type.
 - comparison of unrelated types, such as `42 == "42"`.
-- reject out-of-range literals. Test overflow, division by zero and remainder by zero as runtime failures under S6.
+- reject out-of-range literals. Test overflow, division by zero and remainder by zero as panics under S6.
 - non-bool `if` condition.
 
 ## Risks and Safeguards

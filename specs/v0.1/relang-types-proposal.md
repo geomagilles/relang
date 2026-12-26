@@ -63,7 +63,7 @@ let v: Int | String = 42
 
 ### 4.2 Union normalization
 
-Expand aliases and optionals, flatten nested unions, remove duplicate alternatives and ignore declaration order when comparing types. A union with a single remaining alternative is that type. For example, awaiting a `*(T | Failure)` handle produces `T | Failure`. The failure alternative is preserved exactly once, and `!` still propagates it. Do not apply arithmetic promotion to merge distinct alternatives.
+Expand aliases and optionals, flatten nested unions, remove duplicate alternatives and ignore declaration order when comparing types. A union with a single remaining alternative is that type. For example, awaiting a `*(T | Failure)` handle produces `T | Failure`. The failure alternative is preserved exactly once, and `try` still propagates it. Do not apply arithmetic promotion to merge distinct alternatives.
 
 | Written type | Equivalent type |
 |---|---|
@@ -76,18 +76,18 @@ An exhaustive `match` must cover every remaining alternative. A wildcard covers 
 
 ### 4.3 Race results
 
-Given `a: *T` and `b: *T`, `await (a or b)` has type `T | Failure`. The result carries no branch index. If callers need the winning source, have each branch return a distinct record before composing the handles.
+Given `a: *T` and `b: *T`, `await (a or b)` has type `T | Failure`. The result carries no branch index. Within one execution, [select the original handles](relang-awaitables-proposal.md#34-selecting-from-a-list) and compare them with `==`. If the winning source must travel with the value, have each branch return a distinct record before composing the handles.
 
 ```relang program
 type Primary { response: HttpResponse }
 type Backup { response: HttpResponse }
 
-fn fetchPrimary(url: String): Primary {
-    Primary { response: await http.get(url)! }
+fn fetchPrimary(url: String): Primary | Failure {
+    Primary { response: try await http.get(url) }
 }
 
-fn fetchBackup(url: String): Backup {
-    Backup { response: await http.get(url)! }
+fn fetchBackup(url: String): Backup | Failure {
+    Backup { response: try await http.get(url) }
 }
 
 fn fetch(url: String, mirror: String): Primary | Backup | Failure {
@@ -99,39 +99,18 @@ fn fetch(url: String, mirror: String): Primary | Backup | Failure {
 
 A timer also resolves to a value, a `Timestamp`. Tag a task returning `Timestamp` before racing it against a timer if the distinction matters. Handle aggregate failure separately from either success.
 
-### 4.4 Handle shape
+### 4.4 Handles
 
-The type `*T` determines what `await` returns. The compiler tracks additional information about how a handle was created to check member access.
-
-| Expression | Known shape | Additional members |
-|---|---|---|
-| Direct action, `timer`, `receive` or `spawn` | Primitive | `id` and `createdAt` |
-| Direct awaitable `and` or `or` | Composite with ordered operand types | `awaitables()` |
-| Arbitrary `*T` | Unknown | None |
-
-All three support `await` and [status inspection](relang-lifecycle-proposal.md#2-read-only-inspection). Parentheses preserve shape. An inferred local keeps a known shape through direct aliasing if the binding is [never reassigned](relang-variables-proposal.md#3-reassignment).
-
-An explicit type annotation, a parameter, a user function's return value, a merge of branches or extraction from a collection, record or tuple loses this information. A direct alias cannot recover lost shape. This restriction applies even if every branch creates a timer. It affects member access only. The handle still refers to the same runtime operation. See the [timer and race examples](relang-awaitables-proposal.md#33-introspection-and-dynamic-batches).
-
-Even when the operands have unknown shapes, a direct composition has a known shape. Here the compiler knows that `parts` holds two timestamp handles. Both still support the common operations.
+The type `*T` determines what `await` returns. Every handle also supports `id`, `createdAt`, [status inspection](relang-lifecycle-proposal.md#2-read-only-inspection), `cancel()` and identity comparison. Annotations, parameters, function results, branch merges and collection extraction preserve all of these.
 
 ```relang program
-fn inspect(a: *Timestamp, b: *Timestamp): Bool {
-    let race = a or b
-    let parts = race.awaitables()
-    let (left & right) = parts
-    left.isResolved() and right.isResolved()
+fn sameOperation(a: *Timestamp, b: *Timestamp): Bool {
+    log(a.id)
+    return a == b
 }
 ```
 
-```relang
-let annotated: *Timestamp = timer(1s)
-let merged = if flag { timer(2s) } else { timer(3s) }
-let tasks = [timer(4s)]
-annotated.id         // Compile error. Explicit annotation.
-merged.createdAt     // Compile error. Branch merge.
-tasks[0].id          // Compile error. Extracted element.
-```
+The type does not reveal whether a handle is a composite, and no operation returns its operands. Keep the original handles to inspect branches.
 
 ## 5. Structural equality
 
@@ -144,7 +123,7 @@ Point { x: 1, y: 2 } == Point { x: 1, y: 2 }   // true
 Point { x: 1, y: 2 } == Point { x: 1, y: 3 }   // false
 ```
 
-See [equality](relang-equality-proposal.md) for numeric widening, variant comparison, metadata and restrictions on handles.
+See [equality](relang-equality-proposal.md) for numeric widening, variant comparison, failure metadata and handle identity.
 
 ## 6. Domain outcomes and failures
 

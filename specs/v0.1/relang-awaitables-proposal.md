@@ -11,7 +11,9 @@ let pause: *Timestamp = timer(5s)
 let approval: *Approval = receive<Approval>()
 ```
 
-The operations start logically at creation. The runtime can defer physical dispatch for scheduling or quota reasons. It first commits the handle, its inputs, its identity and the continuation atomically. Each primitive ID derives from the execution ID and a persistent creation ordinal. A composite has an internal reference for recovery and failure inspection. The explicit annotations above expose only the common handle operations described in [Lifecycle](relang-lifecycle-proposal.md).
+The operations start logically at creation. The runtime can defer physical dispatch for scheduling or quota reasons. It first commits the handle, its inputs, its identity and the continuation atomically. Each ID derives from the execution ID and a persistent creation ordinal. A composite has its own ID.
+
+A call used as a statement may discard its handle. `sendEmail(user)` starts the operation and moves on, with no diagnostic. The execution still owns the work.
 
 A local list of handles can survive a suspension because the snapshot stores references to the execution's awaitable table. Handles cannot cross a `spawn` or external-action boundary, including inside another value. See [checkpoint eligibility](relang-types-proposal.md#7-checkpoint-eligibility).
 
@@ -25,7 +27,7 @@ match result {
 }
 ```
 
-To propagate a failure unchanged, use `await request!` or `(await request)!`. A repeated await observes the same recorded outcome. At an unresolved await the runtime checkpoints before suspension. [Lifecycle](relang-lifecycle-proposal.md) describes the ordering of status reads, resolution and recovery.
+To propagate a failure unchanged, use `try await request`. A repeated await observes the same recorded outcome. At an unresolved await the runtime checkpoints before suspension. [Lifecycle](relang-lifecycle-proposal.md) describes the ordering of status reads, resolution and recovery.
 
 ## 3. Coordination
 
@@ -40,10 +42,10 @@ Both coordination operators evaluate their operands eagerly from left to right. 
 
 ```relang statements
 let joined = t1 and t2 and t3
-let (a & b & c) = await joined!
+let (a & b & c) = try await joined
 ```
 
-The result follows [tuple rules](relang-tuples-proposal.md). After a failure, pending siblings receive best-effort cancellation requests. Their handles can still be pending when the composite resolves. The original handles expose complete outcomes once each sibling settles.
+The result follows [tuple rules](relang-tuples-proposal.md). The first failure resolves the composite as `AndFailed` with that failure in `cause`. Pending siblings keep running and may satisfy another expression that shares them. The original handles expose their outcomes once each sibling settles.
 
 ### 3.2 Racing operands
 
@@ -51,45 +53,84 @@ The result follows [tuple rules](relang-tuples-proposal.md). After a failure, pe
 let raced = primary or fallback
 match await raced {
     v: Data -> use(v)
-    failed: OrFailed -> {
-        let (first & second) = raced.awaitables()
-        inspectFailures(first.failure(), second.failure())
-    }
+    failed: OrFailed -> inspectFailures(failed.causes)
     f: Failure -> handleFailure(f)
 }
 ```
 
-A winner fixes the composite result and triggers best-effort cancellation of pending losers. If both operands have the same success type, the value does not identify its source. Use distinct result records when origin matters, as in [same-type timer races](relang-timers-proposal.md#4-same-type-races).
+A winner fixes the composite result. Pending losers keep running. Call `raced.cancel()` after the wait to stop them. If both operands have the same success type, the value does not identify its source. Select the original handles as in §3.4 when origin matters.
 
-### 3.3 Introspection and dynamic batches
+### 3.3 Identity and metadata
 
-`AndFailed` and `OrFailed` carry `meta.sourceId` pointing to the composite. Keep the composite handle in scope to call `awaitables()` for its typed tuple of original handles in source order. The helper requires a statically known branch shape.
-
-A direct action, timer, receive or spawn expression has a known primitive handle. A coordination expression has a known composite with a fixed branch shape. Only the former exposes `id` and `createdAt`. Only the latter exposes `awaitables()`. An inferred `let` that is never reassigned preserves this information, including through direct aliases.
+Every handle exposes an immutable `id` and `createdAt`, including composites and handles received through a parameter, an annotation or a collection. `==` and `!=` compare handles by logical identity, also after recovery.
 
 ```relang statements
-let pause = timer(1s)
-let alias = pause
-let timerId = alias.id
-let race = pause or timer(2s)
-let (first & second) = race.awaitables()
+let a = fetchUser(42)
+let b = fetchUser(42)
+let c = a
+let same = a == c           // true
+let distinct = a != b       // true, two operations
+let x = a or b
+let y = a or b
+let separate = x != y       // true, two compositions
 ```
 
-Both `pause` and `race` have type `*Timestamp`. An explicit type annotation, parameter, user function result, control-flow merge or extraction from a container leaves only the common handle operations. Reassignment anywhere in a binding's scope removes the extra information for that binding throughout its scope. These restrictions preserve the underlying handle identity.
-
-```relang
-fn identify(t: *Timestamp): String = t.id  // Compile error. The caller could pass a race.
+```relang program
+fn identify(t: *Timestamp): String = t.id
 ```
 
-```relang
-let item = timer(1s)
-let id = item.id                  // Compile error. This binding is reassigned below.
-item = timer(2s) or timer(3s)
-let typed: *Timestamp = timer(1s) or timer(2s)
-let parts = typed.awaitables()    // Compile error. The annotation hides branch shape.
+A composite handle does not expose its operands. Retain the original handles to inspect branches individually. An aggregate failure carries its [causes](relang-failures-proposal.md#23-composite-causes).
+
+### 3.4 Selecting from a list
+
+Collection `await` suspends until it can return original resolved handles. The [canonical rules](relang-spec-v0.1-canonique.md#68-selection-and-bounded-batches) define counts, ordering and predicates.
+
+```relang statements
+let winner = [primary, backup].await(1)[0]
+if winner == primary {
+    return handlePrimary(await primary)
+}
+return handleBackup(await backup)
 ```
 
-For a dynamic list, create each handle first and then await each element in a loop. The [batch example](relang-collections-proposal.md#8-dynamic-batches) shows how to retain partial successes. Binary coordination operators take individual handles.
+| Event sequence | `primary or backup` | `[primary, backup].await(1)` |
+|---|---|---|
+| Primary succeeds first | Primary value | Primary handle |
+| Primary fails, then backup succeeds | Backup value | Failed primary handle, as soon as it resolves |
+| Both fail | `OrFailed` | First failed handle |
+
+Pass a predicate to require a business condition. The result becomes optional.
+
+```relang statements
+let first = tasks.await(1)
+let successes = tasks.await(4) { it.isSucceeded() }
+let unanimous = reviews.await { it.data()?.approved ?? false }
+```
+
+With five tasks, a second failure leaves at most three possible successes, so `successes` becomes `none` immediately while other tasks are still pending. Results follow durable completion order. Iterate the original list to restore input order.
+
+Selection never cancels work. The following steps are separate, and a crash or an event can occur between them.
+
+```relang statements
+let waits = [firstApproval, secondApproval]
+let winner = waits.await(1)[0]
+waits.cancel()
+```
+
+A list that mixes success types, such as a request and a timer, depends on [ADR 10.3](design-decisions.md#adr-103--widen-the-result-type-of-a-handle-without-changing-identity). Use `or` for that case in this draft.
+
+### 3.5 Bounded batches
+
+`mapAwait` transforms a list into handles and waits for all of them. An optional `concurrency` limits concurrent work.
+
+```relang statements
+let requests = urls.mapAwait(concurrency: 10) { http.get(it) }
+for request in requests {
+    record(request.id, await request)
+}
+```
+
+The result holds each distinct handle once in completion order, including unsuccessful operations. `requests[i]` need not correspond to `urls[i]`. See [collections](relang-collections-proposal.md#8-dynamic-batches).
 
 ## 4. Timeouts and retries
 
@@ -119,7 +160,7 @@ match await http.get(url) {
 }
 ```
 
-An inline helper can return a failure for the caller to inspect. Applying `!` propagates it unchanged. At the [execution boundary](relang-execution-model.md#10-execution-lifecycle-and-runtime-controls), a direct failure return and a propagated failure both fail the child. Unless the spawn handle already timed out, the parent observes `FunctionFailed` with that failure in `cause`, or `FunctionCanceled` if cancellation closed the child first. A successful batch containing failed items remains a successful child result.
+An inline helper can return a failure for the caller to inspect. Applying `try` propagates it unchanged. At the [execution boundary](relang-execution-model.md#10-execution-lifecycle-and-runtime-controls), a direct failure return and an early return through `try` both fail the child. Unless the spawn handle already timed out, the parent observes `FunctionFailed` with that failure in `cause`, `FunctionCanceled` if cancellation closed the child first, or `FunctionPanicked` if the child panicked. A successful batch containing failed items remains a successful child result.
 
 ## 6. Recovery
 
@@ -127,4 +168,4 @@ The runtime restores locals, continuation and handle table together. A recorded 
 
 ## 7. Summary
 
-A handle preserves operation identity within its execution. Use `await` to observe the outcome, `!` to propagate failure, `and` for fixed products and `or` for first success.
+A handle preserves operation identity within its execution. Use `await` to observe the outcome, `try` to propagate failure, `and` for fixed products, `or` for first success and collection `await` for selection.

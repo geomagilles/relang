@@ -65,25 +65,25 @@ Each call below is a separate example. The database, queue and storage examples 
 
 ```relang statements
 // HTTP
-let fetched = await http.get(url)!
-let created = await http.post(url, body)!
-let updated = await http.put(url, body)!
-let deleted = await http.delete(url)!
+let fetched = try await http.get(url)
+let created = try await http.post(url, body)
+let updated = try await http.put(url, body)
+let deleted = try await http.delete(url)
 
 // Database
-let user = await db.query("SELECT * FROM users WHERE id = ?", [id])!
-let rows = await db.execute("UPDATE users SET name = ? WHERE id = ?", [name, id])!
+let user = try await db.query("SELECT * FROM users WHERE id = ?", [id])
+let rows = try await db.execute("UPDATE users SET name = ? WHERE id = ?", [name, id])
 
 // gRPC
-let result = await userService.getUser(request)!
+let result = try await userService.getUser(request)
 
 // Queue
-let msg = await queue.take("orders")!
-await queue.send("notifications", message)!
+let msg = try await queue.take("orders")
+try await queue.send("notifications", message)
 
 // Storage
-let data = await storage.read("bucket", "key")!
-await storage.write("bucket", "key", data)!
+let data = try await storage.read("bucket", "key")
+try await storage.write("bucket", "key", data)
 ```
 
 ---
@@ -152,7 +152,7 @@ action family email {
 
 ### 6.1 Action Identity
 
-Each invocation has its own identity, even when two invocations use identical arguments. The compiler exposes `id` and `createdAt` on a direct action handle and its inferred, never-reassigned aliases. A binding annotated as `*HttpResponse` could also hold a race, so only common operations such as status reads remain available. See [handle shape](relang-failures-proposal.md#23-coordination-source-and-typed-introspection).
+Each invocation has its own identity, even when two invocations use identical arguments. Every handle exposes `id` and `createdAt`, whatever its annotation or origin. `==` compares that identity. See [identity and metadata](relang-awaitables-proposal.md#33-identity-and-metadata).
 
 ```relang statements
 let task = http.get(url)
@@ -195,9 +195,9 @@ match winner {
 }
 ```
 
-`or` selects the first success. If the request fails first, the timer can still win. If both fail, the race yields `OrFailed`. A timer win never guarantees that the request stopped.
+`or` selects the first success. If the request fails first, the timer can still win. If both fail, the race yields `OrFailed`. The request keeps running after a timer win. Call `request.cancel()` to ask for its cancellation, which never guarantees that it stopped.
 
-If recovery parks the execution in `Suspended(OutcomeUnknown)`, the runtime can still record the timer as the winner and ask the provider to cancel the request. The workflow cannot enter `timeoutExceeded()` until reconciliation clears all outstanding uncertainties in that execution. A crash preserves both the winner and the outstanding reconciliation. A late receipt resolves the request without changing the race. If the host cancels the execution first, keep the evidence for reconciliation and never enter the handler.
+If recovery parks the execution in `Suspended(OutcomeUnknown)`, the runtime can still record the timer as the winner. The workflow cannot enter `timeoutExceeded()` until reconciliation clears all outstanding uncertainties in that execution. A crash preserves both the winner and the outstanding reconciliation. A late receipt resolves the request without changing the race. If the host cancels the execution first, keep the evidence for reconciliation and never enter the handler.
 
 ### 7.2 Retry policy
 
@@ -250,10 +250,10 @@ match result {
 }
 ```
 
-### 8.3 Force Unwrap
+### 8.3 Propagation
 
 ```relang statements
-let resp = (await http.get(url))!   // propagates Failure on error
+let resp = try await http.get(url)   // propagates Failure on error
 ```
 
 ---
@@ -262,7 +262,7 @@ let resp = (await http.get(url))!   // propagates Failure on error
 
 ### 9.1 Resume Semantics
 
-The [canonical recovery rules](relang-spec-v0.1-canonique.md#92-recovery-by-operation) govern every family. Only dispatch or retry a pending operation while its owner is live. A committed cancellation or owner closure prevents a new attempt. Preserve evidence of already dispatched requests for reconciliation.
+The [canonical recovery rules](relang-spec-v0.1-canonique.md#92-recovery-by-operation) govern every family. A committed cancellation prevents a new attempt, and so does closure of the owner as `Failed`, `Canceled` or `Panicked`. Work committed before a successful closure [may continue](relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation). Preserve evidence of already dispatched requests for reconciliation.
 
 | Last known state | Recovery behavior |
 |---|---|
@@ -280,9 +280,9 @@ Without that proof the result remains uncertain. Apply the retry conditions abov
 ### 9.2 Recorded outcomes
 
 ```relang program
-fn example(url1: String, url2: String): Result {
-    let a = await http.get(url1)!
-    let b = await http.get(url2)!
+fn example(url1: String, url2: String): Result | Failure {
+    let a = try await http.get(url1)
+    let b = try await http.get(url2)
     combine(a, b)
 }
 ```
@@ -305,7 +305,7 @@ For a payment accepted just before a worker crash, look up the original provider
 
 ## 10. Cancellation
 
-The runtime can request cancellation of pending work when a race finishes, another branch of `and` fails, the owner terminates or an operator requests cancellation. The core exposes no workflow command for canceling or shielding a handle. Requests are best effort. A recorded completion wins over a later request. Runtime cancellation that takes effect resolves the handle with `ActionCanceled`.
+A workflow requests cancellation with `task.cancel()`, or `tasks.cancel()` on a list. On a composite the request reaches every pending primitive in its graph. The runtime also requests cancellation when the owner fails, is canceled or panics, or when an operator asks for it. A finished race, a failed `and` branch and a successful owner request none. v0.1 has no shielding construct. Requests are best effort. A recorded completion wins over a later request. Runtime cancellation that takes effect resolves the handle with `ActionCanceled`.
 
 ```relang statements
 match await task {
@@ -328,7 +328,7 @@ let t1 = http.get(url1)
 let t2 = http.get(url2)
 let t3 = http.get(url3)
 
-let (r1 & r2 & r3) = (await (t1 and t2 and t3))!
+let (r1 & r2 & r3) = try await (t1 and t2 and t3)
 ```
 
 ### 11.2 Racing Actions
@@ -337,14 +337,14 @@ let (r1 & r2 & r3) = (await (t1 and t2 and t3))!
 let primary = http.get(primaryUrl)
 let fallback = http.get(fallbackUrl)
 
-let result = (await (primary or fallback))!
+let result = try await (primary or fallback)
 ```
 
-The result identifies the response value. To retain the identity of the winning endpoint, wrap the results in distinct records as in the [timer example](relang-timers-proposal.md#4-same-type-races).
+The result is the response value alone. To learn which endpoint answered, use a [selection](relang-awaitables-proposal.md#34-selecting-from-a-list) and compare the returned handle with `primary` and `fallback`. The other request keeps running unless you cancel it.
 
 ### 11.3 List of Actions
 
-Start all requests first, then observe each handle in input order. An empty list skips the loop. Each failure can be reported independently, and waiting on one handle leaves the others running.
+Start all requests first, then observe each handle in input order. An empty list skips the loop. Each failure can be reported independently, and waiting on one handle leaves the others running. Use [`mapAwait`](relang-collections-proposal.md#8-dynamic-batches) to limit concurrency.
 
 ```relang statements
 let urls = ["url1", "url2", "url3"]
@@ -405,7 +405,7 @@ match await inventory.reserve(productId, quantity) {
 - An action call produces a handle. Use `await` to consume its outcome.
 - The runtime implements each operation. Its interface declares the family, parameters, success type and sealed error type.
 - Parameters and results must be serializable across the execution boundary. Local awaitable handles cannot appear in them, even inside another value.
-- A top-level function can start actions using its parameters and locals. The closed-function rule concerns variable access. v0.1 has no purity modifier or separate purity check.
+- A top-level function can start actions using its parameters and locals. The closed-function rule concerns variable access. v0.1 has no purity modifier. The compiler infers purity and checks it for [selection predicates](relang-spec-v0.1-canonique.md#68-selection-and-bounded-batches).
 
 ---
 

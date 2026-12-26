@@ -25,9 +25,9 @@ t.data()        -> T?
 t.failure()     -> Failure?
 ```
 
-The compiler permits `t.id: String` and `t.createdAt: Timestamp` only for a [statically known primitive handle](relang-awaitables-proposal.md#33-introspection-and-dynamic-batches). It permits `awaitables()` only for a known composite shape. The common operations above work on any `*T`.
+Any `*T`, including a composite, also exposes immutable `t.id: String` and `t.createdAt: Timestamp`. See [identity and metadata](relang-awaitables-proposal.md#33-identity-and-metadata). [ADR 10.4](design-decisions.md#adr-104--use-properties-for-observation-and-calls-for-coordination) proposes property spelling for the operations above.
 
-- `resolvedAt()` returns `none` while pending.
+- `resolvedAt()` returns `none` while pending. Two handles can share a timestamp, so it does not define completion order.
 - `data()` returns the success value on success and `none` otherwise. A successful optional result can itself be `none`. Use `isSucceeded()` to distinguish that case.
 - `failure()` returns the recorded failure only in the failed state and `none` otherwise.
 
@@ -58,9 +58,9 @@ A crash before committing the read can cause the runtime to evaluate it again. I
 
 ## 4. Cancellation and ownership
 
-A cancellation request leaves the handle pending until the runtime records an outcome. The first terminal result wins. A canceled action, timer or receive produces `ActionCanceled`. A canceled child resolves a pending spawn handle with `FunctionCanceled`. A failed child resolves it with `FunctionFailed`. If a [spawn deadline](relang-execution-model.md#93-spawn-deadlines) already resolved it with `FunctionTimedOut`, later child outcomes leave the timeout intact.
+Call `t.cancel()` on a handle or `ts.cancel()` on a list to request cancellation. On a composite the request reaches every distinct pending primitive in the graph, even if the composite has already resolved. A cancellation request leaves the handle pending until the runtime records an outcome. The first terminal result wins. A canceled action, timer or receive produces `ActionCanceled`. A canceled child resolves a pending spawn handle with `FunctionCanceled`. A failed child resolves it with `FunctionFailed` and a panicked child with `FunctionPanicked`. If a [spawn deadline](relang-execution-model.md#93-spawn-deadlines) already resolved it with `FunctionTimedOut`, later child outcomes leave the timeout intact.
 
-A composite can resolve before all siblings settle. Best-effort cancellation never rewrites an already committed outcome. Departure from an inline function does not close the execution. On execution termination, the runtime requests cancellation of its outstanding work, including unawaited handles and children. External work can continue despite that request.
+A composite can resolve before all siblings settle. The remaining operands keep running. Best-effort cancellation never rewrites an already committed outcome. Departure from an inline function does not close the execution. When the owner completes successfully, its pending external actions and children may continue. When it fails, is canceled or panics, the runtime requests their cancellation. Local timers and receives are released in every case. See [ownership](relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation).
 
 ## 5. Diagnostics
 

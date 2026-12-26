@@ -13,12 +13,12 @@ A `Duration` selects a relative delay. A `Timestamp` selects an absolute deadlin
 
 ```relang statements
 let t = timer(5s)
-let firedAt = await t!
+let firedAt = try await t
 ```
 
 ```relang statements
 let deadline = now() + 1h
-await timer(deadline)!
+try await timer(deadline)
 ```
 
 ## 2. Clock and persistence
@@ -52,37 +52,30 @@ The [coordination rules](relang-awaitables-proposal.md) select the first **succe
 | Both fail | `OrFailed` |
 | A runtime deadline ends a directly awaited action with no outstanding uncertainty | `ActionTimedOut` |
 
-Only the timestamp arm in this example identifies a timer win. The runtime requests cancellation of a pending loser on a best-effort basis. A request can still affect a remote service after the timer wins. Use the [action recovery rules](relang-actions-proposal.md#9-durability-of-action-results) before retrying it.
+Only the timestamp arm in this example identifies a timer win. The loser keeps running. Call `work.cancel()` in that arm to request its cancellation. A request can still affect a remote service after the timer wins. Use the [action recovery rules](relang-actions-proposal.md#9-durability-of-action-results) before retrying it.
 
 ### When a charge is in doubt
 
 Suppose both handles in `await (charge() or timer(5s))` exist when the worker loses the charge acknowledgement. The replacement worker cannot establish the result or safely repeat the charge. The execution enters [`Suspended(OutcomeUnknown)`](relang-execution-model.md#22-resume-behavior).
 
-The timer can still fire. The runtime commits its timestamp as the winner and requests cancellation of the charge. Neither event resolves the uncertainty. Even after a restart the workflow cannot run the timeout handler until reconciliation clears every blocking uncertainty. A late receipt settles the charge and leaves the original timestamp as the race result. If the host cancels the execution first, the handler never runs.
+The timer can still fire. The runtime commits its timestamp as the winner. The win does not resolve the uncertainty. Even after a restart the workflow cannot run the timeout handler until reconciliation clears every blocking uncertainty. A late receipt settles the charge and leaves the original timestamp as the race result. If the host cancels the execution first, the handler never runs.
 
 ## 4. Same-type races
 
-The expression `task or timer(d)` combines two `Timestamp` successes into a single `Timestamp` type if `task` is also a `*Timestamp`. A value alone cannot identify its source. When origin matters, wrap the task's result before racing it. Here `readEventTime()` is an action returning `*Timestamp`.
-
-```relang program
-type EventTime { value: Timestamp }
-
-fn readTaggedTime(): EventTime {
-    let time = await readEventTime()!
-    EventTime { value: time }
-}
-```
+The expression `task or timer(d)` combines two `Timestamp` successes into a single `Timestamp` type if `task` is also a `*Timestamp`. A value alone cannot identify its source. When origin matters, select the original handles and compare their identity. Here `readEventTime()` is an action returning `*Timestamp`.
 
 ```relang statements
-let winner = await (spawn readTaggedTime() or timer(30s))
-match winner {
-    event: EventTime -> recordEvent(event.value)
-    ts: Timestamp -> onTimeout()
-    f: Failure -> handleFailure(f)
+let reading = readEventTime()
+let deadline = timer(30s)
+let first = [reading, deadline].await(1)[0]
+if first == deadline {
+    reading.cancel()
+    return onTimeout()
 }
+return handleReading(await reading)
 ```
 
-The wrapper creates a child execution. A child failure resolves a pending spawn handle as `FunctionFailed`. A caller that only needs the winning value can race the two primitive handles directly.
+This form reacts to the first **completion**, so a failed reading ends the wait at once. A caller that only needs the first successful value can use `or`.
 
 ## 5. Direct failures
 
@@ -97,4 +90,4 @@ When the runtime cancels a timer, its handle resolves to `ActionCanceled` with `
 
 ## 6. Summary
 
-Use `timer` and `or` to compose timeouts in v0.1. The runtime persists an absolute deadline and reuses resolved outcomes. A dedicated `timeout` primitive is outside the core.
+Use `timer` with `or`, or with collection `await` for handles of the same success type, to compose timeouts in v0.1. The runtime persists an absolute deadline and reuses resolved outcomes. A dedicated `timeout` primitive is outside the core.

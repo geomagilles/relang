@@ -10,7 +10,7 @@ A missing nickname is a valid result. If a reader sees `String?`, the value may 
 
 ## 2. Handling optional values
 
-Use `match` or an explicit check to handle both alternatives. Use `?.` to preserve absence, `??` to provide a default, or `!` to propagate a local failure when a required value is missing. See [union normalization](relang-types-proposal.md#42-union-normalization).
+Use `match` or an explicit check to handle both alternatives. Use `?.` to preserve absence, `??` to provide a default, or `!` to assert that a value is present and panic otherwise. See [union normalization](relang-types-proposal.md#42-union-normalization).
 
 ## 3. User-Facing Syntax
 
@@ -67,25 +67,27 @@ let name: String = user.nickname ?? "Unknown"
 
 ```relang statements
 let nickname: String? = none
-let required: String = nickname!       // Propagates ValueFailed
+let required: String = nickname!       // Panics
 ```
 
-Unwrapping `none` creates and propagates a fresh `ValueFailed` with `operation = "unwrap"` and `meta.sourceId = none`. No external operation or suspension is involved. Prefer `match` or `??` when absence is expected.
+Unwrapping `none` [panics](relang-spec-v0.1-canonique.md#36-panic) and terminates the execution. Use `!` only where the program guarantees a value. Prefer `match` or `??` when absence is expected.
 
-### 3.7 Unwrapping an await result
+### 3.7 Optional results of an await
 
-For a value typed `T | Failure`, `!` propagates an existing `Failure` unchanged. It removes the `Failure` alternative first, preserving any optional success. The type checker applies this rule after [union normalization](relang-types-proposal.md#42-union-normalization). Repeated `Failure` alternatives collapse into one without suppressing propagation.
+`try` propagates an existing `Failure` unchanged and removes that alternative, preserving any optional success. The type checker applies this rule after [union normalization](relang-types-proposal.md#42-union-normalization). Repeated `Failure` alternatives collapse into one without suppressing propagation.
 
 ```relang program
-fn nickname(task: *(String?)): String {
-    let optional: String? = await task!
+fn nickname(task: *(String?)): String | Failure {
+    let optional: String? = try await task
     optional ?? "Anonymous"
 }
 ```
 
-If `task` succeeds with `none`, this function returns `"Anonymous"`. If the task fails, the same failure propagates. To require a present success, unwrap the optional separately with `optional!`.
+If `task` succeeds with `none`, this function returns `"Anonymous"`. If the task fails, `try` returns the same failure. To require a present success, write `(try await task)!`, which panics on `none`.
 
-A checked [conversion](relang-operators-proposal.md#81-type-conversion-as) has its own failure path. For example, `3.5 as Int` returns `ValueFailed` with `operation = "convert"`. The forced form `3.5 as! Int` propagates it and `3.5 as? Int` returns `none`.
+`!` applies to its immediate operand. In `await task!` it unwraps an optional handle, so the compiler rejects it when `task` is a plain `*T`.
+
+A checked [conversion](relang-operators-proposal.md#81-type-conversion-as) follows the same split. `3.5 as Int` panics and `3.5 as? Int` returns `none`. [Safe arithmetic and indexing](relang-operators-proposal.md#23-safe-arithmetic) also return `none` where the strict form panics.
 
 ## 4. Functions returning `Unit`
 
@@ -99,7 +101,7 @@ fn logMessage(msg: String): Unit {
 
 ## 5. Reporting invalid input
 
-The runtime constructs [failures](relang-failures-proposal.md). User code can return an existing failure or propagate it with `!`. There is no user-defined failure constructor or `raise` statement in v0.1. Return an optional or a domain result for expected validation outcomes.
+The runtime constructs [failures](relang-failures-proposal.md). User code can return an existing failure or propagate it with `try`. There is no user-defined failure constructor or `raise` statement in v0.1. Return an optional or a domain result for expected validation outcomes.
 
 ```relang program
 fn parseCount(text: String): Int? {
@@ -116,7 +118,8 @@ fn countOrZero(text: String): Int {
 | Value | Meaning | Example |
 |-------|---------|---------|
 | `none` | Expected absence | Cache miss, optional field |
-| `Failure` | Failed operation | Network timeout, failed forced unwrap |
+| `Failure` | Failed operation | Network timeout |
+| Panic | Violated local invariant, not a value | Failed forced unwrap, integer division by zero |
 
 ```relang statements
 let cached: User? = lookupLocal(id)
@@ -136,10 +139,10 @@ An implementation can use private representations for absence and unreachable co
 | `none` | Absence of value |
 | `x?.y` | Safe navigation |
 | `x ?? default` | Default if `none` |
-| `x!` | Force unwrap |
+| `x!` | Force unwrap, panic on `none` |
 | `fn f() { }` | Inferred `Unit` result |
 
-A forced unwrap of an absent value follows the same [propagation rules](relang-failures-proposal.md) as other failures.
+Failures propagate with `try`. A forced unwrap never does.
 
 ---
 

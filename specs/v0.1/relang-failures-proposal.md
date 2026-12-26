@@ -9,9 +9,10 @@ describe runtime-owned values. Examples in §6 are fragments within functions.
 ## 1. Overview
 
 For a handle of type `*T`, the result of `await` has type `T | Failure`.
-Match a failure directly by its concrete variant. The runtime represents local
-value errors, action outcomes, child failures and failed coordination with the
-same sealed type.
+Match a failure directly by its concrete variant. The runtime represents action
+outcomes, child failures and failed coordination with the same sealed type.
+A violated local invariant, such as an integer division by zero, panics the
+execution instead. See [Core §3.6](relang-spec-v0.1-canonique.md#36-panic).
 
 Only the runtime constructs these variants. User code may inspect, return and
 propagate a failure it receives. There is no user `raise` statement in v0.1.
@@ -32,20 +33,15 @@ sealed type Failure =
   | FunctionFailed
   | FunctionTimedOut
   | FunctionCanceled
+  | FunctionPanicked
   | OrFailed
   | AndFailed
-  | ValueFailed
 
 type FailureMeta {
     id: String
     sourceId: String?           // awaitable id observed at this failure boundary
     failedAt: Timestamp
     execution: ExecutionRef
-}
-
-type ValueFailed : Failure {
-    meta: FailureMeta
-    operation: String
 }
 
 type CancellationReason {
@@ -93,12 +89,21 @@ type FunctionCanceled : Failure {
     canceledAt: Timestamp
 }
 
+type FunctionPanicked : Failure {
+    meta: FailureMeta
+    functionName: String
+    childExecutionId: String
+    panicId: String                 // the child's durable panic record
+}
+
 type OrFailed : Failure {
     meta: FailureMeta
+    causes: [Failure]               // one per operand, in source order
 }
 
 type AndFailed : Failure {
     meta: FailureMeta
+    cause: Failure                  // the failure that decided the join
 }
 ```
 
@@ -112,44 +117,47 @@ type ExecutionRef {
 }
 ```
 
-### 2.3 Coordination Source and Typed Introspection
+### 2.3 Composite Causes
 
-`OrFailed` and `AndFailed` carry only metadata. The runtime records the
-composite's internal identity in `meta.sourceId`. Keep the composite handle
-to inspect its branches with `composed.awaitables()`. This typed helper returns
-the original handles in source order, independent of resolution order.
+`AndFailed.cause` holds the first recorded branch failure. `OrFailed.causes`
+holds the failure of every operand in source order, whatever their resolution
+order. The runtime records the composite's identity in `meta.sourceId`.
 
-For example, given `a: *A` and `b: *B`, both `(a and b).awaitables()` and
-`(a or b).awaitables()` have type `*A & *B`. A fixed chain of three operands
-gives three handles as in §6.3. The compiler uses the composition's operand
-types, even when equal success types collapse in a union. An arbitrary
-`*T` value without a known branch shape does not support this helper.
+For example, in `(primary or backup) and inventory`, backup fails first and
+primary times out second while inventory is pending.
 
-A direct composition and its inferred, never-reassigned local aliases
-retain the branch shape. An explicit type annotation, any reassignment
-of that binding, a function parameter, a user function's call result,
-a control-flow merge or extraction from a container erases that knowledge.
-Reject `awaitables()` on a handle with unknown shape even if the runtime
-could identify its branches. Restoring a snapshot preserves the same
-static restrictions. Only a known primitive handle supports `id` and
-`createdAt`.
+```text
+AndFailed
+└── cause  OrFailed
+    ├── causes[0]  ActionTimedOut  (primary)
+    └── causes[1]  ActionFailed    (backup)
+```
 
-A snapshot preserves branch references, including pending siblings. Branch
-inspection operates within the owning execution. A failure crossing a spawn
-boundary retains its metadata and cause without transferring live handles.
+Commit the causes with the resolution. They are immutable, so a later inventory
+failure cannot change this value. Preserve the nesting of parenthesized
+composites. An unparenthesized chain of one operator is a single composite with
+one cause per operand.
+
+The complete value survives recovery and crosses execution boundaries without
+transferring live handles. A composite handle exposes no operand list. Keep the
+original handles to inspect branches that are still pending.
 
 ### 2.4 Invariants (Normative)
 
 1. `FunctionFailed.cause` is mandatory.
 2. `OrFailed` requires `meta.sourceId != none` (the failed `or` awaitable id).
 3. `AndFailed` requires `meta.sourceId != none` (the failed `and` awaitable id).
-4. Only `FunctionFailed` embeds a child failure. Failure chains are acyclic.
+4. `FunctionFailed.cause` and `AndFailed.cause` each embed one failure.
+   `OrFailed.causes` embeds one failure per operand. The causal tree is acyclic.
 5. `meta.id` is stable and globally unique. Structural equality includes all
    metadata. Forwarding a failure preserves its identity.
-6. `ValueFailed` has `meta.sourceId = none`. Its `operation` is
-   `"unwrap"`, `"convert"` or `"arithmetic"` as defined in §4.2.
+6. `FunctionPanicked.panicId` identifies the panic record of the execution
+   named by `childExecutionId`.
 7. For `ActionCanceled`, the runtime chooses a reason code as defined in §4.1.
 8. The runtime validates these invariants during creation and deserialization.
+
+> **Open.** ADR 13.3 proposes requiring `meta.sourceId` on every new failure.
+> This draft keeps it optional outside items 2 and 3.
 
 ---
 
@@ -189,10 +197,9 @@ For `ActionCanceled`, `reason.code` records the request that took effect.
 
 | Code | Source |
 |---|---|
-| `"requested"` | An explicit runtime cancellation request |
+| `"requested"` | An explicit host request or a `cancel()` call in the workflow |
 | `"parent"` | Cancellation propagated from a parent execution |
-| `"sibling"` | Coordination canceled an outstanding sibling |
-| `"owner"` | The owning execution closed with outstanding work |
+| `"owner"` | The owning execution closed as `Failed`, `Canceled` or `Panicked` with outstanding work, or released a local timer or receive |
 
 Cancellation is best effort. A result recorded first remains authoritative.
 A cancellation request cannot undo a remote side effect. If a dispatched
@@ -204,39 +211,54 @@ any definite result.
 action pending. A deadline expiring or a cancellation request arriving
 cannot by itself resolve that action as `ActionTimedOut` or `ActionCanceled`.
 
-### 4.2 Propagation in Same Execution (`!`)
+### 4.2 Propagation in Same Execution (`try`)
 
-Applying `!` to an existing failure propagates that exact value. In
-particular, `await e!` means `(await e)!`. With a static type of
-`T? | Failure`, the first `!` removes only the failure alternative. It
-preserves `none` as a successful optional result. Applying `!` again to
-that optional checks for absence.
+`try e` evaluates `e` once. If the result is a failure, it returns that exact
+value from the current function. Otherwise it yields the success value. With a
+static type of `T? | Failure`, `try` removes only the failure alternative. It
+preserves `none` as a successful optional result.
 
-- Unwrapping an absent optional creates and propagates `ValueFailed` with
-  `operation = "unwrap"`.
-- If a fallible `x as T` conversion fails, it returns `ValueFailed` with
-  `operation = "convert"`. The forced form `as!` propagates that failure.
-  The optional form `as?` returns `none`.
-- A signed 64-bit `Int` overflow in addition, subtraction, multiplication,
-  unary negation or division propagates `ValueFailed` with
-  `operation = "arithmetic"`. Integer division or remainder by zero
-  propagates the same variant. For the minimum integer, dividing by
-  `-1` overflows while taking the remainder by `-1` yields zero.
+```relang program
+fn load(url: String): HttpResponse | Failure {
+    let response = try await http.get(url)
+    return response
+}
+```
 
-Each local failure is fresh and has no source handle. Integer arithmetic
-propagates the failure immediately, with no explicit `!` required.
-For example, calling `fn divide(d: Int): Int = 1 / d` with zero at the
-root ends in `Failed(ValueFailed)`. If the call runs in a child, a parent
-observing that failure receives `FunctionFailed` with the original
-`ValueFailed` as its `cause`.
+For this function, the `try` line behaves like the following match.
+
+```relang statements
+let response = match await http.get(url) {
+    f: Failure -> return f
+    r: HttpResponse -> r
+}
+```
+
+The enclosing function must have a return type that admits the propagated
+failure. Reject `try` if it does not, or if the operand cannot fail.
+
+```relang
+fn wrong(url: String): HttpResponse {
+    return try load(url)   // Compile error. The return type excludes Failure.
+}
+```
+
+Propagation is explicit. A call that returns `T | Failure` yields that union to
+its caller, which may match, store, return, discard or propagate it.
+
+Local invariant violations create no `Failure`. An integer overflow, a zero
+integer divisor, an invalid list position, a failed `as` conversion and `!` on
+`none` panic. `try` cannot intercept a panic. The [safe operators](relang-operators-proposal.md#23-safe-arithmetic)
+and `as?` return `none` where invalid input is expected.
 
 ### 4.3 Inline Function Propagation (`f(...)`)
 
 Inline calls share the caller's execution. If a function explicitly returns
 `f` as a value of a declared union such as `Receipt | Failure`, its caller
-can inspect that value with `match`. A final expression works the same way.
-Using `!` instead takes the propagation path in §4.2. Both paths preserve
-the original `meta.id` and causal payload. Neither creates a wrapper.
+can inspect that value with `match`. A final expression works the same way,
+and so does an early return through `try`. All three preserve the original
+`meta.id` and causal payload. None creates a wrapper. A panic in an inline
+call terminates the shared execution.
 
 ### 4.4 Propagation Across Spawn Boundary (`spawn f(...)`)
 
@@ -256,11 +278,12 @@ wins, including after recovery.
 | Child reports `Completed(value)` | The returned value |
 | Child reports `Failed(f)` | `FunctionFailed` with `cause = f`, even for an `ActionCanceled` cause |
 | Child reports `Canceled` | `FunctionCanceled` |
+| Child reports `Panicked(panicId)` | `FunctionPanicked` with that `panicId`. The child stays `Panicked`. |
 | Runtime enforces the spawn deadline | `FunctionTimedOut` with the configured timeout |
 
 When the deadline wins, commit a best-effort child cancellation request
 with the parent's resolution. The child retains its own lifecycle. It can
-still complete, fail or accept cancellation. Preserve its actual terminal
+still complete, fail, panic or accept cancellation. Preserve its actual terminal
 state for inspection. A late report cannot replace `FunctionTimedOut`.
 Conversely, ignore the deadline if a child report already resolved the
 handle. An explicit race with `timer` uses §4.5.
@@ -272,13 +295,14 @@ For `await (a or b or c)`:
 1. first success wins,
 2. if all fail, runtime returns:
    1. `OrFailed`,
-   2. `meta.sourceId = <composed or awaitable id>`.
+   2. `meta.sourceId = <composed or awaitable id>`,
+   3. `causes` with every branch failure in source order.
 
 If one branch succeeds:
 
 1. the language result is the winner value,
-2. loser failures/cancellations do not alter language result shape,
-3. loser operational details may be retained by runtime monitoring.
+2. pending losers keep running and may still satisfy other expressions,
+3. later loser outcomes do not alter the language result.
 
 A timer that wins produces its `Timestamp`. An earlier failed branch cannot
 win a first-success race. If the task and timer both fail the result is
@@ -297,14 +321,12 @@ For `await (a and b)`:
 1. all branches must succeed to produce `(A & B)`,
 2. if any branch fails, runtime returns `AndFailed`,
 3. `meta.sourceId = <composed and awaitable id>`,
-4. the first recorded branch failure resolves the join immediately.
+4. the first recorded branch failure resolves the join immediately and
+   becomes its `cause`.
 
-The runtime requests best-effort cancellation of pending siblings. At the
-time `AndFailed` becomes visible, a sibling may still be pending. Each handle
-returned by `awaitables()` remains inspectable. Await a sibling to obtain
-its eventual outcome. Once all branches settle, the handles expose complete
-terminal outcomes, including cancellations. Late resolution cannot replace
-the recorded `AndFailed`. As in §4.5, resolving the join cannot resume
+Pending siblings keep running. Await an original handle to obtain its
+eventual outcome, or call `cancel()` on the composite to request cancellation
+of its pending work. Late resolution cannot replace the recorded `AndFailed`. As in §4.5, resolving the join cannot resume
 workflow code while the owner is suspended for reconciliation.
 
 ### 4.7 Summary: Inline vs Distributed
@@ -312,7 +334,7 @@ workflow code while the owner is suspended for reconciliation.
 | Call mode | Execution boundary | Parent-observed failure |
 |-----------|--------------------|-------------------------|
 | `f(...)` (inline) | none | same failure value |
-| `await spawn f(...)` | yes (child execution) | `FunctionFailed` wrapping the child failure in `cause`, or a boundary `FunctionTimedOut` or `FunctionCanceled` |
+| `await spawn f(...)` | yes (child execution) | `FunctionFailed` wrapping the child failure in `cause`, or a boundary `FunctionTimedOut`, `FunctionCanceled` or `FunctionPanicked` |
 
 ### 4.8 Root Boundary
 
@@ -321,9 +343,10 @@ the outermost returned value after selecting the active union alternative.
 
 | How the entry function exits | Terminal state |
 |---|---|
-| Propagates an unhandled failure `f` | `Failed(f)` |
+| Returns `f` early through `try` | `Failed(f)` |
 | Returns `f` directly, explicitly or as the final expression | `Failed(f)` |
 | Returns any other value `v`, including a record, tuple or list containing failures | `Completed(v)` |
+| Panics | `Panicked(panicId)` |
 
 For example, the [approval workflow](README.md#a-first-workflow) ends in
 `Failed(f)` when the `f: Failure -> f` arm runs. A batch that returns
@@ -335,19 +358,17 @@ introduces the wrapper in §4.4.
 
 ## 5. Inspection Helpers (Runtime API)
 
-The typed `awaitables()` helper in §2.3 belongs to the language.
 The following optional diagnostic operations use host tooling pseudocode.
 They do not define additional source methods.
 
 ```text
-root(failure)                 // follow FunctionFailed.cause to the last value
-chain(failure)                // current failure and its successive causes
+leaves(failure)               // failures without a cause, in source order
+tree(failure)                 // the failure and its nested causes
 sourceAwaitable(ctx, failure.meta.sourceId)  // if retained in this execution
 ```
 
-A chain can end at an aggregate. Inspect the corresponding composite to
-obtain branch outcomes when available. Diagnostics must distinguish a
-missing runtime record from a pending branch.
+An aggregate failure carries its causes. Diagnostics must distinguish a
+missing runtime record from a branch that is still pending.
 
 ---
 
@@ -472,20 +493,18 @@ match r {
 }
 ```
 
-### 6.3 `or` Aggregation via Composed Awaitable Helpers
+### 6.3 `or` Aggregation
 
 ```relang statements
-let raced = primary() or fallback() or cache()
-let r = await raced
+let r = await (primary() or fallback() or cache())
 
 match r {
     data: Data -> handle(data)
     failed: OrFailed -> {
-        let (p & fb & c) = raced.awaitables()
         log("source: ${failed.meta.sourceId}")
-        log("primary failure: ${p.failure()}")
-        log("fallback failure: ${fb.failure()}")
-        log("cache failure: ${c.failure()}")
+        for cause in failed.causes {
+            log("branch failure: ${cause.meta.id}")
+        }
     }
     other: Failure -> handleFailure(other)
 }
@@ -500,6 +519,7 @@ await action()                 : T | Failure
 await spawn child()            : T | Failure
 await (a and b)                : (A & B) | Failure
 await (a or b)                 : A | B | Failure
+try e                          : T, for e of type T | Failure
 ```
 
 ---
@@ -508,9 +528,10 @@ await (a or b)                 : A | B | Failure
 
 1. **Sealed `Failure` ADT** enables exhaustive matching and avoids invalid runtime combinations.
 2. **Boundary wrappers** (`FunctionFailed`) make distributed boundaries explicit while preserving root cause.
-3. **Operator failures** (`OrFailed`, `AndFailed`) stay minimal and point to composed awaitable state via `meta.sourceId`.
+3. **Operator failures** (`OrFailed`, `AndFailed`) carry their causes, so a caller can diagnose them after the original handles are gone.
 4. **Language/runtime split** keeps request-level action failures in language types and attempt-level telemetry in runtime monitoring.
 5. **Stable causal structure** supports snapshot recovery and observability tooling.
+6. **Panics stay outside `Failure`** so that a recovery path for an unavailable service cannot hide a programming error.
 
 ---
 
@@ -518,15 +539,15 @@ await (a or b)                 : A | B | Failure
 
 | Scenario | Failure Variant | Embedded Data |
 |----------|------------------|---------------|
-| Unwrap, conversion or integer arithmetic failure | `ValueFailed` | operation name |
 | Action error | `ActionFailed` | family-specific `actionError` |
 | Action deadline | `ActionTimedOut` | timeout duration |
 | Runtime cancellation of an action, timer or receive | `ActionCanceled` | cancellation time and reason |
 | Parent observes failed child | `FunctionFailed` | single child `cause` |
 | Spawn timeout | `FunctionTimedOut` | timeout data |
 | Spawn canceled | `FunctionCanceled` | cancellation timestamp |
-| `or` all branches fail | `OrFailed` | `meta.sourceId` identifies the composite inspected via `awaitables()` |
-| `and` any branch fails | `AndFailed` | `meta.sourceId` identifies the composite with live branch states |
+| Parent observes panicked child | `FunctionPanicked` | child execution and panic record IDs |
+| `or` all branches fail | `OrFailed` | `causes`, one failure per operand in source order |
+| `and` any branch fails | `AndFailed` | `cause`, the first recorded branch failure |
 
 ---
 

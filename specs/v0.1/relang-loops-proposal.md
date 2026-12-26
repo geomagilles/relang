@@ -100,7 +100,7 @@ Repeats while `condition` is `true`.
 
 ```relang statements
 let items = [10, 20, 30]
-let index = 0
+var index = 0
 while index < items.length() {
     process(items[index])
     index = index + 1
@@ -121,7 +121,7 @@ while items.length() > 0 { ... }  // ✓ OK
 
 ### 4.1 Fresh Scope Per Iteration
 
-Each iteration of a loop creates a **fresh scope**. Variables declared with `let` inside the loop are local to that iteration only:
+Each iteration of a loop creates a **fresh scope**. Variables declared with `let` or `var` inside the loop are local to that iteration only:
 
 ```relang statements
 for name in names {
@@ -133,10 +133,10 @@ for name in names {
 
 ### 4.2 Interaction with Outer Variables
 
-Reassignment affects outer variables; `let` creates iteration-local variables:
+The iteration binding itself is immutable. Reassignment affects an outer `var`. A declaration inside the body creates an iteration-local variable:
 
 ```relang statements
-let count = 0
+var count = 0
 for name in names {
     count = count + 1        // reassigns outer count (persists across iterations)
     let msg = "Hi ${name}"   // local to this iteration (discarded at end)
@@ -149,7 +149,7 @@ print(count)                 // total number of iterations
 Because each iteration has a fresh scope, shadowing inside a loop does not affect subsequent iterations:
 
 ```relang statements
-let i = 0
+var i = 0
 for name in names {
     i = i + 1            // outer i: 1, 2, 3, ...
     print(i)             // prints the incremented outer i
@@ -233,7 +233,7 @@ let result = items.map { x -> x * 2 }
 
 ```relang statements
 while true {
-    let event = await receive<Event>()!
+    let event = try await receive<Event>()
     if isShutdown(event) {
         break
     }
@@ -247,7 +247,7 @@ Loops can contain await expressions:
 
 ```relang statements
 while true {
-    let task = await getNextTask()!
+    let task = try await getNextTask()
 
     match task {
         t: Task -> processTask(t)
@@ -276,7 +276,7 @@ Prefer functional operations over loops when transforming data:
 
 ```relang
 // ✗ Imperative style
-let results: [Int] = []
+var results: [Int] = []
 for x in items {
     if x > 0 {
         results = results.append(x * 2)
@@ -297,7 +297,7 @@ When a loop contains `await`, each iteration is a potential checkpoint:
 
 ```relang statements
 for url in urls {
-    let response = await http.get(url)!   // suspends if unresolved
+    let response = try await http.get(url)   // suspends if unresolved
     process(response)
 }
 ```
@@ -313,12 +313,12 @@ Loop variables must be deterministically reconstructible:
 ```relang statements
 // ✓ OK: index is deterministic
 for i in 0..items.length() {
-    let result = await processItem(items[i])!
+    let result = try await processItem(items[i])
 }
 
 // ✓ OK: for-in tracks position
 for item in items {
-    let result = await processItem(item)!
+    let result = try await processItem(item)
 }
 ```
 
@@ -355,7 +355,7 @@ for (index & task) in tasks.enumerate() {
 }
 ```
 
-An empty list does no work. A slow early item can delay reporting a later result. A failure leaves the other tasks running. The runtime persists creations, observations and suspensions according to [Core §9](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules). Batch large inputs in smaller groups to limit outstanding work.
+An empty list does no work. A slow early item can delay reporting a later result. A failure leaves the other tasks running. The runtime persists creations, observations and suspensions according to [Core §9](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules). Use [`mapAwait`](relang-collections-proposal.md#8-dynamic-batches) with a `concurrency` argument to limit outstanding work.
 
 ---
 

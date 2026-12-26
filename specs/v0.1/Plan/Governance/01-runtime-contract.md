@@ -15,15 +15,17 @@ format must preserve their meaning across serialization.
 2. Encode the concrete variant of the sealed `Failure` type and its declared fields.
    - Every variant carries `meta` with `id`, `sourceId`, `failedAt` and `execution`.
      The `ExecutionRef` includes `executionId`, `functionName` and `parentExecutionId`.
-   - Only `FunctionFailed` embeds a child failure in `cause`. Reject cyclic chains.
-   - Require `sourceId = none` for `ValueFailed`. Validate its operation
-     against `"unwrap"`, `"convert"` and `"arithmetic"`.
+   - `FunctionFailed` and `AndFailed` embed one failure in `cause`. `OrFailed`
+     embeds one per operand in `causes`. Reject cyclic trees.
+   - Preserve `FunctionPanicked.panicId`. Store a panicked execution's own
+     terminal record separately from `Failure`.
    - Validate each `ActionFailed.actionError` against its `actionType` on write and read.
    - Preserve `OrFailed.meta.sourceId` and `AndFailed.meta.sourceId`. Store the
-     composite and ordered branch references in the awaitable table. The typed
-     `awaitables()` helper must return the same handles in source order after resume.
-3. Preserve each awaitable's internal identity, creation time, status, resolution
-   time and result or failure when resolved. Restore aliases to the same entry.
+     composite and ordered branch references in the awaitable table for
+     coordination, recovery and recursive cancellation.
+3. Preserve each awaitable's identity, creation time, status, resolution
+   time and result or failure when resolved. Record the durable resolution order
+   separately from timestamps, and the progress of each active selection. Restore aliases to the same entry.
    Retain the recovery data needed for pending operations, including their
    stable identities, original arguments, effective retry policy, attempt
    records, timer deadlines and signal deliveries. Before an unprotected

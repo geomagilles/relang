@@ -8,7 +8,7 @@ Stabilize binding/scope rules and the core control flow needed for real applicat
 
 IN:
 
-- `let`, type-safe local reassignment, shadowing.
+- Immutable `let`, reassignable `var`, type-safe reassignment, shadowing.
 - `if` expression, minimal `match`.
 - Basic loops (`for`, `while`) without advanced features.
 
@@ -28,7 +28,7 @@ OUT:
 
 1. Map variables to Truffle `FrameDescriptor` / slots.
 2. Implement nested lexical scopes.
-3. Implement reassignment with stable static type checks.
+3. Implement `var` reassignment with stable static type checks. Reject reassignment of `let`, parameters and loop bindings. Warn on a `var` that is never reassigned.
 4. Implement explicit shadowing by scope.
 5. Implement `if` as expression:
    - compatible branch types,
