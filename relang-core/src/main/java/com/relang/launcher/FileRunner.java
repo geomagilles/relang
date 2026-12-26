@@ -8,6 +8,8 @@ import org.graalvm.polyglot.Source;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -52,8 +54,19 @@ public final class FileRunner {
                 .option("engine.WarnInterpreterOnly", "false");
 
         if (config.inspect()) {
+            var port = config.inspectPort();
+            // Graal's inspector can wait indefinitely after an asynchronous bind failure.
+            // Probe fixed ports first. For port 0 the inspector chooses its own free port.
+            if (port != 0) {
+                try (var probe = new ServerSocket(port, 1, InetAddress.getByName("127.0.0.1"))) {
+                    // Release the socket before the inspector binds.
+                } catch (IOException | IllegalArgumentException e) {
+                    System.err.println("Cannot start Chrome DevTools inspector on port " + port + ": " + e.getMessage());
+                    return ExitCodes.ERROR;
+                }
+            }
             builder.allowExperimentalOptions(true)
-                    .option("inspect", Integer.toString(config.inspectPort()));
+                    .option("inspect", Integer.toString(port));
         }
 
         try {
