@@ -175,6 +175,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program) {
             case ReLangType.UserType t -> { out.writeUTF("Record"); out.writeUTF(t.name()); }
             case ReLangType.OptionalType t -> { out.writeUTF("Optional"); writeType(out, t.inner()); }
             case ReLangType.AwaitableType t -> { out.writeUTF("Awaitable"); writeType(out, t.inner()); }
+            case ReLangType.ListType t -> { out.writeUTF("List"); writeType(out, t.element()); }
             case ReLangType.ProductType t -> { out.writeUTF("Product"); writeTypes(out, t.components()); }
             case ReLangType.UnionType t -> { out.writeUTF("Union"); writeTypes(out, t.alternatives()); }
             default -> out.writeUTF(type.displayName());
@@ -198,6 +199,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program) {
             case "Record" -> new ReLangType.UserType(in.readUTF());
             case "Optional" -> new ReLangType.OptionalType(readType(in));
             case "Awaitable" -> new ReLangType.AwaitableType(readType(in));
+            case "List" -> new ReLangType.ListType(readType(in));
             case "Product" -> new ReLangType.ProductType(readTypes(in));
             case "Union" -> new ReLangType.UnionType(readTypes(in));
             default -> throw new IOException("Invalid saved slot type");

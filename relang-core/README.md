@@ -68,6 +68,12 @@ Compile once with `StepProgram.compile(source)` and save the returned `.rbc` byt
 both accept a serialized [StepRequest](src/main/proto/step.proto) and return a serialized `StepResponse`.
 Java also accepts the generated messages directly.
 
+Keep `StepState` separate from [version 1 worker snapshots](#durable-execution). A step resumes
+against the original module digest. The worker checks the source, compiler build, backend and host
+bindings. The two formats cannot be exchanged. Use the worker for `timer`, `request`, signal
+reception and `and` or `or` on awaitables. The step compiler rejects these operations because
+the host protocol only accepts action completions and explicit checkpoint resumes after startup.
+
 ```java
 var start = program.step(StepRequest.newBuilder().setStart("job-1").setNowMillis(123).build());
 var b = start.getCommands(1);
@@ -173,46 +179,58 @@ On resume:
 3. `ReLangBlockNode` reads path index, skips to saved position
 4. Execution continues normally
 
-### State Serialization
+### Durable execution
 
-Two formats supported:
+The [version 1 snapshot](../specs/v0.1/Plan/Governance/08-snapshot-v1.md) supports
+JSON and [Protobuf](src/main/proto/resumable_state.proto). Both carry the same header,
+continuation, typed values, operation history, signals and terminal result. Use the same
+source, compiler build, backend and host binding version across restarts. Earlier snapshots
+require the original build.
 
-**JSON** (human-readable):
-```json
-{
-  "sourceHash": "a1b2c3...",
-  "frames": [
-    {
-      "locals": {"x": 42, "flag": true},
-      "executionPath": [1, 2]
-    }
-  ]
-}
+Use a new local file for each execution. Resume with the same input and output path to
+commit further progress. The CLI returns 75 at a manual checkpoint or pending wait.
+Using only `--state-in` leaves the file unchanged. Avoid copying an execution to
+several writable paths, since the revision check applies to one file.
+
+```sh
+relang program.re --state-format protobuf --state-out run.pb
+relang program.re --state-format protobuf --state-in run.pb --state-out run.pb
 ```
 
-Integers, finite floats and booleans are plain JSON values. Other types are objects tagged with `__type`:
-```json
-{
-  "delay": {"__type": "duration", "value": 300000},
-  "user": {
-    "__type": "record",
-    "name": "User",
-    "fields": {"age": 36, "email": {"__type": "none"}}
-  }
-}
+[DurableWorker](src/main/java/com/relang/nodes/DurableWorker.java) owns the durable
+protocol. It commits handle creation, status observations and terminal results. The
+host supplies the provider, timer ticks and signals. This example starts a fresh execution
+and delivers a controlled response.
+
+```java
+var source = Source.create("relang", "let h = request(\"quote\", 21, 1, 5s); await h;");
+var store = new CheckpointStore(Path.of("quote.pb"), "protobuf");
+var worker = new DurableWorker(store, source, "ast");
+var waiting = worker.run(null);
+var id = waiting.state().getAwaitedHandleId();
+worker.dispatch(id, request -> (long) request.argument() * 2);
+var done = worker.run(worker.load());
+System.out.println(done.state().terminalResult()); // 42
 ```
 
-**Protocol Buffers** (compact binary):
-```protobuf
-message ResumableStateProto {
-  string source_hash = 1;
-  repeated FrameStateProto frames = 2;
-}
-```
+For external providers, pass an explicit binding version, clock and event hook to
+the full constructor. Reopen with `worker.load()` after a crash. Check the operation
+history before dispatch. If the reply was lost, `confirm` records a verified receipt.
+Only `invalidate` with evidence of no previous effect and a provider fence against
+delayed sends can permit another attempt. The worker preserves an already committed
+race winner during reconciliation. Check `cancellationRequested()` on pending
+siblings before scheduling external work. A late response can still be recorded.
+Use `signal` with a stable delivery ID and a
+record matching its `signal` declaration. Use `fireTimers()` to advance due timers.
+
+[Recovery tests](src/test/java/com/relang/nodes/DurableWorkerTest.java) show both
+storage formats, failure propagation, signal deduplication and interrupted traversals.
+Direct polyglot evaluation exposes caller-managed snapshots. Use the worker when
+effects require atomic persistence.
 
 ## Grammar
 
-The language is defined in `src/main/antlr/ReLang.g4`:
+The full grammar is in [ReLang.g4](src/main/antlr/com/relang/parser/ReLang.g4).
 
 ```antlr
 program     : function* statement* EOF ;
@@ -325,11 +343,12 @@ The test-only function `effect(x)` logs and returns its input. Tests compare the
 log at every suspension and at completion. Try changing the source snippets in that test.
 
 The [checkpoint adapter](src/main/java/com/relang/bytecode/BytecodeProgram.java) uses the
-existing Protobuf schema. Each frame stores a layout marker and a resume ID in its execution
+versioned Protobuf schema. Each frame stores a layout marker and a resume ID in its execution
 path. The current layout (`[-2, site]`) stores named slots and rejects earlier experimental
 snapshots (including `[-1, site]`) and AST paths before executing a restored frame.
-The experiment covers completed checkpoints. A crash between an external effect and
-checkpoint persistence can still cause replay.
+The [crash harness](src/test/java/com/relang/nodes/GoldenRecoveryTest.java) also
+restarts the managed worker at each commit, dispatch and acknowledgement boundary.
+A real provider must support reconciliation for uncertain external outcomes.
 
 ### Test Files
 

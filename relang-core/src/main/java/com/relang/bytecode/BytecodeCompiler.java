@@ -156,9 +156,38 @@ final class BytecodeCompiler {
                 b.endReadField();
                 b.endStoreLocal();
             }
+            case Receive receive -> {
+                b.beginStoreLocal(local(receive.target()));
+                b.beginReceive();
+                b.emitLoadArgument(0);
+                b.emitLoadConstant(receive.type());
+                b.endReceive();
+                b.endStoreLocal();
+            }
+            case Propagate propagate -> {
+                b.beginStoreLocal(local(propagate.target()));
+                b.beginUnwrap();
+                b.emitLoadArgument(0);
+                load(propagate.value());
+                b.emitLoadConstant(propagate.preserveNone());
+                b.endUnwrap();
+                b.endStoreLocal();
+                b.beginIfThen();
+                b.beginIsFailure();
+                load(propagate.target());
+                b.endIsFailure();
+                b.beginReturn();
+                load(propagate.target());
+                b.endReturn();
+                b.endIfThen();
+            }
             case Checkpoint checkpoint -> {
                 b.beginStoreLocal(local(checkpoint.target()));
-                b.emitLoadConstant(DurableRoot.Manual.INSTANCE);
+                if (checkpoint.automatic()) {
+                    b.beginBarrier();
+                    b.emitLoadArgument(0);
+                    b.endBarrier();
+                } else b.emitLoadConstant(DurableRoot.Manual.INSTANCE);
                 b.endStoreLocal();
                 yieldIfSuspended(checkpoint.site(), local(checkpoint.target()));
             }

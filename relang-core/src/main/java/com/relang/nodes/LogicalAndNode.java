@@ -19,6 +19,9 @@ public final class LogicalAndNode extends ReLangNode {
     @Override
     public Object executeGeneric(VirtualFrame frame) {
         var leftValue = left.executeGeneric(frame);
+        if (leftValue instanceof AwaitableHandle a && right.executeGeneric(frame) instanceof AwaitableHandle b) {
+            return a.owner().combine(true, a, b);
+        }
         if (!(leftValue instanceof Boolean leftBool)) {
             throw new ReLangTypeError(this, RuntimeDiagnostics.logicalOperandMustBeBool("and", leftValue));
         }

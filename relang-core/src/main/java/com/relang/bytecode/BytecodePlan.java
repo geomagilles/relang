@@ -26,7 +26,7 @@ record BytecodePlan(List<Function> functions) {
     record Constant(Slot target, Object value) implements Op {}
     record Copy(Slot target, Slot value) implements Op {}
     enum Operator {
-        NEGATE, NOT, STRING, CONDITION, AND, OR, GUARD, RANGE_START, RANGE_END, NO_MATCH, NO_GUARD
+        SIZE, NEGATE, NOT, STRING, CONDITION, AND, OR, GUARD, RANGE_START, RANGE_END, NO_MATCH, NO_GUARD
     }
     record Unary(Slot target, Operator operator, Slot input, SourceSection location) implements Op {}
     record RecordShape(String name, List<String> fields) {}
@@ -41,7 +41,9 @@ record BytecodePlan(List<Function> functions) {
     }
     record Invoke(Slot target, FunctionSignature function, List<Slot> arguments, Site site) implements Op {}
     record Await(Slot target, Slot handle, Site site, SourceSection location) implements Op {}
-    record Checkpoint(Slot target, Site site) implements Op {}
+    record Checkpoint(Slot target, Site site, boolean automatic) implements Op {}
+    record Receive(Slot target, String type) implements Op {}
+    record Propagate(Slot target, Slot value, boolean preserveNone) implements Op {}
     record Return(Slot value) implements Op {}
 
     // Negative labels are loop headers. Other labels are ordinary forward branches.

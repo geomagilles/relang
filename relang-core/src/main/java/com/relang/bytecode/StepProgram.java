@@ -48,7 +48,26 @@ public final class StepProgram {
                 new FunctionSignature("bodySize", List.of(
                         new ParamSignature("body", new ReLangType.BytesType(), null)), 1, new ReLangType.IntType(), null));
         var checked = ReLangTypeChecker.parseAndCheck(input, builtins);
-        return ModuleFile.encode(source, BytecodeCompiler.compile(null, BytecodeLowering.lower(checked)));
+        var plan = BytecodeLowering.lower(checked);
+        // The step protocol has no timer, signal or composite-resolution events.
+        for (var function : plan.functions()) {
+            for (var op : function.body()) {
+                var managed = switch (op) {
+                    case BytecodePlan.Receive ignored -> true;
+                    case BytecodePlan.Invoke call -> switch (call.function().name()) {
+                        case "timer", "request" -> true;
+                        default -> false;
+                    };
+                    case BytecodePlan.Binary binary -> switch (binary.operator().symbol()) {
+                        case "and", "or" -> true;
+                        default -> false;
+                    };
+                    default -> false;
+                };
+                if (managed) throw new IllegalArgumentException("This operation requires a durable worker");
+            }
+        }
+        return ModuleFile.encode(source, BytecodeCompiler.compile(null, plan));
     }
 
     /** Load trusted compiler output once per deployment or after eviction. */
@@ -82,8 +101,9 @@ public final class StepProgram {
         if (!start && !previous.hasCheckpoint()) throw new IllegalArgumentException("Missing checkpoint");
 
         var state = ResumableState.fromProto(previous.getCheckpoint());
-        var handles = state.getAwaitableTable() == null ? new AwaitableTable() : state.getAwaitableTable();
-        var actions = new Actions(execution, previous.getNextOperation(), request.getNowMillis(), handles);
+        var handles = state.getAwaitableTable();
+        handles.beginStep(execution, request.getNowMillis());
+        var actions = new Actions(execution, previous.getNextOperation(), handles);
         var run = new BytecodeProgram(module, actions);
         var next = StepState.newBuilder().setExecutionId(execution).setModuleId(id());
         if (request.hasCompletion()) {
@@ -131,6 +151,8 @@ public final class StepProgram {
     private static LocalValue external(LocalValue value) {
         switch (value.getValueCase()) {
             case VALUE_NOT_SET, AWAITABLE_REF -> throw new IllegalArgumentException("Expected a self-contained value");
+            case LIST_VALUE -> value.getListValue().getElementsList().forEach(StepProgram::external);
+            case FAILURE -> value.getFailure().getFieldsList().forEach(f -> external(f.getValue()));
             case PRODUCT_VALUE -> value.getProductValue().getComponentsList().forEach(StepProgram::external);
             case RECORD_VALUE -> value.getRecordValue().getFieldsList().forEach(f -> external(f.getValue()));
             default -> {}
@@ -152,14 +174,12 @@ public final class StepProgram {
     static final class Actions {
         private final String execution;
         private long next;
-        final long now;
         final AwaitableTable handles;
         private final List<Dispatch> commands = new ArrayList<>();
 
-        Actions(String execution, long next, long now, AwaitableTable handles) {
+        Actions(String execution, long next, AwaitableTable handles) {
             this.execution = execution;
             this.next = next;
-            this.now = now;
             this.handles = handles;
         }
 
@@ -168,10 +188,7 @@ public final class StepProgram {
             var key = execution + "/" + next;
             next = Math.incrementExact(next);
             var id = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
-            if (handles.get(id) != null) throw new IllegalArgumentException("Reused operation ID");
-            var handle = new AwaitableHandle(id, now, AwaitableHandle.Status.PENDING, null);
-            handles.register(handle);
-            return handle;
+            return handles.pending(id);
         }
 
         AwaitableHandle dispatch(String name, Object argument) {

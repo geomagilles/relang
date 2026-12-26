@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.google.protobuf.ByteString;
 import com.relang.proto.ResumableStateProtos.LocalValue;
+import com.relang.proto.ResumableStateProtos.ListValue;
 import com.relang.proto.ResumableStateProtos.ProductValue;
 import com.relang.proto.ResumableStateProtos.RecordField;
 import com.relang.proto.ResumableStateProtos.RecordValue;
@@ -34,6 +35,11 @@ public final class StateValueCodec {
      * or null if the whole value can be saved.
      */
     static Object findUnsupported(Object value) {
+        return findUnsupported(value, null);
+    }
+
+    // Only handles owned by this exact table may be persisted as ID references.
+    static Object findUnsupported(Object value, AwaitableTable table) {
         return switch (value) {
             case null -> null;
             case Long ignored -> null;
@@ -42,21 +48,22 @@ public final class StateValueCodec {
             case String ignored -> null;
             case ReLangNone ignored -> null;
             case ReLangUnit ignored -> null;
-            case AwaitableHandle ignored -> null;
+            case AwaitableHandle handle -> table == null || table.get(handle.getId()) == handle ? null : handle;
             case ReLangBytes ignored -> null;
             case ReLangDuration ignored -> null;
             case ReLangTimestamp ignored -> null;
             case ReLangJson ignored -> null;
-            case ReLangFailure ignored -> null;
-            case ReLangProduct product -> findUnsupportedIn(product.getComponents());
-            case ReLangRecord record -> findUnsupportedIn(record.getFields().values().toArray());
+            case ReLangFailure failure -> findUnsupported(failure.detail(), table);
+            case ReLangList list -> findUnsupportedIn(list.elements().toArray(), table);
+            case ReLangProduct product -> findUnsupportedIn(product.getComponents(), table);
+            case ReLangRecord record -> findUnsupportedIn(record.getFields().values().toArray(), table);
             default -> value;
         };
     }
 
-    private static Object findUnsupportedIn(Object[] values) {
+    private static Object findUnsupportedIn(Object[] values, AwaitableTable table) {
         for (var value : values) {
-            var unsupported = findUnsupported(value);
+            var unsupported = findUnsupported(value, table);
             if (unsupported != null) {
                 return unsupported;
             }
@@ -87,7 +94,14 @@ public final class StateValueCodec {
             case ReLangDuration duration -> tagged("duration", new JsonPrimitive(duration.toMillis()));
             case ReLangTimestamp timestamp -> tagged("timestamp", new JsonPrimitive(timestamp.toEpochMillis()));
             case ReLangJson json -> tagged("json", new JsonPrimitive(json.getJsonText()));
-            case ReLangFailure failure -> tagged("failure", new JsonPrimitive(failure.getMessage()));
+            case ReLangFailure failure -> failure.detail() == null
+                    ? tagged("failure", new JsonPrimitive(failure.getMessage()))
+                    : tagged("typedFailure", toJson(failure.detail()));
+            case ReLangList list -> {
+                var values = new JsonArray();
+                for (var item : list.elements()) values.add(toJson(item));
+                yield tagged("list", values);
+            }
             case ReLangProduct product -> {
                 var components = new JsonArray();
                 for (var component : product.getComponents()) {
@@ -131,7 +145,13 @@ public final class StateValueCodec {
             case "duration" -> new ReLangDuration(obj.get(VALUE).getAsLong());
             case "timestamp" -> new ReLangTimestamp(obj.get(VALUE).getAsLong());
             case "json" -> new ReLangJson(obj.get(VALUE).getAsString());
+            case "typedFailure" -> new ReLangFailure((ReLangRecord) fromJson(obj.get(VALUE), awaitableTable));
             case "failure" -> new ReLangFailure(obj.get(VALUE).getAsString());
+            case "list" -> {
+                var values = new ArrayList<>();
+                for (var item : obj.getAsJsonArray(VALUE)) values.add(fromJson(item, awaitableTable));
+                yield new ReLangList(values);
+            }
             case "product" -> {
                 var components = new ArrayList<>();
                 for (var component : obj.getAsJsonArray(VALUE)) {
@@ -195,7 +215,15 @@ public final class StateValueCodec {
             case ReLangDuration duration -> builder.setDurationMillis(duration.toMillis());
             case ReLangTimestamp timestamp -> builder.setTimestampMillis(timestamp.toEpochMillis());
             case ReLangJson json -> builder.setJsonText(json.getJsonText());
-            case ReLangFailure failure -> builder.setFailureMessage(failure.getMessage());
+            case ReLangFailure failure -> {
+                if (failure.detail() == null) builder.setFailureMessage(failure.getMessage());
+                else builder.setFailure(toProto(failure.detail()).getRecordValue());
+            }
+            case ReLangList list -> {
+                var items = ListValue.newBuilder();
+                for (var item : list.elements()) items.addElements(toProto(item));
+                builder.setListValue(items);
+            }
             case ReLangProduct product -> {
                 var productBuilder = ProductValue.newBuilder();
                 for (var component : product.getComponents()) {
@@ -230,7 +258,11 @@ public final class StateValueCodec {
             case DURATION_MILLIS -> new ReLangDuration(value.getDurationMillis());
             case TIMESTAMP_MILLIS -> new ReLangTimestamp(value.getTimestampMillis());
             case JSON_TEXT -> new ReLangJson(value.getJsonText());
+            case FAILURE -> new ReLangFailure((ReLangRecord) fromProto(
+                    LocalValue.newBuilder().setRecordValue(value.getFailure()).build(), awaitableTable));
             case FAILURE_MESSAGE -> new ReLangFailure(value.getFailureMessage());
+            case LIST_VALUE -> new ReLangList(value.getListValue().getElementsList().stream()
+                    .map(element -> fromProto(element, awaitableTable)).toList());
             case PRODUCT_VALUE -> new ReLangProduct(value.getProductValue().getComponentsList().stream()
                     .map(component -> fromProto(component, awaitableTable))
                     .toArray());
@@ -249,7 +281,10 @@ public final class StateValueCodec {
     // ----- Helpers -----
 
     private static AwaitableHandle resolveReference(String id, AwaitableTable awaitableTable) {
-        return awaitableTable == null ? null : awaitableTable.get(id);
+        if (awaitableTable == null || awaitableTable.get(id) == null) {
+            throw new IllegalArgumentException("Missing handle " + id);
+        }
+        return awaitableTable.get(id);
     }
 
     private static IllegalArgumentException unsupported(Object value) {

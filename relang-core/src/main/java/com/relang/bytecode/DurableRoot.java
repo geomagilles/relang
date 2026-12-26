@@ -11,6 +11,10 @@ import com.oracle.truffle.api.source.SourceSection;
 import com.relang.ReLang;
 import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.ReLangMatchNode;
+import com.relang.nodes.ReLangList;
+import com.relang.nodes.ReLangFailure;
+import com.relang.nodes.ReLangPropagateNode;
+import com.relang.nodes.ReLangUnit;
 import com.relang.nodes.ReLangProduct;
 import com.relang.nodes.ReLangProductNode;
 import com.relang.nodes.ReLangRecord;
@@ -27,7 +31,34 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
         super(language, descriptor);
     }
 
-    enum Manual { INSTANCE }
+    enum Manual { INSTANCE, COMMIT }
+
+    @Operation
+    public static final class Barrier {
+        @Specialization static Object run(BytecodeProgram program) {
+            return program.handles().managed() ? Manual.COMMIT : ReLangUnit.SINGLETON;
+        }
+    }
+
+    @Operation
+    public static final class Receive {
+        @Specialization static Object run(BytecodeProgram program, String type) {
+            return program.handles().receive(type);
+        }
+    }
+
+    @Operation
+    public static final class Unwrap {
+        @Specialization static Object run(BytecodeProgram program, Object value, boolean preserveNone) {
+            return ReLangPropagateNode.unwrap(value, program.handles(), preserveNone);
+        }
+    }
+
+    @Operation
+    public static final class IsFailure {
+        @Specialization static boolean run(Object value) { return value instanceof ReLangFailure; }
+    }
+
     record Call(String function, Object[] arguments) {}
     record Waiting(AwaitableHandle handle) {}
     record Suspension(int site, Object pending, Object[] slots) {}
@@ -55,7 +86,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             if (!(value instanceof AwaitableHandle handle)) {
                 throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidAwaitOperand(value));
             }
-            return handle.isPending() ? new Waiting(handle) : handle.getResult();
+            return handle.isPending() ? new Waiting(handle) : handle.observe();
         }
     }
 
@@ -63,7 +94,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     public static final class Suspended {
         @Specialization
         static boolean run(Object result) {
-            return result instanceof Waiting || result instanceof Call || result == Manual.INSTANCE;
+            return result instanceof Waiting || result instanceof Call || result instanceof Manual;
         }
     }
 
@@ -80,7 +111,8 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     @Operation
     public static final class Construct {
         @Specialization
-        static ReLangRecord run(BytecodePlan.RecordShape shape, @Variadic Object[] values) {
+        static Object run(BytecodePlan.RecordShape shape, @Variadic Object[] values) {
+            if (shape.name().equals("<list>")) return new ReLangList(java.util.List.of(values));
             var fields = new LinkedHashMap<String, Object>();
             for (int i = 0; i < values.length; i++) fields.put(shape.fields().get(i), values[i]);
             return new ReLangRecord(shape.name(), fields);
@@ -91,6 +123,8 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     public static final class ReadField {
         @Specialization
         static Object run(Object receiver, String name, SourceSection location) {
+            if (receiver instanceof AwaitableHandle handle) return handle.member(name);
+            if (receiver instanceof ReLangFailure failure) return failure.member(name);
             if (receiver instanceof ReLangRecord record) return record.getField(name);
             throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidFieldAccess(name, receiver));
         }
@@ -101,6 +135,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
         @Specialization
         static Object run(BytecodePlan.Operator op, Object value, SourceSection location) {
             return switch (op) {
+                case SIZE -> (long) ((ReLangList) value).elements().size();
                 case NEGATE -> {
                     if (value instanceof Long n) yield -n;
                     if (value instanceof Double n) yield -n;
@@ -134,6 +169,11 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
         @Specialization
         static Object run(BytecodePlan.BinaryOperator operator, Object left, Object right) {
             var op = operator.symbol();
+            if (op.equals("element")) return ((ReLangList) left).elements().get(Math.toIntExact((long) right));
+            if (op.equals("and") || op.equals("or")) {
+                var a = (AwaitableHandle) left;
+                return a.owner().combine(op.equals("and"), a, (AwaitableHandle) right);
+            }
             if (op.equals("&")) return ReLangProductNode.combine(left, right);
             if (op.equals("matches")) return ReLangMatchNode.MatchArmNode.valuesEqual(left, right);
             if (left instanceof Long a && right instanceof Long b) return integers(op, a, b);

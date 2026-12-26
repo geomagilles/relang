@@ -20,6 +20,8 @@ public final class ReLangFieldAccessNode extends ReLangNode {
     @Override
     public Object executeGeneric(VirtualFrame frame) {
         var obj = receiver.executeGeneric(frame);
+        if (obj instanceof AwaitableHandle h) return h.member(fieldName);
+        if (obj instanceof ReLangFailure f) return f.member(fieldName);
         if (obj instanceof ReLangRecord record) {
             return record.getField(fieldName);
         }

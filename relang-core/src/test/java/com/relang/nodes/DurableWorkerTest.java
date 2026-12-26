@@ -1,0 +1,405 @@
+package com.relang.nodes;
+
+import com.google.gson.JsonParser;
+import com.relang.proto.ResumableStateProtos.ResumableStateProto;
+import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.PolyglotException;
+import org.graalvm.polyglot.Source;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
+
+import static com.relang.nodes.DurableWorker.Boundary.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class DurableWorkerTest {
+    @TempDir Path dir;
+    private final String backend = System.getProperty("polyglot.relang.Backend", "ast");
+    private final AtomicLong time = new AtomicLong(1000);
+    private Consumer<DurableWorker.Boundary> fault = ignored -> {};
+    private static final String REQUEST = "let h = request(\"pay\", 6 * 7, 2, 10s); await h;";
+
+    private DurableWorker worker(String code, String format) {
+        return new DurableWorker(new CheckpointStore(dir.resolve("state"), format), Source.create("relang", code),
+                backend, "provider-v1", time::get, event -> fault.accept(event));
+    }
+
+    private static final class Crash extends RuntimeException {}
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void commitsCreationAndAliasesAndFencesConcurrentWriters(String format) throws Exception {
+        var code = """
+                fn helper(n: Int): Int {
+                    let h = pending();
+                    let alias = h;
+                    return n + await h + await alias;
+                }
+                helper(2) + await pending();
+                """;
+        var first = worker(code, format).run(null);
+        var host = worker(code, format);
+        var stale = host.load();
+        var id = first.state().getAwaitedHandleId();
+        assertNotNull(id);
+        var locals = stale.state().framesInnermostFirst().stream().map(FrameState::getLocals)
+                .filter(map -> map.containsKey("alias")).findFirst().orElseThrow();
+        assertSame(locals.get("h"), locals.get("alias"));
+        assertEquals(first.revision(), host.run(host.load()).revision());
+        host.resolve(id, 17L);
+        assertThrows(SnapshotException.class, () -> host.run(stale));
+        assertThrows(SnapshotException.class, () -> host.run(null));
+        stale.state().advanceRevision(false);
+        var store = new CheckpointStore(dir.resolve("state"), format);
+        assertThrows(SnapshotException.class, () -> store.commit(stale.revision(), stale.state()));
+        var second = host.run(host.load());
+        assertEquals(2, second.state().getAwaitableTable().getAll().size());
+        host.resolve(second.state().getAwaitedHandleId(), 6L);
+        assertEquals(42L, host.run(host.load()).state().terminalResult());
+        assertEquals(42L, worker(code, format).load().state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void rejectsForeignReferencesWithoutReplacingCommittedState(String format) throws Exception {
+        var host = worker("await pending();", format);
+        var initial = host.run(null);
+        var id = initial.state().getAwaitedHandleId();
+        var bytes = Files.readAllBytes(dir.resolve("state"));
+        var foreign = new AwaitableTable().pending();
+        var nested = new ReLangList(List.of(new ReLangRecord("Payload", Map.of("reference", foreign))));
+        assertThrows(IllegalArgumentException.class, () -> host.resolve(id, nested));
+        assertArrayEquals(bytes, Files.readAllBytes(dir.resolve("state")));
+        assertEquals(initial.revision(), host.load().revision());
+        host.resolve(id, 42L);
+        assertEquals(42L, host.run(host.load()).state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void rejectsLegacyFutureWrongBindingsAndDamagedStateBeforeDispatch(String format) throws Exception {
+        var host = worker(REQUEST, format);
+        var initial = host.run(null);
+        var path = dir.resolve("state");
+        var bytes = Files.readAllBytes(path);
+        var calls = new AtomicInteger();
+        var other = new DurableWorker(new CheckpointStore(path, format), Source.create("relang", REQUEST), backend);
+        var id = initial.state().getAwaitedHandleId();
+        assertThrows(SnapshotException.class, () -> other.dispatch(id, req -> calls.incrementAndGet()));
+        assertThrows(StateCodeMismatchException.class, () -> worker(REQUEST + " ", format).load());
+        assertArrayEquals(bytes, Files.readAllBytes(path));
+        var state = initial.state();
+        var header = state.header();
+        for (var incompatible : List.of(header.toBuilder().setSnapshotVersion(2).build(),
+                header.toBuilder().setCodeVersion("other").build(),
+                header.toBuilder().setFrameLayout("other").build(),
+                header.toBuilder().setBackend(backend.equals("ast") ? "bytecode" : "ast").build())) {
+            var changed = state.toProto().toBuilder().setHeader(incompatible).clearChecksum();
+            changed.setChecksum(SnapshotCodec.checksum(changed.build()));
+            if (format.equals("protobuf")) Files.write(path, changed.build().toByteArray());
+            else {
+                var root = JsonParser.parseString(state.toJson()).getAsJsonObject();
+                root.add("header", SnapshotCodec.header(incompatible));
+                root.addProperty("checksum", java.util.HexFormat.of().formatHex(changed.getChecksum().toByteArray()));
+                Files.writeString(path, root.toString());
+            }
+            var invalid = Files.readAllBytes(path);
+            assertThrows(SnapshotException.class, () -> host.dispatch(id, req -> calls.incrementAndGet()));
+            assertArrayEquals(invalid, Files.readAllBytes(path));
+        }
+        if (format.equals("json")) Files.writeString(path, "{\"frames\":[]}");
+        else Files.write(path, ResumableStateProto.getDefaultInstance().toByteArray());
+        assertThrows(SnapshotException.class, host::load);
+        Files.write(path, java.util.Arrays.copyOf(bytes, bytes.length / 2));
+        assertThrows(IOException.class, host::load);
+        assertEquals(0, calls.get());
+        Files.write(path, bytes);
+        assertEquals(initial.revision(), host.load().revision());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void raceCreatedAfterRecoveryUsesResolutionOrderEvenWhenClocksTie(String format) throws Exception {
+        var host = worker("let a = pending(); let b = pending(); checkpoint; await (a or b);", format);
+        var handles = host.run(null).state().getAwaitableTable().getAll().keySet().stream().toList();
+        host.resolve(handles.getLast(), 42L);
+        host.resolve(handles.getFirst(), 7L);
+        var result = host.run(host.load()).state();
+        assertEquals(42L, result.terminalResult());
+        var table = host.load().state().getAwaitableTable();
+        var race = table.getAll().values().stream().filter(h -> h.operation().kind() == Operation.Kind.OR)
+                .findFirst().orElseThrow();
+        assertEquals(handles.getLast(), race.operation().winner());
+    }
+
+    @Test
+    void simultaneousTimersPreferSourcePositionOverCreationOrder() throws Exception {
+        var host = worker("let b = timer(1s); let a = timer(1s); await (a or b);", "protobuf");
+        var state = host.run(null).state();
+        var id = state.getAwaitedHandleId();
+        time.set(2000);
+        host.fireTimers();
+        var race = host.load().state().getAwaitableTable().get(id).operation();
+        assertEquals(race.children().getFirst(), race.winner());
+        assertEquals(new ReLangTimestamp(2000), host.run(host.load()).state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void preservesPendingObservationAndCommittedRaceWinner(String format) throws Exception {
+        var code = """
+                let t = timer(1s);
+                let alias = t;
+                let id = alias.id;
+                let race = t or timer(2s);
+                let observed = t.isResolved();
+                checkpoint;
+                let winner = await race;
+                observed & t.isResolved() & id & alias.id & race.awaitables() & winner;
+                """;
+        var host = worker(code, format);
+        fault = event -> { if (event == AFTER_CONTINUATION) throw new Crash(); };
+        assertThrows(Crash.class, () -> host.run(null));
+        fault = ignored -> {};
+        var read = host.load();
+        assertEquals("COMMIT", read.state().header().getLifecycle());
+        time.set(2010);
+        host.fireTimers();
+        host.run(host.load());
+        time.set(4000);
+        host.fireTimers();
+        var result = (ReLangProduct) host.run(host.load()).state().terminalResult();
+        assertEquals(false, result.get(0));
+        assertEquals(true, result.get(1));
+        assertEquals(result.get(2), result.get(3));
+        assertEquals(result.get(3), ((AwaitableHandle) result.get(4)).getId());
+        assertEquals(new ReLangTimestamp(2010), result.get(6));
+        var race = host.load().state().getAwaitableTable().getAll().values().stream()
+                .filter(h -> h.operation().kind() == Operation.Kind.OR).findFirst().orElseThrow();
+        assertEquals(result.get(2), race.operation().winner());
+        assertEquals(List.of(result.get(2), ((AwaitableHandle) result.get(5)).getId()), race.operation().children());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void consumesBufferedSignalsExactlyOnceAcrossLeftAndRightCreation(String format) throws Exception {
+        var code = "signal Approval { text: String } checkpoint; let pair = receive<Approval>() and receive<Approval>(); await pair;";
+        var host = worker(code, format);
+        host.run(null);
+        var a = new ReLangRecord("Approval", Map.of("text", "ok"));
+        var b = new ReLangRecord("Approval", Map.of("text", "next"));
+        assertThrows(IllegalArgumentException.class, () -> host.signal("A", "Approval", "wrong"));
+        var first = host.signal("A", "Approval", a);
+        assertEquals(first.revision(), host.signal("A", "Approval", a).revision());
+        host.signal("B", "Approval", b);
+        fault = event -> { if (event == AFTER_CREATION) throw new Crash(); };
+        assertThrows(Crash.class, () -> host.run(host.load()));
+        fault = ignored -> {};
+        var left = host.load().state().getAwaitableTable().signals();
+        assertFalse(left.getFirst().consumedBy().isEmpty());
+        assertTrue(left.getLast().consumedBy().isEmpty());
+        var done = host.run(host.load());
+        assertEquals(new ReLangProduct(new Object[]{a, b}), done.state().terminalResult());
+        assertEquals(done.revision(), host.signal("A", "Approval", a).revision());
+        assertThrows(IllegalStateException.class, () -> host.signal("C", "Approval", b));
+        var signals = host.load().state().getAwaitableTable().signals();
+        assertEquals(left.getFirst(), signals.getFirst());
+        assertNotEquals(signals.getFirst().consumedBy(), signals.getLast().consumedBy());
+    }
+
+    @Test
+    void preservesAggregateFailureAndPendingSiblingThroughInlinePropagation() throws Exception {
+        var code = """
+                fn check() {
+                    let joined = pending() and pending();
+                    (await joined)!;
+                    return 99;
+                }
+                check();
+                """;
+        var host = worker(code, "protobuf");
+        var snapshot = host.run(null).state();
+        var join = snapshot.getAwaitableTable().get(snapshot.getAwaitedHandleId());
+        var ids = join.operation().children();
+        host.resolve(ids.getLast(), new ReLangFailure("failed"));
+        var restored = host.load().state().getAwaitableTable();
+        assertTrue(restored.get(ids.getFirst()).isPending());
+        assertTrue(restored.get(ids.getFirst()).cancellationRequested());
+        var error = (ReLangFailure) restored.get(join.getId()).getResult();
+        assertEquals("AndFailed", error.getMessage());
+        assertEquals(join.getId(), ((ReLangRecord) error.member("meta")).getField("sourceId"));
+        host.resolve(ids.getFirst(), 5L);
+        host.run(host.load());
+        assertEquals(error, host.load().state().terminalResult());
+        assertEquals("FAILED", host.load().state().header().getLifecycle());
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void firstSuccessOrAllFailures(boolean succeeds) throws Exception {
+        var worker = worker("await (pending() or pending());", "json");
+        var state = worker.run(null).state();
+        var ids = state.getAwaitableTable().get(state.getAwaitedHandleId()).operation().children();
+        worker.resolve(ids.getLast(), new ReLangFailure("first finished"));
+        assertFalse(worker.run(worker.load()).state().closed());
+        worker.resolve(ids.getFirst(), succeeds ? 42L : new ReLangFailure("last finished"));
+        var result = worker.run(worker.load()).state().terminalResult();
+        if (succeeds) assertEquals(42L, result);
+        else assertEquals("OrFailed", ((ReLangFailure) result).getMessage());
+    }
+
+    @Test
+    void rejectsShapeInspectionOnErasedOrReassignedBindings() {
+        for (var code : List.of(
+                "fn id(t: *Timestamp): String = t.id;",
+                "let t = timer(1s); let id = t.id; t = timer(2s);",
+                "let r: *Timestamp = timer(1s) or timer(2s); r.awaitables();",
+                "let r = timer(1s) or timer(2s); r = timer(3s); r.awaitables();")) {
+            try (var context = Context.newBuilder("relang").build()) {
+                var error = assertThrows(PolyglotException.class, () -> context.eval("relang", code), code);
+                assertTrue(error.getMessage().contains("RL20"), error.getMessage());
+            }
+        }
+    }
+
+    @Test
+    void rejectsInvalidFailureVariants() {
+        assertThrows(IllegalArgumentException.class, () -> ReLangFailure.create("OrFailed", "e", null, 2, Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> ReLangFailure.create("ValueFailed", "e", null, 2, Map.of("operation", "x")));
+        assertThrows(IllegalArgumentException.class, () -> ReLangFailure.create("ActionFailed", "e", "h", 2,
+                Map.of("actionType", "http", "actionName", "fetch", "actionError", new ReLangRecord("GrpcError", Map.of()))));
+        assertThrows(IllegalArgumentException.class, () -> ReLangFailure.create("FunctionFailed", "e", "h", 2,
+                Map.of("childExecutionId", "child", "functionName", "buy")));
+        assertThrows(IllegalArgumentException.class, () -> ReLangFailure.create("ActionCanceled", "e", "h", 2,
+                Map.of("actionType", "http", "actionName", "fetch", "canceledAt", new ReLangTimestamp(2),
+                        "reason", new ReLangRecord("CancellationReason", Map.of("code", "unknown")))));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void roundTripsAllFailureVariantsAsDataIncludingNestedCauses(String format) throws Exception {
+        var host = worker("await pending();", format);
+        var wait = host.run(null).state();
+        var id = wait.getAwaitedHandleId();
+        var execution = wait.header().getExecutionId();
+        var timeout = new ReLangDuration(10);
+        var canceled = new ReLangTimestamp(1500);
+        var value = ReLangFailure.create("ValueFailed", "child", null, 1200, Map.of("operation", "convert"));
+        var child = ReLangFailure.create("FunctionFailed", "middle", "first", 1300,
+                Map.of("functionName", "buy", "childExecutionId", "child", "cause", value));
+        var failures = new ReLangList(List.of(
+                value, child,
+                ReLangFailure.create("FunctionFailed", execution, id, 1400,
+                        Map.of("functionName", "pay", "childExecutionId", "middle", "cause", child)),
+                ReLangFailure.create("FunctionTimedOut", execution, id, 1500, Map.of("functionName", "pay", "timeout", timeout)),
+                ReLangFailure.create("FunctionCanceled", execution, id, 1500, Map.of("functionName", "pay", "canceledAt", canceled)),
+                ReLangFailure.create("ActionFailed", execution, id, 1500, Map.of("actionType", "host", "actionName", "pay",
+                        "actionError", new ReLangRecord("HostError", Map.of("reason", "declined")))),
+                ReLangFailure.create("ActionTimedOut", execution, id, 1500,
+                        Map.of("actionType", "host", "actionName", ReLangNone.SINGLETON, "timeout", timeout)),
+                ReLangFailure.create("ActionCanceled", execution, id, 1500, Map.of("actionType", "host", "actionName", "pay",
+                        "canceledAt", canceled, "reason", new ReLangRecord("CancellationReason", Map.of("code", "sibling")))),
+                ReLangFailure.aggregate("OrFailed", "child", "race", 1200),
+                ReLangFailure.aggregate("AndFailed", "child", "join", 1200)));
+        host.resolve(id, failures);
+        host.run(host.load());
+        var result = host.load().state();
+        assertEquals("COMPLETED", result.header().getLifecycle());
+        assertEquals(failures, result.terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {true, false})
+    void delayedInvalidationHonorsOwnerCancellationAndOriginalDeadline(boolean cancel) throws Exception {
+        var host = worker(REQUEST, "protobuf");
+        var id = host.run(null).state().getAwaitedHandleId();
+        assertThrows(IOException.class, () -> host.dispatch(id, req -> { throw new IOException("lost"); }));
+        var attempt = host.load().state().getAwaitableTable().get(id).operation().attempts().getFirst();
+        if (cancel) host.cancel();
+        time.set(11001);
+        assertTrue(host.fireTimers().state().getAwaitableTable().blocked());
+        host.invalidate(id, new DurableWorker.Invalidation(attempt.id(), "provider fence", true, true));
+        var result = host.run(host.load()).state();
+        var table = result.getAwaitableTable();
+        assertFalse(table.blocked());
+        var error = (ReLangFailure) table.get(id).getResult();
+        assertEquals(cancel ? "ActionCanceled" : "ActionTimedOut", error.getMessage());
+        assertEquals(cancel ? "CANCELED" : "FAILED", result.header().getLifecycle());
+        assertThrows(IllegalStateException.class, () -> host.dispatch(id, req -> fail("unexpected retry")));
+    }
+
+    @Test
+    void unknownOutcomeBlocksRaceUntilReconciledAndSurvivesCancellation() throws Exception {
+        var code = "let h = request(\"pay\", 42, 2, 10s); let race = h or timer(1s); await race;";
+        var host = worker(code, "protobuf");
+        var state = host.run(null).state();
+        var id = state.getAwaitableTable().get(state.getAwaitedHandleId()).operation().children().getFirst();
+        var calls = new ArrayList<DurableWorker.Request>();
+        assertThrows(IOException.class, () -> host.dispatch(id, request -> {
+            calls.add(request);
+            throw new IOException("lost reply");
+        }));
+        time.set(2500);
+        var won = host.fireTimers();
+        assertTrue(won.state().getAwaitableTable().blocked());
+        assertTrue(host.load().state().getAwaitableTable().get(id).cancellationRequested());
+        assertEquals(won.revision(), host.run(host.load()).revision());
+        assertThrows(IllegalStateException.class, () -> host.dispatch(id, request -> calls.add(request)));
+        var attempt = calls.getFirst().attemptId();
+        assertThrows(IllegalArgumentException.class, () -> host.invalidate(id,
+                new DurableWorker.Invalidation(attempt, "negative lookup", true, false)));
+        host.cancel();
+        host.confirm(id, attempt, 42L, "receipt");
+        var finalState = host.run(host.load()).state();
+        assertEquals("CANCELED", finalState.header().getLifecycle());
+        assertEquals(new ReLangTimestamp(2500), finalState.getAwaitableTable().get(state.getAwaitedHandleId()).getResult());
+        assertEquals(1, calls.size());
+    }
+
+    @Test
+    void retriesOnlyAfterFencingThePreviousSend() throws Exception {
+        var host = worker(REQUEST, "json");
+        var id = host.run(null).state().getAwaitedHandleId();
+        var calls = new ArrayList<DurableWorker.Request>();
+        assertThrows(IOException.class, () -> host.dispatch(id, request -> {
+            calls.add(request);
+            throw new IOException("delayed");
+        }));
+        host.invalidate(id, new DurableWorker.Invalidation(calls.getFirst().attemptId(), "provider fence", true, true));
+        host.dispatch(id, req -> { calls.add(req); return req.argument(); });
+        assertEquals(2, calls.size());
+        assertEquals(calls.getFirst().operationId(), calls.getLast().operationId());
+        assertNotEquals(calls.getFirst().attemptId(), calls.getLast().attemptId());
+        assertEquals(42L, host.run(host.load()).state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"any", "all", "find"})
+    void resumesInNamedPredicateAndStopsAtDecisiveInput(String method) throws Exception {
+        var code = """
+                fn choose(n: Int): Bool {
+                    return await request("check", n * 10, 1, 5s);
+                }
+                let xs: [Int] = [1, 2, 3];
+                xs.%s { value -> choose(value) };
+                """.formatted(method);
+        var host = worker(code, "protobuf");
+        var state = host.run(null).state();
+        var visited = new ArrayList<>();
+        for (int i = 1; i <= 2; i++) {
+            assertEquals(2, state.getFrameCount());
+            host.dispatch(state.getAwaitedHandleId(), req -> {
+                visited.add(req.argument());
+                return method.equals("all") != (visited.size() == 2);
+            });
+            state = worker(code, "protobuf").run(host.load()).state();
+        }
+        assertEquals(List.of(10L, 20L), visited);
+        assertEquals(method.equals("find") ? 2L : method.equals("any"), state.terminalResult());
+        try (var context = Context.newBuilder("relang").build()) {
+            var empty = context.eval("relang", code.replace("[1, 2, 3]", "[]").replace("value -> choose(value)", "choose(it)"));
+            assertEquals(method.equals("find") ? "none" : Boolean.toString(method.equals("all")), empty.toString());
+        }
+    }
+}

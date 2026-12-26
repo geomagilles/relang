@@ -5,6 +5,8 @@ import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.source.Source;
 import com.relang.nodes.AwaitableTable;
+import com.relang.nodes.CheckpointStore;
+import com.relang.nodes.DurableWorker;
 import com.relang.nodes.ResumableState;
 import com.relang.parser.ReLangTypeChecker;
 
@@ -22,8 +24,17 @@ public final class BytecodeRunner {
         var dir = Path.of(args[0]);
         var file = dir.resolve("state.pb");
         boolean start = args[1].equals("start");
-        var state = start ? new ResumableState() : ResumableState.fromProtoBytes(Files.readAllBytes(file));
-        var program = probe(Files.readString(dir.resolve("program.re")), state, value -> {
+        var source = Files.readString(dir.resolve("program.re"));
+        var store = new CheckpointStore(file, "protobuf");
+        var worker = new DurableWorker(store, org.graalvm.polyglot.Source.create("relang", source), "bytecode");
+        var loaded = start ? null : worker.load();
+        if (!start) {
+            worker.resolve(loaded.state().getAwaitedHandleId(), Long.parseLong(args[1]));
+            // The probe compares explicit waits only. Reopen outside the managed worker session.
+            loaded = store.read();
+        }
+        var state = start ? new ResumableState() : loaded.state();
+        var program = probe(source, state, value -> {
             try {
                 Files.writeString(dir.resolve("effects.log"), value + "\n",
                         StandardOpenOption.CREATE, StandardOpenOption.APPEND);
@@ -31,10 +42,9 @@ public final class BytecodeRunner {
                 throw new UncheckedIOException(e);
             }
         });
-        if (!start) state.getAwaitableTable().get(state.getAwaitedHandleId()).resolve(Long.parseLong(args[1]));
         var result = start ? program.start() : program.resume(state);
         if (result instanceof ContinuationResult) {
-            Files.write(file, program.capture(result, state).toProtoBytes());
+            store.commit(start ? null : loaded.revision(), program.capture(result, state));
         } else {
             Files.writeString(dir.resolve("result"), result.toString());
         }

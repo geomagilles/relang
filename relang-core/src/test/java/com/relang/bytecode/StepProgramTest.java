@@ -147,6 +147,28 @@ class StepProgramTest {
     }
 
     @Test
+    void keepsTheHostClockAndListBindingsAcrossSteps() throws IOException {
+        var program = program("""
+                let xs = [1, 2];
+                let first = dispatch("first", xs);
+                await first;
+                await dispatch("second", xs);
+                first.resolvedAt();
+                """);
+        var first = program.step(START);
+        var next = program.step(reply(first.getState(), first.getCommands(0).getOperationId(), number(1)));
+        assertEquals(first.getCommands(0).getArgument(), next.getCommands(0).getArgument());
+        var done = program.step(reply(next.getState(), next.getCommands(0).getOperationId(), number(2)));
+        assertEquals(456, done.getState().getResult().getTimestampMillis());
+    }
+
+    @Test
+    void rejectsManagedOperationsWithoutAStepEvent() {
+        assertThrows(IllegalArgumentException.class, () -> StepProgram.compile("await timer(1s);"));
+        assertThrows(IllegalArgumentException.class, () -> StepProgram.compile("await (pending() or pending());"));
+    }
+
+    @Test
     void repeatedEventsRetainOnlyTheLiveOperation() throws IOException {
         var program = program("""
                 let n = 0;
@@ -160,7 +182,10 @@ class StepProgramTest {
             assertEquals(1, response.getCommandsCount());
             assertEquals(1, state.getCheckpoint().getAwaitablesCount());
             assertEquals(number(i), response.getCommands(0).getArgument());
-            assertTrue(state.getSerializedSize() <= startSize + 4);
+            // The timestamp, handle sequence, next operation, n and its saved operand each
+            // grow by one varint byte. No checkpoint data grows after the last threshold.
+            assertTrue(state.getSerializedSize() <= startSize + 5);
+            if (i >= 128) assertEquals(startSize + 5, state.getSerializedSize());
             response = program.step(reply(state, response.getCommands(0).getOperationId(), number(1)));
         }
         assertEquals(number(1001), response.getState().getResult());

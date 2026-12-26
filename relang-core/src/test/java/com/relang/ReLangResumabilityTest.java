@@ -517,7 +517,12 @@ public class ReLangResumabilityTest {
 
         // Verify we got some bytes (should be compact)
         assertTrue(protoBytes.length > 0, "Protobuf bytes should not be empty");
-        assertTrue(protoBytes.length < 200, "Protobuf should be compact");
+        var proto = original.toProto();
+        assertEquals(1, proto.getHeader().getSnapshotVersion());
+        assertEquals(32, proto.getChecksum().size());
+        assertTrue(proto.toBuilder().clearHeader().clearChecksum().build().getSerializedSize() < 200,
+                "The original frame and source payload should remain compact");
+        assertTrue(protoBytes.length < 420, "Bound the complete v1 snapshot including identity and checksums");
 
         // Deserialize from protobuf bytes
         SuspendedResult deserialized = SuspendedResult.fromProtoBytes(protoBytes);

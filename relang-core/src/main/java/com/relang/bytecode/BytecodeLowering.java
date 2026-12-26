@@ -133,7 +133,7 @@ final class BytecodeLowering {
                 case StatementBreakContext ignored -> body.add(new Jump(loop.exit()));
                 case StatementContinueContext ignored -> body.add(new Jump(loop.advance()));
                 case StatementCheckpointContext s ->
-                        body.add(new Checkpoint(target == null ? temporary(UNIT) : target, site(s)));
+                        body.add(new Checkpoint(target == null ? temporary(UNIT) : target, site(s), false));
                 default -> throw unsupported(statement);
             }
         }
@@ -240,12 +240,26 @@ final class BytecodeLowering {
             case ExprNotContext n -> body.add(new Unary(result, NOT, expression(n.expr()), location(n)));
             case ExprBinaryContext b -> binary(result, b.op.getText(), b.left, b.right);
             case ExprProductContext p -> binary(result, "&", p.left, p.right);
+            case ExprAndContext a when type instanceof ReLangType.AwaitableType -> binary(result, "and", a.left, a.right);
+            case ExprOrContext o when type instanceof ReLangType.AwaitableType -> binary(result, "or", o.left, o.right);
             case ExprAndContext a -> logical(result, AND, a.left, a.right);
             case ExprOrContext o -> logical(result, OR, o.left, o.right);
             case ExprAwaitContext a -> {
                 var handle = expression(a.expr());
                 body.add(new Await(result, handle, site(a), location(a)));
             }
+            case ExprListContext list -> {
+                int base = operands.size();
+                for (var item : list.expr()) retain(item);
+                var values = operands.subList(base, operands.size());
+                body.add(new Construct(result, new RecordShape("<list>", List.of()), List.copyOf(values)));
+                values.clear();
+            }
+            case ExprTraversalContext traversal -> traverse(traversal, result);
+            case ExprReceiveContext r -> body.add(new Receive(result, r.ID().getText()));
+            case ExprHandleMethodContext m -> body.add(new Field(result, expression(m.expr()), m.ID().getText(), location(m)));
+            case ExprPropagateContext p -> body.add(new Propagate(result, expression(p.expr()),
+                    checked.typeOf(p.expr()) instanceof ReLangType.UnionType));
             case ExprCallContext call -> invoke(call, result);
             case ExprIfElseContext c -> branch(c.expr(), c.block(), result);
             case ExprConstructContext c -> construct(c, result);
@@ -254,7 +268,55 @@ final class BytecodeLowering {
             case ExprMatchSubjectlessContext m -> match(m, null, m.matchArm(), result);
             default -> throw unsupported(expr);
         }
+        if (CheckedSource.commits(expr) || (expr instanceof ExprAndContext || expr instanceof ExprOrContext)
+                && type instanceof ReLangType.AwaitableType) {
+            operands.add(result);
+            body.add(new Checkpoint(temporary(UNIT), site(expr), true));
+            operands.removeLast();
+        }
         return result;
+    }
+
+    private void traverse(ExprTraversalContext traversal, Slot result) {
+        int base = operands.size();
+        var input = retain(traversal.receiver);
+        var cursor = constant(0L, IntType.INSTANCE);
+        var limit = temporary(IntType.INSTANCE);
+        body.add(new Unary(limit, SIZE, input, location(traversal)));
+        operands.add(cursor);
+        operands.add(limit);
+        var name = traversal.item == null ? "it" : traversal.item.getText();
+        var outer = variables.get(name);
+        var item = declare(name, ((ReLangType.ListType) input.type()).element());
+        var header = new Label(-(++nextLabel));
+        var exhausted = label();
+        var advance = label();
+        var end = label();
+        var test = temporary(BoolType.INSTANCE);
+        body.add(header);
+        body.add(new Binary(test, "<", cursor, limit));
+        body.add(new BranchUnless(test, exhausted, span(traversal)));
+        body.add(new Binary(item, "element", input, cursor));
+        var predicate = test(traversal.predicate, CONDITION);
+        var method = traversal.method.getText();
+        if (method.equals("all")) {
+            body.add(new Unary(test, NOT, predicate, location(traversal)));
+            predicate = test;
+        }
+        body.add(new BranchUnless(predicate, advance, span(traversal)));
+        if (method.equals("find")) body.add(new Copy(result, item));
+        else body.add(new Constant(result, method.equals("any")));
+        body.add(new Jump(end));
+        body.add(advance);
+        body.add(new Binary(cursor, "+", cursor, constant(1L, IntType.INSTANCE)));
+        body.add(new Jump(header));
+        body.add(exhausted);
+        body.add(new Constant(result, method.equals("find") ? ReLangNone.SINGLETON : method.equals("all")));
+        body.add(end);
+        if (outer == null) variables.remove(name);
+        else variables.put(name, outer);
+        locals.removeLast();
+        operands.subList(base, operands.size()).clear();
     }
 
     // Snapshot an earlier read before evaluating a sibling that may mutate the binding or yield.

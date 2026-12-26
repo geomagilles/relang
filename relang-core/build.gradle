@@ -91,3 +91,26 @@ tasks.register('nativeBytecodeTest', Test) {
 application {
     mainClass = 'com.relang.ReLangLauncher'
 }
+
+// Both Native Image and the JVM embed the same identity for this compiler and runtime.
+def runtimeInputs = files(fileTree('src/main'), 'build.gradle', rootProject.file('gradle/libs.versions.toml'))
+def buildIdentity = layout.buildDirectory.dir('generated/sources/runtimeIdentity')
+tasks.register('generateRuntimeIdentity') {
+    inputs.files(runtimeInputs).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(buildIdentity)
+    doLast {
+        def digest = java.security.MessageDigest.getInstance('SHA-256')
+        runtimeInputs.files.sort { rootProject.relativePath(it) }.each { file ->
+            digest.update(rootProject.relativePath(file).getBytes('UTF-8'))
+            digest.update(java.security.MessageDigest.getInstance('SHA-256').digest(file.bytes))
+        }
+        def target = buildIdentity.get().file('com/relang/RuntimeIdentity.java').asFile
+        target.parentFile.mkdirs()
+        target.text = """package com.relang;
+public final class RuntimeIdentity {
+    public static final String VERSION = "${digest.digest().encodeHex()}";
+}
+"""
+    }
+}
+sourceSets.main.java.srcDir(tasks.named('generateRuntimeIdentity'))
