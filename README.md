@@ -21,22 +21,32 @@ ReLang is an experimental programming language that can suspend execution at any
 ### Run a Program
 
 ```bash
-# Build the project
-./gradlew build
+# Build the interpreter
+./gradlew :relang-core:installDist
 
-# Run a ReLang program
-./gradlew :relang-core:run --args="examples/hello.re"
+# Define a shortcut to its launcher for this shell session
+relang() { ./relang-core/build/install/relang-core/bin/relang-core "$@"; }
+
+# Create and run a ReLang program
+cat > hello.re << 'EOF'
+let greeting = "Hello, ReLang!";
+greeting
+EOF
+relang hello.re
 
 # Start the REPL
-./gradlew :relang-core:run
+relang
 ```
 
 ### Checkpoint and Resume
 
+These commands use the `relang` shortcut defined above. Running the launcher directly matters here:
+`./gradlew run` reports a suspended program as a build failure instead of returning exit code 75.
+
 ```bash
 # Create a test program with checkpoints
 cat > test.re << 'EOF'
-x = 0;
+let x = 0;
 while (x < 5) {
     x = x + 1;
     checkpoint;
@@ -45,24 +55,26 @@ x
 EOF
 
 # Run until first checkpoint (exits with code 75)
-./gradlew :relang-core:run --args="test.re --state-out state.json"
+relang test.re --state-out state.json
 
 # Resume and continue (exits 75 again at next checkpoint)
-./gradlew :relang-core:run --args="test.re --state-in state.json --state-out state.json"
+relang test.re --state-in state.json --state-out state.json
 
-# Keep resuming until completion (exits with code 0)
-./gradlew :relang-core:run --args="test.re --state-in state.json"
+# Keep resuming until completion (exits with code 0 and prints "Result: 5")
+until relang test.re --state-in state.json --state-out state.json; do
+    [ $? -eq 75 ] || break
+done
 ```
 
 ## Language Features
 
 ```
 // Variables and arithmetic
-x = 42;
-y = x * 2 + 10;
+let x = 42;
+let y = x * 2 + 10;
 
 // Functions
-fn factorial(n) {
+fn factorial(n: Int): Int {
     if (n < 2) {
         return 1;
     }
@@ -70,6 +82,7 @@ fn factorial(n) {
 }
 
 // Control flow
+let result = 0;
 if (x < 100) {
     result = factorial(5);
 } else {
@@ -77,8 +90,8 @@ if (x < 100) {
 }
 
 // Loops
-sum = 0;
-i = 0;
+let sum = 0;
+let i = 0;
 while (i < 10) {
     sum = sum + i;
     i = i + 1;
@@ -95,8 +108,8 @@ sum
 
 | Type | Description | Examples |
 |------|-------------|----------|
-| `long` | 64-bit signed integer | `0`, `42`, `-1` |
-| `boolean` | Boolean value | `true`, `false` |
+| `Int` | 64-bit signed integer | `0`, `42`, `-1` |
+| `Bool` | Boolean value | `true`, `false` |
 
 ### Operators
 
@@ -108,7 +121,7 @@ sum
 ### Keywords
 
 ```
-fn  if  else  while  return  checkpoint  true  false
+let  fn  if  else  while  return  checkpoint  true  false
 ```
 
 ## Project Structure
@@ -144,7 +157,7 @@ Compile ReLang programs to standalone native executables:
 
 ```bash
 # Build the compiler (requires native-image in PATH)
-./gradlew :relang-compiler:run --args="program.re -o myprogram"
+./gradlew :relang-compiler:run --args="$PWD/program.re -o $PWD/myprogram"
 
 # Run the compiled program
 ./myprogram
