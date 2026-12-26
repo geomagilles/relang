@@ -1,5 +1,8 @@
 # Phase 5 measurements
 
+> Historical results with the fallback runtime. The [warmed qualification](qualification.md)
+> supersedes these measurements for the interpreter decision.
+
 Measured on 2026-12-26 on macOS 26.5.1 arm64 with GraalVM CE 25.6.5.1+2.1
 and the matching Truffle release. The [harness](README.md) ran the same six
 sources against [Phase 4](https://github.com/geomagilles/relang/commit/1f267c8d3e45f0aa0733b382adec4c1ea84a7ecb)

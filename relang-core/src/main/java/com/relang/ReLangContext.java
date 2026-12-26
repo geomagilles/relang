@@ -8,29 +8,22 @@ import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.nodes.Node;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.DurableSession;
-import com.relang.nodes.FrameState;
 import com.relang.nodes.ResumableState;
 import com.relang.nodes.SuspendedResult;
 
-import java.util.HashMap;
-import java.util.Map;
-
 /**
  * Per-context state for ReLang execution.
- * Manages the function registry, active execution and host bindings.
+ * Manages the active execution and host bindings.
  */
 public final class ReLangContext {
 
     private static final TruffleLanguage.ContextReference<ReLangContext> REF =
             TruffleLanguage.ContextReference.create(ReLang.class);
     private final TruffleLanguage.Env env;
-    private final Map<String, FunctionDescriptor> functionRegistry = new HashMap<>();
     private AwaitableTable awaitableTable = new AwaitableTable();
     private DurableSession session;
-    // The frame state for the currently executing function during resume
-    private FrameState activeFrameState;
 
-    public ReLangContext(ReLang language, TruffleLanguage.Env env) {
+    ReLangContext(TruffleLanguage.Env env) {
         this.env = env;
     }
 
@@ -40,10 +33,6 @@ public final class ReLangContext {
 
     public TruffleLanguage.Env getEnv() {
         return env;
-    }
-
-    public Map<String, FunctionDescriptor> getFunctionRegistry() {
-        return functionRegistry;
     }
 
     /**
@@ -68,14 +57,6 @@ public final class ReLangContext {
         } catch (UnknownIdentifierException | UnsupportedMessageException | HeapIsolationException e) {
             throw new IllegalStateException("[RL3006] Unreadable host binding " + name, e);
         }
-    }
-
-    public FrameState getActiveFrameState() {
-        return activeFrameState;
-    }
-
-    public void setActiveFrameState(FrameState state) {
-        this.activeFrameState = state;
     }
 
     public AwaitableTable getAwaitableTable() {

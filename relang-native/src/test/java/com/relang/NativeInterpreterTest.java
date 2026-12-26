@@ -125,8 +125,8 @@ public class NativeInterpreterTest {
         assertTrue(Files.exists(stateFile));
 
         var state = ResumableStateProto.parseFrom(Files.readAllBytes(stateFile));
-        boolean bytecode = "bytecode".equals(System.getProperty("polyglot.relang.Backend"));
-        assertEquals(bytecode, state.getFrames(0).getExecutionPath(0) == -2);
+        assertEquals("bytecode", state.getHeader().getBackend());
+        assertEquals(-2, state.getFrames(0).getExecutionPath(0));
 
         // Resume with protobuf format
         var resumeResult = runRelang(samplesDir.resolve("checkpoint.re"),
@@ -160,9 +160,8 @@ public class NativeInterpreterTest {
                 fn outer(n: Int): Int { return work(n) + 1; }
                 outer(10);
                 """);
-        var option = "-Dpolyglot.relang.Backend=bytecode";
         var file = tempDir.resolve("state.pb");
-        var step = runRelang(option, program.toString(), "--state-format", "protobuf", "--state-out", file.toString());
+        var step = runRelang(program.toString(), "--state-format", "protobuf", "--state-out", file.toString());
         int waits = 0;
         for (long answer : new long[]{5, 11}) {
             assertEquals(EX_TEMPFAIL, step.exitCode(), step.stderr());
@@ -173,9 +172,9 @@ public class NativeInterpreterTest {
             var handle = state.getAwaitablesOrThrow(id);
             assertEquals("PENDING", handle.getStatus());
             var source = Source.create("relang", Files.readString(program));
-            var host = new DurableWorker(new CheckpointStore(file, "protobuf"), source, "bytecode");
+            var host = new DurableWorker(new CheckpointStore(file, "protobuf"), source);
             host.resolve(id, answer);
-            step = runRelang(option, program.toString(), "--state-format", "protobuf",
+            step = runRelang(program.toString(), "--state-format", "protobuf",
                     "--state-in", file.toString(), "--state-out", file.toString());
         }
         assertEquals(EX_OK, step.exitCode(), step.stderr());
@@ -198,9 +197,8 @@ public class NativeInterpreterTest {
                 approve(40);
                 """);
         var file = tempDir.resolve("state.json");
-        var backend = System.getProperty("polyglot.relang.Backend", "ast");
         var host = new DurableWorker(new CheckpointStore(file, "json"),
-                Source.create("relang", Files.readString(program)), backend);
+                Source.create("relang", Files.readString(program)));
         var initial = host.run(null);
         var waiting = initial.state().getAwaitedHandleId();
         assertNotNull(waiting);
@@ -375,10 +373,6 @@ public class NativeInterpreterTest {
 
     private ProcessResult execute(String... command) throws Exception {
         var builder = new ProcessBuilder(command).redirectErrorStream(false);
-        var backend = System.getProperty("polyglot.relang.Backend");
-        if (backend != null && command.length > 1 && !command[1].startsWith("-Dpolyglot.relang.Backend=")) {
-            builder.command().add(1, "-Dpolyglot.relang.Backend=" + backend);
-        }
 
         var process = builder.start();
         var completed = process.waitFor(30, TimeUnit.SECONDS);

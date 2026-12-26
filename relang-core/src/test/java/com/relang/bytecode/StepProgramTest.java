@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -184,6 +185,27 @@ class StepProgramTest {
     void rejectsManagedOperationsWithoutAStepEvent() {
         assertThrows(IllegalArgumentException.class, () -> StepProgram.compile("await timer(1s);"));
         assertThrows(IllegalArgumentException.class, () -> StepProgram.compile("await (pending() or pending());"));
+    }
+
+    @Test
+    void rejectsManagedOperationsInsideLoops() {
+        for (var operation : List.of("timer(1s)", "request(\"a\", 1, 1, 1s)", "(pending() or pending())")) {
+            for (var loop : List.of("for i in 0..3 { %s }", "while (true) { %s }",
+                    "for i in 0..3 { for j in 0..3 { if (j == 1) { %s } } }")) {
+                var source = loop.formatted("let x = await " + operation + ";") + " 1;";
+                assertThrows(IllegalArgumentException.class, () -> StepProgram.compile(source), source);
+            }
+        }
+    }
+
+    @Test
+    void combinesBooleanRepliesOfUnknownType() throws IOException {
+        var program = program("(await dispatch(\"a\", 1)) and (await dispatch(\"b\", 2));");
+        var yes = LocalValue.newBuilder().setBoolValue(true).build();
+        var first = program.step(START);
+        var second = program.step(reply(first.getState(), first.getCommands(0).getOperationId(), yes));
+        var done = program.step(reply(second.getState(), second.getCommands(0).getOperationId(), yes));
+        assertEquals(yes, done.getState().getResult());
     }
 
     @Test

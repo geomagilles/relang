@@ -26,7 +26,7 @@ public final class BytecodeRunner {
         boolean start = args[1].equals("start");
         var source = Files.readString(dir.resolve("program.re"));
         var store = new CheckpointStore(file, "protobuf");
-        var worker = new DurableWorker(store, org.graalvm.polyglot.Source.create("relang", source), "bytecode");
+        var worker = new DurableWorker(store, org.graalvm.polyglot.Source.create("relang", source));
         var loaded = start ? null : worker.load();
         if (!start) {
             worker.resolve(loaded.state().getAwaitedHandleId(), Long.parseLong(args[1]));

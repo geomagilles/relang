@@ -4,12 +4,12 @@ import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.source.SourceSection;
+import com.relang.bytecode.BytecodePlan.BinaryKind;
 import com.relang.bytecode.BytecodePlan.BinaryOperator;
 import com.relang.bytecode.BytecodePlan.Operator;
 import com.relang.bytecode.BytecodePlan.RecordShape;
 import com.relang.bytecode.BytecodePlan.Site;
 import com.relang.bytecode.BytecodePlan.Slot;
-import com.relang.diagnostics.SourceRange;
 import com.relang.nodes.StateValueCodec;
 import com.relang.parser.ReLangType;
 import com.relang.proto.ResumableStateProtos.LocalValue;
@@ -33,7 +33,7 @@ import java.util.TreeMap;
 
 /** Trusted compiler output. Truffle serializes instructions, ReLang serializes constants and resume layouts. */
 record ModuleFile(String id, BytecodeCompiler.Program program) {
-    private static final String VERSION = "ReLang-step/2/truffle-25.6.5.1";
+    private static final String VERSION = "ReLang-step/3/truffle-25.6.5.1";
 
     static byte[] encode(String source, BytecodeCompiler.Program program) throws IOException {
         var bytes = new ByteArrayOutputStream();
@@ -58,11 +58,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program) {
                 out.writeUTF(point.function());
                 out.writeUTF(point.callee() == null ? "" : point.callee());
                 out.writeBoolean(point.checkpoint());
-                var span = point.site().span();
-                out.writeInt(span.startLine());
-                out.writeInt(span.startColumn());
-                out.writeInt(span.endLine());
-                out.writeInt(span.endColumn());
+                writeLocation(out, point.site().location());
                 out.writeInt(point.site().saved().size());
                 for (var slot : point.site().saved()) {
                     out.writeInt(slot.index());
@@ -97,14 +93,14 @@ record ModuleFile(String id, BytecodeCompiler.Program program) {
             var fn = in.readUTF();
             var callee = in.readUTF();
             var checkpoint = in.readBoolean();
-            var span = new SourceRange(in.readInt(), in.readInt(), in.readInt(), in.readInt());
+            var location = readLocation(in, source);
             var slots = new ArrayList<Slot>();
             for (int j = readCount(in); j > 0; j--) {
                 var index = in.readInt();
                 var name = in.readUTF();
                 slots.add(new Slot(index, name.isEmpty() ? null : name, readType(in)));
             }
-            var site = new Site(id, span, List.copyOf(slots));
+            var site = new Site(id, location, List.copyOf(slots));
             var point = new BytecodeCompiler.ResumePoint(fn, callee.isEmpty() ? null : callee, site, checkpoint);
             if (id <= 0 || !roots.containsKey(fn) || (!callee.isEmpty() && !roots.containsKey(callee))
                     || points.put(id, point) != null) throw new IOException("Invalid resume point");
@@ -125,7 +121,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program) {
             case Operator op -> { out.writeByte(3); out.writeUTF(op.name()); }
             case BinaryOperator op -> {
                 out.writeByte(4);
-                out.writeUTF(op.symbol());
+                out.writeUTF(op.kind().name());
                 out.writeBoolean(op.location() != null);
                 if (op.location() != null) writeLocation(out, op.location());
             }
@@ -149,7 +145,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program) {
             case 1 -> in.readInt();
             case 2 -> DurableRoot.Manual.INSTANCE;
             case 3 -> Operator.valueOf(in.readUTF());
-            case 4 -> new BinaryOperator(in.readUTF(), in.readBoolean() ? readLocation(in, source) : null);
+            case 4 -> new BinaryOperator(BinaryKind.valueOf(in.readUTF()), in.readBoolean() ? readLocation(in, source) : null);
             case 5 -> readLocation(in, source);
             case 6 -> {
                 var name = in.readUTF();

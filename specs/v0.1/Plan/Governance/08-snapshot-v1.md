@@ -3,7 +3,7 @@
 Status **proposed for review** under the [snapshot policy](05-snapshot-rfc-policy.md).
 The unversioned format allows incompatible continuations and a partial write can destroy
 the only durable copy. This RFC covers one execution per local file and cooperating
-workers on one filesystem. Both interpreters keep their own frame layouts.
+workers on one filesystem. The header identifies the original interpreter and frame layout.
 
 ## Contract
 
@@ -55,7 +55,7 @@ available for a late reply. It never proves that an external effect did not happ
 
 ## Compatibility and deployment
 
-Use new files for new executions. Keep the AST default. Upgrade readers and writers
+Use new files for new executions. New executions use [bytecode](09-interpreter.md). Upgrade readers and writers
 together. Reject unknown versions, mismatched identities, damaged references and
 incompatible slots before running or dispatching. Unversioned files remain readable
 for inspection only. Route old executions to their original build. Rollback routes

@@ -49,17 +49,16 @@ public final class StepProgram {
         var plan = BytecodeLowering.lower(checked);
         // The step protocol has no timer, signal or composite-resolution events.
         for (var function : plan.functions()) {
-            for (var op : function.body()) {
+            // Loop bodies are nested inside Repeat operations.
+            for (var op : BytecodePlan.operations(function.body()).toList()) {
                 var managed = switch (op) {
                     case BytecodePlan.Receive ignored -> true;
                     case BytecodePlan.Invoke call -> switch (call.function().name()) {
                         case "timer", "request" -> true;
                         default -> false;
                     };
-                    case BytecodePlan.Binary binary -> switch (binary.operator().symbol()) {
-                        case "and", "or" -> true;
-                        default -> false;
-                    };
+                    // Operands of unknown type may be Booleans rather than handles.
+                    case BytecodePlan.Binary binary -> binary.target().type() instanceof ReLangType.AwaitableType;
                     default -> false;
                 };
                 if (managed) throw new IllegalArgumentException("This operation requires a durable worker");

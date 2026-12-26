@@ -12,7 +12,7 @@ import java.util.Objects;
 public record CheckedSource(Source source, ReLangParser.SourceContext tree,
                             Map<ParserRuleContext, ReLangType> types, Map<String, FunctionSignature> functions,
                             Map<ReLangParser.ExprStringContext, List<Literals.Part>> templates,
-                            Map<ReLangParser.CallArgContext, Integer> argumentIndices, boolean canSuspend) {
+                            Map<ReLangParser.CallArgContext, Integer> argumentIndices) {
     public CheckedSource {
         templates = Map.copyOf(templates);
         argumentIndices = Map.copyOf(argumentIndices);

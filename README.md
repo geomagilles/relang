@@ -138,7 +138,7 @@ let  fn  if  else  while  return  checkpoint  true  false
 
 ```
 relang/
-├── relang-core/        # Language implementation (Truffle AST, parser, runtime)
+├── relang-core/        # Language implementation (Truffle Bytecode DSL, parser, runtime)
 ├── relang-lsp/         # Standalone LSP server launcher
 ├── relang-native/      # Native image build for `relang` interpreter
 ├── relang-compiler/    # Compiler (`relangc`) to produce native executables
@@ -222,9 +222,10 @@ Exit codes:
   75  Suspended at checkpoint (state saved)
 ```
 
-The AST is the default interpreter. See [debugging a program](relang-core/README.md#debugging-a-program)
-for inspector and backend selection examples. The [benchmarks](benchmarks/README.md)
-compare startup, throughput, checkpoint size and restore latency on both backends.
+ReLang uses one Truffle Bytecode DSL interpreter. See [debugging a program](relang-core/README.md#debugging-a-program)
+and the [benchmarks](benchmarks/README.md) for startup, warmed execution, snapshot size
+and restore latency. The [architecture decision](specs/v0.1/Plan/Governance/09-interpreter.md)
+explains how to finish workflows started on a previous build.
 
 ## Architecture
 
@@ -240,28 +241,27 @@ Source Code (.re)
          │
          ▼
 ┌─────────────────┐
-│  Truffle AST    │  ← ReLangNode, AddNode, IfNode, etc.
+│  Typed plan     │  ← Checked expressions, slots and resume sites
+└────────┬────────┘
+         ▼
+┌─────────────────┐
+│  Bytecode DSL   │  ← Operations and restore labels
 └────────┬────────┘
          │
          ▼
 ┌─────────────────┐
-│ Truffle Runtime │  ← Interpreter + JIT compilation
+│ Truffle Runtime │  ← JVM guest compilation or native execution
 └─────────────────┘
 ```
 
 ### Resumability
 
-When `checkpoint;` is executed:
-
-1. **Unwind**: Exception propagates up, each node captures its state
-2. **Serialize**: Call stack + variables saved to JSON/Protobuf
-3. **Exit**: Process exits with code 75
-
-When resuming with `--state-in`:
-
-1. **Load**: State deserialized from file
-2. **Rewind**: Execution jumps to saved positions
-3. **Continue**: Normal execution resumes
+On a checkpoint or unresolved wait, the interpreter yields the current site and
+saved slots. It records the callers, handle table and execution metadata in JSON
+or Protobuf. The launcher exits with code 75. On resume, it validates the source,
+build and saved state, then enters the innermost suspended function at its saved
+site. Returning a value resumes the caller. Earlier operands are restored from
+the snapshot. See [durable execution](relang-core/README.md#durable-execution).
 
 ## Development
 

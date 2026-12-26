@@ -96,6 +96,35 @@ class DebuggerTest {
     }
 
     @Test
+    void showsTheUpdatedLoopVariableAfterRestoringCompactedLocals() throws Exception {
+        var source = Source.newBuilder("relang", """
+                let n = 0;
+                while n < 2 {
+                    n = n + 1;
+                    let x = n * 10 + 1;
+                    if n == 1 { checkpoint; }
+                    let y = x + n;
+                }
+                n;
+                """, "loop.re").uri(URI.create("file:///loop.re")).buildLiteral();
+        byte[] bytes;
+        try (var context = context()) {
+            SuspendedResult paused = context.eval(source).asHostObject();
+            bytes = paused.toProtoBytes();
+        }
+        var stops = new ArrayList<Stop>();
+        try (var context = context();
+             var session = Debugger.find(context.getEngine()).startSession(event -> stops.add(Stop.read(event)))) {
+            session.install(Breakpoint.newBuilder(source.getURI()).lineIs(6).build());
+            context.getPolyglotBindings().putMember("resumeState", SuspendedResult.fromProtoBytes(bytes));
+            assertEquals(2, context.eval(source).asInt());
+        }
+        assertEquals(2, stops.size(), stops.toString());
+        assertEquals(Map.of("n", "1", "x", "11"), stops.getFirst().locals());
+        assertEquals(Map.of("n", "2", "x", "21"), stops.getLast().locals());
+    }
+
+    @Test
     void resumeRecursiveAwaitWithoutTheOriginalDebugger() throws Exception {
         var source = Source.newBuilder("relang", """
                 fn add(n: Int): Int {

@@ -1,5 +1,6 @@
 package com.relang.nodes;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
@@ -62,8 +63,9 @@ public class AwaitableTable implements Serializable {
         return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
     }
 
-    public AwaitableHandle pending(String id) {
-        return create(Operation.local(), now(), id);
+    /** A failure raised by the program itself, with an identity that a retried step reproduces. */
+    public ReLangFailure failure(String variant, Map<String, Object> fields) {
+        return ReLangFailure.create(variant, executionId, null, now(), fields, newId());
     }
 
     public List<Signal> signals() { return List.copyOf(signals.values()); }
@@ -185,6 +187,7 @@ public class AwaitableTable implements Serializable {
         handle.resolve(signal.value());
     }
 
+    @TruffleBoundary
     public AwaitableHandle combine(boolean all, AwaitableHandle left, AwaitableHandle right) {
         var kind = all ? AND : OR;
         var ids = new ArrayList<String>();

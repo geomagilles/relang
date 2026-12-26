@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 public class CompilerTest {
 
+    @TempDir Path logs;
     private static String compilerClasspath;
     private static Path samplesDir;
 
@@ -124,10 +125,12 @@ public class CompilerTest {
         command[3] = "com.relang.compiler.ReLangCompiler";
         System.arraycopy(args, 0, command, 4, args.length);
 
-        var builder = new ProcessBuilder(command)
-                .redirectErrorStream(false);
-
-        var process = builder.start();
+        var stdout = logs.resolve("stdout");
+        var stderr = logs.resolve("stderr");
+        var process = new ProcessBuilder(command)
+                .redirectOutput(stdout.toFile())
+                .redirectError(stderr.toFile())
+                .start();
         var completed = process.waitFor(60, TimeUnit.SECONDS);
 
         if (!completed) {
@@ -135,10 +138,7 @@ public class CompilerTest {
             fail("Process timed out after 60 seconds");
         }
 
-        var stdout = new String(process.getInputStream().readAllBytes());
-        var stderr = new String(process.getErrorStream().readAllBytes());
-
-        return new ProcessResult(process.exitValue(), stdout, stderr);
+        return new ProcessResult(process.exitValue(), Files.readString(stdout), Files.readString(stderr));
     }
 
     private record ProcessResult(int exitCode, String stdout, String stderr) {}

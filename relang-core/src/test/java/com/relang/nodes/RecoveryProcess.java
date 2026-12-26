@@ -27,9 +27,9 @@ public final class RecoveryProcess {
     public static void main(String[] args) throws Exception {
         var dir = Path.of(args[0]);
         var file = dir.resolve("state");
-        var store = new CheckpointStore(file, args[2]);
-        var worker = new DurableWorker(store, Source.create("relang", CODE), args[1], "test-binding", () -> 1000, event -> {
-            if (event.name().equals(args[3])) Runtime.getRuntime().halt(86);
+        var store = new CheckpointStore(file, args[1]);
+        var worker = new DurableWorker(store, Source.create("relang", CODE), "test-binding", () -> 1000, event -> {
+            if (event.name().equals(args[2])) Runtime.getRuntime().halt(86);
         });
         var sends = dir.resolve("sends");
         var effects = dir.resolve("effects");

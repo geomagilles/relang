@@ -39,21 +39,20 @@ jobs:
           from pathlib import Path
           from xml.etree import ElementTree
 
-          base = Path("relang-core/build/test-results")
-          print("### Durable recovery\n\n| Backend | Suite | Passed | Failed | Skipped |\n|---|---|---:|---:|---:|")
+          base = Path("relang-core/build/test-results/test")
+          print("### Durable recovery\n\n| Suite | Passed | Failed | Skipped |\n|---|---:|---:|---:|")
           failed = False
-          for task, backend in [("test", "AST"), ("bytecodeTest", "Bytecode")]:
-              for suite in ["GoldenRecoveryTest", "DurableWorkerTest"]:
-                  report = base / task / f"TEST-com.relang.nodes.{suite}.xml"
-                  if not report.exists():
-                      print(f"| {backend} | {suite} | Missing report | | |")
-                      failed = True
-                      continue
-                  root = ElementTree.parse(report).getroot()
-                  total, failures, errors, skipped = (int(root.get(k)) for k in ("tests", "failures", "errors", "skipped"))
-                  passed = total - failures - errors - skipped
-                  print(f"| {backend} | {suite} | {passed} | {failures + errors} | {skipped} |")
-                  failed |= passed != total or total == 0
+          for suite in ["GoldenRecoveryTest", "DurableWorkerTest"]:
+              report = base / f"TEST-com.relang.nodes.{suite}.xml"
+              if not report.exists():
+                  print(f"| {suite} | Missing report | | |")
+                  failed = True
+                  continue
+              root = ElementTree.parse(report).getroot()
+              total, failures, errors, skipped = (int(root.get(k)) for k in ("tests", "failures", "errors", "skipped"))
+              passed = total - failures - errors - skipped
+              print(f"| {suite} | {passed} | {failures + errors} | {skipped} |")
+              failed |= passed != total or total == 0
           raise SystemExit(int(failed))
           PY
 

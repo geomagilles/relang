@@ -1,20 +1,24 @@
 package com.relang.bytecode;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.bytecode.ContinuationResult;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.RootNode;
 import com.relang.ReLang;
 import com.relang.ReLangContext;
+import com.relang.diagnostics.DiagnosticCodes;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.FrameState;
 import com.relang.nodes.ReLangBytes;
-import com.relang.nodes.ReLangDurableBuiltin;
+import com.relang.nodes.ReLangDuration;
 import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ReLangJson;
 import com.relang.nodes.ReLangTimestamp;
+import com.relang.nodes.ReLangTypeError;
 import com.relang.nodes.ReLangUnit;
 import com.relang.nodes.ResumableState;
+import com.relang.nodes.RuntimeDiagnostics;
 import com.relang.nodes.SuspendedResult;
 import com.relang.parser.CheckedSource;
 
@@ -29,22 +33,28 @@ public final class BytecodeProgram {
     static final int FRAME_VERSION = -2;
     private final ArrayDeque<ContinuationResult> callers = new ArrayDeque<>();
     private String bindings = ResumableState.DEFAULT_BINDINGS;
-    private final String source;
+    private final String sourceHash;
     private final BytecodeCompiler.Program program;
     private final AwaitableTable handles;
     private final StepProgram.Actions actions;
+    private int maxDepth = ReLang.MAX_CONTINUATION_DEPTH.getDefaultValue();
+    private int restoredCallers;
     private int debugDepth;
 
     BytecodeProgram(String source, BytecodeCompiler.Program program, AwaitableTable handles) {
+        this(program, ResumableState.computeSourceHash(source), handles);
+    }
+
+    private BytecodeProgram(BytecodeCompiler.Program program, String sourceHash, AwaitableTable handles) {
         this.actions = null;
-        this.source = source;
+        this.sourceHash = sourceHash;
         this.program = program;
         this.handles = handles == null ? new AwaitableTable() : handles;
     }
 
     BytecodeProgram(ModuleFile module, StepProgram.Actions actions) {
         this.actions = actions;
-        this.source = null; // StepState pins the compiled module by digest.
+        this.sourceHash = null; // StepState pins the compiled module by digest.
         this.program = module.program();
         this.handles = actions.handles;
     }
@@ -52,6 +62,7 @@ public final class BytecodeProgram {
     public static RootCallTarget compile(ReLang language, CheckedSource checked) {
         var program = BytecodeCompiler.compile(language, BytecodeLowering.lower(checked));
         var source = checked.source().getCharacters().toString();
+        var sourceHash = ResumableState.computeSourceHash(source);
         return new RootNode(language) {
             // This driver only transfers control between guest roots. It has no
             // source location a debugger can step to when a root yields.
@@ -59,10 +70,17 @@ public final class BytecodeProgram {
 
             @Override
             public Object execute(VirtualFrame frame) {
+                return drive();
+            }
+
+            // Keep checkpoint I/O and host bindings outside the compiled guest roots.
+            @TruffleBoundary
+            private Object drive() {
                 var context = ReLangContext.get(this);
                 var state = context.getResumptionState();
                 context.begin(state);
-                var run = new BytecodeProgram(source, program, context.getAwaitableTable());
+                var run = new BytecodeProgram(program, sourceHash, context.getAwaitableTable());
+                run.maxDepth = context.getEnv().getOptions().get(ReLang.MAX_CONTINUATION_DEPTH);
                 run.bindings = context.bindings();
                 var result = state == null ? run.start() : run.resume(state);
                 if (result instanceof ContinuationResult) {
@@ -78,13 +96,15 @@ public final class BytecodeProgram {
 
     AwaitableTable handles() { return handles; }
 
+    @TruffleBoundary
     Object invoke(String name, Object[] args) {
         if (actions != null) {
             if (name.equals("dispatch")) return actions.dispatch((String) args[2], args[3]);
             if (name.equals("bodySize")) return (long) ((ReLangBytes) args[2]).length();
         }
         return switch (name) {
-            case "timer", "request" -> ReLangDurableBuiltin.invoke(handles, name, args, 2);
+            case "timer" -> handles.timer(args[2]);
+            case "request" -> handles.request((String) args[2], args[3], (long) args[4], (ReLangDuration) args[5]);
             case "pending" -> actions == null ? handles.pending() : actions.dispatch("pending", ReLangUnit.SINGLETON);
             case "resolved" -> actions == null ? handles.resolved(args[2]) : actions.resolved(args[2]);
             case "now" -> new ReLangTimestamp(handles.now());
@@ -98,7 +118,8 @@ public final class BytecodeProgram {
         // A yield looks like a return to the Truffle debugger. Keep an instrumented
         // caller on the stack until the callee actually suspends, so an ordinary
         // step-over skips its body. Deep recursion still uses the heap driver.
-        if (debugDepth < 16 && program.roots().get(BytecodePlan.ENTRY).getRootNode() instanceof DurableRoot entry
+        if (restoredCallers + callers.size() + debugDepth < maxDepth && debugDepth < 16
+                && program.roots().get(BytecodePlan.ENTRY).getRootNode() instanceof DurableRoot entry
                 && entry.getBytecodeNode().getTagTree() != null) {
             debugDepth++;
             try {
@@ -124,10 +145,10 @@ public final class BytecodeProgram {
             if (result instanceof ContinuationResult continuation) {
                 var saved = (DurableRoot.Suspension) continuation.getResult();
                 if (saved.pending() instanceof DurableRoot.Call call) {
-                    callers.addLast(continuation);
+                    pushCaller(continuation, saved.site());
                     result = callDirect(call.function(), call.arguments());
                 } else if (saved.pending() instanceof ContinuationResult nested) {
-                    callers.addLast(continuation);
+                    pushCaller(continuation, saved.site());
                     result = nested;
                 } else return continuation;
             } else if (!callers.isEmpty()) {
@@ -138,6 +159,19 @@ public final class BytecodeProgram {
         }
     }
 
+    private void pushCaller(ContinuationResult continuation, int site) {
+        if (restoredCallers + callers.size() >= maxDepth) {
+            throw depthExceeded(program.points().get(site).site());
+        }
+        callers.addLast(continuation);
+    }
+
+    private ReLangTypeError depthExceeded(BytecodePlan.Site site) {
+        return ReLangTypeError.at(site.location(), new RuntimeDiagnostics.Spec(DiagnosticCodes.RUNTIME_GENERIC,
+                "Maximum continuation depth of " + maxDepth + " exceeded.",
+                "Check for unbounded recursion or raise relang.MaxContinuationDepth."));
+    }
+
     // Any durable callers that have not resumed yet remain below the live stack.
     ResumableState capture(Object pending, ResumableState state) {
         for (var caller : callers) saveFrame(caller, state);
@@ -146,9 +180,7 @@ public final class BytecodeProgram {
         state.automatic(reason == DurableRoot.Manual.COMMIT);
         state.setAwaitedHandleId(reason instanceof DurableRoot.Waiting wait ? wait.handle().getId() : null);
         // StepState carries the module identity and StepProgram saves only reachable handles.
-        if (actions == null) {
-            state.capture(ResumableState.computeSourceHash(source), "bytecode", bindings, state.header(), handles, null);
-        }
+        if (actions == null) state.capture(sourceHash, bindings, state.header(), handles, null);
         return state;
     }
 
@@ -167,10 +199,10 @@ public final class BytecodeProgram {
     Object resume(ResumableState state) {
         if (actions == null) {
             if (state.getSourceHash() == null) throw new IllegalArgumentException("Missing source hash");
-            state.verifySourceHash(source);
+            state.verifyModule(sourceHash, bindings);
         }
         validateStack(state);
-        if (actions == null) state.verify(source, "bytecode", bindings);
+        if (actions == null) state.validate();
         if (state.closed()) throw new IllegalArgumentException("Execution already closed");
         if (handles.blocked()) return state;
         Object result = ReLangUnit.SINGLETON;
@@ -183,7 +215,8 @@ public final class BytecodeProgram {
         }
         while (!state.isEmpty() && !(result instanceof ContinuationResult)) {
             var saved = state.popFrame();
-            int site = saved.popPathIndex();
+            restoredCallers = state.getFrameCount();
+            int site = saved.getExecutionPath().getLast();
             var point = program.points().get(site);
             var slots = point.site().saved();
             var args = new Object[slots.size() + 3];
@@ -210,6 +243,7 @@ public final class BytecodeProgram {
             if (callee == null && point.checkpoint() != (state.getAwaitedHandleId() == null)) {
                 throw new IllegalArgumentException("Suspension reason does not match resume point");
             }
+            if (callee != null && state.getFrameCount() - 1 > maxDepth) throw depthExceeded(point.site());
             callee = point.function();
             validateSlots(point.site(), frame);
         }
@@ -224,7 +258,7 @@ public final class BytecodeProgram {
         for (var slot : slots) {
             if (!handles.canPersist(frame.getLocals().get(slot.key()))) {
                 throw new IllegalArgumentException("Invalid saved slot " + slot.key() + " at line "
-                        + site.span().startLine());
+                        + site.location().getStartLine());
             }
         }
     }

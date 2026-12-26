@@ -233,7 +233,7 @@ The server expects the LSP JSON-RPC protocol. For most use cases, using an IDE e
 │ - Delegates to ReLang parser                           │
 ├────────────────────────────────────────────────────────┤
 │ ReLang Parser (ANTLR4)                                 │
-│ - Converts source → ANTLR parse tree → Truffle AST    │
+│ - Checks source and lowers it to Truffle bytecode     │
 ├────────────────────────────────────────────────────────┤
 │ ReLangTypeChecker                                      │
 │ - Static type analysis (4-pass algorithm)              │

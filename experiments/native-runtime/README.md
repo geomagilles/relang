@@ -79,7 +79,7 @@ also tests two different binaries bearing the same version.
 The runner needs to recover the program and runtime after a process restart. Its local store is
 separate from [worker snapshots](../../relang-core/README.md#durable-execution).
 
-- `ReLang-step/2` modules include source references for the instrumented bytecode. The loader
+- `ReLang-step/3` modules include source references and structured loops for the instrumented bytecode. The loader
   rejects earlier module formats before reading the instructions. Recompile source for new runs.
 - [StepState](../../relang-core/src/main/proto/step.proto) binds the execution ID, operation counter
   and continuation or terminal result to the module digest. Keep the original module for each execution.

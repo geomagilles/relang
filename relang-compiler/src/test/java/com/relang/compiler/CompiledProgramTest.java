@@ -92,19 +92,16 @@ public class CompiledProgramTest {
     private static Path compileProgram(Path source, String outputName) throws Exception {
         var outputPath = tempDir.resolve(outputName);
 
-        // Validate one source with each frontend selection before building its executable.
-        var backend = outputName.equals("checkpoint") ? "bytecode" : "ast";
         var command = new String[]{
-                "java", "-Dpolyglot.relang.Backend=" + backend, "-cp", compilerClasspath,
+                "java", "-cp", compilerClasspath,
                 "com.relang.compiler.ReLangCompiler",
                 source.toString(),
                 "-o", outputPath.toString()
         };
 
-        var builder = new ProcessBuilder(command)
-                .redirectErrorStream(false);
-
-        var process = builder.start();
+        // Native Image can fill a pipe before waitFor returns, especially on failure.
+        var log = tempDir.resolve(outputName + ".log");
+        var process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
         var completed = process.waitFor(120, TimeUnit.SECONDS);
 
         if (!completed) {
@@ -112,16 +109,7 @@ public class CompiledProgramTest {
             fail("Compilation timed out after 120 seconds");
         }
 
-        var stdout = new String(process.getInputStream().readAllBytes());
-        var stderr = new String(process.getErrorStream().readAllBytes());
-
-        if (process.exitValue() != 0) {
-            System.err.println("Compilation failed:");
-            System.err.println("stdout: " + stdout);
-            System.err.println("stderr: " + stderr);
-            fail("Compilation failed with exit code: " + process.exitValue());
-        }
-
+        assertEquals(0, process.exitValue(), Files.readString(log));
         assertTrue(Files.exists(outputPath), "Compiled binary should exist: " + outputPath);
         assertTrue(Files.isExecutable(outputPath), "Compiled binary should be executable: " + outputPath);
 
@@ -208,23 +196,13 @@ public class CompiledProgramTest {
     }
 
     @Test
-    void compiledExecutablesSupportBytecodeAndRefuseCrossBackendResume() throws Exception {
-        var option = "-Dpolyglot.relang.Backend=bytecode";
-        var result = runProgram(fibonacciBinary, option);
-        assertEquals(EX_OK, result.exitCode(), result.stderr());
-        assertTrue(result.stdout().contains("Result: 55"), result.stdout());
-
+    void compiledExecutablePersistsTerminalState() throws Exception {
         var state = tempDir.resolve("bytecode.pb");
-        var start = runProgram(checkpointBinary, option, "--state-format", "protobuf", "--state-out", state.toString());
+        var start = runProgram(checkpointBinary, "--state-format", "protobuf", "--state-out", state.toString());
         assertEquals(EX_TEMPFAIL, start.exitCode(), start.stderr());
         var bytes = Files.readAllBytes(state);
         assertEquals("bytecode", ResumableStateProto.parseFrom(bytes).getHeader().getBackend());
-        var wrong = runProgram(checkpointBinary, "--state-format", "protobuf", "--state-in", state.toString(),
-                "--state-out", state.toString());
-        assertEquals(EX_ERROR, wrong.exitCode());
-        assertTrue(wrong.stderr().contains("RL3006"), wrong.stderr());
-        assertArrayEquals(bytes, Files.readAllBytes(state));
-        var resumed = runProgram(checkpointBinary, option, "--state-format", "protobuf", "--state-in", state.toString(),
+        var resumed = runProgram(checkpointBinary, "--state-format", "protobuf", "--state-in", state.toString(),
                 "--state-out", state.toString());
         assertEquals(EX_OK, resumed.exitCode(), resumed.stderr());
         assertTrue(resumed.stdout().contains("Result: 20"), resumed.stdout());
