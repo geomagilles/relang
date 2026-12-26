@@ -16,6 +16,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BytecodeBackendTest {
     @Test
+    void exposesTimerCallsInsideNestedLoopsToPlanValidation() {
+        var source = com.oracle.truffle.api.source.Source.newBuilder("relang", """
+                for i in 0..3 {
+                    while true {
+                        let x = await timer(1s);
+                        break;
+                    }
+                }
+                1;
+                """, "nested-timer.re").build();
+        var plan = BytecodeLowering.lower(ReLangTypeChecker.parseAndCheck(source));
+        var timers = plan.functions().stream()
+                .flatMap(function -> BytecodePlan.operations(function.body()))
+                .filter(op -> op instanceof BytecodePlan.Invoke call && call.function().name().equals("timer"))
+                .count();
+        assertEquals(1, timers);
+    }
+
+    @Test
     void resumesWithDeclarationAndAssignmentBlockResults() {
         var source = Source.create("relang", """
                 let value = if true { let n = 1; } else { let n = 2; };
