@@ -8,6 +8,9 @@ runtime finish the order? Start by identifying what saved the execution.
 | The `relang` command (JVM or native), an executable built by `relangc`, or a host using `DurableWorker` | A JSON or Protobuf checkpoint file, specified with `--state-out` on the command line | A worker with the matching build, source and bindings |
 | The `WorkflowRunner` prototype in `experiments/native-runtime` | A store directory containing `runtimes/`, `modules/` and `executions/` | The last-used shared library or a compatible higher patch, with the original compiled module |
 
+The next section covers the portable ReLang v0.1 rules. The worker and native
+step runner sections describe implementation-defined behavior.
+
 ## What must stay the same?
 
 In the portable ReLang v0.1 model, `codeVersion` identifies the exact compiled
