@@ -4,6 +4,8 @@ import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -28,6 +30,17 @@ class LauncherProcessTest {
         var result = launch(0, file, "--state-in", checkpoint.toString(), "--state-out", checkpoint.toString());
         assertTrue(result.contains("Result: 42"), result);
         assertEquals("COMPLETED", ResumableStateProto.parseFrom(Files.readAllBytes(checkpoint)).getHeader().getLifecycle());
+    }
+
+    @Test
+    void doesNotAnnounceInspectorWhenPortIsInUse() throws Exception {
+        var file = Files.writeString(temp.resolve("debug.re"), "1 + 2;");
+        try (var occupied = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            var port = Integer.toString(occupied.getLocalPort());
+            var log = launch(1, file, "--inspect", "--inspect.port", port);
+            assertTrue(log.contains("Cannot start Chrome DevTools inspector on port " + port), log);
+            assertFalse(log.contains("Debugger listening"), log);
+        }
     }
 
     private String launch(int expected, Path file, String... options) throws Exception {
