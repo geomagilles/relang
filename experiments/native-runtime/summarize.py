@@ -69,7 +69,12 @@ def analyze(host, runs):
         # A body crosses two checkpoints. No output after the function returns can contain it.
         initial, full = sizes_seen[n, "receive"]
         small = sizes_seen[n, "release"][1]
-        assert initial == 230 and n <= full < n + 512 and small < 512
+        # Allow Protobuf length prefixes and the retained integer to grow relative to the empty body.
+        empty_initial, empty_full = sizes_seen[0, "receive"]
+        empty_small = sizes_seen[0, "release"][1]
+        assert initial == empty_initial > 0 and min(empty_full, empty_small) > 0
+        assert 0 <= full - empty_full - n <= 64
+        assert 0 <= small - empty_small <= 9
         assert sizes_seen[n, "carry"] == (full, full)
         assert sizes_seen[n, "release"] == (full, small)
         assert sizes_seen[n, "after"] == (small, small)
@@ -86,7 +91,7 @@ def analyze(host, runs):
             summary.append([*label, runs, *combined, us(min(medians)), us(max(medians))])
             lookup[host, n, stage] = [*sizes_seen[key], *combined]
             if host == "profile":
-                *ns, codec, copies = [median(v) for v in zip(*counters[key])]
+                *ns, wire, copies = [median(v) for v in zip(*counters[key])]
                 phases.append(
                     [
                         n,
@@ -94,7 +99,7 @@ def analyze(host, runs):
                         *sizes_seen[key],
                         len(counters[key]),
                         *map(us, ns),
-                        round(codec, 2),
+                        round(wire, 2),
                         round(copies, 2),
                     ]
                 )
@@ -117,7 +122,7 @@ save("by-run.csv", prefix + "run " + fields, by_run)
 if not paired:
     save(
         "phases.csv",
-        "body_B stage input_B output_B calls median_us copy_in_us decode_us checks_event_us resume_capture_us encode_us frame_copy_out_us codec_pct boundary_pct",
+        "body_B stage input_B output_B calls median_us copy_in_us parse_state_us checks_event_us step_and_checks_us serialize_state_us frame_copy_out_us state_wire_pct boundary_pct",
         phases,
     )
 save(

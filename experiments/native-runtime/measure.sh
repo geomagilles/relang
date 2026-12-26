@@ -11,7 +11,7 @@ out=$(mktemp -d "$root/$mode.XXXXXX")
 echo "Writing $out"
 clang -std=gnu17 -Wall -Wextra -Werror -O3 -Ibuild/runtime bodies.c -o "$root/bodies"
 javac -d "$root/host" Runner.java BodyBench.java
-header=run,host,body_bytes,cycle,stage,input_bytes,output_bytes,ns,input_ns,decode_ns,resume_ns,encode_ns,output_ns,event_ns
+header=run,host,body_bytes,cycle,stage,input_bytes,output_bytes,ns,input_ns,parse_state_ns,step_and_checks_ns,serialize_state_ns,output_ns,event_ns
 
 measure() {
     host=$1

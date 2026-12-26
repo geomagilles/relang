@@ -9,6 +9,7 @@ import java.io.Serial;
 import java.io.Serializable;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 
 @ExportLibrary(InteropLibrary.class)
@@ -76,11 +77,17 @@ public final class ReLangFailure implements TruffleObject, Serializable {
     }
 
     public static ReLangFailure create(String variant, String execution, String source, long time, Map<String, Object> fields) {
-        var ref = new ReLangRecord("ExecutionRef", Map.of("executionId", execution,
-                "parentExecutionId", ReLangNone.SINGLETON, "functionName", ReLangNone.SINGLETON));
-        var meta = new ReLangRecord("FailureMeta", Map.of("id", UUID.randomUUID().toString(),
+        return create(variant, execution, source, time, fields, UUID.randomUUID().toString());
+    }
+
+    static ReLangFailure create(String variant, String execution, String source, long time,
+                                Map<String, Object> fields, String id) {
+        // Protobuf preserves field order, while Map.of iteration varies between JVMs.
+        var ref = new ReLangRecord("ExecutionRef", new TreeMap<>(Map.of("executionId", execution,
+                "parentExecutionId", ReLangNone.SINGLETON, "functionName", ReLangNone.SINGLETON)));
+        var meta = new ReLangRecord("FailureMeta", new TreeMap<>(Map.of("id", id,
                 "sourceId", source == null ? ReLangNone.SINGLETON : source,
-                "execution", ref, "failedAt", new ReLangTimestamp(time)));
+                "execution", ref, "failedAt", new ReLangTimestamp(time))));
         var values = new java.util.LinkedHashMap<>(fields);
         values.put("meta", meta);
         return new ReLangFailure(new ReLangRecord(variant, values));

@@ -16,7 +16,8 @@ public final class ReLangPropagateNode extends ReLangNode {
 
     public static Object unwrap(Object value, AwaitableTable table, boolean preserveNone) {
         if (value instanceof ReLangNone && !preserveNone) {
-            return ReLangFailure.create("ValueFailed", table.executionId(), null, table.now(), Map.of("operation", "unwrap"));
+            return ReLangFailure.create("ValueFailed", table.executionId(), null, table.now(),
+                    Map.of("operation", "unwrap"), table.newId());
         }
         return value;
     }

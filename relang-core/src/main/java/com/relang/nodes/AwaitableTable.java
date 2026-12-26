@@ -1,6 +1,7 @@
 package com.relang.nodes;
 
 import java.io.Serializable;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,6 +21,7 @@ public class AwaitableTable implements Serializable {
     private String executionId = UUID.randomUUID().toString();
     private transient LongSupplier clock;
     private transient boolean managed;
+    private long nextOperation = -1;
     private long sequence;
     private long resolutionSequence;
     private transient boolean ticking;
@@ -39,14 +41,30 @@ public class AwaitableTable implements Serializable {
 
     /** The external step host commits a batch of actions at the next wait and supplies its clock. */
     public void beginStep(String id, long nowMillis) {
+        beginStep(id, nowMillis, 0);
+    }
+
+    public void beginStep(String id, long nowMillis, long nextOperation) {
         if (managed) throw new IllegalStateException("Cannot step a managed session");
         executionId = id;
         clock = () -> nowMillis;
+        this.nextOperation = nextOperation;
+    }
+
+    public long nextOperation() { return nextOperation; }
+
+    // Generated failures and handles share the persisted sequence so retries reproduce both.
+    String newId() {
+        if (nextOperation < 0) return UUID.randomUUID().toString();
+        var key = executionId + "/" + nextOperation;
+        nextOperation = Math.incrementExact(nextOperation);
+        return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
     }
 
     public AwaitableHandle pending(String id) {
         return create(Operation.local(), now(), id);
     }
+
     public List<Signal> signals() { return List.copyOf(signals.values()); }
     void restoreSignal(Signal signal) {
         if (signals.putIfAbsent(signal.id(), signal) != null) throw new IllegalArgumentException("Duplicate signal");
@@ -57,7 +75,7 @@ public class AwaitableTable implements Serializable {
     }
 
     private AwaitableHandle create(Operation operation, long createdAt) {
-        return create(operation, createdAt, UUID.randomUUID().toString());
+        return create(operation, createdAt, newId());
     }
 
     private AwaitableHandle create(Operation operation, long createdAt, String id) {

@@ -21,10 +21,8 @@ import com.relang.proto.StepProtos.StepResponse;
 import com.relang.proto.StepProtos.StepState;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * An immutable loaded module. All mutable workflow data travels in the request and response.
@@ -102,8 +100,8 @@ public final class StepProgram {
 
         var state = ResumableState.fromProto(previous.getCheckpoint());
         var handles = state.getAwaitableTable();
-        handles.beginStep(execution, request.getNowMillis());
-        var actions = new Actions(execution, previous.getNextOperation(), handles);
+        handles.beginStep(execution, request.getNowMillis(), previous.getNextOperation());
+        var actions = new Actions(handles);
         var run = new BytecodeProgram(module, actions);
         var next = StepState.newBuilder().setExecutionId(execution).setModuleId(id());
         if (request.hasCompletion()) {
@@ -129,7 +127,7 @@ public final class StepProgram {
     }
 
     private static StepResponse response(StepState.Builder next, Actions actions) {
-        return StepResponse.newBuilder().setState(next.setNextOperation(actions.next))
+        return StepResponse.newBuilder().setState(next.setNextOperation(actions.handles.nextOperation()))
                 .addAllCommands(actions.commands).build();
     }
 
@@ -172,35 +170,23 @@ public final class StepProgram {
 
     /** Lives for a single call, including all nested guest functions. */
     static final class Actions {
-        private final String execution;
-        private long next;
         final AwaitableTable handles;
         private final List<Dispatch> commands = new ArrayList<>();
 
-        Actions(String execution, long next, AwaitableTable handles) {
-            this.execution = execution;
-            this.next = next;
+        Actions(AwaitableTable handles) {
             this.handles = handles;
-        }
-
-        private AwaitableHandle create() {
-            // A retry of the same input must reproduce the same command IDs.
-            var key = execution + "/" + next;
-            next = Math.incrementExact(next);
-            var id = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
-            return handles.pending(id);
         }
 
         AwaitableHandle dispatch(String name, Object argument) {
             if (name.isBlank()) throw new IllegalArgumentException("Missing action name");
-            var handle = create();
+            var handle = handles.pending();
             commands.add(Dispatch.newBuilder().setOperationId(handle.getId()).setAction(name)
                     .setArgument(external(StateValueCodec.toProto(argument))).build());
             return handle;
         }
 
         AwaitableHandle resolved(Object value) {
-            var handle = create();
+            var handle = handles.pending();
             handle.resolve(value);
             return handle;
         }

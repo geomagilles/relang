@@ -31,6 +31,24 @@ class StepProgramTest {
     }
 
     @Test
+    void generatedFailuresReplayAcrossReloadsAndStayDistinct() throws IOException {
+        var bytes = StepProgram.compile("""
+                fn fail() { return none!; }
+                await dispatch("log", fail());
+                await dispatch("log", fail());
+                """);
+        var program = StepProgram.load(bytes);
+        var first = program.step(START);
+        assertTrue(first.getCommands(0).getArgument().hasFailure());
+        assertEquals(first, StepProgram.load(bytes).step(START));
+        var request = reply(first.getState(), first.getCommands(0).getOperationId(), number(1))
+                .toBuilder().setNowMillis(START.getNowMillis()).build();
+        var second = program.step(request);
+        assertEquals(second, StepProgram.load(bytes).step(request));
+        assertNotEquals(first.getCommands(0).getArgument(), second.getCommands(0).getArgument());
+    }
+
+    @Test
     void dispatchesAtCreationAndJoinsOutOfOrderAfterReload() throws IOException {
         var bytes = StepProgram.compile("""
                 let a = dispatch("load", 1);

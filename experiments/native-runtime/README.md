@@ -113,6 +113,11 @@ event state. Their snapshot sizes and timings can differ.
 - **Primary** measures the reference runtime and a separate build with phase timers.
 - **Paired** alternates between the reference runtime and a build using bulk copies. The C driver checks the loaded variant before recording samples.
 
+In current primary runs, `state_wire_pct` measures only parsing and serializing the outer `StepState`
+with `parseFrom` and `toByteArray`. The `step_and_checks_us` interval includes request assembly, conversion
+between Protobuf and runtime values, guest execution, checkpoint capture and command validation.
+The historical `codec_pct` included value conversion, so the two percentages are not directly comparable.
+
 Each benchmark prints the path of a fresh results directory under `build/`. Raw CSV files use nanoseconds. The summaries use microseconds. The [stage comparison](results/comparison.csv), [phase medians](results/phases.csv) and [copy comparison](results/copy-comparison.csv) preserve the original measurements. The two programs use deterministic byte arrays. No HTTP server, broker or database is involved.
 
 ## Benchmark adapters
