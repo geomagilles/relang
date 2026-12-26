@@ -21,6 +21,8 @@ public final class Runner implements AutoCloseable {
     private final MethodHandle close, load, unload, step, lastError;
     private final String version;
     private Benchmark benchmark;
+    final long libraryNanos;
+    final long isolateNanos;
 
     private MethodHandle bind(String name, FunctionDescriptor descriptor) {
         return Linker.nativeLinker().downcallHandle(library.findOrThrow(name), descriptor);
@@ -31,14 +33,19 @@ public final class Runner implements AutoCloseable {
         if (Thread.currentThread().isVirtual()) throw new IllegalStateException("Use a platform thread");
         arena = Arena.ofConfined();
         try {
+            var begin = System.nanoTime();
             library = SymbolLookup.libraryLookup(path.toAbsolutePath(), arena);
+            libraryNanos = System.nanoTime() - begin;
             var create = bind("graal_create_isolate", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS));
             close = bind("graal_tear_down_isolate", FunctionDescriptor.of(JAVA_INT, ADDRESS));
             var abi = bind("relang_abi_version", FunctionDescriptor.of(JAVA_INT, ADDRESS));
             var slot = arena.allocate(ADDRESS);
-            if ((int) create.invokeExact(NULL, arena.allocate(ADDRESS), slot) != 0) {
+            var isolate = arena.allocate(ADDRESS);
+            begin = System.nanoTime();
+            if ((int) create.invokeExact(NULL, isolate, slot) != 0) {
                 throw new IllegalStateException("Isolate startup failed");
             }
+            isolateNanos = System.nanoTime() - begin;
             thread = slot.get(ADDRESS, 0);
             try {
                 int supported = (int) abi.invokeExact(thread);
