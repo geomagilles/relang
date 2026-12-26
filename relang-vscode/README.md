@@ -98,8 +98,8 @@ Check the Output panel (`View` → `Output` → select "ReLang Language Server")
 
 ## Prerequisites
 
-- Node.js 18+ and npm
-- VS Code
+- Node.js 22.13 or later in the 22.x series, or Node.js 24+ and npm
+- VS Code 1.91 or later
 - GraalVM 25+ (required for LSP features)
 
 ## Building the Extension

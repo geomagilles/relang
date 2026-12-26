@@ -62,11 +62,8 @@ public final class ReLangContext {
 
             if (interop.isMemberReadable(bindings, "resumeState")) {
                 Object value = interop.readMember(bindings, "resumeState");
-                if (env.isHostObject(value)) {
-                    Object hostObj = env.asHostObject(value);
-                    if (hostObj instanceof SuspendedResult) {
-                        return ((SuspendedResult) hostObj).state();
-                    }
+                if (interop.isHostObject(value) && interop.asHostObject(value) instanceof SuspendedResult result) {
+                    return result.state();
                 }
             }
         } catch (SecurityException e) {

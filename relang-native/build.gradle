@@ -26,7 +26,6 @@ graalvmNative {
             imageName = 'relang'
             mainClass = 'com.relang.ReLangLauncher'
             buildArgs.addAll([
-                '--no-fallback',
                 '-H:+ReportExceptionStackTraces',
                 '-H:+UnlockExperimentalVMOptions',
                 '--initialize-at-build-time=com.relang',

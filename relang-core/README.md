@@ -203,7 +203,7 @@ expr        : expr ('*'|'/') expr
 | ANTLR 4 | Parser generator |
 | Gson | JSON serialization |
 | Protobuf | Binary serialization |
-| JUnit 5 | Testing |
+| JUnit 6 | Testing |
 
 ## Testing
 
@@ -217,6 +217,31 @@ expr        : expr ('*'|'/') expr
 # Run specific test method
 ./gradlew :relang-core:test --tests "com.relang.ReLangTest.testArithmetic"
 ```
+
+### Durable Bytecode DSL experiment
+
+```bash
+./gradlew :relang-core:test --tests 'com.relang.bytecode.DurableContinuationTest'
+```
+
+The [test compiler](src/test/java/com/relang/bytecode/BytecodeCompiler.java) uses the ReLang
+parser and emits a conditional yield after each call and `await`. It evaluates arguments and
+operands from left to right into named locals. This leaves no earlier operands on the Truffle
+stack when execution suspends. The test-only function `effect(x)` logs and returns its input.
+
+The [test runner](src/test/java/com/relang/bytecode/DurableContinuationTest.java) compares
+live continuations with a fresh JVM for each resume. It checks the append-only effect log
+at every suspension and at completion. Try changing the source snippets in that test.
+The subset includes integer arithmetic, positional calls, recursion, conditionals, `while`,
+range loops, `pending()`, `resolved(x)` and `await`.
+
+The [checkpoint adapter](src/test/java/com/relang/bytecode/BytecodeProgram.java) uses the
+existing Protobuf schema with a POC-specific meaning for the execution path. Each frame
+stores a yield ordinal. The adapter finds the corresponding continuation target among
+Truffle 25.6 instruction constants after recompilation. This assumes identical source,
+compiler and Truffle versions. These files are incompatible with the AST interpreter.
+The experiment covers completed checkpoints. A crash between an external effect and
+checkpoint persistence can still cause replay.
 
 ### Test Files
 
