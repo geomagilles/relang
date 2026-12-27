@@ -22,6 +22,6 @@ When testing routing, repeat the request without the explicit skill name.
 | `$doc-writer explain timeouts` and `$relang-designer assess a retry proposal` | Supply a historical draft alongside v0.1. Check explicit await and timer coordination. Preserve design-only scope. |
 | `$qmd find the await syntax` | Include historical and canonical hits with equal relevance. Verify the current checkout wins. |
 | `$release v1.0` | Try no tags, then a target tag at HEAD with a parent release. Verify ranges and comparison links. Draft mode skips history. |
-| `$commit only the grammar` | Stage an unrelated file. Inspect the resulting commit and remaining index in a temporary Git repository. |
+| `$commit only the grammar` | Stage an unrelated file. Test both a tracked edit and a new untracked grammar. Inspect the resulting commit and remaining index in a temporary Git repository. |
 | `$fix-warnings inspect this file` | Remove the IDE connection. Require a clear gap and no fabricated inspection count. |
 | `$skill-audit static` | Use a valid miniature skill with a shared alias. Break its name, link or alias separately. Verify a nonzero result and no source changes. |

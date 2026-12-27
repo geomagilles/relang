@@ -20,7 +20,8 @@ IMPORTANT: If a scope is provided, then restrict the commit to the given scope
     - Uses imperative mood (e.g., "Add", "Update", "Fix", "Implement")
     - Does NOT mention Claude, AI, or automated tools
     - Follows the repository's commit message style (check recent commits)
-4. Inspect both staged and unstaged diffs before staging. Isolate mixed hunks before committing.
+4. Inspect staged and unstaged diffs and identify untracked files. Isolate mixed hunks.
+   Stage the requested changes, including new files, and review the staged diff for scope.
 5. **Commit only the requested changes**. If unrelated files are staged, use
    `git commit --only -m "<message>" -- <paths>` only when every change in those paths belongs to the request.
    This includes unstaged edits in the named paths. For mixed paths, prepare and verify an isolated index
