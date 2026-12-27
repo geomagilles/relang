@@ -9,6 +9,7 @@ When testing routing, repeat the request without the explicit skill name.
 | `$compliance equality` | Give a prior green report and current mixed results. Preserve both the regression and the passing case. Hash files before and after. |
 | `$baseline` | Supply missing host evidence. Check that planned syntax stays out of current guarantees, 000 stays open and blockers are recorded. |
 | `$roadmap next` and `$feature next` | Try an unverified 000, then a proven 000 with a blocked entry and a ready one. Only the ready entry may be selected. Roadmap never implements it. |
+| `$roadmap-audit` | Remove a prerequisite required by an acceptance example while keeping a valid graph. Expect a counterexample and no writes. In a separate fix exercise restore the edge in both records, rerun the simulation and preserve historical evidence. |
 | `$dev-status` | Give a dashboard claiming Done while 000 has no verification. Report the conflict, unknown coverage and blocked feature selection without writes. |
 | `$feature equality` | Unverified 000 blocks named implementation. With verified 000 and no equality row, assign an ID, plan and then implement in that order. |
 | `$spec-diff` | Compare two commits, then a pinned increment with staged, unstaged and untracked drafts. Check the no-pin fallback. Preserve files and index. |

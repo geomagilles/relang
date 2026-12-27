@@ -11,6 +11,8 @@ and [relang-designer](relang-docs/.claude/skills/relang-designer/SKILL.md) for l
 
 Use `$compliance` for a read-only audit and `$baseline` to repair the current language.
 Use `$roadmap` to sequence features, `$feature-plan` to plan one and `$feature` to deliver one.
+Use `$roadmap-audit` to review the sequence, `$roadmap-audit full` for independent reviews and
+`$roadmap-audit fix` to repair planning records and record the audit under `development/audits/`.
 Use `$conformance`, `$durability`, `$runner`, `$native` and `$tooling` for focused work.
 Use `$verify full` to check the whole repository. Use `$skill-audit` to review the skills themselves.
 Use `$dev-status` for current progress and `$spec-diff` for target changes. Both are read-only.
