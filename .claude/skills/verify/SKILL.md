@@ -5,6 +5,12 @@ description: Run and report ReLang verification in fast, full, native, tooling, 
 
 # Run reproducible verification
 
+Keep `specs/` strictly read-only. Use the root protection check before running builds. Isolate
+checks that could write specification files. Return evidence in chat by default. When recording
+results for an explicit increment or a calling implementation workflow, append dated evidence to
+`development/versions/NNN-slug/verification.md` with exact revision and local changes. Preserve prior
+runs and leave completion decisions to the calling workflow.
+
 Use the requested scope, defaulting to full for repository-wide verification. Inspect `settings.gradle`, module build files, `./gradlew tasks --all`, npm scripts and CI. Prefer `verifyFast` or `verifyAll` only if defined and inspect their coverage. Fill gaps with available checks. Keep implementation changes outside a verification-only request.
 
 - **Fast**. Run `./gradlew :relang-core:test` and available quick conformance and affected module tests. State omissions.

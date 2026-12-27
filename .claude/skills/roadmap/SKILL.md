@@ -7,13 +7,21 @@ description: Build or review a dependency-ordered ReLang implementation roadmap 
 
 Read `specs/README.md`, `specs/v0.1/README.md`, the canonical specification and applicable decisions. Treat `specs/hors-v0.1/` as background. Compare each requirement with the current inventory, compliance matrix and tests. Flag unknowns when evidence is missing.
 
-Inspect `specs/v0.1/Plan/README.md`, its S1–S11 phases, governance and tickets. Preserve their IDs and trace
-each smaller increment to its parent. Reuse an existing progress tracker. If a separate incremental roadmap
-is requested, use `development/roadmap.md` and link to those sources. Treat phase targets as planned until verified.
+Treat all of `specs/` as strictly read-only. Its phases, governance requirements and tickets
+are reference material only. Preserve useful cross-references without inheriting their status or order.
+Use `development/ROADMAP.md` as the sole implementation tracker. Consult `development/README.md`,
+`development/LANGUAGE.md` and `development/COMPLIANCE.md`. Never start baseline implicitly.
 
-- **Generate or update** the roadmap only when requested. Preserve stable IDs and completed history. Reserve 000 for functional baseline verification. Import its evidence from `development/language-inventory.md` when creating a tracker. Map each requirement to existing evidence or a milestone. Split large features into increments with independently usable syntax and observable outcomes. Include migration steps for conflicting legacy behavior.
-- **Status** reports progress, stale evidence and blockers without edits.
-- **Next** checks milestone 000 against its recorded full verification, revision and any later regressions. If 000 is unresolved, report it as the prerequisite and stop. Otherwise return the first unfinished, unblocked milestone in roadmap order whose prerequisites have verified completion. Report a missing roadmap, unresolved baseline or blocked dependency explicitly. Leave implementation to `feature`.
+- **Generate or update** only on request. A named `feature` implementation request after verified 000
+  authorizes adding that missing entry with the next unused ID before planning. An analysis or
+  `feature-plan` request alone does not. Follow the root specification protection rules. Preserve 000,
+  stable IDs and completed history. Pin the target specification commit for the planning pass. Label
+  assumptions when 000 is pending. Reconcile the target coverage table, dependencies and dashboard.
+  Split complex changes into independently usable increments. Include compatibility and migration work.
+  Use `spec-diff` for changed requirements. Keep detailed checklists in the increment directories.
+- **Status** uses the read-only `dev-status` skill.
+- **Next** applies the selection rules in `development/ROADMAP.md`. Verify claimed completion against
+  each prerequisite's `verification.md`. Return the selected ID or a concrete blocker without edits.
 - **Review** checks for cycles, missing prerequisites, duplicated work, uncovered requirements and milestones that leave any supported component unusable. Return findings without edits.
 
-For each entry include ID, scope, spec links, dependencies, acceptance examples, compatibility impact, status and evidence. Keep independent work ordered deterministically. Require the root Definition of Done for completion. Never infer completion from grammar support alone.
+For each entry include ID, scope, spec links, dependencies and status. Link acceptance examples, compatibility impact and evidence when available. Keep independent work ordered deterministically. Require the root Definition of Done for completion. Never infer completion from grammar support alone.

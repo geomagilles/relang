@@ -13,6 +13,10 @@ Use the optional scope supplied with the commit request.
 
 IMPORTANT: If a scope is provided, then restrict the commit to the given scope
 
+Follow the root specification protection rules before staging. Keep `specs/` strictly read-only.
+Exclude its files even if already staged. Preserve their index entries and verify the fingerprint
+before and after the commit.
+
 1. **Check git status** to see what files have been modified, added, or deleted
 2. **Analyze your history and the changes** to understand what was done
 3. **Draft a commit message** that:
@@ -27,6 +31,9 @@ IMPORTANT: If a scope is provided, then restrict the commit to the given scope
    This includes unstaged edits in the named paths. For mixed paths, prepare and verify an isolated index
    containing only the intended hunks. Use a plain commit only when the entire index is in scope.
 6. **Verify success** with `git show --stat HEAD`, `git diff --cached` and `git status`.
+   Require `git diff --exit-code HEAD^ HEAD -- specs/` to pass independently of the fingerprint.
+   Before pushing verify `git diff --exit-code <base>...HEAD -- specs/` against the PR target.
+   If either check fails, stop and report the paths without resetting the user's work.
 
 ## Important Notes
 

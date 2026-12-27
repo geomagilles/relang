@@ -13,6 +13,43 @@ Use `$compliance` for a read-only audit and `$baseline` to repair the current la
 Use `$roadmap` to sequence features, `$feature-plan` to plan one and `$feature` to deliver one.
 Use `$conformance`, `$durability`, `$runner`, `$native` and `$tooling` for focused work.
 Use `$verify full` to check the whole repository. Use `$skill-audit` to review the skills themselves.
+Use `$dev-status` for current progress and `$spec-diff` for target changes. Both are read-only.
+Interpret `$status` in chat as shorthand for `$dev-status`. The registered command in Claude Code
+is `/dev-status` to avoid shadowing its built-in `/status`.
+
+## Specification protection
+
+Treat the entire `specs/` tree as strictly read-only in every development workflow, including
+planning, baseline, verification, releases, Git operations, scripts and delegated work.
+Never create, edit, move, delete, format, stage, restore or change permissions there, including
+through symlinks. Do not update its plans, tickets or governance CSV. A skill invocation alone
+never authorizes specification edits. Keep proposals and discrepancy reports outside this tree.
+
+Before any work that can write files, capture the specification fingerprint from the repository root
+with `python3 .claude/skills/spec-diff/scripts/spec_state.py`. Rerun it with `--expect <fingerprint>`
+before committing and at completion. Inspect tools for unintended writes first. Run uncertain generators in an isolated
+copy outside the worktree. Preserve pre-existing and concurrent edits. On a mismatch, investigate
+and report it without reverting anyone's work. Exclude specification changes from development commits.
+Before pushing and at completion verify each new commit and the PR range independently.
+Run `git diff --exit-code <base>...HEAD -- specs/` using the actual target branch. Stop on any
+unexpected specification change. The fingerprint alone cannot establish a clean branch history.
+
+Maintainers own canonical updates in a separate, explicitly requested specification PR. This includes
+implementation references in governance documents 08, 09 and 10. For changes to persisted formats,
+runtime tags or compatibility contracts, follow the [RFC workflow](development/decisions/README.md).
+Keep implementation documentation current and flag any pending canonical update in the development PR.
+
+## Development records
+
+Start at [development/README.md](development/README.md). Only [development/ROADMAP.md](development/ROADMAP.md)
+owns increment order, dependencies and status. IDs are stable and independent of release tags.
+Keep the dashboard synchronized. Increment 000 is reserved for an explicitly requested baseline.
+Never start it as a side effect of another skill.
+
+For each planned increment use `development/versions/NNN-slug/` with `README.md` for scope and pinned
+specification commit, `plan.md` for work and blockers, and `verification.md` for dated results.
+Preserve historical evidence and track implementation decisions under `development/decisions/`.
+Keep read-only queries and audits free of record updates.
 
 ## Definition of Done
 
@@ -32,12 +69,12 @@ Keep planned v0.1 behavior separate from current guarantees.
 - [ ] Verify diagnostics and language intelligence over LSP, TextMate tokenization, and the packaged VS Code and
       IntelliJ integrations in their hosts.
 - [ ] Update user documentation, examples and affected READMEs. Run the examples and build the documentation.
-- [ ] Update `development/language-inventory.md` and `development/compliance-matrix.md` with test references.
-      If either is missing before baseline setup, report the evidence in the PR or task report and leave this
-      item open. Keep `specs/v0.1/Plan/Governance/conformance-matrix-v0.1.csv` separate for specification
-      requirements. Record progress in the roadmap when one exists.
+- [ ] Update `development/LANGUAGE.md` and both tables in `development/COMPLIANCE.md` with evidence.
+      Keep current functionality distinct from target coverage. Preserve all specification files and index entries.
 - [ ] Pass full repository verification on the resulting revision, including regression and packaging checks.
       Report commands, outcomes, skips and remaining limitations.
+- [ ] Record the tested revision and results in the increment directory. On verified completion update
+      `development/CHANGELOG.md`, `development/ROADMAP.md` and `development/README.md` together.
 
 Explain each inapplicable item. Missing components, unavailable prerequisites, skipped tests and placeholder
 tasks leave required checks open. Mark the increment complete only when all applicable checks pass.
@@ -79,6 +116,7 @@ Avoid:
 | `relang-intellij` | IntelliJ plugin (syntax, LSP via LSP4IJ)                               | [README](relang-intellij/README.md) |
 | `relang-docs`     | Writerside documentation                                               | [README](relang-docs/README.md)     |
 | `specs`           | Relang 0.1 specifications                                              | [README](specs/v0.1/README.md)     |
+| `development`     | Implementation status, plans and verification history                  | [README](development/README.md)    |
 
 ## Build Commands
 

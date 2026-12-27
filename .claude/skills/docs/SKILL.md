@@ -9,7 +9,9 @@ description: Synchronize ReLang documentation and executable examples with imple
 
 For language changes and documentation corrections, use this mode alone. Read `relang-docs/AGENTS.md`
 and the nested `doc-writer` skill before editing Writerside topics. Trace current behavior to tests and
-the language inventory. Update affected reference topics, tutorials, CLI help examples and READMEs.
+`development/LANGUAGE.md`. If a behavior lacks inventory or compliance rows, cite a current test
+or run the example and report its observed result. A missing row means unassessed.
+Treat `specs/` as strictly read-only. Update affected reference topics, tutorials, CLI help examples and READMEs.
 Label future syntax explicitly. Keep complete examples in the executable corpus or test extracted snippets
 with their stated setup. Check expected outputs and diagnostics. Verify links and build with Writerside.
 Report missing validation separately. The Gradle placeholder cannot establish a successful docs build.

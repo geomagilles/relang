@@ -8,6 +8,13 @@ Always write in English.
 
 ## Source of Truth
 
+Follow [the repository's specification protection rules](../AGENTS.md#specification-protection).
+Keep all of `specs/` strictly read-only. Check [the implementation inventory](../development/LANGUAGE.md)
+and [verification evidence](../development/COMPLIANCE.md) before describing a feature as available.
+If a behavior lacks a row, cite current tests or run the example and record the result.
+Missing rows mean unassessed. Limit support claims to the modes actually verified.
+Distinguish target syntax from verified runtime behavior.
+
 Use `specs/v0.1/` as canonical reference, especially:
 
 - `relang-spec-v0.1-canonique.md`

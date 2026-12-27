@@ -5,7 +5,11 @@ description: Audit ReLang feature coverage across components and report evidence
 
 # Audit current behavior
 
-Scope to the named construct or the entire repository. Leave tracked files unchanged. Return the inventory and matrix in the response unless the user requested a report file.
+Scope to the named construct or the entire repository. Keep `specs/` strictly read-only.
+Compare `development/LANGUAGE.md` and both tables in `development/COMPLIANCE.md` with observed
+behavior and pinned target requirements. Report component compliance and target coverage separately.
+An unmeasured denominator yields unknown coverage. Return findings in chat without modifying records.
+The calling baseline or feature workflow owns any record updates.
 
 1. Trace grammar alternatives in `relang-core/src/main/antlr/com/relang/parser/ReLang.g4` through typing, bytecode lowering and emission, execution and state handling. Include built-ins, CLI and host behavior outside the grammar.
 2. Compare tests, examples, READMEs and editor support. Check `specs/v0.1/README.md` and linked decisions for intent. Keep future-only constructs separate from regressions. Record conflicting evidence explicitly.
