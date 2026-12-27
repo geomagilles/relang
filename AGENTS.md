@@ -9,6 +9,40 @@ Both here and in `relang-docs/`, `.agents/skills` links to the corresponding `.c
 When working from the root, see [doc-writer](relang-docs/.claude/skills/doc-writer/SKILL.md) for documentation
 and [relang-designer](relang-docs/.claude/skills/relang-designer/SKILL.md) for language design.
 
+Use `$compliance` for a read-only audit and `$baseline` to repair the current language.
+Use `$roadmap` to sequence features, `$feature-plan` to plan one and `$feature` to deliver one.
+Use `$conformance`, `$durability`, `$runner`, `$native` and `$tooling` for focused work.
+Use `$verify full` to check the whole repository. Use `$skill-audit` to review the skills themselves.
+
+## Definition of Done
+
+Apply this checklist to every language increment, including changes made without a skill.
+Preserve previously supported behavior unless the approved change explicitly replaces it.
+Keep planned v0.1 behavior separate from current guarantees.
+
+- [ ] Record syntax, semantics, examples, failure cases and acceptance criteria. Identify any compatibility or migration impact.
+- [ ] Implement grammar, parsing, name resolution, typing, bytecode lowering and emission, execution and diagnostics with accurate source locations.
+- [ ] Add positive, negative, boundary and regression tests. Run shared conformance cases across applicable execution modes.
+- [ ] Verify evaluation order and state across suspension, serialization and fresh-process restoration.
+      Test snapshot compatibility according to the supported format policy.
+- [ ] Exercise the native library through an external consumer, run the native interpreter and compile and run
+      standalone programs. Compare observable behavior with the JVM.
+- [ ] Exercise the runner with deterministic effects. Deliver one event per engine transition and check commands,
+      correlation, failures and restart behavior.
+- [ ] Verify diagnostics and language intelligence over LSP, TextMate tokenization, and the packaged VS Code and
+      IntelliJ integrations in their hosts.
+- [ ] Update user documentation, examples and affected READMEs. Run the examples and build the documentation.
+- [ ] Update `development/language-inventory.md` and `development/compliance-matrix.md` with test references.
+      If either is missing before baseline setup, report the evidence in the PR or task report and leave this
+      item open. Keep `specs/v0.1/Plan/Governance/conformance-matrix-v0.1.csv` separate for specification
+      requirements. Record progress in the roadmap when one exists.
+- [ ] Pass full repository verification on the resulting revision, including regression and packaging checks.
+      Report commands, outcomes, skips and remaining limitations.
+
+Explain each inapplicable item. Missing components, unavailable prerequisites, skipped tests and placeholder
+tasks leave required checks open. Mark the increment complete only when all applicable checks pass.
+For a scoped fix, audit or plan, report the actual scope verified without claiming full feature completion.
+
 ## Language
 
 Always work and write in English, regardless of what language the user communicates in.

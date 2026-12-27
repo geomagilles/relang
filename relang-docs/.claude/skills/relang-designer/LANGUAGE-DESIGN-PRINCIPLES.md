@@ -1,5 +1,7 @@
 # Language Design Principles
 
+> Examples include historical and hypothetical syntax. Check [v0.1](../../../../specs/v0.1/README.md) before using any example as current ReLang.
+
 Core principles from programming language theory for evaluating ReLang design decisions.
 
 ## Type System Design

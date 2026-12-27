@@ -1,9 +1,22 @@
 ---
 name: docs
-description: Reorganize ReLang documentation into focused, indexed guides for readers and AI agents.
+description: Synchronize ReLang documentation and executable examples with implemented features, or reorganize developer guides.
 ---
 
 # Docs Command
+
+## Feature synchronization
+
+For language changes and documentation corrections, use this mode alone. Read `relang-docs/AGENTS.md`
+and the nested `doc-writer` skill before editing Writerside topics. Trace current behavior to tests and
+the language inventory. Update affected reference topics, tutorials, CLI help examples and READMEs.
+Label future syntax explicitly. Keep complete examples in the executable corpus or test extracted snippets
+with their stated setup. Check expected outputs and diagnostics. Verify links and build with Writerside.
+Report missing validation separately. The Gradle placeholder cannot establish a successful docs build.
+
+## Developer guide reorganization
+
+The remaining instructions apply only to requested reorganization of Markdown developer guides.
 
 Reorganize the documentation for the topic or directory requested by the user.
 
@@ -50,7 +63,7 @@ docs/
 
 ### README.md (Index)
 
-```markdown
+````markdown
 # ReLang Documentation
 
 ReLang is a custom programming language built on GraalVM's Truffle framework with support for resumable execution via checkpoints.
@@ -89,7 +102,7 @@ ReLang is a custom programming language built on GraalVM's Truffle framework wit
 ./gradlew test
 ./gradlew generateGrammarSource
 ```
-```
+````
 
 **Target**: 50-80 lines, **max 100 lines**
 
@@ -137,28 +150,14 @@ This document covers {topic} for the ReLang language.
 
 ## Specific Instructions
 
-### Step 1: Audit
+### Step 1 — Audit
 
-```bash
-# List all docs and line counts
-find docs -name "*.md" -exec wc -l {} \; | sort -n
+Inspect the requested directory and its index. Scope paths to that directory. Use the validation
+command below to identify missing or oversized files before editing.
 
-# Find files exceeding 200 lines
-find docs -name "*.md" -exec wc -l {} \; | awk '$1 > 200 {print}'
+### Step 2 — Create a document
 
-# Check README exists
-test -f docs/README.md && echo "README exists" || echo "Missing README"
-```
-
-### Step 2: Create New Document
-
-```bash
-# Create docs folder if needed
-mkdir -p docs
-
-# Create new topic document
-touch docs/{topic}.md
-```
+Create only the guides needed for the requested split. Preserve existing links and filenames where possible.
 
 ### Step 3: Move Content
 
@@ -176,14 +175,22 @@ After adding/moving docs:
 - Add relevant entries to Quick Reference
 - Add to Common Tasks if applicable
 
-### Step 5: Validate
+### Step 5 — Validate
+
+Set `guide_dir` to the requested directory. Check links and run this check for Markdown guides.
 
 ```bash
-# No doc exceeds 200 lines
-find docs -name "*.md" -exec wc -l {} \; | awk '$1 > 200 {print $2 ": " $1 " lines (EXCEEDS MAX)"}'
-
-# Verify README.md exists
-test -f docs/README.md || echo "Missing README.md"
+python3 - "$guide_dir" <<'PYTHON'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+if not sys.argv[1] or not (root / "README.md").is_file():
+    raise SystemExit("Missing guide directory or README.md")
+oversized = [str(p) for p in root.rglob("*.md")
+             if len(p.read_text(encoding="utf-8").splitlines()) > (100 if p.name == "README.md" else 200)]
+if oversized:
+    raise SystemExit("\n".join(oversized))
+PYTHON
 ```
 
 ## Line Count Limits
