@@ -632,10 +632,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             for (var part : templates.computeIfAbsent(ctx, Literals::string)) {
                 if (part instanceof Literals.Embedded embedded) visit(embedded.expression());
             }
-        } catch (Literals.UnclosedInterpolation e) {
-            addError(ctx, TypeDiagnostics.unclosedInterpolation());
-        } catch (IllegalArgumentException e) {
-            addError(ctx, TypeDiagnostics.invalidInterpolationExpression(e.getMessage()));
+        } catch (Literals.InterpolationError error) {
+            var problem = error.problem;
+            if (emittedDiagnostics.add(new DiagnosticKey(problem.code(), problem.line(), problem.column()))) {
+                errors.add(problem);
+            }
         }
         return ReLangType.StringType.INSTANCE;
     }
@@ -1581,7 +1582,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             return;
         }
         var snippet = ctx.getText();
-        if (code.equals(DiagnosticCodes.TYPE_INVALID_CAST) && source != null) {
+        if (source != null && (code.equals(DiagnosticCodes.TYPE_INVALID_CAST) || ctx.start.getInputStream() != source)) {
             snippet = source.getText(Interval.of(ctx.start.getStartIndex(), ctx.stop.getStopIndex()));
         }
         errors.add(new TypeError(code, line, col, message, snippet, help, notes));

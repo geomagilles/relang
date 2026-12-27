@@ -21,7 +21,7 @@ Each `expected.json` describes exactly one of these outcomes.
   The first saves a fresh snapshot. Each subsequent process restores and updates that same file.
   A zero count runs without state options. A failure returned as a value is a normal result.
 - `{"diagnostic":"RL2001","at":"1:1"}` requires exit 1 and an error on stderr matching
-  both the code and the one-based line and column. RL1xxx denotes parsing and RL2xxx denotes
+  both the code and the one-based line and UTF-16 column. RL1xxx denotes parsing and RL2xxx denotes
   static checking. Add `"width":16` to check the exact number and position of carets in that
   error's single-line frame, as in [minute overflow](diagnostics/minute-overflow).
 - `{"diagnostic":"RL3003"}` checks the runtime code and exit 1. The launcher omits the location
@@ -39,6 +39,12 @@ integer as `42`. When [005](../development/versions/005-function-contracts/READM
 rejects that binding, retain the case as a diagnostic and use an explicit conversion
 for the positive control.
 The [verification record](../development/versions/000-baseline/verification.md) distinguishes the suites.
+
+The [interpolation recovery case](durability/interpolation) increments a counter
+while building the prefix, suspends in the second expression and reads the counter
+after a restart. The result checks the prefix and a count of one. The
+[invalid character case](diagnostics/interpolation-lexer) checks the position
+of `@` after an emoji, which takes two UTF-16 code units.
 
 ## Command host
 

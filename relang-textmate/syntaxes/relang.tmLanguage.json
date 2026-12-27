@@ -46,7 +46,7 @@
         {
           "name": "string.quoted.double.relang",
           "begin": "\"",
-          "end": "\"",
+          "end": "\"|$",
           "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.relang" } },
           "endCaptures": { "0": { "name": "punctuation.definition.string.end.relang" } },
           "patterns": [
@@ -55,17 +55,51 @@
               "match": "\\\\[ntr\\\\\"$]"
             },
             {
+              "name": "invalid.illegal.interpolation.relang",
+              "match": "\\$(?:_|and|as|await|break|checkpoint|continue|else|false|fn|for|if|in|let|match|none|not|or|receive|return|sealed|signal|true|type|unit|while)(?![a-zA-Z0-9_])"
+            },
+            {
+              "name": "meta.interpolation.relang",
+              "match": "(\\$)([a-zA-Z_][a-zA-Z0-9_]*)",
+              "captures": {
+                "1": { "name": "punctuation.section.interpolation.begin.relang" },
+                "2": { "name": "variable.other.relang" }
+              }
+            },
+            {
               "name": "meta.interpolation.relang",
               "begin": "\\$\\{",
-              "end": "\\}",
+              "end": "\\}|(?=\")|$",
               "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.relang" } },
               "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.relang" } },
-              "patterns": [
-                { "include": "source.relang" }
-              ]
+              "patterns": [{ "include": "#interpolation-body" }]
+            },
+            {
+              "name": "invalid.illegal.interpolation.relang",
+              "match": "\\$"
             }
           ]
         }
+      ]
+    },
+    "interpolation-body": {
+      "patterns": [
+        {
+          "begin": "\\{",
+          "end": "\\}|(?=\")|$",
+          "beginCaptures": { "0": { "name": "punctuation.section.block.begin.relang" } },
+          "endCaptures": { "0": { "name": "punctuation.section.block.end.relang" } },
+          "patterns": [{ "include": "#interpolation-body" }]
+        },
+        {
+          "name": "invalid.illegal.interpolation.relang",
+          "match": "\\\\\"|[@$]"
+        },
+        {
+          "name": "comment.line.double-slash.relang",
+          "match": "//[^}\"\\r\\n]*"
+        },
+        { "include": "source.relang" }
       ]
     },
     "type-declarations": {

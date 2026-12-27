@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 2026-12-28 — 003 Checked string interpolation
+
+- Interpolate `$name` and balanced `${expression}` once in source order. Retain the prefix across recovery.
+- Escape literal dollars and physical line breaks. RL2014 identifies malformed embedded input.
+- See [verification](versions/003-interpolation/verification.md) for host coverage and limitations.
+
 ### 2026-12-27 — 002 Scalar tokens and explicit conversion to Float
 
 - Convert a proven Int with `as Float`. Large integers can round.

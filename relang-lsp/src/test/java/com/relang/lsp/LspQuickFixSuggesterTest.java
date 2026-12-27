@@ -18,8 +18,9 @@ class LspQuickFixSuggesterTest {
     @Test
     void createsLocalBeforeTheEnclosingStatement() {
         for (var source : List.of("let a = [1,\n  missing];",
+                "let s = \"v=$missing\";",
                 "let s = \"v=${missing}\";",
-                "fn f(): String { return \"😄\n  v=${missing}\"; }",
+                "fn f(): String {\n  return \"😄\\n  v=${missing}\"; }",
                 "fn f(): Int { return missing; }", "fn f(): Int {\r\n    return missing;\r\n}")) {
             var diagnostic = ReLangDiagnosticsEngine.analyze("test.re", source).getFirst();
             assertEquals("RL2002", diagnostic.code().value());

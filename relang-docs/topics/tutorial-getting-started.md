@@ -18,7 +18,7 @@ Save the following as `hello.re` at the repository root.
 type Greeting { message: String }
 
 fn greet(name: String): Greeting {
-    return Greeting { message: "Hello, " + name };
+    return Greeting { message: "Hello, $name" };
 }
 
 let greeting = greet("ReLang");
@@ -26,8 +26,9 @@ greeting.message
 // Result: Hello, ReLang
 ```
 
-The type defines a record with one field. The function builds the record, and the final
-expression reads the field. The launcher evaluates top-level expressions in order. A
+The type defines a record with one field. The function inserts the value of
+`name` into the greeting using [string interpolation](reference-language-syntax.md#string-interpolation).
+The final expression reads that field. The launcher evaluates top-level expressions in order. A
 function named `main` runs only if you call it.
 
 ## Run and change it

@@ -9,6 +9,8 @@ source
     : typeDecl* (function | command)* EOF
     ;
 
+interpolation : expr EOF ;
+
 typeDecl
     : 'sealed' ID                                              # DeclSealed
     | ('type' | 'signal') ID (':' ID)? '{' (fieldDecl (',' fieldDecl)* ','?)? '}'  # DeclType
@@ -144,7 +146,7 @@ fragment BYTES_ESC : '\\' [\\"] | '\\x' [0-9a-fA-F] [0-9a-fA-F] ;
 // Keep an invalid bytes literal from becoming a read of b and an ordinary string.
 INVALID_BYTES : 'b"' ('\\' . | ~["\\])* '"' ;
 INT : DIGITS ;
-STRING : '"' (ESC | ~["\\])* '"' ;
+STRING : '"' (ESC | ~["\\\r\n])* '"' ;
 fragment ESC : '\\' [nrt\\"$] ;
 ID    : [a-zA-Z_] [a-zA-Z0-9_]* ;
 WS    : [ \t\r\n]+ -> skip ;

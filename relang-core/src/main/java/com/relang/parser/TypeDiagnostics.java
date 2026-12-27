@@ -307,6 +307,11 @@ final class TypeDiagnostics {
         );
     }
 
+    static Spec strayDollar() {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_INTERPOLATION,
+                "Expected a name or braced expression after '$'", "Escape a literal dollar with \\$.");
+    }
+
     static Spec unclosedInterpolation() {
         return new Spec(
                 DiagnosticCodes.TYPE_INVALID_INTERPOLATION,

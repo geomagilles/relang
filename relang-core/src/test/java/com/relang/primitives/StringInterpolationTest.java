@@ -1,6 +1,7 @@
 package com.relang.primitives;
 
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -8,7 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Tests for string interpolation (GitHub Issue #5).
@@ -147,6 +148,57 @@ public class StringInterpolationTest {
             """;
             assertEval(src, "Double of 5 is 10");
         }
+    }
+
+    @Test
+    void shortNamesUseIdentifierBoundariesAndEscapesStayLiteral() {
+        assertEval("let n = 2; let n_3 = 9; \"$n$n_3.$n/\\$n/\\\\$n\"", "29.2/$n/\\2");
+        assertEval("let n = 2; \"$n = ${if true { 1 + 1 } else { 0 }}\"", "2 = 2");
+    }
+
+    @Test
+    void reportsTheFirstOffendingTokenInTheOriginalFile() {
+        for (var body : new String[]{"1@", "1+", "1 22", "1 22 @", "", "\\\"x\\\""}) {
+            var code = "let n = 2;\r\n\"😀$n ${" + body + "}\"";
+            var bad = switch (body) {
+                case "1@" -> "@";
+                case "1 22", "1 22 @" -> "22";
+                case "", "1+" -> "}";
+                default -> "\\";
+            };
+            var column = code.substring(code.indexOf('\n') + 1).indexOf(bad);
+            var error = assertThrows(PolyglotException.class, () -> context.eval("relang", code));
+            assertTrue(error.getMessage().contains("RL2014"), error.getMessage());
+            assertTrue(error.getMessage().contains(":2:" + (column + 1) + "\n"), error.getMessage());
+            assertTrue(error.getMessage().contains("  | " + " ".repeat(column) + "^".repeat(bad.length()) + "\n"),
+                    error.getMessage());
+        }
+    }
+
+    @Test
+    void rejectsStrayDollarsAndReservedNames() {
+        for (var text : new String[]{"$", "$9", "$ x", "$true", "$as"}) {
+            var error = assertThrows(PolyglotException.class, () -> context.eval("relang", "\"" + text + "\""));
+            assertTrue(error.getMessage().contains("RL2014"), error.getMessage());
+        }
+    }
+
+    @Test
+    void unicodeSeparatorsAreTextButPhysicalLineBreaksAreInvalid() {
+        for (var separator : new String[]{"\u2028", "\u0085"}) {
+            var code = "\"a" + separator + "😀${1@}\"";
+            var error = assertThrows(PolyglotException.class, () -> context.eval("relang", code));
+            assertTrue(error.getMessage().contains(":1:9\n"), error.getMessage());
+        }
+        for (var lineBreak : new String[]{"\r", "\n", "\r\n"}) {
+            var code = "\"${1" + lineBreak + "+2}\"";
+            assertThrows(PolyglotException.class, () -> context.eval("relang", code));
+        }
+    }
+
+    @Test
+    void lineCommentInsideExpressionDoesNotOpenAnotherBlock() {
+        assertEval("\"${1 // { note }\"", "1");
     }
 
     // --- Helpers ---
