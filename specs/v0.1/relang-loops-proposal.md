@@ -191,6 +191,8 @@ for item in items {
 }
 ```
 
+A `break` or `continue` inside [`map`](relang-lambdas-proposal.md#86-returning-from-map) can only target a loop inside the same body. Use an explicit loop over the inputs to skip an item or stop the traversal early without leaving the function.
+
 ### 5.3 No Labeled Breaks
 
 ReLang does not support labeled breaks. Use early return or restructure:

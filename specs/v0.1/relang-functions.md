@@ -252,6 +252,8 @@ fn findFirst(list: [Int], target: Int): Int? {
 
 `return` is only needed for early exit. Start the return value on the same line. Prefer implicit return otherwise.
 
+A `return` inside an [inline `map`](relang-lambdas-proposal.md#86-returning-from-map) exits the nearest enclosing `fn`. This also applies to `catch return`. Extracting the body into a named helper gives the helper its own return boundary.
+
 The zero guard in `divide` returns `none` deliberately. The minimum integer divided by −1 still [panics](relang-operators-proposal.md#integer-boundaries). Use `a /? b` to return `none` for both cases.
 
 An inline caller can inspect a failure value returned by a function whose result type includes `Failure`. At a root or child boundary, a direct failure return has the same terminal state as an early return through `catch return`. A list containing that failure remains a successful result. See the [boundary rules](relang-failures-proposal.md#48-root-boundary).

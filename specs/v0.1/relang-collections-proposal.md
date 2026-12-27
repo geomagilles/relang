@@ -69,6 +69,8 @@ Each of these transformations invokes its [inline lambda](relang-lambdas-proposa
 
 A `map` body can [await a result](relang-lambdas-proposal.md#85-await-in-map) directly or through a helper. In `urls.map { await http.get(it) }`, a slow first request delays creation of the second. In `await urls.map { http.get(it) }`, the first wait comes after all the handles have been created. Both yield `[!HttpResponse]` in input order.
 
+To propagate a failure, use `tasks.map { await it catch return }` inside a function that admits `Failure`. The first failure observed in input order [exits the function](relang-lambdas-proposal.md#86-returning-from-map). Successful completion yields the entire list of success values. An early return leaves previously created handles under the execution's usual ownership rules.
+
 | Operation | Stop at the first element where | Result there | Result if none, including empty input |
 |---|---|---|---|
 | `any` | Predicate is true | `true` | `false` |

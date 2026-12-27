@@ -326,7 +326,7 @@ fn factorial(n: Int): Int {
 
 ### 8.5 Await in map
 
-`map` invokes its body once per input position, in order. It may suspend
+`map` invokes its body once per visited position, in input order. It may suspend
 directly or through a helper. Each invocation must return before the next
 begins. Compare these two functions.
 
@@ -362,11 +362,37 @@ The second `map` waits on existing handles. Up to three requests can be
 active while the workflow observes one input at a time. See the
 [execution trace](design-decisions.md#adr-91--allow-ordered-effects-and-suspension-in-map).
 
-Use a loop with `catch return` to stop on the first failure. The rule
-for a return from inside an inline transformation is still open in
-[ADR 9.1a](design-decisions.md#adr-91a--keep-control-transfers-local-to-the-transformation).
 Direct `await` remains restricted to `map` among collection lambdas.
 Selection predicates cannot suspend even through a named helper.
+
+### 8.6 Returning from map
+
+The last expression gives `map` the current element. An explicit `return`
+in the body exits the nearest enclosing `fn`, even inside nested mappings.
+Compare these two uses of `load` from §8.5.
+
+```relang program
+fn keepOutcomes(urls: [String]): [!HttpResponse] {
+    return urls.map { load(it) }
+}
+
+fn requireResponses(urls: [String]): ![HttpResponse] {
+    return urls.map { load(it) catch return }
+}
+```
+
+If the second request fails, `load` returns a failure to its caller.
+`keepOutcomes` keeps that value and visits the third URL.
+`requireResponses` returns the failure immediately. It produces no
+partial list and never creates the third request. Writing
+`catch { f -> return f }` gives the same result. If you extract an
+expression containing `catch return` into a helper, propagate again
+at its call site to preserve early exit from the original function.
+
+A loop inside `map` can use `break` and `continue` for that loop only.
+Neither jump can cross `map`. A deferred `earliest` predicate or
+`compensateWith` handler cannot exit its defining function, which may
+already have returned. See [ADR 9.1a](design-decisions.md#adr-91a--let-return-in-map-exit-the-enclosing-function).
 
 ---
 
@@ -381,6 +407,7 @@ Selection predicates cannot suspend even through a named helper.
 | Scope access | **Yes** (like blocks) | **No** (closed) |
 | Recursion | No | Yes |
 | Direct `await` in body | Supported in `map` | Yes |
+| Explicit `return` | Exits the enclosing `fn` in `map`. Forbidden across a deferred boundary. | Exits this function |
 | Use case | Inline with built-ins | Reusable logic |
 
 **Key distinction:** Lambdas can access variables from enclosing scope (like `if`/`for` blocks). Named functions (`fn`) are **closed** — they have no access to the caller’s locals. Spawning also requires transferable arguments and results.

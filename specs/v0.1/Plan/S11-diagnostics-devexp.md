@@ -166,6 +166,7 @@ Add parser diagnostic translation from ANTLR internals to user vocabulary:
    - related information mapping.
 5. Check the [late dispatch limit warning](../design-decisions.md#adr-84--freeze-dispatch-limits-at-commit) in CLI and LSP. Point to the earlier suspension. Verify that a synchronous wait, a merely possible suspension or a mixed list with new actions does not trigger the warning.
 6. Check [sequential mapping diagnostics](../design-decisions.md#adr-91--allow-ordered-effects-and-suspension-in-map). Warn about fresh requests awaited inside the body or a helper. Skip that warning for existing input handles. Show a possible early commit before a following dispatch limit separately from a proven ineffective limit. Avoid duplicate warnings and automatic changes to evaluation order.
+7. Check [returns through `map`](../design-decisions.md#adr-91a--let-return-in-map-exit-the-enclosing-function). Accept propagation to a fallible `fn`. For rejected returns, point to the incompatible signature or deferred boundary. For `break` and `continue`, distinguish a legal inner loop from a jump across `map`.
 
 ## Risks and Safeguards
 

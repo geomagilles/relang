@@ -20,6 +20,12 @@ suspends, the runtime can record other results and refill dispatch slots.
 It cannot start a later iteration while that one is waiting. See the
 [example with four requests](design-decisions.md#adr-91--allow-ordered-effects-and-suspension-in-map).
 
+An explicit [return through `map`](design-decisions.md#adr-91a--let-return-in-map-exit-the-enclosing-function)
+exits the nearest enclosing `fn`. If the return operand suspends, resume
+that operand with the same target. Then discard the intervening traversal
+frames and partial lists. A helper returning to the iteration leaves that
+iteration active. A function return alone adds no commit or cancellation.
+
 A spawned function runs as a
 child with its own execution identity. Both use the same language-level
 failure contract. A panic terminates the execution in which it occurs.

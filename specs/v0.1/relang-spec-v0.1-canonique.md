@@ -172,7 +172,7 @@ A top-level `fn` uses parameters and local variables. It may refer to declared f
 
 `let` introduces an immutable binding and `var` a reassignable one. Parameters and loop iteration bindings are immutable. Warn when a `var` is never reassigned. `const` remains a module-level compile-time constant (§5.3). An immutable handle binding always names the same operation, whose state can still change.
 
-A function that can return a `Failure` has a return type that admits it, usually `!T` or equivalently `T | Failure`. Reject an annotation that excludes a failure the body can return. Without an annotation, infer the alternative from the body.
+A function that can return a `Failure` has a return type that admits it, usually `!T` or equivalently `T | Failure`. Reject an annotation that excludes a failure the body can return. Without an annotation, infer the alternative from the body, including returns that exit the function through inline `map` bodies (§5.2).
 
 An ordinary call can suspend. Infer this property transitively through the call graph and expose it through tooling. There is no `suspend` or `sync` declaration, and a suspending call needs no `await`. If a callee suspends, preserve the continuation of every inline caller. Infer purity transitively in the same way (§6.8). There is no `pure` modifier.
 
@@ -199,11 +199,23 @@ let pages = tasks.map { await it catch fallback }
 
 Here `fallback` is an `HttpResponse`. The first `map` records all requests before the second starts. The first pending wait commits them together. The second `map` visits handles sequentially, including any that have already settled. It evaluates a fallback only when it reaches that failed input. An empty list invokes neither body.
 
+**Return from `map`.** The final expression supplies the current element. An explicit `return` targets the nearest lexically enclosing `fn` through any number of inline `map` bodies. A named helper called inside `map` has its own return boundary. Evaluate the return operand to completion, preserving its progress if it suspends. Then abandon every intervening traversal without producing a partial list. Skip all remaining positions in those traversals. Already created work follows ordinary ownership and terminal rules (§6.7).
+
+```relang program
+fn loadAll(tasks: [*Profile]): ![Profile] {
+    return tasks.map { await it catch return }
+}
+```
+
+Here `catch return` propagates the first failure observed in input order (§6.2), even if a later request failed earlier. On success the list contains only profiles. To visit every position and keep each outcome, omit `catch return` and declare the result as `[!Profile]`. See [ADR 9.1a](design-decisions.md#adr-91a--let-return-in-map-exit-the-enclosing-function).
+
+A `break` or `continue` must target an explicit loop without crossing a `map` boundary. A deferred selection predicate (§6.8) or compensation handler (§6.9) cannot return from its defining function, even through an inner `map`. A named helper may return from its own body subject to the applicable effect restrictions.
+
 **Diagnostics.** Warn when a transformation starts a fresh request and waits for it before creating the next one. Explain serialization through direct waits and helpers. An existing input handle in `tasks.map { await it }` alone warrants no such warning.
 
 In `inputs.map { fetch(it) }.concurrency(3)`, the traversal finishes before the limit applies. If a body can commit mapped actions before it returns their handles, point to the suspension and warn that those actions may escape the limit. Report a wholly ineffective limit only when proven (§6.10). Preserve evaluation order. See [ADR 9.1](design-decisions.md#adr-91--allow-ordered-effects-and-suspension-in-map).
 
-> **Open.** ADRs 9.1a and 9.1b propose restrictions on nonlocal control flow and captured mutation. This includes `catch return` and `catch { f -> return f }`. Local recovery can yield a value for the current input. A named helper keeps its own return boundary. Use a loop to stop on the first failure. ADRs 9.2 and 9.3 cover other collection effects and checks through helpers.
+> **Open.** ADR 9.1b covers captured mutation. ADRs 9.2 and 9.3 cover control flow and effects in other collection operations and checks through helpers.
 
 ### 5.3 Modules
 
@@ -231,7 +243,7 @@ Evaluate the left operand of `catch` once. Its normalized type must admit a top-
 | `e catch { f -> ... }` | Bind the original failure to immutable `f` and yield the final expression. An explicit `return` exits the enclosing function. |
 | `e catch return` | Return the original failure immediately, exactly as in `e catch { f -> return f }`. Preserve its identity, metadata and causes. |
 
-Remove top-level failure alternatives from the continuing success type. Combine that type with the fallback result as for a `match`. A returning branch contributes no value. A fallible fallback can feed another `catch` without re-entering the same handler. Reject propagation where an explicit return is forbidden or the function cannot return the failure (§5.1). No form automatically retries or compensates work.
+Remove top-level failure alternatives from the continuing success type. Combine that type with the fallback result as for a `match`. A returning branch contributes no value. A fallible fallback can feed another `catch` without re-entering the same handler. Check both spellings of propagation against the same enclosing function, including inside `map` (§5.2). Reject propagation where an explicit return is forbidden or the function cannot return the failure (§5.1). No form automatically retries or compensates work.
 
 ```relang program
 fn load(url: String, backup: String): !HttpResponse {
@@ -352,7 +364,7 @@ Here `reviews` contains three distinct, privately owned `Awaitable<Review, *Revi
 - **Outcomes.** `await` on either selection has type `![T]?`. `catch return` leaves `[T]?`. No failed input occupies a result position. A successful `none` bypasses `catch`, can win an `or` and contributes an absent field to an `and`. Use `await tasks` for all outcomes including failures (§6.2).
 - **Sources.** Both forms expose `[S]?` through `selected()` after optional normalization. For a list decision, return the recursive sources of exactly the matching inputs, in the same order as their values. Preserve any optionality already in `S`. A zero threshold gives `[]`. An impossible selection has no source, even when it wins a race.
 
-A predicate must be pure, deterministic and non-suspending. It may read the successful candidate's outcome, including a resolution in the current transaction, read immutable captured data and call pure named functions. Reject mutation of outer state, registration or execution of compensation, configuration of dispatch limits, creation or cancellation of operations and reads of changing state, including the status of another handle. Infer this through the call graph and report the call path that violates it. A pure predicate can still panic, which terminates the execution. Evaluate it only on successful handles in durable resolution order. Commit at most one vote per logical handle per selection. Stop at the decision and restore committed votes on recovery. Uncommitted pure computation may repeat (§9).
+A predicate must be pure, deterministic and non-suspending. It may outlive its defining call, so it cannot return from that function (§5.2). It may read the successful candidate's outcome, including a resolution in the current transaction, read immutable captured data and call pure named functions. Reject mutation of outer state, registration or execution of compensation, configuration of dispatch limits, creation or cancellation of operations and reads of changing state, including the status of another handle. Infer this through the call graph and report the call path that violates it. A pure predicate can still panic, which terminates the execution. Evaluate it only on successful handles in durable resolution order. Commit at most one vote per logical handle per selection. Stop at the decision and restore committed votes on recovery. Uncommitted pure computation may repeat (§9).
 
 Save the predicate's code reference and immutable data when building the selection. This is execution-local state, like a registered compensation handler, and introduces no transferable function value. Track progress while the execution waits elsewhere, including after another branch wins a race. A pending selection does not block the caller until awaited.
 
@@ -362,7 +374,7 @@ Save the predicate's code reference and immutable data when building the selecti
 
 ### 6.9 Explicit compensation
 
-Use `task.compensateWith { undo(it.id) }` to associate a corrective action with the original operation. Registration returns the same handle and preserves its static type, including `S` when visible. The handler takes the successful payload as `it` or a named parameter and returns an awaitable `*U`. It runs only on an explicit request. An inline helper may return the registered handle or request compensation through any alias. Handles cannot cross a `spawn` boundary (§4.6).
+Use `task.compensateWith { undo(it.id) }` to associate a corrective action with the original operation. Registration returns the same handle and preserves its static type, including `S` when visible. The handler takes the successful payload as `it` or a named parameter and returns an awaitable `*U`. It runs only on an explicit request and cannot return from its defining function (§5.2). An inline helper may return the registered handle or request compensation through any alias. Handles cannot cross a `spawn` boundary (§4.6).
 
 ```relang program
 fn reserve(trip: Trip): !Booking {
@@ -537,7 +549,7 @@ The group limit in §6.10 applies independently of provider policy. The runtime 
 - Parse the longest expression allowed by the grammar. Call and index suffixes must begin on the same line as the preceding token. A leading `-` on a new line begins a unary expression. The same line rule applies to `-?`. A return value must start on the `return` line. A leading `.` or `?.` can continue a chain across lines. Put a binary minus at the end of the previous line when continuing a subtraction.
 - Identifiers are case-sensitive. A control statement's body belongs to that statement. A trailing lambda is permitted only at a built-in lambda parameter. Resolve the shared `namedBraces` form after name lookup. If the path denotes a record type, `Point { x }` initializes the field from the same-named local. If it denotes a built-in operation expecting a lambda, `xs.map { it }` means `(xs).map { it }`. Reject an unresolved or ambiguous path. An explicit field initializer or an explicit lambda parameter removes the ambiguity.
 - In a `match` arm an opening brace directly after `->` takes the block interpretation whenever both parses are possible. Thus `_ -> {}` yields `unit` regardless of expected type. Use `_ -> ({})` for the empty object expression and supply a map context for an empty map. A type mismatch never changes the parse.
-- A block ending in an expression yields that value. Other blocks yield `unit`. An `if` without an `else` is a statement. A `return`, `break` or `continue` must have an appropriate enclosing context. Bindings in a `for` iteration are fresh.
+- A block ending in an expression yields that value. Other blocks yield `unit`. An `if` without an `else` is a statement. Resolve `return`, `break` and `continue` lexically, applying the `map` and deferred handler rules in §5.2. Bindings in a `for` iteration are fresh.
 
 ```relang statements
 let t = http.get(url)
