@@ -32,8 +32,10 @@ Keep planned v0.1 behavior separate from current guarantees.
 - [ ] Verify diagnostics and language intelligence over LSP, TextMate tokenization, and the packaged VS Code and
       IntelliJ integrations in their hosts.
 - [ ] Update user documentation, examples and affected READMEs. Run the examples and build the documentation.
-- [ ] Update the language inventory and compliance matrix with test references. Record progress in the roadmap
-      when one exists.
+- [ ] Update `development/language-inventory.md` and `development/compliance-matrix.md` with test references.
+      If either is missing before baseline setup, report the evidence in the PR or task report and leave this
+      item open. Keep `specs/v0.1/Plan/Governance/conformance-matrix-v0.1.csv` separate for specification
+      requirements. Record progress in the roadmap when one exists.
 - [ ] Pass full repository verification on the resulting revision, including regression and packaging checks.
       Report commands, outcomes, skips and remaining limitations.
 

@@ -9,6 +9,10 @@ Run from the repository root. Default to a full, read-only audit of `.claude/ski
 
 ## Static and cross-skill review
 
+The checker scans all Markdown files under each skill. It verifies local file destinations for
+single-line links and reference definitions. Review anchors, label resolution and multiline links manually.
+Run its regression suite with `python3 -B -m unittest discover -s .claude/skills/skill-audit/scripts`.
+
 Run `python3 .claude/skills/skill-audit/scripts/check.py` with an optional skill name (requires Python 3.10+ and PyYAML). Inspect the source directly if dependencies are missing. Check descriptions against adjacent triggers, including the distinction between advice, planning, audit, repair and release. Follow actual file links, Gradle tasks, test APIs and host commands. Check nested instructions when referenced.
 
 Trace typical handoffs against AGENTS.md. Check for cycles, incompatible status vocabularies, false success, stale examples, scope expansion and prerequisites that cannot be met. Treat structural validation and runtime discovery as separate evidence.

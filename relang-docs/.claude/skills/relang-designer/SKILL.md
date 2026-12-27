@@ -148,7 +148,7 @@ Record:
 1. **Uniform behavior**: Similar constructs behave similarly
 2. **No special cases**: If X works with Y, it works with all Y-like things
 3. **Predictable composition**: `f(g(x))` behaves as `f` applied to result of `g`
-4. **Complete changes**: A change includes ALL its consequences
+4. **Impact analysis**: List the consequences of the proposal for existing programs and tooling.
 
 **The Consistency Test**: Can a developer who knows feature A predict how feature B works?
 
@@ -218,11 +218,9 @@ Follow ReLang's failure model:
 | Global error handlers | Non-local reasoning | Pattern matching at call site |
 | Stringly-typed APIs | No compile-time safety | Structured types |
 | Magic syntax | Hard to learn/remember | Consistent patterns |
-| **Partial changes** | Inconsistent language state | Complete all ripple effects |
+| **Incomplete analysis** | Overlooked dependencies | List all affected components and compatibility risks |
 | **Special cases** | Unpredictable behavior | Uniform rules |
 | **"We'll fix it later"** | Technical debt, user confusion | Address now or don't ship |
-| **Preserving for preservation's sake** | Suboptimal design | Change what needs changing |
-| **Spec as constraint** | Limits better solutions | Spec is starting point, not law |
 
 ## Validation Questions
 

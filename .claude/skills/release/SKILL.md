@@ -33,7 +33,8 @@ description: Generate user-oriented release notes for a new version
 
 ## Instructions
 
-For release notes, check the compliance matrix and full verification evidence for the target revision.
+For release notes, check `development/compliance-matrix.md` and full verification evidence for the target revision.
+Report a missing matrix as a gap. The governance CSV tracks separate specification requirements.
 Distinguish shipped behavior from planned or partial work. Document user-visible limitations and any
 snapshot or host migration requirements. Report the evidence and gaps separately to the requester.
 For `--draft`, leave verification unclaimed and skip history and evidence collection.
@@ -52,9 +53,15 @@ For a draft, use only the Step 4 template with placeholders. Skip the following 
 ### Step 1 — Gather changes
 
 Resolve the requested tag as the target, or use HEAD for a clearly upcoming release. Verify ambiguous
-refs before proceeding. Honor an explicit `--from`. Otherwise find the previous reachable release tag
-with `git describe --tags --abbrev=0 --match 'v[0-9]*' "<target>^"` for v-prefixed tags.
-Check the repository tag convention and shallow history first. Use `git log <previous>..<target>`
+refs before proceeding. Honor an explicit `--from`. Otherwise check tag conventions and shallow history.
+For v-prefixed versions, list candidates with
+`git tag --merged <target> --list 'v[0-9]*' --sort=-version:refname`. This includes merged hotfixes.
+For a tagged release exclude only the requested tag itself. For an upcoming release include a tag
+on HEAD, even when that leaves an empty range. Use the latest applicable preceding release in the
+requested series, respecting the project's prerelease policy. If the history has several release
+lines, check the candidate ranges and document the choice.
+
+Use `git log <previous>..<target>`
 and inspect the actual diff. For a confirmed initial release use `git log <target>` and omit the compare
 link. Report missing history separately. Never silently substitute HEAD for a missing historical release.
 

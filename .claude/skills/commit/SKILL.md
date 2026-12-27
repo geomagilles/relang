@@ -20,9 +20,12 @@ IMPORTANT: If a scope is provided, then restrict the commit to the given scope
     - Uses imperative mood (e.g., "Add", "Update", "Fix", "Implement")
     - Does NOT mention Claude, AI, or automated tools
     - Follows the repository's commit message style (check recent commits)
-4. **Stage the requested changes** and review the staged diff for unrelated edits
-5. **Commit** only the requested changes with the drafted message, preserving unrelated staged work
-6. **Verify success** with `git show --stat HEAD`, `git diff --cached` and `git status`. For a scoped commit with unrelated staged files, use `git commit --only -- <paths>` only if all changes in those paths belong to the request. Isolate mixed hunks separately.
+4. Inspect both staged and unstaged diffs before staging. Isolate mixed hunks before committing.
+5. **Commit only the requested changes**. If unrelated files are staged, use
+   `git commit --only -m "<message>" -- <paths>` only when every change in those paths belongs to the request.
+   This includes unstaged edits in the named paths. For mixed paths, prepare and verify an isolated index
+   containing only the intended hunks. Use a plain commit only when the entire index is in scope.
+6. **Verify success** with `git show --stat HEAD`, `git diff --cached` and `git status`.
 
 ## Important Notes
 

@@ -88,28 +88,27 @@
 - Include type signatures
 
 **Example format**:
-```markdown
-## timeout
+````markdown
+## timer
 
-Wraps an awaitable with a deadline.
+Creates a handle for a deadline.
 
 ### Syntax
 
 ```relang
-timeout(t, d) : *T
+timer(24h)
 ```
 
 ### Parameters
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `t` | `*T` | The awaitable to wrap |
-| `d` | `Duration` | Maximum time to wait |
+| `duration` | `Duration` | How long to wait |
 
-### Returns
+### Result
 
-Returns `*T`. On timeout, resolves with `Failure` containing `Timeout` error.
-```
+A successful timer yields a `Timestamp` when awaited.
+````
 
 ## Explanation
 

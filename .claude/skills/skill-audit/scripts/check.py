@@ -1,13 +1,44 @@
-"""Check repository skill metadata, shared discovery paths and local Markdown links."""
+"""Check skill metadata, shared discovery paths and Markdown file links.
+
+Checks single-line inline destinations and reference definitions in skill Markdown.
+Does not validate heading anchors, reference labels or multiline Markdown syntax.
+"""
 
 import argparse
 import re
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 try:
     import yaml
 except ImportError:
     raise SystemExit("Install PyYAML in the active Python environment to run this check.") from None
+
+
+def check_markdown(path: Path, body: str) -> list[str]:
+    errors = []
+    fence = ""
+    for line in body.splitlines():
+        if fence:
+            if len(line.strip()) >= len(fence) and set(line.strip()) == {fence[0]}:
+                fence = ""
+            continue
+        opening = re.match(r"\s*(`{3,}|~{3,})", line)
+        if opening:
+            fence = opening[1]
+            continue
+        prose = re.sub(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", "", line)
+        # Match only the destination, leaving optional titles outside the match.
+        for link in re.finditer(r"(?:\]\(\s*|^\s*\[[^]]+\]:\s*)(<[^>]+>|[^\s)]+)", prose):
+            target = link[1].removeprefix("<").removesuffix(">")
+            url = urlsplit(target)
+            if url.scheme or url.netloc or not url.path:
+                continue
+            if not (path.parent / unquote(url.path)).exists():
+                errors.append(f"{path} broken link {target}")
+    if fence:
+        errors.append(f"{path} unclosed code fence")
+    return errors
 
 
 def check(root: Path, name: str | None) -> list[str]:
@@ -48,22 +79,9 @@ def check(root: Path, name: str | None) -> list[str]:
             errors.append(f"{path} invalid description")
         if not match[2].strip():
             errors.append(f"{path} empty instructions")
-        fence = ""
-        for line in match[2].splitlines():
-            if fence:
-                if len(line.strip()) >= len(fence) and set(line.strip()) == {fence[0]}:
-                    fence = ""
-                continue
-            opening = re.match(r"\s*(`{3,}|~{3,})", line)
-            if opening:
-                fence = opening[1]
-                continue
-            for link in re.findall(r"\]\(([^ )]+)\)", line):
-                target = link.split("#")[0]
-                if target and "://" not in target and not (folder / target).exists():
-                    errors.append(f"{path} broken link {link}")
-        if fence:
-            errors.append(f"{path} unclosed code fence")
+        for document in sorted(folder.rglob("*.md")):
+            body = match[2] if document == path else document.read_text(encoding="utf-8")
+            errors.extend(check_markdown(document, body))
     return errors
 
 

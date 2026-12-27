@@ -32,7 +32,7 @@ Keep parsing and type checking separate from lowering. Preserve evaluation order
 live operands and resume sites when changing the plan or compiler. Check how `BytecodeProgram`
 captures and restores each affected operation.
 
-## State safety
+### State safety
 
 Use the repository Java style. Retain the validation, defensive copies and serialization behavior
 of `FrameState`. Preserve the distinction between `SuspendedResult` and its contained state.
