@@ -10,9 +10,9 @@ import com.relang.parser.ReLangParser;
 import org.antlr.v4.runtime.tree.TerminalNode;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.StringJoiner;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 /**
@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
  */
 final class LspQuickFixSuggester {
 
+    private static final Pattern UNDEFINED_VARIABLE = Pattern.compile("^Undefined variable '([A-Za-z_][A-Za-z0-9_]*)'$");
     private static final Pattern MISSING_TYPE_ANNOTATION = Pattern.compile("^Parameter '([A-Za-z_][A-Za-z0-9_]*)' must have a type annotation$");
     private static final Pattern ARITY_REQUIRES_AT_LEAST = Pattern.compile("^Function '([A-Za-z_][A-Za-z0-9_]*)' requires at least (\\d+) arguments, got (\\d+)$");
     private static final Pattern ARITY_ACCEPTS_AT_MOST = Pattern.compile("^Function '([A-Za-z_][A-Za-z0-9_]*)' accepts at most (\\d+) arguments, got (\\d+)$");
@@ -47,29 +48,39 @@ final class LspQuickFixSuggester {
     // once, even when several names are unresolved.
     static List<ReLangDiagnostic> withLocalDeclarations(String source, ReLangParser.SourceContext tree,
                                                       List<ReLangDiagnostic> diagnostics) {
-        var unresolved = new HashMap<SourceRange, Integer>();
+        if (diagnostics.stream().noneMatch(d -> d.code().equals(DiagnosticCodes.TYPE_UNDEFINED_VARIABLE))) {
+            return diagnostics;
+        }
+        // ANTLR token indices count Unicode code points, including both characters of CRLF.
+        var lines = source.split("\n", -1);
+        var starts = new int[lines.length];
+        for (var i = 1; i < lines.length; i++) {
+            var previous = lines[i - 1];
+            starts[i] = starts[i - 1] + previous.codePointCount(0, previous.length()) + 1;
+        }
+        var unresolved = new TreeMap<Integer, Integer>();
         for (var i = 0; i < diagnostics.size(); i++) {
             var diagnostic = diagnostics.get(i);
             if (diagnostic.code().equals(DiagnosticCodes.TYPE_UNDEFINED_VARIABLE)) {
                 var range = diagnostic.primaryRange();
-                unresolved.put(SourceRange.point(range.startLine(), range.startColumn()), i);
+                unresolved.put(starts[range.startLine() - 1] + range.startColumn(), i);
             }
         }
-        if (unresolved.isEmpty()) return diagnostics;
-
         var result = new ArrayList<>(diagnostics);
-        var lines = source.split("\n", -1);
         var newline = source.contains("\r\n") ? "\r\n" : "\n";
         new ReLangBaseVisitor<Void>() {
             @Override
             public Void visitTerminal(TerminalNode node) {
                 var token = node.getSymbol();
-                if (token.getType() != ReLangParser.ID) return null;
-                var index = unresolved.get(SourceRange.point(token.getLine(), token.getCharPositionInLine()));
-                if (index == null) return null;
-                var diagnostic = diagnostics.get(index);
-                var fix = localDeclaration(node, lines, newline);
-                if (fix != null) {
+                // Interpolations have separate expression trees. Their diagnostics still point
+                // inside the original string token, whose enclosing statement owns the edit.
+                if (token.getType() != ReLangParser.ID && token.getType() != ReLangParser.STRING) return null;
+                for (var index : unresolved.subMap(token.getStartIndex(), true, token.getStopIndex(), true).values()) {
+                    var diagnostic = diagnostics.get(index);
+                    var name = UNDEFINED_VARIABLE.matcher(diagnostic.message());
+                    if (!name.matches()) continue;
+                    var fix = localDeclaration(node, name.group(1), lines, newline);
+                    if (fix == null) continue;
                     var fixes = new ArrayList<>(diagnostic.fixes());
                     fixes.add(fix);
                     result.set(index, diagnostic.withFixes(fixes));
@@ -80,7 +91,7 @@ final class LspQuickFixSuggester {
         return List.copyOf(result);
     }
 
-    private static DiagnosticFix localDeclaration(TerminalNode node, String[] lines, String newline) {
+    private static DiagnosticFix localDeclaration(TerminalNode node, String name, String[] lines, String newline) {
         ReLangParser.StatementContext statement = null;
         for (var parent = node.getParent(); parent != null; parent = parent.getParent()) {
             if (parent instanceof ReLangParser.TypedParamContext
@@ -98,7 +109,6 @@ final class LspQuickFixSuggester {
         var prefix = text.substring(0, text.offsetByCodePoints(0, column));
         var separator = prefix.isBlank() ? newline + prefix : " ";
         var insertion = new SourceRange(line, column, line, column);
-        var name = node.getText();
         return new DiagnosticFix("Create local variable '" + name + "' initialized to 0",
                 List.of(new DiagnosticTextEdit(insertion, "let " + name + " = 0;" + separator)));
     }

@@ -18,6 +18,8 @@ class LspQuickFixSuggesterTest {
     @Test
     void createsLocalBeforeTheEnclosingStatement() {
         for (var source : List.of("let a = [1,\n  missing];",
+                "let s = \"v=${missing}\";",
+                "fn f(): String { return \"😄\n  v=${missing}\"; }",
                 "fn f(): Int { return missing; }", "fn f(): Int {\r\n    return missing;\r\n}")) {
             var diagnostic = ReLangDiagnosticsEngine.analyze("test.re", source).getFirst();
             assertEquals("RL2002", diagnostic.code().value());
@@ -38,7 +40,8 @@ class LspQuickFixSuggesterTest {
 
     @Test
     void omitsLocalWhenThereIsNoEnclosingStatement() {
-        for (var source : List.of("fn f(): Int = missing;", "fn f(x: Int = missing): Int { return x; }")) {
+        for (var source : List.of("fn f(): Int = missing;", "fn f(x: Int = missing): Int { return x; }",
+                "fn f(): String = \"v=${missing}\";")) {
             var diagnostic = ReLangDiagnosticsEngine.analyze("test.re", source).getFirst();
             assertEquals("RL2002", diagnostic.code().value());
             var mapped = LspDiagnosticMapper.toLspDiagnostic("test.re", source, diagnostic);
