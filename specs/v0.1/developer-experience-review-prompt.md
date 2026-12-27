@@ -16,7 +16,7 @@ your conclusions. Assess the writing of the ADRs separately.
 
 ## Review in three passes
 
-The current record spans about 32,700 words and 73 ADRs. Work through every
+The current record spans about 33,200 words and 73 ADRs. Work through every
 batch below before delivering one consolidated review. Do not pause for approval
 between batches or turn each batch into a separate report.
 
@@ -24,8 +24,8 @@ between batches or turn each batch into a separate report.
 
 Read the introduction, both indexes, revision notes, integration status and checklist.
 Build a coverage table from the actual ADR headings and status lines. The
-current baseline has 70 user-validated records, including the deferral in
-3c.3, and three proposals (10.2, 11.2 and 12.1). The integration checklist
+current baseline has 71 user-validated records, including the deferral in
+3c.3, and two proposals (11.2 and 12.1). The integration checklist
 also identifies three unresolved interactions. Adapt the table if the file
 has changed.
 

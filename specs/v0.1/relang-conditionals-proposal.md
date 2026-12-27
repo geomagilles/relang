@@ -272,7 +272,10 @@ type Rectangle : Shape { width: Int, height: Int }
 
 fn area(shape: Shape): Float {
     match shape {
-        is Circle -> 3.14 * shape.radius * shape.radius
+        is Circle -> {
+            let radius = shape.radius as Float
+            3.14 * radius * radius
+        }
         is Square -> (shape.side * shape.side) as Float
         is Rectangle -> (shape.width * shape.height) as Float
     }

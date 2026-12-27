@@ -17,6 +17,17 @@ let x = 10
 let name: String = "Alice"
 ```
 
+An annotation checks the initializer. Integer literals keep type `Int` even when the expected type is `Float`. Use a floating-point literal or an [explicit conversion](relang-primitives-proposal.md#23-choosing-a-numeric-type). The same rule applies to `const`, `let`, `var` and subsequent assignments.
+
+```relang statements
+let count = 42
+// let size: Float = count   // Compile error. Expected Float, found Int.
+var size = 0.0
+// size = 42                 // Compile error. The variable has type Float.
+size = count as Float
+// var total: Int = size     // Compile error. Expected Int, found Float.
+```
+
 ### 2.2 Optional values
 
 An explicit annotation identifies the expected type of a missing value.

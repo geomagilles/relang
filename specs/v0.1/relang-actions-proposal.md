@@ -12,7 +12,7 @@ An action is a runtime operation that can perform external work such as an HTTP 
 
 Each family guide describes one runtime binding. ReLang blocks show source fragments. Plain text blocks show interface notation or generated metadata, including `action family` signatures and named option constants. Only the binding supplies those operations. User code declares top-level functions and records.
 
-A built-in can have several documented call shapes. The compiler selects one by argument names, arity and static types, taking documented defaults into account. An exact type match takes precedence over numeric widening. Reject the call if there is no unique best match. A union that does not select a single shape must be narrowed first. Each user-defined function name has a single signature in its module. Options that select different response types must be known at compile time. Ordinary runtime options such as URLs and headers may vary.
+A built-in can have several documented call shapes. The compiler selects one by argument names, arity and static types, taking documented defaults into account. Discard any signature that requires an implicit conversion between `Int` and `Float`, including for literals. Require exactly one match before queueing an action. A union that does not select a single shape must be narrowed first. Each user-defined function name has a single signature in its module. Options that select different response types must be known at compile time. Ordinary runtime options such as URLs and headers may vary.
 
 ### 2.1 Durable invocation
 

@@ -1,6 +1,6 @@
 # ReLang v0.1 specification review
 
-> **Historical record.** The dispositions below describe the draft before the [validated design decisions](design-decisions.md) were integrated. Those decisions supersede parts of F1, F2, F8, F9, F10, F12, F13, F14, F16, F17, F22, N3, N4, N6 and N7. In particular, `catch return` replaces propagation with `!`, local invariant violations panic instead of producing `ValueFailed`, `awaitables()` and handle shapes are gone, and coordination no longer cancels pending operands. Under [ADR 2](design-decisions.md#adr-2--infer-suspension-across-calls), status reads and handle creation stay local until the workflow suspends or terminates.
+> **Historical record.** The dispositions below describe the draft before the [validated design decisions](design-decisions.md) were integrated. Those decisions supersede parts of F1, F2, F8, F9, F10, F12, F13, F14, F16, F17, F21, F22, N3, N4, N6 and N7. In particular, `catch return` replaces propagation with `!`, local invariant violations panic instead of producing `ValueFailed`, `awaitables()` and handle shapes are gone, and coordination no longer cancels pending operands. Under [ADR 2](design-decisions.md#adr-2--infer-suspension-across-calls), status reads and handle creation stay local until the workflow suspends or terminates.
 
 **Disposition of the 30 original findings** — The revised draft addresses 29 findings. F20 remains withdrawn. All six original blockers have a written resolution. Runtime conformance and recovery performance still need independent validation.
 
@@ -104,7 +104,7 @@ The [original report at commit 36bab24](https://github.com/geomagilles/relang/bl
 
 ### F21 — Cross-type equality
 
-**Addressed.** [Equality §3.2](relang-equality-proposal.md#32-cross-type-comparison) widens direct mixed numeric operands, with an explicit precision caveat. Unrelated types are rejected. Values of one union compare by active alternative and value.
+**Addressed, then revised.** The reviewed draft widened mixed numeric operands. [ADR 10.2](design-decisions.md#adr-102--require-explicit-numeric-conversions) supersedes that rule. [Equality §3.2](relang-equality-proposal.md#32-cross-type-comparison) now requires an explicit conversion for direct comparisons between `Int` and `Float`. Unrelated types are rejected. Values of one union compare by active alternative and value.
 
 ### F22 — Conversion results
 

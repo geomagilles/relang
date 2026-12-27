@@ -40,12 +40,14 @@ The wait registers both receives in operand order. With approvals A and B buffer
 
 ### 2.1 Binary Operators
 
+Use two values of the same numeric type. The result has that type. A mixed pair such as `7 / 2.0` is a compile error. Convert an operand before the operation to change its type. For example, `(7 as Float) / 2.0` yields `3.5`, while `(7 / 2) as Float` yields `3.0`.
+
 | Operator | Description | Types | Example |
 |----------|-------------|-------|---------|
-| `+` | Addition | `Int`, `Float`, mixed `Int`/`Float` → `Float` | `3 + 2` → `5`, `1 + 2.0` → `3.0` |
-| `-` | Subtraction | `Int`, `Float`, mixed `Int`/`Float` → `Float` | `5 - 2` → `3`, `5 - 2.0` → `3.0` |
-| `*` | Multiplication | `Int`, `Float`, mixed `Int`/`Float` → `Float` | `3 * 4` → `12`, `2 * 3.0` → `6.0` |
-| `/` | Division | `Int` (truncated), `Float`, mixed `Int`/`Float` → `Float` | `7 / 2` → `3`, `7 / 2.0` → `3.5` |
+| `+` | Addition | `Int`, `Float` | `3 + 2` → `5`, `1.0 + 2.0` → `3.0` |
+| `-` | Subtraction | `Int`, `Float` | `5 - 2` → `3`, `5.0 - 2.0` → `3.0` |
+| `*` | Multiplication | `Int`, `Float` | `3 * 4` → `12`, `2.0 * 3.0` → `6.0` |
+| `/` | Division | `Int` (truncated), `Float` | `7 / 2` → `3`, `7.0 / 2.0` → `3.5` |
 | `%` | Remainder | `Int` only | `7 % 3` → `1` |
 
 ### 2.2 Unary Operators
@@ -80,7 +82,7 @@ fn inspectDivision(): Int | Failure {
 }
 ```
 
-The child panics before returning an integer. The await expression in `inspectDivision` yields `FunctionPanicked`. Calling `divide(0)` inline would panic the caller instead. For `Float` operations, including mixed operands after widening, use [IEEE 754 arithmetic](relang-primitives-proposal.md#22-float).
+The child panics before returning an integer. The await expression in `inspectDivision` yields `FunctionPanicked`. Calling `divide(0)` inline would panic the caller instead. For `Float` operations, use [IEEE 754 arithmetic](relang-primitives-proposal.md#22-float).
 
 ### 2.3 Safe Arithmetic
 
@@ -99,7 +101,9 @@ let delta = -? balance
 let fallback = total ?? 0
 ```
 
-Operands may have type `T` or `T?`. Evaluate each one once from left to right, even if an earlier one is absent. In `amount /? readCount()`, `readCount()` runs when `amount` is `none`. The marker covers only that operator, so a panic inside `readCount()` still terminates the execution. Floating-point operands follow IEEE 754, so `1.0 /? 0.0` is positive infinity.
+Each operand may have type `T` or `T?` for the same numeric `T`. The result is `T?`. For `%?`, `T` must be `Int`. With `n: Int?`, `n +? 1` is valid and `n +? 1.0` is a compile error even when `n` holds `none`. To obtain a `Float?`, write `(n as? Float) +? 1.0`.
+
+Evaluate each operand once from left to right, even if an earlier one is absent. In `amount /? readCount()`, `readCount()` runs when `amount` is `none`. The marker covers only that operator, so a panic inside `readCount()` still terminates the execution. Floating-point operands follow IEEE 754, so `1.0 /? 0.0` is positive infinity.
 
 ### 2.4 String Concatenation
 
@@ -137,7 +141,7 @@ Operands may have type `T` or `T?`. Evaluate each one once from left to right, e
 | `>` | Greater than | `a > b` |
 | `>=` | Greater than or equal | `a >= b` |
 
-Mixed `Int` and `Float` operands undergo numeric widening for all six operators. For example, `42 == 42.0` is true. Widening can lose precision for large integers. Comparing disjoint nonnumeric types such as `Int` and `String` is a compile error. [Equality](relang-equality-proposal.md) describes comparisons inside the same union or sealed type. On handles, `==` and `!=` compare [logical identity](relang-equality-proposal.md#11-awaitable-equality).
+All six numeric comparisons require operands of the same numeric type. Reject `42 == 42.0` and `42.0 < 43` at compile time. Use `42.0 < 43.0` or `42 < 43`. Comparing `Int` with `String` is also a compile error. [Equality](relang-equality-proposal.md) describes comparisons inside the same union or sealed type. On handles, `==` and `!=` compare [logical identity](relang-equality-proposal.md#11-awaitable-equality).
 
 ---
 
@@ -481,7 +485,7 @@ a < b and c < d     // (a < b) and (c < d)
 a ?? b ?? c         // a ?? (b ?? c)
 a and b or c        // (a and b) or c for both Bool and handles
 a?.b + c            // (a?.b) + c, grouping only, check optionality separately
-x as Float + 1      // (x as Float) + 1 for x: Int
+x as Float + 1.0    // (x as Float) + 1.0 for x: Int
 user?.name ?? "?"   // (user?.name) ?? "?"
 wait a or b catch return   // (wait (a or b)) catch return
 await wait race            // await (wait race)

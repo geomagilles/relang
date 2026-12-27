@@ -1,10 +1,10 @@
 # ReLang v0.1 language design decisions
 
-This record tracks changes since draft `5695d27`. Of 73 ADRs, 70 are
-**User-validated**, including the deferral in 3c.3. Three remain
+This record tracks changes since draft `5695d27`. Of 73 ADRs, 71 are
+**User-validated**, including the deferral in 3c.3. Two remain
 **Proposed by Codex**. The [integration status](#integration-status) maps validated
-decisions to the specification. The [six remaining questions](#integration-checklist)
-cover the three proposals and three unresolved interactions.
+decisions to the specification. The [five remaining questions](#integration-checklist)
+cover the two proposals and three unresolved interactions.
 
 The [canonical specification](relang-spec-v0.1-canonique.md), [grammar](ReLangV01.g4)
 and [failure model](relang-failures-proposal.md) are authoritative.
@@ -16,7 +16,7 @@ when applying these decisions.
 interpreter's parser cannot read. Names such as `chargeCustomer` stand for
 application functions. Signatures with `T`, `U` and arrows describe built-ins.
 Immutable metadata uses fields and status reads use methods (10.4).
-The alternatives in 10.2, 11.2 and 12.1 illustrate proposals only.
+The alternatives in 11.2 and 12.1 illustrate proposals only.
 
 ## Decisions 1 through 9.3
 
@@ -695,6 +695,7 @@ let required = data as User
 **Why.** The two spellings state the caller's expectation. The earlier `?as`
 became `as?` along with the other optional operators. The type prefix in
 `!User` (3b.1) describes a union and cannot turn a mismatch into a failure.
+Numeric conversions are always explicit (10.2).
 A failed optional conversion loses the reason for rejection. Detailed decoding
 diagnostics would need a separate API. ADR 10.5 defines the v0.1 diagnostics.
 
@@ -3317,14 +3318,13 @@ operation identities (4.9, 6.8).
 
 ## Decisions 10 through 15
 
-Only [10.2](#adr-102--compare-mixed-numeric-values-without-rounding-the-integer),
-[11.2](#adr-112--destructure-records-by-field-name-in-match-arms) and
+Only [11.2](#adr-112--destructure-records-by-field-name-in-match-arms) and
 [12.1](#adr-121--construct-records-with-named-arguments) remain proposals.
-The other 14 records in this section are user-validated.
+The other 15 records in this section are user-validated.
 
 | Topic | ADRs |
 |---|---|
-| [10. Domain types, equality and handle inspection](#10-domain-types-equality-and-handle-inspection) | [10.1](#adr-101--use-nominal-records-for-distinct-domain-values) · [10.2](#adr-102--compare-mixed-numeric-values-without-rounding-the-integer) · [10.3](#adr-103--widen-the-result-type-of-a-handle-without-changing-identity) · [10.4](#adr-104--keep-immutable-metadata-fields-and-snapshot-methods) · [10.5](#adr-105--keep-conversion-diagnostics-separate-from-ordinary-absence) |
+| [10. Domain types, equality and handle inspection](#10-domain-types-equality-and-handle-inspection) | [10.1](#adr-101--use-nominal-records-for-distinct-domain-values) · [10.2](#adr-102--require-explicit-numeric-conversions) · [10.3](#adr-103--widen-the-result-type-of-a-handle-without-changing-identity) · [10.4](#adr-104--keep-immutable-metadata-fields-and-snapshot-methods) · [10.5](#adr-105--keep-conversion-diagnostics-separate-from-ordinary-absence) |
 | [11. Closed types and pattern matching](#11-closed-types-and-pattern-matching) | [11.1](#adr-111--keep-sealed-groups-closed-and-check-coverage-by-variant) · [11.2](#adr-112--destructure-records-by-field-name-in-match-arms) |
 | [12. Source syntax and parsing](#12-source-syntax-and-parsing) | [12.1](#adr-121--construct-records-with-named-arguments) · [12.2](#adr-122--parse-the-new-operators-without-type-directed-regrouping) |
 | [13. Language semantics and runtime policy](#13-language-semantics-and-runtime-policy) | [13.1](#adr-131--separate-observable-guarantees-from-deployment-choices) · [13.2](#adr-132--carry-committed-work-across-successful-parent-closure) · [13.3](#adr-133--correlate-failures-with-the-operation-that-produced-them) |
@@ -3369,39 +3369,63 @@ string is well formed. Use an ordinary validation function returning an
 optional or a domain result. The ordinary record wire shape includes the
 `value` field. Explicitly extract the scalar when an adapter requires it.
 
-### ADR 10.2 — Compare mixed numeric values without rounding the integer
+### ADR 10.2 — Require explicit numeric conversions
 
-**Status — Proposed by Codex.**
+**Status — User-validated.**
 
-**Problem.** The [draft promotion rule](relang-equality-proposal.md#32-cross-type-comparison)
-can make two different integers both equal to the same floating-point value.
-The first example exposes the issue immediately above the range where binary64
-can represent every integer.
+**Problem.** A stream offset can exceed the range where binary64 represents
+every integer. Under the draft promotion rule, comparing the next offset
+with a floating-point cursor can silently skip a record. Passing the offset
+to a helper with a `Float` parameter can lose the same bit before the
+comparison even runs.
 
-```relang
-9007199254740993 == 9007199254740992.0  // false
-9007199254740993 > 9007199254740992.0   // true
-42 == 42.0                              // true
-0 == -0.0                               // true
+```relang statements
+let next: Int = 9007199254740993
+let cursor: Float = 9007199254740992.0
+// next > cursor                        // Compile error
+let rounded = (next as Float) > cursor  // false
+let exact = next > (cursor as Int)      // true
 ```
 
-**Decision.** For direct comparisons between `Int` and `Float`, compare the
-integer and the value actually represented by the float exactly. Equality
-requires a finite integral float in the signed 64-bit range with the same
-integer value. Use the same ordering for `<`, `<=`, `>` and `>=`. NaN is
-unordered and unequal even to itself. Infinities lie beyond all integers.
-An explicit `as Float` still allows rounding. Mixed arithmetic is unchanged.
+**Decision.** Follow Rust's requirement for explicit numeric conversions.
+An integer literal such as `42` has type `Int`. A literal with a decimal
+point or exponent, such as `42.0` or `42e0`, has type `Float`. Expected
+types and constant folding never convert one to the other, even for an
+exactly representable value.
 
-**Why.** Banning mixed comparisons would force conversions even for `42`.
-Promoting both operands before comparison loses information. An implementation
-can handle exceptional values and range boundaries before comparing the
-integral and fractional parts. Never round a large integer merely to compare it.
+| Context | Compile error | Explicit choice |
+|---|---|---|
+| Equality and ordering | `42 == 42.0`, `next > cursor` | `42.0 == 42.0`, `next > (cursor as Int)` |
+| Arithmetic | `7 / 2.0`, `next +? 1.0` | `7.0 / 2.0`, `next +? 1` |
+| Initialization and reassignment | `let y: Float = 0`, `x = 1` for a mutable `Float` | `var x = 0.0`, then `x = 1.0` |
+| Arguments to `scale(value: Float)` | `scale(42)`, `scale(value: next)` | `scale(42.0)`, `scale(value: next as Float)` |
 
-**Structural boundary.** Preserve the draft's union tags. When comparing two
-values of type `Int | Float`, different active variants remain unequal even
-for `42` and `42.0`. Matching a variant observes its type. Direct numeric
-comparison after narrowing observes its magnitude. Keep homogeneous collection
-equality type-checked without implicit elementwise conversion.
+Check both directions at compile time. Apply the same rule to typed
+returns, fields, collection elements, defaults and calls to built-ins,
+actions and spawned functions. Discard overloads that need a numeric
+conversion. A diagnostic identifies both types and leaves the conversion
+choice to the author.
+
+**Operators and casts.** All six numeric comparisons and binary numeric
+operations require the same numeric type. Safe arithmetic permits optional operands
+with the same underlying type (3c.2.2). A type error cannot yield `none`.
+Remainder stays integer-only. Keep ReLang's [conversion rules](relang-operators-proposal.md#81-type-conversion-as)
+(3c.2.4). `as Float` can round. `as Int` requires a finite, integral value
+in range and panics on mismatch. Use `as? Int` for an untrusted cursor
+and handle `none`. The cast can only recover the value the cursor holds.
+
+**Why.** Exact mixed comparisons would solve the offset comparison alone.
+A single rule also shows where arithmetic, assignment or a call might
+round. It keeps `7 / 2` equal to `3` in every context. To obtain `3.5`,
+choose floating-point operands before dividing.
+
+**Types and recovery.** An `Int` still fits `Int | Float` as the integer
+alternative. Two values of this union holding `42` and `42.0` compare
+unequal by variant. No implicit element conversion occurs in collections.
+Checkpoints already encode `Int` and `Float` in distinct Protobuf `int64`
+and `double` alternatives. Restore the saved type and value, including any
+rounding from an explicit cast performed before suspension. No wire change
+is needed. The usual code-version checks still apply (14.2).
 
 ### ADR 10.3 — Widen the result type of a handle without changing identity
 
@@ -3860,6 +3884,7 @@ of a particular keyword or from the worker currently running the code.
 | A predicate previously filtered successes once | Guard data reads on pending and unsuccessful handles. Test acceptance order and the final pass. Use the default form for an early impossibility decision. |
 | Old `await t!` propagated failure | Inspect the old parse and operand type. Use `await t catch return` for propagation and ensure the enclosing return type admits `Failure`. |
 | Earlier ADR examples used prefix `try` | Replace `try e` with `e catch return`, preserving the operand and grouping. For example, `(try await t)!` becomes `(await t catch return)!`. Leave identifiers named `try` alone. |
+| Mixed numeric expressions and calls relied on implicit conversion | Choose the numeric type before the operation. Use `7.0 / 2.0` for fractional division. Review precision near 2⁵³ and any checked conversion to `Int`. No snapshot format change (10.2). |
 | Old `as!` propagated conversion failure | Review the mismatch path. Use `as?` for absence or `as` for an invariant. Never reinterpret the old suffix as a type prefix. |
 | `catch` becomes a keyword | Rename existing identifiers called `catch` and their references. Existing `match` handlers remain valid. |
 | `CompensationFailed` joins `Failure` | Recheck exhaustive matches and failure decoders. Preserve the optional original and every correction error. |
@@ -3973,6 +3998,7 @@ and inferred collection types. Preserve readable source without an editor.
 | `compensateLosers()` on a known non-race or undecided race | Explain the resolved `or` requirement. Suggest observing the race first where applicable. Never introduce a wait automatically. |
 | `spawn { ... }` | Explain that `spawn` requires a named function call. Suggest passing transferable values as explicit arguments (9.1b). |
 | `a ?? b and c` | Show `a ?? (b and c)` and the alternative `(a ?? b) and c`. Ask the developer to choose before regrouping. |
+| `next > cursor` with `Int` and `Float` | Report both operand types. Explain potential rounding to `Float` and the checks for `Int`. Never insert a cast automatically (10.2). |
 | `x /? y` with two nonoptional floats | Explain that zero produces an IEEE result and that only absence could yield `none`. |
 | `tasks.concurrency(0)` | Explain the positive `Int` requirement and the panic (8.5). Omit the call to add no limit. |
 | `tasks.concurrency(n)` after all actions have provably committed | Warn that the limit has no effect (8.4). Point to the earlier commit and suggest configuring the list before suspension. Avoid an automatic edit. |
@@ -4055,7 +4081,7 @@ cannot change the workflow result or erase evidence required for safe recovery.
 
 ## Integration status
 
-This table maps the 70 validated records, including the deferral in
+This table maps the 71 validated records, including the deferral in
 3c.3, to the [canonical specification](relang-spec-v0.1-canonique.md)
 and related contracts. The last column identifies unresolved interactions
 or intentional deferrals. Runtime support requires separate implementation
@@ -4120,6 +4146,7 @@ and conformance testing.
 | 9.2 | §3.1–3.3, §5.1–5.2, §6.2, §6.7–6.10, §9.1–9.2, §10.2, §10.3 | None |
 | 9.3 | §3.1–3.2, §5.1–5.2, §6.8–6.9, §9.1–9.2, §10.3 | Independently suspending callbacks are deferred. |
 | 10.1 | §4.5, §4.7 | Constructor spelling (12.1) |
+| 10.2 | §3.2, §4.1, §4.7, §5.1, §10.3, [numeric comparisons](relang-equality-proposal.md#32-cross-type-comparison) | None |
 | 10.3 | §4.3, §4.7, §6.1–6.2, §6.8–6.10 | Structural equality with embedded handles is deferred. |
 | 10.4 | §6.3, §6.7 | None |
 | 10.5 | §3.6, §4.7 | General decoder API is deferred. |
@@ -4136,12 +4163,11 @@ and conformance testing.
 
 ## Integration checklist
 
-**Six remaining questions.** The first three are proposals. Existing
+**Five remaining questions.** The first two are proposals. Existing
 v0.1 rules stay in force until a decision changes them.
 
 | Topic | Question left open |
 |---|---|
-| [10.2](#adr-102--compare-mixed-numeric-values-without-rounding-the-integer) | Compare `Int` and `Float` exactly or keep promotion to `Float`? |
 | [11.2](#adr-112--destructure-records-by-field-name-in-match-arms) | Add named field bindings to record patterns in `match`? |
 | [12.1](#adr-121--construct-records-with-named-arguments) | Replace brace construction with named calls? |
 | 6.3, 6.5 | How should a registration on a composite interact with registrations on its members? These are distinct operations. |
@@ -4179,6 +4205,8 @@ v0.1 rules stay in force until a decision changes them.
 | Register a correction with a captured reason, then change the original variable | Reject direct capture of the `var`. Preserve an explicit `let` copy across recovery. Permit a local accumulator in either callback. | 6.3, 6.8, 9.3 |
 | Hide a wait inside a helper that returns a corrective handle | Reject the inline call, including through a fallback or nested `map`. Accept a named child with transferable arguments. Only the child can suspend inside the correction. | 2, 6.3, 9.3 |
 | Move a status test into a helper and read a captured pending handle | Allow snapshot reads even through an immediate traversal. Then add an external call to the helper and report its path from `earliest`. | 4.9, 9.2–9.3, 15.1 |
+| Mix `Int` and `Float` in comparisons, strict and safe arithmetic, assignments and calls | Reject both directions, including constants, named arguments and defaults. Accept same-type operands and explicit conversions. | 3c.2.2, 3c.2.4, 10.2 |
+| Save `next`, `cursor` and `next as Float` from the offset example, then resume | Preserve the integer and both floats. The two comparisons still yield `false` and `true`, respectively. | 10.2, 14.2 |
 | Race two different result types and recover before extracting the result | The winning handle retains its identity and the precise original remains usable. | 4.2, 10.3–10.4 |
 | Add a sealed variant and recompile a `match` without a wildcard | Report the missing variant. Verify that a group arm still covers every variant of the group. | 11.1, 15.1–15.2 |
 | Decode a record with an invalid nested field | A strict cast reports the field path and kinds without the payload. The optional cast yields only `none`. | 3c.2.4, 10.5 |

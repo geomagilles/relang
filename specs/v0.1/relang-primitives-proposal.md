@@ -40,7 +40,11 @@ let y: Float = -0.5
 let z: Float = 1.0e6
 ```
 
-Mixed numeric arithmetic and comparisons, including `==` and `!=`, promote the `Int` operand to `Float`. Large integers may lose precision. The remainder operator `%` requires two integers.
+### 2.3 Choosing a numeric type
+
+The literal spelling determines the type. `42` is an `Int`, while `42.0` and `42e0` are `Float` values. This holds even when a binding, return type or parameter expects a different type. Arithmetic and comparison require matching numeric types. The remainder operator `%` requires two integers.
+
+Convert an `Int` explicitly with `as Float`. The result can round. For example, `9007199254740993 as Float` yields `9007199254740992.0`. See [ADR 10.2](design-decisions.md#adr-102--require-explicit-numeric-conversions).
 
 The reverse conversion `x as Int` on a `Float` returns `Int` and panics unless the value is finite, integral and in the signed 64-bit range. `x as? Int` returns `none` when any check fails. For example, `42.0 as? Int` yields 42 and `42.5 as? Int` yields `none`. See [type conversion](relang-operators-proposal.md#81-type-conversion-as).
 
@@ -135,6 +139,6 @@ Restoring a checkpoint restores the values it captured, including failure metada
 
 ## 9. Summary
 
-- Numeric widening applies to arithmetic and comparison. Narrowing requires an explicit conversion.
+- Conversions between `Int` and `Float` require an explicit cast in either direction.
 - `T?` includes `none`, while `Unit` has a single value `unit`.
 - Snapshots preserve captured values. New clock reads observe current UTC time.

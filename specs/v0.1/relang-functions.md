@@ -70,7 +70,19 @@ A module can declare only one function per name. v0.1 user functions have concre
 
 For a user function, match positional arguments to parameters from left to right, then bind names. Reject an unknown name, repeated binding, positional argument after a named one or missing required parameter. Fill omitted parameters from their defaults.
 
-Only built-ins may publish multiple signatures. Filter candidates by names and arity, then by static argument types. Prefer an exact match to a numeric widening. Reject a call unless one best candidate remains. For example, `timer(5s)` selects the `Duration` signature and `timer(now())` selects the `Timestamp` signature. A `Duration | Timestamp` argument requires narrowing before calling either. A two-argument `container.run` selects by its second argument (`[String]` or `ContainerOptions`).
+Check supplied arguments and parameter defaults against their parameter types. Inline calls, `spawn` and built-ins never convert `Int` to `Float` or `Float` to `Int` implicitly. Apply the same rule to a declared return type, including a final expression.
+
+```relang program
+fn scale(value: Float, factor: Float = 2.0): Float = value * factor
+
+fn doubleCount(count: Int): Float {
+    // scale(count)                      // Compile error. Expected Float, found Int.
+    // scale(1.0, factor: 2)             // Compile error, even for a literal.
+    scale(count as Float)
+}
+```
+
+Only built-ins may publish multiple signatures. Filter candidates by names and arity, then by static argument types. Discard candidates requiring numeric conversion. Reject a call unless exactly one candidate remains. For example, `timer(5s)` selects the `Duration` signature and `timer(now())` selects the `Timestamp` signature. A `Duration | Timestamp` argument requires narrowing before calling either. A two-argument `container.run` selects by its second argument (`[String]` or `ContainerOptions`).
 
 ### 2.3 Parameters
 
@@ -291,13 +303,13 @@ Pass data through parameters. A function can refer to local bindings and module 
 ```relang
 let rate = 0.1
 
-fn applyRate(price: Int): Int {
-    price * (1 - rate)   // Error: cannot access 'rate'
+fn applyRate(price: Int): Float {
+    (price as Float) * (1.0 - rate)   // Error: cannot access 'rate'
 }
 
 // Correct: pass as parameter
 fn applyRate(price: Int, rate: Float): Float {
-    price * (1 - rate)
+    (price as Float) * (1.0 - rate)
 }
 ```
 

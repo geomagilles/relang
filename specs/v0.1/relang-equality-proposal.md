@@ -8,7 +8,7 @@
 
 ReLang uses structural equality for data and logical identity for handles. Operand types determine whether comparison is allowed. A comparison of comparable records, lists, maps or tuples examines their contents recursively.
 
-Two operands of the same normalized static type may be compared if that type supports equality. Direct mixed numeric operands widen to `Float`. An optional can be compared with `none`. For alternatives of a union or sealed group, use their shared type to compare by variant and payload. Handles can be compared directly across result types (§11). Other unrelated types cause a compile error.
+Two operands of the same normalized static type may be compared if that type supports equality. Direct comparison of `Int` and `Float` is a compile error. An optional can be compared with `none`. For alternatives of a union or sealed group, use their shared type to compare by variant and payload. Handles can be compared directly across result types (§11). Other unrelated types cause a compile error.
 
 ---
 
@@ -62,11 +62,13 @@ b"\x00\x01" == b"\x00\x01"  // true
 
 ### 3.2 Cross-Type Comparison
 
-Mixed `Int` and `Float` comparisons, including `==` and `!=`, first promote the integer to `Float`. This can round integers that a binary64 value cannot represent exactly. Keep both operands as integers when exact integer equality is required.
+All six numeric comparisons require matching numeric types. This check also applies to literals. The compiler cannot insert a conversion even when the value fits exactly. Choose which representation to compare [explicitly](relang-operators-proposal.md#81-type-conversion-as).
 
 ```relang statements
-42 == 42.0          // true
-42 != 42.0          // false
+// 42 == 42.0       // Compile error. Int and Float.
+// 42.0 != 42       // Compile error. Float and Int.
+(42 as Float) == 42.0    // true
+42 != (42.0 as Int)      // false
 // 42 == "42"       // Compile error. Int and String.
 // 1 == true        // Compile error. Int and Bool.
 // "true" == true   // Compile error. String and Bool.
@@ -134,7 +136,7 @@ let nested = [[1, 2], [3]] == [[1, 2], [3]]  // true
 // [1, 2] == ["1", "2"]     // Compile error. Different element types.
 ```
 
-Numeric widening applies directly to numeric operands. It does not implicitly convert a list of integers to a list of floats.
+Comparing `[1, 2]` with `[1.0, 2.0]` is a compile error. Convert the elements explicitly when changing a list's numeric type.
 
 ### 5.2 Maps
 
@@ -371,7 +373,7 @@ match name {
 | Type | Equality basis |
 |------|----------------|
 | Primitives (same type) | Value equality |
-| Direct `Int` and `Float` | Widen to `Float` |
+| Direct `Int` and `Float` | Compile error |
 | Unrelated primitive types | Compile error |
 | `none` | Equal to `none` only |
 | `Unit` | Always equal |
@@ -395,7 +397,7 @@ ReLang values are immutable data. There's no meaningful concept of "same object"
 
 ### 15.2 Why restrict cross-type equality?
 
-A comparison such as `0 == ""` usually signals a type mistake. ReLang diagnoses it at compile time. The direct numeric widening rule keeps comparison consistent with mixed arithmetic. Comparison of two values declared with the same union type preserves the distinction between alternatives.
+A comparison such as `0 == ""` usually signals a type mistake. ReLang diagnoses it at compile time. Requiring explicit numeric conversions keeps comparisons consistent with arithmetic and makes any loss of precision visible at the cast. Comparison of two values declared with the same union type preserves the distinction between alternatives.
 
 ### 15.3 Why Compare Awaitables by Identity?
 

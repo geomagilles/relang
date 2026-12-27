@@ -76,9 +76,11 @@ A restart restores the existing handle and any recorded result. A missing provid
 
 ## Reading the draft
 
-The [language design decisions](design-decisions.md) record the validated choices integrated here and the proposals still awaiting a decision. The [integration status](design-decisions.md#integration-status) maps 70 validated ADRs to the draft. The [six remaining questions](design-decisions.md#integration-checklist) cover three proposed ADRs and three compensation and lifecycle interactions. This record is informative.
+The [language design decisions](design-decisions.md) record the validated choices integrated here and the proposals still awaiting a decision. The [integration status](design-decisions.md#integration-status) maps 71 validated ADRs to the draft. The [five remaining questions](design-decisions.md#integration-checklist) cover two proposed ADRs and three compensation and lifecycle interactions. This record is informative.
 
-The [canonical specification](relang-spec-v0.1-canonique.md), its [ANTLR source grammar](ReLangV01.g4) and the [failure model](relang-failures-proposal.md) are normative. The guides below illustrate their use. If a guide disagrees with a normative rule, follow the normative rule. The [implementation plan](Plan/README.md) tracks work separately. The draft describes intended behavior, and the current interpreter implements a subset.
+The [canonical specification](relang-spec-v0.1-canonique.md), its [ANTLR source grammar](ReLangV01.g4) and the [failure model](relang-failures-proposal.md) are normative. The guides below illustrate their use. If a guide disagrees with a normative rule, follow the normative rule. The draft describes intended behavior, and the current interpreter implements a subset.
+
+The [implementation plan](Plan/README.md) tracks work separately. For numeric typing, [ADR 10.2](design-decisions.md#adr-102--require-explicit-numeric-conversions) supersedes the older promotion examples in [S2](Plan/S2-types-primitives-optionnels.md) and ticket RL-S2-102. The compiler must reject `42 == 42.0`.
 
 | Topic | Informative guides |
 |---|---|

@@ -1,6 +1,6 @@
 # ReLang v0.1 canonical specification
 
-**Normative draft.** Read this document together with the [failure model](relang-failures-proposal.md) and the [source grammar](ReLangV01.g4). See the [index](README.md) for informative guides. The [decision record](design-decisions.md) gives the rationale for validated choices. Notes marked **Open** track the [six remaining questions](design-decisions.md#integration-checklist).
+**Normative draft.** Read this document together with the [failure model](relang-failures-proposal.md) and the [source grammar](ReLangV01.g4). See the [index](README.md) for informative guides. The [decision record](design-decisions.md) gives the rationale for validated choices. Notes marked **Open** track the [five remaining questions](design-decisions.md#integration-checklist).
 
 ## 1. Objective
 
@@ -30,7 +30,7 @@ The runtime processes one event at a time per execution. On entry, and whenever 
 Each execution owns the following durable state.
 
 - `self.id`, `self.parentId` (absent at the root) and `self.createdAt` (UTC creation time).
-- Stack, typed locals (including enclosing bindings shared with an active traversal), partial expression values, loop and collection traversal positions, cached keys, accumulators and program counter. A partial safe operation includes its evaluated operands, even absent ones.
+- Stack, typed locals (including enclosing bindings shared with an active traversal), partial expression values, loop and collection traversal positions, cached keys, accumulators and program counter. A partial safe operation includes its evaluated operands, even absent ones. Preserve the numeric type and value of each saved operand, including the result of any completed conversion (§4.1).
 - The next creation ordinal, awaitable table with composite graph edges, pending dispatches, unresolved outcome IDs, resolutions and coordination decisions.
 - Each dispatch group's limit, distinct member IDs, occupied slots and withdrawals. Preserve action creation ordinals and every group membership across recovery (§6.10).
 - The durable resolution order of handles, distinct from their timestamps, and each selection’s ordered candidates, count, predicate and immutable captures, ordered acceptances, decision, direct handle identities and collection progress (§6.8).
@@ -105,9 +105,13 @@ Reject statically invalid programs before execution, including provable violatio
 
 Core data types are `Int` (signed 64-bit), `Float` (binary64), `Bool`, `String`, `Bytes`, `Duration`, `Timestamp`, `Json`, `Unit` and `Failure`. The lone `Unit` value is `unit`. Duration suffixes `ms`, `s`, `m` (also `min`) and `h` denote milliseconds, seconds, minutes and hours. `Int.parse(s)` returns `Int?`, with `none` for invalid or out-of-range input.
 
-Check `Int` addition, subtraction, multiplication, unary negation and division for overflow. Integer division truncates toward zero. A nonzero remainder has the dividend's sign. Overflow or a zero divisor for integer `/` or `%` panics (§3.6). In particular, −2⁶³ divided by −1 overflows, while its remainder is zero. Accept the literal spelling `-9223372036854775808` as the minimum signed integer. Reject out-of-range literals at compile time. Mixed numeric arithmetic promotes to `Float` before evaluation. Floating-point operations follow IEEE 754 binary64, including infinities and NaN. Remainder requires two integers.
+A numeric literal with a decimal point or exponent has type `Float` (`42.0`, `42e0`). An integer literal has type `Int` (`42`). Neither the expected type nor the value changes this choice. There is no implicit conversion between `Int` and `Float` in either direction, including for constants. Check initializers, reassignments, fields, collection elements and return values against their declared or inferred types. A union can admit either numeric type while preserving the original alternative (§4.7).
 
-The safe forms `+?`, `-?`, `*?`, `/?`, `%?` and unary `-?` accept numeric operands of type `T` or `T?` and return an optional. They yield `none` if an operand is absent or the strict operator would panic on the evaluated operands. Evaluate every operand once from left to right, even after an absent one. The marker covers that single operator. A panic or early return inside an operand keeps its ordinary effect. On floats the result follows IEEE 754, so only an absent operand yields `none`.
+Binary numeric `+`, `-`, `*` and `/` require two `Int` operands or two `Float` operands and return that type. Use an explicit conversion (§4.7) to change the calculation. For example, `7 / 2` yields `3`, `7.0 / 2.0` yields `3.5` and `7 / 2.0` is a compile error.
+
+Check `Int` addition, subtraction, multiplication, unary negation and division for overflow. Integer division truncates toward zero. A nonzero remainder has the dividend's sign. Overflow or a zero divisor for integer `/` or `%` panics (§3.6). In particular, −2⁶³ divided by −1 overflows, while its remainder is zero. Accept the literal spelling `-9223372036854775808` as the minimum signed integer. Reject out-of-range literals at compile time. Floating-point operations follow IEEE 754 binary64, including infinities and NaN. Remainder requires two integers.
+
+The safe forms `+?`, `-?`, `*?`, `/?`, `%?` and unary `-?` accept operands of type `T` or `T?` for a single numeric type `T` and return `T?`. For `%?`, `T` must be `Int`. A mixed numeric pair is a compile error. A well-typed safe operation yields `none` if an operand is absent or the strict operator would panic on the evaluated operands. Evaluate every operand once from left to right, even after an absent one. The marker covers that single operator. A panic or early return inside an operand keeps its ordinary effect. On floats the result follows IEEE 754, so only an absent operand yields `none`.
 
 ### 4.2 Optionals
 
@@ -159,15 +163,13 @@ Inline functions may accept and return handles. A child cannot receive a parent'
 
 ### 4.7 Equality and conversions
 
-Structural equality of data requires comparable values of the same normalized static type, except for an optional compared with `none` and direct numeric comparisons. Widen a mixed `Int`/`Float` pair to `Float` for comparison, including `==`. Thus `42 == 42.0` is true. Reject `42 == "42"` and unrelated nominal types. Within a union compare the active alternatives first. Different variants are unequal. Compare all record fields, including failure metadata and causes, and corresponding collection elements or entries.
+Structural equality of data requires comparable values of the same normalized static type, except for an optional compared with `none`. Direct numeric `==`, `!=`, `<`, `<=`, `>` and `>=` require two operands of the same numeric type. Reject `42 == 42.0`, `42 == "42"` and comparisons between unrelated nominal types. Within a union compare the active alternatives first. Different variants are unequal, so two `Int | Float` values holding `42` and `42.0` compare unequal. Compare all record fields, including failure metadata and causes, and corresponding collection elements or entries.
 
 For handles, `==` and `!=` compare logical identity. Aliases, collection extraction, selection and recovery preserve it. Separately created operations differ even when their inputs and results match, and so do separately created composites over the same operands. Compare any two handles directly, including handles with different success types or hidden sources. The resulting `Bool` does not narrow either type. When comparing an optional or union source to a compatible handle, compare a handle alternative by identity. An absent, product or list alternative compares unequal. Reject structural equality on a record, product or collection type containing handles.
 
-> **Open.** ADR 10.2 proposes exact mixed numeric comparison.
-
 | Operation | Result |
 |---|---|
-| Identity or `Int as Float` | Target type. Widening can round. |
+| Identity or `Int as Float` | Target type. Conversion to `Float` can round. |
 | `Float as Int` | `Int`. Require a finite integral value in the signed 64-bit range. |
 | `Json as R` for a decodable record | `R`. Decode by field name into strings, Booleans, numbers, Json, lists, optional fields and nested decodable records. Apply the integral and range checks to integer fields. Ignore extra fields. Missing or null optional fields become `none`. Reject missing required fields and incompatible values. |
 | Unsupported pair | Compile error for both cast spellings. |
@@ -190,7 +192,9 @@ A statement may discard any value, including a handle or a `Failure`, without a 
 
 An inline call `f(...)` runs in the caller's execution. `spawn f(...)` requires a named function, queues the creation of a distinct child and returns a handle. Record the transferable argument values at the call site (§4.6). Later reassignments in the parent cannot change those arguments. Reject a lambda as a spawn target even if it captures nothing. Bind positional arguments before named arguments. Fill omitted parameters with their declared defaults. Reject missing required parameters, unknown names and duplicate bindings. Functions in a module have unique names. User generics and user overloading are outside v0.1.
 
-Only the runtime library can supply multiple call signatures. Filter by argument names and arity, then require a unique match by static type. Prefer an exact match to one requiring numeric widening. Reject ambiguity. An interface signature is descriptive notation, separate from a source declaration.
+Check positional arguments, named arguments and defaults against their parameter types without numeric conversion (§4.1). This applies to inline calls, `spawn`, built-ins and actions. A `Float` parameter accepts `42.0` or `42 as Float`. Reject `42`.
+
+Only the runtime library can supply multiple call signatures. Filter by argument names and arity, then require a unique match by static type. Discard any candidate requiring numeric conversion. Reject missing or ambiguous matches. An interface signature is descriptive notation, separate from a source declaration.
 
 Evaluate the receiver and supplied arguments once in textual order, including named arguments. Then evaluate omitted defaults in declaration order. Apply this same order to record fields and defaults. Evaluate list items, object entries, product elements and binary operands left to right. Evaluate both handles before coordinating them, even if the first is already resolved. Boolean `and` and `or` short-circuit. Evaluate the right side of `??` only for absence. Safe arithmetic, indexing, slicing and casts never short-circuit on absence. An early return through `catch return` or a panic prevents evaluation of later operands. Checkpoint the next position and all earlier values at every durable boundary (§9.1).
 
@@ -691,6 +695,8 @@ Produce one structured diagnostic for CLI and LSP with a stable code, severity, 
 Show inferred result types, possible suspension and purity in hover information, including conditional snapshot reads. Offer configurable hints for implicit waits and collection types. Warn on a `var` that is never reassigned after accounting for assignments in immediate lambdas. Follow the warnings for sequential requests (§5.2), fail-fast corrections (§6.9) and ineffective limits (§6.10). Discard alone stays silent (§5.1).
 
 Warn at an explicit or implicit failure return, including `catch return`, when an uncompensated registered effect can remain on that path. Track aliases and pending siblings. Exclude covered targets and failed primitives. `compensateLosers()` leaves the winner protected. Point to the registration and suggest an explicit call for review. A successful business refusal alone does not trigger this warning.
+
+For a numeric mismatch, report both types. Explain possible rounding or failed range and integrality checks where relevant. Leave the choice of conversion to the author ([ADR 10.2](design-decisions.md#adr-102--require-explicit-numeric-conversions)).
 
 Limit automatic edits to proven behavior-preserving changes. Never silently insert a wait, propagation, fallback, forced unwrap, cancellation, compensation or wildcard arm. See the [diagnostic examples](design-decisions.md#adr-152--show-inferred-behavior-and-limit-automatic-edits).
 

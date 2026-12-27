@@ -76,7 +76,7 @@ let v: Int | String = 42
 
 ### 4.2 Union normalization
 
-In type position `!T` is shorthand for `T | Failure`. Expand aliases, fallible types and optionals, flatten nested unions, remove duplicate alternatives and ignore declaration order when comparing types. A union with a single remaining alternative is that type. For example, awaiting a `*(T | Failure)` handle produces `T | Failure`. The failure alternative is preserved exactly once, and `catch return` still propagates it. Do not apply arithmetic promotion to merge distinct alternatives.
+In type position `!T` is shorthand for `T | Failure`. Expand aliases, fallible types and optionals, flatten nested unions, remove duplicate alternatives and ignore declaration order when comparing types. A union with a single remaining alternative is that type. For example, awaiting a `*(T | Failure)` handle produces `T | Failure`. The failure alternative is preserved exactly once, and `catch return` still propagates it. Keep `Int` and `Float` distinct throughout normalization.
 
 | Written type | Equivalent type |
 |---|---|
@@ -90,7 +90,7 @@ In type position `!T` is shorthand for `T | Failure`. Expand aliases, fallible t
 | `![User]` | `[User] \| Failure` |
 | `Int \| Float` | Two distinct alternatives |
 
-An exhaustive `match` must cover every remaining alternative. A wildcard covers any unhandled alternative. Matching tests arms in source order. Distinct alternatives of a union stay distinguishable even when their values would compare equal in a direct numeric comparison.
+An exhaustive `match` must cover every remaining alternative. A wildcard covers any unhandled alternative. Matching tests arms in source order. Two values of `Int | Float` holding `42` and `42.0` compare unequal because their alternatives differ. After narrowing to `Int` and `Float`, a direct comparison requires an explicit conversion.
 
 ### 4.3 Race results
 
@@ -145,7 +145,7 @@ Point { x: 1, y: 2 } == Point { x: 1, y: 2 }   // true
 Point { x: 1, y: 2 } == Point { x: 1, y: 3 }   // false
 ```
 
-See [equality](relang-equality-proposal.md) for numeric widening, variant comparison, failure metadata and handle identity.
+See [equality](relang-equality-proposal.md) for numeric comparison, variant comparison, failure metadata and handle identity.
 
 ## 6. Domain outcomes and failures
 
