@@ -12,7 +12,7 @@ and [relang-designer](relang-docs/.claude/skills/relang-designer/SKILL.md) for l
 Use `$compliance` for a read-only audit and `$baseline` to repair the current language.
 Use `$roadmap` to sequence features, `$feature-plan` to plan one and `$feature` to deliver one.
 Use `$conformance`, `$durability`, `$runner`, `$native` and `$tooling` for focused work.
-Use `$verify full` to check the whole repository.
+Use `$verify full` to check the whole repository. Use `$skill-audit` to review the skills themselves.
 
 ## Definition of Done
 

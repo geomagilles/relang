@@ -1,5 +1,7 @@
 # Syntax Patterns from Modern Languages
 
+> Examples include historical and hypothetical syntax. Check [v0.1](../../../../specs/v0.1/README.md) before using any example as current ReLang.
+
 Established patterns from production languages for reference when designing ReLang syntax.
 
 ## Variable Declarations

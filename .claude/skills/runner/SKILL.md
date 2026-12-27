@@ -7,6 +7,8 @@ description: Implement or test the ReLang reference host that executes commands 
 
 Start with event-driven execution in `relang-core/README.md` and the prototype in `experiments/native-runtime/README.md`. Inspect the engine boundary, command types, event contract and snapshot semantics. Distinguish CLI file launchers from a host that drives execution. Reuse a suitable host or use `relang-runner` when creating a missing reference runner. Keep language evaluation inside core.
 
+Compare `StepProgramTest` and the prototype runner tests. A raw `StepResponse` lists newly emitted commands. `WorkflowRunner` returns outstanding unacknowledged commands, including earlier ones. Publish durably before acknowledging. Test duplicate replies and the crash window before acknowledgement.
+
 1. Start or restore using the public execution interface. Inspect status, state and newly emitted commands together.
 2. Respect the commit boundary before dispatching effects. Track command identity and outstanding work according to the host contract. Keep dispatch separate from event delivery.
 3. Queue completed outcomes, including failures. Multiple commands may be active. Select **one** eligible event, correlate it and make exactly one engine transition.

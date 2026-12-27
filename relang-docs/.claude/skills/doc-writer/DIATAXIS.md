@@ -1,5 +1,7 @@
 # Diataxis Documentation Categories
 
+> Examples include historical and hypothetical syntax. Check [v0.1](../../../../specs/v0.1/README.md) before using any example as current ReLang.
+
 ## Tutorials
 
 **Purpose**: Learning-oriented. Teach users by doing.

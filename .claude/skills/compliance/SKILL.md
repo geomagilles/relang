@@ -13,6 +13,8 @@ Scope to the named construct or the entire repository. Leave tracked files uncha
 4. Build a matrix with one row per behavior and one column per relevant Definition of Done check. Separate JVM, library, interpreter, compiled program, runner, LSP, TextMate, both editors and docs.
 5. Use `verify` to obtain scoped evidence when execution is permitted. Link each result to a test case and command or revision-specific report.
 
+Cross-reference applicable ReqIDs in `specs/v0.1/Plan/Governance/conformance-matrix-v0.1.csv`. Preserve its governance statuses per `02-conformance-matrix.md`. A historical done or waived requirement cannot establish a current component pass. Report conflicts with revision-specific results.
+
 Use PASS for demonstrated success, FAIL for observed mismatches, PARTIAL for incomplete coverage, BLOCKED for an identified obstacle, UNVERIFIED for missing evidence and N/A for a justified exclusion. Preserve failures even if other cases pass.
 
 Prioritize gaps by user impact and dependencies. Include reproducers, expected versus actual results and the smallest check that would close each gap.

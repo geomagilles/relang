@@ -22,7 +22,7 @@ IMPORTANT: If a scope is provided, then restrict the commit to the given scope
     - Follows the repository's commit message style (check recent commits)
 4. **Stage the requested changes** and review the staged diff for unrelated edits
 5. **Commit** only the requested changes with the drafted message, preserving unrelated staged work
-6. **Verify success** with `git status`
+6. **Verify success** with `git show --stat HEAD`, `git diff --cached` and `git status`. For a scoped commit with unrelated staged files, use `git commit --only -- <paths>` only if all changes in those paths belong to the request. Isolate mixed hunks separately.
 
 ## Important Notes
 

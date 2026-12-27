@@ -2,7 +2,7 @@
 
 Use this template for information-oriented, technical documentation.
 
-```markdown
+````markdown
 # [Feature Name]
 
 [One sentence definition]
@@ -65,6 +65,8 @@ Returns `Type`. [Description of what it represents]
 - [Related feature 1](reference-related1.md)
 - [Related feature 2](reference-related2.md)
 - [Explanation of underlying concept](explanation-concept.md)
+
+````
 
 ## Writing Tips
 

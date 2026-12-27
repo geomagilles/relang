@@ -26,7 +26,7 @@ and any command, event and restart traces needed by the shared conformance suite
    Review the corresponding polyglot and durable worker tests.
 
 4. **Write the proposal** in the requested location or the applicable repository specification directory.
-   Keep exploratory work outside the normative v0.1 scope. Include the following sections.
+   Use `specs/hors-v0.1/` for exploratory proposals. Check `specs/v0.1/Plan/Governance/05-snapshot-rfc-policy.md` for changes to persisted state or its invariants. Include the following sections.
    ````markdown
    # Feature: [Name]
 

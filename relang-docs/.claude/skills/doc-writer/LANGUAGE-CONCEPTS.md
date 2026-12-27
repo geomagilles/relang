@@ -1,6 +1,6 @@
 # ReLang Language Concepts
 
-Documentation-ready explanations of core ReLang concepts. Reference `tmp/relang-awaitables-final.md` for authoritative specification.
+> Historical design notes. Use [the v0.1 specification](../../../../specs/v0.1/README.md) for current language rules.
 
 ## Awaitable Types (`*T`)
 

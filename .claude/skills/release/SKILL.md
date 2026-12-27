@@ -38,7 +38,7 @@ Distinguish shipped behavior from planned or partial work. Document user-visible
 snapshot or host migration requirements. Report the evidence and gaps separately to the requester.
 For `--draft`, leave verification unclaimed and skip history and evidence collection.
 
-When this command is invoked:
+For a draft, use only the Step 4 template with placeholders. Skip the following history and verification steps. For a regular release run the workflow below.
 
 1. **Gather git history** to understand what changed
 2. **Categorize changes** by type (features, fixes, improvements)
@@ -49,18 +49,14 @@ When this command is invoked:
 
 ## Workflow
 
-### Step 1: Gather Changes
+### Step 1 — Gather changes
 
-```bash
-# Get the previous tag if not specified
-git describe --tags --abbrev=0
-
-# List commits since last tag
-git log <previous-tag>..HEAD --oneline --no-merges
-
-# Get detailed commit messages
-git log <previous-tag>..HEAD --pretty=format:"### %s%n%b%n---" --no-merges
-```
+Resolve the requested tag as the target, or use HEAD for a clearly upcoming release. Verify ambiguous
+refs before proceeding. Honor an explicit `--from`. Otherwise find the previous reachable release tag
+with `git describe --tags --abbrev=0 --match 'v[0-9]*' "<target>^"` for v-prefixed tags.
+Check the repository tag convention and shallow history first. Use `git log <previous>..<target>`
+and inspect the actual diff. For a confirmed initial release use `git log <target>` and omit the compare
+link. Report missing history separately. Never silently substitute HEAD for a missing historical release.
 
 ### Step 2: Categorize by Type
 
@@ -86,7 +82,7 @@ Focus on:
 
 ### Step 4: Generate Release Notes
 
-```markdown
+````markdown
 # ReLang {version} Release Notes
 
 ## Summary
@@ -117,8 +113,8 @@ None.
 
 ## Full Changelog
 
-Compare: https://github.com/{org}/relang/compare/{prev-tag}...v{version}
-```
+Compare: https://github.com/{org}/relang/compare/{prev-tag}...{target-tag}
+````
 
 ### Step 5: Verify Against Checklist
 

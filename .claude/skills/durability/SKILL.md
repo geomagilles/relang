@@ -7,6 +7,8 @@ description: Investigate or test ReLang checkpoint, snapshot and resume correctn
 
 Trace the affected expression through `BytecodeLowering`, `BytecodePlan`, `BytecodeCompiler` and `BytecodeProgram`. Identify the resume site, live slots in each `FrameState` and awaitables in `ResumableState`. Consult `specs/v0.1/Plan/Governance/05-snapshot-rfc-policy.md` before changing persisted invariants.
 
+Distinguish event-driven `StepState` with its exact module and compatible runtime from managed worker checkpoints. Check `StepProgramTest` for the former and `GoldenRecoveryTest` and `DurableWorkerTest` for the latter.
+
 1. Establish a reference trace with fixed inputs, time and events. For mandatory suspension use ordinary in-memory continuation as the control.
 2. Exercise each relevant suspension boundary, including nested calls, partially evaluated arguments, branches, loop iterations and failure propagation. Use distinguishable values and effect counters to expose recomputation.
 3. Serialize through the public codec, discard live execution objects and restore in a fresh process. Repeat over multiple suspensions. Compare results, failures, locals observable after resume, command identities, order and effect counts with the control.

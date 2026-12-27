@@ -1,17 +1,6 @@
 # ReLang Language Context
 
-Current specification state and design constraints for ReLang.
-
-## Design Phase: Active Development
-
-**ReLang is a work in progress.** Key implications:
-
-- **No backward compatibility concerns** — We can change anything
-- **Complete latitude** for design decisions — Nothing is sacred
-- **Bold changes welcome** — If something isn't right, fix it
-- **Spec is a starting point** — Not a final constraint
-
-The filename `relang-awaitables-final.md` is misleading — it represents **base work**, not a finished design. Everything is open for revision if there's a good reason.
+> Historical design notes. Use [the v0.1 specification](../../../../specs/v0.1/README.md) for current language rules.
 
 ## Core Purpose: Orchestrator
 
@@ -39,13 +28,7 @@ Production infrastructure typically includes:
 
 ReLang defines the **orchestration logic**; the infrastructure provides **durability and reliability**.
 
-## Current Specification
-
-The working spec is at `tmp/relang-awaitables-final.md`. Use as **reference and starting point**, not as constraint.
-
-## Current Design Commitments
-
-These represent the current direction, but **can be changed** if analysis reveals better alternatives:
+## Historical design assumptions
 
 ### Single Execution Point
 

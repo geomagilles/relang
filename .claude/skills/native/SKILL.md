@@ -5,7 +5,7 @@ description: Implement or validate ReLang native embedding, the GraalVM interpre
 
 # Verify native execution paths
 
-Check the configured GraalVM toolchain, `native-image --version`, build tasks, platform and actual outputs. Inspect native resource and reflection configuration when JVM behavior differs.
+Match the toolchain version required by `relang-native/README.md` before building the library. From `experiments/native-runtime/`, follow its README to run `./build.sh events` before `./check.sh events` for CheckEvents and CheckVersions. Check the configured GraalVM toolchain, `native-image --version`, build tasks, platform and actual outputs. Inspect native resource and reflection configuration when JVM behavior differs.
 
 | Path | Required evidence |
 | --- | --- |

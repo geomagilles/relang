@@ -12,6 +12,8 @@ Use the supplied path pattern (e.g., `relang-core/**/*.java`). Defaults to all J
 
 ## Instructions
 
+Check for the JetBrains inspection tools first. If unavailable, report the missing inspection and any alternative evidence separately. For inspection-only requests leave files unchanged. Exclude generated sources and verify usages through annotations, reflection and public entry points before removal.
+
 1. **Find all Java files** in the scope using the JetBrains MCP tool `find_files_by_glob`
 2. **Get problems for each file** using `get_file_problems` with `errorsOnly: false`
 3. **Categorize warnings** by type:
@@ -39,7 +41,7 @@ Use the supplied path pattern (e.g., `relang-core/**/*.java`). Defaults to all J
    - Never make `@Child` annotated fields final
    - Keep `@CompilationFinal` fields non-final if they use `CompilerDirectives.transferToInterpreterAndInvalidate()`
 
-6. **After fixing**, run `./gradlew build` to verify no compilation errors
+6. **After fixing**, run `./gradlew build` to verify compilation. Repeat the same IDE inspections on affected files, compare findings to the initial scan and report partial scans or remaining warnings
 
 7. **Report summary**:
    ```
@@ -55,5 +57,5 @@ Use the supplied path pattern (e.g., `relang-core/**/*.java`). Defaults to all J
 ```
 /fix-warnings                           # Fix all warnings in project
 /fix-warnings relang-core/**/*.java     # Fix warnings in relang-core only
-/fix-warnings **/nodes/*.java           # Fix warnings in nodes package
+/fix-warnings **/bytecode/*.java        # Fix warnings in bytecode package
 ```
