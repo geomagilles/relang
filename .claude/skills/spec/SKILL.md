@@ -28,7 +28,7 @@ and any command, event and restart traces needed by the shared conformance suite
 4. **Draft the proposal** in chat by default. Keep `specs/` strictly read-only, including historical
    proposals, tickets and governance records. For a requested saved proposal use a new file under
    `development/decisions/` labeled Proposed. Apply the root specification protection checks.
-   Consult `specs/v0.1/Plan/Governance/05-snapshot-rfc-policy.md` for persisted state changes.
+   Follow [the snapshot RFC workflow](../../../development/decisions/README.md) for persisted state changes.
    ````markdown
    # Feature: [Name]
 

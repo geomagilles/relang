@@ -5,9 +5,11 @@ description: Implement one complete ReLang language increment by name, roadmap I
 
 # Deliver a feature
 
-Read `development/README.md` and resolve the request in `development/ROADMAP.md`. Follow its
-selection rules for `next`. Report unresolved prerequisites without starting 000. Use `feature-plan`
-to fill a missing plan for the selected increment. Keep `specs/` strictly read-only and follow the
+Read `development/README.md` and `development/ROADMAP.md`. Both named and automatic implementation
+require verified completion of 000. If missing, report the prerequisite without starting 000.
+For `next`, follow roadmap selection rules. For a named implementation request missing from the
+roadmap, use `roadmap` to assign a stable ID and add only that entry first. Check dependencies,
+then use `feature-plan` to fill a missing plan before implementation. Keep `specs/` strictly read-only and follow the
 fingerprint checks in AGENTS.md. Check the pinned specification for drift before implementing.
 For the selected `development/versions/NNN-slug/`, follow `README.md`, maintain `plan.md` and
 append evidence to `verification.md`. Keep roadmap and dashboard synchronized during work.
@@ -18,5 +20,5 @@ append evidence to `verification.md`. Keep roadmap and dashboard synchronized du
 4. Follow `tooling` and the feature synchronization mode of `docs`. Keep examples executable with the delivered revision.
 5. Apply the inventory and matrix rules in the root Definition of Done using `compliance` evidence. Run `verify full`, fix regressions within scope and rerun. Record outcomes and blockers. On verified completion add the increment to `development/CHANGELOG.md` and update roadmap and dashboard together.
 
-For a named increment missing from the roadmap, establish its entry before recording implementation progress.
+For persisted state or compatibility changes, follow [the snapshot RFC workflow](../../../development/decisions/README.md).
 Report changed behavior, example usage, verification and outstanding gaps. Keep completion open when required evidence is missing.

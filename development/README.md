@@ -36,5 +36,5 @@ Keep this pin separate from the revision tested. Identify uncommitted inputs exp
 When the target evolves, use `$spec-diff` to assess impact. Record gaps here in development records
 and schedule follow-up work without rewriting completed increments or modifying `specs/`.
 
-Use `$status` for a read-only summary. A stale dashboard, missing evidence or later regression
+Use `$dev-status` for a read-only summary. A stale dashboard, missing evidence or later regression
 must be reported even if the roadmap says Done.

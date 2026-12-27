@@ -30,5 +30,7 @@ already covered changes from gaps and unknowns. Suggest new increments for chang
 behavior. Leave historical pins, all records and specifications untouched.
 
 The [specification fingerprint helper](scripts/spec_state.py) is for checking worktree and index
-preservation during write workflows. It includes local files, modes and timestamps. It is local to
-one checkout and cannot serve as a Git revision pin.
+preservation during write workflows in an existing checkout. It includes the committed specification
+tree, index entries, tracked and non-ignored untracked paths, file modes, contents and symlink targets.
+It ignores timestamps and ignored untracked files. Use Git revisions for historical comparisons.
+Run `python3 -B -m unittest discover -s .claude/skills/spec-diff/scripts` for regression tests.

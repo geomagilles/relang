@@ -6,7 +6,7 @@ description: Generate user-oriented release notes for a new version
 ## Usage
 
 ```
-/release <version> [--from <tag>] [--draft]
+/release <version> [--from <tag>] [--draft | --update-changelog]
 ```
 
 ## Arguments
@@ -17,6 +17,7 @@ description: Generate user-oriented release notes for a new version
 
 - `--from <tag>` - Previous version tag to compare from (default: latest tag)
 - `--draft` - Generate a draft template without fetching git history
+- `--update-changelog` - Explicitly request a changelog update alongside the release notes
 
 ## Examples
 
@@ -162,8 +163,8 @@ Confirm:
 
 ## Output
 
-For a draft, return the template without changing development records. For a release, reconcile
+Return notes only by default. Drafts never write files. Only with `--update-changelog` or an
+explicit request to update the changelog, reconcile
 `development/CHANGELOG.md` with the verified increments included in the target. Group only shipped
 entries under an existing release tag. Keep upcoming entries Unreleased. Preserve earlier history,
-link evidence and follow the root specification protection checks. For notes-only requests return
-the notes without updating records. Never publish or tag implicitly.
+link evidence and follow the root specification protection checks. Never publish or tag implicitly.

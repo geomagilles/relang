@@ -1,5 +1,5 @@
 ---
-name: status
+name: dev-status
 description: Summarize current ReLang development progress, blockers, verified behavior and the next eligible increment. Read-only, without running verification.
 ---
 

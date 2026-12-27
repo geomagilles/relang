@@ -5,8 +5,8 @@
 **Unverified.** No baseline measurements exist yet. Use one row per [behavior](LANGUAGE.md) and link
 results to the tested revision, cases and commands in the increment's verification record.
 
-| Behavior | Parse and type check | JVM | Persistence | Library | CLI | Compiled | Runner | LSP | TextMate | VS Code | IntelliJ | Docs | Tests | Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Behavior | Parse and type check | JVM | Persistence | Native library | JVM CLI | Native interpreter | Compiled | Runner | LSP | TextMate | VS Code | IntelliJ | Docs | Tests | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 
 Use PASS, FAIL, PARTIAL, BLOCKED, UNVERIFIED or N/A. Explain exclusions. Preserve failures and distinguish
 missing evidence from observed defects. A successful build alone cannot establish functional coverage.

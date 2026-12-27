@@ -31,6 +31,9 @@ before and after the commit.
    This includes unstaged edits in the named paths. For mixed paths, prepare and verify an isolated index
    containing only the intended hunks. Use a plain commit only when the entire index is in scope.
 6. **Verify success** with `git show --stat HEAD`, `git diff --cached` and `git status`.
+   Require `git diff --exit-code HEAD^ HEAD -- specs/` to pass independently of the fingerprint.
+   Before pushing verify `git diff --exit-code <base>...HEAD -- specs/` against the PR target.
+   If either check fails, stop and report the paths without resetting the user's work.
 
 ## Important Notes
 

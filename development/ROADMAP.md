@@ -13,7 +13,8 @@ determined from the verified inventory and the target specification.
   Reorder rows without renumbering. Link planned entries to their scope as soon as the plan exists.
 - Use **Not started**, **In progress**, **Blocked** or **Done**. Record blockers and their resolution
   in the increment plan. Planning alone leaves the status unchanged.
-- Until 000 passes the [Definition of Done](../AGENTS.md#definition-of-done), report it as the prerequisite.
+- Until 000 passes the [Definition of Done](../AGENTS.md#definition-of-done), report it as the prerequisite
+  for both named and automatic feature implementation. Planning and analysis remain available.
   Never start it implicitly. Then resume an active eligible increment before selecting the first
   unblocked unfinished row whose dependencies have verified completion.
 - Check for missing dependencies, cycles, stale evidence and later regressions. If no entry qualifies,

@@ -13,7 +13,9 @@ Use `$compliance` for a read-only audit and `$baseline` to repair the current la
 Use `$roadmap` to sequence features, `$feature-plan` to plan one and `$feature` to deliver one.
 Use `$conformance`, `$durability`, `$runner`, `$native` and `$tooling` for focused work.
 Use `$verify full` to check the whole repository. Use `$skill-audit` to review the skills themselves.
-Use `$status` for current progress and `$spec-diff` for target changes. Both are read-only.
+Use `$dev-status` for current progress and `$spec-diff` for target changes. Both are read-only.
+Interpret `$status` in chat as shorthand for `$dev-status`. The registered command in Claude Code
+is `/dev-status` to avoid shadowing its built-in `/status`.
 
 ## Specification protection
 
@@ -28,6 +30,14 @@ with `python3 .claude/skills/spec-diff/scripts/spec_state.py`. Rerun it with `--
 before committing and at completion. Inspect tools for unintended writes first. Run uncertain generators in an isolated
 copy outside the worktree. Preserve pre-existing and concurrent edits. On a mismatch, investigate
 and report it without reverting anyone's work. Exclude specification changes from development commits.
+Before pushing and at completion verify each new commit and the PR range independently.
+Run `git diff --exit-code <base>...HEAD -- specs/` using the actual target branch. Stop on any
+unexpected specification change. The fingerprint alone cannot establish a clean branch history.
+
+Maintainers own canonical updates in a separate, explicitly requested specification PR. This includes
+implementation references in governance documents 08, 09 and 10. For changes to persisted formats,
+runtime tags or compatibility contracts, follow the [RFC workflow](development/decisions/README.md).
+Keep implementation documentation current and flag any pending canonical update in the development PR.
 
 ## Development records
 

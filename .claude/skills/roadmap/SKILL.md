@@ -12,12 +12,14 @@ are reference material only. Preserve useful cross-references without inheriting
 Use `development/ROADMAP.md` as the sole implementation tracker. Consult `development/README.md`,
 `development/LANGUAGE.md` and `development/COMPLIANCE.md`. Never start baseline implicitly.
 
-- **Generate or update** only on request. Follow the root specification protection rules. Preserve 000,
+- **Generate or update** only on request. A named `feature` implementation request after verified 000
+  authorizes adding that missing entry with the next unused ID before planning. An analysis or
+  `feature-plan` request alone does not. Follow the root specification protection rules. Preserve 000,
   stable IDs and completed history. Pin the target specification commit for the planning pass. Label
   assumptions when 000 is pending. Reconcile the target coverage table, dependencies and dashboard.
   Split complex changes into independently usable increments. Include compatibility and migration work.
   Use `spec-diff` for changed requirements. Keep detailed checklists in the increment directories.
-- **Status** uses the read-only `status` skill.
+- **Status** uses the read-only `dev-status` skill.
 - **Next** applies the selection rules in `development/ROADMAP.md`. Verify claimed completion against
   each prerequisite's `verification.md`. Return the selected ID or a concrete blocker without edits.
 - **Review** checks for cycles, missing prerequisites, duplicated work, uncovered requirements and milestones that leave any supported component unusable. Return findings without edits.
