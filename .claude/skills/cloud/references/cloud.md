@@ -55,8 +55,10 @@ outside the repository and persist their paths for new tasks.
 - Install the GraalVM Community archive pinned in CI using its SHA-256 check.
   Point `GRAALVM_HOME` and `JAVA_HOME` at that installation. Put its `bin` on `PATH`.
   Give the build user a writable GraalVM resource cache outside the checkout.
-- Provide Xvfb, xauth, the desktop libraries needed by Electron and IntelliJ, and a
-  working Docker daemon supporting Linux amd64 bind mounts for
+- Provide `Xvfb`, `xvfb-run`, `xauth` and the desktop libraries needed by Electron
+  and IntelliJ. If an existing setup script calls `xdpyinfo`, ensure that utility
+  is available or use the startup probe below.
+- Provide a working Docker daemon supporting Linux amd64 bind mounts for
   [Writerside](../../../../relang-docs/build.gradle). The Docker CLI alone is insufficient.
   Check free disk space before pulling the builder, especially with Docker's `vfs` driver.
   The ReLang installer imports the digest-pinned Linux amd64 filesystem as one
@@ -99,8 +101,11 @@ images or start a build during `$cloud check`.
   `"$GRAALVM_HOME/bin/native-image" --version` with CI. Confirm the active
   Java home, executable Gradle wrapper, `node --version`, `npm --version` and
   `python3 -B -c 'import sys, yaml; print(sys.version, yaml.__version__)'`.
-- Run `xvfb-run -a xdpyinfo` and check `xauth`. Check that
-  `VSCODE_EXECUTABLE_PATH` is executable, read its version as above and inspect
+- Check `Xvfb`, `xvfb-run` and `xauth` individually with `command -v`. Run
+  `xvfb-run -a sh -c 'test -S "/tmp/.X11-unix/X${DISPLAY#:}"'` to check
+  the display socket without `xdpyinfo`. The wrapper can still run its command
+  after exhausting its Xvfb startup retries.
+- Check that `VSCODE_EXECUTABLE_PATH` is executable, read its version as above and inspect
   the editor host libraries for missing dependencies.
 - Use `docker info` and `docker image inspect` on the Writerside tag from
   `relang-docs/build.gradle`. Verify Linux amd64. Reserve the actual bind mount,
