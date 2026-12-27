@@ -80,6 +80,15 @@ class ReLangLspSessionTest {
             change(7, Files.readString(Path.of("../conformance/primitives/minimum/program.re")));
             assertTrue(diagnostics(7).isEmpty());
 
+            var minutes = Files.readString(Path.of("../conformance/diagnostics/minute-overflow/program.re")).strip();
+            change(8, minutes);
+            assertMinuteOverflow(8, 0);
+            var prefix = "let smile = \"😄\"; ";
+            change(9, prefix + minutes);
+            assertMinuteOverflow(9, prefix.length());
+            change(10, Files.readString(Path.of("../relang-textmate/test/durations.re")));
+            assertTrue(diagnostics(10).isEmpty());
+
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             send("shutdown", 3, Map.of());
@@ -87,6 +96,16 @@ class ReLangLspSessionTest {
             send("exit", null, Map.of());
             server.get(5, TimeUnit.SECONDS);
         }
+    }
+
+    private void assertMinuteOverflow(int version, int offset) throws IOException {
+        var errors = diagnostics(version);
+        assertEquals(1, errors.size(), errors.toString());
+        var error = errors.getFirst();
+        assertEquals("RL2021", error.get("code").getAsString());
+        assertEquals(GSON.toJsonTree(Map.of(
+                "start", Map.of("line", 0, "character", offset),
+                "end", Map.of("line", 0, "character", offset + 16))), error.get("range"));
     }
 
     private void change(int version, String text) throws IOException {

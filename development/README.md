@@ -3,12 +3,12 @@
 | Question | Current answer |
 | --- | --- |
 | What is the target? | [ReLang v0.1](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/README.md) at `1a2bbc0`. See the [planning basis](ROADMAP.md#planning-basis). |
-| What has been delivered? | [000 — Functional baseline](versions/000-baseline/README.md), **Done** |
+| What has been delivered? | Through [001 — Minute literals and digit separators](versions/001-duration-minutes/README.md), **Done** |
 | What is active? | No active increment |
-| What comes next? | [001 — Minute literals and digit separators](versions/001-duration-minutes/README.md) · [Work plan](versions/001-duration-minutes/plan.md) |
-| How far does the plan go? | [60 increments after 000](ROADMAP.md#reading-the-sequence), through [060 — v0.1 readiness](versions/060-v01-readiness/README.md). Planning has not changed the delivered language. |
+| What comes next? | [002 — Scalar tokens and explicit conversion to Float](versions/002-literal-boundaries/README.md) |
+| How far does the plan go? | [60 increments after 000](ROADMAP.md#reading-the-sequence), through [060 — v0.1 readiness](versions/060-v01-readiness/README.md). |
 | Which decisions are pending? | [056–058](ROADMAP.md#decisions-needed-for-full-compensation) need rules for overlapping registrations, winning selections and late child effects. They block full readiness. |
-| Last full verification | [2026-12-27, local macOS arm64](versions/000-baseline/verification.md) |
+| Last full verification | [2026-12-27, local macOS arm64](versions/001-duration-minutes/verification.md) |
 | Current functional compliance | [20 behavior families](COMPLIANCE.md). All required local suites passed. Direct evidence varies by host. |
 | Target coverage | [Partial](COMPLIANCE.md#target-coverage). The register maps 73 validated decisions and 16 governance IDs. The audit assigns 67 decision cases and 55 recovery traces. Overall denominator unknown. |
 

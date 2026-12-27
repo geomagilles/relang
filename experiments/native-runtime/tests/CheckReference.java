@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.Strictness;
 import com.google.protobuf.TextFormat;
 import com.relang.bytecode.StepProgram;
+import com.relang.nodes.ReLangDuration;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.StepRequest;
@@ -122,6 +123,10 @@ public record CheckReference(Path store, String library) {
         var actual = switch (type) {
             case LONG_VALUE -> Long.toString(result.getLongValue());
             case STRING_VALUE -> result.getStringValue();
+            case DURATION_MILLIS -> {
+                check(result.getDurationMillis() == 600_000L, current);
+                yield new ReLangDuration(result.getDurationMillis()).toString();
+            }
             default -> throw new AssertionError(type);
         };
         check(actual.equals(expected.result()), current);
@@ -138,6 +143,13 @@ public record CheckReference(Path store, String library) {
 
     private void boundaries() throws Throwable {
         check(start("pure", "42;").getState().getResult().getLongValue() == 42, "pure");
+        try {
+            start("minute-timer", "await timer(1m);");
+            throw new AssertionError("Step protocol accepted a managed timer");
+        } catch (IllegalArgumentException expected) {
+            check(expected.getMessage().contains("requires a durable worker"), expected);
+            new WorkflowStore(store).requireNew("minute-timer");
+        }
         var idle = start("idle", "await dispatch(\"remote\", 1);");
         check(next("idle").equals(idle), "idle");
         try {
@@ -167,6 +179,7 @@ public record CheckReference(Path store, String library) {
         host.boundaries();
         host.fixture("durability/nested", LocalValue.ValueCase.LONG_VALUE);
         host.fixture("primitives/minimum", LocalValue.ValueCase.LONG_VALUE);
+        host.fixture("primitives/minutes-separated", LocalValue.ValueCase.DURATION_MILLIS);
         host.fixture("primitives/interpolation", LocalValue.ValueCase.STRING_VALUE);
         System.out.println("Reference runner matched JVM steps in both event orders and passed restart checks.");
     }

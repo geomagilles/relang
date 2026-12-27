@@ -7,8 +7,9 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 | `./gradlew conformanceJvm` | Installed JVM application |
 | `./gradlew conformanceNative` | Native interpreter |
 | `./gradlew :relang-compiler:test` | Standalone compilation, including [nested recovery](durability/nested) |
-| `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued) |
-| `./gradlew :relang-lsp:test testVSCodeHost` | Shared [type error](diagnostics/type) and live edits |
+| `./gradlew :relang-compiler:nativeCompilerTest` | Native compiler and standalone [minutes](primitives/minutes-separated) |
+| `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued) and [minutes](primitives/minutes-separated) |
+| `./gradlew :relang-lsp:test testVSCodeHost` | Shared [type error](diagnostics/type), [minute overflow](diagnostics/minute-overflow) and live edits |
 
 ## File launchers
 
@@ -19,12 +20,14 @@ Each `expected.json` describes exactly one of these outcomes.
   followed by exit 0 with exactly one result line, `Result: 3`. Each transition starts a new process.
   The first saves a fresh snapshot. Each subsequent process restores and updates that same file.
   A zero count runs without state options. A failure returned as a value is a normal result.
-- `{"diagnostic":"RL2001","at":"1:1"}` requires exit 1 and the code and one-based line and column
-  on stderr. RL1xxx denotes parsing and RL2xxx denotes static checking. The CLI exposes the start
-  position. Core rendering tests and LSP tests check spans.
+- `{"diagnostic":"RL2001","at":"1:1"}` requires exit 1 and an error on stderr matching
+  both the code and the one-based line and column. RL1xxx denotes parsing and RL2xxx denotes
+  static checking. Add `"width":16` to check the exact number and position of carets in that
+  error's single-line frame, as in [minute overflow](diagnostics/minute-overflow).
 - `{"diagnostic":"RL3003"}` checks the runtime code and exit 1. The launcher omits the location
   for this failure.
 
+Run `python3 -B -m unittest discover -s conformance` to test the diagnostic matcher.
 The adapters check displayed values. JVM unit tests also check types. The compiler builds a binary
 per source, so its focused tests reuse the nested case and cover additional standalone programs.
 The [verification record](../development/versions/000-baseline/verification.md) distinguishes the suites.

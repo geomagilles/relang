@@ -49,6 +49,8 @@ The unit tests tokenize source with Oniguruma and check repeated grammar copies.
 The host test requires `unzip` and a display. Use `xvfb-run -a npm run test:host`
 on headless Linux. Set `VSCODE_EXECUTABLE_PATH` to a VS Code executable or let the
 test use the standard macOS installation or download VS Code.
-It unpacks a freshly built VSIX, checks both grammar files and opens the extension in a
-temporary profile. It starts the installed server on a temporary port, checks edits,
-restarts the client and applies a quick fix.
+The test checks the packaged grammar and opens the unpacked extension in a temporary
+profile. It then installs the VSIX in a second clean profile and opens a `.re` file
+to check automatic activation. Both runs inspect duration token scopes, check that
+RL2021 covers all of `153722867280913m` and clears after correction, restart the
+client and apply a quick fix. The server runs on a temporary port.

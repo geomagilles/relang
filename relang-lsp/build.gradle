@@ -19,5 +19,6 @@ application {
 
 tasks.named('test') {
     inputs.files(rootProject.files('conformance/diagnostics/type/program.re',
+            'conformance/diagnostics/minute-overflow/program.re', 'relang-textmate/test/durations.re',
             'conformance/diagnostics/overflow/program.re', 'conformance/primitives/minimum/program.re'))
 }

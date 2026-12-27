@@ -17,9 +17,11 @@ def valid(expected):
     code = expected.get("diagnostic")
     if not isinstance(code, str):
         return False
-    if expected.keys() == {"diagnostic", "at"}:
+    if expected.keys() in ({"diagnostic", "at"}, {"diagnostic", "at", "width"}):
         at = expected["at"]
+        width = expected.get("width", 1)
         return (bool(re.fullmatch("RL[12][0-9]{3}", code)) and isinstance(at, str)
+                and type(width) is int and width > 0
                 and bool(re.fullmatch("[1-9][0-9]*:[1-9][0-9]*", at)))
     return len(expected) == 1 and bool(re.fullmatch("RL3[0-9]{3}", code))
 
@@ -37,6 +39,26 @@ def cases(root):
         yield source, expected
 
 
+def matches_diagnostic(stderr, source, expected):
+    code = expected["diagnostic"]
+    if "at" not in expected:
+        return f"[{code}]" in stderr
+    at = expected["at"]
+    lines = stderr.splitlines()
+    for i, header in enumerate(lines):
+        if not header.startswith(f"error[{code}]: ") or i + 1 >= len(lines):
+            continue
+        if lines[i + 1] != f" --> {source.name}:{at}":
+            continue
+        if "width" not in expected:
+            return True
+        column = int(at.split(":")[1])
+        pointer = "  | " + " " * (column - 1) + "^" * expected["width"]
+        if i + 4 < len(lines) and lines[i + 4] == pointer:
+            return True
+    return False
+
+
 def run(binary, source, expected, state):
     pauses = expected.get("suspensions", 0)
     for step in range(pauses + 1):
@@ -49,9 +71,7 @@ def run(binary, source, expected, state):
         if step < pauses:
             ok = proc.returncode == 75 and state.is_file() and state.stat().st_size > 0
         elif "diagnostic" in expected:
-            ok = proc.returncode == 1 and f"[{expected['diagnostic']}]" in proc.stderr
-            if "at" in expected:
-                ok = ok and f" --> {source.name}:{expected['at']}" in proc.stderr.splitlines()
+            ok = proc.returncode == 1 and matches_diagnostic(proc.stderr, source, expected)
         else:
             ok = proc.returncode == 0 and proc.stdout.splitlines() == [f"Result: {expected['result']}"]
         if not ok:

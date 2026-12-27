@@ -12,7 +12,7 @@
 
 ## Acceptance
 
-- `1m` and `1min` encode 60,000 milliseconds. `1_0m` encodes 600,000. Assert these through `toMillis()`.
+- `1m` and `1min` encode 60,000 milliseconds. `1_0m` encodes 600,000. Assert these through Java’s `ReLangDuration.toMillis()`.
 - `1ms` remains one millisecond. Reject `153722867280913m` with RL2021 starting at 1:1.
 
 ## Compatibility and limits

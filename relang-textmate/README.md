@@ -45,7 +45,7 @@ The grammar uses the scope `source.relang` and defines highlighting for:
 |-------|-------|
 | Integers (`42`, `1_000`) | `constant.numeric.integer.relang` |
 | Floats (`3.14`, `1e-2`, `1.0e10`) | `constant.numeric.float.relang` |
-| Durations (`5s`, `100ms`, `2h`, `10min`) | `constant.numeric.duration.relang` |
+| Durations (`5s`, `100ms`, `2h`, `1_0m`, `10min`) | `constant.numeric.duration.relang` |
 | Strings (`"hello"`) | `string.quoted.double.relang` |
 | Bytes (`b"\x00\xff"`) | `string.quoted.other.bytes.relang` |
 | String interpolation (`${expr}`) | `meta.interpolation.relang` |
