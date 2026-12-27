@@ -40,7 +40,7 @@ sealed type Failure =
 
 type FailureMeta {
     id: String
-    sourceId: String?           // awaitable id observed at this failure boundary
+    sourceId: String            // operation ID at this failure boundary
     failedAt: Timestamp
     execution: ExecutionRef
 }
@@ -163,8 +163,14 @@ original handles to inspect branches that are still pending.
 ### 2.4 Invariants (Normative)
 
 1. `FunctionFailed.cause` is mandatory.
-2. `OrFailed` requires `meta.sourceId != none` (the failed `or` awaitable id).
-3. `AndFailed` requires `meta.sourceId != none` (the failed `and` awaitable id).
+2. Every `meta.sourceId` identifies the originating operation in
+   `meta.execution`. Use the action, timer or receive ID for an action
+   failure, the parent-side spawn ID for any `Function*` failure, the
+   composite ID for `OrFailed` or `AndFailed`, and the compensation
+   call ID for `CompensationFailed`.
+3. Inline propagation preserves `id`, `sourceId`, `execution` and
+   `failedAt`. A wrapper or aggregate gets fresh metadata at its own
+   boundary. Preserve the full metadata of each embedded failure.
 4. `FunctionFailed.cause` and `AndFailed.cause` each embed one failure.
    `OrFailed.causes` embeds one failure per operand. The causal tree is acyclic.
 5. `meta.id` is stable and globally unique. Structural equality includes all
@@ -172,13 +178,15 @@ original handles to inspect branches that are still pending.
 6. `FunctionPanicked.panicId` identifies the panic record of the execution
    named by `childExecutionId`.
 7. For `ActionCanceled`, the runtime chooses a reason code as defined in §4.1.
-8. `CompensationFailed.failures` is nonempty. Each entry identifies a
-   distinct forward operation and preserves the corrective failure (§4.9).
-   The optional original and all causes form acyclic data without handles.
+8. `CompensationFailed.failures` is nonempty. For each forward target,
+   include one entry per distinct failed correction declared by its handler.
+   Several entries can share a forward `operationId`. Each `cause` keeps
+   the corrective failure (§4.9). All causes and the optional original
+   form acyclic data without handles.
 9. The runtime validates these invariants during creation and deserialization.
-
-> **Open.** ADR 13.3 proposes requiring `meta.sourceId` on every new failure.
-> This draft keeps it optional outside items 2 and 3.
+   Never fabricate a missing source. An older state without an authentic
+   source requires explicit compatibility handling before restore or
+   dispatch ([Core §3.4](relang-spec-v0.1-canonique.md#34-code-and-snapshot-compatibility)).
 
 ---
 
@@ -302,7 +310,7 @@ Inline calls share the caller's execution. If a function explicitly returns
 `f` as a value of a declared union such as `Receipt | Failure`, its caller
 can inspect that value with `match`. A final expression works the same way,
 and so does an early return through `catch return`. All three preserve the original
-`meta.id` and causal payload. None creates a wrapper. A panic in an inline
+metadata and causal payload. None creates a wrapper. A panic in an inline
 call terminates the shared execution.
 
 ### 4.4 Propagation Across Spawn Boundary (`spawn f(...)`)
@@ -312,23 +320,31 @@ failure resolves the parent's handle, the parent observes a new
 `FunctionFailed` through `await spawn child(...)`. The wrapper's `cause`
 holds the child failure, `childExecutionId` identifies that child and
 `meta.execution` refers to the parent execution. The wrapper receives a
-fresh `meta.id`.
+fresh `meta.id` and the spawn's ID as `meta.sourceId`.
 
-The parent serializes the child's reported terminal state and any runtime
-deadline for the spawn handle. The first durable resolution of that handle
-wins, including after recovery.
+The parent serializes effective cancellation before creation, the child's
+reported terminal state and any runtime deadline for the spawn handle.
+The first durable resolution of that handle wins, including after recovery.
 
 | First event committed to the parent handle | Parent observes |
 |---|---|
 | Child reports `Completed(value)` | The returned value |
 | Child reports `Failed(f)` | `FunctionFailed` with `cause = f`, even for an `ActionCanceled` cause |
+| Cancellation durably prevents child creation | `FunctionCanceled` with the effective cancellation time and the spawn ID |
 | Child reports `Canceled` | `FunctionCanceled` |
 | Child reports `Panicked(panicId)` | `FunctionPanicked` with that `panicId`. The child stays `Panicked`. |
 | Runtime enforces the spawn deadline | `FunctionTimedOut` with the configured timeout |
 
+Before creation, the runtime must prove both that no child exists and
+that no outstanding creator can still create one. Commit that exclusion
+with cancellation. No child report is necessary. A cancellation request
+or negative lookup alone is insufficient. If a child exists, request its
+cancellation and keep the ordinary race with its report and the deadline.
+See [Core §6.7](relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation).
+
 When the deadline wins, commit a best-effort child cancellation request
-with the parent's resolution. The child retains its own lifecycle. It can
-still complete, fail, panic or accept cancellation. Preserve its actual terminal
+with the parent's resolution. Prevent any fresh creation attempt. If the
+child exists, it can still complete, fail, panic or accept cancellation. Preserve its actual terminal
 state for inspection. A late report cannot replace `FunctionTimedOut`.
 Conversely, ignore the deadline if a child report already resolved the
 handle. An explicit race with `timer` uses §4.5.
@@ -417,14 +433,19 @@ returned list. A failed or effectively canceled forward
 operation contributes no correction error. If no correction fails, return
 the exact original failure when supplied, otherwise `unit`.
 
-On one or more errors, create a fresh `CompensationFailed`. Its `original`
+On one or more errors, create a fresh `CompensationFailed`. Its
+`meta.sourceId` identifies the compensation call itself, including
+when the receiver is a list. Its `original`
 holds the supplied failure, or `none` for `compensate()` and `compensateLosers()`.
 Order errors by forward target in source order, then by the first
 position of each failed handle in the returned list. Several entries can
 name the same forward `operationId`. Each `cause` preserves the failure
 of the returned handle, including its own metadata and nested causes.
+For example, the failure of refund R for charge C during compensation K
+has aggregate `meta.sourceId = K`, entry `operationId = C` and
+`cause.meta.sourceId = R`. Any original failure keeps its own source.
 
-For example, returning `[refund, release]` from one handler preserves
+Returning `[refund, release]` from one handler preserves
 both errors if both fail. Returning `[refund and release]` declares one
 join. Its `AndFailed` holds only the decisive cause even if the sibling
 later fails. The compiler warns about known corrective joins. The
@@ -448,7 +469,7 @@ They do not define additional source methods.
 ```text
 leaves(failure)               // failures without a cause, in source order
 tree(failure)                 // the failure and its nested causes
-sourceAwaitable(ctx, failure.meta.sourceId)  // if retained in this execution
+sourceOperation(ctx, failure.meta.sourceId)  // includes compensation calls
 ```
 
 An aggregate failure carries its causes. Diagnostics must distinguish a
@@ -521,8 +542,9 @@ type RuntimeFailureReport {
 Linking rule:
 
 1. reports link to language failures by `report.failureId = failure.meta.id`,
-2. runtime diagnostics are optional and must not change language matching behavior,
-3. runtimes may retain or redact diagnostics independently of language semantics.
+2. detailed reports are optional and cannot change language matching behavior,
+3. omit raw payloads by default. Preserve [required runtime observations](relang-spec-v0.1-canonique.md#94-runtime-diagnostics)
+   and recovery evidence independently of optional telemetry.
 
 ---
 
@@ -632,11 +654,11 @@ race.compensateLosers()        : !Unit
 | Runtime cancellation of an action, timer or receive | `ActionCanceled` | cancellation time and reason |
 | Parent observes failed child | `FunctionFailed` | single child `cause` |
 | Spawn timeout | `FunctionTimedOut` | timeout data |
-| Spawn canceled | `FunctionCanceled` | cancellation timestamp |
+| Child canceled or creation durably prevented | `FunctionCanceled` | spawn ID and cancellation timestamp |
 | Parent observes panicked child | `FunctionPanicked` | child execution and panic record IDs |
 | `or` all branches fail | `OrFailed` | `causes`, one failure per operand in source order |
 | `and` any branch fails | `AndFailed` | `cause`, the first recorded branch failure |
-| A correction fails | `CompensationFailed` | Optional original failure and ordered errors keyed by forward ID |
+| A correction fails | `CompensationFailed` | Compensation call ID, optional original and ordered errors with repeatable forward IDs |
 
 ---
 

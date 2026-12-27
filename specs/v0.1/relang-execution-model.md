@@ -141,7 +141,7 @@ code again.
 | Operation | Durable evidence and recovery |
 |---|---|
 | Action | Persist intent before dispatch and resolve once. Physical attempts depend on §2.2 and runtime policy. |
-| `spawn` | Reattach to the child selected by the original creation ordinal (§4.3). |
+| `spawn` | Use the original creation ordinal (§4.3). Reattach to the child if it exists. Respect any durable exclusion of creation (§9.2). |
 | `timer` | Restore the original absolute `fireAt` and resolve an overdue pending timer without adding the duration again. |
 | `receive<T>()` | Restore accepted messages and pending receives. Commit consumption together with resolution to avoid delivering the same message twice. |
 | `and` / `or` | Restore branch handles and the committed decision, including winner or failure causes. Late sibling completions cannot change it. |
@@ -151,7 +151,7 @@ code again.
 | `wait` / `earliest` | Restore direct winners, distinct inputs, first positions, count, predicate captures and ordered acceptances. Recheck unaccepted candidates on the next event. Distinguish undecided, `none`, `[]` and selected IDs. |
 | `await` after selection | Resume collection of the same handles. Preserve acceptance order, successes and per-item failures even when completions arrive in reverse order. |
 | `catch` | Restore the selected fallback, original failure if bound and any partial expression. Reuse an existing backup request. |
-| Compensation | Restore target and protected IDs, cancellation requests, handlers, each handler’s ordered correction IDs and accumulated errors. Reconcile uncertain sends before another attempt. |
+| Compensation | Restore the call ID, target and protected IDs, cancellation requests, handlers, each handler’s ordered correction IDs and accumulated errors. Reconcile uncertain sends before another attempt. |
 
 Recovery cost depends on live state, pending work and the storage engine.
 Restoring a snapshot avoids executing the entire workflow history. It
@@ -159,8 +159,12 @@ provides no fixed upper bound on restore time.
 
 For a handler attached at creation, commit the registration with the
 forward intent before dispatch. For a later attachment, persist the
-association on the existing operation. Only an explicit compensation
-call starts recovery of the effects. Commit its targets and all pending
+association on the existing operation. Permit one registration per logical
+identity across aliases and restarts. A loser-only call requires a resolved
+`or` at entry. Check both preconditions before changing state
+([Core §6.9](relang-spec-v0.1-canonique.md#69-explicit-compensation)).
+Only an explicit compensation call starts recovery of the effects.
+Commit its own operation ID, targets and all pending
 target cancellations in one transition. Correct known successes and
 late successes as they become eligible, even if other targets are still
 pending. Store any dispatch groups created inside a handler with the
@@ -180,7 +184,7 @@ A checkpoint retains enough state to restore the current computation.
 | Awaitables | Identities, creation times, saved inputs, states, results or failures, durable resolution order, composite branch references and decisions, selection captures, ordered acceptances, direct winner identities and collection progress |
 | Action dispatch | Group limits, action creation ordinals, memberships, occupied slots and withdrawals |
 | Events and timers | Queued events and processing order, absolute deadlines, accepted signal IDs, buffered messages and pending receives |
-| Compensation | Persistent handler associations and data, original failure, target order, protected winners, cancellation and correction progress |
+| Compensation | Call ID, persistent handler associations and data, original failure, target order, protected winners, cancellation and correction progress |
 
 Ordinary data must be serializable recursively. Within an execution, a
 handle is a reference into that execution's awaitable table. Two references
@@ -256,10 +260,10 @@ let result = await task catch return
 
 ```text
 spawn call:
-    Caller:     ──────●─────────────────────●──────►
-                      │ spawn               │ await
-                      ▼                     │
-    Spawned:          ════════════════════►─┘
+    Caller:     ───●───────────●                 ●──────►
+                   queue spawn │ await + commit  │ resume
+                               ▼                 │
+    Spawned:                   ═════════════════►┘
 
 inline call:
     Caller:     ──────[fn runs here]───────────────►
@@ -329,8 +333,8 @@ per-execution counter. Commit the counter advancement, operation identity,
 inputs and continuation together.
 
 For `spawn`, derive a stable child ID from the parent ID and that ordinal.
-The scheduler must create or reattach to that same child if delivery is
-retried. Repeated calls at one source position, such as loop iterations,
+If delivery remains eligible, the scheduler must create or reattach
+to that same child on retry (§9.2). Repeated calls at one source position, such as loop iterations,
 receive distinct ordinals. Inline calls share the current counter.
 
 ## 5. Time Handling
@@ -382,7 +386,8 @@ from a failed race.
 ### 6.1 Version identity
 
 The runtime assigns an immutable `codeVersion` to the compiled module set,
-including linked action signatures, and records it with each execution.
+including linked action signatures and language semantics, and records it
+with each execution.
 A deployment must retain a mapping from that identity to the corresponding
 build. Changed compiled modules require
 a new identity. Editing an unexecuted path, inserting code after a checkpoint
@@ -394,7 +399,13 @@ or preserving field names grants no exception to the version check.
 |---|---|
 | Same `codeVersion` and supported state format | Restore the execution. A pending wait still needs its event. |
 | Different `codeVersion` without explicit migration, including an unrelated compiled edit | Refuse resume with `IncompatibleCode` and preserve the original snapshot and execution state. |
-| Same `codeVersion`, unsupported or corrupt state | Reject restoration with a diagnostic before running user code. |
+| Same `codeVersion`, unsupported or corrupt state | Reject restoration before executing code or dispatching work. Preserve the original state. |
+
+Validate state independently of the build, including failure source IDs,
+selection progress, saved handlers, active corrections and surviving
+intents. Never invent missing operation IDs. A compatible reader can
+support another encoding of the same state. Review source migrations
+[separately](design-decisions.md#adr-141--classify-source-changes-independently-of-resume-compatibility).
 
 A refused resume is a runtime response. It cannot become a workflow
 `Failure` or overwrite the recorded outcome of an action. Include the
@@ -507,9 +518,14 @@ fn completeOrder(order: Order): Unit | Failure {
 
 `chargeCustomer` stands for an action that reports no business refusal. The
 confirmation may be delivered after the order completes, and it can fail
-without changing that result. The protocol for dispatching it after a restart
-is open in [ADR 13.2](design-decisions.md#adr-132--carry-committed-work-across-successful-parent-closure).
-There is no detached spawn or shielding primitive in v0.1.
+without changing that result. Commit the eligible intent with `Completed`.
+After a restart, the runtime continues delivery under the same ID, binding
+version, inputs, budget, deadline and dispatch limits. An unsent notification
+can start once earlier senders are excluded. If an earlier send may have
+reached the provider, apply §2.2. Keep the evidence and report progress by
+operation ID even when ordinary logs expire. Never reopen the parent or
+invoke an unused handler. The same rules preserve an eligible queued spawn.
+See [ADR 13.2](design-decisions.md#adr-132--carry-committed-work-across-successful-parent-closure).
 
 Coordination never requests cancellation of losers or siblings. Call `cancel()`
 on a handle, a composite or a list of handles to stop unneeded work.
@@ -520,9 +536,14 @@ with `FunctionCanceled`. A child in `Failed(f)` resolves it with
 `FunctionFailed` carrying `f` in `cause`. A child in `Panicked` resolves it with
 `FunctionPanicked`.
 
-If a cancellation is recorded before child creation, suppress fresh
-dispatch. The protocol for settling a canceled spawn without a child
-report is [open](design-decisions.md#integration-checklist).
+Serialize cancellation with child creation under the same stable identity.
+Block fresh creation on cancellation. Once the runtime can durably
+exclude both an existing child and any future creation by a stale worker,
+commit that exclusion and `FunctionCanceled` on the pending spawn handle
+together. Its `meta.sourceId` is the spawn ID. No child report is required.
+If a creation attempt is uncertain, reconcile under that ID. A lookup
+that finds no child alone cannot settle the handle. If creation won, request
+cancellation of the existing child. Preserve any earlier terminal result.
 
 ### 9.3 Spawn deadlines
 
@@ -587,6 +608,14 @@ The runtime rejects unknown targets. See [Signals](relang-signals-proposal.md)
 for delivery, ordering and consumption. A host may request
 an execution's cancellation directly. Workflow code can cancel handles it holds
 (§9.2). v0.1 excludes general query handlers and a portable API for reading a worker's locals.
+
+Report the execution state, coordination decision and outstanding work
+independently. For example, `describe` can show `Completed` while a
+notification is waiting for admission, or a timer win while an uncertain
+charge blocks the continuation. Show operation IDs, group occupancy,
+pending cancellations and compensation progress. Include failure and panic
+references where available. Omit raw payloads by default. See
+[Core §9.4](relang-spec-v0.1-canonique.md#94-runtime-diagnostics).
 
 ## 11. Debugging and Testing
 

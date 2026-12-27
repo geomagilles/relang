@@ -264,6 +264,8 @@ let resp = await http.get(url) catch return   // propagates Failure on error
 
 The [canonical recovery rules](relang-spec-v0.1-canonique.md#92-recovery-by-operation) govern every family. A committed cancellation prevents a new attempt, and so does closure of the owner as `Failed`, `Canceled` or `Panicked`. Work committed before or at successful closure [may continue](relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation). Preserve evidence of already dispatched requests for reconciliation.
 
+After `Completed`, the runtime continues eligible work without running the parent again. Restore the original binding version, operation ID, arguments, policy, remaining attempts, deadline, queue order and slot reservations. Track delivery separately from the closed execution. A late outcome cannot start a registered correction or change the parent's result. See [runtime diagnostics](relang-spec-v0.1-canonique.md#94-runtime-diagnostics).
+
 | Last known state | Recovery behavior |
 |---|---|
 | No creation committed | No dispatch was allowed. Execution can recreate the request. |

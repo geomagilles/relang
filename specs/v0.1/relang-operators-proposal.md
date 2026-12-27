@@ -279,6 +279,8 @@ To decode a record, use a JSON object with fields compatible with the declaratio
 
 For a checked conversion, `as` returns `T` and panics on bad input. `as?` returns `T?`, with `none` on bad input, and accepts an optional operand. It does not report why the value was rejected. An unsupported pair is a compile error with either form.
 
+A strict cast's panic diagnostic reports the field path, expected type and observed kind when known, for example `profile.address.zip expected String, found Int`. Omit the input payload. If a caller needs validation details as data, return them explicitly from an application decoder.
+
 ```relang statements
 let f: Float = 42 as Float
 let count: Int = 3.0 as Int            // 3
@@ -467,7 +469,7 @@ The expression grammar uses the following order, highest first. A token has the 
 | 14 | `wait`, `await` | Right | Select direct handles or collect outcomes |
 | 15 | `catch` | Left | Recover locally or propagate with `catch return` |
 
-Grouping never depends on operand types. Evaluate a Boolean chain left to right with short-circuiting. For handles, a chain of the same operator forms one composite. Parenthesized subcompositions and bound intermediates keep their own identities and failure trees. Postfix steps chain in source order before `wait` and `await`. The draft uses the groupings proposed in [ADR 12.2](design-decisions.md#adr-122--parse-the-new-operators-without-type-directed-regrouping).
+Grouping never depends on operand types. Evaluate a Boolean chain left to right with short-circuiting. For handles, a chain of the same operator forms one composite. Parenthesized subcompositions and bound intermediates keep their own identities and failure trees. Postfix steps chain in source order before `wait` and `await`. See the grouping and line rules in [ADR 12.2](design-decisions.md#adr-122--parse-the-new-operators-without-type-directed-regrouping).
 
 In types, apply `*` and `!` from right to left before `?`, then `&` and `|`. `!A & B` means `(!A) & B`. Write `!(A & B)` to make the entire product fallible. In expressions, `&` separates components of a parenthesized tuple.
 

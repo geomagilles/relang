@@ -146,7 +146,23 @@ waits.cancel()
 
 When the first approval wakes this code, its delivery and withdrawal of the other receive commit together. Even a second approval already in the inbox remains available for a later receive. A crash before commit retries the first delivery. See [signal delivery](relang-signals-proposal.md#3-delivery-order-and-recovery).
 
-A list that mixes success types, such as a request and a timer, depends on [ADR 10.3](design-decisions.md#adr-103--widen-the-result-type-of-a-handle-without-changing-identity). Both `or` and `earliest(1)` skip failures while a success is possible. If every candidate fails, `or` yields `OrFailed` and `earliest(1)` yields `none`.
+Combine handles with different results in one list. The [common element type](design-decisions.md#adr-103--widen-the-result-type-of-a-handle-without-changing-identity) preserves each identity and the union of possible results.
+
+```relang statements
+let request = fetchUser(id)
+let deadline = timer(30s)
+let first = [request, deadline].earliest(1)
+let winners = wait first catch return
+if winners != none {
+    if winners[0] == deadline {
+        return Timeout
+    }
+    return await request
+}
+return Unavailable
+```
+
+For a `User` request, `winners` has type `[*(User | Timestamp)]?`. The original request still yields `!User`. Both `or` and `earliest(1)` skip failures while a success is possible. If every candidate fails, `or` yields `OrFailed` and `earliest(1)` yields `none`.
 
 ### 3.5 Keeping the input positions
 
@@ -226,6 +242,10 @@ let booking = await race catch { f -> return race.compensate(f) }
 race.compensateLosers() catch return
 return booking
 ```
+
+Register once per operation, including across aliases. To declare multiple corrections, return their handles together (§6.2). A second registration is a compile error when provable and otherwise panics before replacing the first.
+
+The preceding `await` establishes the decision before `compensateLosers()`. A primitive, join, selection or pending race violates this precondition. A provable violation is a compile error. Otherwise it panics before requesting any corrections. A failed race has no protected winner.
 
 If A wins, protect the shared flight and hotel A. Request cancellation of a pending B and correct it if it succeeds anyway. If both branches fail, a successful flight may still need reversing. Full compensation visits all registered effects once, even through failed branches. Neither race resolution nor `catch return` starts compensation.
 

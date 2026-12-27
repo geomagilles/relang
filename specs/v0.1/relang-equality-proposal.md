@@ -8,7 +8,7 @@
 
 ReLang uses structural equality for data and logical identity for handles. Operand types determine whether comparison is allowed. A comparison of comparable records, lists, maps or tuples examines their contents recursively.
 
-Two operands of the same normalized static type may be compared if that type supports equality. Direct mixed numeric operands widen to `Float`. An optional can be compared with `none`. For alternatives of a union or sealed group, use their shared type to compare by variant and payload. Unrelated types cause a compile error.
+Two operands of the same normalized static type may be compared if that type supports equality. Direct mixed numeric operands widen to `Float`. An optional can be compared with `none`. For alternatives of a union or sealed group, use their shared type to compare by variant and payload. Handles can be compared directly across result types (§11). Other unrelated types cause a compile error.
 
 ---
 
@@ -310,7 +310,7 @@ t1 == t2                         // false, two separate operations
 (t1 or t2) == (t1 or t2)         // false, two separate compositions
 ```
 
-A precise handle and its `*T` alias still compare equal. After `let winner = wait race catch return`, `winner == deadline` compares a compatible handle alternative by identity. If the quorum won with `none` as its payload, the winner is still the quorum handle. This does not allow structural comparison of collections containing handles. See [direct selection](design-decisions.md#adr-412--select-direct-operands-of-nested-compositions). Comparing two fresh calls is always false. To compare results, await both handles.
+Direct comparison accepts handles with different success types. A precise handle, its `*T` alias and its widened alias still compare equal. After `let winner = wait race catch return`, `winner == deadline` compares a compatible handle alternative by identity. If the quorum won with `none` as its payload, the winner is still the quorum handle. This does not allow structural comparison of collections containing handles. See [direct selection](design-decisions.md#adr-412--select-direct-operands-of-nested-compositions). Comparing two fresh calls is always false. To compare results, await both handles.
 
 ```relang statements
 let u1 = await t1 catch return
@@ -318,7 +318,15 @@ let u2 = await t2 catch return
 u1 == u2    // compares User values
 ```
 
-Lists, maps, tuples, records and unions that contain handles remain ineligible for equality. [ADR 10.3](design-decisions.md#adr-103--widen-the-result-type-of-a-handle-without-changing-identity) proposes extending identity to those positions and to handles with different success types.
+```relang statements
+let deadline = timer(30s)
+let mixed = [t1, deadline]
+mixed[0] == t1       // true, even though the result type widened
+t1 == deadline       // false, different operations
+// mixed == mixed    // Structural comparison is unavailable
+```
+
+A comparison returns `Bool` without narrowing either operand. Structural equality of data containing handles stays deferred, including lists, maps, tuples and records. See [ADR 10.3](design-decisions.md#adr-103--widen-the-result-type-of-a-handle-without-changing-identity).
 
 ---
 

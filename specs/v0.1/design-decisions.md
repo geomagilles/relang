@@ -1,14 +1,10 @@
 # ReLang v0.1 language design decisions
 
-This record distinguishes two sources of decisions against draft `5695d27`.
-The [integration status](#integration-status) maps each validated decision to
-the v0.1 specification and identifies remaining questions.
-
-- **User-validated** — ADRs 1 through 9.3 record the choices confirmed in
-  discussion, including the deferral of repair after panic (3c.3).
-- **Proposed by Codex** — [ADRs 10.1 through 15.3](#proposed-decisions) give
-  concrete recommendations for the remaining topics. These proposals have
-  not received user approval. Each ADR carries its own status.
+This record tracks changes since draft `5695d27`. Of 73 ADRs, 70 are
+**User-validated**, including the deferral in 3c.3. Three remain
+**Proposed by Codex**. The [integration status](#integration-status) maps validated
+decisions to the specification. The [six remaining questions](#integration-checklist)
+cover the three proposals and three unresolved interactions.
 
 The [canonical specification](relang-spec-v0.1-canonique.md), [grammar](ReLangV01.g4)
 and [failure model](relang-failures-proposal.md) are authoritative.
@@ -19,11 +15,10 @@ when applying these decisions.
 "the draft" describe the specification before integration. Some use syntax the
 interpreter's parser cannot read. Names such as `chargeCustomer` stand for
 application functions. Signatures with `T`, `U` and arrows describe built-ins.
-Earlier records retain the mix of status methods and properties used in the
-discussion. ADR 10.4 proposes a single spelling. Identifiers follow the
-discussion, with suffixes to distinguish related choices.
+Immutable metadata uses fields and status reads use methods (10.4).
+The alternatives in 10.2, 11.2 and 12.1 illustrate proposals only.
 
-## User-validated decisions
+## Decisions 1 through 9.3
 
 | Topic | Decision records |
 |---|---|
@@ -607,8 +602,11 @@ optional form at the point where invalid input is expected.
 zero. Floating-point arithmetic retains IEEE 754 behavior. A missing map key
 already yields an optional value. These rules do not turn every lookup into a
 strict list index. A dispatch limit also has a strict precondition.
-`tasks.concurrency(0)` panics even on an empty list (8.5). In contrast,
+`tasks.concurrency(0)` panics even on an empty list (8.5).
 `tasks.earliest(0)` asks for zero successes and resolves with `[]` (4.11).
+Duplicate registration (6.3) and calling `compensateLosers()` outside
+a decided race (6.6) violate local preconditions. Reject provable
+violations statically and panic on violations discovered at runtime.
 
 ### ADR 3c.2.1 — Attach optionality to a specific operation
 
@@ -698,7 +696,7 @@ let required = data as User
 became `as?` along with the other optional operators. The type prefix in
 `!User` (3b.1) describes a union and cannot turn a mismatch into a failure.
 A failed optional conversion loses the reason for rejection. Detailed decoding
-diagnostics would need a separate API. ADR 10.5 proposes a boundary for v0.1.
+diagnostics would need a separate API. ADR 10.5 defines the v0.1 diagnostics.
 
 ### ADR 3c.2.5 — Keep panic implicit in v0.1
 
@@ -1113,7 +1111,7 @@ An action waiting for a concurrency slot remains eligible even if another
 branch has already won (8.2–8.3).
 When a decision wakes the caller, it can explicitly withdraw a pending
 receive before the next event is processed (4.4).
-If `b` has a handler, `user.compensateLosers()` can then affect `context`
+Once A wins, if `b` has a handler, `user.compensateLosers()` can affect `context`
 by requesting cancellation of a pending `b` or reversing a successful one.
 It protects only the winning path of `user` (6.6).
 
@@ -1379,7 +1377,8 @@ type `Awaitable<Profile, *Profile>`. The type can collapse the duplicate
 alternatives. The runtime still distinguishes both request IDs.
 
 **What crosses a function boundary.** Inference retains both parameters
-through aliases, homogeneous lists, element access and inferred returns.
+through aliases, element access and inferred returns. For a list of
+handles, union the visible source types if every element exposes one (10.3).
 A function can publish the full contract explicitly. Only ordinary inline
 calls can pass these handles within the execution (6.1).
 
@@ -1817,12 +1816,19 @@ Registration alone does not schedule corrective work at closure.
 Keep any dispatch limits on surviving actions. A successful closure
 cannot release all queued work at once (8.3).
 
-**Recovery gap.** Suppose the runtime commits the confirmation intent and the
-parent's success, then crashes before the first send. The draft's live-owner
-check would block dispatch after restart. The revised runtime contract must
-identify which work can still run, how retries are authorized, and who tracks
-its outcome. ADR 13.2 proposes a protocol that preserves the closed parent
-and the safeguards on uncertain external effects.
+**Recovery.** If the runtime commits the confirmation intent with the
+parent's success and crashes before sending, resume delivery under the
+original identity and policy (13.2). Keep the parent closed. If the
+confirmation may already have been sent, reconcile before any unsafe repeat.
+
+**Cancellation before child creation.** Serialize cancellation with
+creation under the spawn's stable identity. Suppress further creation
+attempts. Once the runtime durably establishes that no child exists and
+no earlier attempt can still create one, resolve a pending spawn handle
+with `FunctionCanceled`. Commit the exclusion of stale attempts with
+the outcome. No child report or synthetic child execution is needed.
+If creation won, request cancellation of that child. If uncertain, reconcile
+by identity. A prior `FunctionTimedOut` or other terminal result stands.
 
 ## 6. Compensation
 
@@ -1873,6 +1879,20 @@ Choose an action whose success confirms the correction. As with other
 actions, a domain refusal returned as data does not become a `Failure`
 automatically (3c.1).
 
+**One registration per operation.** A second `compensateWith` on the
+same identity is invalid, even through a helper, a widened list or an
+alias restored after a crash. Reject a provable duplicate at compile time.
+Otherwise panic at registration before changing the association. Never
+replace or append a handler implicitly. Repeated `compensate()` calls
+reuse the recorded corrections (6.8). A composite and its operands have
+different identities. Overlapping registrations across them remain open.
+
+```relang statements
+let booking = reserve(trip)  // reserve already registered cancelFlight
+let alias = booking
+// alias.compensateWith { refund(it.id) }  // Invalid second registration
+```
+
 **Several corrections for one effect.** The same registration can
 return a dynamically sized list. Here `releaseStock` returns `*Unit`.
 
@@ -1884,9 +1904,8 @@ let order = createOrder(items).compensateWith { created ->
 
 The handler runs once for the successful order on explicit compensation.
 Each distinct returned handle declares one correction. An empty list requires
-no correction. The list follows ordinary element typing (10.3 proposes
-widening for mixed result types). Returning a single handle is equivalent
-to returning a singleton list for compensation purposes.
+no correction. Mixed result types widen under 10.3. Returning a single
+handle is equivalent to returning a singleton list for compensation purposes.
 
 **Ownership.** The association survives aliases, list extraction and inline
 calls in the same execution. A helper can compensate a handle it receives.
@@ -1897,8 +1916,8 @@ only the ID. The parent retains its registration.
 **Why.** A function-local stack would lose the association when `reserve`
 returns. A shared stack would let one helper reverse another helper's work.
 Explicit receivers make the target visible without a `Saga` object, a
-`commit` statement or automatic compensation on return. A warning about
-an overlooked registration is a separate tooling proposal (15.2).
+`commit` statement or automatic compensation on return. Warn on a failure
+exit that can leave a registered effect uncompensated (15.2).
 
 ### ADR 6.4 — Preserve the original failure when compensating
 
@@ -1946,6 +1965,7 @@ type CompensationError {
 
 **Invariants.** For each call with errors, the runtime constructs one
 `CompensationFailed` with fresh metadata and a nonempty `failures` list.
+Its `meta.sourceId` identifies this call, including on a list (13.3).
 Each entry identifies the forward operation by `operationId` and preserves
 the corrective operation's failure in `cause`. Preserve each failure's
 identity, metadata and complete cause tree (7.3). Order errors first
@@ -2081,12 +2101,22 @@ final throughout recovery.
 A full compensation would cancel that booking along with the redundant ones.
 
 **Decision.** `race.compensateLosers()` is an explicit, suspending operation
-returning `!Unit`. For a successful `or`, preserve the effects required by
+returning `!Unit`. Its receiver must be an `or` with a committed decision
+at entry. Reject a statically provable violation. Otherwise check the
+actual operation and its state at entry and panic on violation before
+targeting any effect. A handle's result type alone cannot prove its
+origin (4.10). The call never waits for the race to decide. Use `wait`
+or `await` to establish the decision if needed. Compensation itself can
+suspend for cancellation and correction.
+
+For a successful `or`, preserve the effects required by
 the recorded winning path. Use committed decisions and identities. The direct
 winner returned by `wait` identifies a branch, even for an impossible
-quorum. Traversing the original graph still requires the recorded paths. Exclude protected identities from both cancellation
-and compensation. Request cancellation of pending registered losers and
-compensate redundant successes, including late ones (6.5). On error return
+quorum. Which inputs a winning `earliest` protects remains open.
+Traversing the original graph still requires the recorded paths.
+Exclude protected identities from both cancellation and compensation.
+Request cancellation of pending registered losers and compensate redundant
+successes, including late ones (6.5). On error return
 `CompensationFailed` with `original = none` and leave the winner intact.
 
 ```relang
@@ -2097,6 +2127,11 @@ let booking = await race catch { failure ->
 race.compensateLosers() catch return
 return booking
 ```
+
+A resolved `or` that failed has no winning path to protect. Apply the
+ordinary traversal (6.5) with no exclusions. Two failed primitives need
+no correction, but a failed branch may contain a successful booking.
+Use `race.compensate(f)` to retain the original failure (6.4).
 
 **Shared work.** Suppose the first branch wins. Both paths use the same
 `flight` handle. Protect its identity and `hotelA` before traversing the
@@ -2111,6 +2146,7 @@ any previous correction of `hotelB`.
 | `a or b` | A wins, B fails | No work | A |
 | `a or b` | Both primitives fail | No work | No work |
 | `(flight and hotel) or package` | Flight succeeds, hotel fails, package wins | Flight | Flight and package |
+| `(flight and hotel) or package` | Flight succeeds, hotel and package fail | Flight | Flight |
 
 **Why.** For a winning `and` both operands contribute. For a winning `or`
 follow the committed choice recursively. Subtract the protected identities
@@ -2137,7 +2173,7 @@ determines how errors are reported (6.4).
 
 | Call | Execution |
 |---|---|
-| `[stock, payment, shipment].compensate()` | All three corrections can overlap. The mixed list uses the widening proposed in 10.3. |
+| `[stock, payment, shipment].compensate()` | All three corrections can overlap. The mixed list uses the widening in 10.3. |
 | `[a, b and c].compensate(f)` | A, B and C can overlap. Preserve `f` under 6.4. |
 
 **Limits inside a handler.** Compensation calls accept no concurrency
@@ -2222,8 +2258,8 @@ For a creation with an attached handler, commit the registration with
 the forward intent before dispatch. Registration on an
 existing handle cannot retroactively protect an earlier dispatch.
 
-**Starting compensation.** Atomically record the compensation request,
-the distinct target identities and all required cancellation requests
+**Starting compensation.** Atomically record the request, the call's
+own operation ID (13.3), the distinct targets and all required cancellation requests
 before dispatching corrections. Serialize this transition with forward
 dispatch and resolution (4.6). A crash cannot leave a recorded compensation
 request without its cancellations. Recovery still checks for late successes.
@@ -2482,8 +2518,8 @@ creates later. A handler can create its own dispatch group (6.7).
 | `timer`, `receive` or `spawn` | No external action in this execution. Arm the timer, register the receive or create the child under the usual rules. The policy does not cross into a child. |
 | An already committed action | Retain its own policy. It occupies no slot in this new group (8.4). |
 
-The examples use fresh external actions A, B and C. Mixed element type
-inference is a separate question (10.3). The limit follows the graph
+The examples use fresh external actions A, B and C. Mixed lists use
+the common handle type in 10.3. The limit follows the graph
 regardless of what the static source type exposes.
 
 **Composition.** Follow the original graph through every level of
@@ -3279,23 +3315,16 @@ when a selection closes. Defer those semantics beyond v0.1. Recovery
 restores the caller's continuation, accepted candidates and corrective
 operation identities (4.9, 6.8).
 
-## Proposed decisions
+## Decisions 10 through 15
 
-The following ADRs give one recommended design for each remaining choice.
-They preserve the user-validated outcomes above. Where a proposal changes
-the existing draft, its rationale and examples describe the intended migration.
+Only [10.2](#adr-102--compare-mixed-numeric-values-without-rounding-the-integer),
+[11.2](#adr-112--destructure-records-by-field-name-in-match-arms) and
+[12.1](#adr-121--construct-records-with-named-arguments) remain proposals.
+The other 14 records in this section are user-validated.
 
-**Highest-impact choices to review first**
-
-| ADR | Recommendation | Main trade-off |
-|---|---|---|
-| [13.2](#adr-132--carry-committed-work-across-successful-parent-closure) | Continue only previously authorized work after success. | The runtime must track delivery even after the parent closes. |
-| [10.2](#adr-102--compare-mixed-numeric-values-without-rounding-the-integer) | Compare direct numeric operands exactly. | Code relying on implicit rounding can take a different branch. |
-| [12.1](#adr-121--construct-records-with-named-arguments) | Use named arguments to construct records. | The grammar becomes simpler, but existing brace constructors need migration. |
-
-| Topic | Proposed ADRs |
+| Topic | ADRs |
 |---|---|
-| [10. Domain types, equality and handle inspection](#10-domain-types-equality-and-handle-inspection) | [10.1](#adr-101--use-nominal-records-for-distinct-domain-values) · [10.2](#adr-102--compare-mixed-numeric-values-without-rounding-the-integer) · [10.3](#adr-103--widen-the-result-type-of-a-handle-without-changing-identity) · [10.4](#adr-104--use-properties-for-observation-and-calls-for-coordination) · [10.5](#adr-105--keep-conversion-diagnostics-separate-from-ordinary-absence) |
+| [10. Domain types, equality and handle inspection](#10-domain-types-equality-and-handle-inspection) | [10.1](#adr-101--use-nominal-records-for-distinct-domain-values) · [10.2](#adr-102--compare-mixed-numeric-values-without-rounding-the-integer) · [10.3](#adr-103--widen-the-result-type-of-a-handle-without-changing-identity) · [10.4](#adr-104--keep-immutable-metadata-fields-and-snapshot-methods) · [10.5](#adr-105--keep-conversion-diagnostics-separate-from-ordinary-absence) |
 | [11. Closed types and pattern matching](#11-closed-types-and-pattern-matching) | [11.1](#adr-111--keep-sealed-groups-closed-and-check-coverage-by-variant) · [11.2](#adr-112--destructure-records-by-field-name-in-match-arms) |
 | [12. Source syntax and parsing](#12-source-syntax-and-parsing) | [12.1](#adr-121--construct-records-with-named-arguments) · [12.2](#adr-122--parse-the-new-operators-without-type-directed-regrouping) |
 | [13. Language semantics and runtime policy](#13-language-semantics-and-runtime-policy) | [13.1](#adr-131--separate-observable-guarantees-from-deployment-choices) · [13.2](#adr-132--carry-committed-work-across-successful-parent-closure) · [13.3](#adr-133--correlate-failures-with-the-operation-that-produced-them) |
@@ -3306,7 +3335,7 @@ the existing draft, its rationale and examples describe the intended migration.
 
 ### ADR 10.1 — Use nominal records for distinct domain values
 
-**Status — Proposed by Codex.**
+**Status — User-validated.**
 
 **Problem.** A payment ID and an order ID can both arrive as strings. A
 transparent alias improves documentation but cannot prevent swapping them.
@@ -3314,18 +3343,20 @@ transparent alias improves documentation but cannot prevent swapping them.
 **Decision.** Preserve the distinction between transparent aliases and nominal
 records. Use a single-field immutable record for a domain value with its own
 identity. Require explicit construction and projection across the boundary.
-The examples use the proposed constructor spelling in 12.1.
 
-```relang
+```relang program
 type OrderId { value: String }
 type PaymentId { value: String }
 type Label = String
 
 fn orderKey(id: OrderId): String = id.value
-let order = OrderId(value: "42")
-let payment = PaymentId(value: "42")
-orderKey(order)
-orderKey(payment)  // Rejected despite the same field shape
+
+fn example(): String {
+    let order = OrderId { value: "42" }
+    let payment = PaymentId { value: "42" }
+    // orderKey(payment)  // Rejected despite the same field shape
+    return orderKey(order)
+}
 ```
 
 **Why.** Making aliases nominal would break existing abbreviations. A new
@@ -3374,46 +3405,49 @@ equality type-checked without implicit elementwise conversion.
 
 ### ADR 10.3 — Widen the result type of a handle without changing identity
 
-**Status — Proposed by Codex.**
+**Status — User-validated.**
 
 **Problem.** A deadline and a request have different outcome types. The
 selection needs a common element type, while each branch still needs its
 original precise result.
 
-```relang
+```relang statements
 let request = fetchUser(id)
 let deadline = timer(30s)
-let inputs = [request, deadline]             // Proposed common element type
+let inputs = [request, deadline]             // One common handle type
 let first = inputs.earliest(1)
 let handles = wait first catch return       // [*(User | Timestamp)]?
-if handles == none {
-    return Unavailable                       // Both failed
+if handles != none {
+    if handles[0] == deadline {
+        return Timeout
+    }
+    return await request                    // !User
 }
-if handles![0] == deadline {
-    return Timeout
-}
-return await request                         // !User
+return Unavailable                          // Both failed
 ```
 
-**Decision.** For a nonempty list literal of handles, infer a handle to the
-normalized union of success types. When all source types are known, also
-form their union. Here the element type is `Awaitable<User | Timestamp, *User | *Timestamp>`.
+**Decision.** For a nonempty list literal of handles, infer a common
+element type whose result is the normalized union of success types. When all source types are known, also
+form their normalized union. Here the element type is
+`Awaitable<User | Timestamp, *User | *Timestamp>`. If any element
+hides its source, keep only the common `*(User | Timestamp)` on that
+path. Annotations cannot recover a hidden source (4.10).
 Permit widening `*A` to `*(A | B)` because clients can read a result but
 cannot write one. Preserve the underlying identities and all metadata.
 Apply the same rule to the inferred handle type produced by the arms of a
 transformation. An empty list needs an expected type.
 
-**Consequences.** This proposal extends the compatible source comparison
-in 4.12 to arbitrary handle types. Equality supplies a Boolean without
-narrowing the list element type. Await the original `request` for `!User`.
-Structural equality of otherwise comparable products, records and collections
-would use identity at handle positions. A handle anywhere in the type still
-prevents transfer across an execution boundary.
+**Equality.** Compare any two handles by logical identity, even with
+different result types or hidden sources. The comparison yields `Bool`
+without narrowing either operand. Await the original `request` for `!User`.
+Structural equality of products, records and collections containing
+handles stays deferred. A handle anywhere in a type still prevents
+transfer across an execution boundary.
 
 **Compensation.** Widening `[stock, payment, shipment]` in 6.7 preserves
 each registration. A handler attached before widening still receives its
 original success type. The list stores handles and can reverse their
-effects without extracting a common payload. The same proposed widening
+effects without extracting a common payload. The same widening
 allows a handler to return `[a and b, c]` when the join and C have
 different result types. Each remains one correction (6.4).
 
@@ -3422,50 +3456,46 @@ identify a winner. Erasing to `Any` would lose exhaustiveness. Widening keeps
 `*(T?)` distinct from `*T?`. An optional handle needs explicit handling before
 it can participate in selection.
 
-### ADR 10.4 — Use properties for observation and calls for coordination
+### ADR 10.4 — Keep immutable metadata fields and snapshot methods
 
-**Status — Proposed by Codex.**
+**Status — User-validated.**
 
-**Problem.** The draft mixes immutable metadata fields with methods such as
-`isSucceeded()` and `resolvedAt()`. A developer inspecting a handle has
-to remember which observations need parentheses.
+**Problem.** A handle's identity stays fixed. An observation such as
+the availability of its result can change after suspension. Readers
+need to know which information a saved value represents.
 
-**Decision.** Use the following read-only properties on any `*T`. Retain
-`cancel()`, `concurrency(n)`, `earliest(...)`, `compensateWith`, `compensate` and
-`compensateLosers` as calls. Keep `wait` and `await` as prefix operators.
-Use `isResolved` for a committed decision, including one whose selected
-handles still have pending outcomes (4.13).
-`Completed` already names successful execution closure.
+**Decision.** Keep immutable metadata as fields. Use read-only methods
+for observations of the current transaction's state on every `*T`.
+None of these reads submits work, processes another event or suspends.
 
-| Property | Type | Meaning |
+| Member | Type | Meaning |
 |---|---|---|
 | `id`, `createdAt` | `String`, `Timestamp` | Stable logical identity and creation time |
-| `isResolved` | `Bool` | A terminal decision exists |
-| `isSucceeded`, `isFailed` | `Bool` | Which kind of outcome exists, both false while pending |
-| `resolvedAt` | `Timestamp?` | Committed resolution time, absent while pending |
-| `data` | `T?` | Successful data when available, `none` during collection or on absence |
-| `failure` | `Failure?` | Failure when resolved unsuccessfully |
+| `isResolved()` | `Bool` | A terminal decision exists |
+| `isSucceeded()`, `isFailed()` | `Bool` | Which decision was recorded, both false while pending |
+| `resolvedAt()` | `Timestamp?` | Committed decision time, absent while pending |
+| `data()` | `T?` | Available success value, `none` during collection or on absence |
+| `failure()` | `Failure?` | Recorded failure, absent otherwise |
 
-```relang
-let ready = task.isResolved
-if ready and task.isSucceeded {
-    use(task.data)
-}
+```relang statements
+let ready = task.isResolved()
+let outcome = await task
+record(task.id, ready, task.isResolved())
 ```
 
-**Why.** Property access reads local state and never starts work. A successful
-optional result and a pending operation can both have `data == none`. Read
-`isSucceeded` to distinguish them. Switching to properties costs a mechanical
-migration from the [draft methods](relang-lifecycle-proposal.md#2-read-only-inspection).
+**Why.** The field spelling distinguishes stable metadata from a fresh
+observation. A successful selection can still be collecting its payload
+(4.13). Use `wait` to identify selected handles and `await` for outcomes.
+`data() == none` alone cannot distinguish pending work from successful
+absence. Coordination operations such as `cancel()` keep their call syntax.
 
-**Durability.** A property read observes the current transaction's state (2).
-If `ready` was false at suspension, recovery preserves that value even if
-the operation has since completed. A fresh read after resumption may differ.
-The read-only spelling by itself never proves purity.
+**Durability.** If `ready` was false at suspension, recovery preserves
+that value. A fresh call after resumption can return true. Snapshot
+reads in a deferred predicate follow the capture rules in 9.3.
 
 ### ADR 10.5 — Keep conversion diagnostics separate from ordinary absence
 
-**Status — Proposed by Codex.**
+**Status — User-validated.**
 
 **Problem.** `data as? User` loses the reason for a mismatch. Returning a
 runtime failure for malformed input would reintroduce a local failure category
@@ -3477,12 +3507,12 @@ diagnostic when known. Omit raw payloads. An optional cast returns only
 absence on mismatch. Use a typed application decoder when callers must handle
 detailed validation issues as data. Defer a general-purpose decoder API.
 
-```relang
+```relang program
 type InvalidProfile { field: String, reason: String }
 fn readProfile(input: Json): User | InvalidProfile {
     return match input as? User {
         user: User -> user
-        none -> InvalidProfile(field: "profile", reason: "Unexpected shape")
+        none -> InvalidProfile { field: "profile", reason: "Unexpected shape" }
     }
 }
 ```
@@ -3496,7 +3526,7 @@ explicitly. An optional cast cannot reconstruct details it discarded.
 
 ### ADR 11.1 — Keep sealed groups closed and check coverage by variant
 
-**Status — Proposed by Codex.**
+**Status — User-validated.**
 
 **Problem.** A new business outcome can invalidate an otherwise reasonable
 two-way decision. A catch-all makes that change invisible. A runtime type
@@ -3507,7 +3537,7 @@ variants. Validate the list against the parent named by each record. Require
 the same visibility, exactly one definition per variant and no external
 extensions. Reserve construction of runtime failures to the runtime.
 
-```relang
+```relang program
 sealed type Decision = Approved | Declined
 type Approved : Decision { reviewer: String }
 type Declined : Decision { reason: String }
@@ -3604,7 +3634,7 @@ Preserve partial arguments across suspension. An object literal such as
 
 ### ADR 12.2 — Parse the new operators without type-directed regrouping
 
-**Status — Proposed by Codex.**
+**Status — User-validated.**
 
 **Problem.** A wait can cover a selection, a trailing predicate and a race
 before reaching a failure handler. Optional indexing and navigation also
@@ -3678,7 +3708,7 @@ starts a new statement.
 
 ### ADR 13.1 — Separate observable guarantees from deployment choices
 
-**Status — Proposed by Codex.**
+**Status — User-validated.**
 
 **Problem.** The same workflow may run against a test adapter and a production
 provider with different quotas, delivery guarantees and timeouts. Source-level
@@ -3716,7 +3746,7 @@ Do not add retry syntax in v0.1.
 
 ### ADR 13.2 — Carry committed work across successful parent closure
 
-**Status — Proposed by Codex.**
+**Status — User-validated.**
 
 **Problem.** ADR 6.2 permits pending external work to continue. The draft's
 live-owner dispatch rule would strand committed work if the parent completed
@@ -3737,6 +3767,7 @@ instruction. No new parent intent can be created after closure.
 | Waiting for a concurrency slot | Preserve every limit. Admit the earliest eligible action with room in all its groups without reopening the owner. |
 | Admitted or unlimited, provably unsent action | Exclude stale senders, then dispatch under the saved identity and all existing reservations if still eligible. |
 | Eligible committed spawn, child creation uncertain | Find or create the same child using parent identity and creation ordinal. |
+| Cancellation precedes child creation | Block fresh creation. Resolve the pending spawn as `FunctionCanceled` once absence and exclusion of stale attempts are durable (6.2). |
 | Child already running | Preserve its lifecycle, any effective deadline and any cancellation already requested. |
 | Already canceled, expired or resolved | Preserve that state. Successful closure never revokes a cancellation or renews a budget. |
 | Possibly sent, outcome unknown | Retain evidence and reconcile. Apply the same safe-repeat test as for a live owner. |
@@ -3769,7 +3800,7 @@ background work without promising exactly-once external delivery.
 
 ### ADR 13.3 — Correlate failures with the operation that produced them
 
-**Status — Proposed by Codex.**
+**Status — User-validated.**
 
 **Problem.** Removing `ValueFailed` leaves no local failure variant that
 needs an absent source. Removing `awaitables()` makes stable correlation even
@@ -3809,7 +3840,7 @@ compatibility handling under 14.2. Never fabricate a source ID.
 
 ### ADR 14.1 — Classify source changes independently of resume compatibility
 
-**Status — Proposed by Codex.**
+**Status — User-validated.**
 
 **Problem.** A program can still parse after an upgrade yet behave differently.
 In particular, changing cancellation on success can cause an existing workflow
@@ -3834,7 +3865,7 @@ of a particular keyword or from the worker currently running the code.
 | `CompensationFailed` joins `Failure` | Recheck exhaustive matches and failure decoders. Preserve the optional original and every correction error. |
 | An older batch operation returned distinct handles in completion order | Use `await inputs.map { fetch(it) }.concurrency(n)` for positional outcomes under a dispatch limit. Review indexing and alias assumptions. Use `earliest` for a temporal selection. |
 | A workflow adds `compensateWith` | Keep the handle and register before dispatch. Review which failure exits should invoke compensation. Never insert an external correction automatically. |
-| Brace construction becomes a named call | Convert only resolved constructors. Leave trailing lambdas, declarations and binding patterns intact. |
+| Failure sources become mandatory | Check persisted failures for an authentic source identity. Refuse incompatible records before resuming or dispatching work (13.3, 14.2). |
 | `and` and `or` lose automatic cancellation on resolution | Identify private races needing cleanup. Cancel pending receives before the next suspension to withdraw them atomically with resumption. Check shared operands first. |
 | Earlier examples compensated lists in reverse order | Split dependent corrections into separate calls in the required order. Check when each call requests cancellation. A limit of one cannot enforce that order. |
 | Terminal policy changes | Inspect abandoned effects on success and decide which require explicit cancellation before returning. |
@@ -3849,7 +3880,7 @@ representative workflow before and after each semantic migration.
 
 ### ADR 14.2 — Pin portable recovery to compatible code and state
 
-**Status — Proposed by Codex.**
+**Status — User-validated.**
 
 **Problem.** Adding a new sealed alternative, moving a suspension point or
 changing the shape of an aggregate failure can invalidate a saved continuation
@@ -3875,8 +3906,8 @@ a partially evaluated traversal (9.1, 9.2). Automatic replay risks
 repeating effects.
 An explicitly supported schema reader may restore a compatible encoding of
 the same semantics. A missing build calls for restoring the original artifact.
-Keep this operational issue outside the workflow failure model. Restoring a compatible worker does not revive a terminal
-execution.
+Keep this operational issue outside the workflow failure model.
+Restoring a compatible worker leaves terminal executions closed.
 
 **Verification.** Follow the [snapshot change policy](Plan/Governance/05-snapshot-rfc-policy.md)
 for changes to persisted fields and invariants. Test older and newer readers,
@@ -3892,7 +3923,7 @@ General migration and repair of a panicked execution remain deferred under 3c.3.
 
 ### ADR 15.1 — Share one diagnostic across CLI and editor
 
-**Status — Proposed by Codex.**
+**Status — User-validated.**
 
 **Problem.** A type error at a selection call can originate several helpers
 away. A parser message or an isolated “invalid predicate” cannot tell a
@@ -3924,7 +3955,7 @@ example illustrates message content and does not allocate a new code.
 
 ### ADR 15.2 — Show inferred behavior and limit automatic edits
 
-**Status — Proposed by Codex.**
+**Status — User-validated.**
 
 **Problem.** A developer reading `load(url)` cannot tell from its spelling
 whether it suspends. A quick fix that inserts `catch return`, a fallback
@@ -3938,6 +3969,8 @@ and inferred collection types. Preserve readable source without an editor.
 | Situation | Suggested feedback |
 |---|---|
 | `var` never reassigned | Count writes from immediate collection lambdas to this binding (9.1b, 9.2). Warn and offer a proven-safe change to `let` only if no writes exist. |
+| Second `compensateWith` on the same operation | Reject a known duplicate and point to the first registration. Suggest one handler returning a list. |
+| `compensateLosers()` on a known non-race or undecided race | Explain the resolved `or` requirement. Suggest observing the race first where applicable. Never introduce a wait automatically. |
 | `spawn { ... }` | Explain that `spawn` requires a named function call. Suggest passing transferable values as explicit arguments (9.1b). |
 | `a ?? b and c` | Show `a ?? (b and c)` and the alternative `(a ?? b) and c`. Ask the developer to choose before regrouping. |
 | `x /? y` with two nonoptional floats | Explain that zero produces an IEEE result and that only absence could yield `none`. |
@@ -3984,7 +4017,7 @@ developer decision. Only offer an automatic edit when its semantics are clear.
 
 ### ADR 15.3 — Explain the outcome of a durable workflow across restarts
 
-**Status — Proposed by Codex.**
+**Status — User-validated.**
 
 **Problem.** A parent reports success while an email remains pending, or a
 timer has won while the workflow appears stuck. A single terminal label does
@@ -4022,35 +4055,35 @@ cannot change the workflow result or erase evidence required for safe recovery.
 
 ## Integration status
 
-This table covers all 56 user-validated records, including the deferral in
-3c.3. Section numbers refer to the [canonical specification](relang-spec-v0.1-canonique.md).
-The final column tracks dependencies on the 17 proposals and unresolved
-boundaries. These entries describe the draft language. Runtime support
-requires separate implementation and conformance testing.
+This table maps the 70 validated records, including the deferral in
+3c.3, to the [canonical specification](relang-spec-v0.1-canonique.md)
+and related contracts. The last column identifies unresolved interactions
+or intentional deferrals. Runtime support requires separate implementation
+and conformance testing.
 
 | ADR | Integrated in | Open dependencies |
 |---|---|---|
 | 1 | §2, §5.1, grammar | None |
 | 2 | §3.1–3.3, §5.1–5.2, §6.1–6.2, §6.10, §9.1 | None |
-| 3a | §6.2, §10.2, grammar | Final precedence (12.2) |
+| 3a | §6.2, §10.2, grammar | None |
 | 3b | §5.1, §6.2 | None |
-| 3b.1 | §4.4, §10.2, grammar | Final type precedence (12.2) |
-| 3b.2 | §5.2, §6.2, §9.1, [failures §4.2](relang-failures-proposal.md#42-handling-failures), grammar | Final grouping (12.2) |
-| 3b.3 | §3.5, §5.1–5.2, §6.2, §10.2, grammar | Line rules (12.2) |
-| 3b.4 | §5.2, §6.2, §7.1, grammar | Final grouping (12.2) |
+| 3b.1 | §4.4, §10.2, grammar | None |
+| 3b.2 | §5.2, §6.2, §9.1, §10.2, [failures §4.2](relang-failures-proposal.md#42-handling-failures), grammar | None |
+| 3b.3 | §3.5, §5.1–5.2, §6.2, §10.2, grammar | None |
+| 3b.4 | §5.2, §6.2, §7.1, grammar | None |
 | 3c.1 | §3.6, §7.1 | None |
 | 3c.2 | §3.6, §4.1, §4.3, §4.7 | None |
-| 3c.2.1 | §4.1, grammar | Final precedence and line rule of `-?` (12.2) |
+| 3c.2.1 | §4.1, §10.1–10.2, grammar | None |
 | 3c.2.2 | §4.1, §4.3, §4.7, §5.1 | None |
 | 3c.2.3 | §4.3, §10.2, grammar | None |
-| 3c.2.4 | §4.7, grammar | None |
+| 3c.2.4 | §4.7, §10.1–10.2, grammar | None |
 | 3c.2.5 | §3.6, §12 | None |
 | 3c.2.6 | §10.2, grammar | None |
 | 3c.3 | §3.5, §3.6, §12 | None. Repair stays deferred. |
 | 3c.4 | §6.7, §7.1 | None |
 | 3c.5 | §3.5, §9.2 | None |
-| 4.1 | §6.4, §6.8 | Mixed lists for success thresholds (10.3) |
-| 4.2 | §4.7, §6.2–6.4, §6.8 | Broader comparisons between unrelated handles (10.3) |
+| 4.1 | §6.1, §6.4, §6.8 | None |
+| 4.2 | §4.7, §6.2–6.4, §6.8 | None |
 | 4.3 | §6.8 | None |
 | 4.4 | §6.6–6.8, §6.10, §9.1–9.2 | None. R1 closed. |
 | 4.5 | §6.4, §6.7, §6.10 | None |
@@ -4059,54 +4092,63 @@ requires separate implementation and conformance testing.
 | 4.8 | §3.2, §6.8 | None |
 | 4.9 | §5.2, §6.8, §9.1 | None |
 | 4.9a | §5.1–5.2, §6.8 | None |
-| 4.10 | §4.4, §6.1, §6.3–6.4, §10.2, grammar | Mixed list inference (10.3) |
+| 4.10 | §4.4, §6.1, §6.3–6.4, §10.2, grammar | None |
 | 4.11 | §6.2, §6.7–6.8, §6.10, §9.1–9.2, grammar | None. R3 closed. |
 | 4.12 | §4.7, §6.3–6.4, §6.8, §9.2 | None. R3 closed. |
-| 4.13 | §6.1–6.4, §6.8, §9.1, §10.2, grammar | Final grouping (12.2) |
+| 4.13 | §6.1–6.4, §6.8, §9.1, §10.2, grammar | None |
 | 5.1 | §5.1, §6.1, §9.1 | None |
 | 5.2 | §5.1 | None |
 | 6.1 | §6.7 | None |
-| 6.2 | §6.7, §6.10, §9.1–9.2 | Dispatch, recovery and build retention after successful closure (13.2, 14.2) |
-| 6.3 | §5.2, §6.9–6.10, §9.1 | Mixed correction lists (10.3), overlapping registrations |
-| 6.4 | §6.9, §7.1, [failures §4.9](relang-failures-proposal.md#49-compensation-failures) | Diagnostic presentation (15.2) |
+| 6.2 | §3.4, §6.7, §6.10, §9.1–9.2 | None |
+| 6.3 | §3.6, §5.2, §6.9–6.10, §9.1, §10.3 | Registration on both a composite and a member |
+| 6.4 | §6.9, §7.1, [failures §4.9](relang-failures-proposal.md#49-compensation-failures), §10.3 | None |
 | 6.5 | §6.9, §6.10, §9.1 | Late child effects after a spawn timeout |
-| 6.6 | §6.4, §6.9 | Calls before resolution or on a non-race handle, protection inside a winning selection |
-| 6.7 | §6.9–6.10, §10.1, §12 | Heterogeneous handle lists (10.3). Shared limits across handlers are deferred. |
-| 6.8 | §3.2, §6.10, §9.1, §9.2 | Compatibility of saved handler state (14.2) |
+| 6.6 | §3.6, §6.4, §6.9, §9.1 | Protection inside a winning `earliest` selection |
+| 6.7 | §6.9–6.10, §10.1, §12 | Shared limits across handlers are deferred. |
+| 6.8 | §3.2, §6.10, §9.1, §9.2 | None |
 | 7.1 | §6.3 | None |
 | 7.2 | §6.3 | None |
 | 7.3 | §7.1, [failures §2.3](relang-failures-proposal.md#23-composite-causes) | None |
 | 8.1 | §5.2, §6.2, §6.10, §11–12 | None. R4 closed with 8.2–8.5. |
-| 8.2 | §6.1, §6.8–6.10 | Mixed element types (10.3) |
-| 8.3 | §3.2, §6.7, §6.10, §9.1–9.2 | Delivery after successful closure (13.2) |
-| 8.4 | §5.2, §6.10, §9.1 | Diagnostic presentation (15.2) |
+| 8.2 | §6.1, §6.8–6.10 | None |
+| 8.3 | §3.2, §6.7, §6.10, §9.1–9.2 | None |
+| 8.4 | §5.2, §6.10, §9.1, §10.3 | None |
 | 8.5 | §3.2, §3.6, §6.3, §6.10, §9.1–9.2 | None |
-| 9.1 | §3.1–3.3, §5.2, §6.2, §6.10, §9.1 | Diagnostic presentation (15.2) |
-| 9.1a | §5.1–5.2, §6.2, §6.7–6.9, §9.1, §10.2 | Diagnostic presentation (15.2) |
+| 9.1 | §3.1–3.3, §5.2, §6.2, §6.10, §9.1, §10.3 | None |
+| 9.1a | §5.1–5.2, §6.2, §6.7–6.9, §9.1, §10.2 | None |
 | 9.1b | §3.2, §4.6, §5.1–5.2, §6.1, §9.1, grammar | None |
-| 9.2 | §3.1–3.3, §5.1–5.2, §6.2, §6.7–6.10, §9.1–9.2, §10.2 | Diagnostic presentation (15.2) |
-| 9.3 | §3.1–3.2, §5.1–5.2, §6.8–6.9, §9.1–9.2 | Diagnostic presentation (15.1–15.2). Independently suspending callbacks are deferred. |
-
-The specification keeps the draft's rule where a proposal would change it without
-blocking a validated decision. This applies to mixed numeric comparison (10.2),
-status methods such as `isSucceeded()` (10.4), brace constructors (12.1) and the
-optional `FailureMeta.sourceId` (13.3).
+| 9.2 | §3.1–3.3, §5.1–5.2, §6.2, §6.7–6.10, §9.1–9.2, §10.2, §10.3 | None |
+| 9.3 | §3.1–3.2, §5.1–5.2, §6.8–6.9, §9.1–9.2, §10.3 | Independently suspending callbacks are deferred. |
+| 10.1 | §4.5, §4.7 | Constructor spelling (12.1) |
+| 10.3 | §4.3, §4.7, §6.1–6.2, §6.8–6.10 | Structural equality with embedded handles is deferred. |
+| 10.4 | §6.3, §6.7 | None |
+| 10.5 | §3.6, §4.7 | General decoder API is deferred. |
+| 11.1 | §4.4–4.5, §7.1, §10.3 | Named field patterns (11.2) |
+| 12.2 | §10.1–10.2, grammar | None |
+| 13.1 | §6.10, §9.1–9.4 | None |
+| 13.2 | §3.4–3.5, §6.7, §9.2 | Late child effects after a spawn timeout |
+| 13.3 | §7.1, §9.1, [failure invariants](relang-failures-proposal.md#24-invariants-normative) | None |
+| 14.1 | §3.4, migration table in 14.1 | None |
+| 14.2 | §3.2–3.4, §9.1–9.2 | General state migration is deferred. |
+| 15.1 | §10.3, [diagnostics plan](Plan/S11-diagnostics-devexp.md) | None |
+| 15.2 | §5.2, §6.9–6.10, §10.3 | None |
+| 15.3 | §3.5, §9.3–9.4 | None |
 
 ## Integration checklist
 
-The following checks connect the proposed ADRs to the user-validated behavior.
-They describe future specification and implementation work.
+**Six remaining questions.** The first three are proposals. Existing
+v0.1 rules stay in force until a decision changes them.
 
-**Open integration questions.** Define how to handle a second registration
-through an alias and a handler on a composite whose members already have
-handlers. Specify how `compensateLosers()` behaves on a non-race handle
-or before a race resolves. For a winning `earliest` branch, specify which
-inputs to protect, including pending acceptances and impossible quorums.
-The winning handle alone cannot settle this policy. These cases are outside
-the decisions in 6.3–6.8.
-Define the resolution of a spawn canceled before child creation. If a
-child succeeds after the parent has recorded `FunctionTimedOut`, identify
-who reconciles its effects without changing the parent handle's outcome.
+| Topic | Question left open |
+|---|---|
+| [10.2](#adr-102--compare-mixed-numeric-values-without-rounding-the-integer) | Compare `Int` and `Float` exactly or keep promotion to `Float`? |
+| [11.2](#adr-112--destructure-records-by-field-name-in-match-arms) | Add named field bindings to record patterns in `match`? |
+| [12.1](#adr-121--construct-records-with-named-arguments) | Replace brace construction with named calls? |
+| 6.3, 6.5 | How should a registration on a composite interact with registrations on its members? These are distinct operations. |
+| 6.6 | Which inputs does a winning `earliest` protect during `compensateLosers()`, including pending acceptances and impossible quorums? |
+| 6.5, 13.2 | Who reconciles child effects after `FunctionTimedOut`? The parent's recorded outcome stays final. |
+
+**Verification scenarios.** Use these checks for the validated contracts.
 
 | Exercise | Expected observation | ADRs |
 |---|---|---|
@@ -4138,7 +4180,9 @@ who reconciles its effects without changing the parent handle's outcome.
 | Hide a wait inside a helper that returns a corrective handle | Reject the inline call, including through a fallback or nested `map`. Accept a named child with transferable arguments. Only the child can suspend inside the correction. | 2, 6.3, 9.3 |
 | Move a status test into a helper and read a captured pending handle | Allow snapshot reads even through an immediate traversal. Then add an external call to the helper and report its path from `earliest`. | 4.9, 9.2–9.3, 15.1 |
 | Race two different result types and recover before extracting the result | The winning handle retains its identity and the precise original remains usable. | 4.2, 10.3–10.4 |
-| Add a sealed variant and reorder fields | Report missing variants. Named construction and field patterns preserve unaffected meanings. | 11.1–12.1 |
+| Add a sealed variant and recompile a `match` without a wildcard | Report the missing variant. Verify that a group arm still covers every variant of the group. | 11.1, 15.1–15.2 |
+| Decode a record with an invalid nested field | A strict cast reports the field path and kinds without the payload. The optional cast yields only `none`. | 3c.2.4, 10.5 |
+| Widen a list of request and timer handles, then hide one source | Keep the union of success types in both cases. Only the fully visible list retains the source union. Both preserve identity and methods. | 4.10, 10.3–10.4 |
 | Use `!User?` and `User? \| Failure` interchangeably | Both require the same match coverage. `catch return` preserves `none` and propagates the original failure. | 3a, 3b, 3b.1, 3b.3, 11.1 |
 | Compare `catch default`, `catch guestProfile()` and `catch none` | Resolve `default` as a binding. Only failure calls the helper in the second form. The last expression yields an optional. | 3b.2–3b.3, 12.2 |
 | Resume `await a catch await b catch return` during the fallback | Reuse the backup handle. If it fails, return its failure exactly as `catch { f -> return f }` would. | 3b.2–3b.3, 6.1–6.2, 12.2 |
@@ -4163,6 +4207,9 @@ who reconciles its effects without changing the parent handle's outcome.
 | Compensate `[a, b and c]` with A pending and B and C successful | Request cancellation of A immediately. B and C can overlap while A is pending. Correct A if it succeeds late. | 6.4–6.7, 10.3 |
 | Compensate two bookings using the handler in 6.7 | Each handler limits its three actions to two at a time. Restore both groups independently after a crash. A forward limit of one never serializes the corrections. | 6.7–6.8, 8.2–8.5 |
 | Call `payment.compensate()` then `(shipment and insurance).compensate()` | The second call requests cancellation only after the first settles. Pass failures between calls to retain both aggregates. | 2, 5.2, 6.4, 6.7, 12.2 |
+| Register twice through aliases and repeat after recovery | Reject a known duplicate or panic before replacing a stored handler. A repeat compensation call still reuses its corrections. | 6.3, 6.8, 15.2 |
+| Call `compensateLosers()` on a primitive, a pending race and a settled race | Diagnose the first two statically when provable, otherwise panic before targeting work. Only the third can enter compensation. | 6.6, 15.2 |
+| Cancel a spawn before child creation and crash at commit | Exclude stale creators, preserve one `FunctionCanceled` with the spawn ID, and never create a child. Also test creation winning and a prior timeout. | 6.2, 13.2–13.3 |
 | Crash at the start of compensation with a pending alias and an unregistered sibling | Restore the call and its cancellation requests atomically. Target the alias once and leave the unregistered sibling alone. | 4.6–4.7, 6.5, 6.8 |
 | Crash after sending a refund, then retry through an alias | Reconcile the original corrective ID. Never issue a fresh refund because a reply is missing. Closure cannot start an unused handler. | 3c.5, 6.8, 13.1–13.3, 14.2 |
 | Crash before or after a notification send at successful closure | Preserve the parent's result. Distinguish safe dispatch from uncertain delivery. | 6.2, 13.1–13.2, 15.3 |

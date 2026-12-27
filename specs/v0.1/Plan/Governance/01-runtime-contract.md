@@ -21,12 +21,16 @@ format must preserve their meaning across serialization.
    Restore the current invocation, index, partial results and cached sort keys.
 2. Encode the concrete variant of the sealed `Failure` type and its declared fields.
    - Every variant carries `meta` with `id`, `sourceId`, `failedAt` and `execution`.
+     `sourceId: String` identifies the originating operation, including the
+     parent-side spawn or compensation call. Inline forwarding preserves
+     every field. Keep nested sources and failure IDs across wrappers.
      The `ExecutionRef` includes `executionId`, `functionName` and `parentExecutionId`.
    - `FunctionFailed` and `AndFailed` embed one failure in `cause`. `OrFailed`
      embeds one per operand in `causes`. Reject cyclic trees.
    - For `CompensationFailed`, preserve the optional original and nonempty
      source-ordered errors. Validate the forward IDs and complete failure
-     causes, including nested compensation failures.
+     causes, including nested compensation failures. Allow repeated forward
+     IDs for distinct failed corrections declared by the same handler.
    - Preserve `FunctionPanicked.panicId`. Store a panicked execution's own
      terminal record separately from `Failure`.
    - Validate each `ActionFailed.actionError` against its `actionType` on write and read.
@@ -49,8 +53,8 @@ format must preserve their meaning across serialization.
    any resumed caller's cancellation requests. Keep slots across attempts
    and reconciliation. Preserve limits on work surviving successful closure.
    Retain the recovery data needed for pending operations, including their
-   stable identities, original arguments, effective retry policy, attempt
-   records, timer deadlines and signal deliveries. Before an unprotected
+   stable identities, original arguments, binding versions, saved budgets,
+   effective retry policy, attempt records, timer deadlines and signal deliveries. Before an unprotected
    redispatch, persist evidence that every earlier attempt had no effect
    and cannot still take effect, including delayed requests and stale sends.
    A negative provider lookup alone leaves the outcome uncertain.
@@ -58,12 +62,19 @@ format must preserve their meaning across serialization.
    On restore, keep the workflow suspended until every uncertain operation
    requiring reconciliation has cleared. Retain the evidence after host
    cancellation without reopening a closed execution.
+   Commit the eligible surviving intents with `Completed`. Recover their
+   queue positions, delivery evidence and policies without reopening the
+   parent. Keep their status observable even after ordinary logs expire.
    Record a spawn deadline and its parent-side resolution independently
    of the child's terminal state. If the deadline wins, durably request
-   child cancellation in the same commit.
+   child cancellation in the same commit. If cancellation prevents child
+   creation, persist the exclusion of stale attempts and `FunctionCanceled`
+   on the pending spawn together. Reconcile uncertain creation by identity.
 4. Commit a creation-time `compensateWith` registration with the original
    intent. Persist the handler reference, required values and operation ID.
-   At compensation entry commit the target set, winner exclusions, source
+   Enforce a single registration per logical operation, including aliases.
+   Check the resolved `or` precondition before loser-only compensation.
+   At entry commit the call ID, target set, winner exclusions, source
    order, original failure and all required cancellation requests together.
    Preserve per-target progress, ordered corrective handle IDs and results. Store
    groups created inside a handler with ordinary dispatch state (item 3).
@@ -80,10 +91,35 @@ format must preserve their meaning across serialization.
   host resources and other process-local objects.
 - Retain the original build and bindings until surviving intents no longer depend on them.
 - Round-trip each variant, nested spawned failures and aggregates with reordered
-  completion. Reject missing composite identifiers and invalid family/error pairs.
+  completion. Reject missing source identifiers and invalid family/error pairs.
 - At root and child boundaries, round-trip a directly returned failure and
   a propagated failure as `Failed(f)`, and a list containing that failure as
   `Completed([f])`. Check the child and its parent's handle independently.
 - Test reading older and newer formats. After S2, document schema changes in a
   short RFC with migration or explicit refusal tests. Apply the
   [snapshot RFC policy](05-snapshot-rfc-policy.md) from S6.
+
+## Snapshot RFC for failure sources and recovery
+
+**Scope.** This is a specification change for the planned snapshot format.
+The runtime implementation must supply reader and restart test results
+under the [snapshot RFC policy](05-snapshot-rfc-policy.md).
+
+**Change.** To correlate failures after recovery, change `FailureMeta.sourceId`
+from `String?` to `String`, including nested failures. Persist the call ID
+for each compensation, allow multiple failed corrections per forward ID
+and keep one handler association per operation. Preserve the evidence
+for pre-creation cancellation and the surviving intents specified above.
+
+**Compatibility.** Include language semantics and linked signatures in
+`codeVersion`. Version the persisted format separately. Before dispatch,
+refuse an unsupported encoding or missing source identity, retaining the
+original state. Never derive a source from the failure ID. An older reader
+must refuse an unsupported newer format even for the same entry point.
+
+**Verification and rollout.** Exercise both reader directions, including
+an absent nested source, and the [restart scenarios](03-golden-resume-tests.md#scenarios-and-checks)
+for cancellation, correction failures and successful closure. Deploy matching
+readers and bindings before routing new executions to a new writer. On
+rollback route new starts to the previous build. Keep each matching build
+available for existing executions and outstanding intents until they settle.

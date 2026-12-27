@@ -38,16 +38,20 @@ OUT:
 4. Request best-effort cancellation of pending children when the owner fails,
    is canceled or panics. Let them continue after successful completion.
    Preserve the first terminal outcome. Keep earlier cancellations and deadlines in force.
-   Track [open spawn boundaries](../design-decisions.md#integration-checklist) separately,
-   including cancellation before creation and success after parent-side timeout.
+   Serialize cancellation with creation. Resolve a pending spawn as `FunctionCanceled`
+   once the runtime has durably excluded any child and blocked stale creators.
+   Reconcile uncertain creation by identity. If the child exists, request cancellation.
+   [Responsibility for late effects](../design-decisions.md#integration-checklist) after
+   `FunctionTimedOut` remains open.
 5. Add version metadata:
-   - `codeVersion` attached to execution,
+   - `codeVersion` covering compiled modules, linked action signatures and language semantics,
    - `stateVersion` on snapshot.
 6. On resume:
    - retain the original build and bindings while live executions or surviving work require them,
    - restore only the original compiled module set with supported state,
    - refuse mismatches with `IncompatibleCode` and leave saved state unchanged.
-7. Expose lifecycle state and version through the host's `describe` operation.
+7. Expose state, version, committed decisions and outstanding work separately in
+   [runtime diagnostics](../relang-spec-v0.1-canonique.md#94-runtime-diagnostics).
 
 ## Explicit Error Management and DevEx Tasks
 
@@ -80,7 +84,9 @@ OUT:
 - parent spawn child failure -> `FunctionFailed` wrapper.
 - parent->child->grandchild chain preserves cause.
 - no duplicate child after a scheduler retry.
-- cancellation of an execution yields `FunctionCanceled` to its parent.
+- effective child cancellation resolves a pending spawn with `FunctionCanceled`.
+- cancel before creation and crash at commit. A stale launch cannot create the child.
+  Preserve the spawn source ID and any earlier timeout.
 - unsuccessful owner closure requests cancellation of previously unawaited children.
 - successful owner closure leaves them running.
 - parent spawn child panic -> `FunctionPanicked`, with the child still `Panicked`.

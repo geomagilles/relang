@@ -21,6 +21,19 @@ type User {
 
 A record declaration introduces a distinct type. Each field has a declared type and an immutable value. An omitted field takes its declared default, or `none` if optional and no default is specified. Omitting a required field is a compile error. Update a record by constructing a new value with the desired fields. Two record types with identical fields remain distinct.
 
+A transparent alias still accepts its underlying type. Use a single-field record when accidentally swapping IDs would be a programming error.
+
+```relang program
+type Label = String
+type OrderId { value: String }
+type PaymentId { value: String }
+
+fn orderId(raw: String): OrderId = OrderId { value: raw }
+fn orderKey(id: OrderId): String = id.value
+```
+
+`orderKey` rejects a `PaymentId`. A record keeps its field on the wire. Extract `id.value` when an adapter expects a string.
+
 ### 2.2 Sealed groups
 
 ```relang program
@@ -29,7 +42,7 @@ type Authorized : PaymentStatus { authId: String }
 type Declined : PaymentStatus { reason: String }
 ```
 
-The header enumerates every variant. Declare each listed record exactly once in the same module and name its parent after `:`. Unlisted variants and extensions in another module are compile errors. This relationship provides a closed set for exhaustive matching. General inheritance is outside v0.1.
+The header enumerates every variant. Declare each listed record exactly once in the same module with the same visibility and name its parent after `:`. Unlisted variants and extensions in another module are compile errors. This relationship provides a closed set for exhaustive matching. General inheritance is outside v0.1.
 
 ```relang statements
 match status {
@@ -118,6 +131,8 @@ fn sameOperation(a: *Timestamp, b: *Timestamp): Bool {
 The full type `Awaitable<T, S>` pairs the success type `T` with a direct selection `S`. For `h` of that type, `wait h` yields `!S` and `await h` yields `!T`. A primitive producing `T` infers `Awaitable<T, *T>`. With `a: *A` and `b: *B`, a join has type `Awaitable<A & B, *A & *B>` and a race has type `Awaitable<A | B, *A | *B>`. Any `earliest` form on `[*T]` has type `Awaitable<[!T]?, [*T]?>`.
 
 A binding or signature using `*T` hides `S`. Applying `wait` to that binding is a static error. Inference and explicit full signatures can preserve the source contract. See [ADR 4.10](design-decisions.md#adr-410--type-awaitables-by-result-and-source). Keep the original handles to inspect unsuccessful branches.
+
+A list of `Awaitable<A, S>` and `Awaitable<B, R>` infers `[Awaitable<A | B, S | R>]`. Normalize each union separately. If one input hides its source, infer `[*(A | B)]`. Apply the same rule to a transformation with handle-valued branches. Widening preserves operation IDs and registrations. A precise alias retains its original type. See [mixed lists](relang-spec-v0.1-canonique.md#61-effect-boundary).
 
 ## 5. Structural equality
 

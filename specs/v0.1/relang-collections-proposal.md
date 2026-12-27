@@ -19,6 +19,15 @@ let users: [User] = []
 let mixed: [Int | String] = [1, "two"]
 ```
 
+For handles, infer a common success type by taking the union of the possible results. Keep the union of source types when every source is visible. This applies to list literals and to handle-valued branches in a transformation. See [handle inference](relang-spec-v0.1-canonique.md#61-effect-boundary).
+
+```relang statements
+let tasks = [stock, payment, shipment]
+tasks.compensate() catch return
+```
+
+The three operations can produce different types. Each registration keeps its original input type and the list preserves the same handles. Repeating an alias preserves its list position but never duplicates its correction.
+
 ## 3. Basic operations
 
 ### 3.1 Size and emptiness

@@ -32,7 +32,8 @@ OUT:
 
 1. Implement the sealed `Failure` variants, `FailureMeta` and `ExecutionRef`.
 2. Validate the [failure invariants](../relang-failures-proposal.md), including
-   source IDs for `AndFailed` and `OrFailed`, acyclic causes and nonempty correction errors.
+   required `meta.sourceId` on every failure, acyclic causes and nonempty correction errors.
+   Allow multiple failed corrections with the same forward ID. Preserve nested metadata.
 3. Normalize `!T` to `T | Failure` before type checking. Infer or check the alternative.
    - Implement lazy fallback expressions and `catch { f -> ... }`. Save the selected branch on suspension.
    - Resolve `catch return` and `catch { f -> return f }` to the same enclosing `fn` through nested immediate collection lambdas, including a `find` inside a `reduce`. A named helper keeps its own target. Reject returns crossing deferred predicates or compensation handlers ([ADR 9.1a](../design-decisions.md#adr-91a--let-return-in-map-exit-the-enclosing-function)).
@@ -44,6 +45,7 @@ OUT:
    - Resolve `or` with the first success or `OrFailed` when all branches fail.
    - Preserve pending operands, including queued actions. Implement explicit `cancel()` through the composite graph.
    - Infer `Awaitable<T, S>` with direct operands. Reject `wait` after a `*T` annotation hides the source. Keep `await` valid.
+   - Widen mixed handle results in lists and transformations. Preserve the source union only when every source is visible. Compare direct handles by identity across result types. Keep structural equality of data containing handles disabled.
    - Implement `wait h` as `!S` and `await h` as `!T`. Check `await (wait h)` including stored failures, products and optional selections. Preserve `catch return` as an early function exit with the original failure.
    - Implement `await tasks` in input order and `earliest` with [identity, order and threshold rules](../relang-spec-v0.1-canonique.md#68-selecting-from-a-list).
    - Count successes by default, resolving a shortfall as soon as certain. Record the predicate at construction. Evaluate every unaccepted handle at activation and on each subsequent event while open. Record each first acceptance and decide shortfall after the final pass.
@@ -57,11 +59,12 @@ OUT:
 7. Implement the [signal contract](../relang-signals-proposal.md), including
    durable acceptance, deduplication and buffering. Commit each delivery
    with the resumed step and any receive withdrawals before the next match.
-8. Read status locally. Preserve live observations at the next suspension.
+8. Read immutable `id` and `createdAt` fields and [status methods](../relang-lifecycle-proposal.md#2-read-only-inspection) locally. Preserve live observations at the next suspension.
 9. Implement [explicit compensation](../relang-spec-v0.1-canonique.md#69-explicit-compensation).
    - Check the [deferred callback contracts](../design-decisions.md#adr-93--check-effects-through-helpers-and-captured-values) through inline helpers, fallbacks and nested traversals. Both callbacks require immutable captures and must finish without suspension. Only a compensation handler may enqueue work.
    - Accept `*U` or `[*U]` as the handler result. Preserve the receiver's type. Observe each returned correction directly. Warn about known fail-fast joins in either form, without expanding them or rejecting them.
-   - Register on the original identity. Atomically request cancellation of pending registered targets.
+   - Permit one registration per logical operation. Require a resolved `or` at entry to `compensateLosers()`. Reject provable violations at compile time. Otherwise check at runtime and panic before changing registrations or targeting effects.
+   - Persist the compensation call's own operation ID. Atomically request cancellation of pending registered targets.
    - Protect shared winners for loser-only requests. Correct successes in parallel as they resolve.
    - Reject a concurrency argument on compensation calls during signature checking. Allow `concurrency(n)` inside a handler on the actions it creates. Persist each ordinary dispatch group independently.
    - Persist ordered corrective handles per target, including an empty result. Order errors by forward target and then by first list position. Preserve explicit sequencing.
