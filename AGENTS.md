@@ -10,7 +10,10 @@ When working from the root, see [doc-writer](relang-docs/.claude/skills/doc-writ
 and [relang-designer](relang-docs/.claude/skills/relang-designer/SKILL.md) for language design.
 
 Use `$compliance` for a read-only audit and `$baseline` to repair the current language.
-Use `$roadmap` to sequence features, `$feature-plan` to plan one and `$feature` to deliver one.
+Use `$roadmap` to sequence features, `$feature-plan` to plan one and `$feature` to implement one.
+Use `$deliver next` or `$deliver <ID>` for one planned increment through independent review,
+full verification, commit, push and a pull request. Wait for human review, address feedback
+from all reviewers and repeat until the discussion is clear. Stop before merging.
 Use `$roadmap-audit` to review the sequence, `$roadmap-audit full` for independent reviews and
 `$roadmap-audit fix` to repair planning records and record the audit under `development/audits/`.
 Use `$conformance`, `$durability`, `$runner`, `$native` and `$tooling` for focused work.
