@@ -10,7 +10,12 @@ When working from the root, see [doc-writer](relang-docs/.claude/skills/doc-writ
 and [relang-designer](relang-docs/.claude/skills/relang-designer/SKILL.md) for language design.
 
 Use `$compliance` for a read-only audit and `$baseline` to repair the current language.
-Use `$roadmap` to sequence features, `$feature-plan` to plan one and `$feature` to deliver one.
+Use `$roadmap` to sequence features, `$feature-plan` to plan one and `$feature` to implement one.
+Use `$deliver next` or `$deliver <ID>` for one planned increment through independent review,
+full verification, commit, push and a pull request. Wait for human review, address feedback
+from all reviewers and repeat until the discussion is clear. Stop before merging.
+Use `$roadmap-audit` to review the sequence, `$roadmap-audit full` for independent reviews and
+`$roadmap-audit fix` to repair planning records and record the audit under `development/audits/`.
 Use `$conformance`, `$durability`, `$runner`, `$native` and `$tooling` for focused work.
 Use `$verify full` to check the whole repository. Use `$skill-audit` to review the skills themselves.
 Use `$dev-status` for current progress and `$spec-diff` for target changes. Both are read-only.
@@ -31,6 +36,11 @@ before committing and at completion. Inspect tools for unintended writes first. 
 copy outside the worktree. Preserve pre-existing and concurrent edits. On a mismatch, investigate
 and report it without reverting anyone's work. Exclude specification changes from development commits.
 Before pushing and at completion verify each new commit and the PR range independently.
+Run `python3 -B .claude/skills/spec-diff/scripts/spec_history.py <base>` against the fetched target.
+Ordinary commits must match their parent under `specs/`. For a merge already in history, compare
+its specification tree with the unique merge base of that commit and the target.
+This historical check never authorizes a merge that writes to the protected checkout or index.
+Report a conflict that requires such writes as a blocker for the maintainer.
 Run `git diff --exit-code <base>...HEAD -- specs/` using the actual target branch. Stop on any
 unexpected specification change. The fingerprint alone cannot establish a clean branch history.
 

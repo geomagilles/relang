@@ -1,0 +1,7 @@
+# 043 — Competing child deadlines and cancellation
+
+- [ ] Start from [DurableWorkerTest](../../../relang-core/src/test/java/com/relang/nodes/DurableWorkerTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
+- [ ] Persist one parent-handle resolution and independent child terminal evidence. Test deadline recovery and stale completion after owner closure.
+- [ ] Crash after the deadline commit but before sending cancellation. Observe a late child panic independently. The parent keeps its timeout. Repeat with cancellation winning before creation and verify no stale creator can start work.
+- [ ] Run `./gradlew :relang-core:test --tests '*.DurableWorkerTest'` and the new focused tests.
+- [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).

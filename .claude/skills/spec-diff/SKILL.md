@@ -33,4 +33,11 @@ The [specification fingerprint helper](scripts/spec_state.py) is for checking wo
 preservation during write workflows in an existing checkout. It includes the committed specification
 tree, index entries, tracked and non-ignored untracked paths, file modes, contents and symlink targets.
 It ignores timestamps and ignored untracked files. Use Git revisions for historical comparisons.
+
+For publication checks, run `python3 -B .claude/skills/spec-diff/scripts/spec_history.py <base>`
+against the fetched PR target. The [history helper](scripts/spec_history.py) compares each ordinary
+commit with its parent and each merge with its unique merge base with the target at that point.
+It then checks the aggregate PR diff. This accepts the exact specification tree inherited from
+the target while detecting branch edits even when later reverted. Missing history or multiple
+merge bases require investigation. Neither helper changes the checkout.
 Run `python3 -B -m unittest discover -s .claude/skills/spec-diff/scripts` for regression tests.
