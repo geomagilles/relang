@@ -97,7 +97,8 @@ final class LspCodeActionMapper {
             var last = position(end);
             var tokenStart = position(location.getAsJsonObject("start"));
             var tokenEnd = position(location.getAsJsonObject("end"));
-            if (first == last) return tokenStart <= first && first < tokenEnd;
+            // A caret just after typing the duplicate belongs to it. Selections stay half-open.
+            if (first == last) return tokenStart <= first && first <= tokenEnd;
             return first < last && first < tokenEnd && tokenStart < last;
         } catch (IllegalArgumentException ignored) {
             return false;

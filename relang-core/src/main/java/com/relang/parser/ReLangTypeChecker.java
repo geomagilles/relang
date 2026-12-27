@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiFunction;
 
 /**
  * Static type checker for ReLang, implemented as an ANTLR visitor.
@@ -534,8 +535,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 var type = visit(value);
                 intInputs.write(param.declarationRange(), value);
                 if (!fitsSlot(type, param.type())) {
-                    addError(mismatchSite(value, param.type()),
-                            TypeDiagnostics.declaredAssignmentMismatch(param.type(), type));
+                    addMismatch(value, param.type(), TypeDiagnostics::declaredAssignmentMismatch, List.of());
                 }
             }
             currentScope.defineParameter(param.name(), param.type(), param.declarationRange());
@@ -566,23 +566,22 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (expected instanceof ReLangType.UnknownType || actual instanceof ReLangType.UnknownType) return;
         if (expected == null) return; // should not happen after inference, but guard
         if (!fitsSlot(actual, expected)) {
-            addError(mismatchSite(ctx, expected), TypeDiagnostics.returnTypeMismatch(expected, actual));
+            addMismatch(ctx, expected, TypeDiagnostics::returnTypeMismatch, List.of());
         }
     }
 
     private record Mismatch(ParserRuleContext value, ReLangType expected) {}
 
-    private void addError(Mismatch mismatch, TypeDiagnostics.Spec diagnostic) {
-        addError(mismatch, diagnostic, List.of());
-    }
-
-    private void addError(Mismatch mismatch, TypeDiagnostics.Spec diagnostic, List<DiagnosticNote> notes) {
-        var actual = types.get(mismatch.value());
-        if (actual != null && (!actual.displayName().equals(diagnostic.actual())
-                || !mismatch.expected().displayName().equals(diagnostic.expected()))) {
-            diagnostic = TypeDiagnostics.componentMismatch(mismatch.expected(), actual);
-        }
-        addError(mismatch.value(), diagnostic, notes);
+    private void addMismatch(ParserRuleContext value, ReLangType expected,
+                             BiFunction<ReLangType, ReLangType, TypeDiagnostics.Spec> describeSlot,
+                             List<DiagnosticNote> notes) {
+        var site = mismatchSite(value, expected);
+        var actual = types.get(site.value());
+        // Branches still supply the original slot. Only lists and products change its target type.
+        var diagnostic = expected.equals(site.expected())
+                ? describeSlot.apply(expected, actual)
+                : TypeDiagnostics.componentMismatch(site.expected(), actual);
+        addError(site.value(), diagnostic, notes);
     }
 
     private Mismatch mismatchSite(ParserRuleContext value, ReLangType expected) {
@@ -1104,9 +1103,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
             if (!fitsSlot(argType, paramType)) {
                 var parameterRange = sig.params().get(i).declarationRange();
-                addError(
-                        mismatchSite(argExpr, paramType),
-                        TypeDiagnostics.argumentTypeMismatch(funcName, i + 1, paramType, argType),
+                var label = argExpr.getParent() instanceof ReLangParser.CallArgNamedContext named
+                        ? "'" + named.ID().getText() + "'" : Integer.toString(i + 1);
+                addMismatch(argExpr, paramType,
+                        (expected, actual) -> TypeDiagnostics.argumentTypeMismatch(funcName, label, expected, actual),
                         declarationNote("Parameter declared here", parameterRange)
                 );
             }
@@ -1202,9 +1202,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                         declarationNote("Type declared here", typeInfo.declarationRange())
                 );
             } else if (!(exprType instanceof ReLangType.UnknownType) && !fitsSlot(exprType, expectedType)) {
-                addError(
-                        mismatchSite(fi.expr(), expectedType),
-                        TypeDiagnostics.fieldTypeMismatch(fieldName, expectedType, exprType),
+                addMismatch(fi.expr(), expectedType,
+                        (expected, actual) -> TypeDiagnostics.fieldTypeMismatch(fieldName, expected, actual),
                         declarationNote("Type declared here", typeInfo.declarationRange())
                 );
             }
@@ -1235,8 +1234,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             var declaredType = resolveType(ctx.typeRef());
             if (!(declaredType instanceof ReLangType.UnknownType) && !(rhsType instanceof ReLangType.UnknownType)) {
                 if (!fitsSlot(rhsType, declaredType)) {
-                    addError(mismatchSite(ctx.expr(), declaredType),
-                            TypeDiagnostics.declaredAssignmentMismatch(declaredType, rhsType),
+                    addMismatch(ctx.expr(), declaredType, TypeDiagnostics::declaredAssignmentMismatch,
                             declarationNote("Declared type " + declaredType.displayName(), rangeOf(ctx.typeRef())));
                 }
             }
@@ -1281,9 +1279,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             // Check type compatibility
             if (!(existingType instanceof ReLangType.UnknownType) && !(rhsType instanceof ReLangType.UnknownType)) {
                 if (!fitsSlot(rhsType, existingType)) {
-                    addError(
-                            mismatchSite(assign.expr(), existingType),
-                            TypeDiagnostics.assignmentMismatch(existingType, rhsType),
+                    addMismatch(assign.expr(), existingType, TypeDiagnostics::assignmentMismatch,
                             declarationNote("Variable declared here", declarationRange)
                     );
                 }

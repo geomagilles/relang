@@ -78,3 +78,28 @@ embedded.re:2:13. CheckReference verified invalid input before execution,
 library rejection without a new state, and preserved the outbox following a
 failed resumed step. The runner matched JVM steps in both event orders and
 passed restart checks. No change to snapshot policy or canonical files.
+
+## 2026-12-28 — PR #39 review
+
+Reproduced six lost context messages and one missing caret action above
+`b12cd10f3a9a7664b6bc135920df69665ad5cbe6`. Report the type of the
+selected branch using the original argument, field, return, default,
+declaration or assignment wording. Reserve component wording for a list
+element or product part. Independent review identified a further issue
+with reordered arguments. The source label now appears in both the
+explanation and help, including the built-in timer label at.
+
+The caret may touch either edge of a duplicate final semicolon. Nonempty
+selections still require a half-open intersection. Snapshot, version, URI
+and reanalysis checks are unchanged. The end-caret case is covered by the
+mapper test. The installed host requests the diagnostic range.
+LocatedDiagnosticTest passed 16 tests and LspCodeActionMapperTest passed 11.
+
+Final ./gradlew --continue verifyFast verifyAll passed in 8m53s with
+49 tasks executed and 43 reused. The 539 inputs by the 000 method had SHA-256
+`4c8d78356b5cb9d0d1d035687eb40a83ea39fa3946ccc2304b15428dc3091e26`
+before and after verification. Both launchers passed 88 cases. All 1,619
+JUnit executions passed without skips, including 1,486 core and 33 LSP.
+IntelliJ reused the prior result. Both VS Code phases, the native compiler,
+the external runner with restart and 181 Writerside inspections passed.
+The same Gradle task exclusions apply. Only this record changed after testing.

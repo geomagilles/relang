@@ -6,6 +6,8 @@ import com.relang.parser.ReLangTruffleParser;
 import com.relang.parser.ReLangTypeChecker;
 import com.relang.parser.TypeError;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
 
@@ -16,6 +18,29 @@ class LocatedDiagnosticTest {
         var source = Source.newBuilder("relang", text, "sample.re").build();
         return new ReLangTypeChecker().check(ReLangTruffleParser.parseAntlr(source))
                 .stream().map(TypeError::toDiagnostic).toList();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "fn f(a: Int, b: Int): Int = b; f(1, if true { none } else { 1 }) | Argument 2 of 'f': expected Int but got None",
+            "fn f(a: Int, b: Int): Int = b; f(b: if true { none } else { 1 }, a: 1) | Argument 'b' of 'f': expected Int but got None",
+            "type R { a: Int } R { a: if true { none } else { 1 } } | Field 'a': expected Int but got None",
+            "fn f(c: Bool): Int = if c { none } else { 1 }; | Return type mismatch: expected Int but got None",
+            "let n: Int = match 1 { 0 -> none, _ -> 1 }; | Cannot assign None to variable of declared type Int",
+            "let n = 1; n = if true { none } else { 1 }; | Cannot assign None to variable of type Int",
+            "fn f(a: Int = if true { none } else { 1 }): Int = a; | Cannot assign None to variable of declared type Int",
+            "let x: [Int] = [if true { none } else { 1 }]; | Cannot assign None to component of type Int",
+            "let p: Int & Bool = none & true; | Cannot assign None to component of type Int"
+    })
+    void keepsSlotContextAtTheBadBranch(String source, String message) {
+        var error = diagnostics(source).getFirst();
+        assertEquals(message, error.message());
+        if (source.contains("f(b:")) assertEquals("Update argument 'b' to type Int.", error.help());
+        assertEquals("RL2001", error.code().value());
+        assertEquals("Int", error.expected());
+        assertEquals("None", error.actual());
+        int column = source.indexOf("none");
+        assertEquals(new SourceRange(1, column, 1, column + 4), error.primaryRange());
     }
 
     @Test

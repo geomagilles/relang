@@ -170,12 +170,12 @@ final class TypeDiagnostics {
         );
     }
 
-    static Spec argumentTypeMismatch(String functionName, int oneBasedIndex, ReLangType expected, ReLangType actual) {
+    static Spec argumentTypeMismatch(String functionName, String label, ReLangType expected, ReLangType actual) {
         return new Spec(
                 DiagnosticCodes.TYPE_MISMATCH,
-                "Argument " + oneBasedIndex + " of '" + functionName + "': expected "
+                "Argument " + label + " of '" + functionName + "': expected "
                         + expected.displayName() + " but got " + actual.displayName(),
-                "Update argument " + oneBasedIndex + " to type " + expected.displayName() + "."
+                "Update argument " + label + " to type " + expected.displayName() + "."
         ).types(expected, actual);
     }
 

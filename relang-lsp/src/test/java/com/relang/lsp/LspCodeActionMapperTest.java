@@ -46,7 +46,7 @@ class LspCodeActionMapperTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"9,10,0", "11,12,0", "9,11,1", "10,11,1", "11,10,0", "9,9,0", "10,10,1", "11,11,0"})
+    @CsvSource({"9,10,0", "11,12,0", "9,11,1", "10,11,1", "11,10,0", "9,9,0", "10,10,1", "11,11,1", "12,12,0"})
     void limitsSelectionsAndCursorsToTheSecondSemicolon(int start, int end, int count) {
         var document = new Document(URI, SOURCE + " ", new JsonPrimitive(1));
         var params = request(document.diagnostics().get(0).getAsJsonObject());
