@@ -23,6 +23,8 @@ Use `$spec-diff` before implementing against a newer design. Never copy a pin ov
 ## Reading the sequence
 
 Read top to bottom for the recommended order. The **Requires** column lists direct prerequisites. Their own prerequisites also apply.
+The [independent review](audits/roadmap-v0.1/README.md) records the cases used to challenge this sequence.
+IDs remain stable when prerequisites move, so 040 precedes 038 to supply the runner timer event.
 Each title opens the acceptance cases, migration risks and full specification references.
 The **Source** column links the primary requirement. Check the [delivery rule](#every-increment)
 even when the proposed change is small. A future plan records intended checks, never a passing result.
@@ -71,11 +73,11 @@ Make local errors predictable, then build typed data that can cross process boun
 | 018 | [Exhaustive match and type tests](versions/018-exhaustive-match/README.md) | [§4.4](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#44-products-and-unions) | 017 | Not started | [Plan](versions/018-exhaustive-match/plan.md) | [Record](versions/018-exhaustive-match/verification.md) |
 | 019 | [Lazy defaults and optional navigation](versions/019-optionals/README.md) | [§4.2](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#42-optionals) | 016 | Not started | [Plan](versions/019-optionals/plan.md) | [Record](versions/019-optionals/verification.md) |
 | 020 | [List construction, indexing and slices](versions/020-list-access/README.md) | [§4.3](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#43-collections) | 013, 019 | Not started | [Plan](versions/020-list-access/plan.md) | [Record](versions/020-list-access/verification.md) |
-| 021 | [Immutable maps and JSON object literals](versions/021-map-json/README.md) | [§4.3](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#43-collections) | 019 | Not started | [Plan](versions/021-map-json/plan.md) | [Record](versions/021-map-json/verification.md) |
-| 022 | [Structural and mixed numeric equality](versions/022-equality/README.md) | [§4.7](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions) | 017, 020, 021 | Not started | [Plan](versions/022-equality/plan.md) | [Record](versions/022-equality/verification.md) |
+| 021 | [Immutable maps and JSON object literals](versions/021-map-json/README.md) | [§4.3](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#43-collections) | 018, 019 | Not started | [Plan](versions/021-map-json/plan.md) | [Record](versions/021-map-json/verification.md) |
+| 022 | [Structural and mixed numeric equality](versions/022-equality/README.md) | [§4.7](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions) | 020, 021 | Not started | [Plan](versions/022-equality/plan.md) | [Record](versions/022-equality/verification.md) |
 | 023 | [Strict and optional numeric casts](versions/023-numeric-casts/README.md) | [§4.7](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions) | 013, 015 | Not started | [Plan](versions/023-numeric-casts/plan.md) | [Record](versions/023-numeric-casts/verification.md) |
 | 024 | [Decode JSON into typed records](versions/024-record-decoding/README.md) | [§4.7](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions) | 021, 023 | Not started | [Plan](versions/024-record-decoding/plan.md) | [Record](versions/024-record-decoding/verification.md) |
-| 025 | [Recursive transfer checks](versions/025-transfer-boundary/README.md) | [§4.6](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#46-durability-and-transfer) | 011, 018, 021 | Not started | [Plan](versions/025-transfer-boundary/plan.md) | [Record](versions/025-transfer-boundary/verification.md) |
+| 025 | [Recursive transfer checks](versions/025-transfer-boundary/README.md) | [§4.6](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#46-durability-and-transfer) | 011, 021 | Not started | [Plan](versions/025-transfer-boundary/plan.md) | [Record](versions/025-transfer-boundary/verification.md) |
 
 ### Failures and coordination
 
@@ -88,7 +90,7 @@ Provide an explicit propagation path before changing `!`. Provide cancellation b
 | 028 | [Bound handlers and early return](versions/028-catch-return/README.md) | [§6.2](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#62-wait-await-and-propagation) | 027 | Not started | [Plan](versions/028-catch-return/plan.md) | [Record](versions/028-catch-return/verification.md) |
 | 029 | [Make postfix bang unwrap an optional](versions/029-optional-unwrap/README.md) | [§6.2](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#62-wait-await-and-propagation) | 028 | Not started | [Plan](versions/029-optional-unwrap/plan.md) | [Record](versions/029-optional-unwrap/verification.md) |
 | 030 | [Show transitive suspension and purity](versions/030-effect-inference/README.md) | [§5.1](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#51-named-functions) | 028 | Not started | [Plan](versions/030-effect-inference/plan.md) | [Record](versions/030-effect-inference/verification.md) |
-| 031 | [Handle contracts, identity and observations](versions/031-handle-sources/README.md) | [§6.1](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#61-effect-boundary) | 030 | Not started | [Plan](versions/031-handle-sources/plan.md) | [Record](versions/031-handle-sources/verification.md) |
+| 031 | [Handle contracts, identity and observations](versions/031-handle-sources/README.md) | [§6.1](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#61-effect-boundary) | 023, 030 | Not started | [Plan](versions/031-handle-sources/plan.md) | [Record](versions/031-handle-sources/verification.md) |
 | 032 | [Separate direct selection from collection](versions/032-wait-await/README.md) | [§6.2](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#62-wait-await-and-propagation) | 029, 031 | Not started | [Plan](versions/032-wait-await/plan.md) | [Record](versions/032-wait-await/verification.md) |
 | 033 | [Explicit cancellation and owner closure](versions/033-explicit-cancel/README.md) | [§6.7](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation) | 031 | Not started | [Plan](versions/033-explicit-cancel/plan.md) | [Record](versions/033-explicit-cancel/verification.md) |
 | 034 | [Join without canceling siblings](versions/034-direct-joins/README.md) | [§6.4](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#64-composition) | 032, 033 | Not started | [Plan](versions/034-direct-joins/plan.md) | [Record](versions/034-direct-joins/verification.md) |
@@ -102,12 +104,12 @@ Use local providers and a controlled clock. Demonstrate a recoverable charge, a 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
 | 037 | [Typed actions and captured delivery policy](versions/037-action-bindings/README.md) | [§9.3](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#93-policy-visibility) | 033 | Not started | [Plan](versions/037-action-bindings/plan.md) | [Record](versions/037-action-bindings/verification.md) |
-| 038 | [Reconcile uncertain external outcomes](versions/038-reconciliation/README.md) | [§9.2](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#92-recovery-by-operation) | 035, 037 | Not started | [Plan](versions/038-reconciliation/plan.md) | [Record](versions/038-reconciliation/verification.md) |
-| 039 | [HTTP request and business response](versions/039-http-action/README.md) | [§11](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#11-short-canonical-example) | 024, 038 | Not started | [Plan](versions/039-http-action/plan.md) | [Record](versions/039-http-action/verification.md) |
-| 040 | [UTC reads and absolute timers](versions/040-durable-clock/README.md) | [§6.5](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#65-timers-and-deadlines) | 032, 033 | Not started | [Plan](versions/040-durable-clock/plan.md) | [Record](versions/040-durable-clock/verification.md) |
-| 041 | [Durable signals and approval deadlines](versions/041-approval-signals/README.md) | [§6.6](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#66-signals) | 035, 040 | Not started | [Plan](versions/041-approval-signals/plan.md) | [Record](versions/041-approval-signals/verification.md) |
+| 040 | [UTC reads and absolute timers](versions/040-durable-clock/README.md) | [§6.5](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#65-timers-and-deadlines) | 035 | Not started | [Plan](versions/040-durable-clock/plan.md) | [Record](versions/040-durable-clock/verification.md) |
+| 038 | [Reconcile uncertain external outcomes](versions/038-reconciliation/README.md) | [§9.2](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#92-recovery-by-operation) | 037, 040 | Not started | [Plan](versions/038-reconciliation/plan.md) | [Record](versions/038-reconciliation/verification.md) |
+| 039 | [HTTP request and business response](versions/039-http-action/README.md) | [§11](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#11-short-canonical-example) | 038 | Not started | [Plan](versions/039-http-action/plan.md) | [Record](versions/039-http-action/verification.md) |
+| 041 | [Durable signals and approval deadlines](versions/041-approval-signals/README.md) | [§6.6](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#66-signals) | 038 | Not started | [Plan](versions/041-approval-signals/plan.md) | [Record](versions/041-approval-signals/verification.md) |
 | 042 | [Spawn an isolated named child](versions/042-spawn/README.md) | [§6.7](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation) | 038 | Not started | [Plan](versions/042-spawn/plan.md) | [Record](versions/042-spawn/verification.md) |
-| 043 | [Competing child deadlines and cancellation](versions/043-child-deadlines/README.md) | [§6.7](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation) | 040, 042 | Not started | [Plan](versions/043-child-deadlines/plan.md) | [Record](versions/043-child-deadlines/verification.md) |
+| 043 | [Competing child deadlines and cancellation](versions/043-child-deadlines/README.md) | [§6.7](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation) | 042 | Not started | [Plan](versions/043-child-deadlines/plan.md) | [Record](versions/043-child-deadlines/verification.md) |
 | 044 | [Replayable random values](versions/044-replay-random/README.md) | [§8.2](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#82-randomness) | 030 | Not started | [Plan](versions/044-replay-random/plan.md) | [Record](versions/044-replay-random/verification.md) |
 
 ### Traversals, limits and selections
@@ -116,11 +118,11 @@ Keep input order, admission order and winner order distinct. Demonstrate a five-
 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| 045 | [Sequential map with suspending bodies](versions/045-immediate-map/README.md) | [§5.2](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#52-inline-lambdas) | 036, 037 | Not started | [Plan](versions/045-immediate-map/plan.md) | [Record](versions/045-immediate-map/verification.md) |
+| 045 | [Sequential map with suspending bodies](versions/045-immediate-map/README.md) | [§5.2](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#52-inline-lambdas) | 036, 038 | Not started | [Plan](versions/045-immediate-map/plan.md) | [Record](versions/045-immediate-map/verification.md) |
 | 046 | [Filter and short-circuit traversals](versions/046-filter-predicates/README.md) | [§5.2](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#52-inline-lambdas) | 045 | Not started | [Plan](versions/046-filter-predicates/plan.md) | [Record](versions/046-filter-predicates/verification.md) |
-| 047 | [Reduce and stable sorting](versions/047-fold-sort/README.md) | [§4.3](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#43-collections) | 045 | Not started | [Plan](versions/047-fold-sort/plan.md) | [Record](versions/047-fold-sort/verification.md) |
-| 048 | [Limit a batch of actions](versions/048-dispatch-limit/README.md) | [§6.10](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) | 039, 045 | Not started | [Plan](versions/048-dispatch-limit/plan.md) | [Record](versions/048-dispatch-limit/verification.md) |
-| 049 | [Combine limits across shared graphs](versions/049-overlapping-limits/README.md) | [§6.10](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) | 043, 048 | Not started | [Plan](versions/049-overlapping-limits/plan.md) | [Record](versions/049-overlapping-limits/verification.md) |
+| 047 | [Reduce and stable sorting](versions/047-fold-sort/README.md) | [§4.3](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#43-collections) | 046 | Not started | [Plan](versions/047-fold-sort/plan.md) | [Record](versions/047-fold-sort/verification.md) |
+| 048 | [Limit a batch of actions](versions/048-dispatch-limit/README.md) | [§6.10](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) | 039, 041, 042, 045 | Not started | [Plan](versions/048-dispatch-limit/plan.md) | [Record](versions/048-dispatch-limit/verification.md) |
+| 049 | [Combine limits across shared graphs](versions/049-overlapping-limits/README.md) | [§6.10](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) | 048 | Not started | [Plan](versions/049-overlapping-limits/plan.md) | [Record](versions/049-overlapping-limits/verification.md) |
 | 050 | [Select earliest successes](versions/050-success-quorum/README.md) | [§6.8](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#68-selecting-from-a-list) | 049 | Not started | [Plan](versions/050-success-quorum/plan.md) | [Record](versions/050-success-quorum/verification.md) |
 | 051 | [Select against an evolving snapshot](versions/051-predicate-selection/README.md) | [§6.8](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#68-selecting-from-a-list) | 044, 050 | Not started | [Plan](versions/051-predicate-selection/plan.md) | [Record](versions/051-predicate-selection/verification.md) |
 
@@ -130,8 +132,8 @@ Start with one operation, then test graph sharing, multiple corrections and prot
 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| 052 | [Correct one registered success](versions/052-single-compensation/README.md) | [§6.9](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#69-explicit-compensation) | 038, 045 | Not started | [Plan](versions/052-single-compensation/plan.md) | [Record](versions/052-single-compensation/verification.md) |
-| 053 | [Correct shared graphs and late successes](versions/053-graph-compensation/README.md) | [§6.9](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#69-explicit-compensation) | 050, 052 | Not started | [Plan](versions/053-graph-compensation/plan.md) | [Record](versions/053-graph-compensation/verification.md) |
+| 052 | [Correct one registered success](versions/052-single-compensation/README.md) | [§6.9](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#69-explicit-compensation) | 042, 045 | Not started | [Plan](versions/052-single-compensation/plan.md) | [Record](versions/052-single-compensation/verification.md) |
+| 053 | [Correct shared graphs and late successes](versions/053-graph-compensation/README.md) | [§6.9](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#69-explicit-compensation) | 043, 050, 052 | Not started | [Plan](versions/053-graph-compensation/plan.md) | [Record](versions/053-graph-compensation/verification.md) |
 | 054 | [Compensate only losing paths](versions/054-protected-winners/README.md) | [§6.9](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#69-explicit-compensation) | 053 | Not started | [Plan](versions/054-protected-winners/plan.md) | [Record](versions/054-protected-winners/verification.md) |
 | 055 | [Preserve every corrective error](versions/055-correction-lists/README.md) | [§6.9](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#69-explicit-compensation) | 053 | Not started | [Plan](versions/055-correction-lists/plan.md) | [Record](versions/055-correction-lists/verification.md) |
 
@@ -151,7 +153,7 @@ Migration can proceed while decisions are pending. Full readiness requires all t
 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| 059 | [Complete the source migration](versions/059-source-migration/README.md) | [§3.4](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#34-code-and-snapshot-compatibility) | 014, 041, 046, 047, 051, 053 | Not started | [Plan](versions/059-source-migration/plan.md) | [Record](versions/059-source-migration/verification.md) |
+| 059 | [Complete the source migration](versions/059-source-migration/README.md) | [§3.4](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#34-code-and-snapshot-compatibility) | 014, 024, 047, 051, 054, 055 | Not started | [Plan](versions/059-source-migration/plan.md) | [Record](versions/059-source-migration/verification.md) |
 | 060 | [Verify v0.1 end to end](versions/060-v01-readiness/README.md) | [§11](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#11-short-canonical-example) | 056, 057, 058, 059 | Not started | [Plan](versions/060-v01-readiness/plan.md) | [Record](versions/060-v01-readiness/verification.md) |
 
 ## Every increment
@@ -160,6 +162,10 @@ Apply the [Definition of Done](../AGENTS.md#definition-of-done) to the entire wo
 at each step. Expand the selected plan, as in [001](versions/001-duration-minutes/plan.md), with concrete
 fixtures, affected paths and missing checks before implementation. The following checks apply
 to every plan. A feature passes only when the previous corpus and its new cases pass together.
+Use the [scenario assignments](audits/roadmap-v0.1/coverage.md#recovery-and-decision-scenarios)
+at each listed increment. Record a case ID, host, command, expected and actual observation
+and report path in its verification record. A missing required case keeps the increment open.
+Document each contract discrepancy, owner and reviewed disposition in development records.
 
 | Boundary | Required evidence at the same revision |
 | --- | --- |
@@ -173,13 +179,19 @@ to every plan. A feature passes only when the previous corpus and its new cases 
 
 ### Compatibility across steps
 
+- Run the migration cases in each scope before switching behavior. Start with the bound-name
+  collision in 001. Compare the old and new results, source ranges, stored state and fallback
+  build. Keep breaking behavior explicit even where the same source still parses.
 - Keep one evolving dialect. For each change record syntax, typing, observable runtime behavior and
   persisted state separately. Migrate working examples and regression fixtures before replacing an
   approved behavior. Preserve evidence and matching builds for prior programs. A worker, file extension
   or keyword must never silently select different semantics.
 - Migrate reassigned locals to `var` in 006 and top-level scripts to named functions from 008.
-  Replace failure propagation with `catch return` before switching postfix `!` in 029.
-  Save explicit operand references and add required withdrawals before 034–035 change join and race behavior.
+  Remove source-less unwrap failures in 026. Change await grouping in 027, migrate failure
+  propagation to `catch return` in 028 and reserve postfix `!` for optionals in 029.
+  Record the legacy sibling reason until 035. Review shared operands and cases where the
+  caller is suspended elsewhere before 034–035 change automatic cancellation. In those
+  cases a later cancellation can affect another consumer or arrive after a signal was used.
   Reject unsupported combinations with a clear diagnostic until their row is delivered.
   In particular, keep the three unresolved compensation cases out of supported programs.
   If a narrower feature cannot exclude them safely, keep that feature open too.
@@ -193,6 +205,27 @@ to every plan. A feature passes only when the previous corpus and its new cases 
   explicit, including general migration, panic repair, lazy creation, shared correction limits,
   streaming, source retry syntax, first-class functions, user generics and overloads.
   060 assesses readiness. It performs no automatic publication or tagging.
+
+### Evidence by execution mode
+
+The [000 host inventory](LANGUAGE.md) is the starting contract. Verify its existing limitations
+explicitly until their owning increment. A supported feature must work through the actual host.
+These checks belong in the increment that introduces the behavior.
+
+| First use | Evidence to collect |
+| --- | --- |
+| 001–007 | Compare stored values and exact printed results. Assert no unexpected commands for pure inputs. Supply values through the external ABI and run feature-specific compiled samples. Check installed editor behavior and tokenization. |
+| 008–010 | Run named entry points from a relocated executable, preserve all source bytes, then restore a suspended import. Check code and format before executing any outbox handler. |
+| 011–013 | Commit one event with the resumed computation. Keep a durable outbox independent of the closed owner. Drive native and compiled steps with a deterministic event source. |
+| 026–036 | Exercise the live failure producers and new encodings. Drive action withdrawals through the external runner in 033, managed receive withdrawals through DurableWorker, and external composite waits from 034. |
+| 037–043 | Provide linked actions, timer events in 040 before lost-response tests in 038, then typed signal events in 041 and child creation and reports in 042. Repeat managed tests through the external runner at each extension. |
+| 045–055 | Restore traversal progress, reservations, winner identities and corrections in each affected format. Test warning and silence pairs over CLI and LSP, including transitive effects. |
+
+Use the [snapshot RFC procedure](decisions/README.md#snapshot-and-runtime-compatibility-rfcs)
+before changing each affected protocol. Record which process actually resumed the program.
+Distinguish a mixed-process transfer from native or standalone completion. For IntelliJ, exercise
+the packaged plugin's declared TextMate, delimiter and folding features. Exercise language-server
+features over the wire and in VS Code. Document any missing required capability as an open check.
 
 ## Selection rules
 

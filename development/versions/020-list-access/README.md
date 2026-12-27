@@ -14,6 +14,7 @@
 
 - `[10, 20][-1]` yields 20. Test inclusive, exclusive and open bounds, typed empty lists, immutable append and source order.
 - An invalid strict index or slice panics. `xs[i]?` and `xs[a..b]?` yield none on bad bounds. Check all operands even when the receiver is absent.
+- Verify `xs` followed by `[1]` on a new line produces a separate list expression. Preserve same-line indexing and check a multiline leading dot after an index.
 
 ## Compatibility and limits
 

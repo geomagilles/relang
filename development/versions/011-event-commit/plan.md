@@ -2,5 +2,11 @@
 
 - [ ] Start from [GoldenRecoveryTest](../../../relang-core/src/test/java/com/relang/nodes/GoldenRecoveryTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
 - [ ] Align DurableWorker and StepProgram with the ReferenceRunner outbox. Compare event order, typed slots, aliases, ordinals and effects after every injected restart.
+- [ ] For existing managed receives, separate accepting an input from matching it. Creating a receive must not consume a buffered signal. Commit registration before delivery and resume between matches. Use a typed local queue fixture here. Reserve stable external acknowledgements and ingress checks for 041.
+- [ ] Retire observable intermediate commits around creation, status reads and resolution. A wakes the caller, which queues C and suspends again before queued B. Crash before commit and retry A ahead of B with zero published C commands. Crash after commit and restore one C and the new continuation without reapplying A.
+- [ ] In 033 contrast the already queued B reply with a separate run where B has never been sent. Drive separate queued timer firings one at a time. Distinguish those from multiple graph decisions caused by one shared event. Preserve durable inbox order and a fenced writer across process replacement.
+- [ ] Keep the operation table and already created intents on a terminal step. Distinguish an immutable result from driver work remaining in the same commit. Check closed-state evidence survives restart before the lifecycle API is introduced.
+- [ ] Replace the fixed runner schedule with a shared scenario adapter. Enumerate applicable event fixtures, assert the exact ordered requests, responses, sends, provider effects and consumed events, and fail if any applicable case is undiscovered or skipped. Expand GoldenRecoveryTest beyond its single program, under both worker codecs.
+- [ ] Supply the minimal one-event driver for the native interpreter and compiled program here. Start each in a fresh process, submit one reply and compare command IDs, states and results directly with the JVM trace. Extend this driver for lifecycle operations in 012.
 - [ ] Run `./gradlew :relang-core:test --tests '*.GoldenRecoveryTest'` and the new focused tests.
 - [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).

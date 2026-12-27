@@ -13,7 +13,7 @@
 ## Acceptance
 
 - `match x { a: A -> a, is B -> x }` covers S. Test `is not`, ordered literal and product patterns, optional absence and nested typed bindings.
-- Reject an uncovered variant and subjectless conditions without a final wildcard. A branch `{}` yields unit. Require parentheses for an object branch.
+- Reject an uncovered variant and subjectless conditions without a final wildcard. An ambiguous `{}` arm parses as a block yielding unit. Add object controls in 021.
 
 ## Compatibility and limits
 

@@ -2,5 +2,8 @@
 
 - [ ] Start from [types/product](../../../conformance/types/product/program.re). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
 - [ ] Canonicalize aliases and type sets separately from value trees. Test product precedence over union, source-order operands and reconstruction of duplicate slots.
+- [ ] Tighten ReLangType assignability, including nested types. Replace the old runtime-only none mismatch in ExecutionSemanticsTest with a compile-time rejection. Check typed absence in restored slots.
+- [ ] Update ReLangProduct and matching checker rules together. Test each nested shape and matching binding, retain earlier effects through a checkpoint in the final component and reject an incompatible saved shape.
+- [ ] Preserve the distinction between `*T?` and `*(T?)` in parsing, type resolution and saved values. Replace the UnionType implementation-class test in BytecodeLowering with an explicit propagation versus unwrap decision before normalization. Regress both old `none!` failure and successful absence returned by a fallible call.
 - [ ] Run `./gradlew conformanceJvm conformanceNative` and the new focused tests.
 - [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).

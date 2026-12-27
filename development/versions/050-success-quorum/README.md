@@ -12,8 +12,9 @@
 
 ## Acceptance
 
-- For [a, a, b], earliest(2) returns distinct handles in durable success order, ties by first input position. Await collects in that order. Omitted count means distinct size.
+- For `[a, a, b]`, `earliest(2)` constructs an `Awaitable<[!T]?, [*T]?>` without suspending. `wait s catch return` selects the original distinct handles in durable success order, ties by first position. `await s catch return` collects in that order. Omitted count means distinct size.
 - Zero returns [] immediately. Negative or excessive counts panic. An impossible quorum resolves successfully to none, can win a race and bypasses catch.
+- Guard `first != none` before indexing a successful selection. Compare the selected handle with the original timer even when its success type was widened. A shortfall must remain distinct from zero and a pending decision.
 
 ## Compatibility and limits
 

@@ -14,6 +14,7 @@
 
 - A local payments.charge binding returns Receipt or Declined as successful data. A provider outage creates ActionFailed with the declared family error.
 - Reject an impossible family at compile time when known and at the host boundary otherwise. Default to one attempt. A per-operation override wins over its family.
+- Execute the §11 charge module with an approved receipt, a decline and a transport failure. Confirm a known business refusal never triggers the infrastructure fallback.
 
 ## Compatibility and limits
 

@@ -14,6 +14,7 @@
 
 - `type P { x: Int, y: Int = 2, z: Int? }` with local `x = 1` gives fields 1, 2 and none for `P { x }`. Extract named fields in bindings.
 - Reject missing required, duplicate or unknown fields and a same-shaped unrelated record. Resolve the one-name brace by lookup, never by desired result type.
+- With a list of P values, `for P { x } in points { … }` extracts x by field name on every iteration. Reject an unknown or duplicate field before running the loop.
 
 ## Compatibility and limits
 

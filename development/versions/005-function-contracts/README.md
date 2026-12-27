@@ -14,7 +14,9 @@
 
 - `fn f(a: Int, b: Int = a): Int = b` returns 2 for `f(a: 2)`. Evaluate supplied arguments in textual order before omitted defaults in declaration order.
 - Reject duplicate, missing, unknown or misplaced arguments, user overloads and ambiguous built-ins. An exact built-in wins over numeric widening.
+- `fn f(a: Int = 1, b: Int): Int = a + b` accepts `f(b: 2)` and yields 3. Reject `f()` for missing b. Reject `fn f(): Int { true }` at the implicit return.
+- Reject an unknown annotation at its declaration. Keep `fn f(): Int { let n = 7 }` consistent with the then-current 000 block value until 007 changes it to unit. Audit fixtures that rely on a false Unit annotation and migrate them before enabling the check.
 
 ## Compatibility and limits
 
-Require types on parameters at the source cutover. Give inferred legacy parameters explicit annotations first. Keep expression and block functions usable.
+Untyped parameters already fail with RL2005. Preserve this check. Replace RL2020 for a required parameter after a default with per-parameter binding. Correct mismatched implicit results before enforcing block annotations. In 007 recheck block typing as final statements change to unit.

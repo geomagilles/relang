@@ -6,7 +6,7 @@
 
 [§4.6](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#46-durability-and-transfer) · [§3.2](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#32-execution-state)
 
-**Requires** 011, 018, 021
+**Requires** 011, 021
 
 **Inventory** [TYPES, STEP, SAVE, HOST](../../LANGUAGE.md)
 

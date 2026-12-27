@@ -6,7 +6,7 @@
 
 [§4.7](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions)
 
-**Requires** 017, 020, 021
+**Requires** 020, 021
 
 **Inventory** [OPS, TYPES, DATA](../../LANGUAGE.md)
 

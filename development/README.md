@@ -17,6 +17,7 @@
 | Record | Purpose |
 | --- | --- |
 | [Roadmap](ROADMAP.md) | Increment order, dependencies, status and next selection |
+| [Roadmap audit](audits/roadmap-v0.1/README.md) | Independent review, migration cases, workflow simulations and verification |
 | [Language](LANGUAGE.md) | Current syntax, semantics and limitations |
 | [Compliance](COMPLIANCE.md) | Evidence by execution mode and coverage of target requirements |
 | [Changelog](CHANGELOG.md) | Delivered behavior grouped by increment and release |

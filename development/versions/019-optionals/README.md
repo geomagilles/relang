@@ -13,8 +13,9 @@
 ## Acceptance
 
 - `person?.name ?? fallback()` skips the fallback for a present name and calls it once on absence. Consecutive defaults group to the right.
-- Do not evaluate a skipped member call or its arguments. Reject navigation to an unknown field. Distinguish `(Int?)?` from the default operator.
+- Skip absent member access. Exercise a call with effectful arguments in 021. Reject navigation to an unknown field. Distinguish `(Int?)?` from the default operator.
+- `let x: Int? = none; x != none` yields false. A present value is usable inside a proven present branch. Reject arithmetic after a reassignment that may introduce absence.
 
 ## Compatibility and limits
 
-Keep old none comparisons. Postfix unwrap follows migration of legacy failure propagation in 029.
+000 rejects a typed optional compared with none (RL2006). Add the comparison here and retain it in 022. Guarded reads must be safe through restoration. Postfix unwrap follows the migration of legacy failure propagation in 029.

@@ -12,23 +12,24 @@
 
 ## Acceptance
 
-- `1m` and `1min` both yield `60000ms`. `1_0m` yields `600000ms`.
+- `1m` and `1min` encode 60,000 milliseconds. `1_0m` encodes 600,000. Assert these through `toMillis()`.
 - `1ms` remains one millisecond. Reject `153722867280913m` with RL2021 starting at 1:1.
 
 ## Compatibility and limits
 
-Additive. Check adjacency to identifiers and retain all four existing suffixes. No change to Duration storage.
+Lexical and observable change. In 000, `let m = 7; 1m` is two final expressions and returns the Int 7. After this change the result is a Duration. Before upgrading, flag adjacent number and identifier pairs whose tokenization changes. Separate intended statements with a newline (`1` then `m`) or the existing semicolon. Preserve the four existing suffixes and millisecond representation. Keep the matching build for old executions.
 
 ## Examples on the 000 entry path
 
-Run each line as a separate program. Offsets below use one-based CLI columns.
+Run each line as a separate program. Expect the displayed result after `Result: `. Offsets below use one-based CLI columns.
 
 | Source | Expected observation |
 | --- | --- |
-| `0m` | `0ms` |
+| `0m` | `0h` |
 | `1ms` | `1ms`, one token |
-| `1_0min` | `600000ms`, same as `1_0m` |
-| `153722867280912m` | `9223372036854720000ms`, largest representable whole minute |
+| `1m` | `1min`, same as `1min` |
+| `1_0min` | `10min`, same as `1_0m` |
+| `153722867280912m` | `153722867280912min`, or 9,223,372,036,854,720,000 ms internally |
 | `153722867280913m` | RL2021 covering the duration at columns 1–16 inclusive |
 | `1__0m` | Reject the misplaced separator at the first invalid digit boundary. No evaluation. |
 

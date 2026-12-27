@@ -6,7 +6,7 @@
 
 [§6.5](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#65-timers-and-deadlines) · [§8.1](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#81-natural-clock) · [§9.2](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#92-recovery-by-operation)
 
-**Requires** 032, 033
+**Requires** 035
 
 **Inventory** [WORK, HANDLE, SAVE](../../LANGUAGE.md)
 

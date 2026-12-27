@@ -14,6 +14,8 @@
 
 - `tasks.earliest(2) { not it.isResolved() }` can decide before collection. Wait returns the chosen handles. Await retains their order even when they settle in reverse.
 - Reject mutable captures, random reads, suspension, nonlocal return and effects through helpers. Zero skips the predicate. A final shortfall is none even if a captured handle is pending.
+- For one pending candidate with a true predicate, `isResolved()` and `data()` before activation do not run the predicate. A dependent wait selects immediately. The decision is then resolved with data still absent. Collecting it may suspend again.
+- Race the selection against a timer. The selection can win while participants are pending. Restore the selected IDs and collect two responses in reverse order, keeping the failed member at its accepted position.
 
 ## Compatibility and limits
 

@@ -14,6 +14,7 @@
 
 - With `n = 2`, `"$n = ${1 + 1}"` yields `"2 = 2"`. Escape a dollar and balance a block inside braces.
 - Reject a stray dollar, empty braces, nested quoted strings and `"${1+}"`. Map errors back to the original string after a non-BMP character.
+- The 000 program `let x = 1; "$x"` yields the literal `$x`. After migration `"\$x"` must preserve that text, while `"$x"` interpolates 1.
 
 ## Compatibility and limits
 

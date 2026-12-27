@@ -14,7 +14,9 @@
 
 - `type Pair = Int & Int` admits `(2 & 2)`. Destructure nested products in a binding or loop. Normalize repeated optionals and duplicate union members.
 - Reject recursive aliases and mismatched binding shapes. Retain product order, left grouping, duplicate positions and separate Int and Float alternatives.
+- Reject `none` in an Int binding, argument, field, assignment or return. Preserve it for `Int?`. Reject `let x: Int = none` before the downstream operation can fail at runtime.
+- Destructure `for (a & b) in [(1 & 2)] { … }`. Preserve the difference between `(1 & (2 & 3))` and `((1 & 2) & 3)` after resume.
 
 ## Compatibility and limits
 
-Parenthesize former bare products and diagnose changed grouping. Extend normalization to new failure and handle forms when introduced.
+000 flattens nested products and accepts absence too broadly. Rebuild flat fixtures explicitly with the intended left grouping. Migrate sentinels to optional types and use existing match arms for absence. Expand fallible and handle forms when introduced. Review persisted product layout under the RFC policy.

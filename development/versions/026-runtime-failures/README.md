@@ -14,7 +14,8 @@
 
 - Return a runtime failure inline without changing its ID. A top-level failure closes as Failed. The same value inside a list closes as Completed. A business decline stays data.
 - Reject forged constructors, cyclic causes, missing source IDs and invalid action family pairs on decode. Metadata participates in equality.
+- For every variant verify metadata and required fields on creation, transfer and restore. For nested causes preserve execution and parent references. Test a malformed action error bearing the correct family name as well as a mismatched family.
 
 ## Compatibility and limits
 
-Replace ValueFailed, free constructors and wire strings only with explicit mapping or incompatibility. Never guess a missing source. Use one entry per distinct failed correction in the RFC.
+Replace ValueFailed, free constructors and wire strings only with explicit mapping or incompatibility. Never guess a missing source. Use one entry per distinct failed correction in the RFC. Full cancellation-reason conformance remains open until 035 removes the last legacy producer.
