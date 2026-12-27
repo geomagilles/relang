@@ -1,6 +1,8 @@
+import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+
 plugins {
-    id 'org.jetbrains.kotlin.jvm' version '2.3.0'
-    id 'org.jetbrains.intellij.platform' version '2.2.1'
+    id 'org.jetbrains.kotlin.jvm' version '2.5.0'
+    id 'org.jetbrains.intellij.platform' version '2.20.1'
 }
 
 group = rootProject.group
@@ -15,15 +17,16 @@ repositories {
 
 dependencies {
     intellijPlatform {
-        intellijIdeaCommunity("2024.3.2")
+        intellijIdeaCommunity("2024.3.7.1")
         bundledPlugin("org.jetbrains.plugins.textmate")
+
+        testFramework(TestFrameworkType.Platform.INSTANCE)
 
         pluginVerifier()
         zipSigner()
-        instrumentationTools()
     }
 
-    implementation(project(':relang-textmate'))
+    testImplementation 'junit:junit:4.13.2'
 }
 
 kotlin {
@@ -76,4 +79,19 @@ tasks.named('prepareJarSearchableOptions') {
 
 tasks.named('jarSearchableOptions') {
     enabled = enableSearchableOptions
+}
+
+// Exercise the plugin JAR from the shipping ZIP in the IntelliJ test application.
+def unpackPlugin = tasks.register('unpackPluginForTest', Sync) {
+    def pluginZip = tasks.named('buildPlugin').flatMap { it.archiveFile }
+    from(pluginZip.map { zipTree(it) })
+    into(layout.buildDirectory.dir('plugin-under-test'))
+}
+
+tasks.named('test') {
+    dependsOn unpackPlugin
+    inputs.files(tasks.named('copyTextMateBundle').map { it.source })
+    systemProperty 'relang.grammar', project(':relang-textmate').projectDir
+    classpath = fileTree(layout.buildDirectory.dir('plugin-under-test')) { include '**/*.jar' } + classpath
+    useJUnit()
 }

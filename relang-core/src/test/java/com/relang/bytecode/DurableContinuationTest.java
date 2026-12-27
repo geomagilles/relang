@@ -1,0 +1,279 @@
+package com.relang.bytecode;
+
+import com.oracle.truffle.api.bytecode.ContinuationResult;
+import com.relang.nodes.FrameState;
+import com.relang.nodes.ResumableState;
+import com.relang.nodes.StateCodeMismatchException;
+import com.relang.proto.ResumableStateProtos.ResumableStateProto;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class DurableContinuationTest {
+    @TempDir Path dir;
+
+    @Test
+    void inlineAwaitConsumesTheAnswerWithoutCreatingAnotherHandle() throws Exception {
+        check("let x = await pending(); effect(x);", List.of(42L), List.of(1), 42, List.of(42));
+    }
+
+    @Test
+    void resumesNestedCallsInFreshProcessesWithoutReplayingEffects() throws Exception {
+        var source = """
+                fn payment(x: Int): Int {
+                    let saved = effect(x + 30);
+                    return effect((await pending()) * 2 + saved);
+                }
+                fn order(x: Int): Int {
+                    let saved = effect(x + 20);
+                    return effect(payment(saved) * 2 + saved);
+                }
+                fn main(x: Int): Int {
+                    let saved = effect(x + 10);
+                    return effect(order(saved) * 2 + saved);
+                }
+                main(3);
+                """;
+        check(source, List.of(7L), List.of(4), 387, List.of(13, 33, 63, 77, 187, 387));
+    }
+
+    @Test
+    void loopRevisitsTheSameYieldWithDifferentLocals() throws Exception {
+        check("""
+                let i = 0;
+                let sum = 0;
+                while (i < 3) {
+                    sum = sum + effect(i) + await pending();
+                    i = i + 1;
+                }
+                effect(sum);
+                """, List.of(10L, 20L, 30L), List.of(1, 1, 1), 63, List.of(0, 1, 2, 63));
+    }
+
+    @Test
+    void recursiveCallersSurviveFurtherSuspensions() throws Exception {
+        check("""
+                fn recurse(n: Int): Int {
+                    if (n == 0) { return await pending(); }
+                    let value = effect(n) + recurse(n - 1);
+                    return effect(value) + await pending();
+                }
+                recurse(3);
+                """, List.of(10L, 20L, 30L, 40L), List.of(5, 4, 3, 2), 106, List.of(3, 2, 1, 11, 33, 66));
+    }
+
+    @Test
+    void preservesEarlierOperandsAndArgumentsAcrossAwaits() throws Exception {
+        check("""
+                fn combine(a: Int, b: Int): Int { return a * 100 + b; }
+                let h = pending();
+                combine(effect(2) + await h, effect(3) * await pending() + await h + await resolved(1));
+                """, List.of(4L, 5L), List.of(1, 1), 620, List.of(2, 3));
+    }
+
+    @Test
+    void rangeCallsRecursiveFunctionWithTwoPendingAwaitsInOneExpression() throws Exception {
+        check("""
+                fn work(n: Int): Int {
+                    if (n > 0) { return effect(n) + work(n - 1); }
+                    return effect(10) + await pending() * effect(20) + await pending();
+                }
+                let total = 0;
+                for i in effect(1)..=effect(2) {
+                    total = total + work(i);
+                }
+                effect(total);
+                """, List.of(1L, 2L, 3L, 4L), List.of(3, 3, 4, 4), 110,
+                List.of(1, 2, 1, 10, 20, 2, 1, 10, 20, 110));
+    }
+
+    @Test
+    void skipsPreviousConditionsAndRestoresTheLoopBackEdge() throws Exception {
+        check("""
+                let i = 0;
+                while (effect(i) < await pending()) {
+                    if (effect(i + 10) == 10) {
+                        i = i + await pending();
+                    } else {
+                        i = effect(i + 20) - 20 + await pending();
+                    }
+                }
+                effect(i + 100);
+                """, List.of(2L, 1L, 2L, 1L, 2L), List.of(1, 1, 1, 1, 1), 102,
+                List.of(0, 10, 1, 11, 21, 2, 102));
+    }
+
+    @Test
+    void routesRestoresThroughSiblingLoopsAndThenBackToTheOuterBlock() throws Exception {
+        check("""
+                let sum = 0;
+                for i in 1..=3 {
+                    if i == 2 { continue; }
+                    sum = sum + effect(i) + await pending();
+                }
+                let n = 0;
+                while n < 2 {
+                    n = n + 1;
+                    sum = sum + effect(10 + n) + await pending();
+                }
+                effect(sum + await pending());
+                """, List.of(1L, 2L, 3L, 4L, 5L), List.of(1, 1, 1, 1, 1), 42,
+                List.of(1, 3, 11, 12, 42));
+    }
+
+    @Test
+    void preservesRangeBoundsAndNestedLoopCounters() throws Exception {
+        check("""
+                let sum = 0;
+                for i in effect(1)..await pending() {
+                    for j in effect(1)..=2 {
+                        sum = sum + effect(i * 10 + j) + await pending();
+                    }
+                }
+                effect(sum);
+                """, List.of(3L, 1L, 2L, 3L, 4L), List.of(1, 1, 1, 1, 1), 76,
+                List.of(1, 1, 11, 12, 1, 21, 22, 76));
+    }
+
+    @Test
+    void restoresNamedArgumentsDefaultsRecordsAndMatchPatterns() throws Exception {
+        check("""
+                type Box { a: Int, b: Int }
+                fn make(x: Int, delta: Int = effect(2) + await pending(), extra: Int = effect(99)): Int {
+                    return x + delta + extra;
+                }
+                let value = make(extra: effect(1), x: effect(3));
+                let box = Box { a: effect(value), b: effect(4) + await pending() };
+                match box.a {
+                    effect(7) + await pending() -> effect(box.a + box.b),
+                    _ -> effect(99)
+                };
+                """, List.of(5L, 6L, 4L), List.of(2, 1, 1), 21, List.of(1, 3, 2, 11, 4, 7, 21));
+    }
+
+    @Test
+    void skipsShortCircuitedEffectsAndRestoresInterpolationAndProductOperands() throws Exception {
+        check("""
+                let skip = true or (effect(99) == await pending());
+                let message = "a=${effect(1)},b=${await pending()},c=${effect(2) + await pending()}";
+                let product = effect(3) & await pending();
+                match {
+                    message == "a=1,b=7,c=10" and product == (3 & 9) -> effect(42),
+                    _ -> effect(99)
+                };
+                """, List.of(7L, 8L, 9L), List.of(1, 1, 1), 42, List.of(1, 2, 3, 42));
+    }
+
+    @Test
+    void rejectsLegacyCallerBeforeRunningTheCallee() {
+        var source = "fn pay() { return effect(await pending()); } pay();";
+        var first = BytecodeRunner.probe(source, new ResumableState(), ignored -> fail());
+        var state = first.capture(first.start(), new ResumableState());
+        var callee = state.popFrame();
+        var caller = state.popFrame();
+        state.pushFrame(new FrameState(caller.getLocals(), List.of(0)));
+        state.pushFrame(callee);
+        var restored = BytecodeRunner.probe(source, state, ignored -> fail());
+        assertThrows(IllegalArgumentException.class, () -> restored.resume(state));
+        assertEquals(2, state.getFrameCount());
+        assertTrue(state.getAwaitableTable().get(state.getAwaitedHandleId()).isPending());
+    }
+
+    @Test
+    void rejectsAValidSiteFromTheWrongFunctionBeforeAnyEffect() {
+        var source = "fn pay() { return effect(await pending()); } pay();";
+        var program = BytecodeRunner.probe(source, new ResumableState(), ignored -> fail());
+        var state = program.capture(program.start(), new ResumableState());
+        var callee = state.popFrame();
+        state.popFrame();
+        // A second await site cannot be the caller of pay().
+        state.pushFrame(new FrameState(callee.getLocals(), callee.getExecutionPath()));
+        state.pushFrame(callee);
+        assertThrows(IllegalArgumentException.class, () -> program.resume(state));
+        assertTrue(state.getAwaitableTable().get(state.getAwaitedHandleId()).isPending());
+    }
+
+    @Test
+    void rejectsChangedSourceBeforeAnyEffect() {
+        var source = "let x = await pending(); effect(x);";
+        var first = BytecodeRunner.probe(source, new ResumableState(), ignored -> fail());
+        var state = first.capture(first.start(), new ResumableState());
+        var changed = BytecodeRunner.probe(source.replace("effect(x)", "effect(42)"), state, ignored -> fail());
+        assertThrows(StateCodeMismatchException.class, () -> changed.resume(state));
+    }
+
+    private void check(String source, List<Long> answers, List<Integer> depths,
+                       long expected, List<Integer> effects) throws Exception {
+        var trace = liveTrace(source, answers, depths, expected, effects);
+        var jvm = List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-ea", "-cp", System.getProperty("relang.test.classpath"), BytecodeRunner.class.getName());
+        var binary = System.getProperty("relang.bytecode.native");
+        if (binary == null) {
+            trace.checkRestarts(dir, List.of(jvm));
+        } else {
+            var image = List.of(binary);
+            trace.checkRestarts(Files.createDirectory(dir.resolve("native")), List.of(image));
+            trace.checkRestarts(Files.createDirectory(dir.resolve("mixed")), List.of(jvm, image));
+        }
+    }
+
+    private static Trace liveTrace(String source, List<Long> answers, List<Integer> depths,
+                                   long expected, List<Integer> effects) {
+        var liveEffects = new ArrayList<Object>();
+        var prefixes = new ArrayList<List<String>>();
+        var live = BytecodeRunner.probe(source, new ResumableState(), liveEffects::add);
+        var result = live.start();
+        var inputs = answers.iterator();
+        while (result instanceof ContinuationResult continuation) {
+            var suspension = (DurableRoot.Suspension) continuation.getResult();
+            var waiting = (DurableRoot.Waiting) suspension.pending();
+            prefixes.add(liveEffects.stream().map(Object::toString).toList());
+            waiting.handle().resolve(inputs.next());
+            result = live.run(continuation.continueWith(waiting.handle().getResult()));
+        }
+        assertFalse(inputs.hasNext());
+        assertEquals(expected, result);
+        assertEquals(effects.stream().map(Integer::longValue).toList(), liveEffects);
+        return new Trace(source, answers, depths, prefixes, expected, effects.stream().map(Object::toString).toList());
+    }
+
+    private record Trace(String source, List<Long> answers, List<Integer> depths, List<List<String>> prefixes,
+                         long expected, List<String> effects) {
+        void checkRestarts(Path dir, List<List<String>> runners) throws Exception {
+            Files.writeString(dir.resolve("program.re"), source);
+            Files.createFile(dir.resolve("effects.log"));
+            runProcess(dir, runners.getFirst(), "start");
+            for (var i = 0; i < answers.size(); i++) {
+                assertFalse(Files.exists(dir.resolve("result")));
+                assertEquals(prefixes.get(i), Files.readAllLines(dir.resolve("effects.log")));
+                var proto = ResumableStateProto.parseFrom(Files.readAllBytes(dir.resolve("state.pb")));
+                assertEquals("PENDING", proto.getAwaitablesOrThrow(proto.getAwaitedHandleId()).getStatus());
+                assertEquals(depths.get(i), proto.getFramesCount());
+                runProcess(dir, runners.get((i + 1) % runners.size()), answers.get(i).toString());
+            }
+            assertEquals(Long.toString(expected), Files.readString(dir.resolve("result")));
+            assertEquals(effects, Files.readAllLines(dir.resolve("effects.log")));
+        }
+    }
+
+    private static void runProcess(Path dir, List<String> runner, String input) throws Exception {
+        var command = new ArrayList<>(runner);
+        command.add(dir.toString());
+        command.add(input);
+        var output = dir.resolve("process.log");
+        var process = new ProcessBuilder(command)
+                .redirectErrorStream(true).redirectOutput(output.toFile()).start();
+        if (!process.waitFor(30, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            fail("Runner timed out: " + runner.getFirst());
+        }
+        assertEquals(0, process.exitValue(), Files.readString(output));
+    }
+}

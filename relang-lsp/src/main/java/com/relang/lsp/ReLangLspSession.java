@@ -1,6 +1,7 @@
 package com.relang.lsp;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -22,14 +23,13 @@ import java.util.Map;
  */
 final class ReLangLspSession implements Closeable {
 
-    private static final Gson GSON = new Gson();
+    private static final Gson GSON = new GsonBuilder().serializeNulls().create();
     private static final String JSON_RPC = "2.0";
 
     private final Socket socket;
     private final BufferedInputStream in;
     private final BufferedOutputStream out;
     private final Map<String, String> documents = new HashMap<>();
-    private boolean shutdownRequested;
 
     ReLangLspSession(Socket socket) throws IOException {
         this.socket = socket;
@@ -38,7 +38,7 @@ final class ReLangLspSession implements Closeable {
     }
 
     void run() throws IOException {
-        while (true) {
+        while (!socket.isClosed()) {
             var body = readMessageBody();
             if (body == null) {
                 return;
@@ -80,13 +80,8 @@ final class ReLangLspSession implements Closeable {
             case "textDocument/didChange" -> handleDidChange(message.getAsJsonObject("params"));
             case "textDocument/didClose" -> handleDidClose(message.getAsJsonObject("params"));
             case "textDocument/codeAction" -> handleCodeAction(id, message.getAsJsonObject("params"));
-            case "shutdown" -> handleShutdown(id);
-            case "exit" -> {
-                if (!shutdownRequested) {
-                    socket.close();
-                }
-                close();
-            }
+            case "shutdown" -> sendResponse(id, null);
+            case "exit" -> close();
             default -> {
                 if (id != null) {
                     sendError(id, -32601, "Method not supported: " + method);
@@ -122,7 +117,7 @@ final class ReLangLspSession implements Closeable {
         if (uri == null || text == null) return;
 
         documents.put(uri, text);
-        publishDiagnostics(uri, text);
+        publishDiagnostics(uri, text, textDocument.get("version"));
     }
 
     private void handleDidChange(JsonObject params) throws IOException {
@@ -143,7 +138,7 @@ final class ReLangLspSession implements Closeable {
         }
 
         documents.put(uri, text);
-        publishDiagnostics(uri, text);
+        publishDiagnostics(uri, text, textDocument.get("version"));
     }
 
     private void handleDidClose(JsonObject params) throws IOException {
@@ -158,11 +153,6 @@ final class ReLangLspSession implements Closeable {
         payload.addProperty("uri", uri);
         payload.add("diagnostics", new JsonArray());
         sendNotification("textDocument/publishDiagnostics", payload);
-    }
-
-    private void handleShutdown(JsonElement id) throws IOException {
-        shutdownRequested = true;
-        sendResponse(id, null);
     }
 
     private void handleCodeAction(JsonElement id, JsonObject params) throws IOException {
@@ -181,11 +171,12 @@ final class ReLangLspSession implements Closeable {
         sendResponse(id, actions);
     }
 
-    private void publishDiagnostics(String uri, String text) throws IOException {
+    private void publishDiagnostics(String uri, String text, JsonElement version) throws IOException {
         var diagnostics = ReLangDiagnosticsEngine.analyze(uri, text);
         var payload = new JsonObject();
         payload.addProperty("uri", uri);
 
+        if (version != null) payload.add("version", version);
         var lspDiagnostics = new JsonArray();
         for (var diagnostic : diagnostics) {
             lspDiagnostics.add(LspDiagnosticMapper.toLspDiagnostic(uri, text, diagnostic));

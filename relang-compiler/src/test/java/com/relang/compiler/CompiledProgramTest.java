@@ -1,5 +1,8 @@
 package com.relang.compiler;
 
+import com.google.gson.JsonParser;
+import com.relang.nodes.ResumableState;
+import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
@@ -26,10 +29,11 @@ public class CompiledProgramTest {
     private static final int EX_ERROR = 1;
     private static final int EX_TEMPFAIL = 75;
 
-    private static String compilerClasspath;
+    private static String compilerJar;
     private static Path tempDir;
     private static Path fibonacciBinary;
     private static Path checkpointBinary;
+    private static String expectedResult;
 
     static boolean isNativeImageAvailable() {
         return findNativeImage() != null;
@@ -72,53 +76,47 @@ public class CompiledProgramTest {
     static void setUp(@TempDir Path temp) throws Exception {
         tempDir = temp;
 
-        compilerClasspath = System.getProperty("relang.compiler.classpath");
-        assertNotNull(compilerClasspath, "relang.compiler.classpath system property must be set");
+        compilerJar = System.getProperty("relang.compiler.jar");
+        assertNotNull(compilerJar, "relang.compiler.jar system property must be set");
 
         Path samplesDir = Path.of("src/test/resources/samples");
         assertTrue(Files.isDirectory(samplesDir), "Samples directory not found: " + samplesDir);
 
         // Compile test programs once (this is slow but we reuse them)
         System.out.println("Compiling fibonacci program...");
-        fibonacciBinary = compileProgram(samplesDir.resolve("fibonacci.re"), "fibonacci");
+        // Source identity must survive embedding, including CRLF and a missing final newline.
+        var fibonacci = Files.readString(samplesDir.resolve("fibonacci.re")).stripTrailing()
+                .replace("\r\n", "\n").replace("\n", "\r\n");
+        fibonacciBinary = compileProgram(Files.writeString(temp.resolve("fibonacci.re"), fibonacci), "fibonacci");
         assertNotNull(fibonacciBinary, "Fibonacci binary should be compiled");
 
         System.out.println("Compiling checkpoint program...");
-        checkpointBinary = compileProgram(samplesDir.resolve("checkpoint.re"), "checkpoint");
+        var nested = Path.of(System.getProperty("relang.nested"));
+        var expected = JsonParser.parseString(Files.readString(nested.resolve("expected.json"))).getAsJsonObject();
+        assertEquals(1, expected.get("suspensions").getAsInt());
+        expectedResult = expected.get("result").getAsString();
+        checkpointBinary = compileProgram(nested.resolve("program.re"), "checkpoint");
         assertNotNull(checkpointBinary, "Checkpoint binary should be compiled");
     }
 
     private static Path compileProgram(Path source, String outputName) throws Exception {
         var outputPath = tempDir.resolve(outputName);
 
-        var command = new String[]{
-                "java", "-cp", compilerClasspath,
-                "com.relang.compiler.ReLangCompiler",
-                source.toString(),
-                "-o", outputPath.toString()
-        };
+        var command = outputName.equals("checkpoint")
+                ? new String[]{"java", "-jar", compilerJar, source.toString(), "-o", outputPath.toString()}
+                : new String[]{System.getProperty("relang.compiler.launcher"), source.toString(), "-o", outputPath.toString()};
 
-        var builder = new ProcessBuilder(command)
-                .redirectErrorStream(false);
-
-        var process = builder.start();
-        var completed = process.waitFor(120, TimeUnit.SECONDS);
+        // Native Image can fill a pipe before waitFor returns, especially on failure.
+        var log = tempDir.resolve(outputName + ".log");
+        var process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        var completed = process.waitFor(300, TimeUnit.SECONDS);
 
         if (!completed) {
             process.destroyForcibly();
-            fail("Compilation timed out after 120 seconds");
+            fail("Compilation timed out after 300 seconds");
         }
 
-        var stdout = new String(process.getInputStream().readAllBytes());
-        var stderr = new String(process.getErrorStream().readAllBytes());
-
-        if (process.exitValue() != 0) {
-            System.err.println("Compilation failed:");
-            System.err.println("stdout: " + stdout);
-            System.err.println("stderr: " + stderr);
-            fail("Compilation failed with exit code: " + process.exitValue());
-        }
-
+        assertEquals(0, process.exitValue(), Files.readString(log));
         assertTrue(Files.exists(outputPath), "Compiled binary should exist: " + outputPath);
         assertTrue(Files.isExecutable(outputPath), "Compiled binary should be executable: " + outputPath);
 
@@ -128,9 +126,12 @@ public class CompiledProgramTest {
     @Test
     @Order(1)
     void testFibonacciExecution() throws Exception {
-        var result = runProgram(fibonacciBinary);
+        var state = tempDir.resolve("fibonacci.pb");
+        var result = runProgram(fibonacciBinary, "--state-format", "protobuf", "--state-out", state.toString());
 
         assertEquals(EX_OK, result.exitCode(), "Exit code should be 0");
+        assertEquals(ResumableState.computeSourceHash(Files.readString(tempDir.resolve("fibonacci.re"))),
+                ResumableStateProto.parseFrom(Files.readAllBytes(state)).getSourceHash());
         assertTrue(result.stdout().contains("Result: 55"),
                 "Expected fibonacci(10) = 55, got: " + result.stdout());
     }
@@ -178,7 +179,7 @@ public class CompiledProgramTest {
 
         assertEquals(EX_OK, resumeResult.exitCode(), "Resume should complete successfully");
         // process(5): result = 5*2 = 10, then checkpoint, then result = 10+10 = 20
-        assertTrue(resumeResult.stdout().contains("Result: 20"),
+        assertTrue(resumeResult.stdout().contains("Result: " + expectedResult),
                 "Expected result 20 after resume, got: " + resumeResult.stdout());
     }
 
@@ -201,7 +202,21 @@ public class CompiledProgramTest {
                 "--state-format", "protobuf");
 
         assertEquals(EX_OK, resumeResult.exitCode());
-        assertTrue(resumeResult.stdout().contains("Result: 20"));
+        assertTrue(resumeResult.stdout().contains("Result: " + expectedResult));
+    }
+
+    @Test
+    void compiledExecutablePersistsTerminalState() throws Exception {
+        var state = tempDir.resolve("bytecode.pb");
+        var start = runProgram(checkpointBinary, "--state-format", "protobuf", "--state-out", state.toString());
+        assertEquals(EX_TEMPFAIL, start.exitCode(), start.stderr());
+        var bytes = Files.readAllBytes(state);
+        assertEquals("bytecode", ResumableStateProto.parseFrom(bytes).getHeader().getBackend());
+        var resumed = runProgram(checkpointBinary, "--state-format", "protobuf", "--state-in", state.toString(),
+                "--state-out", state.toString());
+        assertEquals(EX_OK, resumed.exitCode(), resumed.stderr());
+        assertTrue(resumed.stdout().contains("Result: " + expectedResult), resumed.stdout());
+        assertEquals("COMPLETED", ResumableStateProto.parseFrom(Files.readAllBytes(state)).getHeader().getLifecycle());
     }
 
     @Test

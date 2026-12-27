@@ -6,7 +6,7 @@ description: Generate user-oriented release notes for a new version
 ## Usage
 
 ```
-/release <version> [--from <tag>] [--draft]
+/release <version> [--from <tag>] [--draft | --update-changelog]
 ```
 
 ## Arguments
@@ -17,6 +17,7 @@ description: Generate user-oriented release notes for a new version
 
 - `--from <tag>` - Previous version tag to compare from (default: latest tag)
 - `--draft` - Generate a draft template without fetching git history
+- `--update-changelog` - Explicitly request a changelog update alongside the release notes
 
 ## Examples
 
@@ -33,7 +34,13 @@ description: Generate user-oriented release notes for a new version
 
 ## Instructions
 
-When this command is invoked:
+Keep `specs/` strictly read-only. For release notes, check `development/COMPLIANCE.md` and full verification evidence for the target revision.
+Report a missing matrix as a gap. The governance CSV tracks separate specification requirements.
+Distinguish shipped behavior from planned or partial work. Document user-visible limitations and any
+snapshot or host migration requirements. Report the evidence and gaps separately to the requester.
+For `--draft`, leave verification unclaimed and skip history and evidence collection.
+
+For a draft, use only the Step 4 template with placeholders. Skip the following history and verification steps. For a regular release run the workflow below.
 
 1. **Gather git history** to understand what changed
 2. **Categorize changes** by type (features, fixes, improvements)
@@ -44,18 +51,20 @@ When this command is invoked:
 
 ## Workflow
 
-### Step 1: Gather Changes
+### Step 1 — Gather changes
 
-```bash
-# Get the previous tag if not specified
-git describe --tags --abbrev=0
+Resolve the requested tag as the target, or use HEAD for a clearly upcoming release. Verify ambiguous
+refs before proceeding. Honor an explicit `--from`. Otherwise check tag conventions and shallow history.
+For v-prefixed versions, list candidates with
+`git tag --merged <target> --list 'v[0-9]*' --sort=-version:refname`. This includes merged hotfixes.
+For a tagged release exclude only the requested tag itself. For an upcoming release include a tag
+on HEAD, even when that leaves an empty range. Use the latest applicable preceding release in the
+requested series, respecting the project's prerelease policy. If the history has several release
+lines, check the candidate ranges and document the choice.
 
-# List commits since last tag
-git log <previous-tag>..HEAD --oneline --no-merges
-
-# Get detailed commit messages
-git log <previous-tag>..HEAD --pretty=format:"### %s%n%b%n---" --no-merges
-```
+Use `git log <previous>..<target>`
+and inspect the actual diff. For a confirmed initial release use `git log <target>` and omit the compare
+link. Report missing history separately. Never silently substitute HEAD for a missing historical release.
 
 ### Step 2: Categorize by Type
 
@@ -81,7 +90,7 @@ Focus on:
 
 ### Step 4: Generate Release Notes
 
-```markdown
+````markdown
 # ReLang {version} Release Notes
 
 ## Summary
@@ -112,8 +121,8 @@ None.
 
 ## Full Changelog
 
-Compare: https://github.com/{org}/relang/compare/{prev-tag}...v{version}
-```
+Compare: https://github.com/{org}/relang/compare/{prev-tag}...{target-tag}
+````
 
 ### Step 5: Verify Against Checklist
 
@@ -154,4 +163,8 @@ Confirm:
 
 ## Output
 
-Save the generated release notes to `/tmp/RELEASE-{version}.md` and present to the user.
+Return notes only by default. Drafts never write files. Only with `--update-changelog` or an
+explicit request to update the changelog, reconcile
+`development/CHANGELOG.md` with the verified increments included in the target. Group only shipped
+entries under an existing release tag. Keep upcoming entries Unreleased. Preserve earlier history,
+link evidence and follow the root specification protection checks. Never publish or tag implicitly.

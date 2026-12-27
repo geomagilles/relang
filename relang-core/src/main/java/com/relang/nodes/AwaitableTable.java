@@ -1,34 +1,288 @@
 package com.relang.nodes;
 
-import java.io.Serial;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import java.io.Serializable;
-import java.util.HashMap;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.function.LongSupplier;
 
-/**
- * Table tracking all awaitables in an execution.
- * Serializable for inclusion in snapshots.
- */
+import static com.relang.nodes.Operation.Kind.*;
+
+/** Execution-local handles, buffered signals and ordered coordination. */
 public class AwaitableTable implements Serializable {
+    public record Signal(String id, String type, Object value, String consumedBy) implements Serializable {}
+    private final Map<String, AwaitableHandle> handles = new LinkedHashMap<>();
+    private final Map<String, Signal> signals = new LinkedHashMap<>();
+    private final Map<String, List<AwaitableHandle>> parents = new LinkedHashMap<>();
+    private String executionId = UUID.randomUUID().toString();
+    private transient LongSupplier clock;
+    private transient boolean managed;
+    private long nextOperation = -1;
+    private long sequence;
+    private long resolutionSequence;
+    private transient boolean ticking;
 
-    @Serial
-    private static final long serialVersionUID = 1L;
+    long nextResolutionOrder() {
+        if (!ticking) resolutionSequence = Math.incrementExact(resolutionSequence);
+        return resolutionSequence;
+    }
 
-    private final Map<String, AwaitableHandle> handles = new HashMap<>();
+    void restoreResolutionOrder(long order) { resolutionSequence = Math.max(resolutionSequence, order); }
+
+    public String executionId() { return executionId; }
+    void executionId(String id) { executionId = id; }
+    public long now() { return clock == null ? System.currentTimeMillis() : clock.getAsLong(); }
+    public void manage(LongSupplier clock) { this.clock = clock; managed = true; }
+    public boolean managed() { return managed; }
+
+    /** The external step host commits a batch of actions at the next wait and supplies its clock. */
+    public void beginStep(String id, long nowMillis) {
+        beginStep(id, nowMillis, 0);
+    }
+
+    public void beginStep(String id, long nowMillis, long nextOperation) {
+        if (managed) throw new IllegalStateException("Cannot step a managed session");
+        executionId = id;
+        clock = () -> nowMillis;
+        this.nextOperation = nextOperation;
+    }
+
+    public long nextOperation() { return nextOperation; }
+
+    // Generated failures and handles share the persisted sequence so retries reproduce both.
+    String newId() {
+        if (nextOperation < 0) return UUID.randomUUID().toString();
+        var key = executionId + "/" + nextOperation;
+        nextOperation = Math.incrementExact(nextOperation);
+        return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    /** A failure raised by the program itself, with an identity that a retried step reproduces. */
+    public ReLangFailure failure(String variant, Map<String, Object> fields) {
+        return ReLangFailure.create(variant, executionId, null, now(), fields, newId());
+    }
+
+    public List<Signal> signals() { return List.copyOf(signals.values()); }
+    void restoreSignal(Signal signal) {
+        if (signals.putIfAbsent(signal.id(), signal) != null) throw new IllegalArgumentException("Duplicate signal");
+    }
+
+    private AwaitableHandle create(Operation operation) {
+        return create(operation, now());
+    }
+
+    private AwaitableHandle create(Operation operation, long createdAt) {
+        return create(operation, createdAt, newId());
+    }
+
+    private AwaitableHandle create(Operation operation, long createdAt, String id) {
+        var handle = new AwaitableHandle(id, createdAt, AwaitableHandle.Status.PENDING, null);
+        register(handle);
+        attach(handle, ++sequence, operation);
+        return handle;
+    }
+
+    void attach(AwaitableHandle handle, long order, Operation operation) {
+        sequence = Math.max(sequence, order);
+        handle.attach(this, order, operation);
+        for (var child : operation.children()) {
+            parents.computeIfAbsent(child, ignored -> new ArrayList<>()).add(handle);
+        }
+    }
+
+    public AwaitableHandle pending() { return create(Operation.local()); }
+
+    public AwaitableHandle resolved(Object value) {
+        var handle = pending();
+        handle.resolve(value);
+        return handle;
+    }
+
+    public AwaitableHandle request(String name, Object argument, long attempts, ReLangDuration timeout) {
+        if (name.isBlank() || attempts <= 0 || timeout.toMillis() <= 0) throw new IllegalArgumentException("Invalid request policy");
+        var createdAt = now();
+        return create(new Operation(REQUEST, name, argument, Math.addExact(createdAt, timeout.toMillis()),
+                Math.toIntExact(attempts), List.of()), createdAt);
+    }
+
+    public AwaitableHandle timer(Object value) {
+        var createdAt = now();
+        long deadline = switch (value) {
+            case ReLangDuration delay -> Math.addExact(createdAt, delay.toMillis());
+            case ReLangTimestamp at -> at.toEpochMillis();
+            default -> throw new IllegalArgumentException("Expected a duration or timestamp");
+        };
+        return create(new Operation(TIMER, "", value, deadline, 0, List.of()), createdAt);
+    }
+
+    public boolean fireDue() {
+        long time = now();
+        var due = handles.values().stream().filter(AwaitableHandle::isPending).filter(handle -> {
+            var op = handle.operation();
+            return (op.kind() == TIMER || op.kind() == REQUEST) && !op.uncertain() && op.deadline() <= time;
+        }).toList();
+        if (due.isEmpty()) return false;
+        // Resolve all handles in this tick before breaking ties by source position.
+        nextResolutionOrder();
+        ticking = true;
+        try {
+            for (var handle : due) {
+                var op = handle.operation();
+                if (op.kind() == TIMER) handle.resolve(new ReLangTimestamp(time));
+                else handle.fail(ReLangFailure.create("ActionTimedOut", executionId, handle.getId(), time, Map.of(
+                            "actionType", "host", "actionName", op.name(),
+                            "timeout", new ReLangDuration(op.deadline() - handle.getCreatedAt()))));
+            }
+            // A composite always follows its children in the table.
+            for (var handle : handles.values()) {
+                var kind = handle.operation().kind();
+                if (kind == AND || kind == OR) settle(handle);
+            }
+        } finally {
+            ticking = false;
+        }
+        return true;
+    }
+
+    public AwaitableHandle receive(String type) {
+        var handle = create(new Operation(RECEIVE, type, null, 0, 0, List.of()));
+        for (var signal : signals.values()) {
+            if (signal.type().equals(type) && signal.consumedBy().isEmpty()) {
+                consume(signal, handle);
+                break;
+            }
+        }
+        return handle;
+    }
+
+    boolean signal(String id, String type, Object value) {
+        if (id.isBlank() || type.isBlank() || value == null) throw new IllegalArgumentException("Invalid signal");
+        var prior = signals.get(id);
+        if (prior != null) {
+            if (!prior.type().equals(type) || !Objects.equals(prior.value(), value)) {
+                throw new IllegalArgumentException("Signal ID reused with different payload");
+            }
+            return false;
+        }
+        var signal = new Signal(id, type, value, "");
+        signals.put(id, signal);
+        for (var handle : handles.values()) {
+            if (handle.isPending() && !handle.cancellationRequested() && handle.operation().kind() == RECEIVE
+                    && handle.operation().name().equals(type)) {
+                consume(signal, handle);
+                break;
+            }
+        }
+        return true;
+    }
+
+    private void consume(Signal signal, AwaitableHandle handle) {
+        signals.put(signal.id(), new Signal(signal.id(), signal.type(), signal.value(), handle.getId()));
+        handle.resolve(signal.value());
+    }
+
+    @TruffleBoundary
+    public AwaitableHandle combine(boolean all, AwaitableHandle left, AwaitableHandle right) {
+        // A step host reports only action results, so nothing would resume a wait on the group.
+        if (nextOperation >= 0) throw new UnsupportedOperationException("Combining awaitables requires a durable worker");
+        var kind = all ? AND : OR;
+        var ids = new ArrayList<String>();
+        for (var child : List.of(left, right)) {
+            if (get(child.getId()) != child) throw new IllegalArgumentException("Foreign handle");
+            if (child.operation().kind() == kind) ids.addAll(child.operation().children());
+            else ids.add(child.getId());
+        }
+        var handle = create(new Operation(kind, "", null, 0, 0, ids));
+        settle(handle);
+        return handle;
+    }
+
+    void transitioned(AwaitableHandle child) {
+        // Timer ties settle in table order. Canceled receives can instead invalidate
+        // a nested group that the tick already visited, so notify its parents now.
+        var kind = child.operation().kind();
+        if (ticking && (!child.cancellationRequested() || kind == TIMER || kind == REQUEST)) return;
+        for (var parent : parents.getOrDefault(child.getId(), List.of())) settle(parent);
+    }
+
+    private void settle(AwaitableHandle composite) {
+        if (!composite.isPending()) return;
+        var op = composite.operation();
+        var children = op.children().stream().map(this::get).toList();
+        if (op.kind() == OR) {
+            AwaitableHandle winner = null;
+            for (var child : children) {
+                if (child.isResolved() && (winner == null || child.resolutionOrder() < winner.resolutionOrder())) {
+                    winner = child;
+                }
+            }
+            if (winner != null) {
+                op.winner(winner.getId());
+                composite.resolve(winner.getResult());
+                cancelPendingChildren(composite);
+                return;
+            }
+            if (children.stream().allMatch(AwaitableHandle::isFailed)) {
+                composite.fail(ReLangFailure.aggregate("OrFailed", executionId, composite.getId(), now()));
+            }
+        } else if (children.stream().anyMatch(AwaitableHandle::isFailed)) {
+            composite.fail(ReLangFailure.aggregate("AndFailed", executionId, composite.getId(), now()));
+            cancelPendingChildren(composite);
+        } else if (children.stream().allMatch(AwaitableHandle::isResolved)) {
+            composite.resolve(new ReLangProduct(children.stream().map(AwaitableHandle::getResult).toArray()));
+        }
+    }
+
+    // A reference to a losing branch observes its cancellation. An independent pending
+    // composite still owns its children until it settles or is itself canceled.
+    private void cancelPendingChildren(AwaitableHandle composite) {
+        var pending = new ArrayDeque<AwaitableHandle>();
+        pending.add(composite);
+        while (!pending.isEmpty()) {
+            var parent = pending.removeFirst();
+            for (var id : parent.operation().children()) {
+                var child = get(id);
+                if (!child.isPending() || child.cancellationRequested()) continue;
+                if (parents.get(id).stream().anyMatch(other -> stillNeeded(other, parent))) continue;
+                child.requestCancellation();
+                if (child.operation().kind() == RECEIVE) {
+                    var time = now();
+                    child.fail(ReLangFailure.create("ActionCanceled", executionId, id, time, Map.of(
+                            "actionType", "receive", "actionName", child.operation().name(),
+                            "canceledAt", new ReLangTimestamp(time),
+                            "reason", new ReLangRecord("CancellationReason", Map.of("code", "sibling")))));
+                }
+                if (!child.operation().children().isEmpty()) pending.add(child);
+            }
+        }
+    }
+
+    private boolean stillNeeded(AwaitableHandle other, AwaitableHandle parent) {
+        if (other == parent || !other.isPending() || other.cancellationRequested()) return false;
+        // combine flattens chains of the same operator. Their intermediate groups
+        // remain in the table but do not protect the same branches from cancellation.
+        return other.operation().kind() != parent.operation().kind()
+                || !parent.operation().children().containsAll(other.operation().children());
+    }
+
+    public boolean blocked() {
+        return handles.values().stream().anyMatch(handle -> handle.operation().uncertain());
+    }
 
     public void register(AwaitableHandle handle) {
-        handles.put(handle.getId(), handle);
+        if (handles.putIfAbsent(handle.getId(), handle) != null) throw new IllegalArgumentException("Duplicate handle");
+    }
+    public AwaitableHandle get(String id) { return handles.get(id); }
+    public Map<String, AwaitableHandle> getAll() { return java.util.Collections.unmodifiableMap(handles); }
+    public boolean canPersist(Object value) {
+        return value != null && StateValueCodec.findUnsupported(value, this) == null;
     }
 
-    public AwaitableHandle get(String id) {
-        return handles.get(id);
-    }
-
-    public Map<String, AwaitableHandle> getAll() {
-        return handles;
-    }
-
-    public boolean isEmpty() {
-        return handles.isEmpty();
-    }
+    public boolean isEmpty() { return handles.isEmpty() && signals.isEmpty(); }
 }

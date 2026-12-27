@@ -20,16 +20,11 @@ See [DIATAXIS.md](DIATAXIS.md) for detailed guidance on each category.
 
 ## Language Specification
 
-The authoritative ReLang spec is at `tmp/relang-awaitables-final.md`. Key concepts:
-
-- **Awaitable types** (`*T`): In-flight effects resolved via `.await()`
-- **Coordination**: `and` (all succeed, fail-fast), `or` (first wins, fail-last)
-- **Data types**: `&` (product/tuple), `|` (sum/union)
-- **Failure model**: `await` returns `T | Failure` with action-family payloads
-- **Cancellation**: `cancel(t)`, `shield(t)` for propagation control
-- **Timeouts/Retries**: `timeout(t, d)`, `retry(t, policy)`
-
-See [LANGUAGE-CONCEPTS.md](LANGUAGE-CONCEPTS.md) for documentation-ready explanations.
+Follow `relang-docs/AGENTS.md` and the canonical documents linked from `specs/v0.1/README.md`.
+Use explicit `await`, coordinate timeouts with `task or timer(d)`, and distinguish the target
+language from runtime-specific checkpoint behavior. Core v0.1 has no retry construct.
+Treat older examples in local templates and concept notes as historical material.
+Use templates for structure only. Verify each example against its intended language version.
 
 ## Workflow
 
@@ -53,7 +48,7 @@ Determine which Diataxis category fits:
 - **Looking up details?** → Reference
 - **Understanding why?** → Explanation
 
-Create file in `topics/` with appropriate prefix:
+From `relang-docs/`, create only the relevant topic. Choose one of these examples.
 ```bash
 touch topics/tutorial-new-topic.md
 touch topics/howto-new-task.md
@@ -63,7 +58,7 @@ touch topics/explanation-new-concept.md
 
 ### Step 2: Read relevant spec sections
 
-Before writing, read the specification in `tmp/relang-awaitables-final.md`. Note:
+Read the applicable canonical sections and design decisions. Check the following.
 - Exact syntax and semantics
 - Edge cases and constraints
 - Design rationale (for explanations)
@@ -106,18 +101,12 @@ Add "See Also" section linking to:
 
 ### Code Examples
 
-Always use fenced code blocks with `relang` language tag:
+Use the `relang` language tag. This v0.1 fragment assumes an existing approval handle.
 
 ````markdown
 ```relang
-let t1: *User = db.query("SELECT * FROM users WHERE id = 1")
-let t2: *Orders = db.query("SELECT * FROM orders WHERE user_id = 1")
-
-let joined: *(User & Orders) = t1 and t2
-match joined.await() {
-  (user & orders) => print("${user.name} has ${orders.count} orders")
-  err: Failure => print("Failed: ${err}")
-}
+let deadline = timer(24h)
+let result = await (approval or deadline)
 ```
 ````
 

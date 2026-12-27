@@ -1,34 +1,32 @@
 package com.relang.nodes;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.relang.diagnostics.DiagnosticCode;
 import com.relang.diagnostics.DiagnosticCodes;
 
 /**
  * Centralized builders for runtime diagnostics.
  */
-final class RuntimeDiagnostics {
+public final class RuntimeDiagnostics {
 
     private RuntimeDiagnostics() {
         // Utility class
     }
 
-    static Spec unknownFunction(String functionName) {
+    public static Spec invalidBinaryOperands(String operator, Object left, Object right) {
         return new Spec(
-                DiagnosticCodes.RUNTIME_UNKNOWN_FUNCTION,
-                "Function not found at runtime: '" + functionName + "'.",
-                "Check the function name and ensure it is declared before use."
+                DiagnosticCodes.RUNTIME_INVALID_OPERATION,
+                "Cannot apply '" + operator + "' to " + typeName(left) + " and " + typeName(right) + ".",
+                "Check the types of both operands."
         );
     }
 
-    static Spec unknownNamedArgument(String functionName, String argumentName) {
-        return new Spec(
-                DiagnosticCodes.RUNTIME_INVALID_ARGUMENT,
-                "Unknown parameter name '" + argumentName + "' in function '" + functionName + "'.",
-                "Use one of the function's declared parameter names."
-        );
+    public static Spec invalidNegation(Object value) {
+        return new Spec(DiagnosticCodes.RUNTIME_INVALID_OPERATION,
+                "Unary '-' requires a number, got " + typeName(value) + ".", "Use an Int or Float operand.");
     }
 
-    static Spec invalidAwaitOperand(Object value) {
+    public static Spec invalidAwaitOperand(Object value) {
         return new Spec(
                 DiagnosticCodes.RUNTIME_INVALID_OPERATION,
                 "await requires an Awaitable value, got " + typeName(value) + ".",
@@ -36,7 +34,7 @@ final class RuntimeDiagnostics {
         );
     }
 
-    static Spec invalidFieldAccess(String fieldName, Object receiver) {
+    public static Spec invalidFieldAccess(String fieldName, Object receiver) {
         return new Spec(
                 DiagnosticCodes.RUNTIME_INVALID_OPERATION,
                 "Cannot access field '" + fieldName + "' on value of type " + typeName(receiver) + ".",
@@ -52,7 +50,7 @@ final class RuntimeDiagnostics {
         );
     }
 
-    static Spec rangeBoundMustBeInt(String boundName, Object value) {
+    public static Spec rangeBoundMustBeInt(String boundName, Object value) {
         return new Spec(
                 DiagnosticCodes.RUNTIME_INVALID_OPERATION,
                 "Range " + boundName + " must be Int, got " + typeName(value) + ".",
@@ -60,15 +58,16 @@ final class RuntimeDiagnostics {
         );
     }
 
-    static Spec logicalOperandMustBeBool(String operator, Object value) {
+    public static Spec logicalOperandMustBeBool(String operator, Object value) {
         return new Spec(
                 DiagnosticCodes.RUNTIME_INVALID_OPERATION,
                 "Operand of '" + operator + "' must be Bool, got " + typeName(value) + ".",
-                "Use Bool expressions on both sides of `" + operator + "`."
+                operator.equals("not") ? "Use a Bool expression after `not`."
+                        : "Use Bool expressions on both sides of `" + operator + "`."
         );
     }
 
-    static Spec conditionMustBeBool(Object value) {
+    public static Spec conditionMustBeBool(Object value) {
         return new Spec(
                 DiagnosticCodes.RUNTIME_INVALID_CONDITION,
                 "Condition must be Bool, got " + typeName(value) + ".",
@@ -76,7 +75,7 @@ final class RuntimeDiagnostics {
         );
     }
 
-    static Spec nonExhaustiveMatchOnSubject(Object subject) {
+    public static Spec nonExhaustiveMatchOnSubject(Object subject) {
         return new Spec(
                 DiagnosticCodes.RUNTIME_NON_EXHAUSTIVE_MATCH,
                 "Non-exhaustive match: no arm matched value " + String.valueOf(subject) + ".",
@@ -84,7 +83,7 @@ final class RuntimeDiagnostics {
         );
     }
 
-    static Spec nonExhaustiveSubjectlessMatch() {
+    public static Spec nonExhaustiveSubjectlessMatch() {
         return new Spec(
                 DiagnosticCodes.RUNTIME_NON_EXHAUSTIVE_MATCH,
                 "Non-exhaustive match: no condition was true.",
@@ -92,19 +91,11 @@ final class RuntimeDiagnostics {
         );
     }
 
-    static Spec invalidSubjectlessMatchCondition(Object value) {
+    public static Spec invalidSubjectlessMatchCondition(Object value) {
         return new Spec(
                 DiagnosticCodes.RUNTIME_INVALID_CONDITION,
                 "Subjectless match arm condition must be Bool, got " + typeName(value) + ".",
                 "Return Bool from each subjectless match condition."
-        );
-    }
-
-    static Spec resolvedArity(int actualArgumentCount) {
-        return new Spec(
-                DiagnosticCodes.RUNTIME_INVALID_ARGUMENT,
-                "resolved() requires exactly 1 argument, got " + actualArgumentCount + ".",
-                "Call `resolved(value)` with a single value."
         );
     }
 
@@ -116,6 +107,7 @@ final class RuntimeDiagnostics {
         );
     }
 
+    @TruffleBoundary
     private static String typeName(Object value) {
         if (value == null || value instanceof ReLangNone) {
             return "None";
@@ -132,5 +124,5 @@ final class RuntimeDiagnostics {
         };
     }
 
-    record Spec(DiagnosticCode code, String message, String help) {}
+    public record Spec(DiagnosticCode code, String message, String help) {}
 }

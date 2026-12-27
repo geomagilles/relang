@@ -1,75 +1,40 @@
-# Coordinating Tasks
+# Combine two handles
 
-This tutorial shows v0.1 coordination with `and` and `or`.
+Use the [file launcher](howto-run-programs.md) to compare a join with a race.
 
-## What You Will Learn
-
-- `and` for all-success coordination
-- `or` for first-success coordination
-- Result typing with products (`&`) and unions (`|`)
-
-## 1. `and`: All Must Succeed
+## Wait for both results
 
 ```relang
-fn fetchProfile(id: String): *(User & [Order]) {
-  getUser(id) and getOrders(id)
-}
+let price = resolved(21);
+let count = resolved(2);
+await (price and count)
+// Result: (21 & 2)
 ```
 
-Type rule:
+On success, `and` returns a product in operand order. If a child fails, the join
+can fail immediately with `AndFailed`. The host may still need to reconcile work
+already dispatched for other children.
 
-- `*A and *B : *(A & B)`
-
-Runtime behavior:
-
-- Fail-fast on first failure
-- Best-effort cancellation of remaining branches
-
-## 2. `or`: Any Success Is Enough
+## Take the first success
 
 ```relang
-fn fetchWithFallback(id: String): *User {
-  primaryUserSource(id) or cachedUserSource(id)
-}
+let primary = resolved(21);
+let backup = resolved(22);
+await (primary or backup)
+// Result: 21
 ```
 
-Type rule:
+The primary result was already available before the backup. A failure in one arm
+leaves the others eligible. If all children fail, the race produces `OrFailed`.
+In the durable worker, the winning outcome follows the recorded resolution order.
+A cancellation request cannot undo an effect.
 
-- `*A or *B : *(A | B)`
-
-Runtime behavior:
-
-- First success wins
-- If all branches fail, result is `Failure(kind = AllFailed(...))`
-
-## 3. Handle Coordinated Results
+In these examples both operands are handles. With Boolean operands, `and` and `or`
+instead short-circuit. Try running this program.
 
 ```relang
-fn run(id: String): User | Failure {
-  let result = await (primaryUserSource(id) or cachedUserSource(id))
-  match result {
-    u: User -> u
-    f: Failure -> f
-  }
-}
+false and (1 / 0 == 0)
+// Result: false
 ```
 
-## 4. Timeout Pattern in v0.1 Core
-
-No dedicated `timeout(...)` keyword exists in core v0.1.
-
-Use coordination with timers:
-
-```relang
-fn withTimeout(id: String): User | Failure {
-  let result = await (primaryUserSource(id) or timer(5s))
-  match result {
-    u: User -> u
-    f: Failure -> f
-  }
-}
-```
-
-## Next Step
-
-Continue with [Handling Failures](tutorial-failures.md).
+The division never runs. Next, [handle a failure](tutorial-failures.md).

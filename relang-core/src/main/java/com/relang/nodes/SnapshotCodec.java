@@ -1,0 +1,133 @@
+package com.relang.nodes;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.protobuf.ByteString;
+import com.google.protobuf.CodedOutputStream;
+import com.google.protobuf.MessageLite;
+import com.relang.proto.ResumableStateProtos.*;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HexFormat;
+
+/** Both formats use the same canonical protobuf representation for integrity checks. */
+final class SnapshotCodec {
+    private SnapshotCodec() {}
+
+    static ByteString checksum(MessageLite message) {
+        try {
+            var bytes = new byte[message.getSerializedSize()];
+            var out = CodedOutputStream.newInstance(bytes);
+            out.useDeterministicSerialization();
+            message.writeTo(out);
+            out.checkNoSpaceLeft();
+            return ByteString.copyFrom(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static JsonObject header(SnapshotHeader h) {
+        var obj = new JsonObject();
+        obj.addProperty("snapshotVersion", h.getSnapshotVersion());
+        obj.addProperty("backend", h.getBackend());
+        obj.addProperty("frameLayout", h.getFrameLayout());
+        obj.addProperty("codeVersion", h.getCodeVersion());
+        obj.addProperty("bindingVersion", h.getBindingVersion());
+        obj.addProperty("executionId", h.getExecutionId());
+        obj.addProperty("createdAt", h.getCreatedAt());
+        obj.addProperty("stateVersion", h.getStateVersion());
+        obj.addProperty("capturedAt", h.getCapturedAt());
+        obj.addProperty("lifecycle", h.getLifecycle());
+        obj.addProperty("continuationHash", HexFormat.of().formatHex(h.getContinuationHash().toByteArray()));
+        if (h.hasParentExecutionId()) obj.addProperty("parentExecutionId", h.getParentExecutionId());
+        return obj;
+    }
+
+    static SnapshotHeader header(JsonObject obj) {
+        var h = SnapshotHeader.newBuilder()
+                .setSnapshotVersion(obj.get("snapshotVersion").getAsInt())
+                .setBackend(obj.get("backend").getAsString())
+                .setFrameLayout(obj.get("frameLayout").getAsString())
+                .setCodeVersion(obj.get("codeVersion").getAsString())
+                .setBindingVersion(obj.get("bindingVersion").getAsString())
+                .setExecutionId(obj.get("executionId").getAsString())
+                .setCreatedAt(obj.get("createdAt").getAsLong())
+                .setStateVersion(obj.get("stateVersion").getAsLong())
+                .setCapturedAt(obj.get("capturedAt").getAsLong())
+                .setLifecycle(obj.get("lifecycle").getAsString())
+                .setContinuationHash(ByteString.copyFrom(HexFormat.of().parseHex(obj.get("continuationHash").getAsString())));
+        if (obj.has("parentExecutionId")) h.setParentExecutionId(obj.get("parentExecutionId").getAsString());
+        return h.build();
+    }
+
+    static JsonObject operation(Operation op) {
+        var obj = new JsonObject();
+        obj.addProperty("kind", op.kind().name());
+        obj.addProperty("name", op.name());
+        obj.addProperty("deadline", op.deadline());
+        obj.addProperty("maxAttempts", op.maxAttempts());
+        obj.addProperty("winner", op.winner());
+        if (op.argument() != null) obj.add("argument", StateValueCodec.toJson(op.argument()));
+        var ids = new JsonArray();
+        op.children().forEach(ids::add);
+        obj.add("children", ids);
+        var attempts = new JsonArray();
+        for (var attempt : op.attempts()) {
+            var item = new JsonObject();
+            item.addProperty("id", attempt.id());
+            item.addProperty("startedAt", attempt.startedAt());
+            item.addProperty("outcome", attempt.outcome().name());
+            item.addProperty("evidence", attempt.evidence());
+            attempts.add(item);
+        }
+        obj.add("attempts", attempts);
+        return obj;
+    }
+
+    static Operation operation(JsonObject obj, AwaitableTable table) {
+        var children = new ArrayList<String>();
+        obj.getAsJsonArray("children").forEach(id -> children.add(id.getAsString()));
+        var op = new Operation(Operation.Kind.valueOf(obj.get("kind").getAsString()),
+                obj.get("name").getAsString(),
+                obj.has("argument") ? StateValueCodec.fromJson(obj.get("argument"), table) : null,
+                obj.get("deadline").getAsLong(), obj.get("maxAttempts").getAsInt(), children);
+        op.winner(obj.get("winner").getAsString());
+        for (var elem : obj.getAsJsonArray("attempts")) {
+            var a = elem.getAsJsonObject();
+            op.restoreAttempt(new Operation.Attempt(a.get("id").getAsString(), a.get("startedAt").getAsLong(),
+                    Operation.Outcome.valueOf(a.get("outcome").getAsString()), a.get("evidence").getAsString()));
+        }
+        return op;
+    }
+
+    static OperationProto proto(Operation op) {
+        var result = OperationProto.newBuilder().setKind(op.kind().name()).setName(op.name())
+                .setDeadline(op.deadline()).setMaxAttempts(op.maxAttempts())
+                .addAllChildren(op.children()).setWinner(op.winner());
+        if (op.argument() != null) result.setArgument(StateValueCodec.toProto(op.argument()));
+        for (var a : op.attempts()) {
+            result.addAttempts(AttemptProto.newBuilder().setId(a.id()).setStartedAt(a.startedAt())
+                    .setOutcome(a.outcome().name()).setEvidence(a.evidence()));
+        }
+        return result.build();
+    }
+
+    static Operation operation(OperationProto obj, AwaitableTable table) {
+        var op = new Operation(Operation.Kind.valueOf(obj.getKind()), obj.getName(),
+                obj.hasArgument() ? StateValueCodec.fromProto(obj.getArgument(), table) : null,
+                obj.getDeadline(), obj.getMaxAttempts(), obj.getChildrenList());
+        op.winner(obj.getWinner());
+        for (var a : obj.getAttemptsList()) {
+            op.restoreAttempt(new Operation.Attempt(a.getId(), a.getStartedAt(),
+                    Operation.Outcome.valueOf(a.getOutcome()), a.getEvidence()));
+        }
+        return op;
+    }
+}

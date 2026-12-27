@@ -35,6 +35,9 @@ public final class DiagnosticCodes {
     public static final DiagnosticCode TYPE_UNKNOWN_NAMED_ARGUMENT = new DiagnosticCode("RL2016", DiagnosticCategory.TYPE, "Unknown named argument");
     public static final DiagnosticCode TYPE_INVALID_CONTROL_FLOW = new DiagnosticCode("RL2017", DiagnosticCategory.TYPE, "Invalid control flow usage");
     public static final DiagnosticCode TYPE_OUT_OF_SCOPE_VARIABLE = new DiagnosticCode("RL2018", DiagnosticCategory.TYPE, "Out-of-scope variable");
+    public static final DiagnosticCode UNSUPPORTED_CONSTRUCT = new DiagnosticCode("RL2019", DiagnosticCategory.TYPE, "Unsupported language construct");
+    public static final DiagnosticCode TYPE_INVALID_DECLARATION = new DiagnosticCode("RL2020", DiagnosticCategory.TYPE, "Invalid declaration");
+    public static final DiagnosticCode TYPE_LITERAL_OUT_OF_RANGE = new DiagnosticCode("RL2021", DiagnosticCategory.TYPE, "Literal out of range");
 
     // RL3xxx: runtime diagnostics
     public static final DiagnosticCode RUNTIME_GENERIC = new DiagnosticCode("RL3000", DiagnosticCategory.RUNTIME, "Runtime error");
@@ -42,6 +45,7 @@ public final class DiagnosticCodes {
     public static final DiagnosticCode RUNTIME_UNKNOWN_FUNCTION = new DiagnosticCode("RL3002", DiagnosticCategory.RUNTIME, "Unknown runtime function");
     public static final DiagnosticCode RUNTIME_NON_EXHAUSTIVE_MATCH = new DiagnosticCode("RL3003", DiagnosticCategory.RUNTIME, "Non-exhaustive match");
     public static final DiagnosticCode RUNTIME_INVALID_ARGUMENT = new DiagnosticCode("RL3004", DiagnosticCategory.RUNTIME, "Invalid runtime argument");
+    public static final DiagnosticCode RUNTIME_INVALID_CHECKPOINT = new DiagnosticCode("RL3006", DiagnosticCategory.RUNTIME, "Invalid checkpoint");
     public static final DiagnosticCode RUNTIME_INVALID_CONDITION = new DiagnosticCode("RL3005", DiagnosticCategory.RUNTIME, "Invalid runtime condition");
 
     // RL9xxx: internal/tooling diagnostics
@@ -70,12 +74,16 @@ public final class DiagnosticCodes {
             TYPE_UNKNOWN_NAMED_ARGUMENT,
             TYPE_INVALID_CONTROL_FLOW,
             TYPE_OUT_OF_SCOPE_VARIABLE,
+            UNSUPPORTED_CONSTRUCT,
+            TYPE_INVALID_DECLARATION,
+            TYPE_LITERAL_OUT_OF_RANGE,
             RUNTIME_GENERIC,
             RUNTIME_INVALID_OPERATION,
             RUNTIME_UNKNOWN_FUNCTION,
             RUNTIME_NON_EXHAUSTIVE_MATCH,
             RUNTIME_INVALID_ARGUMENT,
             RUNTIME_INVALID_CONDITION,
+            RUNTIME_INVALID_CHECKPOINT,
             INTERNAL_GENERIC
     );
 

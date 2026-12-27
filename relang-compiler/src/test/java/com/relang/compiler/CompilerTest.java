@@ -17,13 +17,14 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 public class CompilerTest {
 
-    private static String compilerClasspath;
+    @TempDir Path logs;
+    private static String compilerJar;
     private static Path samplesDir;
 
     @BeforeAll
     static void setUp() {
-        compilerClasspath = System.getProperty("relang.compiler.classpath");
-        assertNotNull(compilerClasspath, "relang.compiler.classpath system property must be set");
+        compilerJar = System.getProperty("relang.compiler.jar");
+        assertNotNull(compilerJar, "relang.compiler.jar system property must be set");
 
         samplesDir = Path.of("src/test/resources/samples");
         assertTrue(Files.isDirectory(samplesDir), "Samples directory not found: " + samplesDir);
@@ -71,7 +72,7 @@ public class CompilerTest {
         var result = runCompiler(samplesDir.resolve("syntax_error.re").toString());
 
         assertEquals(1, result.exitCode());
-        assertTrue(result.stderr().contains("Syntax error") || result.stderr().contains("error"),
+        assertTrue(result.stderr().contains("error[RL1001]") && result.stderr().contains("syntax_error.re:1:11"),
                 "Expected syntax error, got: " + result.stderr());
     }
 
@@ -110,23 +111,35 @@ public class CompilerTest {
                 samplesDir.resolve("hello.re").toString(),
                 "-o", tempDir.resolve("test").toString());
 
-        // Should fail with native-image not found (unless running on GraalVM)
-        // but should NOT fail with syntax error
-        assertFalse(result.stderr().contains("Syntax error"),
-                "Should not have syntax error for valid program: " + result.stderr());
+        assertEquals(1, result.exitCode());
+        assertTrue(result.stderr().contains("native-image not found"), result.stderr());
+    }
+
+    @Test
+    void typeFailureIsNotASyntaxError() throws Exception {
+        var input = logs.resolve("invalid.re");
+        Files.writeString(input, "let x: Int = \"bad\";");
+        var result = runCompiler(input.toString());
+        assertEquals(1, result.exitCode());
+        assertTrue(result.stderr().contains("error[RL2001]") && result.stderr().contains("invalid.re:1:1"), result.stderr());
+        assertFalse(result.stderr().contains("Syntax error"), result.stderr());
     }
 
     private ProcessResult runCompiler(String... args) throws Exception {
-        var command = new String[args.length + 4];
-        command[0] = "java";
-        command[1] = "-cp";
-        command[2] = compilerClasspath;
-        command[3] = "com.relang.compiler.ReLangCompiler";
-        System.arraycopy(args, 0, command, 4, args.length);
+        var command = new String[args.length + 3];
+        command[0] = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        command[1] = "-jar";
+        command[2] = compilerJar;
+        System.arraycopy(args, 0, command, 3, args.length);
 
+        var stdout = logs.resolve("stdout");
+        var stderr = logs.resolve("stderr");
         var builder = new ProcessBuilder(command)
-                .redirectErrorStream(false);
-
+                .redirectOutput(stdout.toFile())
+                .redirectError(stderr.toFile());
+        builder.environment().remove("JAVA_HOME");
+        builder.environment().remove("GRAALVM_HOME");
+        builder.environment().put("PATH", logs.toString());
         var process = builder.start();
         var completed = process.waitFor(60, TimeUnit.SECONDS);
 
@@ -135,10 +148,7 @@ public class CompilerTest {
             fail("Process timed out after 60 seconds");
         }
 
-        var stdout = new String(process.getInputStream().readAllBytes());
-        var stderr = new String(process.getErrorStream().readAllBytes());
-
-        return new ProcessResult(process.exitValue(), stdout, stderr);
+        return new ProcessResult(process.exitValue(), Files.readString(stdout), Files.readString(stderr));
     }
 
     private record ProcessResult(int exitCode, String stdout, String stderr) {}

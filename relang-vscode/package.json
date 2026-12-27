@@ -6,7 +6,7 @@
   "publisher": "relang",
   "license": "MIT",
   "engines": {
-    "vscode": "^1.85.0"
+    "vscode": "^1.91.0"
   },
   "categories": [
     "Programming Languages"
@@ -19,10 +19,19 @@
     "languages": [
       {
         "id": "relang",
-        "aliases": ["ReLang", "relang"],
-        "extensions": [".re"],
+        "aliases": [
+          "ReLang",
+          "relang"
+        ],
+        "extensions": [
+          ".re"
+        ],
         "configuration": "./language-configuration.json"
       }
+    ],
+    "commands": [
+      { "command": "relang.restartLsp", "title": "ReLang: Restart Language Client" },
+      { "command": "relang.showVersion", "title": "ReLang: Show Version" }
     ],
     "grammars": [
       {
@@ -39,37 +48,44 @@
           "default": true,
           "description": "Enable Language Server Protocol support"
         },
-        "relang.java.home": {
-          "type": "string",
-          "default": "",
-          "description": "Path to GraalVM Java home (uses JAVA_HOME if not set)"
-        },
         "relang.lsp.port": {
           "type": "number",
           "default": 8123,
+          "minimum": 1,
+          "maximum": 65535,
           "description": "Port for the LSP server"
         }
       }
     }
   },
   "scripts": {
-    "vscode:prepublish": "npm run compile",
+    "vscode:prepublish": "npm run copy-grammar && npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "lint": "eslint src --ext ts",
+    "test": "node --test test/grammar.test.cjs",
+    "test:host": "node test/host.cjs",
     "package": "vsce package",
-    "copy-grammar": "cp -r ../relang-textmate/syntaxes ./syntaxes && cp ../relang-textmate/language-configuration.json ./language-configuration.json"
+    "copy-grammar": "node -e \"const fs = require('node:fs'); for (const path of ['syntaxes', 'language-configuration.json']) fs.cpSync('../relang-textmate/' + path, path, {recursive: true})\""
   },
   "dependencies": {
-    "vscode-languageclient": "^9.0.1"
+    "vscode-languageclient": "^12.0.0"
   },
   "devDependencies": {
-    "@types/node": "^20.10.0",
-    "@types/vscode": "^1.85.0",
-    "@typescript-eslint/eslint-plugin": "^6.13.0",
-    "@typescript-eslint/parser": "^6.13.0",
-    "eslint": "^8.54.0",
-    "typescript": "^5.3.0",
-    "@vscode/vsce": "^2.22.0"
+    "@types/node": "^20.19.43",
+    "@types/vscode": "^1.91.0",
+    "@typescript-eslint/eslint-plugin": "^8.77.0",
+    "@typescript-eslint/parser": "^8.77.0",
+    "@vscode/test-electron": "^4.0.0",
+    "@vscode/vsce": "^4.1.1",
+    "eslint": "^10.17.0",
+    "typescript": "^6.0.3",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
+  },
+  "overrides": {
+    "@vscode/vsce": {
+      "minimatch": "^11.0.27"
+    }
   }
 }

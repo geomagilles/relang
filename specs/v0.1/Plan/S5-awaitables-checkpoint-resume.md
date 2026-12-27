@@ -4,6 +4,10 @@
 
 Introduce the durable core early to validate snapshot/resume feasibility before distributed complexity is added.
 
+The [Bytecode DSL interpreter](bytecode-dsl-migration.md) uses compiler-generated
+sites to resume completed checkpoints. The snapshot, failure and crash tests
+below apply to each release.
+
 ## Scope
 
 IN:

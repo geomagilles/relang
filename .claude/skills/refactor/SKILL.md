@@ -18,176 +18,31 @@ Use the optional scope supplied with the refactoring request.
 
 ## Priority: Focus on these improvements IN ORDER:
 
-1. **Critical**: Fix bugs, memory leaks, null pointer issues, security vulnerabilities
+1. **Critical**: Preserve semantics and flag unrelated defects separately
 2. **Performance**: Optimize hot paths, reduce allocations in execute methods
 3. **Structure**: Extract classes, organize imports, follow Truffle conventions
 4. **Readability**: Better names, add Javadoc comments, simplify logic
 
 ## ReLang-Specific Patterns:
 
-### AST Nodes (in `nodes/` package)
-- All nodes extend `ReLangNode` and implement `executeGeneric(VirtualFrame, ResumableState)`
-- Use `@Child` for single child nodes, `@Children` for arrays
-- Use `@CompilationFinal` for fields that don't change after parsing
-- Keep `execute*` methods small and focused
-- Resumable nodes must handle state save/restore correctly
+### Bytecode and resumability
 
-### Parser (`ReLangTruffleParser.java`)
-- Visitor methods should be thin, delegating to node constructors
-- Keep grammar rule handling separate from AST construction
-- Handle all ANTLR parse tree to Truffle AST conversion here
+Follow [Adding a language operation](../../../relang-core/README.md#adding-a-language-operation).
+Keep parsing and type checking separate from lowering. Preserve evaluation order, source sections,
+live operands and resume sites when changing the plan or compiler. Check how `BytecodeProgram`
+captures and restores each affected operation.
 
-### Resumability System
-- `ResumableState` should remain immutable
-- `FrameState` captures local variables and execution path
-- State bubbles up through `ReLangBlockNode` and `ReLangRootNode`
-- Resume path uses block indices to skip completed statements
+### State safety
 
-### Common Patterns
-- Use `long` for all numeric values (ReLang's number type)
-- Use Truffle's `@Specialization` for type-specialized execute methods if needed
-- Follow existing naming: `ReLang[Feature]Node`
-- Use `ReLangSuspendException` for checkpoint unwinding
+Use the repository Java style. Retain the validation, defensive copies and serialization behavior
+of `FrameState`. Preserve the distinction between `SuspendedResult` and its contained state.
+Check real callers before changing nullability or collection mutability.
 
-## Modern Java 25 Style
+### Truffle Bytecode DSL
 
-When refactoring, use modern Java 25 features:
-
-### Pattern Matching
-```java
-// PREFER - pattern matching for instanceof
-if (result instanceof SuspendedResult suspended) {
-    return suspended.addFrameState(captureFrameState(frame));
-}
-
-// AVOID - old-style cast
-if (result instanceof SuspendedResult) {
-    SuspendedResult suspended = (SuspendedResult) result;
-    return suspended.addFrameState(captureFrameState(frame));
-}
-```
-
-### Switch Expressions
-```java
-// PREFER - switch expression
-var nodeType = switch (ctx) {
-    case AddContext _ -> NodeType.ADD;
-    case SubContext _ -> NodeType.SUB;
-    case MulContext _ -> NodeType.MUL;
-    default -> throw new IllegalArgumentException("Unknown context");
-};
-
-// AVOID - traditional switch statement
-NodeType nodeType;
-switch (ctx.getClass().getSimpleName()) {
-    case "AddContext": nodeType = NodeType.ADD; break;
-    // ...
-}
-```
-
-### Records for Data
-```java
-// PREFER - records for immutable data
-public record FrameState(Map<String, Object> locals, List<Integer> executionPath) {}
-
-// AVOID - verbose class with boilerplate
-public class FrameState {
-    private final Map<String, Object> locals;
-    private final List<Integer> executionPath;
-    // constructor, getters, equals, hashCode, toString...
-}
-```
-
-### Text Blocks
-```java
-// PREFER - text blocks for multi-line strings
-String help = """
-    Usage: relang [options] [file.re]
-
-    Options:
-      --state-in <file>   Load state
-      --state-out <file>  Save state
-    """;
-
-// AVOID - concatenation
-String help = "Usage: relang [options] [file.re]\n" +
-    "\n" +
-    "Options:\n" +
-    "  --state-in <file>   Load state\n";
-```
-
-### Local Variable Type Inference
-```java
-// PREFER - var when type is obvious
-var context = Context.newBuilder("relang").build();
-var frames = new ArrayList<FrameState>();
-
-// KEEP explicit types when helpful
-ReLangNode leftNode = parseExpression(ctx.left);  // Type clarifies intent
-```
-
-### Other Modern Features
-- Use `List.of()`, `Map.of()`, `Set.of()` for immutable collections
-- Use `Optional` instead of returning null
-- Use `Stream` API for collection transformations
-- Use `sealed` classes for restricted hierarchies
-
-## Idiomatic Java for Truffle
-
-When refactoring, apply these Java idioms for GraalVM Truffle:
-
-### Null Safety
-- Use `Objects.requireNonNull()` for constructor parameters
-- Prefer `Optional<T>` for methods that may not return a value
-- Avoid returning null from execute methods
-
-### Truffle Annotations
-| Annotation | Use Case |
-|------------|----------|
-| `@Child` | Single child node field |
-| `@Children` | Array of child nodes |
-| `@CompilationFinal` | Field set once, then constant |
-| `@Specialization` | Type-specialized execute variants |
-| `@NodeChild` | Declare child nodes on class |
-
-```java
-// PREFER
-@Child private ReLangNode leftNode;
-@Child private ReLangNode rightNode;
-
-// AVOID
-private ReLangNode leftNode;  // Missing @Child annotation
-```
-
-### Execute Method Patterns
-```java
-// PREFER - clear, focused execute method
-@Override
-public Object executeGeneric(VirtualFrame frame, ResumableState state) {
-    long left = (long) leftNode.executeGeneric(frame, state);
-    long right = (long) rightNode.executeGeneric(frame, state);
-    return left + right;
-}
-
-// AVOID - mixing concerns
-@Override
-public Object executeGeneric(VirtualFrame frame, ResumableState state) {
-    // Don't do logging, validation, and execution all mixed together
-}
-```
-
-### Resumability Patterns
-```java
-// PREFER - clean state handling
-if (state != null && state.shouldSkipTo(currentIndex)) {
-    continue; // Skip already-executed statements on resume
-}
-
-// PREFER - proper suspension propagation
-if (result instanceof SuspendedResult suspended) {
-    return suspended.addFrameState(captureFrameState(frame));
-}
-```
+- Define operations in `DurableRoot` with `@Operation` and `@Specialization`.
+- Keep host I/O outside compiled guest roots.
+- Exercise changes with both direct calls and suspended continuations.
 
 ### Anti-Patterns to Fix
 | Anti-Pattern | Idiomatic Alternative |
@@ -206,16 +61,15 @@ if (result instanceof SuspendedResult suspended) {
 - Maintain backward compatibility for existing ReLang programs
 - Follow existing code style guidelines (see AGENTS.md)
 - Ensure all tests pass after refactoring
-- Keep AST node contracts (executeGeneric signature) unchanged
+- Preserve checkpoint compatibility and the observable behavior of bytecode operations
 
-## When Refactoring Cannot Proceed:
-
-- No test coverage for critical paths → Suggest adding tests first
-- Scope too large (>20 files) → Ask to narrow scope
-- Conflicting changes in working directory → Suggest commit or stash
-- Unknown scope → List available options and ask for clarification
+Add characterization tests for uncovered behavior. Split large edits into reviewable steps within scope.
+Preserve existing uncommitted changes. Ask only when a consequential choice remains unresolved.
 
 ## Verification Checklist
+
+- [ ] Compare affected conformance cases before and after the change, including diagnostics and effect order.
+- [ ] For changes to evaluation or saved state, use `durability` to compare restart traces and supported old snapshots.
 
 - [ ] No compilation errors: `./gradlew build`
 - [ ] All tests pass: `./gradlew test`
@@ -224,50 +78,4 @@ if (result instanceof SuspendedResult suspended) {
 - [ ] Javadoc updated for changed public APIs
 - [ ] Changes follow existing patterns in AGENTS.md
 
-## Output Format:
-
-1. Start with: "Refactoring [scope]..."
-2. Show analysis: "Found X issues: [list them]"
-3. For complex changes (>5 files or >100 lines):
-    - Create plan in `/docs/tmp/refactor-plan-[timestamp].md`
-    - Ask for confirmation before proceeding
-4. List changes with impact level:
-    - Breaking: [change]
-    - Major: [change]
-    - Safe: [change]
-5. End with: "Refactoring complete. [X] improvements made."
-
-## Examples
-
-### Example 1: Refactor Node
-
-```bash
-/refactor ReLangBlockNode
-```
-
-**Analysis:**
-- `ReLangBlockNode.java` has 200+ lines
-- Complex resumability logic mixed with execution
-- Opportunities: Extract ResumePathTracker, simplify execute method
-
-### Example 2: Refactor by File
-
-```bash
-/refactor @src/main/java/com/relang/parser/ReLangTruffleParser.java
-```
-
-**Analysis:**
-- Large visitor class with many similar methods
-- Duplicate code in expression handling
-- Extract common patterns to helper methods
-
-### Example 3: Refactor Recent Changes
-
-```bash
-/refactor
-```
-
-**Analysis:**
-- Git diff shows changes in 3 files
-- New code duplicates existing pattern in nodes
-- Suggest extracting common base class
+Report affected code paths, before and after evidence, tests run and remaining risks.

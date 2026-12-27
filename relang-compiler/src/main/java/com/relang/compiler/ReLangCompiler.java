@@ -1,5 +1,6 @@
 package com.relang.compiler;
 
+import org.graalvm.nativeimage.ImageInfo;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
 
@@ -110,7 +111,7 @@ public class ReLangCompiler {
         if (verbose) {
             System.out.println("Validating syntax...");
         }
-        validateSyntax(sourceCode);
+        validateSource(sourceCode, inputFile);
 
         // Find native-image command
         String nativeImageCmd = findNativeImage();
@@ -147,7 +148,6 @@ public class ReLangCompiler {
             // Run native-image
             List<String> command = new ArrayList<>();
             command.add(nativeImageCmd);
-            command.add("--no-fallback");
             command.add("-H:+ReportExceptionStackTraces");
             command.add("-H:+UnlockExperimentalVMOptions");
             // Initialize Truffle and ReLang classes at build time
@@ -187,17 +187,17 @@ public class ReLangCompiler {
         }
     }
 
-    private static void validateSyntax(String sourceCode) throws CompilationException {
+    private static void validateSource(String sourceCode, String inputFile) throws CompilationException {
         try (Context context = Context.newBuilder("relang")
                 .allowAllAccess(true)
                 .option("engine.WarnInterpreterOnly", "false")
                 .build()) {
 
-            Source source = Source.newBuilder("relang", sourceCode, "input.re").build();
+            Source source = Source.newBuilder("relang", sourceCode, inputFile).build();
             context.parse(source);
 
         } catch (Exception e) {
-            throw new CompilationException("Syntax error: " + e.getMessage());
+            throw new CompilationException(e.getMessage());
         }
     }
 
@@ -254,6 +254,16 @@ public class ReLangCompiler {
 
         // Add the additional JAR with embedded source
         classpathEntries.add(additionalJar.toString());
+
+        // A native launcher has no JVM classpath. Use its packaged compiler JAR,
+        // whose manifest points Native Image to the original dependency modules.
+        if (ImageInfo.inImageRuntimeCode()) {
+            var executable = ProcessHandle.current().info().command()
+                    .orElseThrow(() -> new CompilationException("Could not locate native compiler"));
+            var launcher = Path.of(executable).resolveSibling("../lib/relang-compiler.jar").normalize();
+            if (!Files.isRegularFile(launcher)) throw new CompilationException("Missing compiler runtime: " + launcher);
+            return additionalJar + File.pathSeparator + launcher;
+        }
 
         // Get classpath from system property (when running from Gradle/IDE)
         String javaClasspath = System.getProperty("java.class.path");

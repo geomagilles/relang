@@ -1,8 +1,11 @@
 .vscode/**
 .vscode-test/**
 src/**
+syntaxes/**
+!syntaxes/relang.tmLanguage.json
 .gitignore
 tsconfig.json
 **/*.map
 **/*.ts
-node_modules/**
+eslint.config.mjs
+test/**

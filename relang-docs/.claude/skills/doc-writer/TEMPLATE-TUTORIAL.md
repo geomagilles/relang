@@ -2,7 +2,7 @@
 
 Use this template for learning-oriented, step-by-step documentation.
 
-```markdown
+````markdown
 # [Action Verb] [Outcome]
 
 In this tutorial, you'll learn how to [specific outcome]. By the end, you'll be able to [concrete capability].
@@ -64,6 +64,8 @@ You learned how to:
 - [Link to related tutorial]
 - [Link to how-to guide for practical application]
 - [Link to reference for complete details]
+
+````
 
 ## Writing Tips
 

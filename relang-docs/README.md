@@ -1,59 +1,53 @@
-# ReLang Documentation
+# ReLang documentation
 
-Technical documentation for ReLang, built with JetBrains Writerside.
+Start with the [overview](topics/overview.md). The [Writerside table of contents](rl.tree)
+groups tutorials, how-to guides, reference and explanations by reader need.
 
-## Normative Source
+These pages describe the current implementation. Check the [language inventory](../development/LANGUAGE.md)
+and [verification evidence](../development/COMPLIANCE.md) when changing a support claim.
+The [v0.1 specification](../specs/v0.1/README.md) defines the target. Label any
+implementation-specific behavior and keep the specification tree read-only.
 
-The documentation in this module is aligned with:
+## Check the examples
 
-- `/Users/gilles/dev/relang/specs/v0.1/relang-spec-v0.1-canonique.md`
-- `/Users/gilles/dev/relang/specs/v0.1/relang-failures-proposal.md`
-
-When examples or wording drift, `specs/v0.1` is the source of truth.
-
-## Overview
-
-The docs follow [Diataxis](https://diataxis.fr/):
-
-- Tutorials: step-by-step learning
-- How-to Guides: practical task completion
-- Reference: precise contracts and syntax
-- Explanation: conceptual architecture
-
-## Documentation Structure
-
-```text
-relang-docs/
-├── writerside.cfg
-├── v.list
-├── rl.tree
-└── topics/
-    ├── overview.md
-    ├── tutorial-getting-started.md
-    ├── tutorial-awaitables.md
-    ├── tutorial-coordination.md
-    ├── tutorial-failures.md
-    ├── tutorial-execution-control.md
-    ├── howto-suspend-resume.md
-    ├── howto-run-programs.md
-    ├── reference-cli.md
-    ├── reference-language-syntax.md
-    ├── reference-state-format.md
-    ├── reference-native-builds.md
-    ├── explanation-resumability.md
-    └── explanation-truffle.md
-```
-
-## Building Documentation
-
-From repository root:
+From the repository root with the JDK 21 toolchain, run
 
 ```bash
+./gradlew :relang-docs:checkExamples
+```
+
+[DocumentationTest](src/test/java/com/relang/docs/DocumentationTest.java) runs each
+`relang` fenced program in `topics/`, the [root README](../README.md) and the
+[core README](../relang-core/README.md). Write a complete program in each fence.
+End it with an expectation on its own line.
+
+| Last line | Check |
+| --- | --- |
+| `// Result: 42` | Evaluate in a fresh JVM polyglot context and compare its displayed result |
+| `// Error: RL2001` | Require the named diagnostic |
+| `// After resume: 42` | Save a manual checkpoint and complete it using a new worker and the stored JSON |
+| `// After B=20, A=10: 30` | Run the two-command `load` example with the second completion first |
+
+The test report identifies examples by path and starting line. Shell commands and
+host-language integration snippets are outside this source example test.
+
+## Build the site
+
+Use Docker with a running daemon capable of executing Linux amd64 containers.
+The [JetBrains Writerside builder](https://www.jetbrains.com/help/writerside/build-with-docker.html)
+image `jetbrains/writerside-builder:2026.08.0328` downloads on first use.
+
+```bash
+./gradlew :relang-docs:buildDocs
 ./gradlew :relang-docs:build
 ```
 
-Or with Writerside tooling in IDE.
+The first command renders the site. The second runs the module checks and the site build.
+The container receives a staged copy of the Writerside sources and an output directory.
+During staging, ReLang fences become plain text because Writerside has no ReLang highlighter.
+The program text stays unchanged.
 
-## Notes on Runtime-Specific Details
-
-Some operational details are intentionally runtime-defined (for example CLI flag naming or snapshot wire format). Reference pages in this module describe the semantic contract and point to module READMEs for concrete launcher behavior.
+Add each new topic under `topics/` and register it in `rl.tree`. The build rejects
+inspection errors, warnings and missing topic pages. Find the site in
+`relang-docs/build/writerside/output/webHelpRL2-all.zip` and inspect `report.html`
+or `report.json` beside it.

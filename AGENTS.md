@@ -9,6 +9,77 @@ Both here and in `relang-docs/`, `.agents/skills` links to the corresponding `.c
 When working from the root, see [doc-writer](relang-docs/.claude/skills/doc-writer/SKILL.md) for documentation
 and [relang-designer](relang-docs/.claude/skills/relang-designer/SKILL.md) for language design.
 
+Use `$compliance` for a read-only audit and `$baseline` to repair the current language.
+Use `$roadmap` to sequence features, `$feature-plan` to plan one and `$feature` to deliver one.
+Use `$conformance`, `$durability`, `$runner`, `$native` and `$tooling` for focused work.
+Use `$verify full` to check the whole repository. Use `$skill-audit` to review the skills themselves.
+Use `$dev-status` for current progress and `$spec-diff` for target changes. Both are read-only.
+Interpret `$status` in chat as shorthand for `$dev-status`. The registered command in Claude Code
+is `/dev-status` to avoid shadowing its built-in `/status`.
+
+## Specification protection
+
+Treat the entire `specs/` tree as strictly read-only in every development workflow, including
+planning, baseline, verification, releases, Git operations, scripts and delegated work.
+Never create, edit, move, delete, format, stage, restore or change permissions there, including
+through symlinks. Do not update its plans, tickets or governance CSV. A skill invocation alone
+never authorizes specification edits. Keep proposals and discrepancy reports outside this tree.
+
+Before any work that can write files, capture the specification fingerprint from the repository root
+with `python3 .claude/skills/spec-diff/scripts/spec_state.py`. Rerun it with `--expect <fingerprint>`
+before committing and at completion. Inspect tools for unintended writes first. Run uncertain generators in an isolated
+copy outside the worktree. Preserve pre-existing and concurrent edits. On a mismatch, investigate
+and report it without reverting anyone's work. Exclude specification changes from development commits.
+Before pushing and at completion verify each new commit and the PR range independently.
+Run `git diff --exit-code <base>...HEAD -- specs/` using the actual target branch. Stop on any
+unexpected specification change. The fingerprint alone cannot establish a clean branch history.
+
+Maintainers own canonical updates in a separate, explicitly requested specification PR. This includes
+implementation references in governance documents 08, 09 and 10. For changes to persisted formats,
+runtime tags or compatibility contracts, follow the [RFC workflow](development/decisions/README.md).
+Keep implementation documentation current and flag any pending canonical update in the development PR.
+
+## Development records
+
+Start at [development/README.md](development/README.md). Only [development/ROADMAP.md](development/ROADMAP.md)
+owns increment order, dependencies and status. IDs are stable and independent of release tags.
+Keep the dashboard synchronized. Increment 000 is reserved for an explicitly requested baseline.
+Never start it as a side effect of another skill.
+
+For each planned increment use `development/versions/NNN-slug/` with `README.md` for scope and pinned
+specification commit, `plan.md` for work and blockers, and `verification.md` for dated results.
+Preserve historical evidence and track implementation decisions under `development/decisions/`.
+Keep read-only queries and audits free of record updates.
+
+## Definition of Done
+
+Apply this checklist to every language increment, including changes made without a skill.
+Preserve previously supported behavior unless the approved change explicitly replaces it.
+Keep planned v0.1 behavior separate from current guarantees.
+
+- [ ] Record syntax, semantics, examples, failure cases and acceptance criteria. Identify any compatibility or migration impact.
+- [ ] Implement grammar, parsing, name resolution, typing, bytecode lowering and emission, execution and diagnostics with accurate source locations.
+- [ ] Add positive, negative, boundary and regression tests. Run shared conformance cases across applicable execution modes.
+- [ ] Verify evaluation order and state across suspension, serialization and fresh-process restoration.
+      Test snapshot compatibility according to the supported format policy.
+- [ ] Exercise the native library through an external consumer, run the native interpreter and compile and run
+      standalone programs. Compare observable behavior with the JVM.
+- [ ] Exercise the runner with deterministic effects. Deliver one event per engine transition and check commands,
+      correlation, failures and restart behavior.
+- [ ] Verify diagnostics and language intelligence over LSP, TextMate tokenization, and the packaged VS Code and
+      IntelliJ integrations in their hosts.
+- [ ] Update user documentation, examples and affected READMEs. Run the examples and build the documentation.
+- [ ] Update `development/LANGUAGE.md` and both tables in `development/COMPLIANCE.md` with evidence.
+      Keep current functionality distinct from target coverage. Preserve all specification files and index entries.
+- [ ] Pass full repository verification on the resulting revision, including regression and packaging checks.
+      Report commands, outcomes, skips and remaining limitations.
+- [ ] Record the tested revision and results in the increment directory. On verified completion update
+      `development/CHANGELOG.md`, `development/ROADMAP.md` and `development/README.md` together.
+
+Explain each inapplicable item. Missing components, unavailable prerequisites, skipped tests and placeholder
+tasks leave required checks open. Mark the increment complete only when all applicable checks pass.
+For a scoped fix, audit or plan, report the actual scope verified without claiming full feature completion.
+
 ## Language
 
 Always work and write in English, regardless of what language the user communicates in.
@@ -36,19 +107,31 @@ Avoid:
 
 | Module            | Description                                                            | README                              |
 |-------------------|------------------------------------------------------------------------|-------------------------------------|
-| `relang-core`     | Truffle language implementation (parser, AST nodes, runtime, launcher) | [README](relang-core/README.md)     |
+| `relang-core`     | Truffle language implementation (parser, bytecode, runtime, launcher) | [README](relang-core/README.md)     |
 | `relang-lsp`      | Standalone LSP server launcher                                          | [README](relang-lsp/README.md)      |
-| `relang-native`   | Native image build for `relang` interpreter                            | [README](relang-native/README.md)   |
+| `relang-native`   | Native interpreter and step library                                    | [README](relang-native/README.md)   |
+| `experiments/native-runtime` | Reference runner for local commands and individual replies | [README](experiments/native-runtime/README.md) |
+| `conformance` | Shared source programs and observable expectations | [README](conformance/README.md) |
 | `relang-compiler` | Compiler (`relangc`) producing standalone native executables           | [README](relang-compiler/README.md) |
 | `relang-textmate` | Shared TextMate grammar for syntax highlighting                        | [README](relang-textmate/README.md) |
 | `relang-vscode`   | VS Code extension (syntax, LSP client)                                 | [README](relang-vscode/README.md)   |
-| `relang-intellij` | IntelliJ plugin (syntax, LSP via LSP4IJ)                               | [README](relang-intellij/README.md) |
+| `relang-intellij` | IntelliJ plugin (TextMate, delimiter checks and folding)                | [README](relang-intellij/README.md) |
 | `relang-docs`     | Writerside documentation                                               | [README](relang-docs/README.md)     |
 | `specs`           | Relang 0.1 specifications                                              | [README](specs/v0.1/README.md)     |
+| `development`     | Implementation status, plans and verification history                  | [README](development/README.md)    |
 
 ## Build Commands
 
+See [verification prerequisites](README.md#verification). Both verification commands run
+`npm ci` in `relang-vscode`. Full verification includes Docker, native builds and editor hosts.
+
 ```bash
+# Check JVM execution, documentation examples, language server, grammar and extension
+./gradlew verifyFast
+
+# Check all applicable Definition of Done suites
+./gradlew --continue verifyAll
+
 # Build the project
 ./gradlew build
 
@@ -73,49 +156,18 @@ Avoid:
 
 ## Architecture
 
-ReLang is a custom programming language built on GraalVM's Truffle framework with support for resumable execution via
-checkpoints.
+ReLang runs on the Truffle Bytecode DSL. Start with
+[Adding a language operation](relang-core/README.md#adding-a-language-operation).
 
-### Core Components
+- `ReLang` registers the language as `relang`. `ReLangContext` manages host bindings and the active session.
+- `ReLangTruffleParser` parses the ANTLR grammar and maps source locations.
+  `ReLangTypeChecker.parseAndCheck` produces a `CheckedSource`.
+- `BytecodeLowering` turns checked expressions into a `BytecodePlan` with explicit evaluation order,
+  local slots and suspension sites.
+- `BytecodeCompiler` emits Truffle bytecode and resume points. `DurableRoot` defines the operations.
+- `BytecodeProgram` drives calls and continuations. At suspension it saves each site's live slots
+  and site ID in a `FrameState`. The resulting `ResumableState` includes the awaitable table.
+- To resume, bind the `SuspendedResult` as `resumeState` and evaluate the same source.
+  The driver validates the stack and restores the innermost frame first.
 
-**Language Registration** (`ReLang.java`): The Truffle language entry point registered with id `relang`. Handles parsing
-and context creation.
-
-**Context** (`ReLangContext.java`): Per-context state including function registry and resumption state for
-checkpoint/resume functionality.
-
-**Parser Pipeline**:
-
-- `ReLang.g4` - ANTLR4 grammar defining the language syntax
-- `ReLangTruffleParser.java` - Converts ANTLR parse tree to Truffle AST nodes
-
-**AST Nodes** (in `nodes/` package):
-
-- `ReLangNode` - Abstract base class with `executeGeneric(frame, state)` for resumable execution
-- `ReLangRootNode` - Function entry point, handles frame state save/restore during suspend/resume
-- `ReLangBlockNode` - Statement sequence execution with checkpoint path tracking
-- Arithmetic: `AddNode`, `SubNode`, `MulNode`, `DivNode`
-- Control flow: `ReLangIfNode`, `ReLangWhileNode`, `ReLangReturnNode`
-- Variables: `ReLangReadLocalVarNode`, `ReLangWriteLocalVarNode`, `ReLangReadArgumentNode`
-- Functions: `ReLangInvokeNode`
-
-### Resumability System
-
-The language implements checkpoint-based resumable execution:
-
-1. **Checkpoint** (`ReLangCheckpointNode`): Creates a `SuspendedResult` containing execution state
-2. **ResumableState**: Stack of `FrameState` objects representing the call stack at suspension
-3. **FrameState**: Contains local variables and execution path (block indices) for a single frame
-4. **Unwinding**: When checkpoint is hit, state bubbles up through `ReLangBlockNode` and `ReLangRootNode`, each adding
-   their frame state
-5. **Rewinding**: On resume, state is passed down; nodes restore locals and skip to the saved execution path index
-
-Resume is triggered by setting `resumeState` in polyglot bindings before re-evaluation.
-
-### Language Features
-
-- Types: `long`, `boolean`
-- Operators: `+`, `-`, `*`, `/`, `<`, `==`
-- Control flow: `if`/`else`, `while`, `return`
-- Functions: `fn name(params) { body }`
-- Checkpoints: `checkpoint;` statement for suspending execution
+Test both uninterrupted execution and recovery after suspension, including partially evaluated operands.

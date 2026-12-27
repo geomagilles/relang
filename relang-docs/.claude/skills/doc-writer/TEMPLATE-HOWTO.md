@@ -2,7 +2,7 @@
 
 Use this template for task-oriented, practical documentation.
 
-```markdown
+````markdown
 # How to [Accomplish Task]
 
 This guide shows how to [specific goal] in ReLang.
@@ -77,6 +77,8 @@ This guide shows how to [specific goal] in ReLang.
 - [Related how-to guide](howto-related.md)
 - [Reference documentation](reference-feature.md)
 - [Conceptual explanation](explanation-concept.md)
+
+````
 
 ## Writing Tips
 

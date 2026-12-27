@@ -13,6 +13,10 @@ Use the optional scope supplied with the commit request.
 
 IMPORTANT: If a scope is provided, then restrict the commit to the given scope
 
+Follow the root specification protection rules before staging. Keep `specs/` strictly read-only.
+Exclude its files even if already staged. Preserve their index entries and verify the fingerprint
+before and after the commit.
+
 1. **Check git status** to see what files have been modified, added, or deleted
 2. **Analyze your history and the changes** to understand what was done
 3. **Draft a commit message** that:
@@ -20,9 +24,16 @@ IMPORTANT: If a scope is provided, then restrict the commit to the given scope
     - Uses imperative mood (e.g., "Add", "Update", "Fix", "Implement")
     - Does NOT mention Claude, AI, or automated tools
     - Follows the repository's commit message style (check recent commits)
-4. **Stage the requested changes** and review the staged diff for unrelated edits
-5. **Commit** only the requested changes with the drafted message, preserving unrelated staged work
-6. **Verify success** with `git status`
+4. Inspect staged and unstaged diffs and identify untracked files. Isolate mixed hunks.
+   Stage the requested changes, including new files, and review the staged diff for scope.
+5. **Commit only the requested changes**. If unrelated files are staged, use
+   `git commit --only -m "<message>" -- <paths>` only when every change in those paths belongs to the request.
+   This includes unstaged edits in the named paths. For mixed paths, prepare and verify an isolated index
+   containing only the intended hunks. Use a plain commit only when the entire index is in scope.
+6. **Verify success** with `git show --stat HEAD`, `git diff --cached` and `git status`.
+   Require `git diff --exit-code HEAD^ HEAD -- specs/` to pass independently of the fingerprint.
+   Before pushing verify `git diff --exit-code <base>...HEAD -- specs/` against the PR target.
+   If either check fails, stop and report the paths without resetting the user's work.
 
 ## Important Notes
 

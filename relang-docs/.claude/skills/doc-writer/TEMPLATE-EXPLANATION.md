@@ -2,7 +2,7 @@
 
 Use this template for understanding-oriented, conceptual documentation.
 
-```markdown
+````markdown
 # [Concept Name]
 
 [Opening paragraph that frames the concept and why it matters]
@@ -66,6 +66,8 @@ Use this template for understanding-oriented, conceptual documentation.
 - [Reference documentation](reference-feature.md) — Complete technical details
 - [How-to guide](howto-task.md) — Practical application
 - [External resource] — Related concept in broader context
+
+````
 
 ## Writing Tips
 

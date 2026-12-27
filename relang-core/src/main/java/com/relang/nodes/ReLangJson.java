@@ -5,8 +5,15 @@ import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
 
+import java.io.Serial;
+import java.io.Serializable;
+
 @ExportLibrary(InteropLibrary.class)
-public final class ReLangJson implements TruffleObject {
+public final class ReLangJson implements TruffleObject, Serializable {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
+
     private final String jsonText;
 
     public ReLangJson(String jsonText) {

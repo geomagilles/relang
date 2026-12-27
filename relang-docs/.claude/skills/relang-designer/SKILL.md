@@ -9,11 +9,11 @@ Expert guidance for designing ReLang syntax and semantics, drawing on modern PL 
 
 ## Design Phase Context
 
-**ReLang is in active early design.** This means:
-- **No backward compatibility** — Change anything that needs changing
-- **Spec is a starting point** — `tmp/relang-awaitables-final.md` is base work, not final
-- **Bold decisions encouraged** — Don't preserve something just because it exists
-- **Get it right > Get it done** — Better to redesign now than accumulate debt
+Follow `relang-docs/AGENTS.md` and `specs/v0.1/README.md` for current decisions and syntax.
+Older supporting notes contain exploratory examples. Identify proposed departures, compatibility
+impact and migrations. For a consultation return analysis only. Keep `specs/` strictly read-only.
+Save requested proposals under `development/decisions/` at the repository root. Change code only
+when requested, applying the root Definition of Done to implementation work.
 
 ## Quick Reference
 
@@ -21,7 +21,7 @@ Expert guidance for designing ReLang syntax and semantics, drawing on modern PL 
 |--------|-------------------|-----------|
 | Type Systems | Structural vs nominal, inference, variance | [LANGUAGE-DESIGN-PRINCIPLES.md](LANGUAGE-DESIGN-PRINCIPLES.md) |
 | Concurrency | Awaitables as values, cancellation, composition | [DISTRIBUTED-SYSTEMS.md](DISTRIBUTED-SYSTEMS.md) |
-| ReLang Context | Current spec, constraints, design commitments | [RELANG-CONTEXT.md](RELANG-CONTEXT.md) |
+| ReLang Context | Canonical specification and design commitments | [v0.1](../../../../specs/v0.1/README.md) |
 | Syntax Patterns | Established patterns from modern languages | [SYNTAX-PATTERNS.md](SYNTAX-PATTERNS.md) |
 
 ## Design Workflow
@@ -36,7 +36,7 @@ Design Evaluation:
 - [ ] Step 4: Analyze distributed systems implications
 - [ ] Step 5: Propose concrete syntax alternatives
 - [ ] Step 6: Assess trade-offs and edge cases
-- [ ] Step 7: CONSISTENCY ANALYSIS — Identify and implement ripple effects
+- [ ] Step 7: CONSISTENCY ANALYSIS — Identify downstream effects
 - [ ] Step 8: Document decision rationale
 ```
 
@@ -61,7 +61,7 @@ Check how these languages handle similar problems:
 
 ### Step 3: Evaluate against ReLang principles
 
-Core design commitments (see [RELANG-CONTEXT.md](RELANG-CONTEXT.md)):
+Check the applicable canonical commitments before proposing changes.
 - Resumable execution (checkpoint-based, not replay-based)
 - Explicit effect boundaries (`*T` awaitable types)
 - Fail-fast coordination (`and`), fail-last racing (`or`)
@@ -100,7 +100,7 @@ Evaluate along these dimensions:
 
 ### Step 7: Consistency Analysis (CRITICAL)
 
-**Every change has consequences. Identify them. Implement them.**
+Identify the work required if the proposal is accepted.
 
 When a design decision is validated, systematically analyze its impact across all language areas:
 
@@ -111,10 +111,10 @@ Consistency Impact Checklist:
 - [ ] Keywords: Does this introduce ambiguity with existing keywords?
 - [ ] Pattern matching: Can this be destructured? How?
 - [ ] Error handling: What failures can occur? Which family?
-- [ ] Cancellation: How does this interact with cancel/shield?
+- [ ] Cancellation: How does this interact with the current cancellation policy?
 - [ ] Coordination: How does this compose with and/or?
-- [ ] Timeouts: Can timeout() wrap this? What happens?
-- [ ] Retries: Can retry() wrap this? What happens?
+- [ ] Timeouts: How does a race with a timer behave?
+- [ ] Retries: Would this require a host policy or a new construct beyond v0.1?
 - [ ] Serialization: Is the state serializable for checkpointing?
 - [ ] Existing syntax: Are there parallel constructs that need updating?
 ```
@@ -127,24 +127,11 @@ Consistency Impact Checklist:
 | An operator | Precedence table, all existing combinations |
 | A keyword | Parser grammar, reserved word list |
 | Error behavior | All action families, failure handling patterns |
-| Cancellation semantics | and/or defaults, shield behavior |
+| Cancellation semantics | and/or defaults and pending handles |
 | Awaitable interface | All coordination operators |
 
-**Consistency Enforcement Rule**:
-
-> If a validated change implies modifications elsewhere in the language, those modifications are **part of the change**, not optional follow-ups. The change is incomplete until all consequences are addressed.
-
-Example: Adding a new coordination operator `first(t1, t2)`:
-1. Define typing rules → `*A first *B : *(A | B)`
-2. **Consequence**: Must define await result → `A | B | Failure`
-3. **Consequence**: Must define cancellation behavior → cancels loser
-4. **Consequence**: Must define failure semantics → fail-fast or fail-last?
-5. **Consequence**: Must define interaction with shield → `first(shield(t1), t2)`
-6. **Consequence**: Must define interaction with timeout → `timeout(first(t1, t2), d)`
-7. **Consequence**: Must update precedence table → where does `first` sit?
-8. **Consequence**: Must check for redundancy → is this different from `or`?
-
-All 8 items must be resolved before the change is complete.
+For a proposed coordination operator, compare it with `and` and `or`. Specify typing, precedence,
+failure propagation, cancellation, timer interaction, recovery and compatibility.
 
 ### Step 8: Document decision
 
@@ -153,7 +140,7 @@ Record:
 - Alternatives considered
 - Chosen approach and rationale
 - Rejected alternatives and why
-- **Consistency changes implemented** (list all ripple effects addressed)
+- Downstream consequences, separating proposed changes from completed work
 
 ## Design Principles
 
@@ -162,7 +149,7 @@ Record:
 1. **Uniform behavior**: Similar constructs behave similarly
 2. **No special cases**: If X works with Y, it works with all Y-like things
 3. **Predictable composition**: `f(g(x))` behaves as `f` applied to result of `g`
-4. **Complete changes**: A change includes ALL its consequences
+4. **Impact analysis**: List the consequences of the proposal for existing programs and tooling.
 
 **The Consistency Test**: Can a developer who knows feature A predict how feature B works?
 
@@ -232,11 +219,9 @@ Follow ReLang's failure model:
 | Global error handlers | Non-local reasoning | Pattern matching at call site |
 | Stringly-typed APIs | No compile-time safety | Structured types |
 | Magic syntax | Hard to learn/remember | Consistent patterns |
-| **Partial changes** | Inconsistent language state | Complete all ripple effects |
+| **Incomplete analysis** | Overlooked dependencies | List all affected components and compatibility risks |
 | **Special cases** | Unpredictable behavior | Uniform rules |
 | **"We'll fix it later"** | Technical debt, user confusion | Address now or don't ship |
-| **Preserving for preservation's sake** | Suboptimal design | Change what needs changing |
-| **Spec as constraint** | Limits better solutions | Spec is starting point, not law |
 
 ## Validation Questions
 
@@ -245,7 +230,7 @@ Before finalizing any design:
 Design Validation:
 - [ ] Does it support checkpoint/resume?
 - [ ] Is state serializable for checkpointing?
-- [ ] Does it compose with and/or/shield/timeout/retry?
+- [ ] Does it compose with current coordination and timer semantics?
 - [ ] Is the failure mode clear?
 - [ ] Can it be cancelled?
 - [ ] Is the syntax consistent with existing ReLang?
@@ -253,10 +238,10 @@ Design Validation:
 
 Consistency Validation (REQUIRED):
 - [ ] Have ALL ripple effects been identified?
-- [ ] Have ALL ripple effects been implemented/specified?
+- [ ] Have all affected components been identified?
 - [ ] Does similar syntax elsewhere behave analogously?
 - [ ] Can users predict this behavior from existing knowledge?
 - [ ] Are there any special cases? (If yes, justify or eliminate)
-- [ ] Has the spec been updated in ALL affected sections?
+- [ ] Which specification sections would change?
 
 **A design is NOT complete until all consistency validations pass.**

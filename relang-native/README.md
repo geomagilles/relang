@@ -13,18 +13,7 @@ This module uses GraalVM Native Image to compile the ReLang interpreter into a s
 
 ## Prerequisites
 
-- GraalVM 25+ with Native Image component
-- Set `GRAALVM_HOME` or ensure `native-image` is in PATH
-
-### Installing Native Image
-
-```bash
-# If using SDKMAN
-sdk install java 25.0.0-graal
-
-# Or install native-image component
-gu install native-image
-```
+Use [GraalVM Community 25.6.5.1 with Native Image](../README.md#prerequisites) to match the project's Truffle libraries.
 
 ## Building
 
@@ -37,6 +26,80 @@ ls -la relang-native/build/native/nativeCompile/relang
 ```
 
 Build time: ~1-2 minutes depending on hardware.
+
+## Shared library
+
+To embed the [event-driven core](../relang-core/README.md#event-driven-execution) in a runner, set
+`GRAALVM_HOME` to GraalVM Community 25.6.5.1 and build once from the repository root.
+
+```sh
+./gradlew :relang-native:stepLibrary
+```
+
+To verify the library through an external Java 25 process, set `JAVA_HOME` and `GRAALVM_HOME` to
+the same GraalVM and run `./gradlew :relang-native:runnerTest`. This also tests the
+[reference runner](../experiments/native-runtime/README.md#reference-runner) across process restarts.
+
+The shared library and C headers appear under `relang-native/build/native/stepLibrary/`.
+Create one GraalVM isolate per loaded library and use a single attached platform thread per isolate.
+Resolve all symbols against the same library as its isolate, including the GraalVM entry points.
+
+| C entry point | Contract |
+|---|---|
+| `relang_abi_version(thread)` | Returns 1 for the current C calling convention and step protocol. Check this before calling the runtime. |
+| `relang_runtime_version(thread, output, capacity)` | Returns the length of the UTF-8 runtime version and writes the bytes when the buffer fits, without a trailing NUL. |
+| `relang_load(thread, bytes, length)` | Load trusted `.rbc` bytes. Returns a positive isolate-local handle or −1 on error. |
+| `relang_step(thread, handle, input, length, output, capacity)` | Pass a [StepRequest](../relang-core/src/main/proto/step.proto) and receive a StepResponse. Returns the response length or one of the negative codes below. |
+| `relang_last_error(thread, output, capacity)` | Returns the length of the UTF-8 message for the last `relang_load` or `relang_step` and writes it when the buffer fits, without a trailing NUL. The length is 0 after a success. |
+| `relang_unload(thread, handle)` | Release the module. Returns 0 on success or −1 for an unknown handle. |
+
+| `relang_step` code | Meaning | What the host can do |
+|---|---|---|
+| −1 | Unknown module handle | Load the module again |
+| −2 | Malformed request, or an event that does not fit the state | Correct the request |
+| −3 | The state belongs to another module | Load the module named in the state |
+| −4 | The program raised an error | The same request fails again. Report the workflow as failed |
+| −5 | The completed operation is unknown or already has a different result | Discard the reply |
+| −6 | The request or the next state exceeds its size limit | Send a smaller reply or a failure |
+| −7 | Internal error, such as exhausted memory | Retry in a fresh isolate |
+
+A rejected step returns no state. Keep the previous one.
+
+The caller owns both buffers. A null or short output buffer returns the required length without writing.
+Retry with the same input and sufficient capacity. Each module and each `StepState` is limited to 16 MiB, and each request to 32 MiB.
+Keep the handle for multiple executions and events. After a restart, select the compatible runtime first,
+then load the original module and supply the saved state with the next event. Tear down the isolate before
+releasing the library.
+
+The earlier experimental integer `relang_step` has moved to the benchmark-only `relang_step_long`.
+Rebuild callers against the generated header and recompile programs. The old prototype snapshots and
+modules have a different format. See the [Java 25 runner and interoperability checks](../experiments/native-runtime/README.md).
+
+### Runtime versions
+
+The runtime version is set in [gradle.properties](../gradle.properties). A build can override it with
+`-PrelangRuntimeVersion=0.1.1`. Native Image embeds the value at build time. The Gradle artifact version,
+native ABI and module format each have their own version.
+
+| Component of `a.b.c` | When to increment |
+|---|---|
+| `a` | A new runtime generation, for example when the runtime can no longer read the previous snapshot or module format |
+| `b` | A new ReLang language compatibility family, when a language change breaks compatibility with the preceding family |
+| `c` | An internal fix that can load the same modules and resume earlier checkpoints on the same `a.b` line under the existing language contract |
+
+For example, if ReLang language releases `0.1` through `0.8` share execution semantics, a single family
+`b = 1` could cover all eight. A compatible language release keeps the same family. If ReLang `0.9`
+introduced incompatible semantics, its first runtime could be `0.2.0`. This example illustrates the
+numbering convention. The compiler determines which source features a particular build supports.
+
+The current runtime is `0.1.0`. Keep `a = 0` until the decision to enter production. Reset the patch
+number when starting a new language family. During this experimental period, keep incompatible runtime
+format experiments out of the installed patch catalog.
+
+The [prototype runner](../experiments/native-runtime/README.md#resume-across-runtime-upgrades) automatically
+applies the highest installed patch within the original line. Publishing a patch therefore commits to
+compatibility with suspended workflows, including how they interpret saved values and dispatch actions.
+The original module digest stays fixed.
 
 ## Usage
 
@@ -66,7 +129,8 @@ Options:
   --state-in <file>     Load execution state before running
   --state-out <file>    Save state when checkpoint is hit
   --state-format <fmt>  State format: json (default) | protobuf
-  --inspect             Enable debugger
+  --inspect             Enable Chrome DevTools debugger
+  --inspect.port <n>    Inspector port (default 4711, use 0 for a free port)
   --help, -h            Show help
 
 Exit codes:
@@ -95,7 +159,6 @@ graalvmNative {
             imageName = 'relang'
             mainClass = 'com.relang.ReLangLauncher'
             buildArgs.addAll([
-                '--no-fallback',
                 '-H:+ReportExceptionStackTraces',
                 '--initialize-at-build-time=com.relang',
                 '--initialize-at-build-time=org.antlr.v4.runtime',
@@ -150,7 +213,7 @@ Native Image requires explicit reflection configuration. The following classes a
 ```
 Error: Cannot find native-image executable
 ```
-Solution: Install GraalVM and run `gu install native-image`, or set `GRAALVM_HOME`.
+Solution: Install the [GraalVM version listed in the prerequisites](#prerequisites), which includes `native-image`, then set `GRAALVM_HOME` or add its `bin` directory to `PATH`.
 
 **Reflection errors:**
 ```

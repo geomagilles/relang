@@ -6,6 +6,9 @@ import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
 
+import java.io.Serial;
+import java.io.Serializable;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -15,7 +18,11 @@ import java.util.Objects;
  * Supports field access via Truffle interop and structural equality.
  */
 @ExportLibrary(InteropLibrary.class)
-public final class ReLangRecord implements TruffleObject {
+public final class ReLangRecord implements TruffleObject, Serializable {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
+
     private final String typeName;
     private final Map<String, Object> fields;
 
@@ -25,6 +32,8 @@ public final class ReLangRecord implements TruffleObject {
     }
 
     public String getTypeName() { return typeName; }
+
+    public Map<String, Object> getFields() { return Collections.unmodifiableMap(fields); }
 
     public Object getField(String name) {
         if (!fields.containsKey(name)) {

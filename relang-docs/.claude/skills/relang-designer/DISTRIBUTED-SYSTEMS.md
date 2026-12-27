@@ -1,5 +1,7 @@
 # Distributed Systems Considerations
 
+> Examples include historical and hypothetical syntax. Check [v0.1](../../../../specs/v0.1/README.md) before using any example as current ReLang.
+
 Design principles for ReLang's durable execution primitives from a distributed systems perspective.
 
 **Note**: These are guiding principles, not constraints. If a principle conflicts with better language design, the principle can be revised. The goal is a coherent language, not adherence to any particular distributed systems dogma.

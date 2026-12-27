@@ -5,10 +5,16 @@ import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
 
+import java.io.Serial;
+import java.io.Serializable;
 import java.util.Arrays;
 
 @ExportLibrary(InteropLibrary.class)
-public final class ReLangBytes implements TruffleObject {
+public final class ReLangBytes implements TruffleObject, Serializable {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
+
     private final byte[] data;
 
     public ReLangBytes(byte[] data) {

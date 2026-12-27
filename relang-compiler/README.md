@@ -13,13 +13,7 @@ The `relangc` compiler takes a `.re` source file and produces a self-contained n
 
 ## Prerequisites
 
-- GraalVM 25+ with Native Image component
-- `GRAALVM_HOME` set, or `native-image` in PATH
-
-```bash
-# Verify native-image is available
-native-image --version
-```
+Use [GraalVM Community 25.6.5.1 with Native Image](../README.md#prerequisites) to match the project's Truffle libraries.
 
 ## Building the Compiler
 
@@ -43,12 +37,31 @@ native-image --version
 ./gradlew :relang-compiler:run --args="program.re -o myprogram -v"
 ```
 
+### Using the installed compiler or launcher JAR
+
+```bash
+./gradlew :relang-compiler:installDist
+./relang-compiler/build/install/relang-compiler/bin/relang-compiler program.re -o myprogram
+# Equivalent invocation from the checkout
+java -jar relang-compiler/build/libs/relang-compiler-*.jar program.re -o myprogram
+```
+
+Keep `build/lib/` alongside `build/libs/` when using the launcher JAR. Native Image requires
+the original GraalVM module descriptors. To move the compiler, copy the complete installation
+directory. The generated program runs independently of the compiler. Embedding preserves the
+exact UTF-8 source, including line endings, for checkpoint identity.
+
 ### Using Native Compiler Binary
 
 ```bash
 # After building native compiler
 ./relang-compiler/build/native/nativeCompile/relangc program.re -o myprogram
 ```
+
+Keep the native launcher directory `build/native/nativeCompile/` together with its sibling
+`build/native/lib/`. The launcher passes these dependencies to Native Image. Run
+`./gradlew :relang-compiler:nativeCompilerTest` to build the native launcher, compile a
+program with it and check the program’s result.
 
 ### Command-Line Options
 
@@ -218,9 +231,9 @@ Solution: Install GraalVM, set `GRAALVM_HOME`, or add `native-image` to PATH.
 
 **Syntax error:**
 ```
-Compilation error: Syntax error: ...
+error[RL1001]: Unexpected token ...
 ```
-Solution: Fix the syntax error in your source file.
+Correct the indicated location in the source file. Type errors use their own diagnostic codes, such as `RL2001` for an incompatible assignment.
 
 **native-image build failed:**
 ```
@@ -259,7 +272,7 @@ Ensure the state file exists at the specified path.
 # Run tests
 ./gradlew :relang-compiler:test
 
-# Build fat JAR
+# Build the launcher JAR and runtime dependencies
 ./gradlew :relang-compiler:jar
 ```
 

@@ -64,7 +64,17 @@ public class ReLangLauncher {
             switch (args[i]) {
                 case "--inspect" -> inspect = true;
                 case "--inspect.port" -> {
-                    if (i + 1 < args.length) inspectPort = Integer.parseInt(args[++i]);
+                    if (i + 1 == args.length) {
+                        System.err.println("Missing port for --inspect.port");
+                        System.exit(ExitCodes.ERROR);
+                    }
+                    var port = args[++i];
+                    try {
+                        inspectPort = Integer.parseInt(port);
+                    } catch (NumberFormatException e) {
+                        System.err.println("Invalid port for --inspect.port: " + port);
+                        System.exit(ExitCodes.ERROR);
+                    }
                 }
                 case "--state-in" -> {
                     if (i + 1 < args.length) stateIn = args[++i];
@@ -111,8 +121,8 @@ public class ReLangLauncher {
                   --state-in <file>     Load execution state before running
                   --state-out <file>    Save state when checkpoint is hit
                   --state-format <fmt>  State format: json (default) | protobuf
-                  --inspect             Enable debugger
-                  --inspect.port <p>    Debugger port (default: 4711)
+                  --inspect             Enable Chrome DevTools debugger
+                  --inspect.port <p>    Inspector port (default 4711, use 0 for a free port)
                   --help, -h            Show this help
 
                 Exit codes:
@@ -124,7 +134,7 @@ public class ReLangLauncher {
                   relang program.re                          Run a file
                   relang program.re --state-out state.json   Run with checkpointing
                   relang program.re --state-in state.json    Resume from checkpoint
-                  relang --inspect prog.re                   Run with debugger
+                  relang --inspect prog.re                   Run with Chrome DevTools
                   relang                                     Start REPL""");
     }
 }

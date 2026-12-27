@@ -1,0 +1,173 @@
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.Strictness;
+import com.google.protobuf.TextFormat;
+import com.relang.bytecode.StepProgram;
+import com.relang.proto.ResumableStateProtos.LocalValue;
+import com.relang.proto.StepProtos.Completion;
+import com.relang.proto.StepProtos.StepRequest;
+import com.relang.proto.StepProtos.StepResponse;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+
+/** Run the public CLI in a new JVM after each commit and compare its state to the JVM step API. */
+public record CheckReference(Path store, String library) {
+    private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
+
+    record Expected(String result, int suspensions) {}
+    record Scenario(List<Long> initial, List<List<Event>> orders) {}
+    record Event(long deliver, List<Long> pending, Long result) {}
+
+    private static void check(boolean ok, Object detail) {
+        if (!ok) throw new AssertionError(detail);
+    }
+
+    // Gson normally ignores unknown fields and fills in absent primitives. Require an exact schema.
+    private static <T> T read(Path file, Class<T> type) throws Exception {
+        var text = Files.readString(file);
+        var value = JSON.fromJson(text, type);
+        check(value != null && JSON.toJsonTree(value).equals(JSON.fromJson(text, JsonElement.class)), file);
+        return value;
+    }
+
+    private static Scenario scenario(Path file) throws Exception {
+        var scenario = read(file, Scenario.class);
+        var orders = scenario.orders();
+        check(scenario.initial().size() == 2 && orders.size() == 2, file);
+        for (var events : orders) {
+            check(events.size() == 3, file);
+            for (int i = 0; i < events.size(); i++) {
+                var event = events.get(i);
+                boolean terminal = i == events.size() - 1;
+                check(event.pending().isEmpty() == terminal && (event.result() != null) == terminal, event);
+            }
+        }
+        var firstReplies = Set.of(orders.getFirst().getFirst().deliver(), orders.getLast().getFirst().deliver());
+        check(firstReplies.equals(Set.copyOf(scenario.initial())), file);
+        return scenario;
+    }
+
+    private StepResponse cli(String id, String... args) throws Exception {
+        var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "--enable-native-access=ALL-UNNAMED", "-Drelang.nowMillis=0", "-cp", System.getProperty("java.class.path"),
+                "ReferenceRunner", store.toString(), id));
+        command.addAll(List.of(args));
+        var output = store.resolve("output.txt");
+        var process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.INHERIT)
+                .redirectOutput(output.toFile()).start();
+        if (!process.waitFor(60, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            throw new AssertionError(command);
+        }
+        check(process.exitValue() == 0, command);
+        var builder = StepResponse.newBuilder();
+        TextFormat.getParser().merge(Files.readString(output), builder);
+        return builder.build();
+    }
+
+    private static void pending(StepResponse response, List<Long> expected) {
+        var values = response.getCommandsList().stream().map(command -> {
+            check(command.getAction().equals("echo") && command.getArgument().hasLongValue(), command);
+            return command.getArgument().getLongValue();
+        }).toList();
+        check(values.equals(expected), response);
+    }
+
+    private void queued(Path directory) throws Exception {
+        var scenario = scenario(directory.resolve("scenario.json"));
+        int order = 0;
+        for (var events : scenario.orders()) {
+            var id = "queued-" + order++;
+            var current = cli(id, "start", directory.resolve("program.re").toString(), library);
+            var program = StepProgram.load(new WorkflowStore(store).verifiedModule(current.getState().getModuleId()));
+            var jvm = program.step(StepRequest.newBuilder().setStart(id).build());
+            check(current.equals(jvm), current);
+            pending(current, scenario.initial());
+            for (var event : events) {
+                var command = current.getCommandsList().stream()
+                        .filter(c -> c.getArgument().getLongValue() == event.deliver()).findFirst().orElseThrow();
+                var reply = Completion.newBuilder().setOperationId(command.getOperationId()).setValue(command.getArgument());
+                jvm = program.step(StepRequest.newBuilder().setState(jvm.getState()).setCompletion(reply).build());
+                current = cli(id, "next", command.getOperationId());
+                check(jvm.getState().equals(current.getState()), current);
+                pending(current, event.pending());
+                check(current.getState().hasResult() == (event.result() != null), current);
+                if (event.result() != null) {
+                    var expected = LocalValue.newBuilder().setLongValue(event.result()).build();
+                    check(current.getState().getResult().equals(expected), current);
+                }
+            }
+            check(cli(id, "status").equals(current), current);
+        }
+    }
+
+    private void fixture(String name, LocalValue.ValueCase type) throws Exception {
+        var directory = Path.of("../../conformance", name);
+        var expected = read(directory.resolve("expected.json"), Expected.class);
+        var id = name.replace('/', '-');
+        var current = cli(id, "start", directory.resolve("program.re").toString(), library);
+        check(expected.suspensions() >= 0, expected);
+        for (int i = 0; i < expected.suspensions(); i++) {
+            check(current.getState().hasCheckpoint() && current.getCommandsCount() == 0, current);
+            current = cli(id, "resume");
+        }
+        var result = current.getState().getResult();
+        check(current.getCommandsCount() == 0 && result.getValueCase() == type, current);
+        var actual = switch (type) {
+            case LONG_VALUE -> Long.toString(result.getLongValue());
+            case STRING_VALUE -> result.getStringValue();
+            default -> throw new AssertionError(type);
+        };
+        check(actual.equals(expected.result()), current);
+    }
+
+    private StepResponse start(String id, String source) throws Throwable {
+        var file = Files.writeString(store.resolve(id + ".re"), source);
+        return ReferenceRunner.run(10, store.toString(), id, "start", file.toString(), library);
+    }
+
+    private StepResponse next(String id) throws Throwable {
+        return ReferenceRunner.run(11, store.toString(), id, "next");
+    }
+
+    private void boundaries() throws Throwable {
+        check(start("pure", "42;").getState().getResult().getLongValue() == 42, "pure");
+        var idle = start("idle", "await dispatch(\"remote\", 1);");
+        check(next("idle").equals(idle), "idle");
+        try {
+            ReferenceRunner.run(11, store.toString(), "idle", "next", "unknown");
+            throw new AssertionError("unknown operation accepted");
+        } catch (IllegalArgumentException expected) {
+            check(next("idle").equals(idle), "unknown changed state");
+        }
+        start("failure", "await dispatch(\"fail\", \"offline\");");
+        check(next("failure").getState().getResult().getFailureMessage().equals("offline"), "failure");
+        start("late", "let a = dispatch(\"echo\", 1); let b = dispatch(\"echo\", 2); await a;");
+        var done = next("late");
+        check(done.getState().getResult().getLongValue() == 1 && done.getCommandsCount() == 1, done);
+        check(next("late").equals(done), "late delivery");
+        start("sequence", "let x = await dispatch(\"echo\", 2); await dispatch(\"echo\", x + 3);");
+        pending(next("sequence"), List.of(5L));
+        check(next("sequence").getState().getResult().getLongValue() == 5, "sequence");
+        var paused = start("paused", "checkpoint; 9;");
+        check(next("paused").equals(paused), paused);
+        check(cli("paused", "resume").getState().getResult().getLongValue() == 9, "resume");
+    }
+
+    public static void main(String[] args) throws Throwable {
+        var host = new CheckReference(Files.createTempDirectory(Path.of("build"), "reference-"),
+                Path.of(args[0], System.mapLibraryName("relang")).toString());
+        host.queued(Path.of("../../conformance/events/queued"));
+        host.boundaries();
+        host.fixture("durability/nested", LocalValue.ValueCase.LONG_VALUE);
+        host.fixture("primitives/minimum", LocalValue.ValueCase.LONG_VALUE);
+        host.fixture("primitives/interpolation", LocalValue.ValueCase.STRING_VALUE);
+        System.out.println("Reference runner matched JVM steps in both event orders and passed restart checks.");
+    }
+}

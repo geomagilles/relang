@@ -23,6 +23,14 @@ public class ReLangTest {
     }
 
     @Test
+    void displaysPrimitiveResults() {
+        assertEquals("3", context.eval("relang", "1 + 2;").toString());
+        assertEquals("1.5", context.eval("relang", "1.5;").toString());
+        assertEquals("true", context.eval("relang", "true;").toString());
+        assertEquals("hello", context.eval("relang", "\"hello\";").toString());
+    }
+
+    @Test
     void testArithmetic() {
         assertEval("1 + 2;", 3);
         assertEval("10 * 20;", 200);

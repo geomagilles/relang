@@ -1,16 +1,31 @@
 ---
 name: docs
-description: Reorganize ReLang documentation into focused, indexed guides for readers and AI agents.
+description: Synchronize ReLang documentation and executable examples with implemented features, or reorganize developer guides.
 ---
 
 # Docs Command
+
+## Feature synchronization
+
+For language changes and documentation corrections, use this mode alone. Read `relang-docs/AGENTS.md`
+and the nested `doc-writer` skill before editing Writerside topics. Trace current behavior to tests and
+`development/LANGUAGE.md`. If a behavior lacks inventory or compliance rows, cite a current test
+or run the example and report its observed result. A missing row means unassessed.
+Treat `specs/` as strictly read-only. Update affected reference topics, tutorials, CLI help examples and READMEs.
+Label future syntax explicitly. Keep complete examples in the executable corpus or test extracted snippets
+with their stated setup. Check expected outputs and diagnostics. Verify links and build with Writerside.
+Report missing validation separately. The Gradle placeholder cannot establish a successful docs build.
+
+## Developer guide reorganization
+
+The remaining instructions apply only to requested reorganization of Markdown developer guides.
 
 Reorganize the documentation for the topic or directory requested by the user.
 
 Example topics:
 
 - "resumability system and checkpoint execution"
-- "AST nodes and Truffle framework integration"
+- "Truffle Bytecode DSL operations and resume points"
 - "parser pipeline and ANTLR grammar"
 - "the entire docs/ directory"
 
@@ -22,6 +37,8 @@ Example topics:
 4. **Clear Separation**: Concepts (why) vs Implementation (how)
 5. **Strong Index**: README.md for navigation
 
+For interpreter changes, check [Adding a language operation](../../../relang-core/README.md#adding-a-language-operation).
+
 ## Documentation Structure
 
 ReLang uses a flat documentation structure:
@@ -30,10 +47,10 @@ ReLang uses a flat documentation structure:
 docs/
 ├── README.md                    # Index + quick reference
 ├── architecture.md              # High-level system design
-├── nodes.md                     # AST node hierarchy
+├── bytecode.md                     # Bytecode compilation and execution
 ├── parser.md                    # ANTLR grammar and parsing
 ├── resumability.md              # Checkpoint/resume system
-├── types.md                     # Type system (long, boolean)
+├── types.md                     # Type checking and runtime values
 └── extending.md                 # Adding new language features
 ```
 
@@ -48,7 +65,7 @@ docs/
 
 ### README.md (Index)
 
-```markdown
+````markdown
 # ReLang Documentation
 
 ReLang is a custom programming language built on GraalVM's Truffle framework with support for resumable execution via checkpoints.
@@ -58,7 +75,7 @@ ReLang is a custom programming language built on GraalVM's Truffle framework wit
 | Document | Description | When to Read |
 |----------|-------------|--------------|
 | [architecture.md](architecture.md) | System overview | Understanding the big picture |
-| [nodes.md](nodes.md) | AST node hierarchy | Implementing new nodes |
+| [bytecode.md](bytecode.md) | Bytecode compilation and execution | Adding operations |
 | [resumability.md](resumability.md) | Checkpoint system | Understanding suspend/resume |
 
 ## Quick Reference
@@ -69,14 +86,15 @@ ReLang is a custom programming language built on GraalVM's Truffle framework wit
 |-------|----------|---------|
 | `ReLang` | `com.relang/` | Language entry point |
 | `ReLangContext` | `com.relang/` | Per-context state |
-| `ReLangRootNode` | `com.relang/` | Function entry point |
+| `DurableRoot` | `com.relang.bytecode/` | Bytecode operations |
+| `BytecodeProgram` | `com.relang.bytecode/` | Calls, capture and resume |
 | `ResumableState` | `com.relang.nodes/` | Checkpoint state container |
 
 ### Common Tasks
 
 | Task | Documentation |
 |------|---------------|
-| Add new operator | [nodes.md](nodes.md#operators) |
+| Add new operator | [bytecode.md](bytecode.md#operators) |
 | Add checkpoint support | [resumability.md](resumability.md) |
 
 ## Commands
@@ -86,7 +104,7 @@ ReLang is a custom programming language built on GraalVM's Truffle framework wit
 ./gradlew test
 ./gradlew generateGrammarSource
 ```
-```
+````
 
 **Target**: 50-80 lines, **max 100 lines**
 
@@ -134,28 +152,14 @@ This document covers {topic} for the ReLang language.
 
 ## Specific Instructions
 
-### Step 1: Audit
+### Step 1 — Audit
 
-```bash
-# List all docs and line counts
-find docs -name "*.md" -exec wc -l {} \; | sort -n
+Inspect the requested directory and its index. Scope paths to that directory. Use the validation
+command below to identify missing or oversized files before editing.
 
-# Find files exceeding 200 lines
-find docs -name "*.md" -exec wc -l {} \; | awk '$1 > 200 {print}'
+### Step 2 — Create a document
 
-# Check README exists
-test -f docs/README.md && echo "README exists" || echo "Missing README"
-```
-
-### Step 2: Create New Document
-
-```bash
-# Create docs folder if needed
-mkdir -p docs
-
-# Create new topic document
-touch docs/{topic}.md
-```
+Create only the guides needed for the requested split. Preserve existing links and filenames where possible.
 
 ### Step 3: Move Content
 
@@ -173,14 +177,22 @@ After adding/moving docs:
 - Add relevant entries to Quick Reference
 - Add to Common Tasks if applicable
 
-### Step 5: Validate
+### Step 5 — Validate
+
+Set `guide_dir` to the requested directory. Check links and run this check for Markdown guides.
 
 ```bash
-# No doc exceeds 200 lines
-find docs -name "*.md" -exec wc -l {} \; | awk '$1 > 200 {print $2 ": " $1 " lines (EXCEEDS MAX)"}'
-
-# Verify README.md exists
-test -f docs/README.md || echo "Missing README.md"
+python3 - "$guide_dir" <<'PYTHON'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+if not sys.argv[1] or not (root / "README.md").is_file():
+    raise SystemExit("Missing guide directory or README.md")
+oversized = [str(p) for p in root.rglob("*.md")
+             if len(p.read_text(encoding="utf-8").splitlines()) > (100 if p.name == "README.md" else 200)]
+if oversized:
+    raise SystemExit("\n".join(oversized))
+PYTHON
 ```
 
 ## Line Count Limits

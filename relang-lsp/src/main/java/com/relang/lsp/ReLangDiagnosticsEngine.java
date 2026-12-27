@@ -30,9 +30,8 @@ final class ReLangDiagnosticsEngine {
             var source = Source.newBuilder("relang", sourceText, sourceName).build();
 
             var tree = ReLangTruffleParser.parseAntlr(source);
-            var checker = new ReLangTypeChecker();
-            var typeErrors = checker.check(tree);
-            return typeErrors.stream().map(TypeError::toDiagnostic).toList();
+            var diagnostics = new ReLangTypeChecker().check(tree).stream().map(TypeError::toDiagnostic).toList();
+            return LspQuickFixSuggester.withLocalDeclarations(sourceText, tree, diagnostics);
         } catch (ReLangSyntaxException syntaxException) {
             return syntaxException.getDiagnostics();
         } catch (Exception e) {

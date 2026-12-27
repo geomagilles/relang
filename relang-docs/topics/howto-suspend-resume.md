@@ -1,51 +1,36 @@
-# How to Suspend and Resume Execution
+# Save and resume a checkpoint
 
-This guide explains suspend/resume behavior in v0.1 terms.
+Save the [shipping example](tutorial-execution-control.md) as `order.re`. Work in a
+directory where `run.json` does not exist. Run each command separately in a shell
+that accepts nonzero exit codes.
 
-## 1. Understand the Trigger
+## Start a new execution
 
-In v0.1, suspension is runtime-driven around unresolved effect boundaries, especially:
-
-- `await` on unresolved awaitables
-- long waits such as `receive<T>()` and non-selected timers
-
-There is no `checkpoint;` surface statement in canonical v0.1 syntax.
-
-## 2. Write Program Logic for Safe Resume
-
-Keep local state serializable and explicit:
-
-```relang
-type WorkflowState { orderId: String, approved: Bool }
-
-fn run(orderId: String): WorkflowState | Failure {
-  let approval = await receive<Approval>()
-  match approval {
-    a: Approval -> WorkflowState { orderId: orderId, approved: a.value }
-    f: Failure -> f
-  }
-}
+```bash
+./gradlew :relang-core:installDist
+bin=./relang-core/build/install/relang-core/bin/relang-core
+"$bin" order.re --state-out run.json
+echo "$?"
 ```
 
-## 3. Design for Idempotency
+Look for `State saved to: run.json` and exit code 75. Keep this file and the exact
+source. A plain Gradle `run` task treats 75 as a build failure.
 
-Use stable identifiers when invoking external effects so a resumed execution does not duplicate logical work.
+## Continue in another process
 
-## 4. Handle Versioning Explicitly
+```bash
+"$bin" order.re --state-in run.json --state-out run.json
+echo "$?"
+```
 
-Per v0.1 canonical spec:
+Expect `Result: 42` and exit code 0. The file now records completion. For a program
+with more manual checkpoints, repeat this second command after each pause.
 
-- resuming with a different `codeVersion` is rejected by default
-- migration requires explicit state-version strategy
+If a program waits on an unresolved operation, the host must deliver the event first.
+Repeatedly restarting a blocked program can leave it waiting indefinitely.
 
-## 5. Operational Checklist
+## Change the encoding
 
-- Keep `Failure` and domain types serializable
-- Avoid hidden mutable process-local state
-- Use `await` boundaries intentionally
-- Validate runtime version and code version compatibility before resume
-
-## See Also
-
-- [State Format Reference](reference-state-format.md)
-- [How Resumability Works](explanation-resumability.md)
+For a new execution, use a fresh path such as `run.pb` and add `--state-format protobuf`
+to both commands. Renaming a file does not convert it. See [state formats](reference-state-format.md)
+for compatibility checks.

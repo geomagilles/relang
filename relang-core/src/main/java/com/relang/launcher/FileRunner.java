@@ -1,14 +1,15 @@
 package com.relang.launcher;
 
-import com.google.protobuf.InvalidProtocolBufferException;
+import com.relang.nodes.CheckpointStore;
+import com.relang.nodes.DurableWorker;
 import com.relang.nodes.SuspendedResult;
 import org.graalvm.polyglot.Context;
-import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
-import org.graalvm.polyglot.Value;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -48,96 +49,75 @@ public final class FileRunner {
             return ExitCodes.ERROR;
         }
 
-        SuspendedResult resumeState = null;
-        if (config.stateIn() != null) {
-            try {
-                resumeState = loadState(config.stateIn(), config.stateFormat());
-            } catch (Exception e) {
-                System.err.println("Error loading state: " + e.getMessage());
-                return ExitCodes.ERROR;
-            }
-        }
-
         var builder = Context.newBuilder("relang")
                 .allowAllAccess(true)
                 .option("engine.WarnInterpreterOnly", "false");
 
         if (config.inspect()) {
-            builder.allowExperimentalOptions(true)
-                   .option("inspect", "true")
-                   .option("inspect.Port", String.valueOf(config.inspectPort()));
-            System.out.println("Debugger listening on port " + config.inspectPort());
-            System.out.println("Connect Chrome DevTools to: chrome://inspect");
-        }
-
-        try (Context context = builder.build()) {
-            if (resumeState != null) {
-                context.getPolyglotBindings().putMember("resumeState", resumeState);
-            }
-
-            Source source = Source.newBuilder("relang", file).build();
-            Value result = context.eval(source);
-
-            if (result != null && result.isHostObject()) {
-                Object hostObj = result.asHostObject();
-                if (hostObj instanceof SuspendedResult suspended) {
-                    if (config.stateOut() != null) {
-                        try {
-                            saveState(suspended, config.stateOut(), config.stateFormat());
-                            System.out.println("State saved to: " + config.stateOut());
-                        } catch (Exception e) {
-                            System.err.println("Error saving state: " + e.getMessage());
-                            return ExitCodes.ERROR;
-                        }
-                    }
-                    return ExitCodes.SUSPENDED;
+            var port = config.inspectPort();
+            // Graal's inspector can wait indefinitely after an asynchronous bind failure.
+            // Probe fixed ports first. For port 0 the inspector chooses its own free port.
+            if (port != 0) {
+                try (var probe = new ServerSocket(port, 1, InetAddress.getByName("127.0.0.1"))) {
+                    // Release the socket before the inspector binds.
+                } catch (IOException | IllegalArgumentException e) {
+                    System.err.println("Cannot start Chrome DevTools inspector on port " + port + ": " + e.getMessage());
+                    return ExitCodes.ERROR;
                 }
             }
+            builder.allowExperimentalOptions(true)
+                    .option("inspect", Integer.toString(port));
+        }
 
-            if (result != null && !result.isNull()) {
-                System.out.println("Result: " + result);
-            }
-            return ExitCodes.OK;
-
+        try {
+            var source = Source.newBuilder("relang", file).build();
+            return execute(source, builder, config.stateIn(), config.stateOut(), config.stateFormat());
         } catch (IOException e) {
             System.err.println("Error reading file: " + e.getMessage());
             return ExitCodes.ERROR;
-        } catch (PolyglotException e) {
+        }
+    }
+
+    /** The native interpreter and compiled programs share the same fenced checkpoint protocol. */
+    public static int execute(Source source, Context.Builder builder, String input, String output, String format) {
+        try {
+            var loaded = input == null ? null : new CheckpointStore(Path.of(input), format).read();
+            if (output != null) {
+                var store = new CheckpointStore(Path.of(output), format);
+                var worker = new DurableWorker(store, source);
+                if (loaded != null && !Path.of(input).toAbsolutePath().normalize().equals(Path.of(output).toAbsolutePath().normalize())) {
+                    loaded.state().verify(source.getCharacters().toString(), com.relang.nodes.ResumableState.DEFAULT_BINDINGS);
+                    store.commit(null, loaded.state());
+                } else if (loaded == null && Files.exists(Path.of(output))) {
+                    throw new IOException("State file already exists. Use --state-in to resume.");
+                }
+                var state = worker.run(loaded, builder).state();
+                if (!state.closed()) {
+                    System.out.println("State saved to: " + output);
+                    return ExitCodes.SUSPENDED;
+                }
+                System.out.println("Result: " + state.terminalResult());
+                return ExitCodes.OK;
+            }
+            try (var context = builder.build()) {
+                if (loaded != null) {
+                    var state = loaded.state();
+                    state.verify(source.getCharacters().toString(), com.relang.nodes.ResumableState.DEFAULT_BINDINGS);
+                    if (state.closed()) {
+                        System.out.println("Result: " + state.terminalResult());
+                        return ExitCodes.OK;
+                    }
+                    if (state.getAwaitableTable().blocked()) return ExitCodes.SUSPENDED;
+                    context.getPolyglotBindings().putMember("resumeState", new SuspendedResult(state));
+                }
+                var result = context.eval(source);
+                if (result.isHostObject() && result.asHostObject() instanceof SuspendedResult) return ExitCodes.SUSPENDED;
+                if (!result.isNull()) System.out.println("Result: " + result);
+                return ExitCodes.OK;
+            }
+        } catch (IOException | RuntimeException e) {
             System.err.println("Error: " + e.getMessage());
             return ExitCodes.ERROR;
-        } catch (Exception e) {
-            var details = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-            System.err.println("Internal error: " + details);
-            return ExitCodes.ERROR;
-        }
-    }
-
-    private static SuspendedResult loadState(String path, String format) throws IOException {
-        Path stateFile = Path.of(path);
-        if (!Files.exists(stateFile)) {
-            throw new IOException("State file not found: " + path);
-        }
-
-        if ("protobuf".equals(format)) {
-            byte[] bytes = Files.readAllBytes(stateFile);
-            try {
-                return SuspendedResult.fromProtoBytes(bytes);
-            } catch (InvalidProtocolBufferException e) {
-                throw new IOException("Invalid protobuf state file: " + e.getMessage());
-            }
-        } else {
-            String json = Files.readString(stateFile);
-            return SuspendedResult.fromJson(json);
-        }
-    }
-
-    private static void saveState(SuspendedResult state, String path, String format) throws IOException {
-        Path stateFile = Path.of(path);
-
-        if ("protobuf".equals(format)) {
-            Files.write(stateFile, state.toProtoBytes());
-        } else {
-            Files.writeString(stateFile, state.toJson());
         }
     }
 }

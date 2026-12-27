@@ -15,7 +15,7 @@ QMD is a local, on-device search engine for markdown content. It indexes the ReL
 ## QMD Status
 
 Use the QMD CLI or MCP server. Run `qmd status` to check the local index when using the CLI.
-The CLI can be installed with `bun install -g https://github.com/tobi/qmd`.
+Check indexed roots and freshness for this worktree. Scope with `-c <collection>` where available. Confirm results in the current files using the canonical sources and decision precedence in `specs/v0.1/README.md`. Rank alone cannot establish authority. Label historical or exploratory hits. If the index is missing, stale or unavailable, search the checkout with `rg` and report that fallback.
 
 ## When to Use This Skill
 
@@ -147,7 +147,7 @@ qmd search "sprint types primitives"
 
 ## MCP Server Integration
 
-This plugin configures the qmd MCP server automatically. When available, prefer MCP tools over Bash for tighter integration:
+Use the following MCP operations only if the server advertises them.
 
 | MCP Tool | Equivalent CLI | Purpose |
 |----------|---------------|---------|

@@ -7,7 +7,7 @@ package com.relang.parser;
 public sealed interface ReLangType
         permits ReLangType.IntType, ReLangType.FloatType, ReLangType.BoolType,
                 ReLangType.StringType, ReLangType.UnitType, ReLangType.NoneType,
-                ReLangType.BytesType, ReLangType.DurationType, ReLangType.TimestampType,
+                ReLangType.ListType, ReLangType.BytesType, ReLangType.DurationType, ReLangType.TimestampType,
                 ReLangType.JsonType, ReLangType.FailureType,
                 ReLangType.OptionalType, ReLangType.AwaitableType, ReLangType.UserType,
                 ReLangType.ProductType, ReLangType.UnionType,
@@ -33,6 +33,7 @@ public sealed interface ReLangType
      */
     default boolean isAssignableTo(ReLangType target) {
         if (this.equals(target)) return true;
+        if (this instanceof ListType a && target instanceof ListType b) return a.element().isAssignableTo(b.element());
         if (this instanceof UnknownType || target instanceof UnknownType) return true;
         // NoneType is assignable to any type (ReLang allows none in any variable)
         if (this instanceof NoneType) return true;
@@ -70,6 +71,7 @@ public sealed interface ReLangType
     static ReLangType fromTypeRef(ReLangParser.TypeRefContext ctx) {
         if (ctx == null) return UnknownType.INSTANCE;
         return switch (ctx) {
+            case ReLangParser.TypeRefListContext list -> new ListType(fromTypeRef(list.typeRef()));
             case ReLangParser.TypeRefSimpleContext simple -> fromTypeRefAtom(simple.typeRefAtom());
             case ReLangParser.TypeRefProductContext product -> {
                 var components = new java.util.ArrayList<ReLangType>();
@@ -107,13 +109,14 @@ public sealed interface ReLangType
             case "Failure" -> FailureType.INSTANCE;
             default -> UnknownType.INSTANCE;
         };
+        if (ctx.getText().startsWith("*")) return new AwaitableType(base);
         return optional ? new OptionalType(base) : base;
     }
 
     // --- Concrete types ---
 
     record IntType() implements ReLangType {
-        static final IntType INSTANCE = new IntType();
+        public static final IntType INSTANCE = new IntType();
         @Override public String displayName() { return "Int"; }
     }
 
@@ -123,7 +126,7 @@ public sealed interface ReLangType
     }
 
     record BoolType() implements ReLangType {
-        static final BoolType INSTANCE = new BoolType();
+        public static final BoolType INSTANCE = new BoolType();
         @Override public String displayName() { return "Bool"; }
     }
 
@@ -173,6 +176,10 @@ public sealed interface ReLangType
 
     record AwaitableType(ReLangType inner) implements ReLangType {
         @Override public String displayName() { return "Awaitable<" + inner.displayName() + ">"; }
+    }
+
+    record ListType(ReLangType element) implements ReLangType {
+        @Override public String displayName() { return "[" + element.displayName() + "]"; }
     }
 
     record UserType(String name) implements ReLangType {

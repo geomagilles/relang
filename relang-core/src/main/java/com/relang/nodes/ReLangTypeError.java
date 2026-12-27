@@ -1,5 +1,6 @@
 package com.relang.nodes;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.source.SourceSection;
@@ -25,15 +26,27 @@ public class ReLangTypeError extends AbstractTruffleException {
         this(buildDiagnostic(node, code, message, help), node);
     }
 
+    @TruffleBoundary
+    public static ReLangTypeError at(SourceSection section, RuntimeDiagnostics.Spec spec) {
+        return new ReLangTypeError(new Node() {
+            @Override
+            public SourceSection getSourceSection() {
+                return section;
+            }
+        }, spec);
+    }
+
     public ReLangDiagnostic getDiagnostic() {
         return diagnostic;
     }
 
+    @TruffleBoundary
     private ReLangTypeError(ReLangDiagnostic diagnostic, Node location) {
         super(InlineDiagnosticRenderer.render(diagnostic), location);
         this.diagnostic = diagnostic;
     }
 
+    @TruffleBoundary
     private static ReLangDiagnostic buildDiagnostic(Node node, DiagnosticCode code, String message, String help) {
         var diagnostic = ReLangDiagnostic.error(code, message, rangeFor(node));
         if (help != null && !help.isBlank()) {
