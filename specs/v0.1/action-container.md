@@ -158,26 +158,26 @@ print(result.stdout)  // "hello\n"
 ### Run with Options
 
 ```relang statements
-let result = await container.run("python:3.11", ["python", "script.py"], ContainerOptions {
-    mounts: [Mount { source: "./scripts", target: "/app", readOnly: true }],
+let result = await container.run("python:3.11", ["python", "script.py"], ContainerOptions(
+    mounts: [Mount(source: "./scripts", target: "/app", readOnly: true)],
     workdir: "/app",
     env: { "PYTHONUNBUFFERED": "1" },
     memory: "256Mi",
     cpu: "500m"
-}) catch return
+)) catch return
 ```
 
 ### Build Process
 
 ```relang statements
-let build = await container.run("node:18", ["npm", "run", "build"], ContainerOptions {
+let build = await container.run("node:18", ["npm", "run", "build"], ContainerOptions(
     mounts: [
-        Mount { source: "./src", target: "/app/src", readOnly: true },
-        Mount { source: "./dist", target: "/app/dist" }
+        Mount(source: "./src", target: "/app/src", readOnly: true),
+        Mount(source: "./dist", target: "/app/dist")
     ],
     workdir: "/app",
     memory: "1Gi"
-}) catch return
+)) catch return
 ```
 
 ### Error Handling
@@ -228,52 +228,52 @@ match winner {
 ### Environment from Secrets
 
 ```relang statements
-let result = await container.run("app:latest", ContainerOptions {
+let result = await container.run("app:latest", ContainerOptions(
     envFrom: [
-        SecretRef { name: "db-credentials" },
-        ConfigMapRef { name: "app-config" }
+        SecretRef(name: "db-credentials"),
+        ConfigMapRef(name: "app-config")
     ]
-}) catch return
+)) catch return
 ```
 
 ### Data Processing Pipeline
 
 ```relang statements
 // Process data in isolated containers
-let extracted = await container.run("extractor:v1", ["extract", inputPath], ContainerOptions {
-    mounts: [Mount { source: dataDir, target: "/data" }]
-}) catch return
+let extracted = await container.run("extractor:v1", ["extract", inputPath], ContainerOptions(
+    mounts: [Mount(source: dataDir, target: "/data")]
+)) catch return
 
-let transformed = await container.run("transformer:v1", ["transform"], ContainerOptions {
-    mounts: [Mount { source: dataDir, target: "/data" }]
-}) catch return
+let transformed = await container.run("transformer:v1", ["transform"], ContainerOptions(
+    mounts: [Mount(source: dataDir, target: "/data")]
+)) catch return
 
-let loaded = await container.run("loader:v1", ["load", outputPath], ContainerOptions {
-    mounts: [Mount { source: dataDir, target: "/data" }]
-}) catch return
+let loaded = await container.run("loader:v1", ["load", outputPath], ContainerOptions(
+    mounts: [Mount(source: dataDir, target: "/data")]
+)) catch return
 ```
 
 ### Output Modes
 
 ```relang statements
 // Just get stdout
-let output: String = await container.run("processor:v1", ContainerOptions {
+let output: String = await container.run("processor:v1", ContainerOptions(
     output: ContainerOutputMode.Stdout
-}) catch return
+)) catch return
 
 // Wait for completion and discard output
-await container.run("cleanup:v1", ContainerOptions {
+await container.run("cleanup:v1", ContainerOptions(
     output: ContainerOutputMode.None
-}) catch return
+)) catch return
 ```
 
 ### Stdin Piping
 
 ```relang statements
 // Pass data to container via stdin
-let result = await container.run("jq:latest", [".items[]"], ContainerOptions {
+let result = await container.run("jq:latest", [".items[]"], ContainerOptions(
     stdin: jsonData
-}) catch return
+)) catch return
 ```
 
 ---
@@ -285,13 +285,13 @@ Kubernetes bindings accept the additional fields on [ContainerOptions](#options-
 ### Kubernetes Example
 
 ```relang statements
-let result = await container.run("gpu-job:latest", ContainerOptions {
+let result = await container.run("gpu-job:latest", ContainerOptions(
     namespace: "ml-jobs",
     serviceAccount: "gpu-runner",
     nodeSelector: { "gpu": "true" },
     memory: "16Gi",
     labels: { "job-type": "training" }
-}) catch return
+)) catch return
 ```
 
 ---

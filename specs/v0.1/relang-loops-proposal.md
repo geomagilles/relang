@@ -76,7 +76,7 @@ for (num & letter) in pairs {
 }
 
 // Over types
-let users = [User { name: "Alice", age: 30 }, User { name: "Bob", age: 25 }]
+let users = [User(name: "Alice", age: 30), User(name: "Bob", age: 25)]
 for User { name, age } in users {
     print("${name} is ${age}")
 }

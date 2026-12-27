@@ -117,18 +117,18 @@ print(result.stdout)  // "hello world\n"
 
 ```relang statements
 let environment: Map<String, String> = { "NODE_ENV": "production" }
-let result = await shell.run("npm", ["install"], ShellOptions {
+let result = await shell.run("npm", ["install"], ShellOptions(
     cwd: "/app",
     env: environment
-}) catch return
+)) catch return
 ```
 
 ### Git Status Check
 
 ```relang statements
-let result = await shell.run("git", ["status", "--porcelain"], ShellOptions {
+let result = await shell.run("git", ["status", "--porcelain"], ShellOptions(
     cwd: repoPath
-}) catch return
+)) catch return
 
 if result.stdout != "" {
     print("Repository has uncommitted changes")
@@ -167,29 +167,29 @@ match await shell.run("make", ["build"]) {
 
 ```relang statements
 // grep: 0 = found, 1 = not found (both OK for checking)
-let result = await shell.run("grep", ["pattern", "file.txt"], ShellOptions {
+let result = await shell.run("grep", ["pattern", "file.txt"], ShellOptions(
     successCodes: [0, 1]
-}) catch return
+)) catch return
 ```
 
 ### Output Modes
 
 ```relang statements
 // Just get stdout as String
-let output: String = await shell.run("cat", ["data.txt"], ShellOptions {
+let output: String = await shell.run("cat", ["data.txt"], ShellOptions(
     output: ShellOutputMode.Stdout
-}) catch return
+)) catch return
 
 // Just check exit code
-let code: Int = await shell.run("test", ["-f", path], ShellOptions {
+let code: Int = await shell.run("test", ["-f", path], ShellOptions(
     output: ShellOutputMode.Code,
     successCodes: [0, 1]
-}) catch return
+)) catch return
 
 // Wait for completion and discard output
-await shell.run("cleanup", ["--quiet"], ShellOptions {
+await shell.run("cleanup", ["--quiet"], ShellOptions(
     output: ShellOutputMode.None
-}) catch return
+)) catch return
 ```
 
 ### Parallel Commands
@@ -217,15 +217,15 @@ match winner {
 
 ```relang statements
 // Pass data via stdin
-let result = await shell.run("wc", ["-l"], ShellOptions {
+let result = await shell.run("wc", ["-l"], ShellOptions(
     stdin: fileContent
-}) catch return
+)) catch return
 
 // Chain with previous output
 let files = await shell.run("find", [".", "-name", "*.txt"]) catch return
-let count = await shell.run("wc", ["-l"], ShellOptions {
+let count = await shell.run("wc", ["-l"], ShellOptions(
     stdin: files.stdout
-}) catch return
+)) catch return
 ```
 
 ---

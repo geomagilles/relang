@@ -26,7 +26,7 @@ The host starts a fresh execution and sends the decision using its ID. These cal
 
 ```text
 id = runtime.start("orders", "decide", [])
-runtime.signal(id, "decision-17", orders.Approval { approved: true, reviewer: "Sam" })
+runtime.signal(id, "decision-17", orders.Approval(approved: true, reviewer: "Sam"))
 runtime.describe(id)
 ```
 
@@ -76,7 +76,7 @@ A restart restores the existing handle and any recorded result. A missing provid
 
 ## Reading the draft
 
-The [language design decisions](design-decisions.md) record the validated choices integrated here and the remaining constructor proposal. The [integration status](design-decisions.md#integration-status) maps 72 validated ADRs to the draft. The [four remaining questions](design-decisions.md#integration-checklist) cover ADR 12.1 and three compensation and lifecycle interactions. This record is informative.
+The [language design decisions](design-decisions.md) explain the choices integrated here. The [integration status](design-decisions.md#integration-status) maps all 73 validated ADRs to the draft, including two deferrals. The [three remaining questions](design-decisions.md#integration-checklist) concern compensation and the lifecycle of child executions. This record is informative.
 
 The [canonical specification](relang-spec-v0.1-canonique.md), its [ANTLR source grammar](ReLangV01.g4) and the [failure model](relang-failures-proposal.md) are normative. The guides below illustrate their use. If a guide disagrees with a normative rule, follow the normative rule. The draft describes intended behavior, and the current interpreter implements a subset.
 

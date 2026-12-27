@@ -15,6 +15,8 @@ signal Cancel {}
 
 The type argument of `receive<T>()` must name a declared signal. Its fields must be serializable across executions. Ordinary records, local awaitable handles and untyped messages cannot act as signal types. The fully qualified declaration name identifies the channel, so two modules can declare different signals with the same short name.
 
+Build signal payloads with [constructor calls](relang-types-proposal.md#21-nominal-records). `Approval(true, "Sam")` and `Approval(reviewer: "Sam", approved: true)` produce the same named fields. A fieldless payload uses `Cancel()`. Constructing a payload alone sends no message.
+
 A message named `Cancel` has no privileged effect. The workflow can decide how to respond. Execution cancellation uses a separate runtime operation.
 
 ## 2. Sending and acknowledgement
@@ -22,7 +24,7 @@ A message named `Cancel` has no privileged effect. The workflow can decide how t
 An external client supplies the target execution ID, a stable sender-selected message ID and a typed payload. The following example illustrates a runtime call.
 
 ```text
-runtime.signal("exec-42", "approval-17", orders.Approval { approved: true, reviewer: "Sam" })
+runtime.signal("exec-42", "approval-17", orders.Approval(approved: true, reviewer: "Sam"))
 ```
 
 1. Validate the target, signal declaration and payload against the target execution's code version. Reject unknown targets, unknown types and malformed payloads.

@@ -182,9 +182,9 @@ Two records of the same comparable type are equal when all fields are equal.
 ```relang
 type Point { x: Int, y: Int }
 
-let p1 = Point { x: 1, y: 2 }
-let p2 = Point { x: 1, y: 2 }
-let p3 = Point { x: 1, y: 3 }
+let p1 = Point(x: 1, y: 2)
+let p2 = Point(x: 1, y: 2)
+let p3 = Point(x: 1, y: 3)
 
 p1 == p2    // true (same field values)
 p1 == p3    // false (y differs)
@@ -197,14 +197,14 @@ Equality is recursive.
 ```relang
 type Rectangle { topLeft: Point, bottomRight: Point }
 
-let r1 = Rectangle {
-    topLeft: Point { x: 0, y: 0 },
-    bottomRight: Point { x: 10, y: 10 }
-}
-let r2 = Rectangle {
-    topLeft: Point { x: 0, y: 0 },
-    bottomRight: Point { x: 10, y: 10 }
-}
+let r1 = Rectangle(
+    topLeft: Point(x: 0, y: 0),
+    bottomRight: Point(x: 10, y: 10)
+)
+let r2 = Rectangle(
+    topLeft: Point(x: 0, y: 0),
+    bottomRight: Point(x: 10, y: 10)
+)
 
 r1 == r2    // true (all nested fields equal)
 ```
@@ -217,8 +217,8 @@ The compiler rejects comparison of unrelated record types even when they have id
 type Point2D { x: Int, y: Int }
 type Coordinate { x: Int, y: Int }
 
-let p = Point2D { x: 1, y: 2 }
-let c = Coordinate { x: 1, y: 2 }
+let p = Point2D(x: 1, y: 2)
+let c = Coordinate(x: 1, y: 2)
 
 p == c      // ✗ Compile error: cannot compare Point2D and Coordinate
 ```
@@ -228,10 +228,10 @@ p == c      // ✗ Compile error: cannot compare Point2D and Coordinate
 ```relang
 type User { name: String, email: String? }
 
-let u1 = User { name: "Alice", email: "alice@example.com" }
-let u2 = User { name: "Alice", email: "alice@example.com" }
-let u3 = User { name: "Alice", email: none }
-let u4 = User { name: "Alice", email: none }
+let u1 = User(name: "Alice", email: "alice@example.com")
+let u2 = User(name: "Alice", email: "alice@example.com")
+let u3 = User(name: "Alice", email: none)
+let u4 = User(name: "Alice", email: none)
 
 u1 == u2    // true
 u3 == u4    // true
@@ -250,10 +250,10 @@ sealed type Shape = Circle | Square
 type Circle : Shape { radius: Int }
 type Square : Shape { side: Int }
 
-let c1: Shape = Circle { radius: 5 }
-let c2: Shape = Circle { radius: 5 }
-let c3: Shape = Circle { radius: 10 }
-let s1: Shape = Square { side: 5 }
+let c1: Shape = Circle(radius: 5)
+let c2: Shape = Circle(radius: 5)
+let c3: Shape = Circle(radius: 10)
+let s1: Shape = Square(side: 5)
 
 c1 == c2    // true (same variant, same content)
 c1 == c3    // false (same variant, different content)

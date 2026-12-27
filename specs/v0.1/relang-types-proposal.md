@@ -21,6 +21,17 @@ type User {
 
 A record declaration introduces a distinct type. Each field has a declared type and an immutable value. An omitted field takes its declared default, or `none` if optional and no default is specified. Omitting a required field is a compile error. Update a record by constructing a new value with the desired fields. Two record types with identical fields remain distinct.
 
+Construct a record with parentheses. Positional arguments follow field declaration order. After the first named argument, supply every remaining argument by name. Apply the same rules to sealed variants and signal payloads. Supplied arguments evaluate in source order before omitted defaults in declaration order.
+
+```relang statements
+let guest = User("u1")                              // email is none
+let member = User("u2", email: "alice@example.com")
+let copy = User(email: member.email, id: member.id)
+let User { id } = copy                              // Field binding
+```
+
+With two or more positional arguments for the same declared type, the compiler [warns about a possible mix-up](relang-functions.md#repeated-positional-types). Adding labels documents the mapping and protects it against field reordering. Keep braces for declarations and bindings. Replace an old shorthand initializer such as `User { id }` with `User(id: id)`.
+
 A transparent alias still accepts its underlying type. Use a single-field record when accidentally swapping IDs would be a programming error.
 
 ```relang program
@@ -28,7 +39,7 @@ type Label = String
 type OrderId { value: String }
 type PaymentId { value: String }
 
-fn orderId(raw: String): OrderId = OrderId { value: raw }
+fn orderId(raw: String): OrderId = OrderId(raw)
 fn orderKey(id: OrderId): String = id.value
 ```
 
@@ -42,7 +53,7 @@ type Authorized : PaymentStatus { authId: String }
 type Declined : PaymentStatus { reason: String }
 ```
 
-The header enumerates every variant. Declare each listed record exactly once in the same module with the same visibility and name its parent after `:`. Unlisted variants and extensions in another module are compile errors. This relationship provides a closed set for exhaustive matching. General inheritance is outside v0.1.
+The header enumerates every variant. Declare each listed record exactly once in the same module with the same visibility and name its parent after `:`. Unlisted variants and extensions in another module are compile errors. This relationship provides a closed set for exhaustive matching. General inheritance is outside v0.1. Construct an individual variant with `Authorized(authId)` or `Declined(reason: message)`. The sealed group `PaymentStatus` has no constructor.
 
 ```relang statements
 match status {
@@ -101,11 +112,11 @@ type Primary { response: HttpResponse }
 type Backup { response: HttpResponse }
 
 fn fetchPrimary(url: String): Primary | Failure {
-    Primary { response: await http.get(url) catch return }
+    Primary(response: await http.get(url) catch return)
 }
 
 fn fetchBackup(url: String): Backup | Failure {
-    Backup { response: await http.get(url) catch return }
+    Backup(response: await http.get(url) catch return)
 }
 
 fn fetch(url: String, mirror: String): Primary | Backup | Failure {
@@ -141,8 +152,8 @@ Values of a comparable record type compare field by field.
 ```relang
 type Point { x: Int, y: Int }
 
-Point { x: 1, y: 2 } == Point { x: 1, y: 2 }   // true
-Point { x: 1, y: 2 } == Point { x: 1, y: 3 }   // false
+Point(x: 1, y: 2) == Point(x: 1, y: 2)   // true
+Point(x: 1, y: 2) == Point(x: 1, y: 3)   // false
 ```
 
 See [equality](relang-equality-proposal.md) for numeric comparison, variant comparison, failure metadata and handle identity.

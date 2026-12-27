@@ -94,9 +94,9 @@ To change a field, create another value with the desired data.
 ```relang
 type User { id: String, name: String }
 
-let u = User { id: "u1", name: "Alice" }
+let u = User(id: "u1", name: "Alice")
 // u.name = "Bob"   // Compile error. Fields are immutable.
-let u2 = User { id: u.id, name: "Bob" }
+let u2 = User(id: u.id, name: "Bob")
 ```
 
 ## 6. Destructuring

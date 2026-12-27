@@ -14,6 +14,8 @@ Each family guide describes one runtime binding. ReLang blocks show source fragm
 
 A built-in can have several documented call shapes. The compiler selects one by argument names, arity and static types, taking documented defaults into account. Discard any signature that requires an implicit conversion between `Int` and `Float`, including for literals. Require exactly one match before queueing an action. A union that does not select a single shape must be narrowed first. Each user-defined function name has a single signature in its module. Options that select different response types must be known at compile time. Ordinary runtime options such as URLs and headers may vary.
 
+After selecting a signature, apply the [positional argument warning](relang-functions.md#repeated-positional-types) to the action call. Check any nested request or options constructor independently. Labels and positional arguments follow the same evaluation order.
+
 ### 2.1 Durable invocation
 
 1. The runtime queues the request locally with an identity derived from the execution ID and creation ordinal.
@@ -216,12 +218,12 @@ The limit includes the original attempt. An operation override takes precedence 
 ### 7.3 Headers and Options
 
 ```relang statements
-let request = http.get(url, HttpOptions {
-    auth: Bearer { token: token },
+let request = http.get(url, HttpOptions(
+    auth: Bearer(token: token),
     accept: "application/json"
-})
+))
 
-let update = http.post(url, JsonBody { value: data })
+let update = http.post(url, JsonBody(value: data))
 ```
 
 ---
@@ -295,9 +297,9 @@ If the process stops while the second request is pending, recovery retains the f
 ### 9.3 Idempotency Keys
 
 ```relang statements
-let task = http.post(url, body, HttpOptions {
+let task = http.post(url, body, HttpOptions(
     idempotencyKey: "order-${orderId}"
-})
+))
 ```
 
 A key helps only when the provider guarantees deduplication for the operation, scope, payload and retry interval. Preserve the same key and payload across attempts. Distinct orders require distinct keys. A fresh key or an expired deduplication window cannot establish the previous result. If permitted attempts run out while the outcome remains unknown, suspend for reconciliation. Without a suitable guarantee, reconcile or suspend a non-repeatable request. A local action ID alone provides no remote guarantee.

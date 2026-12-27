@@ -1,11 +1,10 @@
 # ReLang v0.1 language design decisions
 
-This record tracks changes since draft `5695d27`. Of 73 ADRs, 72 are
-**User-validated**, including the deferrals in 3c.3 and 11.2. Only 12.1
-remains **Proposed by Codex**. The [integration status](#integration-status)
-maps validated decisions to the specification. The
-[four remaining questions](#integration-checklist) cover that proposal
-and three unresolved interactions.
+This record tracks changes since draft `5695d27`. All 73 ADRs are
+**User-validated**, including the deferrals in 3c.3 and 11.2. The
+[integration status](#integration-status) maps them to the specification.
+The [three remaining questions](#integration-checklist) concern
+compensation and the lifecycle of child executions.
 
 The [canonical specification](relang-spec-v0.1-canonique.md), [grammar](ReLangV01.g4)
 and [failure model](relang-failures-proposal.md) are authoritative.
@@ -17,7 +16,6 @@ when applying these decisions.
 interpreter's parser cannot read. Names such as `chargeCustomer` stand for
 application functions. Signatures with `T`, `U` and arrows describe built-ins.
 Immutable metadata uses fields and status reads use methods (10.4).
-The constructor syntax in 12.1 is still a proposal.
 
 ## Decisions 1 through 9.3
 
@@ -3319,14 +3317,13 @@ operation identities (4.9, 6.8).
 
 ## Decisions 10 through 15
 
-Only [12.1](#adr-121--construct-records-with-named-arguments) remains a
-proposal. The other 16 records in this section are user-validated.
+All 17 records in this section are user-validated.
 
 | Topic | ADRs |
 |---|---|
 | [10. Domain types, equality and handle inspection](#10-domain-types-equality-and-handle-inspection) | [10.1](#adr-101--use-nominal-records-for-distinct-domain-values) · [10.2](#adr-102--require-explicit-numeric-conversions) · [10.3](#adr-103--widen-the-result-type-of-a-handle-without-changing-identity) · [10.4](#adr-104--keep-immutable-metadata-fields-and-snapshot-methods) · [10.5](#adr-105--keep-conversion-diagnostics-separate-from-ordinary-absence) |
 | [11. Closed types and pattern matching](#11-closed-types-and-pattern-matching) | [11.1](#adr-111--keep-sealed-groups-closed-and-check-coverage-by-variant) · [11.2](#adr-112--defer-record-destructuring-in-match-patterns) |
-| [12. Source syntax and parsing](#12-source-syntax-and-parsing) | [12.1](#adr-121--construct-records-with-named-arguments) · [12.2](#adr-122--parse-the-new-operators-without-type-directed-regrouping) |
+| [12. Source syntax and parsing](#12-source-syntax-and-parsing) | [12.1](#adr-121--use-positional-and-named-arguments-for-construction) · [12.2](#adr-122--parse-the-new-operators-without-type-directed-regrouping) |
 | [13. Language semantics and runtime policy](#13-language-semantics-and-runtime-policy) | [13.1](#adr-131--separate-observable-guarantees-from-deployment-choices) · [13.2](#adr-132--carry-committed-work-across-successful-parent-closure) · [13.3](#adr-133--correlate-failures-with-the-operation-that-produced-them) |
 | [14. Evolution and compatibility](#14-evolution-and-compatibility) | [14.1](#adr-141--classify-source-changes-independently-of-resume-compatibility) · [14.2](#adr-142--pin-portable-recovery-to-compatible-code-and-state) |
 | [15. Diagnostics and developer tooling](#15-diagnostics-and-developer-tooling) | [15.1](#adr-151--share-one-diagnostic-across-cli-and-editor) · [15.2](#adr-152--show-inferred-behavior-and-limit-automatic-edits) · [15.3](#adr-153--explain-the-outcome-of-a-durable-workflow-across-restarts) |
@@ -3343,6 +3340,7 @@ transparent alias improves documentation but cannot prevent swapping them.
 **Decision.** Preserve the distinction between transparent aliases and nominal
 records. Use a single-field immutable record for a domain value with its own
 identity. Require explicit construction and projection across the boundary.
+The ordinary call rules (12.1) allow `OrderId(raw)` or `OrderId(value: raw)`.
 
 ```relang program
 type OrderId { value: String }
@@ -3352,8 +3350,8 @@ type Label = String
 fn orderKey(id: OrderId): String = id.value
 
 fn example(): String {
-    let order = OrderId { value: "42" }
-    let payment = PaymentId { value: "42" }
+    let order = OrderId("42")
+    let payment = PaymentId("42")
     // orderKey(payment)  // Rejected despite the same field shape
     return orderKey(order)
 }
@@ -3536,7 +3534,7 @@ type InvalidProfile { field: String, reason: String }
 fn readProfile(input: Json): User | InvalidProfile {
     return match input as? User {
         user: User -> user
-        none -> InvalidProfile { field: "profile", reason: "Unexpected shape" }
+        none -> InvalidProfile(field: "profile", reason: "Unexpected shape")
     }
 }
 ```
@@ -3640,38 +3638,83 @@ bindings across suspension.
 
 ## 12. Source syntax and parsing
 
-### ADR 12.1 — Construct records with named arguments
+### ADR 12.1 — Use positional and named arguments for construction
 
-**Status — Proposed by Codex.**
+**Status — User-validated.**
 
-**Problem.** In the [draft grammar](ReLangV01.g4), `Point { x }` and
-`xs.map { it }` share a parse that needs name lookup. A formatter cannot
-always classify the braces from syntax alone.
+**Problem.** The draft parsed `Point { x }` and `xs.map { it }` alike.
+Recognizing a field shorthand or a trailing lambda required name lookup.
+Mandatory labels would resolve this ambiguity but make a simple domain
+wrapper verbose. Positional arguments have their own risk. Swapping the
+sender and recipient of a transfer can still type-check.
 
-**Decision.** Use parentheses and named arguments for record and signal payload
-construction. Keep braces for declarations, record bindings, blocks, object
-literals and trailing lambdas. Parse construction as a call and resolve its
-target in the ordinary namespace. Reject a conflicting callable and type name
-in the same scope. Do not keep a second brace constructor.
+**Decision.** Use the same parenthesized argument list for functions,
+record constructors, user-defined sealed variants and signal payloads.
+Allow positional, named and mixed calls regardless of the number of fields.
+Resolve a qualified or unqualified name in the ordinary namespace. Reject
+conflicting declarations. Only functions can be `spawn` targets. Only
+the runtime can construct failure variants.
 
-```relang
-type Point { x: Int, y: Int = 0 }
-let origin = Point(x: 0)
-let shifted = points.map { p -> Point(x: p.x + 1, y: p.y) }
-let Point { x } = origin
+```relang program
+type AccountId { value: String }
+type Transfer {
+    sender: AccountId
+    recipient: AccountId
+    amount: Int
+    memo: String?
+}
+
+fn transfer(sender: AccountId, recipient: AccountId, amount: Int): Transfer {
+    Transfer(sender: sender, recipient: recipient, amount: amount)
+}
 ```
 
-**Why.** Positional constructors are short but easy to transpose for two
-integers. Named arguments reuse call syntax, remove the ambiguous one-name
-constructor and preserve correctness under field reordering. The cost is losing
-the shorthand `Point { x }`. Its mechanical replacement is `Point(x: x)`.
-A fieldless record uses `Marker()`. This choice needs migration of draft examples.
+```relang statements
+let alice = AccountId("alice")
+let bob = AccountId(value: "bob")
 
-**Evaluation.** Require each supplied field once. Evaluate supplied expressions
-in textual order, then missing defaults in declaration order. An omitted
-optional without a default receives `none`. Reject missing required fields.
-Preserve partial arguments across suspension. An object literal such as
-`{ "x": 1 }` still uses its JSON or map context.
+let a = Transfer(alice, bob, 100)                     // Warning
+let b = transfer(alice, bob, amount: 100)             // Same warning
+let c = Transfer(alice, recipient: bob, amount: 100)  // OK
+let d = transfer(sender: alice, recipient: bob, amount: 100)
+```
+
+**Binding.** Bind the positional prefix in declaration order. Bind the
+remaining arguments by name in any order. Reject a positional argument
+after a named one, unknown names, duplicate bindings and missing required
+arguments. Apply ordinary type checks (10.2). Use `Marker()` for a
+fieldless record. An omitted field takes its declared default, or `none`
+if optional without a default. A function parameter still needs an
+explicit default to be omitted.
+
+**Compiler warning.** After resolving a valid call, group the parameters
+supplied positionally by their normalized declared type. Warn once per
+call if any group contains at least two parameters, even when separated
+by other types. Include all affected names, argument locations and types.
+Apply the rule to constructors and function calls, including `spawn`,
+built-ins and action bindings. Exclude the receiver, named arguments and
+omitted defaults. Transparent aliases count as their underlying type.
+Distinct nominal types such as `OrderId` and `PaymentId` stay distinct.
+
+A warning leaves the call valid. Suggest naming the affected arguments
+and any following positional arguments, preserving evaluation order.
+The author must check the intended mapping. Labels derived from a changed
+declaration can perpetuate a swap (15.2).
+
+**Why.** A single rule keeps `OrderId(raw)` concise without making
+construction depend on record size. Adding a trailing defaulted field
+preserves the call. Reordering two fields of the same type can silently
+change positional meaning. Explicit labels protect that mapping.
+The same risk occurs in functions, so the warning follows the call.
+
+**Evaluation and migration.** Evaluate supplied expressions once in
+source order, then missing defaults in declaration order. Preserve
+partial values and the next step across suspension. Keep record field
+names and serialized values unchanged. Apply the usual version checks
+(14.2). Migrate old initializers by name, including shorthand (14.1).
+Keep braces for declarations, bindings such as `let Point { x } = p`,
+blocks, object literals and lambdas. In expression position `Point { x }`
+now parses as a trailing lambda and is invalid for a record (12.2).
 
 ### ADR 12.2 — Parse the new operators without type-directed regrouping
 
@@ -3683,6 +3726,8 @@ overlap at the closing bracket.
 
 **Decision.** Keep `wait` and `await` exclusively in prefix position.
 Reject both after `.` or `?.`. Parse `earliest` as an ordinary member call.
+Parse constructors as calls (12.1). The parser recognizes a trailing
+lambda in `xs.map { it }` without consulting a symbol table.
 Both prefixes have the same precedence and group from the right. Keep each safe operator
 at the precedence of its strict counterpart. Lex `?.` as
 a unit. Attach a bare index or slice suffix `?` only to its closing bracket.
@@ -3896,6 +3941,7 @@ of a particular keyword or from the worker currently running the code.
 | Change | Migration check |
 |---|---|
 | A reassigned `let` becomes immutable | Find writes and change only bindings that require `var`. |
+| Brace construction and field shorthand become calls (12.1) | Convert `Point { y, x: n }` to `Point(y: y, x: n)` in source order. Use `Marker()` for `Marker {}`. Migrate signal payloads too. Keep declarations, bindings, object literals and lambdas unchanged. |
 | The old collection method suspended and returned handles | Use `wait tasks.earliest(n)` for a success threshold. Handle `none` on impossibility. Use `await tasks` for positional outcomes including failures. |
 | The earlier source projection was nonblocking and recursive | Use `wait` for direct handles. Review suspension, failure and nesting before migrating. Use status reads for a nonblocking snapshot. Rename identifiers named `wait`. |
 | A predicate previously filtered successes once | Guard data reads on pending and unsuccessful handles. Test acceptance order and the final pass. Use the default form for an early impossibility decision. |
@@ -4015,6 +4061,7 @@ and inferred collection types. Preserve readable source without an editor.
 | `compensateLosers()` on a known non-race or undecided race | Explain the resolved `or` requirement. Suggest observing the race first where applicable. Never introduce a wait automatically. |
 | `spawn { ... }` | Explain that `spawn` requires a named function call. Suggest passing transferable values as explicit arguments (9.1b). |
 | `a ?? b and c` | Show `a ?? (b and c)` and the alternative `(a ?? b) and c`. Ask the developer to choose before regrouping. |
+| `Transfer(alice, bob, 100)` or `transfer(alice, bob, 100)` | Warn that `sender` and `recipient` both take `AccountId`. Show `sender: alice, recipient: bob, amount: 100` for review. Never swap expressions or silently insert labels (12.1). |
 | `next > cursor` with `Int` and `Float` | Report both operand types. Explain potential rounding to `Float` and the checks for `Int`. Never insert a cast automatically (10.2). |
 | `x /? y` with two nonoptional floats | Explain that zero produces an IEEE result and that only absence could yield `none`. |
 | `tasks.concurrency(0)` | Explain the positive `Int` requirement and the panic (8.5). Omit the call to add no limit. |
@@ -4098,7 +4145,7 @@ cannot change the workflow result or erase evidence required for safe recovery.
 
 ## Integration status
 
-This table maps the 72 validated records, including the deferrals in
+This table maps all 73 validated records, including the deferrals in
 3c.3 and 11.2, to the [canonical specification](relang-spec-v0.1-canonique.md)
 and related contracts. The last column identifies unresolved interactions
 or intentional deferrals. Runtime support requires separate implementation
@@ -4162,13 +4209,14 @@ and conformance testing.
 | 9.1b | §3.2, §4.6, §5.1–5.2, §6.1, §9.1, grammar | None |
 | 9.2 | §3.1–3.3, §5.1–5.2, §6.2, §6.7–6.10, §9.1–9.2, §10.2, §10.3 | None |
 | 9.3 | §3.1–3.2, §5.1–5.2, §6.8–6.9, §9.1–9.2, §10.3 | Independently suspending callbacks are deferred. |
-| 10.1 | §4.5, §4.7 | Constructor spelling (12.1) |
+| 10.1 | §4.5, §4.7 | None |
 | 10.2 | §3.2, §4.1, §4.7, §5.1, §10.3, [numeric comparisons](relang-equality-proposal.md#32-cross-type-comparison) | None |
 | 10.3 | §4.3, §4.7, §6.1–6.2, §6.8–6.10 | Structural equality with embedded handles is deferred. |
 | 10.4 | §6.3, §6.7 | None |
 | 10.5 | §3.6, §4.7 | General decoder API is deferred. |
 | 11.1 | §4.4–4.5, §7.1, §10.3 | None |
 | 11.2 | §4.5, §12, [matching types](relang-conditionals-proposal.md#34-matching-types), grammar | Record patterns are deferred. |
+| 12.1 | §4.5, §5.1, §10.1, §10.3, [call resolution](relang-functions.md#resolving-calls), grammar | None |
 | 12.2 | §10.1–10.2, grammar | None |
 | 13.1 | §6.10, §9.1–9.4 | None |
 | 13.2 | §3.4–3.5, §6.7, §9.2 | Late child effects after a spawn timeout |
@@ -4181,12 +4229,11 @@ and conformance testing.
 
 ## Integration checklist
 
-**Four remaining questions.** Only the first is an ADR proposal. Existing
-v0.1 rules stay in force until a decision changes them.
+**Three remaining questions.** These interactions remain open across
+validated decisions.
 
 | Topic | Question left open |
 |---|---|
-| [12.1](#adr-121--construct-records-with-named-arguments) | Replace brace construction with named calls? |
 | 6.3, 6.5 | How should a registration on a composite interact with registrations on its members? These are distinct operations. |
 | 6.6 | Which inputs does a winning `earliest` protect during `compensateLosers()`, including pending acceptances and impossible quorums? |
 | 6.5, 13.2 | Who reconciles child effects after `FunctionTimedOut`? The parent's recorded outcome stays final. |
@@ -4227,6 +4274,8 @@ v0.1 rules stay in force until a decision changes them.
 | Race two different result types and recover before extracting the result | The winning handle retains its identity and the precise original remains usable. | 4.2, 10.3–10.4 |
 | Add a sealed variant and recompile a `match` without a wildcard | Report the missing variant. Verify that a group arm still covers every variant of the group. | 11.1, 15.1–15.2 |
 | Match a named decision and the outcome of `await requestDecision()` | Accept `is Declined` and `d: Declined`. Allow `let Declined { reason } = d` in the arm body. Reject `Declined { reason } ->` as an arm pattern. | 11.1–11.2 |
+| Repeat the `Transfer` examples with a constructor, an inline call and a spawned function | Warn on two positional `AccountId` parameters. Repeat with an alias and a signature that separates the two parameters. A named recipient or distinct nominal types remove the warning. | 10.1, 12.1, 15.2 |
+| Supply fields out of order and suspend during the second argument and again during a default | Resume each expression once. Bind by name, evaluate supplied arguments in source order, then defaults in declaration order. Restore the same field values. | 2, 12.1, 14.2 |
 | Decode a record with an invalid nested field | A strict cast reports the field path and kinds without the payload. The optional cast yields only `none`. | 3c.2.4, 10.5 |
 | Widen a list of request and timer handles, then hide one source | Keep the union of success types in both cases. Only the fully visible list retains the source union. Both preserve identity and methods. | 4.10, 10.3–10.4 |
 | Use `!User?` and `User? \| Failure` interchangeably | Both require the same match coverage. `catch return` preserves `none` and propagates the original failure. | 3a, 3b, 3b.1, 3b.3, 11.1 |

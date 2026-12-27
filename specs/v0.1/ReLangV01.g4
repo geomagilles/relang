@@ -79,6 +79,8 @@ product     : cast (('*' | '/' | '%' | '*?' | '/?' | '%?') cast)* ;
 cast        : unary (('as' | 'as?') typeAtom)* ;
 unary       : ('-' | '-?' | 'not') unary | postfix ;
 postfix     : primary suffix* ;
+// Constructors share call syntax with functions. A trailing lambda is
+// checked against the resolved target. Record bindings keep braces.
 suffix      : ('.' | '?.') ID
             | {sameLine()}? '(' arguments? ')'
             | {sameLine()}? '[' (expr | sum ('..' | '..=') | ('..' | '..=') sum) ']' '?'?
@@ -93,16 +95,11 @@ primary     : literal
             | 'receive' '<' path '>' '(' ')'
             | 'if' expr block ('else' block)?
             | 'match' (expr '{' arm+ '}' | '{' conditionArm+ '}')
-            | namedBraces
-            | path '{' (initializer (',' initializer)* ','?)? '}'
             | ID
             | '(' expr ('&' expr)* ')'
             | '[' (expr (',' expr)*)? ']'
             | '{' (entry (',' entry)*)? '}'
             ;
-// Resolve the shared one-name form against the receiver or record type (§10).
-namedBraces : path '{' ID '}' ;
-initializer : ID (':' expr)? ;
 entry       : (STRING | '-'? INT) ':' expr ;
 literal     : scalar | INTERPOLATED_STRING ;
 scalar      : INT | FLOAT | DURATION | BYTES | STRING | 'true' | 'false' | 'none' | 'unit' ;

@@ -245,17 +245,17 @@ let resp = await http.get("https://api.example.com/users") catch return
 ### GET with Headers and Auth
 
 ```relang statements
-let resp = await http.get("https://api.example.com/users", HttpOptions {
+let resp = await http.get("https://api.example.com/users", HttpOptions(
     headers: { "Accept": "application/json" },
-    auth: Bearer { token: apiToken }
-}) catch return
+    auth: Bearer(token: apiToken)
+)) catch return
 ```
 
 ### POST JSON
 
 ```relang statements
 let resp = await http.post("https://api.example.com/users",
-    JsonBody { value: { "name": "Alice", "email": "alice@example.com" } }
+    JsonBody(value: { "name": "Alice", "email": "alice@example.com" })
 ) catch return
 ```
 
@@ -264,8 +264,8 @@ let resp = await http.post("https://api.example.com/users",
 Suppose a provider documents status 201 for a charge and 402 for a decline. This adapter sends a JSON body and handles both responses as data. It delegates other statuses to the provider-specific policy.
 
 ```relang statements
-let body = JsonBody { value: { "orderId": orderId, "amount": amountInCents } }
-let options = HttpOptions { idempotencyKey: "charge-${orderId}" }
+let body = JsonBody(value: { "orderId": orderId, "amount": amountInCents })
+let options = HttpOptions(idempotencyKey: "charge-${orderId}")
 match await http.request(HttpMethod.POST, url, body, options) {
     response: HttpResponse -> match response.status {
         201 -> recordCharge(response)
@@ -343,18 +343,18 @@ match winner {
 Reuse the same key and payload only for retries of one logical operation. Check the provider's scope and retention period before relying on deduplication, as described in [Actions §9](relang-actions-proposal.md#9-durability-of-action-results).
 
 ```relang statements
-let resp = await http.post(url, body, HttpOptions {
+let resp = await http.post(url, body, HttpOptions(
     idempotencyKey: "order-${orderId}"
-}) catch return
+)) catch return
 ```
 
 ### Conditional Requests (Caching)
 
 ```relang statements
 // Cache validation with ETag
-let resp = await http.get(url, HttpOptions {
+let resp = await http.get(url, HttpOptions(
     ifNoneMatch: cachedEtag
-})
+))
 
 match resp {
     r: HttpResponse -> updateCache(r)
@@ -370,9 +370,9 @@ match resp {
 }
 
 // Optimistic concurrency with If-Match
-let updated = await http.put(url, updatedData, HttpOptions {
+let updated = await http.put(url, updatedData, HttpOptions(
     ifMatch: knownEtag
-})
+))
 
 match updated {
     r: HttpResponse -> success()

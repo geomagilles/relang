@@ -68,9 +68,9 @@ A module can declare only one function per name. v0.1 user functions have concre
 
 #### Resolving calls
 
-For a user function, match positional arguments to parameters from left to right, then bind names. Reject an unknown name, repeated binding, positional argument after a named one or missing required parameter. Fill omitted parameters from their defaults.
+Functions and [constructors](relang-types-proposal.md#21-nominal-records) use the same call syntax. Match positional arguments to successive parameters or fields from left to right, then bind names in any order. Reject an unknown name, repeated binding, positional argument after a named one or missing required argument. An optional function parameter still needs an explicit default to allow omission. An omitted optional field without a default receives `none`.
 
-Check supplied arguments and parameter defaults against their parameter types. Inline calls, `spawn` and built-ins never convert `Int` to `Float` or `Float` to `Int` implicitly. Apply the same rule to a declared return type, including a final expression.
+Check supplied arguments and parameter defaults against their parameter types. Constructors, inline calls, `spawn` and built-ins never convert `Int` to `Float` or `Float` to `Int` implicitly. Apply the same rule to a declared return type, including a final expression.
 
 ```relang program
 fn scale(value: Float, factor: Float = 2.0): Float = value * factor
@@ -83,6 +83,29 @@ fn doubleCount(count: Int): Float {
 ```
 
 Only built-ins may publish multiple signatures. Filter candidates by names and arity, then by static argument types. Discard candidates requiring numeric conversion. Reject a call unless exactly one candidate remains. For example, `timer(5s)` selects the `Duration` signature and `timer(now())` selects the `Timestamp` signature. A `Duration | Timestamp` argument requires narrowing before calling either. A two-argument `container.run` selects by its second argument (`[String]` or `ContainerOptions`).
+
+#### Repeated positional types
+
+The compiler warns when two or more positional arguments bind to parameters of the same normalized declared type, even in nonadjacent positions. A call remains valid. This applies to functions, including `spawn`, built-ins and actions, and to record and signal constructors. Compare the resolved parameter types after expanding aliases. Distinct nominal types remain different.
+
+```relang program
+type Airport = String
+
+fn route(origin: Airport, stops: Int, destination: String): String {
+    origin + " to " + destination
+}
+```
+
+```relang statements
+let direct = route("CDG", 0, "LHR")                 // Warning. Arguments 1 and 3 both bind to String.
+let labeled = route("CDG", 0, destination: "LHR")    // OK
+let child = spawn route("CDG", 0, "LHR")            // Same warning
+
+// route(origin: "CDG", 0, "LHR")                    // Error. Positional after named.
+// route("CDG", 0, origin: "LHR")                    // Error. Duplicate origin.
+```
+
+The [diagnostic](relang-spec-v0.1-canonique.md#103-compiler-and-editor-diagnostics) identifies all conflicting positions in one warning per call. Check the intended mapping before adding labels. Keep expression order, especially if evaluating an argument can suspend.
 
 ### 2.3 Parameters
 
@@ -101,19 +124,20 @@ fn greet(name: String, greeting: String = "Hello"): String {
     "${greeting}, ${name}!"
 }
 
-greet("Alice")           // "Hello, Alice!"
-greet("Alice", "Hi")     // "Hi, Alice!"
+greet("Alice")                 // "Hello, Alice!"
+greet("Alice", "Hi")           // "Hi, Alice!" with a warning for two positional Strings
+greet("Alice", greeting: "Hi") // "Hi, Alice!" without a warning
 ```
 
 **Named arguments:**
 
 ```relang
 fn createUser(name: String, age: Int, active: Bool): User {
-    User { name, age, active }
+    User(name: name, age: age, active: active)
 }
 
 createUser(name: "Alice", age: 30, active: true)
-createUser(age: 30, name: "Alice", active: true)  // order doesn't matter
+createUser(age: 30, name: "Alice", active: true)  // Labels determine binding. Evaluation follows source order.
 ```
 
 **Mixing positional and named** — positional must come first:

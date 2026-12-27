@@ -144,7 +144,7 @@ type Sold : PetStatus {}
 ```relang statements
 let pets = await petstore.listPets(limit: 10) catch return
 let pet = await petstore.getPet(petId: "abc123") catch return
-let newPet = await petstore.createPet(NewPet { name: "Fluffy" }) catch return
+let newPet = await petstore.createPet(NewPet(name: "Fluffy")) catch return
 ```
 
 ### Options Type
@@ -165,9 +165,9 @@ The binding shares [HTTP output modes](action-http.md#response-types). Generated
 // With options
 let pet = await petstore.getPet(
     petId: "abc123",
-    options: OpenApiOptions {
-        auth: Bearer { token: apiToken }
-    }
+    options: OpenApiOptions(
+        auth: Bearer(token: apiToken)
+    )
 ) catch return
 ```
 
@@ -210,10 +210,10 @@ for pet in pets.pets {
 ### Create Resource
 
 ```relang statements
-let newPet = await petstore.createPet(NewPet {
+let newPet = await petstore.createPet(NewPet(
     name: "Fluffy",
-    status: Available {}
-}) catch return
+    status: Available()
+)) catch return
 
 print("Created pet with id: ${newPet.id}")
 ```

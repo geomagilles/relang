@@ -79,7 +79,7 @@ class SpecificationGrammarTest {
         assertEquals(!kind.equals("reject"), errors.isEmpty(), () -> source + "\n" + errors);
     }
 
-    // Core §10.2 excludes nested strings. Braces inside a record expression still nest.
+    // Core §10.2 excludes nested strings. Braces inside a trailing lambda still nest.
     private static final Pattern NAME = Pattern.compile("[a-zA-Z_][a-zA-Z_0-9]*");
 
     private static void checkInterpolations(String text, List<String> errors) {
@@ -132,13 +132,18 @@ class SpecificationGrammarTest {
     }
 
     @Test
-    void leaveSingleNameBracesForNameResolution() {
-        for (var source : List.of("xs.map { it }", "Point { x }")) {
+    void parseConstructorsAsCallsAndSingleNameBracesAsLambdas() {
+        assertEquals(List.of("(x)"), suffixes("Point(x)"));
+        assertEquals(List.of(".Point", "(x,y:2)"), suffixes("geometry.Point(x, y: 2)"));
+        assertEquals(List.of("()"), suffixes("Marker()"));
+        for (var source : List.of("xs.map { it }", "(xs).map { it }", "Point { x }")) {
             var tree = statements(source);
-            assertEquals(1, Trees.findAllRuleNodes(tree, ReLangV01Parser.RULE_namedBraces).size());
+            assertEquals(1, Trees.findAllRuleNodes(tree, ReLangV01Parser.RULE_lambda).size(), source);
         }
-        var lambda = statements("(xs).map { it }");
-        assertEquals(1, Trees.findAllRuleNodes(lambda, ReLangV01Parser.RULE_lambda).size());
+        var binding = statements("let Point { x } = Point(x: 1)").statement(0).binding();
+        assertEquals("Point{x}", binding.getText());
+        checkSyntax("fn bad() = Point { x: 1 }", "reject");
+        checkSyntax("fn bad() = Point { x, y }", "reject");
     }
 
     @Test
@@ -151,7 +156,7 @@ class SpecificationGrammarTest {
 
     @Test
     void parseEveryInterpolationIncludingNestedBraces() {
-        checkSyntax("let s = \"\\$x $name ${Point { x: 1 }.x} ${2 + 3}\"", "statements");
+        checkSyntax("let s = \"\\$x $name ${Point(x: 1).x} ${xs.map { it }} ${2 + 3}\"", "statements");
         for (var body : List.of("$", "${}", "${x", "${x y}", "${x} ${1+}")) {
             checkSyntax("fn bad() = \"" + body + "\"", "reject");
         }

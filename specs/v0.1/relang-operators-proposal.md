@@ -510,7 +510,7 @@ Use named functions for custom operations. This keeps operator resolution predic
 ```relang program
 // Instead of overloading +
 fn addMoney(a: Money, b: Money): Money {
-    Money { cents: a.cents + b.cents }
+    Money(cents: a.cents + b.cents)
 }
 ```
 

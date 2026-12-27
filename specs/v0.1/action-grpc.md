@@ -112,18 +112,18 @@ action family userService : grpc {
 ### Generated Client Usage
 
 ```relang statements
-let user = await userService.getUser(GetUserRequest { userId: "123" }) catch return
+let user = await userService.getUser(GetUserRequest(userId: "123")) catch return
 ```
 
 ### With Options
 
 ```relang statements
 let user = await userService.getUser(
-    GetUserRequest { userId: "123" },
-    GrpcOptions {
+    GetUserRequest(userId: "123"),
+    GrpcOptions(
         metadata: { "x-request-id": requestId },
         deadline: 5s
-    }
+    )
 ) catch return
 ```
 
@@ -184,7 +184,7 @@ Prefer the generated client for compile-time request checks.
 ### Simple Unary Call
 
 ```relang statements
-let user = await userService.getUser(GetUserRequest { userId: id }) catch return
+let user = await userService.getUser(GetUserRequest(userId: id)) catch return
 ```
 
 ### Timeout Pattern (v0.1 Core)
@@ -202,8 +202,8 @@ match winner {
 
 ```relang statements
 let (user & orders) = await (
-    userService.getUser(GetUserRequest { userId: id }) and
-    orderService.listOrders(ListOrdersRequest { userId: id })
+    userService.getUser(GetUserRequest(userId: id)) and
+    orderService.listOrders(ListOrdersRequest(userId: id))
 ) catch return
 ```
 

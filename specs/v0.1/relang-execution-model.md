@@ -297,11 +297,11 @@ Every execution has access to its context via `self`.
 
 ```relang program
 fn example(): Info {
-    Info {
+    Info(
         id: self.id,
         createdAt: self.createdAt,
         parentId: self.parentId
-    }
+    )
 }
 ```
 
@@ -448,7 +448,7 @@ fn processOrder(orderId: String): OrderResult | Failure {
     let order = await fetchOrder(orderId) catch return
     let total = calculateTotal(order.items)
     let payment = await processPayment(order, total) catch return
-    OrderResult { orderId: orderId, paymentId: payment.id }
+    OrderResult(orderId: orderId, paymentId: payment.id)
 }
 
 fn calculateTotal(items: [Item]): Int {

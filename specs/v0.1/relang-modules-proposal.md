@@ -96,6 +96,8 @@ fn publicFunction(): Int {
 
 An import names a module relative to the configured source root. Resolve local declarations and explicitly imported bindings in the current module. Namespace members require a qualified name. Reject collisions between visible declarations or imported names and reject unresolved paths. An alias can disambiguate imports. Only a public binding may be re-exported.
 
+Resolve constructors through the same bindings as functions. A record and a function cannot share a visible name in the same scope. A qualified call such as `Orders.Order(...)` or an explicit import alias can distinguish constructors from different modules.
+
 ### 4.1 Import Specific Items
 
 ```relang program
@@ -104,7 +106,7 @@ import User from users.types
 ```
 
 ```relang statements
-let order = Order { id: "123", total: 100 }
+let order = Order(id: "123", total: 100)
 ```
 
 ### 4.2 Import All with Namespace
@@ -114,7 +116,7 @@ import * as Orders from orders
 ```
 
 ```relang statements
-let order = Orders.Order { id: "123", total: 100 }
+let order = Orders.Order(id: "123", total: 100)
 let total = Orders.calculateTotal(items)
 ```
 
@@ -125,7 +127,7 @@ import * from orders
 ```
 
 ```relang statements
-let order = Order { id: "123", total: 100 }
+let order = Order(id: "123", total: 100)
 ```
 
 **Use sparingly** — can cause name conflicts.
@@ -138,7 +140,7 @@ import User as CustomerUser from users.types
 ```
 
 ```relang statements
-let order = CustomerOrder { id: "123", total: 100 }
+let order = CustomerOrder(id: "123", total: 100)
 ```
 
 ---

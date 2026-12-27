@@ -1,6 +1,6 @@
 # ReLang v0.1 canonical specification
 
-**Normative draft.** Read this document together with the [failure model](relang-failures-proposal.md) and the [source grammar](ReLangV01.g4). See the [index](README.md) for informative guides. The [decision record](design-decisions.md) gives the rationale for validated choices. Notes marked **Open** track the [four remaining questions](design-decisions.md#integration-checklist).
+**Normative draft.** Read this document together with the [failure model](relang-failures-proposal.md) and the [source grammar](ReLangV01.g4). See the [index](README.md) for informative guides. The [decision record](design-decisions.md) gives the rationale for validated choices. Notes marked **Open** track the [three remaining questions](design-decisions.md#integration-checklist).
 
 ## 1. Objective
 
@@ -139,17 +139,28 @@ A union carries one alternative. Expand fallible types, optionals and aliases, f
 
 ### 4.5 Named data
 
-`type` declares an immutable nominal record or a transparent nonrecursive alias. Literals bind fields by name. A shorthand field uses the same-named local. Evaluate supplied fields once in source order. Omitted fields use declared defaults, then `none` for optional fields. Reject unknown, duplicate or missing required fields.
+`type` declares an immutable nominal record or a transparent nonrecursive alias. Construct records, user-defined sealed variants and signal payloads with ordinary call syntax (§5.1). Each field is a parameter in declaration order. Allow positional arguments, named arguments or a positional prefix followed by named arguments. A fieldless value uses `Marker()`. An omitted field takes its declared default, or `none` if optional without a default. Reject a missing required field. Construction preserves the declared field names regardless of argument spelling or order.
 
-A single-field record such as `type OrderId { value: String }` gives a domain value a distinct type. Construct `OrderId { value: raw }` and project `id.value` explicitly. A `PaymentId` record with identical fields remains a different type. A transparent alias such as `type Label = String` introduces no distinction. A record retains its field names on the wire.
+```relang program
+type Point { x: Int, y: Int = 0 }
+signal Move { destination: Point }
+
+fn example(): Move {
+    let origin = Point(0)
+    let shifted = Point(origin.x + 1, y: origin.y)
+    return Move(destination: shifted)
+}
+```
+
+Resolve constructor calls through the same module and import rules as function calls (§5.3). Reject conflicting bindings. A constructor cannot be spawned. A sealed group has no constructor of its own. Runtime-owned failures remain subject to §7.1.
+
+A single-field record such as `type OrderId { value: String }` gives a domain value a distinct type. Construct `OrderId(raw)` and project `id.value` explicitly. A `PaymentId` record with identical fields remains a different type. A transparent alias such as `type Label = String` introduces no distinction. A record retains its field names on the wire.
 
 `sealed type S = A | B` enumerates the complete variant set. Each member is a record declared once with the same visibility in the same module using `type A : S { ... }`. Reject unlisted variants, duplicate names and external extensions. There is no general inheritance or user-defined record method syntax.
 
 For exhaustiveness, expand aliases, optionals and `!T` and count each reachable sealed variant once, even when both group and member appear. A whole-group arm covers its remaining variants. A `match` on `!Decision` must also cover `Failure`. A final `_` covers future variants deliberately. Only the runtime constructs `Failure` variants (§7.1).
 
 In a `match` arm, `is Declined` narrows a named subject to `Declined` and `d: Declined` binds the complete record to `d`. Read fields through that value. A record binding such as `let Declined { reason } = d` is valid in the arm body. Reject `Declined { reason }` in pattern position, including inside a product pattern. See [ADR 11.2](design-decisions.md#adr-112--defer-record-destructuring-in-match-patterns).
-
-> **Open.** Brace construction remains in force. ADR 12.1 proposes named constructor calls.
 
 ### 4.6 Durability and transfer
 
@@ -192,13 +203,15 @@ An ordinary call can suspend. Infer this property transitively through the call 
 
 A statement may discard any value, including a handle or a `Failure`, without a diagnostic. Discarding a handle preserves the queued command or running operation. Discarding a value never suppresses a panic.
 
-An inline call `f(...)` runs in the caller's execution. `spawn f(...)` requires a named function, queues the creation of a distinct child and returns a handle. Record the transferable argument values at the call site (§4.6). Later reassignments in the parent cannot change those arguments. Reject a lambda as a spawn target even if it captures nothing. Bind positional arguments before named arguments. Fill omitted parameters with their declared defaults. Reject missing required parameters, unknown names and duplicate bindings. Functions in a module have unique names. User generics and user overloading are outside v0.1.
+An inline call `f(...)` runs in the caller's execution. `spawn f(...)` requires a named function, queues the creation of a distinct child and returns a handle. Record the transferable argument values at the call site (§4.6). Later reassignments in the parent cannot change those arguments. Reject a lambda as a spawn target even if it captures nothing. Functions in a module have unique names. User generics and user overloading are outside v0.1.
 
-Check positional arguments, named arguments and defaults against their parameter types without numeric conversion (§4.1). This applies to inline calls, `spawn`, built-ins and actions. A `Float` parameter accepts `42.0` or `42 as Float`. Reject `42`.
+**Argument binding.** For functions and constructors, bind positional arguments to successive parameters in declaration order, then named arguments in any order. Reject a positional argument following a named one, an unknown name, a duplicate binding (including one already supplied by position) or an omitted required parameter. Only a declared default permits omission of a function parameter, even for an optional type. For fields apply §4.5. Check for repeated positional parameter types as specified in §10.3.
+
+Check positional arguments, named arguments and defaults against their parameter types without numeric conversion (§4.1). This applies to constructors, inline calls, `spawn`, built-ins and actions. A `Float` parameter accepts `42.0` or `42 as Float`. Reject `42`.
 
 Only the runtime library can supply multiple call signatures. Filter by argument names and arity, then require a unique match by static type. Discard any candidate requiring numeric conversion. Reject missing or ambiguous matches. An interface signature is descriptive notation, separate from a source declaration.
 
-Evaluate the receiver and supplied arguments once in textual order, including named arguments. Then evaluate omitted defaults in declaration order. Apply this same order to record fields and defaults. Evaluate list items, object entries, product elements and binary operands left to right. Evaluate both handles before coordinating them, even if the first is already resolved. Boolean `and` and `or` short-circuit. Evaluate the right side of `??` only for absence. Safe arithmetic, indexing, slicing and casts never short-circuit on absence. An early return through `catch return` or a panic prevents evaluation of later operands. Checkpoint the next position and all earlier values at every durable boundary (§9.1).
+Evaluate the receiver and supplied arguments once in textual order, including named arguments. Then evaluate omitted defaults in declaration order. Apply this same order to record and signal payload fields and defaults. Evaluate list items, object entries, product elements and binary operands left to right. Evaluate both handles before coordinating them, even if the first is already resolved. Boolean `and` and `or` short-circuit. Evaluate the right side of `??` only for absence. Safe arithmetic, indexing, slicing and casts never short-circuit on absence. An early return through `catch return` or a panic prevents evaluation of later operands. Checkpoint the next position and all earlier values at every durable boundary (§9.1).
 
 ### 5.2 Inline lambdas
 
@@ -637,7 +650,7 @@ Show each dispatch group's limit, occupied slots and waiting action IDs. For blo
 ### 10.1 Statement and brace boundaries
 
 - Parse the longest expression allowed by the grammar. Call and index suffixes must begin on the same line as the preceding token. A leading `-` on a new line begins a unary expression. The same line rule applies to `-?`. A return value must start on the `return` line. A leading `.` or `?.` can continue a chain across lines. Put a binary minus at the end of the previous line when continuing a subtraction.
-- Identifiers are case-sensitive. A control statement's body belongs to that statement. A trailing lambda is permitted only at a built-in lambda parameter. Resolve the shared `namedBraces` form after name lookup. If the path denotes a record type, `Point { x }` initializes the field from the same-named local. If it denotes a built-in operation expecting a lambda, `xs.map { it }` means `(xs).map { it }`. Reject an unresolved or ambiguous path. An explicit field initializer or an explicit lambda parameter removes the ambiguity.
+- Identifiers are case-sensitive. A control statement's body belongs to that statement. A trailing lambda is permitted only at a built-in lambda parameter. Parse `xs.map { it }` as a trailing lambda without name lookup. In expression position `Point { x }` has the same parse and must be rejected when `Point` resolves to a record. Use `Point(x: x)` to construct the record. The binding `let Point { x } = p` still extracts a field. Braces also remain valid for declarations, blocks and object literals.
 - In a `match` arm an opening brace directly after `->` takes the block interpretation whenever both parses are possible. Thus `_ -> {}` yields `unit` regardless of expected type. Use `_ -> ({})` for the empty object expression and supply a map context for an empty map. A type mismatch never changes the parse.
 - A block ending in an expression yields that value. Other blocks yield `unit`. An `if` without an `else` is a statement. Resolve `return`, `break` and `continue` lexically, applying the immediate and deferred lambda rules in §5.2. Bindings in a `for` iteration are fresh.
 
@@ -683,6 +696,10 @@ fn broken(): String = "${1+}"
 The following fragments use removed or unsupported forms.
 
 ```relang reject
+fn invalid(x: Int): Point = Point { x: x }
+```
+
+```relang reject
 fn invalid(data: Json): User = data as! User
 ```
 
@@ -697,6 +714,10 @@ Produce one structured diagnostic for CLI and LSP with a stable code, severity, 
 Show inferred result types, possible suspension and purity in hover information, including conditional snapshot reads. Offer configurable hints for implicit waits and collection types. Warn on a `var` that is never reassigned after accounting for assignments in immediate lambdas. Follow the warnings for sequential requests (§5.2), fail-fast corrections (§6.9) and ineffective limits (§6.10). Discard alone stays silent (§5.1).
 
 Warn at an explicit or implicit failure return, including `catch return`, when an uncompensated registered effect can remain on that path. Track aliases and pending siblings. Exclude covered targets and failed primitives. `compensateLosers()` leaves the winner protected. Point to the registration and suggest an explicit call for review. A successful business refusal alone does not trigger this warning.
+
+**Repeated positional types.** After a call resolves and type-checks, warn once if two or more explicitly supplied positional arguments bind to parameters of the same normalized declared type (§4.4). Check all positions, including nonadjacent ones, in constructors, inline and spawned function calls, built-ins and actions. Exclude receivers, named arguments and omitted defaults. Compare parameter types after alias expansion and any signature substitution. Distinct nominal types remain distinct. The warning has no effect on resolution or execution.
+
+Identify the affected arguments, parameter names and shared types. Suggest labels without reordering expressions. Include labels for any following positional arguments so the suggested call remains valid. For example, given `Point` in §4.5, `Point(1, 2)` warns, while `Point(1)`, `Point(1, y: 2)` and `Point(y: 2, x: 1)` are silent. Leave the mapping for review ([ADR 12.1](design-decisions.md#adr-121--use-positional-and-named-arguments-for-construction)).
 
 For a numeric mismatch, report both types. Explain possible rounding or failed range and integrality checks where relevant. Leave the choice of conversion to the author ([ADR 10.2](design-decisions.md#adr-102--require-explicit-numeric-conversions)).
 
