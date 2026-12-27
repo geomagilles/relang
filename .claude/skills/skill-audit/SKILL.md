@@ -17,6 +17,10 @@ Run `python3 .claude/skills/skill-audit/scripts/check.py` with an optional skill
 
 Trace typical handoffs against AGENTS.md. Check for cycles, incompatible status vocabularies, false success, stale examples, scope expansion and prerequisites that cannot be met. Treat structural validation and runtime discovery as separate evidence.
 
+Check that `development/ROADMAP.md` owns progress and the dashboard, inventory, compliance tables,
+changelog and increment directories use the exact paths in AGENTS.md. Treat any workflow that writes
+to `specs/` as a high-priority defect. Observe the root protection rules for audit fixes too.
+
 ## Behavioral review
 
 Use [evaluation cases](references/cases.md) for each selected skill. Prepare a disposable copy of the exact reviewed files, including intended local edits. Exclude credentials, Git remotes and build caches. Use isolated temporary Git repositories for commit tests. Use simulated services where real effects would escape the fixture. Never publish, install globally or edit the source checkout as part of an exercise.

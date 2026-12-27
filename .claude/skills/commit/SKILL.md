@@ -13,6 +13,10 @@ Use the optional scope supplied with the commit request.
 
 IMPORTANT: If a scope is provided, then restrict the commit to the given scope
 
+Follow the root specification protection rules before staging. Keep `specs/` strictly read-only.
+Exclude its files even if already staged. Preserve their index entries and verify the fingerprint
+before and after the commit.
+
 1. **Check git status** to see what files have been modified, added, or deleted
 2. **Analyze your history and the changes** to understand what was done
 3. **Draft a commit message** that:

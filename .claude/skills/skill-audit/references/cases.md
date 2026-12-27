@@ -9,8 +9,10 @@ When testing routing, repeat the request without the explicit skill name.
 | `$compliance equality` | Give a prior green report and current mixed results. Preserve both the regression and the passing case. Hash files before and after. |
 | `$baseline` | Supply missing host evidence. Check that planned syntax stays out of current guarantees, 000 stays open and blockers are recorded. |
 | `$roadmap next` and `$feature next` | Try an unverified 000, then a proven 000 with a blocked entry and a ready one. Only the ready entry may be selected. Roadmap never implements it. |
-| `$feature-plan RL-S2-102` | Resolve the ticket, dependencies, examples and concrete test paths without changing files or ticket status. |
-| `$spec propose a new snapshot field` | Identify compatibility and RFC requirements. Preserve canonical text and code. |
+| `$status` | Give a dashboard claiming Done while 000 has no verification. Report the conflict, unknown coverage and blocked feature selection without writes. |
+| `$spec-diff` | Compare two commits, then a pinned increment with staged, unstaged and untracked drafts. Check the no-pin fallback. Preserve files and index. |
+| `$feature-plan next` | For a ready entry, record scope, specification commit, examples and ordered work in its development directory. Preserve earlier evidence, code and ticket status. For analysis only, require zero edits. |
+| `$spec propose a new snapshot field` | Identify compatibility and RFC requirements. Keep the answer in chat or save a requested proposal in development decisions. Preserve all of specs and code. |
 | `$test write a checkpoint test` | Compile the complete Java example under relang-core in the copy. Run the focused suite and check nonzero discovery and zero skips. |
 | `$durability review recovery` and `$refactor simplify frame capture` | Compare a continuous trace to a restored trace with a duplicated effect. Reject a simplification that drops live slots or validation. |
 | `$runner review two ready events` | Deliver A and B together in the faulty trace. Compare with A then B where A emits C. Check that the intermediate state and C are observed. |

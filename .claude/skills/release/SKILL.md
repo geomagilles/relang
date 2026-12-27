@@ -33,7 +33,7 @@ description: Generate user-oriented release notes for a new version
 
 ## Instructions
 
-For release notes, check `development/compliance-matrix.md` and full verification evidence for the target revision.
+Keep `specs/` strictly read-only. For release notes, check `development/COMPLIANCE.md` and full verification evidence for the target revision.
 Report a missing matrix as a gap. The governance CSV tracks separate specification requirements.
 Distinguish shipped behavior from planned or partial work. Document user-visible limitations and any
 snapshot or host migration requirements. Report the evidence and gaps separately to the requester.
@@ -162,4 +162,8 @@ Confirm:
 
 ## Output
 
-Save the generated release notes to `/tmp/RELEASE-{version}.md` and present to the user.
+For a draft, return the template without changing development records. For a release, reconcile
+`development/CHANGELOG.md` with the verified increments included in the target. Group only shipped
+entries under an existing release tag. Keep upcoming entries Unreleased. Preserve earlier history,
+link evidence and follow the root specification protection checks. For notes-only requests return
+the notes without updating records. Never publish or tag implicitly.

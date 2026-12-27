@@ -11,8 +11,9 @@ Expert guidance for designing ReLang syntax and semantics, drawing on modern PL 
 
 Follow `relang-docs/AGENTS.md` and `specs/v0.1/README.md` for current decisions and syntax.
 Older supporting notes contain exploratory examples. Identify proposed departures, compatibility
-impact and migrations. For a consultation return analysis only. Change specifications or code
-only when requested, applying the root Definition of Done to implementation work.
+impact and migrations. For a consultation return analysis only. Keep `specs/` strictly read-only.
+Save requested proposals under `development/decisions/` at the repository root. Change code only
+when requested, applying the root Definition of Done to implementation work.
 
 ## Quick Reference
 
