@@ -379,8 +379,10 @@ Each call can suspend. On correction errors return one [`CompensationFailed`](re
 1. Traverse all branches of `and`, `or` and `earliest`, including failed composites and race winners, deduplicating by logical identity. For loser-only compensation, first protect the recorded winning path. Use the saved graph and decisions because `selected()` omits unsuccessful sources. Follow the selected operand of each winning `or` and every operand of a winning `and`. A shared flight in `(flight and hotelA) or (flight and hotelB)` stays protected. A full call includes that flight.
 2. At entry, durably request cancellation of all pending registered targets together (§9.1). Unregistered primitives remain untouched. This differs from `cancel()`, which reaches every pending primitive. Neither request changes a committed outcome.
 3. Start corrections for known successes immediately. Correct each late success as it arrives, even if other targets remain pending. Skip failed or effectively canceled primitives. Reconcile unknown outcomes under §9.2. A successful domain refusal is data, so choose a handler whose result confirms the intended correction.
-4. Run independent corrections in parallel by default. A list can supply `concurrency: k` with either form. Limit active corrections across the whole graph. Pending forward operations and cancellation requests consume no correction slots. A limit on forward dispatch (§6.10) does not limit corrective work. One slot admits one ready correction at a time and gives no ordering guarantee.
+4. Run independent corrections in parallel by default. Neither `compensate` nor `compensateLosers` accepts a concurrency argument. A limit on forward actions does not carry over to corrective actions. A `compensateWith` handler can apply `concurrency(n)` to the actions it creates, under the ordinary dispatch rules (§6.10). Separate invocations create independent groups.
 5. Reuse the same logical correction, including a recorded error, through aliases, repeated calls and restarts. An ordinary `await` still observes the original operation.
+
+For example, the [booking handler in ADR 6.7](design-decisions.md#adr-67--compensate-in-parallel-and-sequence-calls-explicitly) configures three corrective actions before yielding a join. It admits up to two actions per booking. This limit leaves cancellation requests and other handlers independent.
 
 Use successive calls to express dependencies. The second call requests cancellation only when it starts. Here even a failed refund permits both later corrections to run because the first result is discarded.
 
@@ -396,7 +398,7 @@ let afterPayment = payment.compensate(failure)
 return (shipment and insurance).compensate(afterPayment)
 ```
 
-> **Open.** The protection boundary inside a winning `earliest` branch remains to be defined, including an impossible quorum. ADR 8.6 proposes how to validate compensation limits. ADR 9.3 proposes capture and effect checks for deferred handlers. ADR 10.3 covers lists of different handle types. See the [integration questions](design-decisions.md#integration-checklist) for overlapping registrations and loser-only calls outside a decided race. A child can complete after the parent's spawn handle has permanently timed out (§6.7). The late report cannot trigger a success handler on that failed handle. Responsibility for reconciling such child effects remains open.
+> **Open.** The protection boundary inside a winning `earliest` branch remains to be defined, including an impossible quorum. ADR 9.3 proposes capture and effect checks for deferred handlers. ADR 10.3 covers lists of different handle types. See the [integration questions](design-decisions.md#integration-checklist) for overlapping registrations and loser-only calls outside a decided race. A child can complete after the parent's spawn handle has permanently timed out (§6.7). The late report cannot trigger a success handler on that failed handle. Responsibility for reconciling such child effects remains open.
 
 ### 6.10 Limiting action dispatch
 
@@ -476,8 +478,8 @@ For a `catch` fallback, save the selected branch, any bound failure, partial eva
 For compensation, preserve the following state in these transactions.
 
 1. Commit a handler attached at creation with the forward intent before dispatch. Store its association with the operation ID and the values needed after the registering helper returns. A later registration cannot protect an earlier dispatch retroactively.
-2. Serialize entry to the compensation call with dispatch and resolution. Commit the request, distinct targets, graph edges, protected winner IDs, source order, original failure if any, concurrency limit and required cancellation requests atomically.
-3. Save eligibility, handler progress, occupied slots and correction IDs. Commit each corrective intent with its continuation before sending. Retain the outcome and any accumulated errors. Reuse both the forward and corrective identity after recovery.
+2. Serialize entry to the compensation call with dispatch and resolution. Commit the request, distinct targets, graph edges, protected winner IDs, source order, original failure if any and required cancellation requests atomically.
+3. Save eligibility, handler progress and correction IDs. Commit each corrective intent with its continuation and any ordinary dispatch reservations (§6.10) before sending. Retain the outcome and any accumulated errors. Reuse both the forward and corrective identity after recovery.
 
 ### 9.2 Recovery by operation
 
@@ -608,6 +610,6 @@ fn fetchBatch(urls: [String]): [HttpResponse | Failure] {
 
 ## 12. Out of scope in v0.1
 
-Lazy or bounded creation of mapped handles remains outside v0.1. The dispatch limit (§6.10) applies after list construction. The separate limit in §6.9 applies only to corrections.
+Lazy or bounded creation of mapped handles remains outside v0.1. The dispatch limit (§6.10) applies after list construction. A shared concurrency limit across independent compensation handlers is deferred. A handler can limit the actions it creates (§6.9).
 
 First-class functions, user-defined generics and overloads, general inheritance, streaming HTTP/gRPC, package manifests, source-level retry policies, repair of a panicked execution, explicit panic and assertion primitives, general state migration and multi-runtime consistency protocols are deferred. The delivery rules in §9 apply to every conforming runtime regardless of storage or scheduling strategy.

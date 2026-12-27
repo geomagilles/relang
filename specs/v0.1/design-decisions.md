@@ -6,7 +6,7 @@ the v0.1 specification and identifies remaining questions.
 
 - **User-validated** — ADRs 1 through 8.5 record the choices confirmed in
   discussion, including the deferral of repair after panic (3c.3).
-- **Proposed by Codex** — [ADRs 8.6 through 15.3](#proposed-decisions) give
+- **Proposed by Codex** — [ADRs 9.1 through 15.3](#proposed-decisions) give
   concrete recommendations for the remaining topics. These proposals have
   not received user approval. Each ADR carries its own status.
 
@@ -66,6 +66,8 @@ discussion, with suffixes to distinguish related choices.
 - ADRs [6.3–6.8](#6-compensation) attach compensation to operation
   identities. An explicit call requests cancellation of pending targets
   and compensates successes in parallel. Separate calls express sequence.
+  A handler can limit the actions it creates with `concurrency(n)` (6.7,
+  8.2–8.5). Limits shared across independent handlers are deferred.
   Neither `catch return` nor resolution of `and` or `or` starts compensation.
 
 ## 1 and 2. Bindings and suspension
@@ -1746,6 +1748,8 @@ static type, including `S` when visible (4.10). The handler receives
 the successful value as `it` or through an explicit parameter. It runs only
 on an explicit compensation request. The handler yields an awaitable
 so the runtime can queue several corrections and submit them together.
+A handler can apply `concurrency(n)` to its own newly created actions
+before yielding the handle that represents its correction (6.7).
 
 ```text
 Awaitable<T, S>.compensateWith(handler: (T) -> *U) -> Awaitable<T, S>
@@ -1858,10 +1862,11 @@ At the start of the call, request best-effort cancellation of all pending
 targets in one durable step (6.8). Withdraw any targets still waiting
 for a dispatch slot before the next refill (8.3). Their handlers never
 run because they produced no effect. Start correcting known successes
-immediately, subject to the concurrency limit in 6.7.
-Observe each remaining target independently. A late success becomes
-eligible as soon as it resolves, even while other cancellation requests
-are outstanding. Only completion of the call requires every outcome (6.4).
+immediately. A dispatch limit inside a handler cannot delay cancellation
+of other targets (6.7). Observe each remaining target independently.
+A late success becomes eligible as soon as it resolves, even while other
+cancellation requests are outstanding. Only completion of the call requires
+every outcome (6.4).
 
 ```relang
 fn bookTrip(trip: Trip): !Booking {
@@ -1960,26 +1965,53 @@ an unrelated graph remains the caller's responsibility (4.5).
 shipment could delay an independent refund. List position alone cannot
 tell the runtime which effects depend on each other.
 
-**Decision.** Within one call, compensate eligible targets in parallel by
-default. This applies to lists and composites alike. Start each correction
-as soon as its forward success is known, subject to the supplied limit and
-runtime capacity. Source order determines how errors are reported (6.4).
+**Decision.** Within one call, compensate eligible targets in parallel
+by default. This applies to lists and composites alike. Request all
+required cancellations at entry (6.5). If A is pending and B has
+succeeded, `[a, b].compensate()` can start B's correction immediately.
+If A succeeds later, its correction can overlap B's. Source order
+determines how errors are reported (6.4).
 
 | Call | Execution |
 |---|---|
 | `[stock, payment, shipment].compensate()` | All three corrections can overlap. The mixed list uses the widening proposed in 10.3. |
 | `[a, b and c].compensate(f)` | A, B and C can overlap. Preserve `f` under 6.4. |
-| `reservations.compensate(concurrency: 3)` | Run up to three corrections at a time. |
-| `reservations.compensate(f, concurrency: 1)` | Run one ready correction at a time, preserving `f`. |
 
-**Bounded work.** `reservations.concurrency(3)` limits forward actions
-(8.2). The `concurrency: 3` argument to `compensate` independently limits
-active corrections. Neither budget delays cancellation requests.
-Pending forward operations consume no correction slots.
-Even at one slot, request cancellation of all pending targets at entry.
-If A is pending and B has succeeded, `[a, b].compensate(concurrency: 1)`
-can correct B immediately. The creation order for forward admission
-(8.5) gives no ordering guarantee for corrections.
+**Limits inside a handler.** Compensation calls accept no concurrency
+argument. When one effect needs several corrective actions, the handler
+can group those actions using ordinary `concurrency(n)` (8.2–8.5).
+
+```relang statements
+let booking = reservePackage(trip).compensateWith {
+    let flight = cancelFlight(it.flightId)
+    let hotel = cancelHotel(it.hotelId)
+    let car = cancelCar(it.carId)
+
+    [flight, hotel, car].concurrency(2)
+    flight and hotel and car
+}
+```
+
+Here `reservePackage` returns a booking handle. Each cancellation
+returns a fresh `*Unit` without suspending. Registration alone starts
+no cancellation. When the handler runs, it limits
+dispatch to two actions for this booking. Flight and hotel are admitted
+first. The car can start when a slot opens. The final `and` yields the
+correction handle and retains its ordinary fail-fast behavior (4.1).
+The list returned by `concurrency` is discarded.
+
+**Scope.** Each invocation creates its own group. Two bookings using
+this handler can have four corrective actions active between them.
+A limit on the original bookings covers only those forward actions.
+For example, after 1,000 payments complete under a limit of three,
+all 1,000 refunds can become eligible together. Provider quotas can
+still delay their dispatch (13.1).
+
+**Why limit actions?** One handler can start several actions. Counting handlers
+would give callers a misleading bound on provider load. Sharing a
+limit implicitly across registrations would also require a rule for
+which invocations belong together. A shared limit across independent
+handlers is deferred beyond v0.1.
 
 **Sequencing.** Write separate statements when payment must be compensated
 before shipment and insurance. Each statement waits for its own call.
@@ -2007,7 +2039,7 @@ If both steps fail, the second `CompensationFailed.original` holds the
 first aggregate, which retains `failure`. Within each call, independent
 errors remain together in its `failures` list.
 
-**Why.** Ordinary control flow already expresses dependencies. To undo
+**Why separate calls?** Ordinary control flow already expresses dependencies. To undo
 three operations in strict reverse order, call `shipment.compensate()`,
 `payment.compensate()` and `stock.compensate()` in that order. Reversing
 a list changes its positions without sequencing the corrections.
@@ -2034,10 +2066,11 @@ request without its cancellations. Recovery still checks for late successes.
 Preserve the following across suspension and recovery.
 
 1. The current call and its continuation, graph edges, selection decisions, protected winners,
-   original failure if supplied, source order and any concurrency limit.
-2. Each target's cancellation status, eligibility, handler progress,
-   occupied slot and corrective operation identity. Commit corrective
-   intent and the continuation together before sending.
+   original failure if supplied and source order.
+2. Each target's cancellation status, eligibility, handler progress and
+   corrective operation identities. Commit corrective intents with the
+   continuation before sending. Save any dispatch groups created inside
+   the handler with the ordinary action reservations (8.3, 8.5).
 3. Resolved corrections and accumulated failures. Reuse an existing
    correction across aliases, repeated calls and restarts, including a
    previously recorded failure. Resume unfinished work under the same ID.
@@ -2236,7 +2269,7 @@ intents still require storage.
 Lazy mapping and a separate mapping API remain outside v0.1.
 
 **History.** The current §8 replaces the earlier mapping design and its
-deferral. The independent limit for corrections remains in 6.7 and 8.6.
+deferral.
 
 ### ADR 8.2 — Limit dispatch across distinct actions
 
@@ -2266,6 +2299,8 @@ discards the returned list. Require a strictly positive `Int` (8.5).
 Each call caps the number of admitted, unresolved actions in its own
 group. A larger limit than the number of actions is harmless. Other
 groups still apply. Provider quotas can delay physical sends (13.1).
+A forward group never extends to the actions a compensation handler
+creates later. A handler can create its own dispatch group (6.7).
 
 | Input | What consumes a slot |
 |---|---|
@@ -2572,7 +2607,6 @@ the existing draft, its rationale and examples describe the intended migration.
 
 | Topic | Proposed ADRs |
 |---|---|
-| [8. Compensation limits](#8-compensation-limits) | [8.6](#adr-86--validate-limits-on-parallel-compensation) |
 | [9. Effects in collection operations](#9-effects-in-collection-operations) | [9.1](#adr-91--allow-ordered-effects-and-suspension-in-map) · [9.2](#adr-92--keep-predicates-reducers-and-ordering-keys-free-of-writes) · [9.3](#adr-93--check-effects-through-helpers-and-captured-values) |
 | [10. Domain types, equality and handle inspection](#10-domain-types-equality-and-handle-inspection) | [10.1](#adr-101--use-nominal-records-for-distinct-domain-values) · [10.2](#adr-102--compare-mixed-numeric-values-without-rounding-the-integer) · [10.3](#adr-103--widen-the-result-type-of-a-handle-without-changing-identity) · [10.4](#adr-104--use-properties-for-observation-and-calls-for-coordination) · [10.5](#adr-105--keep-conversion-diagnostics-separate-from-ordinary-absence) |
 | [11. Closed types and pattern matching](#11-closed-types-and-pattern-matching) | [11.1](#adr-111--keep-sealed-groups-closed-and-check-coverage-by-variant) · [11.2](#adr-112--destructure-records-by-field-name-in-match-arms) |
@@ -2580,35 +2614,6 @@ the existing draft, its rationale and examples describe the intended migration.
 | [13. Language semantics and runtime policy](#13-language-semantics-and-runtime-policy) | [13.1](#adr-131--separate-observable-guarantees-from-deployment-choices) · [13.2](#adr-132--carry-committed-work-across-successful-parent-closure) · [13.3](#adr-133--correlate-failures-with-the-operation-that-produced-them) |
 | [14. Evolution and compatibility](#14-evolution-and-compatibility) | [14.1](#adr-141--classify-source-changes-independently-of-resume-compatibility) · [14.2](#adr-142--pin-portable-recovery-to-compatible-code-and-state) |
 | [15. Diagnostics and developer tooling](#15-diagnostics-and-developer-tooling) | [15.1](#adr-151--share-one-diagnostic-across-cli-and-editor) · [15.2](#adr-152--show-inferred-behavior-and-limit-automatic-edits) · [15.3](#adr-153--explain-the-outcome-of-a-durable-workflow-across-restarts) |
-
-## 8. Compensation limits
-
-### ADR 8.6 — Validate limits on parallel compensation
-
-**Status — Proposed by Codex.**
-
-**Problem.** A list compensation can affect more operations than there
-are list entries. The caller needs to know what counts toward a limit
-and whether an invalid limit can trigger cancellation.
-
-**Decision.** Apply the same positive `Int` check as forward dispatch
-(8.5) to the separate `concurrency` argument of `compensate`. Validate before
-requesting cancellation or starting any correction. A nonpositive limit
-panics even for an empty list. Allow a limit above the number of targets.
-Omitting the argument places no per-call limit on parallel compensation
-(6.7). With a valid limit, an empty list follows the no-work case in 6.4.
-
-Count each distinct active correction once across the target graph.
-Reserve a slot when starting a handler and release it when its returned
-handle settles. For `[a, b and c].compensate(concurrency: 2)`, at most
-two of the three corrections can be active. A pending forward handle
-consumes no correction slot. The runtime can request all required cancellations
-immediately after validating the limit.
-
-**Why.** Zero as a sentinel for unbounded work turns a configuration mistake
-into maximum load. Zero as a valid slot count cannot make progress on nonempty
-input. Rejecting invalid configuration uniformly also keeps a production bug
-from disappearing in tests that happen to use an empty collection.
 
 ## 9. Effects in collection operations
 
@@ -2706,11 +2711,12 @@ call site.
 
 **Deferred handlers.** `compensateWith` changes the registration at the
 call site. Like an `earliest` predicate, its handler may outlive that
-call. The handler can start corrective work, which a predicate cannot
-do (4.9). Require immutable, checkpointable
-captures and retain them by value. Check the handler against the successful
-payload type at registration. Require it to yield an awaitable without
-suspending or returning from the enclosing function. This lets the runtime
+call. The handler can start corrective work and configure its dispatch
+with `concurrency(n)` (6.7). Both effects are forbidden in selection
+predicates (4.9). Require immutable, checkpointable captures and retain
+them by value. Check the handler against the successful payload type
+at registration. Require it to yield an awaitable without suspending
+or returning from the enclosing function. This lets the runtime
 invoke handlers in turn and overlap the returned work (6.3, 6.5). A named
 child can perform a longer corrective workflow under the usual transfer
 rules.
@@ -3077,7 +3083,7 @@ Otherwise an old `payload as! User` could parse as `payload as !User`.
 | `await book().compensateWith { undo(it.id) } catch return` | Attach the handler to the handle before awaiting. The trailing lambda binds `it`. |
 | `await group catch { f -> return group.compensate(f) }` | The handler binds `f`. The correction finishes before the return. |
 | `await urls.map { fetch(it) }.concurrency(3).earliest(2) catch return` | The full method chain is the operand of `await`. Apply `catch return` to the resulting outcome. |
-| `[a, b and c].compensate(f, concurrency: 2)` | One call on two list entries with up to two active corrections across A, B and C. |
+| `[a, b and c].compensate(f)` | One call on two list entries. Traverse A, B and C and preserve `f` (6.4–6.5). |
 | `await task!` | `await (task!)` for an optional handle |
 | `(await task catch return)!` | Propagate failure, then force an optional success |
 | `await reviews.earliest(2) { approved(it) } catch return` | The predicate belongs to `earliest`. Await its handle before applying `catch`. |
@@ -3432,7 +3438,7 @@ cannot change the workflow result or erase evidence required for safe recovery.
 
 This table covers all 49 user-validated records, including the deferral in
 3c.3. Section numbers refer to the [canonical specification](relang-spec-v0.1-canonique.md).
-The final column tracks dependencies on the 21 proposals and unresolved
+The final column tracks dependencies on the 20 proposals and unresolved
 boundaries. These entries describe the draft language. Runtime support
 requires separate implementation and conformance testing.
 
@@ -3473,12 +3479,12 @@ requires separate implementation and conformance testing.
 | 5.2 | §5.1 | None |
 | 6.1 | §6.7 | None |
 | 6.2 | §6.7, §6.10, §9.1–9.2 | Dispatch, recovery and build retention after successful closure (13.2, 14.2) |
-| 6.3 | §5.2, §6.9, §9.1 | Handler captures and effects (9.3), overlapping registrations |
+| 6.3 | §5.2, §6.9–6.10, §9.1 | Handler captures and effects (9.3), overlapping registrations |
 | 6.4 | §6.9, §7.1, [failures §4.9](relang-failures-proposal.md#49-compensation-failures) | None |
 | 6.5 | §6.9, §6.10, §9.1 | Late child effects after a spawn timeout |
 | 6.6 | §6.4, §6.9 | Calls before resolution or on a non-race handle, protection inside a winning selection |
-| 6.7 | §6.9, §6.10, §10.1 | Limit validation (8.6), heterogeneous handle lists (10.3) |
-| 6.8 | §3.2, §9.1, §9.2 | Compatibility of saved handler state (14.2) |
+| 6.7 | §6.9–6.10, §10.1, §12 | Heterogeneous handle lists (10.3). Shared limits across handlers are deferred. |
+| 6.8 | §3.2, §6.10, §9.1, §9.2 | Compatibility of saved handler state (14.2) |
 | 7.1 | §6.3 | None |
 | 7.2 | §6.3 | None |
 | 7.3 | §7.1, [failures §2.3](relang-failures-proposal.md#23-composite-causes) | None |
@@ -3486,7 +3492,7 @@ requires separate implementation and conformance testing.
 | 8.2 | §6.1, §6.8–6.10 | Mixed element types (10.3) |
 | 8.3 | §3.2, §6.7, §6.10, §9.1–9.2 | Delivery after successful closure (13.2) |
 | 8.4 | §5.2, §6.10, §9.1 | Diagnostic presentation (15.2) |
-| 8.5 | §3.2, §3.6, §6.3, §6.10, §9.1–9.2 | None. Compensation limits remain separate (8.6). |
+| 8.5 | §3.2, §3.6, §6.3, §6.10, §9.1–9.2 | None |
 
 The specification keeps the draft's rule where a proposal would change it without
 blocking a validated decision. This applies to mixed numeric comparison (10.2),
@@ -3544,7 +3550,8 @@ who reconciles its effects without changing the parent handle's outcome.
 | Fail two independent corrections in reverse order while a third succeeds late | Wait for all three. Keep the original failure, both forward IDs and both causes in source order. Also test the overload without an original. | 6.4–6.5, 7.3, 11.1, 13.3 |
 | Compensate losers of `(flight and hotelA) or (flight and hotelB)`, then the whole race | Exclude the shared flight and winning hotel from cancellation and correction on the first call. Reverse each successful booking once across both calls. | 4.7, 6.5–6.6 |
 | Let `package` win after only the flight succeeds in `(flight and hotel) or package` | Reach the successful flight inside the failed join. Preserve the package during loser compensation. | 6.5–6.6, 7.2 |
-| Compensate `[a, b and c]` with A pending and B and C successful | Request cancellation of A immediately. B and C can overlap by default. With one slot either can start while A is pending. | 4.8, 6.7, 8.6, 10.3 |
+| Compensate `[a, b and c]` with A pending and B and C successful | Request cancellation of A immediately. B and C can overlap while A is pending. Correct A if it succeeds late. | 6.4–6.7, 10.3 |
+| Compensate two bookings using the handler in 6.7 | Each handler limits its three actions to two at a time. Restore both groups independently after a crash. A forward limit of one never serializes the corrections. | 6.7–6.8, 8.2–8.5 |
 | Call `payment.compensate()` then `(shipment and insurance).compensate()` | The second call requests cancellation only after the first settles. Pass failures between calls to retain both aggregates. | 2, 5.2, 6.4, 6.7, 12.2 |
 | Crash at the start of compensation with a pending alias and an unregistered sibling | Restore the call and its cancellation requests atomically. Target the alias once and leave the unregistered sibling alone. | 4.6–4.7, 6.5, 6.8 |
 | Crash after sending a refund, then retry through an alias | Reconcile the original corrective ID. Never issue a fresh refund because a reply is missing. Closure cannot start an unused handler. | 3c.5, 6.8, 13.1–13.3, 14.2 |

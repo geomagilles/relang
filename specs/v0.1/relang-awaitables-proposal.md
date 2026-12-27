@@ -212,11 +212,21 @@ If A wins, protect the shared flight and hotel A. Request cancellation of a pend
 
 For a failed join, suppose the car fails at 100 ms while flight and hotel are pending. Calling `group.compensate(f)` requests both cancellations at entry. If the hotel succeeds at 300 ms, start its correction immediately. If the flight fails at 500 ms, skip its handler. Once the hotel correction succeeds, return the original join failure. A failed correction instead yields [`CompensationFailed`](relang-failures-proposal.md#49-compensation-failures).
 
+### 6.2 Limiting actions within one correction
+
 ```relang statements
-reservations.compensate(concurrency: 2) catch return
+let booking = reservePackage(trip).compensateWith {
+    let flight = cancelFlight(it.flightId)
+    let hotel = cancelHotel(it.hotelId)
+    let car = cancelCar(it.carId)
+    [flight, hotel, car].concurrency(2)
+    flight and hotel and car
+}
 ```
 
-This caps active corrections across the list independently of any `reservations.concurrency(n)` on the forward actions. Pending forward operations consume no correction slots. Even a limit of one can run a ready correction before an earlier pending target. Use [separate calls](relang-spec-v0.1-canonique.md#69-explicit-compensation) for strict sequencing. Waiting for `await tasks` before calling `tasks.compensate()` would delay cancellation and corrections until the entire list resolved.
+When the handler runs, up to two of its three actions can be active at once. The last expression returns the join handle. As usual, `and` fails on the first failure. The other actions can still be pending at that point.
+
+A separate booking has its own group. A limit on the original bookings does not constrain the corrective actions. For a list of bookings, call `bookings.compensate()` to begin cancellation and compensation immediately. Waiting for `await bookings` first would delay both until all the bookings settle. Use [separate calls](relang-spec-v0.1-canonique.md#69-explicit-compensation) for strict sequencing.
 
 ## 7. Summary
 

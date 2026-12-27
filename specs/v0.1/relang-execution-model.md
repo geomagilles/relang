@@ -134,7 +134,7 @@ code again.
 | `concurrency(n)` | Restore creation ordinals, all group memberships and slot owners before dispatch. Preserve reservations across retries and reconciliation. A duplicate result cannot free another slot. |
 | `earliest` / `selected()` | Restore distinct input IDs, first positions, count, predicate captures, committed votes and durable resolution order. Preserve the complete list of matching values and aligned recursive sources when the threshold is met. Distinguish successful `none` from a pending handle. |
 | `catch` | Restore the selected fallback, original failure if bound and any partial expression. Reuse an existing backup request. |
-| Compensation | Restore target and protected IDs, cancellation requests, handlers, active slots, correction identities and accumulated errors. Reconcile uncertain sends before another attempt. |
+| Compensation | Restore target and protected IDs, cancellation requests, handlers, correction identities and accumulated errors. Reconcile uncertain sends before another attempt. |
 
 Recovery cost depends on live state, pending work and the storage engine.
 Restoring a snapshot avoids executing the entire workflow history. It
@@ -146,8 +146,10 @@ association on the existing operation. Only an explicit compensation
 call starts recovery of the effects. Commit its targets and all pending
 target cancellations in one transition. Correct known successes and
 late successes as they become eligible, even if other targets are still
-pending. Apply the same delivery safeguards to the original action and
-its correction. See [Core §9.1](relang-spec-v0.1-canonique.md#91-atomic-boundaries).
+pending. Store any dispatch groups created inside a handler with the
+ordinary action state. Restore their reservations independently of the
+forward actions. Apply the same delivery safeguards to the original
+action and its correction. See [Core §9.1](relang-spec-v0.1-canonique.md#91-atomic-boundaries).
 
 ### 2.4 What Is Captured
 
@@ -161,7 +163,7 @@ A checkpoint retains enough state to restore the current computation.
 | Awaitables | Identities, creation times, saved inputs, states, results or failures, durable resolution order, composite branch references and decisions, selection captures, votes and source identities |
 | Action dispatch | Group limits, action creation ordinals, memberships, occupied slots and withdrawals |
 | Events and timers | Queued events and processing order, absolute deadlines, accepted signal IDs, buffered messages and pending receives |
-| Compensation | Persistent handler associations and data, original failure, target order, protected winners, concurrency limit, cancellation and correction progress |
+| Compensation | Persistent handler associations and data, original failure, target order, protected winners, cancellation and correction progress |
 
 Ordinary data must be serializable recursively. Within an execution, a
 handle is a reference into that execution's awaitable table. Two references

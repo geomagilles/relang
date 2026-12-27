@@ -184,7 +184,10 @@ fn reserve(trip: Trip): *Flight {
 }
 ```
 
-The handler yields a handle so corrections can overlap. A call such as
+The handler yields a handle so corrections can overlap. Within the handler,
+`concurrency(n)` can [limit the actions it creates](relang-awaitables-proposal.md#62-limiting-actions-within-one-correction).
+That call returns a list. Finish the handler with an awaitable such as
+a join of those actions. A call such as
 `await cancelFlight(ticket.id)` extracts an outcome instead. [ADR 9.3](design-decisions.md#adr-93--check-effects-through-helpers-and-captured-values)
 proposes the precise capture and effect restrictions. A `catch { f -> ... }`
 block handles a failure at the current expression and can return from its

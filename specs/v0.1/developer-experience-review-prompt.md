@@ -16,7 +16,7 @@ your conclusions. Assess the writing of the ADRs separately.
 
 ## Review in three passes
 
-The current record spans about 27,000 words and 70 ADRs. Work through every
+The current record spans about 27,000 words and 69 ADRs. Work through every
 batch below before delivering one consolidated review. Do not pause for approval
 between batches or turn each batch into a separate report.
 
@@ -25,7 +25,7 @@ between batches or turn each batch into a separate report.
 Read the introduction, both indexes, revision notes, integration status and checklist.
 Build a coverage table from the actual ADR headings and status lines. The
 current baseline has 49 user-validated records, including the deferral in
-3c.3, and 21 proposals. Adapt the table if the file has changed.
+3c.3, and 20 proposals. Adapt the table if the file has changed.
 
 Evaluate the validated design on its own and then with the proposed extensions.
 For example, 6.2 revises the closure rule in 3c.5. Proposal 13.2 explains how
@@ -49,7 +49,7 @@ Revisit dependencies as needed. The last column refers to the scenarios below.
 | E | 8.1–8.5, 13.1 | 6 | Mapping, action dispatch, commitment, selection and runtime quotas | 4, 7 |
 | F | 4.9, 4.9a, 9.1–9.3, 15.1–15.2 | 7 | Purity, collection effects, inference and diagnostics | 4, 7 |
 | G | 10.1–10.2, 11.1–11.2, 12.1, 14.1–14.2, 15.3 | 8 | Domain modeling, refactoring, compatibility and debugging | 8, 9 |
-| H | 6.3–6.8, 8.6 | 7 | Explicit compensation, limits, shared effects, failure preservation and recovery | 5, 6, 10 |
+| H | 6.3–6.8 | 6 | Explicit compensation, shared effects, failure preservation and recovery | 5, 6, 10 |
 
 Consult only the relevant parts of the canonical specification, failure model,
 grammar and guides in `specs/v0.1/` for each question. An intentional difference
@@ -210,10 +210,11 @@ Reuse examples across sections to avoid repetition.
    remain safe when a previously committed request is still outstanding.
 10. Race `(flight and hotelA) or (flight and hotelB)` using the same flight
     handle. Let the losing hotel succeed late. Compare `compensateLosers()`
-    with full compensation. Then fail a confirmation, compensate a list
-    with and without a concurrency limit and fail two corrections out of
-    order. Check the original failure, target IDs and recovery after a crash
-    during a refund. Compare `catch return` with explicit compensation.
+    with full compensation. Then fail a confirmation, compensate a list and
+    fail two corrections out of order. Check the original failure, target IDs
+    and recovery after a crash during a refund. Compare `catch return` with
+    explicit compensation. Trace two handlers that each limit their own
+    corrective actions and check which limits survive a restart.
 
 ## Return a prioritized review
 

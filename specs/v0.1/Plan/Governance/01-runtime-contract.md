@@ -60,9 +60,10 @@ format must preserve their meaning across serialization.
 4. Commit a creation-time `compensateWith` registration with the original
    intent. Persist the handler reference, required values and operation ID.
    At compensation entry commit the target set, winner exclusions, source
-   order, original failure, concurrency limit and all required cancellation
-   requests together. Preserve per-target progress, active slots, corrective
-   intent IDs and results. Aliases and restarts reuse the same correction.
+   order, original failure and all required cancellation requests together.
+   Preserve per-target progress, corrective intent IDs and results. Store
+   groups created inside a handler with ordinary dispatch state (item 3).
+   Aliases and restarts reuse the same correction.
    Never invoke an unused registration on closure.
 5. Keep operational attempt telemetry separate. A runtime report uses
    `failureId = failure.meta.id`. Dropping that report must leave matching,

@@ -229,7 +229,7 @@ class SpecificationGrammarTest {
         var sequence = statements("payment.compensate()\n(shipment and insurance).compensate()");
         assertEquals(2, sequence.statement().size());
         assertEquals("(shipmentandinsurance).compensate()", sequence.statement(1).getText());
-        assertEquals(1, statements("[a, b and c].compensate(f, concurrency: 2)").statement().size());
+        assertEquals(1, statements("[a, b and c].compensate(f)").statement().size());
     }
 
     @Test

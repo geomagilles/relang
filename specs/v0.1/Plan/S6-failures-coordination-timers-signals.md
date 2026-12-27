@@ -60,7 +60,8 @@ OUT:
 9. Implement [explicit compensation](../relang-spec-v0.1-canonique.md#69-explicit-compensation).
    - Register on the original identity. Atomically request cancellation of pending registered targets.
    - Protect shared winners for loser-only requests. Correct successes in parallel as they resolve.
-   - Respect list limits, explicit sequencing and stable error ordering. Persist all progress.
+   - Reject a concurrency argument on compensation calls during signature checking. Allow `concurrency(n)` inside a handler on the actions it creates. Persist each ordinary dispatch group independently.
+   - Respect explicit sequencing and stable error ordering. Persist all progress.
 
 ## Explicit Error Management and DevEx Tasks
 
