@@ -2,7 +2,7 @@
 
 | Question | Current answer |
 | --- | --- |
-| What is the target? | [ReLang v0.1](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/README.md) at `16e6f85`. See the [planning basis](ROADMAP.md#planning-basis). |
+| What is the target? | [ReLang v0.1](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/README.md) at `1a2bbc0`. See the [planning basis](ROADMAP.md#planning-basis). |
 | What has been delivered? | [000 — Functional baseline](versions/000-baseline/README.md), **Done** |
 | What is active? | No active increment |
 | What comes next? | [001 — Minute literals and digit separators](versions/001-duration-minutes/README.md) · [Work plan](versions/001-duration-minutes/plan.md) |
@@ -10,14 +10,14 @@
 | Which decisions are pending? | [056–058](ROADMAP.md#decisions-needed-for-full-compensation) need rules for overlapping registrations, winning selections and late child effects. They block full readiness. |
 | Last full verification | [2026-12-27, local macOS arm64](versions/000-baseline/verification.md) |
 | Current functional compliance | [20 behavior families](COMPLIANCE.md). All required local suites passed. Direct evidence varies by host. |
-| Target coverage | [Partial](COMPLIANCE.md#target-coverage). The register maps 70 validated decisions and 16 governance IDs. Overall denominator unknown. |
+| Target coverage | [Partial](COMPLIANCE.md#target-coverage). The register maps 73 validated decisions and 16 governance IDs. The audit assigns 67 decision cases and 55 recovery traces. Overall denominator unknown. |
 
 ## Where to look
 
 | Record | Purpose |
 | --- | --- |
 | [Roadmap](ROADMAP.md) | Increment order, dependencies, status and next selection |
-| [Roadmap audit](audits/roadmap-v0.1/README.md) | Independent review, migration cases, workflow simulations and verification |
+| [Roadmap audit](audits/roadmap-v0.1/1a2bbc0/README.md) | Independent review, migration cases, workflow simulations and verification |
 | [Language](LANGUAGE.md) | Current syntax, semantics and limitations |
 | [Compliance](COMPLIANCE.md) | Evidence by execution mode and coverage of target requirements |
 | [Changelog](CHANGELOG.md) | Delivered behavior grouped by increment and release |

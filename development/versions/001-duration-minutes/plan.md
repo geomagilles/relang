@@ -12,7 +12,7 @@
 - [ ] Check the same Duration type and span through ReLangTypeChecker, ReLangTruffleParser,
   BytecodeLowering and BytecodeCompiler. Add a focused duration test. Compare old fixtures
   and restored locals without changing the saved millisecond representation.
-- [ ] Compare token streams for bound suffix names and longer identifiers before migration. Exercise `1__0m` with `m` bound too. Reject consecutive separators in a duration candidate without relying on an undefined-name error or changing ordinary integer rules before 002.
+- [ ] Compare token streams for bound suffix names and longer identifiers before migration. With 000 integer rules `let m = 7; 1__0m` yields 7. Check both this split and the final bound `__0m` split in the scope. Reject a malformed duration in an expression-only context, even with both names bound. Rerun after either order of 001 and 002. Never use an undefined-name error as syntax evidence.
 - [ ] Record exact token spans in both hosts. Add a clean-profile VSIX installation and activation check alongside the current unpacked development-path host. In the packaged IntelliJ sandbox inspect actual token scopes in a .re file and retain delimiter and folding coverage. Document the two editor capabilities separately.
 - [ ] Check the code and range on the **same** diagnostic in conformance/check.py. A different diagnostic at 1:1 combined with RL2021 at 1:12 must fail the overflow test. Run the new program under relangc and the external consumer directly, beyond the existing hello and nested samples.
 - [ ] Run `./gradlew :relang-core:test conformanceJvm conformanceNative`. Compare the managed

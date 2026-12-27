@@ -4,5 +4,8 @@
 - [ ] Commit creation intent with evaluated arguments. Fault around creation and completion delivery. Prove inline failure identity differs from wrapping at the child boundary.
 - [ ] Crash at successful parent closure before a committed child is created. Recover by parent and ordinal, preserve budgets and permit only the original child. Test cancellation on each side of the creation fence.
 - [ ] Have a child return an ActionCanceled failure directly, propagate it and return it nested in a list. Expect two FunctionFailed wrappers and one successful list. Contrast effective child cancellation and a child panic.
+- [ ] Apply argument checks to spawned functions. Reject numeric coercion before dispatch. Compare positional AccountId arguments separated by another type with a named recipient and distinct nominal types. Require a single warning only for repeated positional types. Check one committed intent with the original argument order. Reject spawning constructors, including imported aliases.
+- [ ] Propagate effective cancellation from a parent into a running child with a pending action. Observe its parent reason separately from the parent-side FunctionCanceled result.
+- [ ] Give a child a caller parameter defaulting to `self.id` and an Int parameter defaulting to a helper that waits on a timer. With both omitted, preserve the parent ID and suspend the parent with no child intent. Recover the caller and queue a single spawn with both values. Require the child to return the parent ID. Contrast explicit arguments.
 - [ ] Run `./gradlew :relang-core:test --tests '*.DurableContinuationTest'` and the new focused tests.
 - [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).

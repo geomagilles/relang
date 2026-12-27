@@ -2,9 +2,11 @@
 
 [Roadmap](../../ROADMAP.md) · [Plan](plan.md) · [Evidence](verification.md)
 
-**v0.1 specification** `16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76`
+**v0.1 specification** `1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a`
 
-[§4.7](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions) · [§10.2](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#102-strings-and-expressions) · [Grammar](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/ReLangV01.g4)
+[§4.7](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions) · [§10.2](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/relang-spec-v0.1-canonique.md#102-strings-and-expressions) · [Grammar](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/ReLangV01.g4)
+
+[ADR 10.2](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/design-decisions.md#adr-102--require-explicit-numeric-conversions)
 
 **Requires** 013, 015
 
@@ -17,4 +19,4 @@
 
 ## Compatibility and limits
 
-Keep widening rules distinct from narrowing and parse errors. No unchecked conversion operator.
+Retain the explicit Int-to-Float operation from 002. Add checked narrowing and optional forms. Keep unsupported pairs distinct from value failures. No unchecked conversion operator.

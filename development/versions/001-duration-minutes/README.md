@@ -2,9 +2,9 @@
 
 [Roadmap](../../ROADMAP.md) · [Plan](plan.md) · [Evidence](verification.md)
 
-**v0.1 specification** `16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76`
+**v0.1 specification** `1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a`
 
-[§4.1](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#41-values-and-literals) · [Grammar](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/ReLangV01.g4)
+[§4.1](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/relang-spec-v0.1-canonique.md#41-values-and-literals) · [Grammar](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/ReLangV01.g4)
 
 **Requires** 000
 
@@ -31,7 +31,16 @@ Run each line as a separate program. Expect the displayed result after `Result: 
 | `1_0min` | `10min`, same as `1_0m` |
 | `153722867280912m` | `153722867280912min`, or 9,223,372,036,854,720,000 ms internally |
 | `153722867280913m` | RL2021 covering the duration at columns 1–16 inclusive |
-| `1__0m` | Reject the misplaced separator at the first invalid digit boundary. No evaluation. |
+| `let m = 7; let __0m = 8; (1__0m)` | Reject the trailing token inside the parentheses. Never form a Duration. Contrast the block control below. |
+
+On the 000 script path a trailing identifier after a function can start another
+command. With `m` and `__0m` bound, `fn invalid() = 1__0m` can therefore leave a final read of `m` or `__0m` on that path. Enclose the expression in parentheses to exclude this case. In the pinned
+module grammar `fn invalid() = 1__0m` fails without parentheses too. A block
+permits adjacent statements. `fn f(__0m: Int): Int { 1__0m }` has two statements,
+`1` then `__0m`, and returns its argument. Check this final tokenization when 002
+is present. Until then, preserve ordinary integer splitting and the bound `m`
+control. Prefer a newline for intentional separation. Record any stricter proposal
+as a discrepancy requiring review before changing the language.
 
 For a managed timer, start at a fixed instant, create `timer(1m)`, then await it.
 Expect one pending timer with a deadline 60,000 ms later. Restore in another process

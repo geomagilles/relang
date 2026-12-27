@@ -2,9 +2,9 @@
 
 [Roadmap](../../ROADMAP.md) · [Plan](plan.md) · [Evidence](verification.md)
 
-**v0.1 specification** `16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76`
+**v0.1 specification** `1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a`
 
-[§8.2](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#82-randomness) · [§3.2](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#32-execution-state)
+[§8.2](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/relang-spec-v0.1-canonique.md#82-randomness) · [§3.2](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/relang-spec-v0.1-canonique.md#32-execution-state)
 
 **Requires** 030
 
@@ -17,7 +17,7 @@
 
 ## Compatibility and limits
 
-The [execution guide](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-execution-model.md#7-random-numbers) illustrates
+The [execution guide](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/relang-execution-model.md#7-random-numbers) illustrates
 `random()` returning a Float. Use it as the first fixture. Confirm the public signature and
 algorithm compatibility before exposing it. The canonical rule specifies the execution ID
 and counter. No security guarantee is implied.

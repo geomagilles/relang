@@ -2,11 +2,11 @@
 
 [Roadmap](../../ROADMAP.md) · [Plan](plan.md) · [Evidence](verification.md)
 
-**v0.1 specification** `16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76`
+**v0.1 specification** `1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a`
 
-[§4.5](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#45-named-data) · [Grammar](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/ReLangV01.g4)
+[§4.5](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/relang-spec-v0.1-canonique.md#45-named-data) · [Grammar](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/ReLangV01.g4)
 
-**Requires** 009, 016
+**Requires** 016
 
 **Inventory** [DATA, TYPES, SRC](../../LANGUAGE.md)
 
@@ -14,6 +14,7 @@
 
 - `sealed type S = A | B` accepts exactly the two declared records `type A : S {}` and `type B : S {}` of matching visibility.
 - Reject missing, repeated, foreign, private-mismatched or unlisted variants and general inheritance. A restored B keeps its nominal tag.
+- Construct a fieldless variant with `A()`. Reject `S()` and `A {}` as construction. Verify constructor visibility across modules.
 
 ## Compatibility and limits
 

@@ -9,5 +9,7 @@
 - [ ] Include decoded nested Json samples from 024 and validate the strict diagnostic path after module migration. Require working successors for the old script fixtures before removal.
 - [ ] Run the loser-only and capped multi-correction examples now that 054 and 055 are present. Keep the unresolved 056–058 combinations outside this source migration. Exercise their final runtime behavior in 060 against the clarified target.
 - [ ] Run the pinned grammar harness with its matching grammar and examples in isolation. Keep all generated inputs and outputs outside both specification trees. Record missing dependencies as open evidence and reconcile the executable examples separately.
+- [ ] Include explicit conversion choices near 2⁵³, field-by-name constructor rewrites, trailing lambdas, arm-body bindings and warnings on repeated positional types. Pair the harness and grammar from the same pin. Discard older promotion examples from S2 and RL-S2-102 as acceptance oracles.
+- [ ] Compare single-expression and adjacent-statement parses at numeric boundaries against the pinned harness. Preserve identifiers in intentional adjacent statements. Record any stricter lexical proposal for separate review. Include product parentheses and trailing list comma migrations.
 - [ ] Run `./gradlew :relang-core:test --tests '*.SpecificationGrammarTest'` and the new focused tests.
 - [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).

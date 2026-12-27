@@ -1,7 +1,9 @@
-# 022 — Structural and mixed numeric equality
+# 022 — Structural equality and same-type numeric comparisons
 
 - [ ] Start from [FloatPrimitiveTest](../../../relang-core/src/test/java/com/relang/primitives/FloatPrimitiveTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
 - [ ] Apply one comparability rule before lowering, compare fields after restoration and distinguish a mixed comparison from comparing two active alternatives of a union.
 - [ ] Retain the optional-vs-none guards from 019. Exercise equality on a union with two different active alternatives and on recursively comparable products after the nesting migration.
+- [ ] With Int next = 9007199254740993 and Float cursor = 9007199254740992.0, reject `next > cursor`. Check `(next as Float) > cursor` is false and `next > (cursor as Int)` is true before and after restart. Never suggest one as an automatic replacement. Recheck literal patterns and migrated equality guards from 018.
+- [ ] Check ordering binds more tightly than equality. `true == 1 < 2` means `true == (1 < 2)` and returns true. Reject `(true == 1) < 2` with the correct location.
 - [ ] Run `./gradlew :relang-core:test --tests '*.FloatPrimitiveTest'` and the new focused tests.
 - [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).

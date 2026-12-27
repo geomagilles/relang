@@ -2,20 +2,24 @@
 
 [Roadmap](../../ROADMAP.md) · [Plan](plan.md) · [Evidence](verification.md)
 
-**v0.1 specification** `16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76`
+**v0.1 specification** `1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a`
 
-[§5.1](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#51-named-functions) · [§10.1](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#101-statement-and-brace-boundaries) · [Grammar](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/ReLangV01.g4)
+[§5.1](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/relang-spec-v0.1-canonique.md#51-named-functions) · [§10.1](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/relang-spec-v0.1-canonique.md#101-statement-and-brace-boundaries) · [Grammar](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/ReLangV01.g4)
 
-**Requires** 004
+[ADR 10.2](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/design-decisions.md#adr-102--require-explicit-numeric-conversions) · [ADR 12.1](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/design-decisions.md#adr-121--use-positional-and-named-arguments-for-construction)
 
-**Inventory** [CALL, BIND, SAVE](../../LANGUAGE.md)
+**Requires** 002, 004
+
+**Inventory** [CALL, BIND, SAVE, TYPES, DIAG, HOST](../../LANGUAGE.md)
 
 ## Acceptance
 
 - `fn f(a: Int, b: Int = a): Int = b` returns 2 for `f(a: 2)`. Evaluate supplied arguments in textual order before omitted defaults in declaration order.
-- Reject duplicate, missing, unknown or misplaced arguments, user overloads and ambiguous built-ins. An exact built-in wins over numeric widening.
+- Reject duplicate, missing, unknown or misplaced arguments, user overloads and ambiguous built-ins. Filter runtime signatures by names and arity, discard any requiring conversion, then require exactly one static match. Optional parameters without a declared default remain required.
 - `fn f(a: Int = 1, b: Int): Int = a + b` accepts `f(b: 2)` and yields 3. Reject `f()` for missing b. Reject `fn f(): Int { true }` at the implicit return.
 - Reject an unknown annotation at its declaration. Keep `fn f(): Int { let n = 7 }` consistent with the then-current 000 block value until 007 changes it to unit. Audit fixtures that rely on a false Unit annotation and migrate them before enabling the check.
+- For `scale(x: Float)`, accept `scale(42.0)` and `scale(42 as Float)`. Reject `scale(42)`, `scale(x: 42)`, a default of 42 and the reverse mismatches. Reject a Float return annotation on an Int result. Check initializers, reassignments, existing fields and collection elements the same way.
+- For `fn pick(a: Int, s: String, b: Int): Int = a`, `pick(1, "x", 2)` returns 1 with one warning. Naming b removes it. Report both positions, parameter names and normalized types. Suggest labels through the last positional argument in source order for review only.
 
 ## Compatibility and limits
 
