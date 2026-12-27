@@ -16,7 +16,7 @@ your conclusions. Assess the writing of the ADRs separately.
 
 ## Review in three passes
 
-The current record spans about 33,200 words and 73 ADRs. Work through every
+The current record spans about 33,300 words and 73 ADRs. Work through every
 batch below before delivering one consolidated review. Do not pause for approval
 between batches or turn each batch into a separate report.
 
@@ -24,12 +24,12 @@ between batches or turn each batch into a separate report.
 
 Read the introduction, both indexes, revision notes, integration status and checklist.
 Build a coverage table from the actual ADR headings and status lines. The
-current baseline has 71 user-validated records, including the deferral in
-3c.3, and two proposals (11.2 and 12.1). The integration checklist
+current baseline has 72 user-validated records, including the deferrals in
+3c.3 and 11.2, and one proposal (12.1). The integration checklist
 also identifies three unresolved interactions. Adapt the table if the file
 has changed.
 
-Evaluate the validated design on its own and then with the proposed extensions.
+Evaluate the validated design on its own and then with the proposed constructor syntax.
 For example, 10.1 uses nominal records with the current brace syntax. Proposal
 12.1 changes construction syntax. Assess whether a finding concerns domain
 type safety, constructor spelling or both. Reconsider both kinds of decisions

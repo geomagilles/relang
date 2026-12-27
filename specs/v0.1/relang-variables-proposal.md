@@ -107,7 +107,13 @@ Use a [tuple pattern](relang-tuples-proposal.md) when the value has a known prod
 let (a & b) = (1 & "ok")
 ```
 
-Use `match` to handle alternatives of a union.
+Use a named record binding when the record type is known.
+
+```relang statements
+let Declined { reason } = decline
+```
+
+For a union or sealed group, [match the variant](relang-conditionals-proposal.md#34-matching-types) first. Use `is Declined` or `d: Declined` in the pattern and extract fields in the arm body.
 
 ## 7. Variables and `await`
 

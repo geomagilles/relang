@@ -229,6 +229,34 @@ match await fetchUser() {
 }
 ```
 
+#### Reading record fields
+
+For a single field, use `is Declined -> explain(result.reason)` when matching `result`, or `d: Declined -> explain(d.reason)` when matching an expression. If the arm uses a field several times, a local binding can avoid repeated access.
+
+```relang program
+fn describe(result: ChargeResult): String {
+    match result {
+        is Declined -> {
+            let Declined { reason } = result
+            audit(reason)
+            reason
+        }
+        _ -> "Other outcome"
+    }
+}
+```
+
+The [record binding](relang-variables-proposal.md#6-destructuring) belongs inside the arm. The following pattern is [deferred beyond v0.1](design-decisions.md#adr-112--defer-record-destructuring-in-match-patterns).
+
+```relang reject
+fn describe(result: ChargeResult): String {
+    match result {
+        Declined { reason } -> reason
+        _ -> "Other outcome"
+    }
+}
+```
+
 #### Combining Type Matching with Conditions
 
 To check a condition after a type match, use a nested `if` or a subjectless `match`.

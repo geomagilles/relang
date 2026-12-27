@@ -1,10 +1,11 @@
 # ReLang v0.1 language design decisions
 
-This record tracks changes since draft `5695d27`. Of 73 ADRs, 71 are
-**User-validated**, including the deferral in 3c.3. Two remain
-**Proposed by Codex**. The [integration status](#integration-status) maps validated
-decisions to the specification. The [five remaining questions](#integration-checklist)
-cover the two proposals and three unresolved interactions.
+This record tracks changes since draft `5695d27`. Of 73 ADRs, 72 are
+**User-validated**, including the deferrals in 3c.3 and 11.2. Only 12.1
+remains **Proposed by Codex**. The [integration status](#integration-status)
+maps validated decisions to the specification. The
+[four remaining questions](#integration-checklist) cover that proposal
+and three unresolved interactions.
 
 The [canonical specification](relang-spec-v0.1-canonique.md), [grammar](ReLangV01.g4)
 and [failure model](relang-failures-proposal.md) are authoritative.
@@ -16,7 +17,7 @@ when applying these decisions.
 interpreter's parser cannot read. Names such as `chargeCustomer` stand for
 application functions. Signatures with `T`, `U` and arrows describe built-ins.
 Immutable metadata uses fields and status reads use methods (10.4).
-The alternatives in 11.2 and 12.1 illustrate proposals only.
+The constructor syntax in 12.1 is still a proposal.
 
 ## Decisions 1 through 9.3
 
@@ -3318,14 +3319,13 @@ operation identities (4.9, 6.8).
 
 ## Decisions 10 through 15
 
-Only [11.2](#adr-112--destructure-records-by-field-name-in-match-arms) and
-[12.1](#adr-121--construct-records-with-named-arguments) remain proposals.
-The other 15 records in this section are user-validated.
+Only [12.1](#adr-121--construct-records-with-named-arguments) remains a
+proposal. The other 16 records in this section are user-validated.
 
 | Topic | ADRs |
 |---|---|
 | [10. Domain types, equality and handle inspection](#10-domain-types-equality-and-handle-inspection) | [10.1](#adr-101--use-nominal-records-for-distinct-domain-values) · [10.2](#adr-102--require-explicit-numeric-conversions) · [10.3](#adr-103--widen-the-result-type-of-a-handle-without-changing-identity) · [10.4](#adr-104--keep-immutable-metadata-fields-and-snapshot-methods) · [10.5](#adr-105--keep-conversion-diagnostics-separate-from-ordinary-absence) |
-| [11. Closed types and pattern matching](#11-closed-types-and-pattern-matching) | [11.1](#adr-111--keep-sealed-groups-closed-and-check-coverage-by-variant) · [11.2](#adr-112--destructure-records-by-field-name-in-match-arms) |
+| [11. Closed types and pattern matching](#11-closed-types-and-pattern-matching) | [11.1](#adr-111--keep-sealed-groups-closed-and-check-coverage-by-variant) · [11.2](#adr-112--defer-record-destructuring-in-match-patterns) |
 | [12. Source syntax and parsing](#12-source-syntax-and-parsing) | [12.1](#adr-121--construct-records-with-named-arguments) · [12.2](#adr-122--parse-the-new-operators-without-type-directed-regrouping) |
 | [13. Language semantics and runtime policy](#13-language-semantics-and-runtime-policy) | [13.1](#adr-131--separate-observable-guarantees-from-deployment-choices) · [13.2](#adr-132--carry-committed-work-across-successful-parent-closure) · [13.3](#adr-133--correlate-failures-with-the-operation-that-produced-them) |
 | [14. Evolution and compatibility](#14-evolution-and-compatibility) | [14.1](#adr-141--classify-source-changes-independently-of-resume-compatibility) · [14.2](#adr-142--pin-portable-recovery-to-compatible-code-and-state) |
@@ -3590,36 +3590,53 @@ Include `CompensationFailed` (6.4) in the sealed `Failure` membership
 list. `CompensationError` is a detail record. Adding it as another
 failure variant would require an extra, unreachable match arm.
 
-### ADR 11.2 — Destructure records by field name in match arms
+### ADR 11.2 — Defer record destructuring in match patterns
 
-**Status — Proposed by Codex.**
+**Status — User-validated deferral.**
 
-**Problem.** Extracting a failure reason commonly requires binding an entire
-variant just to select one or two fields. Positional extraction would couple
-callers to the order in which the record declares its fields.
+**Problem.** When handling a decision, the caller often needs only the
+reviewer or the reason. Should `Declined { reason } -> explain(reason)`
+bind the field directly in the pattern?
 
-**Decision.** Reuse named record binding syntax in subject patterns. A pattern
-like `Declined { reason }` tests the nominal variant and binds the named field
-immutably in that arm. Omitted fields are ignored. Reject unknown or duplicate
-fields and repeated bindings. Keep the existing type-binding and product
-patterns. Leave guards, field-value tests and nested record patterns out of v0.1.
+**Decision.** Defer record patterns beyond v0.1. Use `is Type` to narrow
+a named subject in the arm. For the `Decision` variants in 11.1, this
+requires no intermediate binding.
 
-```relang
+```relang statements
 match decision {
-    Approved { reviewer } -> notify(reviewer)
-    Declined { reason } -> explain(reason)
+    is Approved -> notify(decision.reviewer)
+    is Declined -> explain(decision.reason)
 }
 ```
 
-**Why.** Selecting fields by name survives reordering and adding unrelated
-fields. A field-binding pattern covers the whole variant because it cannot
-reject any value of that variant. A second arm for the same variant would
-therefore be unreachable. Reject a fully shadowed arm and point to the earlier
-one. To match a particular reason, inspect it inside the arm.
+When the subject is an expression, `name: Type` binds the whole value in
+the selected arm. Here `requestDecision()` returns `*Decision`. A local
+`let` gives a frequently used field a name.
 
-**Evaluation.** Evaluate the subject once, select the first matching arm and
-preserve its bindings if the arm suspends. A restart cannot select a different
-arm because a later observation changed.
+```relang statements
+match await requestDecision() {
+    a: Approved -> notify(a.reviewer)
+    d: Declined -> {
+        let reason = d.reason
+        audit(reason)
+        explain(reason)
+    }
+    f: Failure -> report(f)
+}
+```
+
+**Why.** Both forms keep the whole record available. For a single read,
+a field pattern would repeat the field name and introduce a local that
+could shadow another binding. A separate `let` makes that choice explicit.
+Revisit the trade-off if a future version needs to select an arm by a
+field's value or a nested pattern. No future spelling is reserved.
+
+**Scope.** Keep product patterns, named record bindings such as
+`let Declined { reason } = d` and the coverage rules in 11.1. An arm may
+test a field with an ordinary `if` or `match` in its body. The decision
+about record construction (12.1) is independent. As for any `match`,
+evaluate the subject once and preserve the selected arm and its live
+bindings across suspension.
 
 ## 12. Source syntax and parsing
 
@@ -4081,8 +4098,8 @@ cannot change the workflow result or erase evidence required for safe recovery.
 
 ## Integration status
 
-This table maps the 71 validated records, including the deferral in
-3c.3, to the [canonical specification](relang-spec-v0.1-canonique.md)
+This table maps the 72 validated records, including the deferrals in
+3c.3 and 11.2, to the [canonical specification](relang-spec-v0.1-canonique.md)
 and related contracts. The last column identifies unresolved interactions
 or intentional deferrals. Runtime support requires separate implementation
 and conformance testing.
@@ -4150,7 +4167,8 @@ and conformance testing.
 | 10.3 | §4.3, §4.7, §6.1–6.2, §6.8–6.10 | Structural equality with embedded handles is deferred. |
 | 10.4 | §6.3, §6.7 | None |
 | 10.5 | §3.6, §4.7 | General decoder API is deferred. |
-| 11.1 | §4.4–4.5, §7.1, §10.3 | Named field patterns (11.2) |
+| 11.1 | §4.4–4.5, §7.1, §10.3 | None |
+| 11.2 | §4.5, §12, [matching types](relang-conditionals-proposal.md#34-matching-types), grammar | Record patterns are deferred. |
 | 12.2 | §10.1–10.2, grammar | None |
 | 13.1 | §6.10, §9.1–9.4 | None |
 | 13.2 | §3.4–3.5, §6.7, §9.2 | Late child effects after a spawn timeout |
@@ -4163,12 +4181,11 @@ and conformance testing.
 
 ## Integration checklist
 
-**Five remaining questions.** The first two are proposals. Existing
+**Four remaining questions.** Only the first is an ADR proposal. Existing
 v0.1 rules stay in force until a decision changes them.
 
 | Topic | Question left open |
 |---|---|
-| [11.2](#adr-112--destructure-records-by-field-name-in-match-arms) | Add named field bindings to record patterns in `match`? |
 | [12.1](#adr-121--construct-records-with-named-arguments) | Replace brace construction with named calls? |
 | 6.3, 6.5 | How should a registration on a composite interact with registrations on its members? These are distinct operations. |
 | 6.6 | Which inputs does a winning `earliest` protect during `compensateLosers()`, including pending acceptances and impossible quorums? |
@@ -4209,6 +4226,7 @@ v0.1 rules stay in force until a decision changes them.
 | Save `next`, `cursor` and `next as Float` from the offset example, then resume | Preserve the integer and both floats. The two comparisons still yield `false` and `true`, respectively. | 10.2, 14.2 |
 | Race two different result types and recover before extracting the result | The winning handle retains its identity and the precise original remains usable. | 4.2, 10.3–10.4 |
 | Add a sealed variant and recompile a `match` without a wildcard | Report the missing variant. Verify that a group arm still covers every variant of the group. | 11.1, 15.1–15.2 |
+| Match a named decision and the outcome of `await requestDecision()` | Accept `is Declined` and `d: Declined`. Allow `let Declined { reason } = d` in the arm body. Reject `Declined { reason } ->` as an arm pattern. | 11.1–11.2 |
 | Decode a record with an invalid nested field | A strict cast reports the field path and kinds without the payload. The optional cast yields only `none`. | 3c.2.4, 10.5 |
 | Widen a list of request and timer handles, then hide one source | Keep the union of success types in both cases. Only the fully visible list retains the source union. Both preserve identity and methods. | 4.10, 10.3–10.4 |
 | Use `!User?` and `User? \| Failure` interchangeably | Both require the same match coverage. `catch return` preserves `none` and propagates the original failure. | 3a, 3b, 3b.1, 3b.3, 11.1 |

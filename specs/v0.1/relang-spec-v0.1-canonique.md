@@ -1,6 +1,6 @@
 # ReLang v0.1 canonical specification
 
-**Normative draft.** Read this document together with the [failure model](relang-failures-proposal.md) and the [source grammar](ReLangV01.g4). See the [index](README.md) for informative guides. The [decision record](design-decisions.md) gives the rationale for validated choices. Notes marked **Open** track the [five remaining questions](design-decisions.md#integration-checklist).
+**Normative draft.** Read this document together with the [failure model](relang-failures-proposal.md) and the [source grammar](ReLangV01.g4). See the [index](README.md) for informative guides. The [decision record](design-decisions.md) gives the rationale for validated choices. Notes marked **Open** track the [four remaining questions](design-decisions.md#integration-checklist).
 
 ## 1. Objective
 
@@ -147,7 +147,9 @@ A single-field record such as `type OrderId { value: String }` gives a domain va
 
 For exhaustiveness, expand aliases, optionals and `!T` and count each reachable sealed variant once, even when both group and member appear. A whole-group arm covers its remaining variants. A `match` on `!Decision` must also cover `Failure`. A final `_` covers future variants deliberately. Only the runtime constructs `Failure` variants (§7.1).
 
-> **Open.** Brace construction and the existing type and product patterns remain in force. ADR 11.2 proposes field bindings in `match` and 12.1 proposes named constructor calls.
+In a `match` arm, `is Declined` narrows a named subject to `Declined` and `d: Declined` binds the complete record to `d`. Read fields through that value. A record binding such as `let Declined { reason } = d` is valid in the arm body. Reject `Declined { reason }` in pattern position, including inside a product pattern. See [ADR 11.2](design-decisions.md#adr-112--defer-record-destructuring-in-match-patterns).
+
+> **Open.** Brace construction remains in force. ADR 12.1 proposes named constructor calls.
 
 ### 4.6 Durability and transfer
 
@@ -733,6 +735,8 @@ fn fetchBatch(urls: [String]): [HttpResponse | Failure] {
 ```
 
 ## 12. Out of scope in v0.1
+
+Record destructuring in `match` patterns is deferred (§4.5). Use the arm body for field access and conditions.
 
 Lazy or bounded creation of mapped handles remains outside v0.1. The dispatch limit (§6.10) applies after list construction. A shared concurrency limit across independent compensation handlers is deferred. A handler can limit the actions it creates (§6.9).
 
