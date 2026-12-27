@@ -223,7 +223,10 @@ For `ActionCanceled`, `reason.code` records the request that took effect.
 | `"parent"` | Cancellation propagated from a parent execution |
 | `"owner"` | The owning execution closed as `Failed`, `Canceled` or `Panicked` with outstanding work, or released a local timer or receive |
 
-Cancellation is best effort. A result recorded first remains authoritative.
+An action still waiting for a [dispatch slot](relang-spec-v0.1-canonique.md#610-limiting-action-dispatch)
+can be withdrawn before it starts. Record `ActionCanceled` and prevent a
+later send. Cancellation of dispatched work is best effort. A result
+recorded first remains authoritative.
 A cancellation request cannot undo a remote side effect. If a dispatched
 action has an uncertain outcome, apply the recovery rules in the
 [canonical specification](relang-spec-v0.1-canonique.md) before reporting
@@ -332,8 +335,15 @@ For `await (a or b or c)`:
 If one branch succeeds:
 
 1. the language result is the winner value,
-2. pending losers keep running and may still satisfy other expressions,
+2. queued and active losers may still satisfy other expressions,
 3. later loser outcomes do not alter the language result.
+
+When the source type is visible, `race.selected()` exposes the recursive
+sources of that success. Any [`earliest` selection](relang-spec-v0.1-canonique.md#68-selecting-from-a-list)
+can win with `none` as soon as its threshold becomes impossible. A failed
+candidate contributes neither a value nor a source. Its failure remains
+available through the original handle and through a positional list wait.
+Impossibility introduces no new failure variant.
 
 A timer that wins produces its `Timestamp`. An earlier failed branch cannot
 win a first-success race. If the task and timer both fail the result is
@@ -355,7 +365,7 @@ For `await (a and b)`:
 4. the first recorded branch failure resolves the join immediately and
    becomes its `cause`.
 
-Pending siblings keep running. Await an original handle to obtain its
+Pending siblings may still start or finish. Await an original handle for its
 eventual outcome, or call `cancel()` on the composite to request cancellation
 of its pending work. Late resolution cannot replace the recorded `AndFailed`. As in §4.5, resolving the join cannot resume
 workflow code while the owner is suspended for reconciliation.

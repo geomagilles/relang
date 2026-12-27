@@ -259,13 +259,53 @@ class SpecificationGrammarTest {
     }
 
     @Test
-    void parseCollectionAwaitAsMemberCall() {
-        for (var source : List.of("tasks.await()", "tasks.await(2) { it.isSucceeded() }",
+    void parseSelectionBeforeAwaitAndCatch() {
+        for (var source : List.of("await tasks", "await tasks.earliest()", "tasks.earliest(2)",
+                "tasks.earliest { it.isSucceeded() }", "quorum.selected() == deadline",
+                "tasks.earliest(2) { it.isSucceeded() } or timer(24h)")) {
+            assertEquals(1, statements(source).statement().size(), source);
+        }
+        var tree = statements("await tasks.earliest(2) { it.isSucceeded() } catch return");
+        assertEquals(1, tree.statement().size());
+        var expression = tree.statement(0).expr();
+        assertEquals("awaittasks.earliest(2){it.isSucceeded()}", expression.prefixExpr().getText());
+        assertEquals("catchreturn", expression.catchClause(0).getText());
+    }
+
+    @Test
+    void applyDispatchLimitBeforeSelectionAndAwait() {
+        var chain = statements("""
+                await customers.map { fetchInvoices(it.id) }
+                    .concurrency(3)
+                    .earliest(5) catch return
+                """);
+        assertEquals(1, chain.statement().size());
+        var expression = chain.statement(0).expr();
+        assertEquals("customers.map{fetchInvoices(it.id)}.concurrency(3).earliest(5)",
+                expression.prefixExpr().prefixExpr().coalesce().getText());
+        assertEquals("catchreturn", expression.catchClause(0).getText());
+        assertEquals(List.of(".concurrency", "(3)"), suffixes("[a or b, c or d, e or f].concurrency(3)"));
+    }
+
+    @Test
+    void parseResultAndSourceTypeArguments() {
+        checkSyntax("""
+                fn race(a: Awaitable<A, *A>, b: Awaitable<B, *B>,
+                        c: Awaitable<C, *C>, d: Awaitable<D, *D>):
+                        Awaitable<A | (B & (C | D)), *A | (*B & (*C | *D))> {
+                    return a or (b and (c or d))
+                }
+                """, "program");
+        for (var type : List.of("Awaitable", "Awaitable<T>", "Awaitable<T, S, U>")) {
+            checkSyntax("fn bad(x: " + type + ") = x", "reject");
+        }
+    }
+
+    @Test
+    void rejectFormerCollectionAwait() {
+        for (var source : List.of("tasks.await()", "tasks.await(2)", "tasks.await(2) { it.isSucceeded() }",
                 "tasks.await { it.isSucceeded() }", "[a, b].await(1)[0]", "tasks?.await(1)")) {
-            var tree = statements(source);
-            assertEquals(1, tree.statement().size(), source);
-            assertEquals(1, Trees.findAllRuleNodes(tree, ReLangV01Parser.RULE_expr).stream()
-                    .filter(node -> node.getText().equals(tree.statement(0).getText())).count(), source);
+            checkSyntax("fn bad() = " + source, "reject");
         }
     }
 

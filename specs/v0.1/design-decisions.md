@@ -4,9 +4,9 @@ This record distinguishes two sources of decisions against draft `5695d27`.
 The [integration status](#integration-status) maps each validated decision to
 the v0.1 specification and identifies remaining questions.
 
-- **User-validated** — ADRs 1 through 8.3 record the choices confirmed in
-  discussion. For 3c.3, the confirmed choice was to defer repair after panic.
-- **Proposed by Codex** — [ADRs 8.4 through 15.3](#proposed-decisions) give
+- **User-validated** — ADRs 1 through 8.4 record the choices confirmed in
+  discussion, including the deferral of repair after panic (3c.3).
+- **Proposed by Codex** — [ADRs 8.5 through 15.3](#proposed-decisions) give
   concrete recommendations for the remaining topics. These proposals have
   not received user approval. Each ADR carries its own status.
 
@@ -29,11 +29,11 @@ discussion, with suffixes to distinguish related choices.
 |---|---|
 | [1 and 2. Bindings and suspension](#1-and-2-bindings-and-suspension) | [1](#adr-1--make-reassignment-visible) · [2](#adr-2--infer-suspension-across-calls) |
 | [3. Failures and panics](#3-failures-and-panics) | [3a](#adr-3a--separate-propagation-from-optional-unwrapping) · [3b](#adr-3b--include-recoverable-failures-in-function-return-types) · [3b.1](#adr-3b1--use-prefix-notation-for-fallible-types) · [3b.2](#adr-3b2--handle-failures-locally-with-catch) · [3b.3](#adr-3b3--propagate-failures-with-catch-return) · [3c.1](#adr-3c1--distinguish-an-operation-failure-from-a-local-panic) · [3c.2](#adr-3c2--use-strict-operations-by-default) · [3c.2.1](#adr-3c21--attach-optionality-to-a-specific-operation) · [3c.2.2](#adr-3c22--accept-optional-operands-and-evaluate-eagerly) · [3c.2.3](#adr-3c23--use-suffixes-on-operators-and-closing-brackets) · [3c.2.4](#adr-3c24--pair-strict-and-optional-casts) · [3c.2.5](#adr-3c25--keep-panic-implicit-in-v01) · [3c.2.6](#adr-3c26--preserve-optional-member-navigation) · [3c.3](#adr-3c3--defer-repair-after-a-panic) · [3c.4](#adr-3c4--represent-a-child-panic-as-functionpanicked) · [3c.5](#adr-3c5--make-all-four-terminal-states-final-immediately) |
-| [4. Coordination](#4-coordination) | [4.1](#adr-41--retain-infix-composition-and-use-ordinary-control-flow-for-selection) · [4.2](#adr-42--select-original-handles-and-compare-logical-identities) · [4.3](#adr-43--guarantee-the-count-or-return-none) · [4.4](#adr-44--separate-selection-from-cancellation) · [4.5](#adr-45--remove-implicit-cancellation-from-compositions) · [4.6](#adr-46--cancel-reachable-primitive-work-through-a-composite) · [4.7](#adr-47--deduplicate-by-logical-identity) · [4.8](#adr-48--preserve-durable-completion-order-and-consistent-prefixes) · [4.9](#adr-49--restrict-selection-predicates-to-stable-observations) · [4.9a](#adr-49a--infer-purity-without-a-function-type-modifier) |
+| [4. Coordination](#4-coordination) | [4.1](#adr-41--retain-infix-composition-and-use-ordinary-control-flow-for-selection) · [4.2](#adr-42--select-original-handles-and-compare-logical-identities) · [4.3](#adr-43--guarantee-the-count-or-return-none) · [4.4](#adr-44--separate-selection-from-cancellation) · [4.5](#adr-45--remove-implicit-cancellation-from-compositions) · [4.6](#adr-46--cancel-reachable-primitive-work-through-a-composite) · [4.7](#adr-47--deduplicate-by-logical-identity) · [4.8](#adr-48--preserve-durable-completion-order-and-consistent-prefixes) · [4.9](#adr-49--restrict-selection-predicates-to-stable-observations) · [4.9a](#adr-49a--infer-purity-without-a-function-type-modifier) · [4.10](#adr-410--type-awaitables-by-result-and-source) · [4.11](#adr-411--compose-temporal-selections-with-earliest) · [4.12](#adr-412--inspect-recursive-sources-with-selected) |
 | [5 and 6. Discarding results and owning work](#5-and-6-discarding-results-and-owning-work) | [5.1](#adr-51--permit-fire-and-forget-calls) · [5.2](#adr-52--permit-silent-discard-of-recoverable-failures) · [6.1](#adr-61--keep-ownership-at-execution-level) · [6.2](#adr-62--let-existing-work-survive-successful-completion) |
 | [6. Compensation](#6-compensation) | [6.3](#adr-63--register-compensation-on-the-original-handle) · [6.4](#adr-64--preserve-the-original-failure-when-compensating) · [6.5](#adr-65--compensate-successful-effects-throughout-a-composition) · [6.6](#adr-66--preserve-the-winning-path-when-compensating-losers) · [6.7](#adr-67--compensate-in-parallel-and-sequence-calls-explicitly) · [6.8](#adr-68--resume-compensation-under-its-original-identity) |
 | [7. Awaitable metadata and failure causes](#7-awaitable-metadata-and-failure-causes) | [7.1](#adr-71--expose-identity-and-creation-time-on-every-handle) · [7.2](#adr-72--remove-awaitables-from-the-public-interface) · [7.3](#adr-73--preserve-the-causal-structure-of-composite-failures) |
-| [8. Bounded concurrency](#8-bounded-concurrency) | [8.1](#adr-81--add-a-dedicated-bounded-collection-operation) · [8.2a](#adr-82a--name-the-operation-mapawait-and-make-concurrency-optional) · [8.2b](#adr-82b--return-completed-handles) · [8.3](#adr-83--order-by-completion-and-deduplicate-by-identity) |
+| [8. Collection concurrency](#8-collection-concurrency) | [8.1](#adr-81--preserve-input-positions-for-mapped-requests) · [8.2](#adr-82--limit-dispatch-across-distinct-actions) · [8.3](#adr-83--refill-slots-after-evaluating-the-wait) · [8.4](#adr-84--freeze-dispatch-limits-at-commit) |
 
 **Revisions that affect other records**
 
@@ -43,8 +43,19 @@ discussion, with suffixes to distinguish related choices.
   `catch return`. The two local forms of `catch` in 3b.2 remain available.
 - The final operator spelling puts `?` after the operator, including the closing
   bracket of a list access. The earlier prefix convention was withdrawn.
-- A collection can select the original handles and compare them by identity.
-  This removed the need for the proposed `and { ... }` and `or { ... }` blocks.
+- **R3 closed.** [4.10](#adr-410--type-awaitables-by-result-and-source),
+  [4.11](#adr-411--compose-temporal-selections-with-earliest) and
+  [4.12](#adr-412--inspect-recursive-sources-with-selected) replace the
+  suspending collection method in 4.1–4.9a. A quorum can race a
+  deadline directly. Every `earliest` form requires the full number of
+  qualifying successes. `await` and `selected()` give aligned values and
+  recursive sources, or both give `none` on impossibility. Positional
+  `await tasks` retains failures.
+- **R4 closed.** [8.1–8.4](#8-collection-concurrency) separate positional
+  results from dispatch. `await customers.map { fetchInvoices(it.id) }.concurrency(3)`
+  keeps one outcome per customer while at most three distinct external
+  actions are active. A terminal outcome frees a slot. Evaluate the wait
+  and let any resumed caller cancel work before filling that slot.
 - **R1 closed.** ADRs [2](#adr-2--infer-suspension-across-calls) and
   [4.4](#adr-44--separate-selection-from-cancellation) put event delivery,
   resumption and explicit withdrawal of a pending receive in one transaction
@@ -102,7 +113,7 @@ call graph. Requiring `await` on all such calls would also give it two meanings.
 
 **Decision.** Infer the ability to suspend transitively and show it through LSP
 hints. An ordinary call can suspend. Reserve prefix `await` for observing an
-awaitable. There is no source-level `sync` or `suspend` declaration.
+awaitable or a list of awaitables (4.11). There is no source-level `sync` or `suspend` declaration.
 
 ```relang
 fn load(url: String): !HttpResponse {
@@ -140,8 +151,12 @@ it suspends again or terminates. Commit consumption, coordination decisions,
 new commands, cancellations and the resulting state in one transaction.
 Only then can another event be applied, even if both were already queued.
 An inline return or an `await` of a resolved handle lets execution continue
-in the same transaction. A wait inside a helper, selection, `mapAwait` or
-compensation can end it.
+in the same transaction. Calling `earliest`, `selected` or `concurrency`
+never suspends. A dispatch limit commits with all the commands it covers.
+Check the wait and any resumed caller's cancellations before committing
+replacement dispatches. A pending wait still permits refill (8.3).
+Awaiting a pending selection or suspending inside a helper or compensation
+call can end the transaction.
 
 **Recovery.** A crash before commit leaves the input event available for
 another attempt from the previous checkpoint. After commit, reuse the saved
@@ -587,8 +602,9 @@ by the caller. An invalid strict operation still panics locally.
 
 **Example.** A review that legitimately lacks enough approvals can return
 `none`. A caller with an independent guarantee can use
-`(reviews.await(2) { it.isSucceeded })!`. A violation of that guarantee panics
-in the caller. The selection itself retains its ordinary contract.
+`(await reviews.earliest(2) { it.data()?.approved ?? false } catch return)!`.
+A violation of that guarantee panics in the caller. The selection itself
+retains its ordinary contract.
 
 ### ADR 3c.2.6 — Preserve optional member navigation
 
@@ -711,34 +727,39 @@ would cover branching but would be awkward to use as an operand of a larger
 composition.
 
 **Decision.** Keep infix `and` and `or`. Both evaluate their operands and
-produce a new handle without waiting for the result. For selection, use
-collection `.await()` and ordinary control flow.
+produce a new handle without waiting for the result. `earliest` also
+produces a handle. Use ordinary control flow after `await` and keep the
+handle to inspect its sources. For primitive operands the types are as
+follows (4.10–4.12).
 
 | Expression | Type | Resolution |
 |---|---|---|
-| `a and b` | `*(A & B)` | Both successes in source order, or the first failure produces `AndFailed`. |
-| `a or b` | `*(A \| B)` | First success, or `OrFailed` when every operand fails. |
+| `a and b` | `Awaitable<A & B, *A & *B>` | Both successes in source order, or the first failure produces `AndFailed`. |
+| `a or b` | `Awaitable<A \| B, *A \| *B>` | First success, or `OrFailed` when every operand fails. |
 
-```relang
+```relang statements
 let user = primaryUser or backupUser
 let stock = primaryStock or backupStock
 let order = user and stock
 let deadline = timer(30s)
-let first = [order, deadline].await(1)[0]
-if first == order {
-    let (customer & inventory) = await order catch return
-    return prepare(customer, inventory)
+let race = order or deadline
+await race catch return
+if race.selected() == deadline {
+    return Timeout
 }
-await deadline catch return  // A canceled timer also counts as resolved.
-return Timeout
+let (customer & inventory) = await order catch return
+return prepare(customer, inventory)
 ```
 
-**Alternatives.** The discussion first accepted handler blocks such as
+The second observation reuses the successful order and its precise type.
+A failed order alone leaves the timer in contention. Both `or` and
+`earliest(1)` wait for a success while one remains possible (4.2).
+
+**Alternatives.** Handler blocks such as
 `or { result = await a -> handleA(result) ... }` and a corresponding `and`
-block. Once selection returned original handles and `==` identified them, the
-blocks repeated control flow already available through `if` and `match`.
-Removing infix composition as well would lose typed heterogeneous products and
-the ability to race a whole subgraph against a timer.
+block duplicate branching already available through `if` and `match`.
+Infix composition keeps typed heterogeneous products and lets the caller
+race a whole subgraph against a timer.
 
 **Sequential fallback.** Compare these two alternatives. The race starts
 both operations. The fallback starts the backup only after the primary fails.
@@ -759,34 +780,39 @@ branches. A single winning value cannot identify every effect (6.5–6.6).
 **Status — User-validated.**
 
 **Problem.** Both `primary` and `backup` can return identical data. Extracting a
-value immediately discards which operation supplied it. The difference between
-first success and first completion also matters for timeouts.
+value immediately discards which operation supplied it. By the time the
+caller inspects the handles, both may have succeeded.
 
-**Decision.** For `task: *T`, prefix `await task` yields `!T` (3b.1). Collection
-`tasks.await(k)` is itself suspending and returns resolved handles. Awaiting a
-selected handle reuses its outcome immediately. Apply `catch` to that outcome.
-Neither the handle nor the list of selected handles is itself fallible.
+**Decision.** Prefix `await` always yields outcomes. For `task: *T` it
+yields `!T` (3b.1). For a list it preserves all input positions (4.11).
+Keep the composite to read its successful sources with `selected()` (4.12).
 
-```relang
-let winner = [primary, backup].await(1)[0]
-if winner == primary {
-    return handlePrimary(await primary)
+```relang statements
+let race = primary or backup
+let value = await race catch return
+if race.selected() == primary {
+    return handlePrimary(value)
 }
-return handleBackup(await backup)
+return handleBackup(value)
 ```
 
-| Event sequence | `task or deadline` | `[task, deadline].await(1)` |
+| Event sequence | `await (a or b)` | `await [a, b].earliest(1) catch return` |
 |---|---|---|
-| Task succeeds first | Task value | Original task handle in a list |
-| Task fails, then timer succeeds | Timer value | Failed task handle as soon as it resolves |
-| Both fail | `OrFailed` | First failed handle |
+| A succeeds first | A's value | `[valueA]` |
+| A fails, then B succeeds | B's value | `[valueB]` |
+| Both fail, A first | `OrFailed` | `none` |
 
-**Why this API.** `xor` suggests exclusivity. `or(true)` hides the policy.
-Separate names such as `onFirstSuccess` and `onFirstComplete` leave the next
-question of two successes out of four. A count and predicate cover all three.
-A `QuorumResult` wrapper was unnecessary because the caller already has the
-input handles. Putting prefix `await` before `tasks.until(...)` suggested that
-it would extract outcomes. A suspending method fits ADR 2.
+Both operations choose the first success. A race returns its value or
+preserves the causes of total failure (7.3). A selection returns a list
+or reports that the requested count is unreachable (4.3). The sources
+for a B win are `b` and `[b]`, respectively. A failure by A alone decides
+neither wait.
+
+**Alternatives.** `xor` suggests exclusivity and `or(true)` hides which
+policy the flag selects. `onFirstSuccess` and `onFirstComplete` cover
+one result each. A count and predicate also handle two successes out
+of four. The caller can inspect the resulting handle directly, without
+a separate `QuorumResult` wrapper.
 
 **Identity.** Use `==` and `!=` across aliases, collection extraction and
 recovery. Persist the operation identity independently of the object in memory.
@@ -815,23 +841,28 @@ identify a branch when both produce the same value.
 only three approve. A workflow waiting for four approvals needs to distinguish
 an impossible business condition from an invalid request.
 
-**Decision.** The built-in has two forms. In both, omitting `count` means all
-distinct inputs. An explicit predicate makes the return type optional.
+**Decision.** Require exactly `count` qualifying successes in every form
+of `earliest`. Omit the count to require all distinct inputs. Only a
+successful handle can qualify. A predicate can further restrict those
+successes (4.9). Failed and effectively canceled inputs use up a chance
+to meet the threshold without contributing a value or a source.
 
-```text
-[*T].await(count: Int)                            -> [*T]
-[*T].await(count: Int, predicate: (*T) -> Bool)   -> [*T]?
+```relang statements
+let all = tasks.earliest()
+let first = tasks.earliest(1)
+let successes = tasks.earliest(4)
+let unanimous = reviews.earliest { it.data()?.approved ?? false }
 ```
 
-```relang
-let all = tasks.await()
-let first = tasks.await(1)
-let successes = tasks.await(4) { it.isSucceeded }
-let unanimous = reviews.await { it.data?.approved ?? false }
-```
+Resolve with the first `count` matches in durable order. Resolve with
+`none` as soon as `matches + untested < count`. Count each distinct
+untested candidate once, including a resolution already available but
+still awaiting its turn in the durable order. Otherwise keep waiting.
+For `earliest()`, the first failed input makes the target impossible.
+For `unanimous`, a single successful review declining approval does too.
 
-**Worked case.** For `tasks.await(4) { it.isSucceeded }`, each pending task
-can contribute at most one more success.
+**Worked case.** For `successes` above, each pending task can contribute
+at most one more success.
 
 | Recorded event | Matches | Pending | Maximum possible matches | Decision |
 |---|---:|---:|---:|---|
@@ -839,19 +870,34 @@ can contribute at most one more success.
 | A succeeds | 1 | 4 | 5 | Wait |
 | B fails | 1 | 3 | 4 | Wait |
 | C succeeds | 2 | 2 | 4 | Wait |
-| D fails | 2 | 1 | 3 | Return `none` immediately |
+| D fails | 2 | 1 | 3 | Resolve successfully with `none` immediately |
 
 E remains pending. Even a later success cannot change the recorded decision.
-For a matching selection, commit exactly `count` original handles. A short
-list could be mistaken for success. Waiting for E could block indefinitely.
-A new `ThresholdUnreachable` failure or an automatic panic would classify a
-legitimate lack of approvals as an execution problem.
+Both `await successes` and `successes.selected()` give `none`. The handle
+itself succeeded, so `successes.isSucceeded()` is true. The caller can
+inspect the original handles without waiting for E.
+
+```relang statements
+let values = await successes catch return
+if values == none {
+    let failures = tasks.filter { it.isFailed() }
+    let completed = tasks.filter { it.isSucceeded() }
+    reportInsufficientResults(failures, completed)
+}
+```
+
+**Why no partial list?** Returning the two matches above would require
+every caller to check the length before acting. A partial list at the
+decision could also omit E forever. Waiting for all possible matches
+would delay a known decision, possibly indefinitely. Use the original
+handles for a current view or `await tasks` for a complete one. A new
+`ThresholdUnreachable` failure or a panic would classify a legitimate
+lack of approvals as an execution problem.
 
 **Limits.** A negative count or a count above the distinct input size violates
-the call contract and panics. Zero returns `[]` even on empty input. A caller
+the call contract and panics. Zero resolves to `[]` even on empty input. A caller
 that can prove success independently may force the result with
-`(tasks.await(4) { it.isSucceeded })!`. For exhaustive partial results, wait for
-all tasks and filter the completed list.
+`(await successes catch return)!`.
 
 ### ADR 4.4 — Separate selection from cancellation
 
@@ -860,15 +906,17 @@ all tasks and filter the completed list.
 **Problem.** Automatic cleanup suits a race between redundant requests. It
 breaks progressive processing, where the caller still needs the remaining tasks.
 
-```relang
-let preview = tasks.await(1)
-displayPreview(preview)
-let complete = tasks.await()
+```relang statements
+let preview = await tasks.earliest(1) catch return
+if preview != none {
+    displayPreview(preview![0])
+}
+let complete = await tasks
 displayResults(complete)
 ```
 
-**Decision.** Selection leaves pending work running on both success and
-impossibility. Use `task.cancel()` or `tasks.cancel()` explicitly. A resolved
+**Decision.** Selection preserves queued and active work on both success
+and impossibility. Use `task.cancel()` or `tasks.cancel()` explicitly. A resolved
 primitive keeps its result.
 
 **R1 closed — explicit withdrawal before the next suspension.** A dispatcher
@@ -902,7 +950,7 @@ Suppose the runtime processes `ExpressCanceled` first and Alice's
 A crash between the race decision and `expressDriver.cancel()` rolls back
 the whole second transaction. Recovery processes the cancellation again
 before matching Alice. A crash after commit restores the withdrawal. The
-same rule applies to `let winner = waits.await(1)[0]` followed by
+same rule applies to `let first = await waits.earliest(1) catch return` followed by
 `waits.cancel()`. No `cancelRemaining` option or new race operator is needed.
 
 The dispatcher can also name the express race and cancel through its
@@ -915,6 +963,10 @@ let first = await express catch return
 express.cancel()
 let second = await standard catch return
 ```
+
+This ordering also applies to a free dispatch slot. If a selection wakes
+the caller and it immediately calls `tasks.cancel()`, no waiting action
+from that list can take the slot first (8.3).
 
 **Limit.** The guarantee applies when the decision wakes the caller. A race
 can also resolve while the caller waits for unrelated work. If the caller
@@ -940,7 +992,10 @@ let context = b and c
 
 **Decision.** If `a` succeeds, `user` resolves and `b` may still satisfy
 `context`. If `c` fails, `context` resolves to `AndFailed` and `b` can still
-win `user`. Neither decision requests cancellation or compensation.
+win `user`. Likewise, `[a, b].earliest(1)` can resolve while `b` is pending.
+None of these decisions requests cancellation or compensation.
+An action waiting for a concurrency slot remains eligible even if another
+branch has already won (8.2–8.3).
 When a decision wakes the caller, it can explicitly withdraw a pending
 receive before the next event is processed (4.4).
 If `b` has a handler, `user.compensateLosers()` can then affect `context`
@@ -968,11 +1023,13 @@ let result = await order
 order.cancel()
 ```
 
-**Decision.** Traverse the entire graph, including resolved composites.
+**Decision.** Traverse the entire graph, including resolved composites
+and every input to `earliest`, even after a threshold becomes impossible.
 Record one cancellation request per distinct pending primitive. Commit the
 requests together with the continuation (2). A pending local receive is
-withdrawn before the next match (4.4). Cancellation of external work remains
-best effort. Repetition is idempotent. Shared operands may affect other
+withdrawn before the next match (4.4). Remove a waiting action from
+its dispatch queue before filling any slot (8.3). Cancellation of work
+already sent remains best effort. Repetition is idempotent. Shared operands may affect other
 consumers, as in 4.5.
 
 **Alternatives.** Canceling only the composite would leave its work running.
@@ -1000,16 +1057,19 @@ successes that raced with cancellation (6.5).
 **Problem.** In `[alice, alice, bob]`, two slots refer to the same approval.
 Counting occurrences could satisfy a two-person threshold with one response.
 
-**Decision.** Count each logical handle once, retaining its first position for
-tie-breaking. Apply this to selection and to the final result of `mapAwait`.
-Ordinary lists retain duplicates. Compensation also uses logical identity,
+**Decision.** For `earliest`, count each logical handle once, retaining its
+first position for tie-breaking. Ordinary lists, `map` and positional
+`await` preserve repeated positions. A dispatch group counts each distinct
+reachable action once, even through different composites (8.2).
+Compensation also uses logical identity,
 including across overlapping graphs and repeated calls (6.8).
 
 ```relang
 let reviews = [alice, alice, bob]
-let both = reviews.await(2) { it.data?.approved ?? false }
-let all = reviews.await()   // Two distinct handles
-reviews.await(3)            // Panic. Only two identities exist.
+let both = reviews.earliest(2) { it.data()?.approved ?? false }
+let temporal = await reviews.earliest() catch return  // Two successes or none
+let positional = await reviews                       // Three outcomes
+reviews.earliest(3)                                  // Panic at construction
 ```
 
 **Why.** Rejecting duplicates outright would require defensive deduplication
@@ -1023,31 +1083,38 @@ business identities.
 
 **Status — User-validated.**
 
-**Problem.** With inputs `[a, b, c]` resolving in order C, A, B, the first two
+**Problem.** With inputs `[a, b, c]` succeeding in order C, A, B, the first two
 could be returned as `[a, c]` in input order or `[c, a]` in completion order.
 
 **Decision.** Use durable resolution order, including for handles already
 resolved at the time of the call. For a shared durable transition, break ties
 by first input position. Preserve the order across checkpoint and recovery.
 
-```relang
+```relang statements
 let tasks = [a, a, b, c]
-let one = tasks.await(1)       // [c]
-let two = tasks.await(2)       // [c, a]
-let three = tasks.await(3)     // [c, a, b]
-let all = tasks.await()        // [c, a, b]
+let first = tasks.earliest(1)
+let two = tasks.earliest(2)
+let all = tasks.earliest()
+let oneValue = await first catch return    // [valueC]
+let twoValues = await two catch return     // [valueC, valueA]
+let values = await all catch return        // [valueC, valueA, valueB]
+let sources = all.selected()               // [c, a, b] on success of all three
+let byPosition = await tasks               // [valueA, valueA, valueB, valueC]
 ```
 
-**Why.** With identical inputs, predicates and captures, every successful
-smaller selection is a prefix of each larger one. Sorting each subset by
+**Why.** For identical inputs, predicates and captures, if both thresholds
+are met, the smaller value and source lists are prefixes of the larger
+ones. A larger threshold can instead become impossible and yield `none`.
+For example, if B fails before C and A succeed, `all` immediately decides
+`none` and `two` can still select `[c, a]`. Sorting each subset by
 input position could move C behind A as the threshold grows. Returning input
-order only for `await()` would make it disagree with an explicit full count.
+order only for `earliest()` would make it disagree with an explicit full count.
 
 **Recovery.** The [resolution timestamp](relang-lifecycle-proposal.md#2-read-only-inspection)
 is useful for diagnostics. Two separate transitions can share the same timestamp.
 Sorting by `resolvedAt()` alone cannot recover their order. A checkpoint must
-preserve enough information to distinguish them. For input order, iterate the
-original collection after waiting. `tasks.await().compensate()` delays
+preserve enough information to distinguish them. To process input positions,
+use `await tasks`. Waiting this way before calling `tasks.compensate()` delays
 compensation until every handle resolves. `tasks.compensate()` can request
 cancellation and start correcting successes immediately (6.7).
 
@@ -1061,8 +1128,8 @@ then depend on timing or on how far the runtime got before a crash.
 
 ```relang
 let minimum = 80
-let approved = reviews.await(2) {
-    it.isSucceeded and it.data!.approved and it.data!.score >= minimum
+let approved = reviews.earliest(2) {
+    it.data()!.approved and it.data()!.score >= minimum
 }
 ```
 
@@ -1070,14 +1137,19 @@ let approved = reviews.await(2) {
 immutable captured data and pure named helpers. Reject mutation of external
 state, creation of operations and reads of changing state. Registering a
 compensation changes the operation even if the handler never runs (6.3).
-It is therefore forbidden in a predicate. Reading the resolved candidate's
+Configuring `concurrency` changes dispatch policy (8.2). Both operations
+are forbidden in a predicate. Reading the resolved candidate's
 outcome is safe, including when it resolves in the current transaction.
 An immutable binding to another pending handle does not
 make its changing status safe to read.
 
 **Execution contract**
 
-1. Evaluate only resolved handles.
+1. Save immutable captures at construction. The predicate can outlive
+   its defining helper. Invoke it only on successful candidate handles.
+   Failed and effectively canceled handles count as misses without a call.
+   A cancellation request alone leaves the candidate pending. A successful
+   optional payload can be `none`, so test success by status (4.12).
 2. Commit at most one vote per logical handle per selection. Restore committed
    votes on recovery. Uncommitted pure computation may repeat.
 3. Visit in durable resolution order and stop on success or impossibility.
@@ -1101,8 +1173,8 @@ fn qualifies(review: Review): Bool {
     return review.approved and review.score >= 80
 }
 
-let winners = reviews.await(2) {
-    it.isSucceeded and qualifies(it.data!)
+let quorum = reviews.earliest(2) {
+    qualifies(it.data()!)
 }
 ```
 
@@ -1117,6 +1189,369 @@ would help user-defined higher-order functions. Both can wait while v0.1
 limits lambdas to [built-in operations](relang-lambdas-proposal.md).
 A cost of inference is that changing a helper may surface a diagnostic at
 a distant use site. Diagnostics should explain the call path.
+
+### ADR 4.10 — Type awaitables by result and source
+
+**Status — User-validated.**
+
+**Problem.** Two providers return the same `Profile`. One caller only
+needs the profile. Another needs the provider that supplied it, even
+after passing the race through a helper or extracting it from a list.
+The result type alone cannot tell the compiler what to return. A single
+worker producing `A & B` has one source, whereas joining two primitive
+requests with `a and b` has two.
+
+**Decision.** Give an awaitable two independent static parameters.
+`Awaitable<T, S>` describes a successful value of type `T` and the shape
+`S` of the original handles that contributed to it. A selection makes the
+whole source list optional (4.12). The two parameters are part of a
+built-in type, like the parameters of `Map<K, V>`. This introduces
+no user-defined generic functions or types.
+
+```text
+h: Awaitable<T, S>
+await h         -> !T
+h.selected()    -> S?
+```
+
+`*T` is the short form when only the result type matters. Think of it as
+`Awaitable<T, _>` with the source hidden. The underscore is explanatory
+notation. There is no wildcard to write in source. In particular, `*T`
+cannot promise that the selected source is itself a `*T`. This distinction
+also makes the type of a primitive finite.
+
+| Construction | Inferred type |
+|---|---|
+| Primitive action, child, timer or receive producing `T` | `Awaitable<T, *T>` |
+| `x and y` for `x: Awaitable<A, P>`, `y: Awaitable<B, Q>` | `Awaitable<A & B, P & Q>` |
+| `x or y` for the same operands | `Awaitable<A \| B, P \| Q>` |
+| Any `earliest` form on `tasks: [Awaitable<T, S>]` | `Awaitable<[T]?, [S]?>` |
+
+Normalize unions and products by the usual type rules on each side.
+For example `primary or backup` with two primitive profile requests has
+type `Awaitable<Profile, *Profile>`. The type can collapse the duplicate
+alternatives. The runtime still distinguishes both request IDs.
+
+**What crosses a function boundary.** Inference retains both parameters
+through aliases, homogeneous lists, element access and inferred returns.
+A function can publish the full contract explicitly. Only ordinary inline
+calls can pass these handles within the execution (6.1).
+
+```relang program
+fn choose(a: Awaitable<Profile, *Profile>,
+          b: Awaitable<Profile, *Profile>): Awaitable<Profile, *Profile> {
+    return a or b
+}
+```
+
+```relang statements
+let primary = fetchPrimary(id)
+let backup = fetchBackup(id)
+let request = choose(primary, backup)
+let same = [request][0]
+let simple: *Profile = same
+let profile = await simple catch return
+let provider = same.selected()       // (*Profile)?
+// simple.selected()                 // Static error, source hidden
+```
+
+An explicit `*T` parameter, binding or return type, an element type `[*T]`
+or a merge that loses the source contract hides `S` on that path. The
+composite still has its ordinary result type. If any operand needed for
+the recursive selection lacks a source contract, the composite also
+exposes only its result. For example `[*Review]` still supports
+`earliest(2)`, yielding `*([Review]?)`. To expose the selected reviewers,
+accept `[Awaitable<Review, *Review>]` instead. Hiding the source never
+changes identity, metadata, cancellation, compensation or saved state.
+The original precise alias remains usable. A cast or an expected result
+at the call to `selected()` cannot reconstruct the missing guarantee.
+
+**Why carry the type here?** With a generic method such as
+`*T.selected<S>() -> S?` the caller could
+ask for an arbitrary `S`. A bare `let chosen = request.selected()` provides
+no constraint on that parameter. Tracking the syntax of the initializer
+would make refactoring into a helper change what the caller can express.
+An erased handle, a cast to `[*Profile]` or a wrapper with a branch index
+moves a statically known relation into application code. Carrying `S` lets
+the compiler infer the observation directly from its receiver. The cost is
+a longer signature only where the function promises source inspection.
+
+### ADR 4.11 — Compose temporal selections with earliest
+
+**Status — User-validated.**
+
+**Problem (R3).** A purchase needs two approvals from three reviewers within
+24 hours. Previously the collection method suspended and returned a list
+of handles or `none`. By the time the caller could build an `or`, it had
+already waited for a quorum decision. Creating the timer first could arm
+it at that wait, but firing it could not wake a continuation waiting only
+for reviews. The same problem arises when racing two independent quorums.
+
+**Decision.** Build a selection handle synchronously, just like `and` and
+`or`. Prefix `await` is the point at which the caller asks for outcomes.
+Every form of `earliest` has the same result and source types.
+
+```text
+tasks: [Awaitable<T, S>]
+await tasks                       -> [!T]
+tasks.earliest()                  -> Awaitable<[T]?, [S]?>
+tasks.earliest(k)                 -> Awaitable<[T]?, [S]?>
+tasks.earliest { predicate }      -> Awaitable<[T]?, [S]?>
+tasks.earliest(k) { predicate }   -> Awaitable<[T]?, [S]?>
+```
+
+| Expression | What the caller gets |
+|---|---|
+| `await tasks` | Every outcome in input order, including failures and repeated positions |
+| `await tasks.earliest()` | All distinct successes in durable resolution order, or `none` at the first failure |
+| `await tasks.earliest(k)` | The first `k` distinct successes in that order, or `none` as soon as fewer than `k` remain possible |
+| `await tasks.earliest { p(it) }` | All distinct successes in that order if every input qualifies, or `none` at the first failure or rejection |
+| `await tasks.earliest(k) { p(it) }` | The first `k` distinct successes satisfying `p`, or `none` as soon as that becomes impossible |
+
+- **Count.** `count: Int` defaults to the number of distinct input handles.
+  Validate it at construction (4.3). One match gives a one-element list.
+  Zero gives `[]` immediately for both values and sources, even on empty
+  input and without evaluating a predicate. Repeated aliases count once.
+- **Eligibility.** Each successful candidate qualifies by default. A
+  trailing predicate receives that handle and can reject it (4.9). Skip
+  the predicate for failures and effective cancellations. For example,
+  `earliest(2) { true }` behaves like `earliest(2)`. Neither can include
+  a failure among the selected values.
+- **Observation.** For any selection `s`, `await s` has type `![T]?` by
+  the ordinary rule for awaiting a handle. `await s catch return` leaves
+  `[T]?`. An unreachable threshold resolves successfully with `none`,
+  so it bypasses `catch`. Failed inputs remain inspectable through their
+  original handles. `await tasks` preserves those failures in their slots
+  and has no outer failure.
+- **Sources.** `s.selected()` has type `[S]?` after optional normalization.
+  Commit the values and recursive sources together, in the same order.
+  Both lists have exactly the requested length or both are absent (4.12).
+
+**Worked example.** Assume three distinct, privately owned review requests.
+The helper publishes its source type so the caller can compare the selected
+source of the whole race with the timer.
+
+```relang program
+fn approvals(reviews: [Awaitable<Review, *Review>]): Awaitable<[Review]?, [*Review]?> {
+    return reviews.earliest(2) { it.data()?.approved ?? false }
+}
+
+fn decide(reviews: [Awaitable<Review, *Review>]): !String {
+    let quorum = approvals(reviews)
+    let deadline = timer(24h)
+    let decision = quorum or deadline
+    let outcome = await decision catch return
+    decision.cancel()
+    if decision.selected() == deadline {
+        return "escalate"
+    }
+    if outcome == none {
+        return "impossible"
+    }
+    return "approved"
+}
+```
+
+For a caller that keeps the logic local, all types can be inferred.
+
+```relang statements
+let reviews = [askAlice(), askBob(), askCarol()]
+let deadline = timer(24h)
+let decision = reviews.earliest(2) { it.data()?.approved ?? false } or deadline
+let outcome = await decision catch return
+```
+
+Both versions give the following types when the three requests are
+primitive actions returning a `Review`.
+
+```text
+quorum               Awaitable<[Review]?, [*Review]?>
+deadline             Awaitable<Timestamp, *Timestamp>
+decision             Awaitable<[Review]? | Timestamp, [*Review]? | *Timestamp>
+outcome              [Review]? | Timestamp
+decision.selected()  ([*Review] | *Timestamp)?
+```
+
+The first suspension commits all queued requests, the timer and the wait
+for the race together (2). The predicate counts only successful approvals.
+The exact same code handles three different histories.
+
+| Events in durable order | `outcome` | `decision.selected()` | Return |
+|---|---|---|---|
+| C approves, A approves, B pending | `[reviewC, reviewA]` | `[c, a]` | `"approved"` |
+| A declines, B fails, C pending | `none` | `none` | `"impossible"` |
+| A approves, B declines, timer fires before C | Timer timestamp | `deadline` | `"escalate"` |
+
+Impossibility is a **successful decision**. It wins an `or` immediately.
+With `quorum and otherQuorum`, it contributes `none` in its position and
+the join still needs the other result. In `quorum or otherQuorum` the first
+decision wins, including impossibility. A policy that should keep trying
+until some group approves must handle that case explicitly. A failed
+timer alone cannot win `or` (4.2). If the deadline and decisive vote are
+both queued, whichever resolution commits first decides the race. Equal
+wall-clock timestamps cannot change that order (4.8).
+
+`decision.cancel()` is an explicit policy for these private inputs. It
+also reaches pending reviews behind an already resolved quorum (4.6).
+For shared reviews, omit it or cancel only work owned by this caller.
+Cancellation of local receives before the next suspension shares the
+decision's transaction (R1). Requests to external workers remain best effort.
+
+**Durability.** Building a selection records its inputs, count and immutable
+predicate captures, even when the helper returns before any vote. It neither
+dispatches commands nor introduces a barrier. Include earlier completions
+in durable order and process new ones as events arrive, even while the
+caller waits on another handle. A losing selection stays live. A checkpoint
+after one approval must restore that vote and the remaining candidates.
+A crash after the timer won must restore the timer's ID as the race source,
+even if a second approval is now available. Preserve completed selections,
+including `none` and `[]`, without rerunning committed votes (4.8–4.9).
+
+**Alternatives.** `first(2)` reads like taking a list prefix. `earliest(2)`
+makes time explicit. `upTo` suggests a short list, `atLeast` permits extra
+matches and `filter` says nothing about when to stop. A deadline parameter
+would solve only one race. A spawned helper adds a child lifecycle and
+cannot take the parent's live handles. Keeping a second suspending
+method alongside a composable selector would give two conventions for
+extracting results. The language needs one prefix `await` and ordinary
+handle composition. In `tasks.concurrency(3).earliest(5)`, up to three
+actions can run at once and five successes are required. An action
+waiting for a slot is still an untested candidate (8.2–8.3).
+
+### ADR 4.12 — Inspect recursive sources with selected
+
+**Status — User-validated.**
+
+**Problem.** The result of a race can be indistinguishable from another
+branch's result. The immediate winning operand might itself be a race or
+a join. A quorum may have resolved while the caller waited elsewhere.
+Callers need to identify the operations that supplied the committed result
+without a second wait, a cast or a walk of the coordination graph.
+
+**Decision.** `Awaitable<T, S>.selected() -> S?` is a read-only,
+non-suspending observation. Return `none` while pending or after failure.
+On success expose the committed sources according to the constructor.
+Repeated reads after resolution, including across recovery, give the same
+logical handles. Reading never starts, consumes or cancels work.
+
+| Successful construction | Selected sources |
+|---|---|
+| Primitive `a` | `a` itself, including when its successful data is `none` |
+| `x and y` | Product of the two recursive selections in operand order |
+| `x or y` | Recursive selection of the first successful operand |
+| Any `earliest` that meets its threshold | Exactly one recursive source per selected value, in the same order |
+| Any `earliest` whose threshold becomes impossible | `none`, even if some inputs already matched |
+
+**Nested race.** For primitive `a`, `b`, `c` and `d` producing `A`, `B`,
+`C` and `D`, respectively, the compiler works from the leaves upwards.
+
+```relang statements
+let inner = c or d
+let pair = b and inner
+let race = a or pair
+let outcome = await race
+let chosen = race.selected()
+```
+
+```text
+inner    Awaitable<C | D, *C | *D>
+pair     Awaitable<B & (C | D), *B & (*C | *D)>
+race     Awaitable<A | (B & (C | D)), *A | (*B & (*C | *D))>
+outcome  !(A | (B & (C | D)))
+chosen   (*A | (*B & (*C | *D)))?
+```
+
+If C succeeds, then A, then B, the pair was still pending when A won.
+`chosen` stays `a`. If B and C succeed before A, it is `(b & c)`.
+If D wins the inner race and B completes the pair first, it is `(b & d)`.
+The caller never has to unwrap `pair` or `inner` to reach those sources.
+The intermediate handle `pair` is absent from the source type. Keep it
+separately to inspect its own status.
+If both outer branches fail, `chosen` is `none` and `outcome` carries the
+`OrFailed` tree (7.3). For `a and a` both positions contain `a`. Only a
+collection threshold deduplicates its candidates (4.7).
+
+**A quorum of races.** Let A, B, C and D be primitive requests for the
+same profile. Each of the two races supplies at most one match.
+
+```relang statements
+let left = a or b
+let right = c or d
+let selection = [left, right].earliest(2)
+let values = await selection catch return
+let sources = selection.selected()
+```
+
+The compiler infers `Awaitable<[Profile]?, [*Profile]?>` for `selection`,
+`[Profile]?` for `values` and `[*Profile]?` for `sources`.
+
+| Events in durable order | `values` | `sources` |
+|---|---|---|
+| A succeeds, then C succeeds | `[profileA, profileC]` | `[a, c]` |
+| D succeeds, then B succeeds | `[profileD, profileB]` | `[d, b]` |
+| A succeeds, then C and D fail | `none` | `none` |
+| C and D fail while A and B are pending | `none` immediately | `none` |
+
+The selected sources are the original providers. The intermediate
+`left` and `right` handles remain available to the caller. In the last
+two histories `right.failure()` exposes `OrFailed`. There is no partial
+`[a]` or placeholder for the failed race. With `earliest(1)`, the same
+failure would still allow `left` to supply the sole value and source.
+
+**Why keep `selected()` alongside status reads?** Suppose the caller
+awaits a reservation and a separate verification together.
+
+```relang statements
+let primary = reserveWithA(order)
+let backup = reserveWithB(order)
+let reservation = primary or backup
+await (reservation and verifyOrder(order)) catch return
+let usedBackup = reservation.selected() == backup
+```
+
+Both reservations return `Unit`. If the backup succeeds first, then the
+primary, then verification, both reservations report `isSucceeded()`
+when the caller resumes. The resolution timestamps can even be equal.
+The runtime has already committed the backup as the winner. `selected()`
+preserves that answer across later completions and recovery. The status
+methods remain useful for inspecting all operations, including failures.
+
+**Absence and identity.** While waiting, `selection.selected()` gives
+`none` and `selection.isResolved()` is false. Once the quorum becomes
+impossible, `selected()` still gives `none`, but `isSucceeded()` is true
+and `await selection` returns `none` immediately. A zero threshold instead
+gives `[]` for both observations.
+
+The source parameter `[S]?` makes the entire selection optional. The
+additional `?` in the method's return type flattens. A failed candidate
+never creates a slot. If `T` or `S` was already optional, preserve that
+optionality. For example, an inner quorum that decides `none` counts as
+a success for an outer `earliest(1)`. If selected, its value and source
+lists are both `[none]` at the outer level. This same decision can win
+an `or` or supply an absent field in an `and`.
+
+When the source is a union containing a compatible handle,
+`decision.selected() == deadline` compares that alternative by logical
+identity. `none`, a list or a product compares false.
+For `primary or backup or deadline`, a single comparison still identifies
+the deadline. In the quorum example, `decision.selected() != deadline`
+groups both approval and impossibility after a successful wait. This
+grants no structural equality on collections of handles (10.3).
+
+**Limits.** `selected()` exposes successful sources only. A failed join
+can have successful effects. An unselected operation can finish later.
+Keep original handles for inspecting failed candidates or individual
+losers. The runtime retains the full graph and winning paths for
+cancellation, compensation, dispatch and recovery (4.6, 6.5–6.8, 7.2,
+8.2). A missing source is never permission to discard or compensate work.
+
+**Why this name?** `winner()` reads naturally on `race`, less so on a
+single request or an all-of join. `winners()` and `sources()` force a
+singular/plural choice. `resolved()` suggests status, which includes
+failure. `selected()` reads the same for one handle, a product and a
+list. A second keyword for waiting for handles would duplicate suspension
+and failure rules. Returning handles from `await` only for selections
+would make extracting values depend on how a handle was constructed.
 
 ## 5 and 6. Discarding results and owning work
 
@@ -1277,6 +1712,8 @@ to a redundant external branch of a successful `or`. While the execution
 is live, `compensateLosers()` requests cancellation of pending registered
 losers and reverses redundant successes (6.6).
 Registration alone does not schedule corrective work at closure.
+Keep any dispatch limits on surviving actions. A successful closure
+cannot release all queued work at once (8.3).
 
 **Recovery gap.** Suppose the runtime commits the confirmation intent and the
 parent's success, then crashes before the first send. The draft's live-owner
@@ -1296,13 +1733,15 @@ already booked. The corrective operation needs the booking reference,
 which may arrive after the code that started the request has returned.
 
 **Decision.** `task.compensateWith { ... }` registers a handler on the
-logical operation and returns the same `*T` handle. The handler receives
+logical operation and returns the same handle. It preserves the receiver's
+static type, including `S` when visible (4.10). The handler receives
 the successful value as `it` or through an explicit parameter. It runs only
 on an explicit compensation request. The handler yields an awaitable
 so the runtime can queue several corrections and submit them together.
 
 ```text
-*T.compensateWith(handler: (T) -> *U) -> *T
+Awaitable<T, S>.compensateWith(handler: (T) -> *U) -> Awaitable<T, S>
+*T.compensateWith(handler: (T) -> *U)              -> *T
 ```
 
 ```relang
@@ -1403,12 +1842,14 @@ The composite result alone cannot identify every effect to reverse.
 
 **Decision.** Each explicit compensation call selects distinct operations
 with registered handlers. For `group.compensate()` and `group.compensate(f)`,
-traverse the entire `and` or `or` graph, including the winner of a race and
+traverse every `and`, `or` and `earliest` input, including a race winner and
 the descendants of failed composites. Apply the exclusions in 6.6 for
 `compensateLosers()`. Composition itself never starts compensation.
 
 At the start of the call, request best-effort cancellation of all pending
-targets in one durable step (6.8). Start correcting known successes
+targets in one durable step (6.8). Withdraw any targets still waiting
+for a dispatch slot before the next refill (8.3). Their handlers never
+run because they produced no effect. Start correcting known successes
 immediately, subject to the concurrency limit in 6.7.
 Observe each remaining target independently. A late success becomes
 eligible as soon as it resolves, even while other cancellation requests
@@ -1467,7 +1908,9 @@ A full compensation would cancel that booking along with the redundant ones.
 
 **Decision.** `race.compensateLosers()` is an explicit, suspending operation
 returning `!Unit`. For a successful `or`, preserve the effects required by
-the recorded winning path. Exclude those identities from both cancellation
+the recorded winning path. Use committed decisions and identities. The public
+`selected()` view can omit failed branches and even an impossible quorum
+that won the race. Exclude protected identities from both cancellation
 and compensation. Request cancellation of pending registered losers and
 compensate redundant successes, including late ones (6.5). On error return
 `CompensationFailed` with `original = none` and leave the winner intact.
@@ -1521,8 +1964,10 @@ runtime capacity. Source order determines how errors are reported (6.4).
 | `reservations.compensate(concurrency: 3)` | Run up to three corrections at a time. |
 | `reservations.compensate(f, concurrency: 1)` | Run one ready correction at a time, preserving `f`. |
 
-**Bounded work.** A list's `concurrency` limits active corrections.
-Pending forward operations and cancellation requests consume no slots.
+**Bounded work.** `reservations.concurrency(3)` limits forward actions
+(8.2). The `concurrency: 3` argument to `compensate` independently limits
+active corrections. Neither budget delays cancellation requests.
+Pending forward operations consume no correction slots.
 Even at one slot, request cancellation of all pending targets at entry.
 If A is pending and B has succeeded, `[a, b].compensate(concurrency: 1)`
 can correct B immediately. The limit alone gives no ordering guarantee.
@@ -1579,7 +2024,7 @@ request without its cancellations. Recovery still checks for late successes.
 
 Preserve the following across suspension and recovery.
 
-1. The current call and its continuation, graph edges, protected winners,
+1. The current call and its continuation, graph edges, selection decisions, protected winners,
    original failure if supplied, source order and any concurrency limit.
 2. Each target's cancellation status, eligibility, handler progress,
    occupied slot and corrective operation identity. Commit corrective
@@ -1616,9 +2061,9 @@ An explicit annotation could remove access to metadata that exists at runtime.
 ```relang
 let request = primary or backup
 let typed: *User = request
-let selected = [typed].await(1)[0]
-selected.id == request.id                   // true
-selected.createdAt == request.createdAt     // true
+let alias = [typed][0]
+alias.id == request.id                      // true
+alias.createdAt == request.createdAt        // true
 ```
 
 **Decision.** Give every logical operation, including each composite, its own
@@ -1644,8 +2089,10 @@ could recover `*A & *B` from a direct `a or b`. The type `*(A | B)` alone cannot
 recover operand order or even arity. For example, two alternatives returning
 `User` can collapse to the same success type as a single `*User` operation.
 
-**Decision.** Remove `awaitables()`. Retain the original handles when a caller
-needs to inspect individual branches.
+**Decision.** Remove `awaitables()`. ADRs 4.10–4.12 expose successful
+sources through `selected()` when the static type retains `S`. This
+projection cannot enumerate all operands or intermediate nodes. Retain
+the original handles when a caller needs to inspect individual branches.
 
 ```relang
 let primary = fetchPrimary()
@@ -1736,113 +2183,220 @@ a `CompensationFailed` wrapper (6.4). Its `original` holds the entire
 tree. Each corrective failure has its own cause tree. Appending those
 failures to `OrFailed.causes` would change the recorded race outcome.
 
-## 8. Bounded concurrency
+## 8. Collection concurrency
 
-### ADR 8.1 — Add a dedicated bounded collection operation
-
-**Status — User-validated.**
-
-**Problem.** The count in `.await(10)` controls how many completions to select.
-If a million URLs have already been mapped to requests, waiting for ten cannot
-undo the cost of creating a million logical operations.
-
-```relang
-let firstTen = urls.map { fetch(it) }.await(10)
-let complete = urls.mapAwait(10) { fetch(it) }
-```
-
-**Decision.** Introduce a dedicated operation that can limit concurrent work
-while transforming the input. The first example queues all the requests,
-submits them together at the wait and selects ten completions. The second
-processes the entire collection with a concurrency limit and waits for completion.
-
-**Why.** Runtime quotas protect infrastructure but do not express a limit for
-one workflow or prevent large batches of committed intents. Adding a parameter
-to ordinary `map` would change its waiting behavior. A semaphore would require
-acquisition, release, fairness and recovery rules for a general synchronization
-primitive. A dedicated operation keeps the common case small. Deployment
-quotas still apply.
-
-### ADR 8.2a — Name the operation mapAwait and make concurrency optional
+### ADR 8.1 — Preserve input positions for mapped requests
 
 **Status — User-validated.**
 
-**Problem.** The name needs to convey that the call transforms input and waits.
-A caller should also be able to use the same operation for a single slot or an
-unbounded batch.
+**Problem (R4).** The earlier batch operation waited for all work, then
+returned distinct handles in completion order. If a lookup cache gives
+`[a, b, a, c]` for four inputs and B finishes first, followed by C and A,
+the caller would receive `[b, c, a]`. Pairing those results with the
+original inputs by index could assign B's failure to the first customer
+and omit the fourth customer entirely.
 
-**Decision.** Use `mapAwait` with an optional `concurrency` argument. Omission
-means no limit introduced by this operation. The inline transformation takes
-one input of type `T` and returns a handle of type `*U`.
+**Decision.** Keep ordinary `map` and positional `await` (4.11). Remove
+the dedicated mapping operation. Add a separate dispatch limit to a list
+of handles (8.2). This leaves the choice of which results to observe
+with the caller.
 
-```relang
-urls.mapAwait { fetch(it) }
-urls.mapAwait(1) { fetch(it) }
-urls.mapAwait(concurrency: 10) { fetch(it) }
-```
-
-**Why.** `mapConcurrent` emphasizes scheduling but leaves completion ambiguous.
-`parallelMap` suggests simultaneous execution. `mapAsync` adds little in a
-language where ordinary calls may suspend. A mandatory limit would force an
-arbitrary number even when the caller wants all inputs started.
-
-### ADR 8.2b — Return completed handles
-
-**Status — User-validated.**
-
-**Problem.** A list of extracted outcomes is convenient for processing response
-bodies, but it loses the identity and timestamps of the operations just awaited.
-
-**Decision.** Return `[*U]`. Every returned handle is resolved. The built-in
-signature can be described as follows, with the first argument optional.
-
-```text
-[T].mapAwait(concurrency: Int, transform: (T) -> *U) -> [*U]
-```
-
-```relang
-let requests = urls.mapAwait(10) { fetch(it) }
-for request in requests {
-    log(request.id)
-    log(request.resolvedAt())
-    let outcome = await request
-    process(outcome)
+```relang statements
+let requests = customers.map { fetchInvoices(it.id) }
+let outcomes = await requests
+for (index & outcome) in outcomes.enumerate() {
+    record(customers[index].id, outcome)
 }
 ```
 
-**Why.** Returning `[!U]` would make this operation an exception to
-the selection model in 4.2. The extra `await` in the loop makes outcome
-extraction explicit and does not suspend again. Failed operations remain
-available for inspection alongside successful ones.
+For the handles above, if B fails and A and C succeed, `outcomes` is
+`[valueA, failureB, valueA, valueC]`. Positions 0 and 2 refer to one logical
+request. The caller can still inspect `requests[1].failure()` or compare
+the two aliases by identity. When only the outcomes matter, write
+`await customers.map { fetchInvoices(it.id) }`.
 
-### ADR 8.3 — Order by completion and deduplicate by identity
+**Scope.** If the factory returns a fresh action without suspending,
+mapping a million inputs still queues a million intents locally.
+`concurrency` bounds active actions. The full list and all outstanding
+intents still require storage.
+Lazy mapping and a separate mapping API remain outside v0.1.
+
+**History.** The current §8 replaces the earlier mapping design and its
+deferral. The independent limit for corrections remains in 6.7 and 8.6.
+
+### ADR 8.2 — Limit dispatch across distinct actions
 
 **Status — User-validated.**
 
-**Problem.** Ordinary `map` preserves positions, while `.await()` preserves
-durable completion order. These properties conflict when the second request
-finishes first or two input positions yield the same handle.
+**Problem.** A positional wait can submit thousands of requests to one
+provider. Selecting the first three successes can submit just as many.
+Callers need a way to limit load regardless of how they observe results.
 
-**Decision.** Apply 4.7 and 4.8 to the result. Without an explicit limit the
-following expressions are equivalent for the same transformation and inputs.
-
-```relang
-urls.mapAwait { fetch(it) }
-urls.map { fetch(it) }.await()
+```relang statements
+let outcomes = await customers.map { fetchInvoices(it.id) }.concurrency(3)
 ```
 
-**Example.** Suppose four invocations return `[a, b, a, c]` and B resolves
-before C, then A. The result is `[b, c, a]`. Two requests that happen to yield
-equal response bodies remain distinct.
+**Decision.** Apply `concurrency(n)` to a list of handles before their
+commands commit (8.4). The call attaches a shared limit to the underlying
+actions and returns the original list. It never suspends, dispatches,
+creates a composite or changes any handle or source identity.
 
-**Why the choice changed.** Input order originally looked attractive because
-`tasks[i]` could be paired with `urls[i]`. It would also require changing the
-meaning of `await` inside the method name and breaking the equivalence above.
-Keep one rule for completion order. A concurrency limit can change the observed
-order by changing when work starts. A caller needing positional correspondence
-must preserve that association separately. If the returned handles have
-registered handlers, their corrections can overlap. Use separate calls
-for dependencies (6.7).
+```text
+[Awaitable<T, S>].concurrency(n: Int) -> [Awaitable<T, S>]
+[*T].concurrency(n: Int)              -> [*T]
+```
+
+The second line describes the same operation when the source type is
+hidden. Aliases refer to the same configured actions, even if the caller
+discards the returned list. A positive `n` caps the number of admitted,
+unresolved external actions in this group. A larger limit than the number
+of actions is harmless. Omit the call for no group limit. Provider quotas
+can further delay physical sends (13.1).
+
+| Input | What consumes a slot |
+|---|---|
+| `[a, b, a, c]` | A, B and C each consume one slot when admitted. Awaiting the list still gives four outcomes. |
+| `[a or b, a or c]` | A can win both races while consuming just one slot. B and C each need a slot of their own. |
+| A nested `earliest`, `and` or `or` | Traverse every input, including pending losers behind resolved nodes. The composite itself is free. |
+| `timer`, `receive` or `spawn` | No external action in this execution. Arm the timer, register the receive or create the child under the usual rules. The policy does not cross into a child. |
+| An already committed action | Retain its own policy. It occupies no slot in this new group (8.4). |
+
+The examples use fresh external actions A, B and C. Mixed element type
+inference is a separate question (10.3). The limit follows the graph
+regardless of what the static source type exposes.
+
+**Composition.** A limit can be smaller than the number of operands.
+With `[a or b].concurrency(1)`, if A starts first and stays pending,
+B waits. If A succeeds, B can still start unless explicitly canceled.
+If A fails, the race still needs B. A join can likewise run in stages.
+There is no guarantee that both branches start together. Callers must
+allow enough capacity for actions that depend on each other externally.
+
+**Alternatives.** Counting three races can admit six actions. Reserving
+space for a whole race can strand it forever under a smaller limit.
+Fixed batches leave idle slots behind a slow action. One shared sliding
+window works for all three coordination operators and ordinary lists.
+
+### ADR 8.3 — Refill slots after evaluating the wait
+
+**Status — User-validated.**
+
+**Problem.** A workflow can be waiting for five successes with only
+three requests active. Waiting for the caller to resume before sending
+more requests would prevent the fifth success. Sending a replacement
+before checking the wait can start work the caller is about to cancel.
+
+```relang statements
+let requests = customers.map { fetchInvoices(it.id) }.concurrency(3)
+let selection = requests.earliest(5)
+let invoices = await selection
+requests.cancel()
+```
+
+Assume at least five distinct requests. `earliest(5)` can still reach
+five because queued actions are pending candidates. On success the
+caller receives five values and can read their aligned sources through
+`selection.selected()`. On impossibility both observations give `none`.
+The explicit cancellation runs in either case.
+
+**Decision.** At the next suspension commit all intents, their group
+membership and the wait together. Initially admit up to `n` eligible
+actions, three in this example.
+Only admitted, committed work may be sent. For each later event, use
+the same execution transaction as in ADR 2.
+
+1. Record each new terminal action outcome. Success, failure or effective
+   cancellation frees the action's slot once. A duplicate delivery frees
+   nothing. An interim attempt failure, a cancellation request and an
+   uncertain outcome leave the slot occupied.
+2. Propagate resolutions through the graph. Check the current wait, even
+   if the event came from a different branch.
+3. If the wait permits resumption, run the caller until it suspends again
+   or terminates. If `OutcomeUnknown` blocks an otherwise ready caller,
+   defer refill until the caller can run or the execution closes (§9.2).
+   Apply withdrawals, compensation requests and the owner's
+   closure rules before admitting replacements (4.4, 6.2, 6.5).
+4. Fill free slots from the remaining eligible actions. A still-pending
+   wait keeps its continuation without executing workflow code. Commit
+   the event, decisions, queue, reservations and execution state together.
+   Only then may workers send the newly admitted requests.
+
+For example, consider three races and six distinct actions.
+
+```relang statements
+let results = await [a or b, c or d, e or f].concurrency(3)
+```
+
+Assume admission in A to F order, with no additional provider delays.
+
+| Event | Decision | Active after commit | Waiting for a slot |
+|---|---|---|---|
+| Initial suspension | Wait for three races | A, B, C | D, E, F |
+| A succeeds | First race selects A | B, C, D | E, F |
+| C fails | Second race still needs D | B, D, E | F |
+| D succeeds | Second race selects D | B, E, F | Empty |
+| F succeeds | Resume with `[valueA, valueD, valueF]` | B, E | Empty |
+
+The last row assumes the caller leaves the losers alone. They consume
+slots until they settle. Likewise, a queued loser remains eligible after
+its race resolves. Cancellation through a resolved composite reaches
+both kinds of loser (4.6). With `requests.cancel()` above, any requests
+still waiting for a slot are withdrawn before another send. Already
+dispatched work can succeed despite cancellation.
+
+For eight requests and five consecutive successes, the runtime admits
+three initially and one after each of the first four successes. The
+fifth wakes the caller. Canceling now withdraws the eighth request and
+requests cancellation of the two remaining active actions. Without
+`requests.cancel()`, the eighth could still start.
+
+**Recovery.** Persist the limit, ordered queue, distinct action IDs,
+occupied slots and withdrawals with the operation table. Restore admitted
+but unsent actions under the same reservations. Reconcile uncertain sends
+under their original IDs. An authorized retry uses the same slot. A crash
+before the refill commits leaves the event pending. A crash after commit
+cannot allocate another replacement for that event. A successful owner
+may leave a limited group running under the same cap (6.2). Unsuccessful
+closure suppresses new sends.
+
+### ADR 8.4 — Freeze dispatch limits at commit
+
+**Status — User-validated.**
+
+**Problem.** A handle may have crossed a suspension before the caller
+configures the list. Whether a worker has physically sent it can depend
+on a provider quota or a restart. Branching on that fact would make the
+same workflow observe different limits under different schedules.
+
+```relang statements
+let tasks = customers.map { fetchInvoices(it.id) }
+await timer(1s)
+let results = await tasks.concurrency(3)
+```
+
+**Decision.** The timer wait commits the queued commands, even though
+it observes an unrelated handle (2). The later call leaves those actions
+unchanged. This includes committed actions still waiting for a slot.
+Warn when the compiler can prove the call is too late. Keep the program
+valid and preserve the ordinary positional result.
+
+```text
+Warning  This concurrency limit has no effect. All requests already committed.
+Here     tasks.concurrency(3)
+Earlier  await timer(1s) committed the pending requests.
+Help     Apply .concurrency(3) when constructing tasks.
+```
+
+For a mixed list, include only pending, uncommitted actions. If A and B
+have committed and C and D are new, `[a, b, c, d].concurrency(1)` lets
+one of C and D run at a time. A and B keep their original policies.
+An already resolved action contributes no work.
+
+**Why.** A helper can suspend conditionally. Even an explicit `await`
+can complete synchronously, leaving the commands local. Check actual
+commitment dynamically in all cases. A possible suspension alone is
+insufficient evidence for a warning. A compiler must never silently
+move a limit across a call or change the user's scheduling policy.
 
 ## Proposed decisions
 
@@ -1855,15 +2409,14 @@ the existing draft, its rationale and examples describe the intended migration.
 | ADR | Recommendation | Main trade-off |
 |---|---|---|
 | [13.2](#adr-132--carry-committed-work-across-successful-parent-closure) | Continue only previously authorized work after success. | The runtime must track delivery even after the parent closes. |
-| [8.5](#adr-85--count-distinct-pending-handles-returned-by-the-transformation) | Count distinct pending results of the transformation. | A limit of three can still produce more than three external requests. |
-| [9.1](#adr-91--give-map-and-mapawait-the-same-transformation-rules) | Permit suspension inside the transformation. | A wait in the body can serialize requests that look concurrent. |
+| [9.1](#adr-91--allow-ordered-effects-and-suspension-in-map) | Permit suspension inside the transformation. | A wait in the body can serialize requests that look concurrent. |
 | [10.2](#adr-102--compare-mixed-numeric-values-without-rounding-the-integer) | Compare direct numeric operands exactly. | Code relying on implicit rounding can take a different branch. |
 | [12.1](#adr-121--construct-records-with-named-arguments) | Use named arguments to construct records. | The grammar becomes simpler, but existing brace constructors need migration. |
 
 | Topic | Proposed ADRs |
 |---|---|
-| [8. Bounded concurrency continued](#8-bounded-concurrency-continued) | [8.4](#adr-84--refill-a-sliding-window-in-input-order) · [8.5](#adr-85--count-distinct-pending-handles-returned-by-the-transformation) · [8.6](#adr-86--validate-concurrency-separately-from-a-selection-count) · [8.7](#adr-87--finish-the-batch-on-ordinary-operation-failures) |
-| [9. Effects in collection operations](#9-effects-in-collection-operations) | [9.1](#adr-91--give-map-and-mapawait-the-same-transformation-rules) · [9.2](#adr-92--keep-predicates-reducers-and-ordering-keys-free-of-writes) · [9.3](#adr-93--check-effects-through-helpers-and-captured-values) |
+| [8. Dispatch and compensation limits](#8-dispatch-and-compensation-limits) | [8.5](#adr-85--validate-and-combine-dispatch-limits) · [8.6](#adr-86--validate-limits-on-parallel-compensation) |
+| [9. Effects in collection operations](#9-effects-in-collection-operations) | [9.1](#adr-91--allow-ordered-effects-and-suspension-in-map) · [9.2](#adr-92--keep-predicates-reducers-and-ordering-keys-free-of-writes) · [9.3](#adr-93--check-effects-through-helpers-and-captured-values) |
 | [10. Domain types, equality and handle inspection](#10-domain-types-equality-and-handle-inspection) | [10.1](#adr-101--use-nominal-records-for-distinct-domain-values) · [10.2](#adr-102--compare-mixed-numeric-values-without-rounding-the-integer) · [10.3](#adr-103--widen-the-result-type-of-a-handle-without-changing-identity) · [10.4](#adr-104--use-properties-for-observation-and-calls-for-coordination) · [10.5](#adr-105--keep-conversion-diagnostics-separate-from-ordinary-absence) |
 | [11. Closed types and pattern matching](#11-closed-types-and-pattern-matching) | [11.1](#adr-111--keep-sealed-groups-closed-and-check-coverage-by-variant) · [11.2](#adr-112--destructure-records-by-field-name-in-match-arms) |
 | [12. Source syntax and parsing](#12-source-syntax-and-parsing) | [12.1](#adr-121--construct-records-with-named-arguments) · [12.2](#adr-122--parse-the-new-operators-without-type-directed-regrouping) |
@@ -1871,148 +2424,70 @@ the existing draft, its rationale and examples describe the intended migration.
 | [14. Evolution and compatibility](#14-evolution-and-compatibility) | [14.1](#adr-141--classify-source-changes-independently-of-resume-compatibility) · [14.2](#adr-142--pin-portable-recovery-to-compatible-code-and-state) |
 | [15. Diagnostics and developer tooling](#15-diagnostics-and-developer-tooling) | [15.1](#adr-151--share-one-diagnostic-across-cli-and-editor) · [15.2](#adr-152--show-inferred-behavior-and-limit-automatic-edits) · [15.3](#adr-153--explain-the-outcome-of-a-durable-workflow-across-restarts) |
 
-## 8. Bounded concurrency continued
+## 8. Dispatch and compensation limits
 
-### ADR 8.4 — Refill a sliding window in input order
-
-**Status — Proposed by Codex.**
-
-**Problem.** A slow response can hold up the next batch even when most of the
-capacity is idle. Assume a limit of three, independent requests, immediate
-dispatch and no scheduling overhead.
-
-| Request | Duration | Fixed batch start–finish | Sliding window start–finish |
-|---|---:|---:|---:|
-| A | 500 ms | 0–500 ms | 0–500 ms |
-| B | 100 ms | 0–100 ms | 0–100 ms |
-| C | 200 ms | 0–200 ms | 0–200 ms |
-| D | 300 ms | 500–800 ms | 100–400 ms |
-| E | 100 ms | 500–600 ms | 200–300 ms |
-| F | 100 ms | 500–600 ms | 300–400 ms |
-
-**Decision.** Invoke the transformation in input order, one invocation at a
-time. As soon as capacity is available, admit the next input. Each invocation
-returns a handle before another invocation begins. The operations those handles
-represent can overlap. Do not speculatively evaluate an input while full, even
-if it might return a duplicate. Evaluating it could start an operation.
-
-**Why.** Fixed batches simplify tracking but take 800 ms in this example.
-Refilling the two free slots while A is pending finishes in 500 ms. A limit is
-a ceiling. An exhausted runtime quota or a suspension inside the transformation
-can delay admission, so the example makes no latency guarantee.
-
-**Recovery.** Save the input cursor, partial invocation, previously returned
-handles, occupancy and durable resolution order. If a helper suspended
-after queuing D, restore its committed handle even if the lambda had yet
-to return. Reconstruct available capacity from committed resolutions before
-admitting E. A crash must never duplicate D or silently skip E.
-
-### ADR 8.5 — Count distinct pending handles returned by the transformation
+### ADR 8.5 — Validate and combine dispatch limits
 
 **Status — Proposed by Codex.**
 
-**Problem.** A single input can involve several independent requests. The
-runtime cannot know the full set of operations before invoking arbitrary code.
+**Problem.** The same uncommitted action can appear in two calls to
+`concurrency`. Silently replacing the first limit could violate a
+caller's budget. A zero limit could leave a workflow waiting forever.
 
-```relang
-let results = urls.mapAwait(3) { fetchPrimary(it) or fetchBackup(it) }
+```relang statements
+let customer = [a, b].concurrency(1)
+let provider = [b, c].concurrency(1)
+let outcomes = await [a, b, c]
 ```
 
-**Decision.** Charge one slot for each distinct unresolved handle returned
-to this invocation of `mapAwait`. A duplicate or previously resolved handle
-adds no occupancy. Release the slot on success, failure or effective cancellation.
-A cancellation request alone releases nothing. Work started but omitted from
-the return value is outside the bound.
+**Decision.** Validate `n` before modifying any policy. A nonpositive
+`Int` panics even on an empty list, as proposed for corrections (8.6).
+For positive limits, keep each group independently. Admit a shared
+action only when every applicable group has room. Reserve all its slots
+atomically and release them together. Never hold a subset while waiting.
+In the example, A and C may run together. B runs alone and is sent once.
+Repeating a limit on the same members has the effect of the tighter cap.
 
-**Example.** Three composites can submit six requests at the first wait. If a primary
-wins, its composite releases a slot. The backup can remain pending while the
-next pair starts. More than six requests may therefore be outstanding. In a
-different batch, returned handles `[a, a, b]` occupy two slots while both
-identities are pending. With a limit of one, the second invocation still has
-to wait for the first slot to become available under 8.4.
+**Scheduling.** Prefer first occurrence in list and operand order within
+a group. Skip an action blocked by another group to allow eligible work
+to proceed. Persist the reservations actually chosen. Physical delivery
+order still depends on the runtime (13.1).
 
-**Why.** Counting underlying primitives would need admission during arbitrary
-helper calls. A single `a and b` under a limit of one could then block while
-waiting to create its own second operand. A provider-wide bound belongs in
-the dispatch policy (13.1). To bound individual requests in source, return
-one freshly created primitive per input and start no other work in the helper.
+**Why.** Taking the most recent policy makes behavior depend on helper
+call order. Rejecting overlaps requires identifying aliases before
+dispatch. Independent limits preserve both callers' budgets at the cost
+of tracking membership in several groups. A later call can never change
+a committed action (8.4).
 
-**Compensation.** Apply `tasks.compensate(concurrency: k)` to distinct
-active corrections across the whole target graph (6.7). Reserve a slot
-when starting a handler and release it when its returned handle settles.
-For `[a, b and c]` with a limit of two, at most two of the three corrections
-can be active. A pending forward handle consumes no slot. The runtime
-can still request every required cancellation immediately.
-
-### ADR 8.6 — Validate concurrency separately from a selection count
+### ADR 8.6 — Validate limits on parallel compensation
 
 **Status — Proposed by Codex.**
 
-**Problem.** A request for ten completions cannot succeed on three handles.
-A capacity of ten can process three inputs perfectly well.
+**Problem.** A list compensation can affect more operations than there
+are list entries. The caller needs to know what counts toward a limit
+and whether an invalid limit can trigger cancellation.
 
-**Decision.** Evaluate the receiver and supplied arguments once using normal
-call order. Require an `Int` limit when supplied. A nonpositive value panics
-before the first transformation, even on empty input. Omission means unbounded
-admission by this operation. Accept a limit larger than the input size.
-For valid limits an empty input produces an empty list without invoking the
-transformation.
+**Decision.** Validate a supplied `concurrency` as a positive `Int` before
+requesting cancellation or starting any correction. A nonpositive limit
+panics even for an empty list. Allow a limit above the number of targets.
+Omitting the argument places no per-call limit on parallel compensation
+(6.7). With a valid limit, an empty list follows the no-work case in 6.4.
 
-```relang
-let urls: [String] = []
-urls.mapAwait(10) { fetch(it) }  // []
-urls.mapAwait(0) { fetch(it) }   // Panic, no invocation
-```
-
-**Compensation.** Validate a supplied positive `Int` before requesting
-cancellation or starting any correction. Omitting `concurrency` places
-no per-call limit on parallel compensation (6.7). An empty list follows
-the no-work case in 6.4.
+Count each distinct active correction once across the target graph.
+Reserve a slot when starting a handler and release it when its returned
+handle settles. For `[a, b and c].compensate(concurrency: 2)`, at most
+two of the three corrections can be active. A pending forward handle
+consumes no correction slot. The runtime can request all required cancellations
+immediately after validating the limit.
 
 **Why.** Zero as a sentinel for unbounded work turns a configuration mistake
 into maximum load. Zero as a valid slot count cannot make progress on nonempty
 input. Rejecting invalid configuration uniformly also keeps a production bug
 from disappearing in tests that happen to use an empty collection.
 
-### ADR 8.7 — Finish the batch on ordinary operation failures
-
-**Status — Proposed by Codex.**
-
-**Problem.** An unsuccessful request can mean either that a returned handle
-resolved unsuccessfully or that the transformation itself did not produce a
-handle. Only the first case supplies an item for the result list.
-
-**Decision.** Wait for every distinct returned handle. Include unsuccessful
-and canceled handles in the ordinary chronological result. Continue admitting
-inputs after a failed resolution. Require the transformation to yield `*U`.
-A body yielding `!*U` can fail before producing a handle. If `start(it)`
-has that type, `start(it) catch backup(it)` supplies the required `*U` when
-`backup` returns a handle. A later failure of that handle remains a batch
-outcome. Use `start(item) catch return` in an explicit loop to propagate
-a startup failure out of the function (9.1).
-A panic terminates the execution. Host cancellation stops new admissions.
-Neither case returns a partial list.
-
-```relang
-let tasks = urls.mapAwait(2) { fetch(it) }
-for task in tasks {
-    match await task {
-        f: Failure -> recordFailure(task.id, f)
-        response: HttpResponse -> save(response)
-    }
-}
-```
-
-**Why.** Failing the whole batch on the first unsuccessful handle would break
-the unbounded equivalence with `map { ... }.await()`. A failed handle releases
-capacity even if its sibling is slow. An unresolved provider outcome continues
-to obey the execution's reconciliation barrier. A caller needing an early
-threshold can use explicit handles and `.await(k)`. v0.1 adds no second
-threshold argument to `mapAwait`.
-
 ## 9. Effects in collection operations
 
-### ADR 9.1 — Give map and mapAwait the same transformation rules
+### ADR 9.1 — Allow ordered effects and suspension in map
 
 **Status — Proposed by Codex.**
 
@@ -2020,8 +2495,8 @@ threshold argument to `mapAwait`.
 `urls.map { fetch(it) }`. Banning only the token `await` would permit the
 same suspension when hidden inside a named helper.
 
-**Decision.** Allow ordered effects and suspension in `map` and `mapAwait`
-transformations, including direct `await`. Require exactly one result of the
+**Decision.** Allow ordered effects and suspension in `map` transformations,
+including direct `await`. Require exactly one result of the
 expected type for each normal invocation. Allow body-local variables and
 capture only immutable bindings. Reject writes to enclosing bindings and nonlocal
 `return`, `break` or `continue` in an inline transformation. This rules
@@ -2031,18 +2506,19 @@ loop for early exit from the enclosing function. A named helper retains
 its own function boundary and can use `catch return` there.
 
 ```relang
-let handles = urls.map { fetch(it) }             // Queues each request in turn
-let outcomes = urls.map { await fetch(it) }      // Waits inside each invocation
+let together = await urls.map { fetch(it) }      // Wait after mapping
+let serial = urls.map { await fetch(it) }        // Proposed wait per input
 let pages = urls.map { await fetch(it) catch cachedPage(it) }
-let done = urls.mapAwait(3) { fetch(it) }        // Up to three pending handles
 ```
 
 **Why.** This revises the [draft lambda restriction](relang-lambdas-proposal.md#85-no-await-inside-lambdas).
-Direct and wrapped waits now have the same sequencing. The second example
-does not overlap requests. A `mapAwait` body that waits for a lookup before
-returning a request can likewise leave slots idle. Show suspension at the call
-site through the LSP. Reject `urls.mapAwait { await fetch(it) }` because the
-extracted outcome has type `!HttpResponse` and the call requires a handle.
+If `fetch` immediately returns a fresh handle, the first expression queues
+all requests before waiting. The second waits for each request before
+starting the next one. A named helper that waits internally has the same
+effect. Show suspension at the call site through the LSP.
+In `urls.map { fetch(it) }.concurrency(3)`, an actual suspension inside
+`fetch` commits all earlier intents before the call to `concurrency`.
+Only the remaining uncommitted actions can join the group (8.4).
 
 **Recovery.** Preserve the index, completed prefix, body locals and pending
 call frames. Restarting an interrupted traversal at index zero could recreate
@@ -2068,8 +2544,8 @@ short-circuit `find`, `any` and `all` as before, and cache each sort key once.
 Preserve input order for equal keys.
 
 ```relang
-let finished = tasks.await()
-let successful = finished.filter { it.isSucceeded }
+await tasks
+let successful = tasks.filter { it.isSucceeded }
 let total = invoices.reduce(0) { sum, invoice -> sum + invoice.amount }
 let ordered = invoices.sortedBy { it.amount }
 ```
@@ -2080,7 +2556,7 @@ would make the filter above difficult to use after passing through a helper.
 For an ordinary traversal over pending handles, each permitted inspection
 observes state at that position, with the durable read rules in 10.4. There
 is no simultaneous snapshot or prefix guarantee for `filter`. A selection
-predicate under 4.9 has the stricter contract of a stable resolved candidate.
+predicate under 4.9 observes only a successful candidate.
 Use `for` to make an audit operation explicit.
 
 ### ADR 9.3 — Check effects through helpers and captured values
@@ -2097,13 +2573,16 @@ the information through calls, including recursive groups until the summaries
 stabilize. Include the effects of every fallback or handler even when it
 rarely runs. Check `catch return` as an early return in its own function.
 Permit observation in a selection predicate only when the observed handle
-is provably the current resolved candidate, including a direct alias.
+is provably the current successful candidate, including a direct alias.
 Immutable metadata such as `id` is stable for any handle.
-Treat unknown effects conservatively at a restricted call site.
+Treat `concurrency` as an effect on the referenced actions, even if its
+result is discarded. Treat unknown effects conservatively at a restricted
+call site.
 
 **Deferred handlers.** `compensateWith` changes the registration at the
-call site. Its handler starts work later, unlike the immediate lambdas in
-the [draft](relang-lambdas-proposal.md). Require immutable, checkpointable
+call site. Like an `earliest` predicate, its handler may outlive that
+call. The handler can start corrective work, which a predicate cannot
+do (4.9). Require immutable, checkpointable
 captures and retain them by value. Check the handler against the successful
 payload type at registration. Require it to yield an awaitable without
 suspending or returning from the enclosing function. This lets the runtime
@@ -2112,9 +2591,9 @@ child can perform a longer corrective workflow under the usual transfer
 rules.
 
 ```relang
-fn succeeded(t: *Review): Bool = t.isSucceeded
-let accepted = reviews.await(2) { succeeded(it) }
-let invalid = reviews.await(2) { succeeded(unrelated) }  // Rejected
+fn approved(t: *Review): Bool = t.data()?.approved ?? false
+let accepted = reviews.earliest(2) { approved(it) }
+let invalid = reviews.earliest(2) { approved(unrelated) }  // Rejected
 ```
 
 **Why.** Marking all status helpers impure would penalize extraction. Marking
@@ -2202,30 +2681,34 @@ selection needs a common element type, while each branch still needs its
 original precise result.
 
 ```relang
-let request = fetchUser(id)                  // *User
-let deadline = timer(30s)                    // *Timestamp
-let inputs = [request, deadline]             // [*(User | Timestamp)]
-let first = inputs.await(1)[0]               // *(User | Timestamp)
-if first == deadline {
-    await deadline catch return              // Check that it fired.
+let request = fetchUser(id)
+let deadline = timer(30s)
+let inputs = [request, deadline]             // Proposed common element type
+let first = inputs.earliest(1)
+let results = await first catch return       // [User | Timestamp]?
+if results == none {
+    return Unavailable                       // Both failed
+}
+if first.selected()![0] == deadline {
     return Timeout
 }
 return await request                         // !User
 ```
 
 **Decision.** For a nonempty list literal of handles, infer a handle to the
-normalized union of success types. Permit widening `*A` to `*(A | B)` because
-clients can read a result but cannot write one. Preserve the underlying
-identities and all metadata. Apply the same rule to the inferred handle type
-produced by the arms of a transformation. An empty list needs an expected type.
+normalized union of success types. When all source types are known, also
+form their union. Here the element type is `Awaitable<User | Timestamp, *User | *Timestamp>`.
+Permit widening `*A` to `*(A | B)` because clients can read a result but
+cannot write one. Preserve the underlying identities and all metadata.
+Apply the same rule to the inferred handle type produced by the arms of a
+transformation. An empty list needs an expected type.
 
-**Consequences.** Two handles can be compared by identity regardless of their
-success types. Equality supplies a Boolean, without narrowing the result type
-of `first`. Here `await first` yields `!(User | Timestamp)`. Await the original
-`request` for the precise type `!User`. Structural equality of otherwise
-comparable products, records and collections uses identity at handle positions.
-A handle anywhere in the type still prevents transfer across an execution
-boundary.
+**Consequences.** This proposal extends the compatible source comparison
+in 4.12 to arbitrary handle types. Equality supplies a Boolean without
+narrowing the list element type. Await the original `request` for `!User`.
+Structural equality of otherwise comparable products, records and collections
+would use identity at handle positions. A handle anywhere in the type still
+prevents transfer across an execution boundary.
 
 **Compensation.** Widening `[stock, payment, shipment]` in 6.7 preserves
 each registration. A handler attached before widening still receives its
@@ -2247,8 +2730,9 @@ notation. Supporting both indefinitely would create two spellings for every
 diagnostic example.
 
 **Decision.** Use the following read-only properties on any `*T`. Retain
-`cancel()`, collection `await(...)`, `compensateWith`, `compensate` and
-`compensateLosers` as calls. Use `isResolved` for a terminal handle.
+`cancel()`, `concurrency(n)`, `earliest(...)`, `compensateWith`, `compensate` and
+`compensateLosers` as calls. Keep `selected()` as a call on handles with a
+visible source contract (4.12). Use `isResolved` for a terminal handle.
 `Completed` already names successful execution closure.
 
 | Property | Type | Meaning |
@@ -2420,10 +2904,12 @@ Preserve partial arguments across suspension. An object literal such as
 
 **Status — Proposed by Codex.**
 
-**Problem.** `await` is both a prefix token and a collection member name.
-Optional indexing and navigation also overlap at the closing bracket.
+**Problem.** A wait can cover a selection, a trailing predicate and a race
+before reaching a failure handler. Optional indexing and navigation also
+overlap at the closing bracket.
 
-**Decision.** Permit `await` specifically as a member after a dot. Nested
+**Decision.** Keep `await` exclusively in prefix position. Reject it after
+`.` or `?.`. Parse `earliest` and `selected` as ordinary member calls. Nested
 prefix `await` operators group from the right. Keep each safe operator
 at the precedence of its strict counterpart. Lex `?.` as
 a unit. Attach a bare index or slice suffix `?` only to its closing bracket.
@@ -2465,10 +2951,11 @@ Otherwise an old `payload as! User` could parse as `payload as !User`.
 | `await a catch { f -> report(f) }` | Bind `f` only in the failure branch of `(await a)`. |
 | `await book().compensateWith { undo(it.id) } catch return` | Attach the handler to the handle before awaiting. The trailing lambda binds `it`. |
 | `await group catch { f -> return group.compensate(f) }` | The handler binds `f`. The correction finishes before the return. |
+| `await urls.map { fetch(it) }.concurrency(3).earliest(2) catch return` | The full method chain is the operand of `await`. Apply `catch return` to the resulting outcome. |
 | `[a, b and c].compensate(f, concurrency: 2)` | One call on two list entries with up to two active corrections across A, B and C. |
 | `await task!` | `await (task!)` for an optional handle |
 | `(await task catch return)!` | Propagate failure, then force an optional success |
-| `tasks.await(2) { it.isSucceeded }` | One collection call with a trailing predicate |
+| `await reviews.earliest(2) { approved(it) } catch return` | The predicate belongs to `earliest`. Await its handle before applying `catch`. |
 | `items[i]?.name` | Strict index followed by optional navigation |
 | `(items[i]?)?.name` | Safe index followed by optional navigation |
 | `a +? b *? c` | `a +? (b *? c)` |
@@ -2492,8 +2979,9 @@ starts a new statement.
 provider with different quotas, delivery guarantees and timeouts. Source-level
 retry loops can accidentally turn one logical operation into several charges.
 
-**Decision.** Specify the behavior a workflow can observe. Keep policy values
-and physical scheduling in the runtime. Capture the effective policy, binding
+**Decision.** Specify the behavior a workflow can observe. Keep provider policy values
+and physical scheduling in the runtime, subject to the caller's dispatch
+limit (8.2–8.4). Capture the effective policy, binding
 version, deadline and attempt budget with the operation intent before dispatch.
 Apply an action override before its family default. With no retry configuration,
 allow one attempt. A later policy change applies to new operations.
@@ -2502,15 +2990,18 @@ allow one attempt. A later policy change applies to new operations.
 |---|---|
 | One logical identity and at most one observed terminal outcome | Provider, transport and worker placement |
 | One event per execution transaction, including any resumption and cancellation before the next suspension (2, 4.4) | Storage engine and scheduling across executions |
-| Input admission and completion order under 8.4 and 4.8 | Dispatch quotas and queue scheduling |
+| Input positions for list waits and durable order for selection (4.7–4.8, 4.11) | Provider capacity and physical delivery order |
+| At most `n` active actions per `concurrency(n)` group, with cancellation before refill (8.2–8.4) | Additional provider quotas and worker scheduling |
 | Immediate cancellation requests, parallel compensation, explicit sequencing and error order (6.4–6.8) | Provider capacity and physical overlap within those constraints |
 | No unsafe repeat of an uncertain effect | Permitted retries, attempt limit and backoff within that constraint |
 | Observable timeout, cancellation and parent closure semantics | Configured deadline and provider cancellation mechanism |
 
-**Example.** A provider quota of two can delay dispatch even for
-`urls.mapAwait(10) { fetch(it) }`. A configured retry can issue another physical
-attempt under the same ID. Calling `fetch(it)` again creates a new logical
-operation, including when that call is a `catch` fallback. A workflow timer
+**Example.** With `await urls.map { fetch(it) }`, a provider quota of two
+can delay dispatch even when the execution has committed ten requests.
+Adding `.concurrency(3)` admits at most three of those ten. The provider
+may still run only two. A configured retry can issue another physical
+attempt under the same ID and slot. Calling `fetch(it)` again creates a
+new logical operation, including when that call is a `catch` fallback. A workflow timer
 winning selection never grants retry permission.
 
 **Why.** Embedding provider policy into each workflow would couple source to
@@ -2532,13 +3023,14 @@ In the same durable transition as `Completed`, preserve eligibility for the
 parent's eligible external action and spawn intents, including those first
 committed at successful closure (6.2).
 Retain their original identity, versioned binding, arguments, progress, policy,
-deadline and cancellation state. The runtime can deliver and reconcile these
-intents without evaluating another parent instruction. No new parent intent
-can be created after closure.
+deadline, dispatch group, slot and cancellation state. The runtime can
+deliver and reconcile these intents without evaluating another parent
+instruction. No new parent intent can be created after closure.
 
 | State at closure or restart | Required behavior |
 |---|---|
-| Committed, provably unsent action | Exclude stale senders, then dispatch under the saved identity if still eligible. |
+| Waiting for a concurrency slot | Preserve the group and limit. Admit only as slots become available without reopening the owner. |
+| Admitted or unlimited, provably unsent action | Exclude stale senders, then dispatch under the saved identity and any existing reservation if still eligible. |
 | Eligible committed spawn, child creation uncertain | Find or create the same child using parent identity and creation ordinal. |
 | Child already running | Preserve its lifecycle, any effective deadline and any cancellation already requested. |
 | Already canceled, expired or resolved | Preserve that state. Successful closure never revokes a cancellation or renews a budget. |
@@ -2627,11 +3119,13 @@ of a particular keyword or from the worker currently running the code.
 | Change | Migration check |
 |---|---|
 | A reassigned `let` becomes immutable | Find writes and change only bindings that require `var`. |
+| The old collection method suspended and returned handles | Use `s = tasks.earliest(n)` for a success threshold. Handle `none` on impossibility and read `s.selected()` for the recursive sources. Use `await tasks` for positional outcomes including failures. A first failure no longer satisfies `earliest(1)`. |
 | Old `await t!` propagated failure | Inspect the old parse and operand type. Use `await t catch return` for propagation and ensure the enclosing return type admits `Failure`. |
 | Earlier ADR examples used prefix `try` | Replace `try e` with `e catch return`, preserving the operand and grouping. For example, `(try await t)!` becomes `(await t catch return)!`. Leave identifiers named `try` alone. |
 | Old `as!` propagated conversion failure | Review the mismatch path. Use `as?` for absence or `as` for an invariant. Never reinterpret the old suffix as a type prefix. |
 | `catch` becomes a keyword | Rename existing identifiers called `catch` and their references. Existing `match` handlers remain valid. |
 | `CompensationFailed` joins `Failure` | Recheck exhaustive matches and failure decoders. Preserve the optional original and every correction error. |
+| An older batch operation returned distinct handles in completion order | Use `await inputs.map { fetch(it) }.concurrency(n)` for positional outcomes under a dispatch limit. Review indexing and alias assumptions. Use `earliest` only when the caller needs qualifying successes. |
 | A workflow adds `compensateWith` | Keep the handle and register before dispatch. Review which failure exits should invoke compensation. Never insert an external correction automatically. |
 | Brace construction becomes a named call | Convert only resolved constructors. Leave trailing lambdas, declarations and binding patterns intact. |
 | `and` and `or` lose automatic cancellation on resolution | Identify private races needing cleanup. Cancel pending receives before the next suspension to withdraw them atomically with resumption. Check shared operands first. |
@@ -2670,7 +3164,7 @@ Saved workflow A, worker A, unsupported snapshot format
 ```
 
 **Why.** Checking signatures alone cannot recover a program counter or the
-partially admitted batch in 8.4. Automatic replay risks repeating effects.
+partially evaluated traversal in 9.1. Automatic replay risks repeating effects.
 An explicitly supported schema reader may restore a compatible encoding of
 the same semantics. A missing build calls for restoring the original artifact.
 Keep this operational issue outside the workflow failure model. Restoring a compatible worker does not revive a terminal
@@ -2679,7 +3173,8 @@ execution.
 **Verification.** Follow the [snapshot change policy](Plan/Governance/05-snapshot-rfc-policy.md)
 for changes to persisted fields and invariants. Test older and newer readers,
 crashes at the transition and safe refusal. In particular, account for changed
-failure variants, resolution order, predicate progress and surviving intents.
+failure variants, resolution order, predicate captures, committed votes, selected source
+identities, successful absence, and surviving intents.
 Include saved handlers and captures, protected winning paths, cancellation
 requests, active correction IDs and progress between calls (6.8) in
 compatibility checks.
@@ -2703,7 +3198,7 @@ and existing code families. Point at the smallest expression the author can
 act on. Suppress follow-on errors caused solely by the first unresolved type.
 
 ```relang
-let chosen = reviews.await(2) { eligible(it) }
+let chosen = reviews.earliest(2) { eligible(it) }
 ```
 
 ```text
@@ -2737,8 +3232,9 @@ and inferred collection types. Preserve readable source without an editor.
 | `var` never reassigned | Warn and offer a proven-safe change to `let`. |
 | `a ?? b and c` | Show `a ?? (b and c)` and the alternative `(a ?? b) and c`. Ask the developer to choose before regrouping. |
 | `x /? y` with two nonoptional floats | Explain that zero produces an IEEE result and that only absence could yield `none`. |
-| `tasks.await(k)` above the distinct count | Show the requested count and distinct handle count. A predicate cannot repair an invalid count. |
-| `urls.mapAwait(10)` | Hint `concurrency:` to distinguish a limit from a selection count. |
+| `tasks.concurrency(n)` after all actions have provably committed | Warn that the limit has no effect (8.4). Point to the earlier commit and suggest configuring the list before suspension. Avoid an automatic edit. |
+| `tasks.earliest(k)` above the distinct count | Show the requested count and distinct handle count. A predicate cannot repair an invalid count. |
+| `selected()` after widening to `*T` | Point to the annotation that hid `S`. Show the precise inferred type or a compatible `Awaitable<T, S>` signature. |
 | Selection reads a mutable threshold | Suggest a local immutable snapshot before selection. |
 | `await task!` with `task: *User` | Identify the invalid unwrap. Show where the `!` binds and explain failure propagation separately. |
 | `catch return` inside a function returning only `User` | Point to `return`. Explain that the function would return a failure. Suggest a local fallback or changing the signature to `!User`. |
@@ -2750,7 +3246,7 @@ and inferred collection types. Preserve readable source without an editor.
 | `await a catch return catch await b` | Point to the second `catch`. Show `await a catch await b catch return` to propagate only after both operations fail. |
 | `urls.map { await fetch(it) catch return }` | Explain the nonlocal return. Suggest a loop for early exit or a local fallback for each element. |
 | `name catch "Guest"` with `name: String?` | Explain that `none` is absence. Suggest `name ?? "Guest"`. |
-| `mapAwait` transform returns an extracted response | Show the expected handle type and the inferred outcome type at the body. |
+| A helper in `map` waits before returning a handle | Show the path to the wait and explain that it delays the next input. |
 | Incomplete sealed match | List uncovered variants and offer explicit arm stubs for review. |
 | Standalone handle or failure discarded | Remain silent under 5.1 and 5.2. |
 
@@ -2783,6 +3279,10 @@ cancellation requests and available cause or panic references. Distinguish a
 requested cancellation from an effective one. Keep raw payloads out of default
 diagnostics.
 
+For a dispatch group, show its limit, occupied slots and waiting action
+IDs. Distinguish an action waiting for a slot from an admitted action
+waiting for a worker or a provider quota (8.3).
+
 For compensation, distinguish pending cancellation, effective cancellation
 and a late success requiring correction. Show protected identities, active
 corrections and outcomes awaiting reconciliation. Link each failed
@@ -2803,16 +3303,16 @@ cannot change the workflow result or erase evidence required for safe recovery.
 
 ## Integration status
 
-This table covers all 45 user-validated records, including the deferral in
+This table covers all 48 user-validated records, including the deferral in
 3c.3. Section numbers refer to the [canonical specification](relang-spec-v0.1-canonique.md).
-The final column tracks dependencies on the 24 proposals and unresolved
+The final column tracks dependencies on the 22 proposals and unresolved
 boundaries. These entries describe the draft language. Runtime support
 requires separate implementation and conformance testing.
 
 | ADR | Integrated in | Open dependencies |
 |---|---|---|
 | 1 | §2, §5.1, grammar | None |
-| 2 | §3.1–3.3, §5.1, §6.1–6.2, §9.1 | None |
+| 2 | §3.1–3.3, §5.1, §6.1–6.2, §6.10, §9.1 | None |
 | 3a | §6.2, §10.2, grammar | Final precedence (12.2) |
 | 3b | §5.1, §6.2 | None |
 | 3b.1 | §4.4, §10.2, grammar | Final type precedence (12.2) |
@@ -2829,33 +3329,36 @@ requires separate implementation and conformance testing.
 | 3c.3 | §3.5, §3.6, §12 | None. Repair stays deferred. |
 | 3c.4 | §6.7, §7.1 | None |
 | 3c.5 | §3.5, §9.2 | None |
-| 4.1 | §6.4, §6.8 | Selection between a task and a timer (10.3) |
-| 4.2 | §4.7, §6.8, grammar | Lists and comparisons that mix success types (10.3) |
+| 4.1 | §6.4, §6.8 | Mixed lists for success thresholds (10.3) |
+| 4.2 | §4.7, §6.2–6.4, §6.8 | Broader comparisons between unrelated handles (10.3) |
 | 4.3 | §6.8 | None |
-| 4.4 | §6.6–6.8, §9.1–9.2 | None. R1 closed. |
-| 4.5 | §6.4, §6.7 | None |
-| 4.6 | §6.7, §9.1 | None |
-| 4.7 | §6.8 | None |
+| 4.4 | §6.6–6.8, §6.10, §9.1–9.2 | None. R1 closed. |
+| 4.5 | §6.4, §6.7, §6.10 | None |
+| 4.6 | §6.7, §6.10, §9.1 | None |
+| 4.7 | §6.8, §6.10 | None |
 | 4.8 | §3.2, §6.8 | None |
 | 4.9 | §6.8 | Predicates that pass the candidate to a helper (9.3) |
 | 4.9a | §5.1, §6.8 | Same as 4.9 |
+| 4.10 | §4.4, §6.1, §6.3–6.4, §10.2, grammar | Mixed list inference (10.3) |
+| 4.11 | §6.2, §6.7–6.8, §6.10, §9.1–9.2, grammar | None. R3 closed. |
+| 4.12 | §4.7, §6.3–6.4, §6.8, §9.2 | None. R3 closed. |
 | 5.1 | §5.1, §6.1, §9.1 | None |
 | 5.2 | §5.1 | None |
 | 6.1 | §6.7 | None |
-| 6.2 | §6.7, §9.1–9.2 | Dispatch, recovery and build retention after successful closure (13.2, 14.2) |
+| 6.2 | §6.7, §6.10, §9.1–9.2 | Dispatch, recovery and build retention after successful closure (13.2, 14.2) |
 | 6.3 | §5.2, §6.9, §9.1 | Handler captures and effects (9.3), overlapping registrations |
 | 6.4 | §6.9, §7.1, [failures §4.9](relang-failures-proposal.md#49-compensation-failures) | None |
-| 6.5 | §6.9, §9.1 | Late child effects after a spawn timeout |
-| 6.6 | §6.4, §6.9 | Calls before resolution or on a non-race handle |
-| 6.7 | §6.9, §10.1 | Heterogeneous handle lists (10.3) |
+| 6.5 | §6.9, §6.10, §9.1 | Late child effects after a spawn timeout |
+| 6.6 | §6.4, §6.9 | Calls before resolution or on a non-race handle, protection inside a winning selection |
+| 6.7 | §6.9, §6.10, §10.1 | Limit validation (8.6), heterogeneous handle lists (10.3) |
 | 6.8 | §3.2, §9.1, §9.2 | Compatibility of saved handler state (14.2) |
 | 7.1 | §6.3 | None |
 | 7.2 | §6.3 | None |
 | 7.3 | §7.1, [failures §2.3](relang-failures-proposal.md#23-composite-causes) | None |
-| 8.1 | §6.8 | Admission of inputs and meaning of a slot (8.4, 8.5) |
-| 8.2a | §6.8 | Invalid limits (8.6) |
-| 8.2b | §6.8 | Batch behavior on failures (8.7) |
-| 8.3 | §6.8 | None |
+| 8.1 | §5.2, §6.2, §6.10, §11–12 | None. R4 closed with 8.2–8.4. |
+| 8.2 | §6.1, §6.8–6.10 | Invalid limits and overlapping groups (8.5), mixed element types (10.3) |
+| 8.3 | §3.2, §6.7, §6.10, §9.1–9.2 | Queue preference (8.5), delivery after successful closure (13.2) |
+| 8.4 | §5.2, §6.10, §9.1 | Diagnostic presentation (15.2) |
 
 The specification keeps the draft's rule where a proposal would change it without
 blocking a validated decision. This applies to mixed numeric comparison (10.2),
@@ -2870,7 +3373,10 @@ They describe future specification and implementation work.
 **Open integration questions.** Define how to handle a second registration
 through an alias and a handler on a composite whose members already have
 handlers. Specify how `compensateLosers()` behaves on a non-race handle
-or before a race resolves. These cases are outside the decisions in 6.3–6.8.
+or before a race resolves. For a winning `earliest` branch, specify which
+inputs to protect, especially when rejected votes prove impossibility.
+`selected()` alone cannot settle this policy. These cases are outside
+the decisions in 6.3–6.8.
 Define the resolution of a spawn canceled before child creation. If a
 child succeeds after the parent has recorded `FunctionTimedOut`, identify
 who reconciles its effects without changing the parent handle's outcome.
@@ -2878,7 +3384,18 @@ who reconciles its effects without changing the parent handle's outcome.
 | Exercise | Expected observation | ADRs |
 |---|---|---|
 | Queue cancellation then driver availability. Crash on either side of the cancellation commit. | The standard order receives Alice once. Repeat with an intervening suspension before cancellation and verify the express receive remains eligible. | 2, 4.4–4.6 |
-| Crash while a helper inside the fourth transformation is suspended on a request | Restore the partial invocation, existing request ID and slot. Reconcile any uncertain send before retrying under the saved policy. | 8.4–8.7, 9.1 |
+| Race two approvals against a deadline, then repeat with two rejections and a timer win | The first decision returns two approvals, successful `none` or a timestamp. Preserve the sources and any withdrawals across a crash. | 4.3–4.4, 4.10–4.12 |
+| Await `[a, a, b]` and its `earliest()` with B failing first | The selection resolves to `none` immediately. If A succeeds later, the positional wait yields `[valueA, valueA, failureB]`. A separate `earliest(1)` selects A. | 4.7–4.8, 4.11–4.12 |
+| Request two successes from `[a, b, c]` with and without a predicate | A succeeds and B fails. Wait for C. A qualifying C gives two values and sources. A failed or rejected C gives `none` for both. Invoke the predicate only on successes. | 4.3, 4.9, 4.11 |
+| Recover `[a or b, c or d].earliest(2)` after A succeeds | C succeeding next gives `[a, c]` as sources. C and D both failing makes the whole selection impossible. Keep the right race's failure available through its handle. | 4.10–4.12 |
+| Compare zero, pending and impossible thresholds | Zero gives two empty lists. Pending and impossible both expose `none` through `selected()`. Only the impossible decision has already resolved successfully with `none`. | 4.3, 4.12 |
+| Pass `a or (b and (c or d))` through a helper and then hide the source type | Preserve recursive selection on the precise alias. Reject `selected()` on the shortened type. Keep identity on both. | 4.10, 4.12, 7.1–7.2 |
+| Wait for five successes with three slots and at least eight requests | Refill on each terminal outcome while the wait is pending. On the fifth success, immediate `tasks.cancel()` prevents another admission. Test impossibility and a timer win too. | 2, 4.4, 4.11, 8.2–8.3 |
+| Race two pairs sharing A under a single slot | A consumes a single slot across both races. A win leaves queued losers eligible unless explicitly canceled. | 4.5–4.7, 8.2 |
+| Crash across a refill with B still active | Restore the queued and admitted identities. Duplicate results, retry attempts and a cancellation request cannot free B's slot. | 8.3, 13.1–13.2 |
+| Configure a list after an unrelated wait | Warn on a proven prior commit. Compare a synchronous wait and a mixed list. Newly configured actions alone consume the new slots. | 2, 8.4, 15.2 |
+| Map four inputs to `[a, b, a, c]` and await the list. B fails first, then C and A succeed. | Keep four outcomes in input order. B's failure belongs to position 1. Positions 0 and 2 reuse A's result after recovery. | 4.7, 4.11, 8.1–8.2 |
+| Crash while a helper in the fourth `map` invocation is suspended on a request | Restore the completed prefix, partial invocation and existing request ID. Reconcile any uncertain send before retrying under the saved policy. | 9.1, 13.1 |
 | Move a status test into a helper and then make it read an unrelated pending handle | The first edit preserves selection behavior. The second reports the dependency. | 4.9, 9.2–9.3, 15.1 |
 | Race two different result types and recover before extracting the result | The winning handle retains its identity and the precise original remains usable. | 4.2, 10.3–10.4 |
 | Add a sealed variant and reorder fields | Report missing variants. Named construction and field patterns preserve unaffected meanings. | 11.1–12.1 |
@@ -2896,7 +3413,7 @@ who reconciles its effects without changing the parent handle's outcome.
 | Fail two independent corrections in reverse order while a third succeeds late | Wait for all three. Keep the original failure, both forward IDs and both causes in source order. Also test the overload without an original. | 6.4–6.5, 7.3, 11.1, 13.3 |
 | Compensate losers of `(flight and hotelA) or (flight and hotelB)`, then the whole race | Exclude the shared flight and winning hotel from cancellation and correction on the first call. Reverse each successful booking once across both calls. | 4.7, 6.5–6.6 |
 | Let `package` win after only the flight succeeds in `(flight and hotel) or package` | Reach the successful flight inside the failed join. Preserve the package during loser compensation. | 6.5–6.6, 7.2 |
-| Compensate `[a, b and c]` with A pending and B and C successful | Request cancellation of A immediately. B and C can overlap by default. With one slot either can start while A is pending. | 4.8, 6.7, 8.5–8.6, 10.3 |
+| Compensate `[a, b and c]` with A pending and B and C successful | Request cancellation of A immediately. B and C can overlap by default. With one slot either can start while A is pending. | 4.8, 6.7, 8.6, 10.3 |
 | Call `payment.compensate()` then `(shipment and insurance).compensate()` | The second call requests cancellation only after the first settles. Pass failures between calls to retain both aggregates. | 2, 5.2, 6.4, 6.7, 12.2 |
 | Crash at the start of compensation with a pending alias and an unregistered sibling | Restore the call and its cancellation requests atomically. Target the alias once and leave the unregistered sibling alone. | 4.6–4.7, 6.5, 6.8 |
 | Crash after sending a refund, then retry through an alias | Reconcile the original corrective ID. Never issue a fresh refund because a reply is missing. Closure cannot start an unused handler. | 3c.5, 6.8, 13.1–13.3, 14.2 |

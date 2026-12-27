@@ -139,22 +139,43 @@ fn failedRequests(urls: [String]): [Int & Failure] {
 
 Calls can overlap. Results are collected in input order, so an earlier slow request may delay observation of a later success. An empty input returns an empty list. A failed request contributes a `Failure` value without canceling its siblings. The loop can suspend at each unresolved handle. No fixed checkpoint count follows from the batch size.
 
-To observe results as they complete, use collection `await`. To limit concurrent work, use `mapAwait`.
+Choose the observation order independently of how the requests are created.
 
 ```relang statements
 let tasks = urls.map { url -> http.get(url) }
-let firstTen = tasks.await(10)          // ten completions, every request started
-let all = tasks.await()                 // every distinct handle, in completion order
-let bounded = urls.mapAwait(concurrency: 10) { url -> http.get(url) }
+let firstTen = await tasks.earliest(10) catch return
+let chronological = await tasks.earliest() catch return
+let positional = await tasks
 ```
 
-Both return resolved handles, including unsuccessful ones, in durable completion order. Each distinct handle appears once. The position of a result therefore says nothing about its input. Without a limit, `urls.mapAwait { fetch(it) }` is equivalent to `urls.map { fetch(it) }.await()`. The [canonical rules](relang-spec-v0.1-canonique.md#68-selection-and-bounded-batches) list the details still open for a limited batch.
+Assume at least ten distinct requests. The first wait yields the first ten successes in durable order or `none` if ten become impossible. The second requires every distinct request to succeed. A single failure makes it resolve to `none`. The third gives one outcome per input position, including repeated aliases and failures. Keep the selection handle to read its aligned [sources](relang-awaitables-proposal.md#34-selecting-from-a-list).
+
+If only the outcomes matter, `await urls.map { http.get(it) }` preserves every input position. The mapping queues one request per URL before the wait. Runtime quotas can delay physical dispatch.
 
 For a fixed number of handles, use the binary [coordination operators](relang-awaitables-proposal.md). The `and` result is a product and the `or` result is a union. Neither operator takes a list argument. No form cancels the remaining handles. Use `tasks.cancel()`.
 
-Selection visits resolved handles in durable completion order, once per identity. It stops on success or impossibility. When testing a threshold, include every untested candidate, even one that has already resolved. The limit in `mapAwait(concurrency: 10)` governs a batch, while `await(10)` selects ten distinct completions. A positional limit remains valid.
+Selection visits resolutions in durable order, once per identity. Only successful handles reach the predicate. Stop at the requested number of matches or at impossibility. When testing a threshold, include every untested candidate, even one that has already resolved. `earliest(10)` requires ten distinct successes. Selection alone leaves all pending requests eligible for dispatch under their existing limits.
 
 To request [compensation](relang-spec-v0.1-canonique.md#69-explicit-compensation) on registered effects, use `tasks.compensate()` directly. The call requests cancellation of pending targets before waiting and can correct independent successes in parallel.
+
+### 8.1 Limiting active requests
+
+```relang statements
+let outcomes = await customers.map { fetchInvoices(it.id) }.concurrency(3)
+```
+
+The factory returns one handle per customer without suspending. The entire list exists before the wait. At most three distinct requests are active together. When one finishes, even with a failure, the runtime can start the next one immediately. The runtime need not wait for the other two requests to finish. If a cache returns `[a, b, a, c]`, the caller still gets four outcomes. Both references to A use one request and one slot.
+
+```relang statements
+let requests = urls.map { http.get(it) }.concurrency(3)
+let selection = requests.earliest(5)
+let firstFive = await selection catch return
+requests.cancel()
+```
+
+With at least five distinct requests, the runtime can collect five successes over several refills. If five become impossible, `firstFive` is `none`. In either case `requests.cancel()` can remove queued requests before another slot is filled. Omit it to keep working and later collect `await requests`.
+
+Configure the list before the first actual suspension, including one inside a helper. An earlier transaction may already have committed some requests. Only uncommitted actions join the new group. See [R4](design-decisions.md#8-collection-concurrency) for composite inputs, late configuration and recovery.
 
 ## 9. Maps
 
@@ -201,7 +222,7 @@ let original: Int? = counts["done"]    // none
 
 Checkpoints preserve lists, maps and the positions of active loops. For an active collection operation, also save its input, current index, continuation within the invocation and partial results, including accumulators or cached sort keys. If `audit.record` above returns a handle without suspending, all three commands stay queued until the next suspension or successful closure. Recovery reuses committed requests and completed keys. Local computation since the last checkpoint may repeat.
 
-An element containing a handle is restored by reference to the same execution's awaitable table. Resolved results remain available. See [checkpoint eligibility](relang-types-proposal.md#7-checkpoint-eligibility) for rules governing transfer to children and external operations.
+An element containing a handle is restored by reference to the same execution's awaitable table. Resolved results remain available. Restore any [dispatch group](relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) with its remaining queue and occupied slots. See [checkpoint eligibility](relang-types-proposal.md#7-checkpoint-eligibility) for rules governing transfer to children and external operations.
 
 ## 11. Summary
 

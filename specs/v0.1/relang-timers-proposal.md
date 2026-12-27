@@ -25,7 +25,7 @@ await timer(deadline) catch return
 
 `now()` reads the executing machine's current UTC wall clock. A stored clock value survives a checkpoint unchanged. A new read after recovery can return a different time.
 
-When creating a timer, compute its absolute deadline once. For a delay, `fireAt = now() + d`. For an absolute deadline, `fireAt = at`. At suspension, commit `fireAt` and the handle identity with the command batch and continuation. Only then can the timer fire.
+When creating a timer, compute its absolute deadline once. For a delay, `fireAt = now() + d`. For an absolute deadline, `fireAt = at`. At suspension, commit `fireAt` and the handle identity with the command batch and continuation. Only then can the timer fire. Timers consume no [action dispatch slots](relang-spec-v0.1-canonique.md#610-limiting-action-dispatch). A deadline can win while requests are still queued.
 
 Resume a pending timer using the saved deadline. An overdue timer is eligible immediately. A five-second timer recovered after four seconds has roughly one second remaining, even if the worker has changed. Commit one terminal resolution per timer ID. A late or duplicate wake-up cannot replace a recorded timestamp or cancellation.
 
@@ -62,21 +62,24 @@ The timer can still fire. The runtime commits its timestamp as the winner. The w
 
 ## 4. Same-type races
 
-The expression `task or timer(d)` combines two `Timestamp` successes into a single `Timestamp` type if `task` is also a `*Timestamp`. A value alone cannot identify its source. When origin matters, select the original handles and compare their identity. Here `readEventTime()` is an action returning `*Timestamp`.
+The expression `task or timer(d)` combines two `Timestamp` successes into a single `Timestamp` type if `task` is also a `*Timestamp`. A value alone cannot identify its source. Keep the race handle to identify the first success with `race.selected() == deadline`. For two handles of the same type, `earliest(1)` can also select the first success. Here the caller handles the absence of a success explicitly.
 
 ```relang statements
 let reading = readEventTime()
 let deadline = timer(30s)
-let first = [reading, deadline].await(1)[0]
-if first == deadline {
-    await deadline catch return
+let first = [reading, deadline].earliest(1)
+let timestamps = await first catch return
+if timestamps == none {
+    return handleBothFailures(reading.failure()!, deadline.failure()!)
+}
+if first.selected()![0] == deadline {
     reading.cancel()
     return onTimeout()
 }
-return handleReading(await reading)
+return handleReading(timestamps![0])
 ```
 
-This form reacts to the first **completion**, so a failed reading ends the wait at once. The second await reuses the recorded timer outcome. A canceled timer propagates its failure before the timeout branch can run. A caller that only needs the first successful value can use `or`.
+A failed reading leaves the timer in contention. A canceled timer leaves the reading in contention. Only two failed inputs produce `none`, which passes through `catch return`. A list decision supplies one timestamp and one original source. Use `or` when total failure should produce `OrFailed`.
 
 ## 5. Direct failures
 
@@ -91,4 +94,4 @@ When the runtime cancels a timer, its handle resolves to `ActionCanceled` with `
 
 ## 6. Summary
 
-Use `timer` with `or`, or with collection `await` for handles of the same success type, to compose timeouts in v0.1. The runtime persists an absolute deadline and reuses resolved outcomes. A dedicated `timeout` primitive is outside the core.
+Use `timer` with `or`, or with `earliest(1)` for handles of the same success type, to compose timeouts in v0.1. The runtime persists an absolute deadline and reuses resolved outcomes. A dedicated `timeout` primitive is outside the core.

@@ -16,7 +16,7 @@ your conclusions. Assess the writing of the ADRs separately.
 
 ## Review in three passes
 
-The current record spans about 20,500 words and 69 ADRs. Work through every
+The current record spans about 25,700 words and 70 ADRs. Work through every
 batch below before delivering one consolidated review. Do not pause for approval
 between batches or turn each batch into a separate report.
 
@@ -24,8 +24,8 @@ between batches or turn each batch into a separate report.
 
 Read the introduction, both indexes, revision notes, integration status and checklist.
 Build a coverage table from the actual ADR headings and status lines. The
-current baseline has 45 user-validated records, including the deferral in
-3c.3, and 24 proposals. Adapt the table if the file has changed.
+current baseline has 48 user-validated records, including the deferral in
+3c.3, and 22 proposals. Adapt the table if the file has changed.
 
 Evaluate the validated design on its own and then with the proposed extensions.
 For example, 6.2 revises the closure rule in 3c.5. Proposal 13.2 explains how
@@ -44,12 +44,12 @@ Revisit dependencies as needed. The last column refers to the scenarios below.
 |---|---|---:|---|---|
 | A | 1, 2, 3a, 3b–3b.3, 3c.1, 3c.3–3c.5 | 11 | Bindings, suspension, failure boundaries and finality | 2, 6 |
 | B | 3c.2–3c.2.6, 10.5, 12.2 | 9 | Optional operations, conversions and parsing | 1 |
-| C | 4.1–4.3, 4.7–4.8, 7.1–7.2, 10.3–10.4 | 9 | Selection, identity, ordering and inferred types | 3, 4 |
+| C | 4.1–4.3, 4.7–4.8, 4.10–4.12, 7.1–7.2, 10.3–10.4 | 12 | Selection, identity, ordering and inferred types | 3, 4 |
 | D | 4.4–4.6, 5.1–5.2, 6.1–6.2, 7.3, 13.2–13.3 | 10 | Ownership, explicit cancellation, causes and delivery | 3, 5, 6 |
-| E | 8.1–8.7, 13.1 | 9 | Bounded work, scheduling and runtime quotas | 7 |
+| E | 8.1–8.5, 13.1 | 6 | Mapping, action dispatch, commitment, selection and runtime quotas | 4, 7 |
 | F | 4.9, 4.9a, 9.1–9.3, 15.1–15.2 | 7 | Purity, collection effects, inference and diagnostics | 4, 7 |
 | G | 10.1–10.2, 11.1–11.2, 12.1, 14.1–14.2, 15.3 | 8 | Domain modeling, refactoring, compatibility and debugging | 8, 9 |
-| H | 6.3–6.8 | 6 | Explicit compensation, shared effects, failure preservation and recovery | 5, 6, 10 |
+| H | 6.3–6.8, 8.6 | 7 | Explicit compensation, limits, shared effects, failure preservation and recovery | 5, 6, 10 |
 
 Consult only the relevant parts of the canonical specification, failure model,
 grammar and guides in `specs/v0.1/` for each question. An intentional difference
@@ -72,8 +72,10 @@ later decision already resolves it. Trace at least these interactions end to end
   outcomes, terminal state and available diagnostics (A, D, G).
 - A heterogeneous race affects inferred types, branch identification,
   cancellation and late signal delivery (B, C, D).
-- A bounded transformation returning a composite affects capacity, surviving
-  work, purity checks and what the editor can explain (C, D, E, F).
+- A `map` returning composite handles can queue several operations per
+  input. Trace the distinct actions admitted by `concurrency`, the sources
+  returned by `selected()` and the effect of explicit cancellation before
+  refill. Separate group limits from provider quotas (C, D, E, F).
 - A failed join can have late successes. Trace their compensation through
   aliases, cancellation, failure aggregation and restart (A, C, D, G, H).
 
@@ -183,17 +185,21 @@ Reuse examples across sections to avoid repetition.
    a receive against a timer with a signal queued behind the timer win.
    Crash before and after the commit. Compare immediate cancellation with
    cancellation after another suspension (2, 4.4).
-4. Request two approvals, including a duplicate handle and a case where success
-   becomes impossible. Inspect the optional list, identify a winner and repeat
-   the selection with a larger threshold.
+4. Race two approvals against a deadline. Include a duplicate handle, a
+   failed candidate and a case where the quorum becomes impossible. Compare
+   `await tasks`, `await tasks.earliest()` and a filtered threshold. Inspect
+   `selected()` on the race and on `a or (b and (c or d))`. Pass the handle
+   through a helper first with `Awaitable<T, S>`, then with `*T`.
 5. Share an operand across composites. Cancel an already resolved composite.
    Explain which other work could be affected and how to diagnose it.
 6. Start a background notification. Compare successful and unsuccessful parent
    termination, including a crash before dispatch.
-7. Compare `urls.map { fetch(it) }.await(10)` with `urls.mapAwait(10) { fetch(it) }`.
-   Include out-of-order results, duplicate handles and a composite transformation.
-   Apply the proposed sliding window and counting rules in 8.4 and 8.5. Show
-   how many external requests can remain active under a limit of three.
+7. Map four inputs to `[a, b, a, c]`. Let B fail first, then C and A
+   succeed. Compare `await tasks` with `await tasks.earliest(2)`. Identify
+   the failed input, the repeated operation and the selected sources after
+   a restart. Repeat with `tasks.concurrency(2)` configured before suspension.
+   Trace a failure followed by a refill, then an immediate cancellation on
+   reaching a threshold. Check a limit set after an unrelated wait.
 8. Model order and payment identifiers, compare mixed numbers near the binary64
    precision boundary, then refactor a record and add a sealed alternative.
    Check which call sites and matches require changes.

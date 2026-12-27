@@ -53,6 +53,14 @@ eligible delivery only after commit. This gives resumed code time to
 before another signal can match it. A status read observes local state
 without opening a new transaction. See the [atomic boundaries](relang-spec-v0.1-canonique.md#91-atomic-boundaries).
 
+With [`tasks.concurrency(n)`](relang-spec-v0.1-canonique.md#610-limiting-action-dispatch),
+commit all commands but reserve at most `n` slots for external actions.
+A terminal result frees its slot once. Recompute the wait and run any
+enabled continuation before admitting replacements. Commit the new
+reservations with the event. A still-pending wait allows refill without
+running workflow code. A caller that wakes and calls `tasks.cancel()`
+can withdraw queued actions before any replacement is sent.
+
 ### 2.2 Resume Behavior
 
 Resume validates the saved versions (§6), restores the continuation and
@@ -69,7 +77,7 @@ may continue (§9.2).
 | Last known state at a crash | Recovery |
 |---|---|
 | Creation was never committed | No dispatch was permitted. The expression can run again. |
-| Creation was committed and the runtime can prove no earlier worker dispatched or can still dispatch | Schedule the original operation using its saved inputs and identity. Record the attempt before sending. |
+| Creation was committed and the runtime can prove no earlier worker dispatched or can still dispatch | Respect the saved queue and any existing reservation. Once admitted, schedule the original operation using its saved inputs and identity. Record the attempt before sending. |
 | The provider may have accepted the request but no durable outcome exists | Check the provider for a recorded result. Retry only under the conditions below. |
 | Resolution was committed | Restore the saved result or failure, even if the workflow had yet to await it. |
 
@@ -102,7 +110,7 @@ from any committed race winner. Uncertainty discovered after successful
 closure belongs to the surviving work and cannot reopen the execution. The
 runtime can still record results and timer winners, accept signals, reconcile
 requests and accept host cancellation. Once the wait is satisfied, defer
-further signal matches until the continuation runs or the execution closes.
+further signal matches and slot refills until the continuation runs or the execution closes.
 Persist every unresolved operation ID that blocks progress. On restart,
 keep the execution suspended until all such uncertainties clear and its
 ordinary wait condition is met.
@@ -119,7 +127,9 @@ code again.
 | `timer` | Restore the original absolute `fireAt` and resolve an overdue pending timer without adding the duration again. |
 | `receive<T>()` | Restore accepted messages and pending receives. Commit consumption together with resolution to avoid delivering the same message twice. |
 | `and` / `or` | Restore branch handles and the committed decision, including winner or failure causes. Late sibling completions cannot change it. |
-| Collection `await` / `mapAwait` | Restore resolution order, predicate progress and any committed selection. |
+| `await tasks` | Restore input order, repeated positions and committed outcomes. |
+| `concurrency(n)` | Restore the queue and slot owners before dispatch. Preserve reservations across retries and reconciliation. A duplicate result cannot free another slot. |
+| `earliest` / `selected()` | Restore distinct input IDs, first positions, count, predicate captures, committed votes and durable resolution order. Preserve the complete list of matching values and aligned recursive sources when the threshold is met. Distinguish successful `none` from a pending handle. |
 | `catch` | Restore the selected fallback, original failure if bound and any partial expression. Reuse an existing backup request. |
 | Compensation | Restore target and protected IDs, cancellation requests, handlers, active slots, correction identities and accumulated errors. Reconcile uncertain sends before another attempt. |
 
@@ -145,7 +155,8 @@ A checkpoint retains enough state to restore the current computation.
 | Execution | Identity, creation time, parent reference, lifecycle status and version metadata |
 | Continuation | Stack, locals, intermediate values and program counter |
 | Observations | Already captured clock values and status reads, logical counters for creation and randomness |
-| Awaitables | Identities, creation times, saved inputs, states, results or failures, durable resolution order, composite branch references |
+| Awaitables | Identities, creation times, saved inputs, states, results or failures, durable resolution order, composite branch references and decisions, selection captures, votes and source identities |
+| Action dispatch | Group limits, ordered pending IDs, distinct action membership, occupied slots and withdrawals |
 | Events and timers | Queued events and processing order, absolute deadlines, accepted signal IDs, buffered messages and pending receives |
 | Compensation | Persistent handler associations and data, original failure, target order, protected winners, concurrency limit, cancellation and correction progress |
 
@@ -474,7 +485,7 @@ There is no detached spawn or shielding primitive in v0.1.
 Coordination never requests cancellation of losers or siblings. Call `cancel()`
 on a handle, a composite or a list of handles to stop unneeded work.
 A committed result remains final. `and` reports `AndFailed` promptly and
-leaves sibling handles running as described in the [failure model](relang-failures-proposal.md).
+leaves queued and active siblings eligible as described in the [failure model](relang-failures-proposal.md).
 If the spawn handle is still pending, a child in `Canceled` resolves it
 with `FunctionCanceled`. A child in `Failed(f)` resolves it with
 `FunctionFailed` carrying `f` in `cause`. A child in `Panicked` resolves it with

@@ -81,7 +81,7 @@ An exhaustive `match` must cover every remaining alternative. A wildcard covers 
 
 ### 4.3 Race results
 
-Given `a: *T` and `b: *T`, `await (a or b)` has type `T | Failure`. The result carries no branch index. Within one execution, [select the first successful handle](relang-awaitables-proposal.md#34-selecting-from-a-list) with `tasks.await(1) { it.isSucceeded() }` and compare it with the originals using `==`. If all fail, the selection yields `none`. If the winning source must travel with the value, have each branch return a distinct record before composing the handles.
+Given two requests for `T`, `await (a or b)` has type `T | Failure`. The result carries no branch index. With inferred primitive handles, `let race = a or b` retains the source type. After a successful wait, `race.selected() == a` identifies the provider. If both fail, `await race` yields `OrFailed` and `race.selected()` yields `none`. If the winning source must travel with the value, have each branch return a distinct record before composing the handles.
 
 ```relang program
 type Primary { response: HttpResponse }
@@ -115,7 +115,9 @@ fn sameOperation(a: *Timestamp, b: *Timestamp): Bool {
 }
 ```
 
-The type does not reveal whether a handle is a composite, and no operation returns its operands. Keep the original handles to inspect branches.
+The full type `Awaitable<T, S>` adds a statically known source type. Its read-only `selected()` method returns `S?`. A primitive producing `T` infers `Awaitable<T, *T>`. For `a: Awaitable<A, P>` and `b: Awaitable<B, Q>`, a join has type `Awaitable<A & B, P & Q>` and a race has type `Awaitable<A | B, P | Q>`.
+
+A binding or signature using `*T` hides `S`. Calling `selected()` through that binding is a static error. Inference and explicit full signatures can preserve the source contract. See [ADR 4.10](design-decisions.md#adr-410--type-awaitables-by-result-and-source). Keep the original handles to inspect unsuccessful branches.
 
 ## 5. Structural equality
 
@@ -142,7 +144,7 @@ Check a type recursively, including every field, tuple component, list element, 
 |---|---|---|
 | Core data, including `Json`, `Unit` and `Failure` | Captured by value | Transferable, subject to the receiving signature |
 | Data composed entirely of transferable values | Captured recursively | Transferable |
-| `*T` or a composite containing a handle | Store execution-local references into the awaitable table | Reject at compile time |
+| `*T`, `Awaitable<T, S>` or a composite containing a handle | Store execution-local references into the awaitable table | Reject at compile time |
 | Closures, function values or live host objects | Ineligible | Ineligible |
 
 An inline call can accept or return a handle in the same execution. A `spawn` cannot take a handle or return one from its child. Likewise, action and signal payloads cannot carry handles. A list such as `[*HttpResponse]` can survive a suspension in its owning execution. Multiple references to the same entry still observe that entry after recovery.

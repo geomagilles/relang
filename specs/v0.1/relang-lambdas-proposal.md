@@ -2,8 +2,8 @@
 
 ## 1. Overview
 
-Supply lambdas directly to built-in operations. Collection operations invoke
-them during traversal. `compensateWith` registers a handler for a later explicit
+Supply lambdas directly to built-in operations. Ordinary collection calls invoke
+them during traversal. `earliest` retains a predicate for successful candidates. `compensateWith` registers a handler for a later explicit
 compensation call. User code cannot store a lambda, return it as a value or
 pass it to a user-defined function.
 
@@ -171,7 +171,7 @@ before the selection.
 
 ```relang statements
 let cutoff = threshold
-let approvals = reviews.await(2) { it.isSucceeded() and it.data()!.score >= cutoff }
+let approvals = reviews.earliest(2) { it.data()!.score >= cutoff }
 ```
 
 A [compensation handler](relang-spec-v0.1-canonique.md#69-explicit-compensation)
@@ -192,7 +192,7 @@ enclosing function. It never registers a deferred handler.
 
 ## 7. Built-in Operations
 
-An ordinary collection traversal visits input positions from first to last and invokes its lambda exactly once per visited position. Each invocation must return before the next begins. A panic stops the traversal and terminates the execution. `any`, `all` and `find` stop on a decisive result. Collection `await` visits distinct resolved candidates in durable resolution order and stops at success or impossibility. See the [stopping rules](relang-collections-proposal.md#4-transformations) and [checkpoint rules](relang-collections-proposal.md#10-durability).
+An ordinary collection traversal visits input positions from first to last and invokes its lambda exactly once per visited position. Each invocation must return before the next begins. A panic stops the traversal and terminates the execution. `any`, `all` and `find` stop on a decisive result. `earliest` visits distinct candidates in durable resolution order and tests only successful ones. It stops when the threshold is met or becomes impossible. See the [stopping rules](relang-collections-proposal.md#4-transformations) and [checkpoint rules](relang-collections-proposal.md#10-durability).
 
 ### 7.1 Transformation
 
@@ -251,14 +251,13 @@ users.groupBy { it.department }
 
 ### 7.6 Waiting
 
-Collection `await` takes an optional predicate and `mapAwait` a transformation that returns a handle.
+`earliest` builds a handle with an optional predicate. It saves immutable captures at construction so a vote can be evaluated after the enclosing helper returns.
 
 ```relang statements
-let successes = tasks.await(2) { it.isSucceeded() }
-let loaded = urls.mapAwait(concurrency: 10) { fetch(it) }
+let approvals = reviews.earliest(2) { it.data()?.approved ?? false }
 ```
 
-A selection predicate has stricter rules than other lambdas. It must be pure, deterministic and non-suspending, and may capture only immutable data. The compiler checks named functions it calls. See the [canonical rules](relang-spec-v0.1-canonique.md#68-selection-and-bounded-batches).
+A selection predicate can further restrict successes. Failed or effectively canceled inputs never reach it. It must be pure, deterministic and non-suspending, and may capture only immutable data. Calling `concurrency(n)` changes dispatch policy and is forbidden in a predicate. Use `reviews.concurrency(3).earliest(2) { it.data()?.approved ?? false }` to configure external review requests before selection. The compiler checks named functions the predicate calls. See the [canonical rules](relang-spec-v0.1-canonique.md#68-selecting-from-a-list).
 
 ### 7.7 Iteration
 
@@ -350,7 +349,7 @@ fn loadInOrder(urls: [String]): [HttpResponse | Failure] {
 }
 ```
 
-Here each request resolves before the next starts. Recovery restores the suspended call, index and previously collected outcomes. The result keeps every failure as data. To stop at the first failure, use a loop with `catch return`. Whether `catch return` may appear directly in a lambda body is open in [ADR 9.1](design-decisions.md#adr-91--give-map-and-mapawait-the-same-transformation-rules).
+Here each request resolves before the next starts. Recovery restores the suspended call, index and previously collected outcomes. The result keeps every failure as data. To stop at the first failure, use a loop with `catch return`. Whether `catch return` may appear directly in a lambda body is open in [ADR 9.1](design-decisions.md#adr-91--allow-ordered-effects-and-suspension-in-map).
 
 ---
 
@@ -398,7 +397,7 @@ users.filter { it.isActive }
 ```
 
 **Key principles:**
-- Pass lambdas directly to built-ins. Only compensation registrations retain a handler for later use.
+- Pass lambdas directly to built-ins. `earliest` retains a predicate and `compensateWith` retains a handler.
 - No lambda types — cannot store or pass
 - Transparent scope — access variables from enclosing scope (like blocks)
 - Used exclusively with built-in operations (`map`, `filter`, `fold`, etc.)

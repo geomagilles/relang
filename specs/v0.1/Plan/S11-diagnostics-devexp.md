@@ -164,6 +164,7 @@ Add parser diagnostic translation from ANTLR internals to user vocabulary:
    - diagnostic code present,
    - primary range precision,
    - related information mapping.
+5. Check the [late dispatch limit warning](../design-decisions.md#adr-84--freeze-dispatch-limits-at-commit) in CLI and LSP. Point to the earlier suspension. Verify that a synchronous wait, a merely possible suspension or a mixed list with new actions does not trigger the warning.
 
 ## Risks and Safeguards
 

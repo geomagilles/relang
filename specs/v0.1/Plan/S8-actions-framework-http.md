@@ -48,6 +48,7 @@ OUT:
    Otherwise reconcile or park in `Suspended(OutcomeUnknown)`.
 7. Integrate best-effort cancellation (observable state).
 8. Add latency + attempts instrumentation.
+9. Honor [dispatch reservations](../relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) before sending. Retain one slot per admitted logical action across retries and reconciliation.
 
 ## Explicit Error Management and DevEx Tasks
 
@@ -77,6 +78,7 @@ OUT:
 ## Mandatory Tests
 
 - HTTP 2xx success.
+- Exercise `await urls.map { http.get(it) }.concurrency(3)` with a controlled provider. Verify the cap across restarts and the positional outcomes. Cancel queued work before a refill and verify zero sends for withdrawn IDs.
 - Send a JSON POST with the four-argument [generic request](../action-http.md#post-with-status-as-data). Check the body, 201 and 402 responses, and a transport failure. Confirm the three-argument form sends no body.
 - verb helpers map non-2xx responses to `ActionFailed.actionError` with
   `HttpStatus` except manual redirects. `http.request` preserves status as data.

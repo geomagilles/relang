@@ -88,7 +88,7 @@ while true {
 }
 ```
 
-An explicit rejection is an `Approval` with `approved == false`. It wins the race as a successful delivery. The timer returns the firing timestamp. If both operands fail, the race yields `OrFailed`. See [Timers](relang-timers-proposal.md) for the distinction between first success and first completion.
+An explicit rejection is an `Approval` with `approved == false`. It wins the race as a successful delivery. The timer returns the firing timestamp. If both operands fail, the race yields `OrFailed`. See [Timers](relang-timers-proposal.md) for the behavior of `or` and `earliest(1)` when both inputs fail.
 
 ## 5. Failures
 

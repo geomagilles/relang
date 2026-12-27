@@ -17,7 +17,7 @@ A built-in can have several documented call shapes. The compiler selects one by 
 ### 2.1 Durable invocation
 
 1. The runtime queues the request locally with an identity derived from the execution ID and creation ordinal.
-2. At suspension or successful closure, it commits all eligible requests, serialized inputs, policies, deadlines and handles with the workflow state. The scheduler may defer physical work.
+2. At suspension or successful closure, it commits all eligible requests, serialized inputs, policies, deadlines and handles with the workflow state. A [dispatch limit](relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) admits only as many distinct actions as there are slots. The remaining requests stay committed and queued. A provider quota may further delay delivery.
 3. It records each resolved result and exposes it through the same handle after recovery. Physical attempts and logical outcomes have distinct guarantees, described in §9.
 
 ### 2.2 Error boundary
@@ -267,11 +267,12 @@ The [canonical recovery rules](relang-spec-v0.1-canonique.md#92-recovery-by-oper
 | Last known state | Recovery behavior |
 |---|---|
 | No creation committed | No dispatch was allowed. Execution can recreate the request. |
-| Creation committed, definitely unsent | Ensure no previous worker can still send it. Record the attempt before sending the saved request under its original identity. |
+| Waiting for a concurrency slot | Restore the queue and wait for admission. A committed withdrawal prevents dispatch. |
+| Admitted or unlimited, definitely unsent | Ensure no previous worker can still send it. Record the attempt before sending the saved request under its original identity. |
 | Dispatch possible, provider result uncertain | Reconcile with the provider. Retry only with guaranteed deduplication or an explicitly repeatable operation. Otherwise suspend as `Suspended(OutcomeUnknown)`. |
 | Terminal result committed | Restore the saved result, resolution time and continuation. Never issue a new attempt for this handle. |
 
-An uncertain outcome can occur after a remote service accepts work, even if the worker has received the reply but has yet to commit it. The runtime must preserve the identity until it establishes the outcome. It cannot infer failure, cancellation or permission to repeat a charge from a missing response.
+A limited action retains its slot during retries and reconciliation. Only its first terminal outcome releases the slot. An uncertain outcome can occur after a remote service accepts work, even if the worker has received the reply but has yet to commit it. The runtime must preserve the identity until it establishes the outcome. It cannot infer failure, cancellation or permission to repeat a charge from a missing response.
 
 Suppose a payment request is still in transit when a replacement worker looks up the transaction. The provider can truthfully report no charge and apply the delayed request a moment later. Before sending another unprotected request, persist proof that **every** earlier attempt had no effect and can no longer take effect. For example, the provider could atomically confirm non-execution and permanently reject all earlier attempt IDs, including sends from a stale worker. A worker lease or a negative lookup alone cannot give this guarantee.
 
@@ -305,7 +306,7 @@ For a payment accepted just before a worker crash, look up the original provider
 
 ## 10. Cancellation
 
-A workflow requests cancellation with `task.cancel()`, or `tasks.cancel()` on a list. On a composite the request reaches every pending primitive in its graph. An explicit [compensation call](relang-spec-v0.1-canonique.md#69-explicit-compensation) requests cancellation of its pending registered targets and reverses confirmed effects. The runtime also requests cancellation on failure, cancellation or panic of the owner. Composition and successful closure leave pending external actions eligible to continue. v0.1 has no shielding construct. Requests are best effort. A recorded completion wins over a later request. Runtime cancellation that takes effect resolves the handle with `ActionCanceled`.
+A workflow requests cancellation with `task.cancel()`, or `tasks.cancel()` on a list. On a composite the request reaches every pending primitive in its graph. An explicit [compensation call](relang-spec-v0.1-canonique.md#69-explicit-compensation) requests cancellation of its pending registered targets and reverses confirmed effects. The runtime also requests cancellation on failure, cancellation or panic of the owner. Composition and successful closure leave pending external actions eligible to continue. v0.1 has no shielding construct. Withdraw actions still waiting for a slot before admitting replacements. Cancellation of dispatched actions is best effort. A recorded completion wins over a later request. Runtime cancellation that takes effect resolves the handle with `ActionCanceled`.
 
 ```relang statements
 match await task {
@@ -337,14 +338,16 @@ let (r1 & r2 & r3) = await (t1 and t2 and t3) catch return
 let primary = http.get(primaryUrl)
 let fallback = http.get(fallbackUrl)
 
-let result = await (primary or fallback) catch return
+let race = primary or fallback
+let result = await race catch return
+let usedPrimary = race.selected() == primary
 ```
 
-The result is the response value alone. To identify the first successful endpoint, use `[primary, fallback].await(1) { it.isSucceeded() }`. Handle `none` if both fail. Otherwise compare the selected handle with the originals. Unfiltered [selection](relang-awaitables-proposal.md#34-selecting-from-a-list) may return an earlier failed handle. The other request can still complete after a cancellation request.
+A successful race exposes the provider through `selected()`. If both fail, `catch return` propagates `OrFailed`. For a one-element list containing the first success or `none` if both fail, use [`earliest(1)`](relang-awaitables-proposal.md#34-selecting-from-a-list). The other request can still complete after a cancellation request.
 
 ### 11.3 List of Actions
 
-Queue all requests, then observe each handle in input order. The first suspension submits the whole batch. An empty list skips the loop. Each failure can be reported independently, and waiting on one handle leaves the others running. Use [`mapAwait`](relang-collections-proposal.md#8-dynamic-batches) to limit concurrency.
+Use `await tasks` to collect all outcomes in input order. To report each as its position is reached, observe the handles in a loop. The first suspension commits the whole batch. Use `tasks.concurrency(3)` beforehand to admit up to three at a time. An empty list skips the loop. Waiting on one handle allows other actions to start or finish.
 
 ```relang statements
 let urls = ["url1", "url2", "url3"]
@@ -405,7 +408,7 @@ match await inventory.reserve(productId, quantity) {
 - An action call produces a handle. Use `await` to consume its outcome.
 - The runtime implements each operation. Its interface declares the family, parameters, success type and sealed error type.
 - Parameters and results must be serializable across the execution boundary. Local awaitable handles cannot appear in them, even inside another value.
-- A top-level function can start actions using its parameters and locals. The closed-function rule concerns variable access. v0.1 has no purity modifier. The compiler infers purity and checks it for [selection predicates](relang-spec-v0.1-canonique.md#68-selection-and-bounded-batches).
+- A top-level function can start actions using its parameters and locals. The closed-function rule concerns variable access. v0.1 has no purity modifier. The compiler infers purity and checks it for [selection predicates](relang-spec-v0.1-canonique.md#68-selecting-from-a-list).
 
 ---
 

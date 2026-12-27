@@ -1,6 +1,6 @@
 # ReLang awaitables
 
-An awaitable is a first-class handle to a pending or resolved operation. A handle has type `*T`. Explicitly awaiting it produces a value of type `T | Failure`. See the [canonical draft](relang-spec-v0.1-canonique.md) and [failure model](relang-failures-proposal.md).
+An awaitable is a first-class handle to a pending or resolved operation. Its full type is `Awaitable<T, S>`. The short form `*T` hides the source type `S`. Explicitly awaiting it produces a value of type `T | Failure`. See the [canonical draft](relang-spec-v0.1-canonique.md) and [failure model](relang-failures-proposal.md).
 
 ## 1. Creation
 
@@ -11,7 +11,7 @@ let pause: *Timestamp = timer(5s)
 let approval: *Approval = receive<Approval>()
 ```
 
-These four lines create handles and queue commands locally. If the next line is `await request`, that suspension submits all four commands together. The runtime commits their identities, inputs and the continuation before dispatch. Scheduling or quotas can delay physical work. Each ID derives from the execution ID and a persistent creation ordinal. A composite has its own ID.
+These four annotations hide the source type. Omit them to infer `Awaitable<T, *T>` for each primitive producing `T`. These four lines create handles and queue commands locally. If the next line is `await request`, that suspension submits all four commands together. The runtime commits their identities, inputs and the continuation before dispatch. Scheduling or quotas can delay physical work. Each ID derives from the execution ID and a persistent creation ordinal. A composite has its own ID.
 
 A call used as a statement may discard its handle. `sendEmail(user)` queues the command and moves on, with no diagnostic. The execution still owns the work. Successful closure commits eligible commands even without another wait.
 
@@ -45,7 +45,7 @@ let joined = t1 and t2 and t3
 let (a & b & c) = await joined catch return
 ```
 
-The result follows [tuple rules](relang-tuples-proposal.md). The first failure resolves the composite as `AndFailed` with that failure in `cause`. Pending siblings keep running and may satisfy another expression that shares them. The original handles expose their outcomes once each sibling settles.
+The result follows [tuple rules](relang-tuples-proposal.md). With inferred primitive handles, `joined.selected()` gives `(t1 & t2 & t3)` on success and `none` otherwise. The first failure resolves the composite as `AndFailed` with that failure in `cause`. Pending siblings can still start or finish and may satisfy another expression that shares them. The original handles expose their outcomes once each sibling settles.
 
 ### 3.2 Racing operands
 
@@ -58,7 +58,7 @@ match await raced {
 }
 ```
 
-A winner fixes the composite result. Pending losers keep running. Call `raced.cancel()` after the wait to request cancellation. They can still succeed. If both operands have the same success type, the value does not identify its source. To identify a first success, select with `tasks.await(1) { it.isSucceeded() }` and handle `none` when every operand fails (§3.4).
+A winner fixes the composite result. Pending losers can still start or finish. Call `raced.cancel()` after the wait to request cancellation. They can still succeed. If both operands have the same success type, the value does not identify its source. For primitive requests whose sources are visible, `raced.selected() == primary` identifies a primary success. If both fail, the race yields `OrFailed` and `raced.selected()` is `none`.
 
 ### 3.3 Identity and metadata
 
@@ -79,60 +79,88 @@ let separate = x != y       // true, two compositions
 fn identify(t: *Timestamp): String = t.id
 ```
 
-A composite handle does not expose its operands. Retain the original handles to inspect branches individually. An aggregate failure carries its [causes](relang-failures-proposal.md#23-composite-causes).
+`selected()` reads the successful sources recursively without waiting. For `a or (b and (c or d))` the possibilities on success are `a`, `(b & c)` and `(b & d)`. The [source type](design-decisions.md#adr-410--type-awaitables-by-result-and-source) must be visible to call the method. An annotation such as `*Timestamp` hides it while preserving identity and status. Retain the original handles to inspect branches individually. An aggregate failure carries its [causes](relang-failures-proposal.md#23-composite-causes).
 
 ### 3.4 Selecting from a list
 
-Collection `await` suspends until it can return original resolved handles. The [canonical rules](relang-spec-v0.1-canonique.md#68-selection-and-bounded-batches) define counts, ordering and predicates.
+Use `await tasks` to collect every outcome in input order. Use `earliest` to request a specific number of qualifying successes in durable order. These operations can share the same requests.
 
 ```relang statements
-let winner = [primary, backup].await(1)[0]
-if winner == primary {
-    return handlePrimary(await primary)
+let tasks = [a, a, b]
+let first = tasks.earliest(1)
+let all = tasks.earliest()
+let chronological = await all catch return
+let preview = await first catch return
+let sources = first.selected()
+let positional = await tasks
+```
+
+If B fails first, `all` immediately decides `none`. Both `chronological` and `all.selected()` are `none`. The separate `first` selection keeps waiting. If A then succeeds, `preview` is `[valueA]`, `sources` is `[a]` and `positional` is `[valueA, valueA, failureB]`.
+
+A repeated handle counts once towards a threshold. Omit the count to require all distinct handles to succeed. Every form yields the requested number of values or `none` as soon as the threshold becomes impossible. Zero selects an empty list. A negative count or one above the distinct size panics at construction.
+
+To race two approvals against a deadline, build both handles before waiting. Here three distinct primitive review requests retain their inferred source type.
+
+```relang statements
+let quorum = reviews.earliest(2) { it.data()?.approved ?? false }
+let deadline = timer(24h)
+let race = quorum or deadline
+let result = await race catch return
+if race.selected() == deadline {
+    return "escalate"
 }
-return handleBackup(await backup)
+if result == none {
+    return "impossible"
+}
+return "approved"
 ```
 
-| Event sequence | `primary or backup` | `[primary, backup].await(1)` |
-|---|---|---|
-| Primary succeeds first | Primary value | Primary handle |
-| Primary fails, then backup succeeds | Backup value | Failed primary handle, as soon as it resolves |
-| Both fail | `OrFailed` | First failed handle |
+The predicate inspects only successful reviews. A second decline or failure makes two approvals impossible, so the quorum can win the race with `none`. Two matches give two approvals and the corresponding sources in durable completion order. A timer win selects the timer itself. See the [complete example and recovery rules](design-decisions.md#adr-411--compose-temporal-selections-with-earliest).
 
-Pass a predicate to require a business condition. The result becomes optional.
-
-```relang statements
-let first = tasks.await(1)
-let successes = tasks.await(4) { it.isSucceeded() }
-let unanimous = reviews.await { it.data()?.approved ?? false }
-```
-
-With five tasks, a second failure leaves at most three possible successes, so `successes` becomes `none` immediately while other tasks are still pending. Results follow durable completion order. Iterate the original list to restore input order.
-
-Selection leaves the other handles pending. To stop listening after the first approval, explicitly cancel the remaining receive before the next suspension.
+Selection preserves queued and active work. To stop listening after the first approval, explicitly cancel the remaining receive before the next suspension.
 
 ```relang statements
 let waits = [firstApproval, secondApproval]
-let winner = waits.await(1)[0]
+let first = await waits.earliest(1) catch return
 waits.cancel()
 ```
 
 When the first approval wakes this code, its delivery and withdrawal of the other receive commit together. Even a second approval already in the inbox remains available for a later receive. A crash before commit retries the first delivery. See [signal delivery](relang-signals-proposal.md#3-delivery-order-and-recovery).
 
-A list that mixes success types, such as a request and a timer, depends on [ADR 10.3](design-decisions.md#adr-103--widen-the-result-type-of-a-handle-without-changing-identity). Use `or` only when first success is the intended policy. A failed request can finish before the timer, yet the timer still wins that race.
+A list that mixes success types, such as a request and a timer, depends on [ADR 10.3](design-decisions.md#adr-103--widen-the-result-type-of-a-handle-without-changing-identity). Both `or` and `earliest(1)` skip failures while a success is possible. If every candidate fails, `or` yields `OrFailed` and `earliest(1)` yields `none`.
 
-### 3.5 Bounded batches
-
-`mapAwait` transforms a list into handles and waits for all of them. An optional `concurrency` limits concurrent work.
+### 3.5 Keeping the input positions
 
 ```relang statements
-let requests = urls.mapAwait(concurrency: 10) { http.get(it) }
-for request in requests {
-    record(request.id, await request)
+let requests = urls.map { http.get(it) }
+let outcomes = await requests
+for (index & outcome) in outcomes.enumerate() {
+    record(urls[index], requests[index].id, outcome)
 }
 ```
 
-The result holds each distinct handle once in completion order, including unsuccessful operations. `requests[i]` need not correspond to `urls[i]`. See [collections](relang-collections-proposal.md#8-dynamic-batches).
+The wait preserves every URL's position, including failures and repeated handles. For [dynamic batches](relang-collections-proposal.md#8-dynamic-batches) where only the outcomes matter, use `await urls.map { http.get(it) }`.
+
+### 3.6 Limiting action dispatch
+
+```relang statements
+let pairs = customers.map {
+    fetchPrimary(it.id) or fetchBackup(it.id)
+}.concurrency(3)
+let outcomes = await pairs
+```
+
+`concurrency(3)` returns the same list. Up to three distinct external actions can be active across all the races. A race can start with one operand still queued. A winner leaves the other operand eligible, even if it has yet to start. Call `pairs.cancel()` to stop pending work when it is safe to do so.
+
+```relang statements
+let tasks = urls.map { http.get(it) }.concurrency(3)
+let deadline = timer(30s)
+let race = tasks.earliest(5) or deadline
+let result = await race catch return
+race.cancel()
+```
+
+Assume at least five distinct requests. A timer needs no action slot. The winner can be five successes, an impossible selection (`none`) or the timer. If the race wakes the caller, `race.cancel()` removes queued actions before the next admission and requests cancellation of active work. See the [refill example](design-decisions.md#adr-83--refill-slots-after-evaluating-the-wait).
 
 ## 4. Timeouts and retries
 
@@ -188,8 +216,8 @@ For a failed join, suppose the car fails at 100 ms while flight and hotel are pe
 reservations.compensate(concurrency: 2) catch return
 ```
 
-This caps active corrections across the list. Pending forward operations consume no slots. Even a limit of one can run a ready correction before an earlier pending target. Use [separate calls](relang-spec-v0.1-canonique.md#69-explicit-compensation) for strict sequencing. Calling `tasks.await().compensate()` would delay cancellation and corrections until the entire list resolved.
+This caps active corrections across the list independently of any `reservations.concurrency(n)` on the forward actions. Pending forward operations consume no correction slots. Even a limit of one can run a ready correction before an earlier pending target. Use [separate calls](relang-spec-v0.1-canonique.md#69-explicit-compensation) for strict sequencing. Waiting for `await tasks` before calling `tasks.compensate()` would delay cancellation and corrections until the entire list resolved.
 
 ## 7. Summary
 
-A handle preserves operation identity within its execution. Use `await` to observe the outcome, `catch return` to propagate failure, `and` for fixed products, `or` for first success and collection `await` for selection.
+A handle preserves operation identity within its execution. Use `await` to observe the outcome, `catch return` to propagate failure, `and` for fixed products, `or` for first success, `earliest` for temporal selection and `selected()` for successful sources.

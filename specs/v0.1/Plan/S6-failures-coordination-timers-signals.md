@@ -12,8 +12,9 @@ IN:
 - local `catch` recovery and inline failure propagation.
 - explicit compensation of registered effects and durable correction state.
 - `and`/`or` awaitables.
-- selection in durable resolution order and composite failure causes in operand order.
+- selection of qualifying successes in durable resolution order and composite failure causes in operand order.
 - `timer(...)`, `receive<T>()`.
+- `concurrency(n)` on lists of handles with simulated external actions.
 
 OUT:
 
@@ -41,8 +42,13 @@ OUT:
    - Evaluate both operands from left to right and restore partially created handles.
    - Resolve `and` as `AndFailed` when a branch fails.
    - Resolve `or` with the first success or `OrFailed` when all branches fail.
-   - Leave pending operands running. Implement explicit `cancel()` through the composite graph.
-   - Implement collection `await` with [identity, order and threshold rules](../relang-spec-v0.1-canonique.md#68-selection-and-bounded-batches).
+   - Preserve pending operands, including queued actions. Implement explicit `cancel()` through the composite graph.
+   - Infer `Awaitable<T, S>` and reject `selected()` after an explicit `*T` annotation hides the source contract.
+   - Implement `await tasks` in input order and `earliest` with [identity, order and threshold rules](../relang-spec-v0.1-canonique.md#68-selecting-from-a-list).
+   - Test only successful candidates. Resolve with the full number of matches or `none` as soon as the threshold becomes impossible.
+   - Restore recursive `selected()` results and distinguish an empty list from `none` and a pending decision without sorting timestamps.
+   - Apply [`concurrency(n)`](../relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) to distinct uncommitted external actions through the whole graph. Preserve list positions and source visibility.
+   - Commit all intents, admit up to the limit and refill after evaluating each wait and any resumed cancellations. Keep timers, receives and children independent.
 5. Link composite failures by `meta.sourceId`. Commit one decisive `AndFailed.cause`
    or all `OrFailed.causes` in source order with the resolution.
 6. Compute the absolute timer deadline `fireAt` at creation and persist it with the command batch.
@@ -81,6 +87,7 @@ OUT:
 
 ## Mandatory Tests
 
+- Run the [R4 restart scenarios](Governance/03-golden-resume-tests.md). Check a quorum above the limit, explicit cancellation before refill, a failed action, alias reuse and pending losers. Verify mixed lists exclude previously committed actions from a new group.
 - Compare `!T?`, `!*T`, `*!T` and explicit unions. Test returning a failure, local recovery, successful absence and a panic bypassing `catch`.
 - Verify that `catch return` alone never runs a handler. Restore a suspended fallback without starting it again.
 - Exercise failed joins, shared winners, aliases, late successes and nested errors in the [restart scenarios](Governance/03-golden-resume-tests.md).

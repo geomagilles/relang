@@ -174,7 +174,7 @@ A Boolean and a handle cannot be combined. Handles may have different success ty
 
 ## 5. Coordination Operators
 
-For awaitable types only.
+For awaitable types only. The table shows result-only annotations. When both operands retain their source types `P` and `Q`, inference gives `Awaitable<A & B, P & Q>` for a join and `Awaitable<A | B, P | Q>` for a race.
 
 | Operator | Description | Result Type |
 |----------|-------------|-------------|
@@ -186,7 +186,7 @@ let both: *(User & Orders) = getUser() and getOrders()
 let any: *(Primary | Fallback) = tryPrimary() or tryFallback()
 ```
 
-The first success wins a race. If every branch fails, the result of `await` is `OrFailed`. A timer winning the race is a successful `Timestamp`, distinct from aggregate failure. [Union normalization](relang-types-proposal.md#42-union-normalization) keeps just one copy of each alternative. For two `*T` operands, `or` returns `*T` with no branch tag. Neither operator cancels the operands it leaves pending. To wait for a number of completions or to learn which operation finished, use [collection `await`](relang-awaitables-proposal.md#34-selecting-from-a-list).
+The first success wins a race. If every branch fails, the result of `await` is `OrFailed`. A timer winning the race is a successful `Timestamp`, distinct from aggregate failure. [Union normalization](relang-types-proposal.md#42-union-normalization) keeps just one copy of each alternative. For two `*T` operands, `or` returns `*T` with no branch tag. Neither operator cancels the operands it leaves pending. For primitive operands with inferred types, `race.selected()` identifies the successful source. To compose a threshold with either operator, use [`earliest(k)`](relang-awaitables-proposal.md#34-selecting-from-a-list).
 
 ---
 

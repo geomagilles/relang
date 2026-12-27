@@ -41,7 +41,7 @@ param       : ID ':' typeRef ('=' expr)? ;
 
 typeRef     : productType ('|' productType)* ;
 productType : typeAtom ('&' typeAtom)* ;
-typeAtom    : ('*' | '!')* (path | '[' typeRef ']' | 'Map' '<' typeRef ',' typeRef '>'
+typeAtom    : ('*' | '!')* (path | '[' typeRef ']' | ('Map' | 'Awaitable') '<' typeRef ',' typeRef '>'
             | '(' typeRef ')') '?'? ;
 
 block       : '{' statement* '}' ;
@@ -79,7 +79,7 @@ product     : cast (('*' | '/' | '%' | '*?' | '/?' | '%?') cast)* ;
 cast        : unary (('as' | 'as?') typeAtom)* ;
 unary       : ('-' | '-?' | 'not') unary | postfix ;
 postfix     : primary suffix* ;
-suffix      : ('.' | '?.') (ID | AWAIT) // Collection selection (§6.8).
+suffix      : ('.' | '?.') ID
             | {sameLine()}? '(' arguments? ')'
             | {sameLine()}? '[' (expr | sum ('..' | '..=') | ('..' | '..=') sum) ']' '?'?
             | lambda | '!'

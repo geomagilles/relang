@@ -32,7 +32,16 @@ format must preserve their meaning across serialization.
      coordination, recovery and recursive cancellation.
 3. Preserve each awaitable's identity, creation time, status, resolution
    time and result or failure when resolved. Record the durable resolution order
-   separately from timestamps, and the progress of each active selection. Restore aliases to the same entry.
+   separately from timestamps. For `earliest`, save the threshold, distinct
+   inputs and first positions, predicate captures and committed votes. Keep
+   the selected values and recursive sources aligned in durable order.
+   Distinguish a met threshold (including zero), a successful `none` and
+   a pending decision. Restore aliases to the same entry.
+   For each [dispatch group](../../relang-spec-v0.1-canonique.md#610-limiting-action-dispatch),
+   save the limit, distinct member IDs, queue, occupied slots and withdrawals.
+   Commit each refill with the triggering event, coordination decisions and
+   any resumed caller's cancellation requests. Keep slots across attempts
+   and reconciliation. Preserve limits on work surviving successful closure.
    Retain the recovery data needed for pending operations, including their
    stable identities, original arguments, effective retry policy, attempt
    records, timer deadlines and signal deliveries. Before an unprotected

@@ -100,8 +100,9 @@ Markdown fences labeled `relang program` contain declarations. `relang statement
 
 ## Scope decisions
 
-- Built-ins accept inline collection lambdas and deferred compensation handlers. First-class functions and user generics remain deferred.
-- Collection `await` and `mapAwait` cover [dynamic batches](relang-collections-proposal.md#8-dynamic-batches). An explicit loop remains available when results must follow input order.
+- Built-ins accept inline collection lambdas, deferred selection predicates and compensation handlers. First-class functions and user generics remain deferred.
+- For [dynamic batches](relang-collections-proposal.md#8-dynamic-batches), `await tasks` preserves input positions. `earliest` selects qualifying successes in durable order or resolves with `none` when its threshold becomes impossible. Use [`tasks.concurrency(n)`](relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) before suspension to cap active external actions independently of the wait.
+- `Awaitable<T, S>` exposes successful sources through `selected()`. `*T` hides that information. See [the approval race](design-decisions.md#adr-411--compose-temporal-selections-with-earliest).
 - Local panics bypass `catch`. Explicit panic and assertion primitives, lexical task scopes and detached spawns remain outside v0.1.
 - Retry policy belongs to deployment configuration, where the runtime can evaluate provider guarantees. Streaming and a general cross-runtime consistency protocol are outside the v0.1 delivery model.
 - Portable cross-version migration and general queries are deferred. Matching builds and `describe` cover the initial operational contract.

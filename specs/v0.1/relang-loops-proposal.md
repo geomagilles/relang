@@ -355,7 +355,7 @@ for (index & task) in tasks.enumerate() {
 }
 ```
 
-An empty list does no work. A slow early item can delay reporting a later result. A failure leaves the other tasks running. The runtime persists creations, observations and suspensions according to [Core §9](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules). Use [`mapAwait`](relang-collections-proposal.md#8-dynamic-batches) with a `concurrency` argument to limit outstanding work.
+An empty list does no work. A slow early item can delay reporting a later result. A failure leaves the other tasks running. The runtime persists creations, observations and suspensions according to [Core §9](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules).
 
 ---
 

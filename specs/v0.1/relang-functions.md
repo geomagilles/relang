@@ -350,7 +350,7 @@ users.find { it.active }
 
 **Key distinction:**
 - Functions are **self-contained**. A spawned call requires transferable arguments and results.
-- Built-ins accept lambdas. A compensation handler can outlive its registering function within the same execution.
+- Built-ins accept lambdas. An `earliest` predicate or a compensation handler can outlive its registering function within the same execution.
 
 **Execution modes (functions only):**
 - `f()` — inline call, returns the declared type
