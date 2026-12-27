@@ -1,9 +1,25 @@
 ---
 name: deliver
-description: Deliver one planned ReLang increment through implementation, verification, a pull request and follow-up on human and automated reviews. Use for end-to-end delivery. Use feature for implementation alone and feature-plan for planning alone.
+description: Deliver one planned ReLang increment through implementation, verification, a pull request and follow-up on human and automated reviews. Use check-cloud to test the ReLang Codex Cloud environment without starting an increment. Use feature for implementation alone and feature-plan for planning alone.
 ---
 
 # Deliver one increment
+
+## Choose the execution environment
+
+Handle `$deliver check-cloud` and environment setup requests **before selecting an
+increment**. Follow the [Codex Cloud checks](references/cloud.md) on the requested
+revision. Report results and stop. Never run baseline, plan or implement a feature,
+change development records, commit, push or open a PR in this mode.
+
+Prefer the dedicated **ReLang** Codex Cloud environment for new deliveries. Honor
+an explicit local workflow. For cloud requests, confirm the environment, repository,
+revision and toolchain before selecting work. If the task is running elsewhere,
+report the mismatch and stop before making changes. Never silently move a cloud
+request to a local checkout or a default environment. Creating an environment or
+editing this skill does not start delivery.
+
+## Select the scope
 
 `$deliver next` resumes eligible work or selects the next roadmap entry. `$deliver 001`
 targets that ID. A unique planned name also works. Keep the same ID through retries.
@@ -76,6 +92,11 @@ review as an open step. Never weaken the acceptance criteria to close a finding.
 ## Verify and publish
 
 1. Use `$compliance <ID>` read-only and `$verify full` on the integrated candidate.
+   In Codex Cloud use the [Linux verification commands](references/cloud.md#verification)
+   on the candidate including its working changes. Record the environment, tested
+   revision and actual results separately from GitHub Actions. A setup run on the
+   base cannot certify a feature. Keep missing cloud capabilities visible and never
+   use older CI results to clear a missing check.
    Apply the [Definition of Done](../../../AGENTS.md#definition-of-done) and
    [cross-component checks](../../../development/ROADMAP.md#every-increment).
    Inspect actual reports, skips and artifacts. Repair regressions and repeat affected
