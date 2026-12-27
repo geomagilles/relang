@@ -4,6 +4,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.Strictness;
 import com.google.protobuf.TextFormat;
 import com.relang.bytecode.StepProgram;
+import com.relang.nodes.ReLangDuration;
+import com.relang.parser.ReLangTypeCheckException;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.StepRequest;
@@ -121,7 +123,15 @@ public record CheckReference(Path store, String library) {
         check(current.getCommandsCount() == 0 && result.getValueCase() == type, current);
         var actual = switch (type) {
             case LONG_VALUE -> Long.toString(result.getLongValue());
+            case DOUBLE_VALUE -> {
+                check(result.getDoubleValue() == 9_007_199_254_740_992.0, current);
+                yield Double.toString(result.getDoubleValue());
+            }
             case STRING_VALUE -> result.getStringValue();
+            case DURATION_MILLIS -> {
+                check(result.getDurationMillis() == 600_000L, current);
+                yield new ReLangDuration(result.getDurationMillis()).toString();
+            }
             default -> throw new AssertionError(type);
         };
         check(actual.equals(expected.result()), current);
@@ -136,8 +146,54 @@ public record CheckReference(Path store, String library) {
         return ReferenceRunner.run(11, store.toString(), id, "next");
     }
 
+    private void locatedDiagnostics() throws Throwable {
+        try {
+            start("bad-type", Files.readString(Path.of("../../conformance/diagnostics/type/program.re")));
+            throw new AssertionError("Invalid annotation reached the runtime");
+        } catch (ReLangTypeCheckException expected) {
+            var error = expected.getErrors().getFirst();
+            check(error.code().equals("RL2001") && error.sourceSnippet().equals("\"oops\""), error);
+            check(expected.getMessage().contains("module.re:1:14\n"), expected);
+            new WorkflowStore(store).requireNew("bad-type");
+        }
+        try {
+            start("zero", Files.readString(Path.of("../../conformance/diagnostics/divide-zero/program.re")));
+            throw new AssertionError("Native step returned a result for integer division by zero");
+        } catch (Runner.Rejection expected) {
+            check(expected.code == -4 && expected.getMessage().contains("error[RL3001]"), expected);
+            check(expected.getMessage().contains("module.re:2:13\n"), expected);
+            check(expected.getMessage().contains("  | " + " ".repeat(12) + "^^^^^\n"), expected);
+            new WorkflowStore(store).requireNew("zero");
+        }
+        var pending = start("zero-reply", "let n = await dispatch(\"echo\", 0);\r\n(1 / n);");
+        pending(pending, List.of(0L));
+        try {
+            next("zero-reply");
+            throw new AssertionError("Native step accepted a zero divisor after restart");
+        } catch (Runner.Rejection expected) {
+            check(expected.code == -4 && expected.getMessage().contains("error[RL3001]"), expected);
+            check(expected.getMessage().contains("module.re:2:2\n"), expected);
+            check(cli("zero-reply", "status").equals(pending), "Failed step changed the committed outbox");
+        }
+    }
+
     private void boundaries() throws Throwable {
         check(start("pure", "42;").getState().getResult().getLongValue() == 42, "pure");
+        try {
+            start("bad-interpolation", "fn send() = dispatch(\"echo\", 1); \"${send()@}\"");
+            throw new AssertionError("Invalid interpolation reached execution");
+        } catch (ReLangTypeCheckException expected) {
+            var error = expected.getErrors().getFirst();
+            check(error.code().equals("RL2014") && error.sourceSnippet().equals("@"), error);
+            new WorkflowStore(store).requireNew("bad-interpolation");
+        }
+        try {
+            start("minute-timer", "await timer(1m);");
+            throw new AssertionError("Step protocol accepted a managed timer");
+        } catch (IllegalArgumentException expected) {
+            check(expected.getMessage().contains("requires a durable worker"), expected);
+            new WorkflowStore(store).requireNew("minute-timer");
+        }
         var idle = start("idle", "await dispatch(\"remote\", 1);");
         check(next("idle").equals(idle), "idle");
         try {
@@ -164,10 +220,16 @@ public record CheckReference(Path store, String library) {
         var host = new CheckReference(Files.createTempDirectory(Path.of("build"), "reference-"),
                 Path.of(args[0], System.mapLibraryName("relang")).toString());
         host.queued(Path.of("../../conformance/events/queued"));
+        host.locatedDiagnostics();
         host.boundaries();
         host.fixture("durability/nested", LocalValue.ValueCase.LONG_VALUE);
+        host.fixture("durability/int-to-float", LocalValue.ValueCase.STRING_VALUE);
+        host.fixture("primitives/int-to-float", LocalValue.ValueCase.DOUBLE_VALUE);
         host.fixture("primitives/minimum", LocalValue.ValueCase.LONG_VALUE);
+        host.fixture("primitives/minutes-separated", LocalValue.ValueCase.DURATION_MILLIS);
         host.fixture("primitives/interpolation", LocalValue.ValueCase.STRING_VALUE);
+        host.fixture("primitives/interpolation-short", LocalValue.ValueCase.STRING_VALUE);
+        host.fixture("durability/interpolation", LocalValue.ValueCase.STRING_VALUE);
         System.out.println("Reference runner matched JVM steps in both event orders and passed restart checks.");
     }
 }

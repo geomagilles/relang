@@ -2,8 +2,10 @@ package com.relang.intellij
 
 import com.intellij.lang.annotation.HighlightSeverity
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import org.jetbrains.plugins.textmate.language.syntax.lexer.TextMateElementType
 import java.nio.file.Path
 import kotlin.io.path.readBytes
+import kotlin.io.path.readText
 
 class ReLangEditorTest : BasePlatformTestCase() {
     fun testPackagedBundleMatchesSharedSources() {
@@ -13,6 +15,99 @@ class ReLangEditorTest : BasePlatformTestCase() {
             assertTrue(resource.toString(), resource.toString().contains("/plugin-under-test/"))
             assertTrue(name, source.resolve(name).readBytes().contentEquals(resource.readBytes()))
         }
+    }
+
+    fun testDurationScopes() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/durations.re").readText().trim()
+        myFixture.configureByText("durations.re", source)
+        var offset = 0
+        for (literal in source.split(';')) {
+            assertScope(offset, literal, "constant.numeric.duration")
+            offset += literal.length + 1
+        }
+    }
+
+    fun testScalarScopes() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/scalars.re").readText().trim()
+        myFixture.configureByText("scalars.re", source)
+        for ((token, scope) in listOf(
+            "1_2.5e+0_1" to "constant.numeric.float",
+            "42e0" to "constant.numeric.float",
+            "\\x41" to "constant.character.escape",
+            "9_007_199_254_740_993" to "constant.numeric.integer",
+            "as" to "keyword.operator.cast",
+            "Float" to "support.type"
+        )) {
+            assertScope(source.indexOf(token), token, scope)
+        }
+    }
+
+    fun testInterpolationScopes() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/interpolation.re").readText().trim()
+        myFixture.configureByText("interpolation.re", source)
+        assertInterpolationScopes(source)
+        assertScope(source.indexOf('{', source.indexOf("true")), "{", "punctuation.section.block.begin")
+        assertScope(source.indexOf('}'), "}", "punctuation.section.block.end")
+        assertScope(source.lastIndexOf('}') - 1, "}", "punctuation.section.block.end")
+    }
+
+    fun testInterpolationOffsetsAfterEmoji() {
+        // IDEA 2024.3 skips adjacent matches after a surrogate pair. Check UTF-16
+        // positions separately from the tightly nested ASCII delimiters above.
+        val source = "let n = 2; \"😀\$n = \${  n  } and \\\$name\""
+        myFixture.configureByText("unicode.re", source)
+        assertInterpolationScopes(source)
+        assertScope(source.indexOf("  n") + 2, "n", "variable.other")
+    }
+
+    private fun assertInterpolationScopes(source: String) {
+        val short = source.indexOf('$')
+        assertScope(short, "$", "punctuation.section.interpolation.begin")
+        assertScope(short + 1, "n", "variable.other")
+        assertScope(source.indexOf("\${"), "\${", "punctuation.section.interpolation.begin")
+        assertScope(source.lastIndexOf('}'), "}", "punctuation.section.interpolation.end")
+        assertScope(source.indexOf('\\'), "\\$", "constant.character.escape")
+    }
+
+    private fun assertScope(offset: Int, text: String, expected: String) {
+        val token = myFixture.editor.highlighter.createIterator(offset)
+        assertEquals(text, offset, token.start)
+        assertEquals(text, offset + text.length, token.end)
+        val scope = (token.tokenType as TextMateElementType).scope
+        assertEquals(text, "$expected.relang", scope.scopeName.toString())
+    }
+
+    fun testUnfinishedInterpolationEndsAtNewline() {
+        val source = "\"\${if true { 1\nlet x = 1 ]"
+        myFixture.configureByText("unfinished.re", source)
+        assertScope(source.indexOf("let"), "let", "keyword.declaration")
+        val error = myFixture.doHighlighting(HighlightSeverity.ERROR).single()
+        assertEquals("Unmatched closing delimiter ']'", error.description)
+    }
+
+    fun testDiagnosticFixturesAndDelimiterCorrection() {
+        val root = Path.of(System.getProperty("relang.grammar")).parent.resolve("conformance/diagnostics")
+        val source = root.resolve("type-unicode/program.re").readText()
+        assertTrue(source.contains("\r\n"))
+        // IDEA normalizes line endings in editor documents. Offsets count UTF-16 units.
+        val normalized = source.replace("\r\n", "\n").trimEnd()
+        // Preserve the exact UTF-16 offsets for TextMate while avoiding IDEA 2024.3's
+        // surrogate-pair bug. Exercise the local annotator on the original emoji.
+        myFixture.configureByText("type.re", normalized.replace("😀", "ok"))
+        assertScope(normalized.indexOf("Int"), "Int", "support.type")
+        myFixture.configureByText("unicode.re", normalized + "<caret>")
+        myFixture.type(" ]")
+        val error = myFixture.doHighlighting(HighlightSeverity.ERROR).single()
+        assertEquals(normalized.length + 1, error.startOffset)
+        assertEquals(normalized.length + 2, error.endOffset)
+        myFixture.performEditorAction(com.intellij.openapi.actionSystem.IdeActions.ACTION_EDITOR_BACKSPACE)
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+
+        val nested = root.resolve("interpolation-effect/program.re").readText().trimEnd()
+        myFixture.configureByText("nested.re", nested.replace("😀", "ok"))
+        assertScope(nested.indexOf('@'), "@", "invalid.illegal.interpolation")
+        myFixture.configureByText("nestedUnicode.re", nested)
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
     fun testReLangEditing() {

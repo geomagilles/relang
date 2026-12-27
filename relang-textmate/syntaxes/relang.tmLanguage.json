@@ -29,20 +29,24 @@
         {
           "name": "string.quoted.other.bytes.relang",
           "begin": "b\"",
-          "end": "\"",
+          "end": "\"|$",
           "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.relang" } },
           "endCaptures": { "0": { "name": "punctuation.definition.string.end.relang" } },
           "patterns": [
             {
               "name": "constant.character.escape.relang",
               "match": "\\\\(x[0-9a-fA-F]{2}|\\\\|\")"
+            },
+            {
+              "name": "invalid.illegal.escape.relang",
+              "match": "\\\\."
             }
           ]
         },
         {
           "name": "string.quoted.double.relang",
           "begin": "\"",
-          "end": "\"",
+          "end": "\"|$",
           "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.relang" } },
           "endCaptures": { "0": { "name": "punctuation.definition.string.end.relang" } },
           "patterns": [
@@ -51,30 +55,64 @@
               "match": "\\\\[ntr\\\\\"$]"
             },
             {
+              "name": "invalid.illegal.interpolation.relang",
+              "match": "\\$(?:_|and|as|await|break|checkpoint|continue|else|false|fn|for|if|in|let|match|none|not|or|receive|return|sealed|signal|true|type|unit|while)(?![a-zA-Z0-9_])"
+            },
+            {
+              "name": "meta.interpolation.relang",
+              "match": "(\\$)([a-zA-Z_][a-zA-Z0-9_]*)",
+              "captures": {
+                "1": { "name": "punctuation.section.interpolation.begin.relang" },
+                "2": { "name": "variable.other.relang" }
+              }
+            },
+            {
               "name": "meta.interpolation.relang",
               "begin": "\\$\\{",
-              "end": "\\}",
+              "end": "\\}|(?=\")|$",
               "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.relang" } },
               "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.relang" } },
-              "patterns": [
-                { "include": "source.relang" }
-              ]
+              "patterns": [{ "include": "#interpolation-body" }]
+            },
+            {
+              "name": "invalid.illegal.interpolation.relang",
+              "match": "\\$"
             }
           ]
         }
       ]
     },
+    "interpolation-body": {
+      "patterns": [
+        {
+          "begin": "\\{",
+          "end": "\\}|(?=\")|$",
+          "beginCaptures": { "0": { "name": "punctuation.section.block.begin.relang" } },
+          "endCaptures": { "0": { "name": "punctuation.section.block.end.relang" } },
+          "patterns": [{ "include": "#interpolation-body" }]
+        },
+        {
+          "name": "invalid.illegal.interpolation.relang",
+          "match": "\\\\\"|[@$]"
+        },
+        {
+          "name": "comment.line.double-slash.relang",
+          "match": "//[^}\"\\r\\n]*"
+        },
+        { "include": "source.relang" }
+      ]
+    },
     "type-declarations": {
       "patterns": [
         {
-          "match": "\\b(type|signal)\\s+([A-Z][a-zA-Z0-9_]*)",
+          "match": "(type|signal)\\s+([A-Z][a-zA-Z0-9_]*)",
           "captures": {
             "1": { "name": "keyword.declaration.type.relang" },
             "2": { "name": "entity.name.type.relang" }
           }
         },
         {
-          "match": "\\b(sealed)\\s+([A-Z][a-zA-Z0-9_]*)",
+          "match": "(sealed)\\s+([A-Z][a-zA-Z0-9_]*)",
           "captures": {
             "1": { "name": "keyword.declaration.type.relang" },
             "2": { "name": "entity.name.type.relang" }
@@ -85,12 +123,20 @@
     "keywords": {
       "patterns": [
         {
+          "name": "invalid.illegal.cast.relang",
+          "match": "as!"
+        },
+        {
+          "name": "keyword.operator.cast.relang",
+          "match": "as\\b"
+        },
+        {
           "name": "keyword.control.relang",
-          "match": "\\b(if|else|while|return|for|in|match|await|receive|break|continue)\\b"
+          "match": "(if|else|while|return|for|in|match|await|receive|break|continue)\\b"
         },
         {
           "name": "meta.function.definition.relang",
-          "match": "\\b(fn)\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\s*\\(",
+          "match": "(fn)\\s+((?!as\\b)[a-zA-Z_][a-zA-Z0-9_]*)\\s*\\(",
           "captures": {
             "1": { "name": "keyword.declaration.function.relang" },
             "2": { "name": "entity.name.function.relang" }
@@ -98,15 +144,15 @@
         },
         {
           "name": "keyword.declaration.function.relang",
-          "match": "\\b(fn)\\b"
+          "match": "(fn)\\b"
         },
         {
           "name": "keyword.declaration.relang",
-          "match": "\\b(let)\\b"
+          "match": "(let)\\b"
         },
         {
           "name": "keyword.other.checkpoint.relang",
-          "match": "\\b(checkpoint)\\b"
+          "match": "(checkpoint)\\b"
         }
       ]
     },
@@ -114,7 +160,7 @@
       "patterns": [
         {
           "name": "support.type.relang",
-          "match": "\\b(Int|Float|Bool|String|Unit|None|Bytes|Duration|Timestamp|Json|Failure)\\b"
+          "match": "(Int|Float|Bool|String|Unit|None|Bytes|Duration|Timestamp|Json|Failure)\\b"
         }
       ]
     },
@@ -122,7 +168,7 @@
       "patterns": [
         {
           "name": "meta.function.call.relang",
-          "match": "\\b([a-zA-Z_][a-zA-Z0-9_]*)\\s*\\(",
+          "match": "(?:\\b|(?<=[0-9][msh])|(?<=[0-9]ms)|(?<=[0-9]min))([a-zA-Z_][a-zA-Z0-9_]*)\\s*\\(",
           "captures": {
             "1": { "name": "entity.name.function.call.relang" }
           }
@@ -133,23 +179,23 @@
       "patterns": [
         {
           "name": "constant.numeric.duration.relang",
-          "match": "\\b[0-9]+(?:ms|min|s|h)\\b"
+          "match": "(?<![0-9_])[0-9](?:_?[0-9])*(?:ms|min|m|s|h)"
         },
         {
           "name": "constant.numeric.float.relang",
-          "match": "\\b[0-9]([0-9_]*[0-9])?(?:\\.[0-9]([0-9_]*[0-9])?([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)\\b"
+          "match": "(?<![0-9_])[0-9](?:_?[0-9])*(?:\\.[0-9](?:_?[0-9])*([eE][+-]?[0-9](?:_?[0-9])*)?|[eE][+-]?[0-9](?:_?[0-9])*)"
         },
         {
           "name": "constant.numeric.integer.relang",
-          "match": "\\b[0-9]([0-9_]*[0-9])?\\b"
+          "match": "(?<![0-9_])[0-9](?:_?[0-9])*"
         },
         {
           "name": "constant.language.boolean.relang",
-          "match": "\\b(true|false)\\b"
+          "match": "(true|false)\\b"
         },
         {
           "name": "constant.language.relang",
-          "match": "\\b(none|unit)\\b"
+          "match": "(none|unit)\\b"
         }
       ]
     },
@@ -157,7 +203,7 @@
       "patterns": [
         {
           "name": "keyword.operator.logical.relang",
-          "match": "\\b(and|or|not)\\b"
+          "match": "(and|or|not)\\b"
         },
         {
           "name": "keyword.operator.range.relang",
@@ -241,7 +287,7 @@
         },
         {
           "name": "constant.language.wildcard.relang",
-          "match": "\\b_\\b"
+          "match": "_\\b"
         }
       ]
     },
@@ -249,7 +295,7 @@
       "patterns": [
         {
           "name": "variable.other.relang",
-          "match": "\\b[a-zA-Z_][a-zA-Z0-9_]*\\b"
+          "match": "[a-zA-Z_][a-zA-Z0-9_]*"
         }
       ]
     }

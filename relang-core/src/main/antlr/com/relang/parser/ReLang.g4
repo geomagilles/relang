@@ -9,6 +9,8 @@ source
     : typeDecl* (function | command)* EOF
     ;
 
+interpolation : expr EOF ;
+
 typeDecl
     : 'sealed' ID                                              # DeclSealed
     | ('type' | 'signal') ID (':' ID)? '{' (fieldDecl (',' fieldDecl)* ','?)? '}'  # DeclType
@@ -80,6 +82,7 @@ expr
     | expr '!'                                                  # ExprPropagate
     | 'receive' '<' ID '>' '(' ')'                              # ExprReceive
     | expr '.' ID                                                # ExprFieldAccess
+    | expr 'as' typeRefAtom                                     # ExprCast
     | left=expr op=('*'|'/'|'%') right=expr                     # ExprBinary
     | left=expr op=('+'|'-') right=expr                          # ExprBinary
     | left=expr op=('<'|'<='|'>'|'>='|'=='|'!=') right=expr     # ExprBinary
@@ -133,14 +136,17 @@ fieldInit
     ;
 
 // Lexer Rules
-FLOAT : [0-9] ([0-9_]* [0-9])? '.' [0-9] ([0-9_]* [0-9])? ([eE] [+-]? [0-9]+)?
-      | [0-9] ([0-9_]* [0-9])? [eE] [+-]? [0-9]+
-      ;
-DURATION : [0-9]+ ('ms' | 's' | 'min' | 'h') ;
-BYTES_LITERAL : 'b"' (BYTES_ESC | ~["\\])* '"' ;
+REMOVED_CAST : 'as!' ;
+fragment DIGITS : [0-9] ('_'? [0-9])* ;
+fragment EXP : [eE] [+-]? DIGITS ;
+FLOAT : DIGITS ('.' DIGITS EXP? | EXP) ;
+DURATION : DIGITS ('ms' | 's' | 'm' | 'min' | 'h') ;
+BYTES_LITERAL : 'b"' (BYTES_ESC | ~["\\\r\n])* '"' ;
 fragment BYTES_ESC : '\\' [\\"] | '\\x' [0-9a-fA-F] [0-9a-fA-F] ;
-INT   : [0-9] ([0-9_]* [0-9])? ;
-STRING : '"' (ESC | ~["\\])* '"' ;
+// Keep an invalid bytes literal from becoming a read of b and an ordinary string.
+INVALID_BYTES : 'b"' ('\\' . | ~["\\])* '"' ;
+INT : DIGITS ;
+STRING : '"' (ESC | ~["\\\r\n])* '"' ;
 fragment ESC : '\\' [nrt\\"$] ;
 ID    : [a-zA-Z_] [a-zA-Z0-9_]* ;
 WS    : [ \t\r\n]+ -> skip ;

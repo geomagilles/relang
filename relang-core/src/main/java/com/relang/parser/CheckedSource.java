@@ -1,6 +1,7 @@
 package com.relang.parser;
 
 import com.oracle.truffle.api.source.Source;
+import com.relang.diagnostics.ReLangDiagnostic;
 import com.relang.parser.ReLangTypeChecker.FunctionSignature;
 import org.antlr.v4.runtime.ParserRuleContext;
 
@@ -12,8 +13,10 @@ import java.util.Objects;
 public record CheckedSource(Source source, ReLangParser.SourceContext tree,
                             Map<ParserRuleContext, ReLangType> types, Map<String, FunctionSignature> functions,
                             Map<ReLangParser.ExprStringContext, List<Literals.Part>> templates,
-                            Map<ReLangParser.CallArgContext, Integer> argumentIndices) {
+                            Map<ReLangParser.CallArgContext, Integer> argumentIndices,
+                            List<ReLangDiagnostic> warnings) {
     public CheckedSource {
+        warnings = List.copyOf(warnings);
         templates = Map.copyOf(templates);
         argumentIndices = Map.copyOf(argumentIndices);
         types = Map.copyOf(types);

@@ -22,6 +22,11 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
         assert.ok(tokens.some(t => source.slice(t.startIndex, t.endIndex) === token &&
             t.scopes.includes(scope + '.relang')), token + ' in ' + source + ': ' + JSON.stringify(tokens));
     }
+    const diagnosticLine = name => fs.readFileSync(path.join(shared, '../conformance/diagnostics', name,
+        'program.re'), 'utf8').trim().split(/\r?\n/).at(-1);
+    expect(diagnosticLine('type-unicode'), 'Int', 'support.type');
+    expect(diagnosticLine('type-unicode'), 'oops', 'string.quoted.double');
+    expect(diagnosticLine('interpolation-effect'), '@', 'invalid.illegal.interpolation');
     expect('signal Approval { ok: Bool }', 'signal', 'keyword.declaration.type');
     expect('type Record {}', 'Record', 'entity.name.type');
     expect('fn add(a: Int)', 'add', 'entity.name.function');
@@ -33,9 +38,72 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect('if (x!=1e-2)', '1e-2', 'constant.numeric.float');
     expect('1..=4', '..=', 'keyword.operator.range');
     expect('timer(1min)', '1min', 'constant.numeric.duration');
+    for (const literal of fs.readFileSync(path.join(shared, 'test/durations.re'), 'utf8').trim().split(';')) {
+        expect('timer(' + literal + ')', literal, 'constant.numeric.duration');
+    }
+    for (const source of ['1__0m', '1_m', '_1m', 'time1m', '"1m"', '// 1m']) {
+        assert.ok(!tokenizer.tokenizeLine(source, INITIAL).tokens.some(
+            t => t.scopes.includes('constant.numeric.duration.relang')), source);
+    }
+    expect('1.5m', '1.5', 'constant.numeric.float');
+    expect('1e-2m', '1e-2', 'constant.numeric.float');
+    expect('1more', '1m', 'constant.numeric.duration');
+    expect('1more', 'ore', 'variable.other');
+    expect('1m2m', '2m', 'constant.numeric.duration');
+    expect('1min2m', '2m', 'constant.numeric.duration');
+    expect('1m1.5m', '1.5', 'constant.numeric.float');
+    expect('1__0m', '1', 'constant.numeric.integer');
+    expect('1__0m', '__0m', 'variable.other');
+    expect('1__0', '__0', 'variable.other');
+    expect('1e', 'e', 'variable.other');
+    expect('1e+1__2', '1e+1', 'constant.numeric.float');
+    expect('1_2.5e+0_1', '1_2.5e+0_1', 'constant.numeric.float');
+    expect('1_2.3_4e-5_6', '1_2.3_4e-5_6', 'constant.numeric.float');
+    expect('42e0', '42e0', 'constant.numeric.float');
+    expect('1..2', '..', 'keyword.operator.range');
+    expect('42as Float', 'as', 'keyword.operator.cast');
+    expect('1 as! Float', 'as!', 'invalid.illegal.cast');
+    expect('let alias = 0', 'alias', 'variable.other');
+    expect('let assert = 0', 'assert', 'variable.other');
+    expect('b"\\x41"', '\\x41', 'constant.character.escape');
+    expect('b"\\xG1"', '\\x', 'invalid.illegal.escape');
+    expect('fn as() = 0', 'as', 'keyword.operator.cast');
+    expect('"as"', 'as', 'string.quoted.double');
+    expect('// as', '// as', 'comment.line.double-slash');
+    const incomplete = tokenizer.tokenizeLine('b"missing', INITIAL);
+    const next = tokenizer.tokenizeLine('1 as Float', incomplete.ruleStack);
+    assert.ok(next.tokens.some(t => t.scopes.includes('keyword.operator.cast.relang')));
+    expect('1mtrue', 'true', 'constant.language.boolean');
+    expect('1mlet x = 1', 'let', 'keyword.declaration');
+    expect('1minread()', 'read', 'entity.name.function.call');
+    expect('1minute', 'ute', 'variable.other');
+    expect('1minValue', '1min', 'constant.numeric.duration');
     expect('let awaitable = 5', 'awaitable', 'variable.other');
     expect('let s = "await"', 'await', 'string.quoted.double');
     expect('let n = 1 // await', '// await', 'comment.line.double-slash');
+    expect('"$n$n_3"', 'n_3', 'variable.other');
+    expect('"$n"', '$', 'punctuation.section.interpolation.begin');
+    expect('"price $"', '$', 'invalid.illegal.interpolation');
+    expect('"😀${1@}"', '@', 'invalid.illegal.interpolation');
+    expect('"\\$n"', '\\$', 'constant.character.escape');
+    for (const source of ['"\\$name"', '"\\${name}"', 'b"$name"', '// $name']) {
+        assert.ok(!tokenizer.tokenizeLine(source, INITIAL).tokens.some(
+            t => t.scopes.includes('meta.interpolation.relang')), source);
+    }
+    const nested = fs.readFileSync(path.join(shared, 'test/interpolation.re'), 'utf8').trim();
+    const closing = tokenizer.tokenizeLine(nested, INITIAL).tokens.filter(t =>
+        t.scopes.includes('punctuation.section.interpolation.end.relang'));
+    assert.deepEqual(closing.map(t => t.startIndex), [nested.lastIndexOf('}')]);
+    expect('"${1"; let x = 1', 'let', 'keyword.declaration');
+    for (const source of ['"missing', '"${1', '"${if true { 1', '"${1 // note']) {
+        const open = tokenizer.tokenizeLine(source, INITIAL);
+        const following = tokenizer.tokenizeLine('let x = 1', open.ruleStack);
+        assert.ok(following.tokens.some(t => t.scopes.includes('keyword.declaration.relang')), source);
+    }
+    expect('"${1 // note }"; let x = 1', 'let', 'keyword.declaration');
+    expect('"$as"', '$as', 'invalid.illegal.interpolation');
+    expect('"$true"', '$true', 'invalid.illegal.interpolation');
+    expect('"$true_value"', 'true_value', 'variable.other');
     registry.dispose();
 });
 

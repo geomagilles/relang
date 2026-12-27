@@ -1,8 +1,13 @@
 package com.relang.parser;
 
+import org.antlr.v4.runtime.BaseErrorListener;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonToken;
 import org.antlr.v4.runtime.CommonTokenStream;
+import org.antlr.v4.runtime.LexerNoViableAltException;
+import org.antlr.v4.runtime.RecognitionException;
+import org.antlr.v4.runtime.Recognizer;
+import org.antlr.v4.runtime.Token;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -14,7 +19,39 @@ public final class Literals {
     public sealed interface Part {}
     public record Text(String value) implements Part {}
     public record Embedded(ReLangParser.ExprContext expression) implements Part {}
-    static final class UnclosedInterpolation extends IllegalArgumentException {}
+
+    static final class InterpolationError extends RuntimeException {
+        final TypeError problem;
+
+        InterpolationError(TypeError problem) {
+            super(problem.message());
+            this.problem = problem;
+        }
+    }
+
+    /** Advance through the raw token once, before escape decoding changes its length. */
+    private static final class StringPosition {
+        private final Token token;
+        private final String raw;
+        private int index;
+        private int points;
+
+        StringPosition(Token token) {
+            this.token = token;
+            raw = token.getText();
+        }
+
+        void advanceTo(int target) {
+            points += raw.codePointCount(index, target);
+            index = target;
+        }
+
+        InterpolationError error(int target, String snippet, TypeDiagnostics.Spec diagnostic) {
+            advanceTo(target);
+            return new InterpolationError(new TypeError(diagnostic.code(), token.getLine(),
+                    token.getCharPositionInLine() + points, diagnostic.message(), snippet, diagnostic.help()));
+        }
+    }
 
     public static long integer(ReLangParser.ExprIntContext ctx) {
         return Long.parseLong(ctx.getText().replace("_", ""));
@@ -27,20 +64,18 @@ public final class Literals {
     }
 
     public static long durationMillis(ReLangParser.ExprDurationContext ctx) {
-        var text = ctx.DURATION().getText();
-        long millis;
-        if (text.endsWith("ms")) {
-            millis = Long.parseLong(text.substring(0, text.length() - 2));
-        } else if (text.endsWith("min")) {
-            millis = Math.multiplyExact(Long.parseLong(text.substring(0, text.length() - 3)), 60_000);
-        } else if (text.endsWith("h")) {
-            millis = Math.multiplyExact(Long.parseLong(text.substring(0, text.length() - 1)), 3_600_000);
-        } else if (text.endsWith("s")) {
-            millis = Math.multiplyExact(Long.parseLong(text.substring(0, text.length() - 1)), 1_000);
-        } else {
-            throw new RuntimeException("Invalid duration literal: " + text);
-        }
-        return millis;
+        var text = ctx.DURATION().getText().replace("_", "");
+        var end = 0;
+        while (Character.isDigit(text.charAt(end))) end++;
+        var magnitude = Long.parseLong(text, 0, end, 10);
+        var scale = switch (text.substring(end)) {
+            case "ms" -> 1;
+            case "s" -> 1_000;
+            case "m", "min" -> 60_000;
+            case "h" -> 3_600_000;
+            default -> throw new IllegalArgumentException("Invalid duration literal: " + text);
+        };
+        return Math.multiplyExact(magnitude, scale);
     }
 
     public static byte[] bytes(ReLangParser.ExprBytesContext ctx) {
@@ -74,7 +109,8 @@ public final class Literals {
     }
 
     static List<Part> string(ReLangParser.ExprStringContext ctx) {
-        var raw = ctx.STRING().getText();
+        var position = new StringPosition(ctx.start);
+        var raw = position.raw;
         var inner = raw.substring(1, raw.length() - 1);
         // Parse interpolation segments
         var segments = new ArrayList<Part>();
@@ -93,26 +129,39 @@ public final class Literals {
                     case '$' -> { sb.append('$'); i += 2; }
                     default -> { sb.append(c); i++; }
                 }
-            } else if (c == '$' && i + 1 < inner.length() && inner.charAt(i + 1) == '{') {
-                // Flush text segment
+            } else if (c == '$') {
                 if (!sb.isEmpty()) {
                     segments.add(new Text(sb.toString()));
                     sb.setLength(0);
                 }
-                // Find matching closing brace
-                int braceDepth = 1;
-                int start = i + 2;
-                int j = start;
-                while (j < inner.length() && braceDepth > 0) {
-                    if (inner.charAt(j) == '{') braceDepth++;
-                    else if (inner.charAt(j) == '}') braceDepth--;
-                    if (braceDepth > 0) j++;
+                var start = i + 1;
+                var end = start;
+                var braced = start < inner.length() && inner.charAt(start) == '{';
+                if (braced) {
+                    start++;
+                    end = start;
+                    var depth = 1;
+                    boolean comment = false;
+                    while (end < inner.length()) {
+                        var ch = inner.charAt(end);
+                        // The closing delimiter is outside the embedded lexer input.
+                        if (inner.startsWith("//", end)) comment = true;
+                        if (!comment && ch == '{') depth++;
+                        if (ch == '}' && --depth == 0) break;
+                        end++;
+                    }
+                    if (depth != 0) {
+                        throw position.error(i + 1, "${", TypeDiagnostics.unclosedInterpolation());
+                    }
+                    i = end + 1;
+                } else {
+                    if (start == inner.length() || !identifierStart(inner.charAt(start))) {
+                        throw position.error(i + 1, "$", TypeDiagnostics.strayDollar());
+                    }
+                    while (end < inner.length() && identifierPart(inner.charAt(end))) end++;
+                    i = end;
                 }
-                if (braceDepth != 0) {
-                    throw new UnclosedInterpolation();
-                }
-                segments.add(new Embedded(interpolation(ctx, inner, start, j)));
-                i = j + 1; // skip closing brace
+                segments.add(new Embedded(interpolation(position, inner.substring(start, end), start + 1, braced)));
             } else {
                 sb.append(c);
                 i++;
@@ -126,37 +175,60 @@ public final class Literals {
         return List.copyOf(segments);
     }
 
-    private static ReLangParser.ExprContext interpolation(ReLangParser.ExprStringContext string,
-                                                           String inner, int start, int end) {
-        var text = inner.substring(start, end);
+    private static boolean identifierStart(char c) {
+        return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z';
+    }
+
+    private static boolean identifierPart(char c) {
+        return identifierStart(c) || c >= '0' && c <= '9';
+    }
+
+    private static ReLangParser.ExprContext interpolation(StringPosition position, String text,
+                                                         int start, boolean braced) {
+        position.advanceTo(start);
         var lexer = new ReLangLexer(CharStreams.fromString(text));
-        lexer.removeErrorListeners();
         var tokens = new CommonTokenStream(lexer);
         var parser = new ReLangParser(tokens);
+        // A lookahead can discover a later lexer error before the parser rejects a token.
+        var errors = new BaseErrorListener() {
+            int first = Integer.MAX_VALUE;
+            String snippet;
+
+            @Override
+            public void syntaxError(Recognizer<?, ?> recognizer, Object symbol, int line, int column,
+                                    String message, RecognitionException cause) {
+                var index = cause instanceof LexerNoViableAltException bad
+                        ? bad.getStartIndex() : ((Token) symbol).getStartIndex();
+                if (index >= first) return;
+                first = index;
+                var offset = text.offsetByCodePoints(0, index);
+                snippet = symbol instanceof Token t && t.getType() != Token.EOF ? t.getText()
+                        : offset == text.length() ? "}" : Character.toString(text.codePointAt(offset));
+            }
+        };
+        lexer.removeErrorListeners();
+        lexer.addErrorListener(errors);
         parser.removeErrorListeners();
-        var expression = parser.expr();
-        if (parser.getNumberOfSyntaxErrors() != 0 || parser.getCurrentToken().getType() != ReLangParser.EOF) {
-            throw new IllegalArgumentException(text);
+        parser.addErrorListener(errors);
+        if (!braced && tokens.LA(1) != ReLangLexer.ID) {
+            throw position.error(start, text, TypeDiagnostics.invalidInterpolationExpression(text));
+        }
+        var expression = parser.interpolation().expr();
+        if (errors.snippet != null) {
+            throw position.error(start + text.offsetByCodePoints(0, errors.first), errors.snippet,
+                    TypeDiagnostics.invalidInterpolationExpression(text));
         }
 
-        // Embedded token positions are relative to the interpolation. Restore file positions
-        // before type checking so diagnostics refer to the original source.
-        int offset = string.start.getStartIndex() + 1 + inner.codePointCount(0, start);
-        int line = string.start.getLine();
-        int column = string.start.getCharPositionInLine() + 1;
-        for (int i = 0; i < start; i++) {
-            if (inner.charAt(i) == '\n') {
-                line++;
-                column = 0;
-            } else if (!Character.isLowSurrogate(inner.charAt(i))) column++;
-        }
+        // ANTLR token indices and columns count code points in the original file.
+        var offset = position.token.getStartIndex() + position.points;
+        var column = position.token.getCharPositionInLine() + position.points;
         for (var item : tokens.getTokens()) {
             var token = (CommonToken) item;
             token.setText(token.getText());
             token.setStartIndex(token.getStartIndex() + offset);
             token.setStopIndex(token.getStopIndex() + offset);
-            if (token.getLine() == 1) token.setCharPositionInLine(token.getCharPositionInLine() + column);
-            token.setLine(token.getLine() + line - 1);
+            token.setCharPositionInLine(token.getCharPositionInLine() + column);
+            token.setLine(position.token.getLine());
         }
         return expression;
     }

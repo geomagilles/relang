@@ -18,7 +18,8 @@ class PrimitiveDiagnosticSnapshotsTest {
         var rendered = renderFirstTypeDiagnostic("let x: Int = \"oops\";");
         assertEquals("""
                 error[RL2001]: Cannot assign String to variable of declared type Int
-                 --> snapshot.re:1:1
+                 --> snapshot.re:1:14
+                note: Declared type Int at 1:8
                 help: Use a value compatible with Int.""", rendered);
     }
 
@@ -28,7 +29,7 @@ class PrimitiveDiagnosticSnapshotsTest {
         var rendered = renderFirstTypeDiagnostic("if 1 { 1; }");
         assertEquals("""
                 error[RL2013]: Condition must be Bool, got Int
-                 --> snapshot.re:1:1
+                 --> snapshot.re:1:4
                 help: Change the `if` condition to a Bool expression.""", rendered);
     }
 

@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### 2026-12-28 — 004 Located diagnostics across hosts
+
+- Locate static and runtime diagnostics at the relevant expression. Include type information, related locations and numeric guidance.
+- Show uncertain fixes as advice. Recheck a duplicate final semicolon against the current document before offering a versioned edit.
+- Identify an unclosed string at the opening quote. Report invalid escapes separately.
+- See [verification](versions/004-diagnostic-locations/verification.md) for host coverage and limitations.
+
+### 2026-12-28 — 003 Checked string interpolation
+
+- Interpolate `$name` and balanced `${expression}` once in source order. Retain the prefix across recovery.
+- Escape literal dollars and physical line breaks. RL2014 identifies malformed embedded input.
+- See [verification](versions/003-interpolation/verification.md) for host coverage and limitations.
+
+### 2026-12-27 — 002 Scalar tokens and explicit conversion to Float
+
+- Convert a proven Int with `as Float`. Large integers can round.
+- Rename bindings called `as`, use one separator between digits and
+  declare optional slots for absent values. Keep byte literals on one line.
+- See [verification](versions/002-literal-boundaries/verification.md) for host coverage and limitations.
+
+### 2026-12-27 — 001 Minute literals and digit separators
+
+- Write `1m` for `1min` or `1_0m` for ten minutes. All duration units accept
+  single underscores between digits. Overflow still reports RL2021.
+- Separate a number from a following identifier with a newline or semicolon
+  when upgrading scripts such as `let m = 7; 1m`. Keep the matching build for
+  existing executions. See [migration and host checks](versions/001-duration-minutes/verification.md).
+
 ### 2026-12-27 — 000 Functional baseline
 
 - Accept the minimum signed Int, report RL2021 for overflowing integer and duration literals,

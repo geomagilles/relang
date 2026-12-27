@@ -96,7 +96,7 @@ public class VariableReassignmentTest {
         @DisplayName("reassign to none")
         void testReassignToNone() {
             var src = """
-                let x = 42;
+                let x: Int? = 42;
                 x = none;
                 x;
             """;

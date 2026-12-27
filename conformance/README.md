@@ -7,8 +7,9 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 | `./gradlew conformanceJvm` | Installed JVM application |
 | `./gradlew conformanceNative` | Native interpreter |
 | `./gradlew :relang-compiler:compiledProgramTest` | Standalone compilation, including [nested recovery](durability/nested) |
-| `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued) |
-| `./gradlew :relang-lsp:test testVSCodeHost` | Shared [type error](diagnostics/type) and live edits |
+| `./gradlew :relang-compiler:nativeCompilerTest` | Native compiler and standalone [minutes](primitives/minutes-separated) and [conversion](primitives/int-to-float) |
+| `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued), [minutes](primitives/minutes-separated) and [conversion recovery](durability/int-to-float) |
+| `./gradlew :relang-lsp:test testVSCodeHost` | Shared [type error](diagnostics/type), [minute overflow](diagnostics/minute-overflow) and live edits |
 
 ## File launchers
 
@@ -19,15 +20,38 @@ Each `expected.json` describes exactly one of these outcomes.
   followed by exit 0 with exactly one result line, `Result: 3`. Each transition starts a new process.
   The first saves a fresh snapshot. Each subsequent process restores and updates that same file.
   A zero count runs without state options. A failure returned as a value is a normal result.
-- `{"diagnostic":"RL2001","at":"1:1"}` requires exit 1 and the code and one-based line and column
-  on stderr. RL1xxx denotes parsing and RL2xxx denotes static checking. The CLI exposes the start
-  position. Core rendering tests and LSP tests check spans.
-- `{"diagnostic":"RL3003"}` checks the runtime code and exit 1. The launcher omits the location
-  for this failure.
+- Add `"warnings":[]` to a result to require [silence](diagnostics/silent). A nonempty array
+  checks the exact warnings in order across the run, including any restarts. Each entry
+  uses the diagnostic fields below and requires warning severity. The adapter tests use
+  a synthetic warning to exercise this path independently of language warning rules.
+- `{"diagnostic":"RL2001","at":"1:14","width":6}` requires exit 1 and an error on stderr matching
+  both the code and the one-based line and UTF-16 column. RL1xxx denotes parsing and RL2xxx denotes
+  static checking. Add `"width":16` to check the exact number and position of carets in that
+  error's single-line frame, as in [minute overflow](diagnostics/minute-overflow).
+  Supply `message`, `notes` and `help` to match the exact explanation, ordered related sites
+  and guidance on the same error. Each note has a `message` and an `at` location.
+  Compare [type](diagnostics/type) with [type after CRLF and an emoji](diagnostics/type-unicode).
+- [Division by zero](diagnostics/divide-zero) and [incomplete match](diagnostics/match)
+  check the runtime code, location, caret width and exit 1.
 
+Run `python3 -B -m unittest discover -s conformance` to test the diagnostic matcher.
 The adapters check displayed values. JVM unit tests also check types. The compiler builds a binary
 per source, so its focused tests reuse the nested case and cover additional standalone programs.
+The [pure conversion](primitives/int-to-float) checks the launcher's scientific notation.
+The [recovery case](durability/int-to-float) compares the original integer and the rounded
+float together using string interpolation after a restart.
+The [expected-type case](primitives/numeric-expected) records a temporary compatibility
+rule. This build still accepts an integer in a `Float` binding and displays the computed
+integer as `42`. When [005](../development/versions/005-function-contracts/README.md)
+rejects that binding, retain the case as a diagnostic and use an explicit conversion
+for the positive control.
 The [verification record](../development/versions/000-baseline/verification.md) distinguishes the suites.
+
+The [interpolation recovery case](durability/interpolation) increments a counter
+while building the prefix, suspends in the second expression and reads the counter
+after a restart. The result checks the prefix and a count of one. The
+[invalid character case](diagnostics/interpolation-lexer) checks the position
+of `@` after an emoji, which takes two UTF-16 code units.
 
 ## Command host
 

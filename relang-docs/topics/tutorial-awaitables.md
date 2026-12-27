@@ -39,7 +39,11 @@ A host using `DurableWorker` can resolve a pending handle or dispatch a request.
 attempt and a five-second timeout. The host supplies the provider. The launcher does not
 contact a service named `quote`.
 
-A worker can also fire due timers and deliver records to `receive<Approval>()` after
+A worker can also fire due timers. For a one-minute wait, pass `1m` or `1min`
+to `timer`. Both [duration literals](reference-language-syntax.md#duration-literals)
+set the deadline 60,000 milliseconds after timer creation.
+
+A worker can deliver records to `receive<Approval>()` after
 a corresponding `signal Approval` declaration. See the
 [worker integration example](https://github.com/geomagilles/relang/blob/specs/relang-core/README.md#durable-execution).
 

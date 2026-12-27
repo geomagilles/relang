@@ -12,6 +12,16 @@ final class TypeDiagnostics {
         // Utility class
     }
 
+    static Spec invalidCastOperand() {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_CAST, "Conversion to Float requires a proven Int operand",
+                "Use an Int literal or a calculation with verified Int inputs.");
+    }
+
+    static Spec unsupportedCast(String target) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_CAST, "Unsupported conversion to " + target,
+                "Only conversion from Int to Float is supported.");
+    }
+
     static Spec literalOutOfRange(String type) {
         return new Spec(DiagnosticCodes.TYPE_LITERAL_OUT_OF_RANGE, type + " literal out of range",
                 "Use a signed 64-bit value" + (type.equals("Duration") ? " in milliseconds." : "."));
@@ -45,7 +55,7 @@ final class TypeDiagnostics {
                 DiagnosticCodes.TYPE_MISMATCH,
                 "Return type mismatch: expected " + expected.displayName() + " but got " + actual.displayName(),
                 "Update the return expression or change the function return type annotation."
-        );
+        ).types(expected, actual);
     }
 
     static Spec invalidNegationOperand(ReLangType operand) {
@@ -160,13 +170,13 @@ final class TypeDiagnostics {
         );
     }
 
-    static Spec argumentTypeMismatch(String functionName, int oneBasedIndex, ReLangType expected, ReLangType actual) {
+    static Spec argumentTypeMismatch(String functionName, String label, ReLangType expected, ReLangType actual) {
         return new Spec(
                 DiagnosticCodes.TYPE_MISMATCH,
-                "Argument " + oneBasedIndex + " of '" + functionName + "': expected "
+                "Argument " + label + " of '" + functionName + "': expected "
                         + expected.displayName() + " but got " + actual.displayName(),
-                "Update argument " + oneBasedIndex + " to type " + expected.displayName() + "."
-        );
+                "Update argument " + label + " to type " + expected.displayName() + "."
+        ).types(expected, actual);
     }
 
     static Spec recursiveReturnTypeInference(String functionName) {
@@ -222,7 +232,7 @@ final class TypeDiagnostics {
                 DiagnosticCodes.TYPE_MISMATCH,
                 "Field '" + fieldName + "': expected " + expected.displayName() + " but got " + actual.displayName(),
                 "Update `" + fieldName + "` to type " + expected.displayName() + "."
-        );
+        ).types(expected, actual);
     }
 
     static Spec missingField(String fieldName, String typeName) {
@@ -233,12 +243,18 @@ final class TypeDiagnostics {
         );
     }
 
+    static Spec componentMismatch(ReLangType expected, ReLangType actual) {
+        return new Spec(DiagnosticCodes.TYPE_MISMATCH,
+                "Cannot assign " + actual.displayName() + " to component of type " + expected.displayName(),
+                "Use a value compatible with " + expected.displayName() + ".").types(expected, actual);
+    }
+
     static Spec declaredAssignmentMismatch(ReLangType declared, ReLangType actual) {
         return new Spec(
                 DiagnosticCodes.TYPE_MISMATCH,
                 "Cannot assign " + actual.displayName() + " to variable of declared type " + declared.displayName(),
                 "Use a value compatible with " + declared.displayName() + "."
-        );
+        ).types(declared, actual);
     }
 
     static Spec immutableParameterReassignment(String name) {
@@ -254,7 +270,7 @@ final class TypeDiagnostics {
                 DiagnosticCodes.TYPE_MISMATCH,
                 "Cannot assign " + actual.displayName() + " to variable of type " + expected.displayName(),
                 "Use a value compatible with " + expected.displayName() + "."
-        );
+        ).types(expected, actual);
     }
 
     static Spec invalidCondition(String keyword, ReLangType conditionType) {
@@ -262,7 +278,7 @@ final class TypeDiagnostics {
                 DiagnosticCodes.TYPE_INVALID_CONDITION,
                 "Condition must be Bool, got " + conditionType.displayName(),
                 "Change the `" + keyword + "` condition to a Bool expression."
-        );
+        ).types(ReLangType.BoolType.INSTANCE, conditionType);
     }
 
     static Spec breakOutsideLoop() {
@@ -286,7 +302,7 @@ final class TypeDiagnostics {
                 DiagnosticCodes.TYPE_MISMATCH,
                 label + " must be Int, got " + boundType.displayName(),
                 "Use Int values for range bounds."
-        );
+        ).types(ReLangType.IntType.INSTANCE, boundType);
     }
 
     static Spec invalidSubjectlessMatchPattern(ReLangType patternType) {
@@ -295,6 +311,11 @@ final class TypeDiagnostics {
                 "Subjectless match pattern must be Bool, got " + patternType.displayName(),
                 "Use a Bool expression in each pattern arm."
         );
+    }
+
+    static Spec strayDollar() {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_INTERPOLATION,
+                "Expected a name or braced expression after '$'", "Escape a literal dollar with \\$.");
     }
 
     static Spec unclosedInterpolation() {
@@ -313,5 +334,19 @@ final class TypeDiagnostics {
         );
     }
 
-    record Spec(DiagnosticCode code, String message, String help) {}
+    record Spec(DiagnosticCode code, String message, String help, String expected, String actual) {
+        Spec(DiagnosticCode code, String message, String help) {
+            this(code, message, help, null, null);
+        }
+
+        Spec types(ReLangType target, ReLangType value) {
+            var advice = help;
+            if (target instanceof ReLangType.IntType && value instanceof ReLangType.FloatType) {
+                advice = "Use an Int value. Converting Float to Int requires a finite, integral value in the signed 64-bit range.";
+            } else if (target instanceof ReLangType.FloatType && value instanceof ReLangType.IntType) {
+                advice = "Converting Int to Float can round large integers. Choose the conversion explicitly.";
+            }
+            return new Spec(code, message, advice, target.displayName(), value.displayName());
+        }
+    }
 }

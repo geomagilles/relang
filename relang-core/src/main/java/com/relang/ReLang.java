@@ -9,6 +9,7 @@ import com.oracle.truffle.api.instrumentation.StandardTags;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.source.SourceSection;
 import com.relang.bytecode.BytecodeProgram;
+import com.relang.diagnostics.CliDiagnosticRenderer;
 import com.relang.diagnostics.InlineDiagnosticRenderer;
 import com.relang.nodes.ReLangMetaType;
 import com.relang.parser.ReLangDiagnosticTruffleException;
@@ -55,7 +56,11 @@ public final class ReLang extends TruffleLanguage<ReLangContext> {
     protected CallTarget parse(ParsingRequest request) {
         var source = request.getSource();
         try {
-            return BytecodeProgram.compile(this, ReLangTypeChecker.parseAndCheck(source));
+            var checked = ReLangTypeChecker.parseAndCheck(source);
+            if (!checked.warnings().isEmpty()) {
+                CliDiagnosticRenderer.printWarnings(checked, ReLangContext.get(null).getEnv().err());
+            }
+            return BytecodeProgram.compile(this, checked);
         } catch (ReLangSyntaxException e) {
             if (LspDiagnosticsHelper.isLspRequest()) throw toTruffleSyntaxError(request, e);
             throw e;
@@ -99,8 +104,9 @@ public final class ReLang extends TruffleLanguage<ReLangContext> {
         var lineStart = source.getLineStartOffset(oneBasedLine);
         var lineLength = source.getLineLength(oneBasedLine);
 
-        var zeroBasedColumn = Math.max(0, column);
-        var startIndex = lineStart + Math.min(zeroBasedColumn, lineLength);
+        var text = source.getCharacters(oneBasedLine);
+        var count = Character.codePointCount(text, 0, lineLength);
+        var startIndex = lineStart + Character.offsetByCodePoints(text, 0, Math.clamp(column, 0, count));
         var length = Math.max(1, sourceSnippet != null ? sourceSnippet.length() : 1);
         var maxLength = source.getLength() - startIndex;
         if (maxLength <= 0) {

@@ -93,5 +93,48 @@ tasks.register('nativeCompilerTest', Exec) {
         actual=$(./hello)
         echo "$actual"
         echo "$actual" | grep -Fx 'Result: 30'
-    ''', 'nativeCompilerTest', launcher.get().asFile, file('src/test/resources/samples/hello.re')
+        "$1" "$3" -o ./minutes
+        actual=$(./minutes)
+        echo "$actual"
+        test "$actual" = 'Result: 10min'
+        "$1" "$5" -o ./converted
+        actual=$(./converted)
+        echo "$actual"
+        test "$actual" = 'Result: 9.007199254740992E15'
+        "$1" "$6" -o ./interpolated
+        actual=$(./interpolated)
+        echo "$actual"
+        test "$actual" = 'Result: 2 = 2'
+        "$1" "$7" -o ./divide
+        if ./divide 2>divide.log; then
+            echo 'Unexpectedly divided by zero' >&2
+            exit 1
+        else
+            test "$?" -eq 1
+        fi
+        cat divide.log
+        grep -F -A 1 'error[RL3001]' divide.log | grep -E 'embedded[.]re:2:13$'
+        grep -Fx '  |             ^^^^^' divide.log
+        if "$1" "$8" -o ./mismatch 2>mismatch.log; then
+            echo 'Unexpectedly compiled mismatched assignment' >&2
+            exit 1
+        else
+            test "$?" -eq 1
+        fi
+        grep -F -A 1 'error[RL2001]' mismatch.log | grep -E 'program[.]re:1:14$'
+        if "$1" "$4" -o ./invalid 2>overflow.log; then
+            echo 'Unexpectedly compiled overflowing duration' >&2
+            exit 1
+        else
+            test "$?" -eq 1
+        fi
+        cat overflow.log
+        grep -F -A 1 'error[RL2021]' overflow.log | grep -E 'program[.]re:1:1$'
+    ''', 'nativeCompilerTest', launcher.get().asFile, file('src/test/resources/samples/hello.re'),
+            rootProject.file('conformance/primitives/minutes-separated/program.re'),
+            rootProject.file('conformance/diagnostics/minute-overflow/program.re'),
+            rootProject.file('conformance/primitives/int-to-float/program.re'),
+            rootProject.file('conformance/primitives/interpolation-short/program.re'),
+            rootProject.file('conformance/diagnostics/divide-zero/program.re'),
+            rootProject.file('conformance/diagnostics/type/program.re')
 }

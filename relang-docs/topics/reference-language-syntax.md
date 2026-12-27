@@ -26,7 +26,7 @@ positional or named arguments. Use `let` for a binding and `=` to update it.
 | Signed 64-bit `Int`, `Float` | `1_000`, `-3`, `1.5`, `2e3` |
 | `Bool`, `String` | `true`, `false`, `"hello"` |
 | `Bytes`, `Json` | `b"abc"`, `json("42")` |
-| `Duration`, `Timestamp` | `1ms`, `5s`, `10min`, `2h`, `now()` |
+| `Duration`, `Timestamp` | `1ms`, `5s`, `1m`, `10min`, `2h`, `now()` |
 | Unit and absence | `unit`, `none` |
 | Optional, union and product | `Int?`, `Int \| String`, `Int & String` |
 | List and awaitable | `[Int]`, `*Int` |
@@ -47,6 +47,182 @@ its millisecond representation produces `RL2021`. The signed lower bound is vali
 ```relang
 9223372036854775807h
 // Error: RL2021
+```
+
+## Numbers and digit separators
+
+`42` is an `Int`. A decimal point or exponent gives a literal type `Float`,
+so `42.0` and `42e0` are both floating-point values. You can put a single
+underscore between digits, including in the exponent.
+
+```relang
+1_2.5e+0_1
+// Result: 125.0
+```
+
+In older scripts, replace `1__0` with `1_0` to keep the value ten. The parser
+now reads `1__0` as `1` followed by the identifier `__0`. Likewise, `1e` leaves
+an identifier `e` because the exponent lacks digits. At the top level, each
+identifier can start the next statement. In parentheses, the extra token
+causes a syntax error.
+
+```relang
+let e = 7;
+(1e)
+// Error: RL1001
+```
+
+## Converting an integer to Float
+
+Use `as Float` when you need a binary64 value. Unary minus binds before
+the conversion, which binds before multiplication and addition.
+
+The name `as` is reserved. Rename any variable, parameter, function, type or
+field that used it. Update function calls and named arguments along with their
+declarations. For example, renaming a field from `as` to `value` changes both
+the constructor to `Reading { value: 3 }` and the field read to `reading.value`.
+
+```relang
+let count = 2;
+0.5 + count as Float
+// Result: 2.5
+```
+
+Conversion can round large integers. Keep the original `Int` for operations
+that require exact values, such as comparing adjacent record numbers.
+
+```relang
+let original = 9007199254740993;
+let rounded = original as Float;
+"${original} and ${rounded}"
+// Result: 9007199254740993 and 9007199254740992.0
+```
+
+This build only supports converting a proven `Int` to `Float`. An unsupported
+target or an operand whose type the checker cannot establish produces `RL2022`.
+This includes direct casts of unverified function results. The checker can
+follow a field from a record literal or a traversal item from a list of integers.
+It cannot yet prove a chain of field reads or a field of a traversal item.
+Some mixed arithmetic
+such as `5.0 / 2` still works in this interpreter.
+
+## Optional values
+
+Use `Int?` where a value can be absent. Assigning `none` to a required
+`Int` produces `RL2001` before execution. Check defaults, record fields,
+list elements, arguments and return values when upgrading. Handle absence
+in a separate match arm.
+
+```relang
+let count: Int? = none;
+match count { none -> 0, _ -> 1 }
+// Result: 0
+```
+
+This match tests whether a count exists. Inside the `_` arm, `count` still has
+type `Int?`, so `count + 1` fails with `RL2006`. For arithmetic, initialize a
+required `Int` with its actual starting value. If zero and absence mean different
+things, store a separate `Bool` and check it before reading the integer.
+
+For example, the first item has index zero. After processing item zero,
+the next index is one.
+
+```relang
+type Cursor { index: Int, started: Bool }
+fn next(cursor: Cursor): Int =
+    if cursor.started { cursor.index + 1 } else { 0 };
+let fresh = Cursor { index: 0, started: false };
+let firstDone = Cursor { index: 0, started: true };
+next(fresh) & next(firstDone)
+// Result: (0 & 1)
+```
+
+## String interpolation
+
+Use `$name` to insert a variable into a string. Use `${expression}` for a calculation
+or to mark where a name ends. For example, `"${n}x"` appends the letter `x` to the
+value of `n`, while `"$nx"` looks up a variable named `nx`.
+
+```relang
+let n = 2;
+"$n = ${1 + 1}"
+// Result: 2 = 2
+```
+
+Keep quoted strings on one line. Replace physical line breaks with `\n` or `\r\n`.
+In earlier builds, `"$x"` produced the literal text `$x`. Escape a dollar with
+`\$` to keep that text or to write a price such as `"\$10"`.
+
+```relang
+let x = 1;
+"\$x = $x"
+// Result: $x = 1
+```
+
+Each expression runs once, from left to right. If one suspends, execution
+continues with the part of the string already built. Braces inside an expression
+must balance. To use quoted text inside a calculation, bind it to a variable first.
+
+```relang
+let label = "items";
+let count = 2;
+"$label = ${if count > 0 { count } else { 0 }}"
+// Result: items = 2
+```
+
+Every unescaped dollar must introduce a name or a complete expression.
+The checker reports `RL2014` for a stray dollar, empty braces, an incomplete
+expression, extra tokens or a nested escaped quote.
+
+```relang
+"${1+}"
+// Error: RL2014
+```
+
+## Byte literals
+
+Keep a byte literal on one line. Write `\x` followed by exactly two hexadecimal
+digits for a byte, `\\` for a backslash and `\"` for a quote. Use `\x0a` for
+a line feed. Dollar signs in byte literals are ordinary bytes. Escapes are
+decoded once. In this example, the backslash from
+`\x5c` and the following three characters remain four separate bytes.
+
+```relang
+b"\x41\x5cx42"
+// Result: b"\x41\x5c\x78\x34\x32"
+```
+
+## Duration literals
+
+Write a whole number followed immediately by `ms` (milliseconds), `s` (seconds),
+`m` or `min` (minutes), or `h` (hours). You can put a single underscore between
+digits for any unit. The launcher prints the largest whole unit that fits exactly.
+For example, `1m` displays as `1min` and represents 60,000 milliseconds.
+
+```relang
+let timeout: Duration = 1_0m;
+timeout
+// Result: 10min
+```
+
+The largest whole-minute literal is `153722867280912m`. Adding one minute exceeds
+the signed 64-bit millisecond range.
+
+```relang
+153722867280913m
+// Error: RL2021
+```
+
+When upgrading older scripts, check numbers immediately followed by identifiers.
+For example, `let m = 7; 1m` now returns a duration instead of reading `m`.
+Even `1more` starts with the duration `1m` and leaves the identifier `ore`.
+Use a newline or semicolon to keep two statements separate.
+
+```relang
+let m = 7;
+1
+m
+// Result: 7
 ```
 
 ## Records and lists

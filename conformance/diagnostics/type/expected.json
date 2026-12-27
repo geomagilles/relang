@@ -1,1 +1,13 @@
-{"diagnostic":"RL2001","at":"1:1"}
+{
+  "diagnostic": "RL2001",
+  "at": "1:14",
+  "width": 6,
+  "message": "Cannot assign String to variable of declared type Int",
+  "notes": [
+    {
+      "message": "Declared type Int",
+      "at": "1:8"
+    }
+  ],
+  "help": "Use a value compatible with Int."
+}

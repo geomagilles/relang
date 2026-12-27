@@ -17,7 +17,13 @@ npmStep('testVSCodeHost', 'compileVSCode', 'run', 'test:host').configure {
     dependsOn ':relang-lsp:installDist'
 }
 
+tasks.register('testConformanceAdapter', Exec) {
+    group = 'verification'
+    commandLine 'python3', '-B', '-m', 'unittest', 'discover', '-s', 'conformance'
+}
+
 tasks.register('conformanceJvm', Exec) {
+    dependsOn 'testConformanceAdapter'
     group = 'verification'
     dependsOn ':relang-core:installDist'
     commandLine 'python3', 'conformance/check.py', 'relang-core/build/install/relang-core/bin/relang-core'
@@ -30,9 +36,9 @@ tasks.register('conformanceNative', Exec) {
 }
 
 def requiredSuites = [
-    ':relang-core:test': ['GoldenRecoveryTest', 'DurableWorkerTest', 'StepProgramTest', 'LauncherProcessTest'],
+    ':relang-core:test': ['LocatedDiagnosticTest', 'WarningPipelineTest', 'StringInterpolationTest', 'ScalarLiteralTest', 'ScalarTypeTest', 'DurationLiteralTest', 'GoldenRecoveryTest', 'DurableWorkerTest', 'StepProgramTest', 'LauncherProcessTest'],
     ':relang-core:nativeBytecodeTest': ['DurableContinuationTest'],
-    ':relang-lsp:test': ['ReLangLspSessionTest'],
+    ':relang-lsp:test': ['LspCodeActionMapperTest', 'LspDiagnosticMapperTest', 'ReLangLspSessionTest'],
     ':relang-docs:test': ['DocumentationTest'],
     ':relang-intellij:test': ['ReLangEditorTest'],
     ':relang-compiler:test': ['CompilerTest'],

@@ -1,8 +1,10 @@
 package com.relang.lsp;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.relang.diagnostics.CliDiagnosticRenderer;
 import org.junit.jupiter.api.Test;
 
 import java.io.DataInputStream;
@@ -49,7 +51,7 @@ class ReLangLspSessionTest {
             change(2, "let n = ");
             assertTrue(diagnostics(2).getFirst().get("code").getAsString().startsWith("RL1"));
             change(3, Files.readString(Path.of("../conformance/diagnostics/type/program.re")));
-            assertEquals("RL2001", diagnostics(3).getFirst().get("code").getAsString());
+            assertMismatch(diagnostics(3).getFirst(), 0, 13, "String", 6);
 
             var source = "let smile = \"😄\"; missing";
             change(4, source);
@@ -58,17 +60,9 @@ class ReLangLspSessionTest {
             var range = diagnostic.getAsJsonObject("range");
             assertEquals(source.indexOf("missing"), range.getAsJsonObject("start").get("character").getAsInt());
             assertEquals(source.length(), range.getAsJsonObject("end").get("character").getAsInt());
-            send("textDocument/codeAction", 2, Map.of("textDocument", Map.of("uri", URI),
-                    "range", range, "context", Map.of("diagnostics", java.util.List.of(diagnostic))));
-            var action = receive().getAsJsonArray("result").get(0).getAsJsonObject();
-            assertEquals("quickfix", action.get("kind").getAsString());
-            var edit = action.getAsJsonObject("edit").getAsJsonObject("changes")
-                    .getAsJsonArray(URI).get(0).getAsJsonObject();
-            var insertion = edit.getAsJsonObject("range");
-            assertEquals(insertion.get("start"), insertion.get("end"));
-            var offset = insertion.getAsJsonObject("start").get("character").getAsInt();
-            assertEquals(source.indexOf("missing"), offset);
-            change(5, source.substring(0, offset) + edit.get("newText").getAsString() + source.substring(offset));
+            assertTrue(diagnostic.get("message").getAsString().contains("let missing = ..."));
+            assertTrue(actions(diagnostic).isEmpty());
+            change(5, source.substring(0, source.indexOf("missing")) + "let missing = 42; missing");
             assertTrue(diagnostics(5).isEmpty());
 
             change(6, Files.readString(Path.of("../conformance/diagnostics/overflow/program.re")));
@@ -80,13 +74,119 @@ class ReLangLspSessionTest {
             change(7, Files.readString(Path.of("../conformance/primitives/minimum/program.re")));
             assertTrue(diagnostics(7).isEmpty());
 
+            var minutes = Files.readString(Path.of("../conformance/diagnostics/minute-overflow/program.re")).strip();
+            change(8, minutes);
+            assertError(8, "RL2021", 0, 16);
+            var prefix = "let smile = \"😄\"; ";
+            change(9, prefix + minutes);
+            assertError(9, "RL2021", prefix.length(), 16);
+            change(10, Files.readString(Path.of("../relang-textmate/test/durations.re")));
+            assertTrue(diagnostics(10).isEmpty());
+
+            change(11, "42 as");
+            assertTrue(diagnostics(11).getFirst().get("code").getAsString().startsWith("RL1"));
+            change(12, prefix + Files.readString(Path.of("../conformance/diagnostics/required-int/program.re")));
+            assertError(12, "RL2001", prefix.length() + 13, 4);
+            change(13, Files.readString(Path.of("../conformance/diagnostics/byte-escape/program.re")));
+            assertError(13, "RL1001", 0, 7);
+            change(14, Files.readString(Path.of("../conformance/diagnostics/cast-target/program.re")));
+            assertError(14, "RL2022", 6, 3);
+            change(15, Files.readString(Path.of("../relang-textmate/test/scalars.re")));
+            assertTrue(diagnostics(15).isEmpty());
+
+            change(16, Files.readString(Path.of("../conformance/diagnostics/interpolation-expression/program.re")));
+            assertError(16, "RL2014", 5, 1);
+            change(17, Files.readString(Path.of("../conformance/diagnostics/interpolation-lexer/program.re")));
+            assertError(17, "RL2014", 6, 1);
+            change(18, Files.readString(Path.of("../relang-textmate/test/interpolation.re")));
+            assertTrue(diagnostics(18).isEmpty());
+
+            var unicode = Files.readString(Path.of("../conformance/diagnostics/type-unicode/program.re"));
+            assertTrue(unicode.contains("\r\n"));
+            change(19, unicode);
+            var mismatch = diagnostics(19).getFirst();
+            assertMismatch(mismatch, 1, 27, "String", 6);
+            var cli = CliDiagnosticRenderer.render(ReLangDiagnosticsEngine.analyze(URI, unicode), URI, unicode);
+            assertTrue(cli.contains("error[RL2001]: " + mismatch.get("message").getAsString().split("\n")[0]), cli);
+            assertTrue(cli.contains(URI + ":2:28"), cli);
+            assertTrue(cli.contains("note: Declared type Int at 2:22"), cli);
+            assertTrue(cli.contains("help: " + mismatch.getAsJsonObject("data").get("relangHelp").getAsString()), cli);
+
+            change(20, Files.readString(Path.of("../conformance/diagnostics/type-float/program.re")));
+            var numeric = diagnostics(20).getFirst();
+            assertMismatch(numeric, 0, 13, "Float", 3);
+            assertTrue(numeric.get("message").getAsString().contains("finite, integral value in the signed 64-bit range"));
+            assertTrue(actions(numeric).isEmpty());
+            change(21, Files.readString(Path.of("../conformance/diagnostics/interpolation-effect/program.re")));
+            var nested = diagnostics(21).getFirst();
+            assertEquals("RL2014", nested.get("code").getAsString());
+            assertEquals(range(1, 12, 1), nested.get("range"));
+            assertTrue(actions(nested).isEmpty());
+
+            var duplicate = prefix + "let n = 1;;";
+            change(22, duplicate);
+            var old = diagnostics(22).getFirst();
+            change(23, duplicate);
+            var current = diagnostics(23).getFirst();
+            assertTrue(actions(old).isEmpty());
+            change(22, "1");
+            var fixes = actions(current);
+            assertEquals(1, fixes.size());
+            var fix = fixes.get(0).getAsJsonObject();
+            assertEquals("quickfix", fix.get("kind").getAsString());
+            var change = fix.getAsJsonObject("edit").getAsJsonArray("documentChanges").get(0).getAsJsonObject();
+            assertEquals(GSON.toJsonTree(Map.of("uri", URI, "version", 23)), change.get("textDocument"));
+            var edits = change.getAsJsonArray("edits");
+            assertEquals(1, edits.size());
+            var edit = edits.get(0).getAsJsonObject();
+            assertEquals("", edit.get("newText").getAsString());
+            assertEquals(range(0, duplicate.length() - 1, 1), edit.get("range"));
+            change(24, duplicate.substring(0, duplicate.length() - 1));
+            assertTrue(diagnostics(24).isEmpty());
+            assertTrue(actions(current).isEmpty());
+
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
+            assertTrue(actions(current).isEmpty());
             send("shutdown", 3, Map.of());
             assertTrue(receive().get("result").isJsonNull());
             send("exit", null, Map.of());
             server.get(5, TimeUnit.SECONDS);
         }
+    }
+
+    private JsonArray actions(JsonObject diagnostic) throws IOException {
+        send("textDocument/codeAction", 2, Map.of("textDocument", Map.of("uri", URI),
+                "range", diagnostic.get("range"), "context", Map.of("diagnostics", java.util.List.of(diagnostic))));
+        return receive().getAsJsonArray("result");
+    }
+
+    private static JsonObject range(int line, int offset, int width) {
+        return GSON.toJsonTree(Map.of("start", Map.of("line", line, "character", offset),
+                "end", Map.of("line", line, "character", offset + width))).getAsJsonObject();
+    }
+
+    private static void assertMismatch(JsonObject diagnostic, int line, int offset, String actual, int width) {
+        assertEquals("RL2001", diagnostic.get("code").getAsString());
+        assertEquals(1, diagnostic.get("severity").getAsInt());
+        assertEquals(range(line, offset, width), diagnostic.get("range"));
+        var data = diagnostic.getAsJsonObject("data");
+        assertEquals("Int", data.get("relangExpected").getAsString());
+        assertEquals(actual, data.get("relangActual").getAsString());
+        assertFalse(data.has("relangQuickFixes"));
+        var note = diagnostic.getAsJsonArray("relatedInformation").get(0).getAsJsonObject();
+        assertEquals("Declared type Int", note.get("message").getAsString());
+        assertEquals(range(line, offset - 6, 3), note.getAsJsonObject("location").get("range"));
+    }
+
+    private void assertError(int version, String code, int offset, int width) throws IOException {
+        var errors = diagnostics(version);
+        assertEquals(1, errors.size(), errors.toString());
+        var error = errors.getFirst();
+        assertEquals(code, error.get("code").getAsString());
+        assertEquals(GSON.toJsonTree(Map.of(
+                "start", Map.of("line", 0, "character", offset),
+                "end", Map.of("line", 0, "character", offset + width))), error.get("range"));
     }
 
     private void change(int version, String text) throws IOException {

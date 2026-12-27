@@ -36,7 +36,14 @@ let quantity: Int = "two";
 // Error: RL2001
 ```
 
-The declared type and initializer disagree. The [file launcher](reference-cli.md) exits
-with status 1. Change `"two"` to `2` before running it again.
+The [file launcher](reference-cli.md#reading-a-diagnostic) exits with status 1.
+Follow the carets to `"two"` and the note to `Int`. Change `"two"` to `2`,
+then read the value to confirm the correction.
+
+```relang
+let quantity: Int = 2;
+quantity
+// Result: 2
+```
 
 Next, [save and restore a calculation](tutorial-execution-control.md).

@@ -76,6 +76,19 @@ public class NativeInterpreterTest {
     }
 
     @Test
+    void reportsTheFaultingExpressionAfterRestart(@TempDir Path tempDir) throws Exception {
+        var input = Files.writeString(tempDir.resolve("fault.re"), "checkpoint;\r\nlet tag = \"😀\"; (1 % 0);");
+        var state = tempDir.resolve("fault.json");
+        var paused = runRelang(input, "--state-out", state.toString());
+        assertEquals(EX_TEMPFAIL, paused.exitCode(), paused.stderr());
+        var failed = runRelang(input, "--state-in", state.toString());
+        assertEquals(EX_ERROR, failed.exitCode(), failed.stderr());
+        assertTrue(failed.stderr().contains("error[RL3001]"), failed.stderr());
+        assertTrue(failed.stderr().contains("fault.re:2:18\n"), failed.stderr());
+        assertTrue(failed.stderr().contains("  | " + " ".repeat(17) + "^^^^^\n"), failed.stderr());
+    }
+
+    @Test
     void testCheckpointSuspendsExecution(@TempDir Path tempDir) throws Exception {
         var stateFile = tempDir.resolve("state.json");
 

@@ -27,15 +27,28 @@ Connecting an external LSP client there requires separate setup.
   `Content-Length` header in bytes. Document positions use UTF-16.
 - Full-document open and change events publish syntax or type diagnostics with
   the document version. Closing a document clears its diagnostics.
-- The server provides quick fixes through `textDocument/codeAction`.
-  Preserve diagnostic data when requesting actions. Review inserted values
-  such as `0` and replace them with appropriate expressions for your program.
+- For `let n: Int = "oops";`, `RL2001` selects `"oops"` and links to `Int` in
+  `relatedInformation`. The message includes any help text. The diagnostic
+  `data` object carries `relangHelp`, `relangExpected` and `relangActual` when available.
+  Use the guidance to choose a declaration, argument or conversion yourself.
+- To request a quick fix, return the original diagnostics including `data` in
+  `textDocument/codeAction`. Use increasing integer versions on full changes.
+  The server checks the current URI, version, text and requested range. Closing
+  and reopening the file invalidates earlier diagnostics, even at the same version.
+- For `let n = 1;;`, the server can remove the duplicate final semicolon if
+  the resulting document passes analysis. The edit uses versioned
+  `documentChanges`. Clients must check the version before applying the edit.
 - Completion, hover, definitions and document symbols are unavailable.
 
 ## Testing the LSP
 
 Run `./gradlew :relang-lsp:test`. The TCP test initializes a session, sends a
 valid document, incomplete edits, the [shared type error](../conformance/diagnostics/type/program.re)
-and a non-ASCII example. It checks a quick fix, diagnostic clearing, close and shutdown.
+and a non-ASCII example. It checks the UTF-16 range of `none` in a required Int
+binding and verifies that replacing the document with [valid scalar expressions](../relang-textmate/test/scalars.re)
+clears diagnostics. It checks that `RL2014` selects `@` after an emoji in the
+[invalid interpolation](../conformance/diagnostics/interpolation-lexer/program.re).
+It compares CLI and LSP output [after an emoji and CRLF](../conformance/diagnostics/type-unicode/program.re),
+checks the versioned edit and rejection of stale actions, then closes the document and shuts down.
 To check the launcher and a real client together, run the
 [VS Code host test](../relang-vscode/README.md#verification).

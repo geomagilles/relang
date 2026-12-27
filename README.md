@@ -45,6 +45,29 @@ relang hello.re
 relang
 ```
 
+### Upgrading scripts
+
+Keep quoted strings on one line. Replace physical line breaks with `\n` or `\r\n`.
+Escape literal dollars in strings. For example, `"\$x"` preserves the text
+`$x`. The spelling `"$x"` now inserts the value of `x` through
+[string interpolation](relang-docs/topics/reference-language-syntax.md#string-interpolation).
+
+The keyword `as` now introduces a [conversion to Float](relang-docs/topics/reference-language-syntax.md#converting-an-integer-to-float).
+Rename any variable, parameter, function, type or field called `as`. Update
+references, calls, named arguments, record constructors and field reads too.
+Replace repeated separators such as `1__0` with `1_0`.
+
+If a counter starts at zero, replace `let count: Int = none` with
+`let count: Int = 0`. If absence is meaningful, see
+[optional values](relang-docs/topics/reference-language-syntax.md#optional-values)
+for how to track it separately when doing arithmetic.
+
+Both `1m` and `1min` mean one minute. Before upgrading, check for numbers directly
+followed by identifiers, including numbers with digit separators such as `1_0m`.
+Use a newline or semicolon where you intended separate statements.
+See [duration literals](relang-docs/topics/reference-language-syntax.md#duration-literals)
+for examples. Keep the matching build for executions already in progress.
+
 ### Checkpoint and Resume
 
 Save this program as `order.re`. Manual checkpoints are specific to this implementation.
@@ -135,6 +158,9 @@ and [standalone language server](relang-lsp/README.md) for setup and supported e
 ## Command-Line Reference
 
 See [launcher options and exit codes](relang-docs/topics/reference-cli.md).
+[Located diagnostics](relang-docs/topics/reference-cli.md#reading-a-diagnostic)
+use one-based lines and UTF-16 columns. For a wrong initializer, follow the
+carets to the value and the note to its declared type.
 A suspended program exits with code 75. Supply `--state-out` to save state.
 
 ReLang uses one Truffle Bytecode DSL interpreter. See [debugging a program](relang-core/README.md#debugging-a-program)

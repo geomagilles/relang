@@ -19,3 +19,13 @@
 ## Compatibility and limits
 
 Escape literal dollars in migrated strings. Leave byte literals and constant restrictions separate.
+
+## Host and migration cases
+
+The 002 lexer accepted raw line breaks. The pinned TEXT fragment excludes CR and LF.
+Use escaped line breaks. Keep Unicode line separators inside the text.
+A short interpolation needs an ASCII identifier, excluding reserved words.
+Reject skipped characters, trailing tokens and incomplete expressions at their
+original locations. In particular, the invalid @ after an emoji in the shared
+lexer case is at one-based UTF-16 column 7. A file with an invalid interpolation
+must create no commands, even when its embedded call would dispatch.

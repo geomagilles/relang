@@ -182,9 +182,15 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     public static final class ReadField {
         @Specialization
         static Object run(Object receiver, String name, SourceSection location) {
-            if (receiver instanceof AwaitableHandle handle) return handle.member(name);
-            if (receiver instanceof ReLangFailure failure) return failure.member(name);
-            if (receiver instanceof ReLangRecord record) return record.getField(name);
+            if (receiver instanceof AwaitableHandle handle) {
+                try {
+                    return handle.member(name);
+                } catch (IllegalArgumentException unknownMember) {
+                    throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidFieldAccess(name, receiver));
+                }
+            }
+            if (receiver instanceof ReLangFailure failure) return failure.member(name, location);
+            if (receiver instanceof ReLangRecord record) return record.getField(name, location);
             throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidFieldAccess(name, receiver));
         }
     }
@@ -197,7 +203,10 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
         static Object run(BytecodePlan.Operator op, Object value, SourceSection location) {
             return switch (op) {
                 case IS_HANDLE -> value instanceof AwaitableHandle;
-                case SIZE -> (long) ((ReLangList) value).elements().size();
+                case SIZE -> {
+                    if (value instanceof ReLangList list) yield (long) list.elements().size();
+                    throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidTraversalReceiver(value));
+                }
                 case NEGATE -> {
                     if (value instanceof Long n) yield -n;
                     if (value instanceof Double n) yield -n;
@@ -258,8 +267,9 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             var op = operator.kind();
             if (op == BinaryKind.ELEMENT) return ((ReLangList) left).elements().get(Math.toIntExact((long) right));
             if (op == BinaryKind.AND || op == BinaryKind.OR) {
-                if (left instanceof AwaitableHandle a && right instanceof AwaitableHandle b) {
-                    return a.owner().combine(op == BinaryKind.AND, a, b);
+                if (left instanceof AwaitableHandle a) {
+                    if (right instanceof AwaitableHandle b) return a.owner().combine(op == BinaryKind.AND, a, b);
+                    throw ReLangTypeError.at(operator.location(), RuntimeDiagnostics.logicalOperandMustBeAwaitable(op.symbol, right));
                 }
                 // A Boolean left operand reaches this operation only after the short-circuit test.
                 if (left instanceof Boolean && right instanceof Boolean) return right;
@@ -268,7 +278,12 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             }
             if (op == BinaryKind.PRODUCT) return ReLangProduct.combine(left, right);
             if (op == BinaryKind.MATCHES) return valuesEqual(left, right);
-            if (left instanceof Long a && right instanceof Long b) return integers(op, a, b);
+            if (left instanceof Long a && right instanceof Long b) {
+                if ((op == BinaryKind.DIV || op == BinaryKind.MOD) && b == 0) {
+                    throw ReLangTypeError.at(operator.location(), RuntimeDiagnostics.zeroDivisor(op.symbol));
+                }
+                return integers(op, a, b);
+            }
             if (left instanceof Number a && right instanceof Number b && op != BinaryKind.MOD) {
                 return floats(op, a.doubleValue(), b.doubleValue());
             }

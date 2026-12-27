@@ -3,7 +3,11 @@
 Open a local `.re` file to activate ReLang. The shared TextMate grammar provides
 syntax highlighting, bracket pairing and line comments. The optional
 [language server](https://github.com/geomagilles/relang/blob/specs/relang-lsp/README.md)
-adds syntax and type diagnostics and quick fixes.
+adds syntax and type diagnostics and quick fixes. For `let n: Int = "oops";`,
+the Problems panel highlights `"oops"` and links to the `Int` annotation.
+Review the guidance before choosing values or numeric conversions. For
+`let n = 1;;`, Quick Fix can remove the duplicate final semicolon after
+the server checks the corrected program.
 
 ## Installing the extension
 
@@ -49,6 +53,12 @@ The unit tests tokenize source with Oniguruma and check repeated grammar copies.
 The host test requires `unzip` and a display. Use `xvfb-run -a npm run test:host`
 on headless Linux. Set `VSCODE_EXECUTABLE_PATH` to a VS Code executable or let the
 test use the standard macOS installation or download VS Code.
-It unpacks a freshly built VSIX, checks both grammar files and opens the extension in a
-temporary profile. It starts the installed server on a temporary port, checks edits,
-restarts the client and applies a quick fix.
+The test checks the packaged grammar and opens the unpacked extension in a temporary
+profile. It then installs the VSIX in a second clean profile and opens a `.re` file
+to check automatic activation. Both runs inspect duration, number, byte escape,
+cast and interpolation scopes. They check diagnostic ranges for duration overflow, `none` in
+a required Int binding, malformed bytes and an unsupported cast. They also
+check the annotation link after an emoji and CRLF and verify that `RL2014`
+points to `@` in `"😀${1@}"` and after a call. They restart the client, check
+that an unresolved name offers guidance without an edit, and apply the
+duplicate semicolon fix. The server runs on a temporary port.

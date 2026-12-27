@@ -130,10 +130,25 @@ class BytecodeBackendTest {
     void reportsSyntaxAndTypeDiagnosticsIncludingLocations() {
         assertError("let a = 1;\nlet b = ;", "RL10", "2:9");
         assertError("let a = 1;\nawait a;", "RL2008", "2:1");
-        assertError("fn f(n: Int): Int { return n; }\nf(true);", "RL2001", "2:1");
+        assertError("fn f(n: Int): Int { return n; }\nf(true);", "RL2001", "2:3");
         assertError("fn f(n) { return n; }\nf(42);", "RL2005", "1:6");
         assertError("checkpoint;\neffect(1);", "RL2004", "2:1");
         assertError("let a = 1;\n\"x=${missing}\";", "RL2002", "2:6");
+    }
+
+    @Test
+    void reportsTheFailingExpressionInUtf16AfterRecovery() {
+        var code = "checkpoint;\r\nlet label = \"😀\"; (10 /\r\n0);";
+        var source = Source.newBuilder("relang", code, "division.re").buildLiteral();
+        try (var context = context()) {
+            SuspendedResult suspended = context.eval(source).asHostObject();
+            context.getPolyglotBindings().putMember("resumeState", suspended);
+            var error = assertThrows(PolyglotException.class, () -> context.eval(source));
+            assertTrue(error.isGuestException());
+            assertEquals("10 /\r\n0", error.getSourceLocation().getCharacters().toString());
+            assertTrue(error.getMessage().contains("error[RL3001]"), error::getMessage);
+            assertTrue(error.getMessage().contains("division.re:2:20"), error::getMessage);
+        }
     }
 
     @Test

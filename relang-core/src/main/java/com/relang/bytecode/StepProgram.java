@@ -3,6 +3,7 @@ package com.relang.bytecode;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.oracle.truffle.api.bytecode.ContinuationResult;
 import com.oracle.truffle.api.source.Source;
+import com.relang.diagnostics.ReLangDiagnostic;
 import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.ReLangFailure;
@@ -23,6 +24,7 @@ import com.relang.proto.StepProtos.StepState;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import static com.relang.bytecode.StepException.Kind.*;
 
@@ -44,6 +46,11 @@ public final class StepProgram {
 
     /** Compile on the JVM once. The same bytes load in Java and Native Image. */
     public static byte[] compile(String source) throws IOException {
+        return compile(source, ignored -> {});
+    }
+
+    /** Report nonfatal diagnostics to the build host without embedding them in the module. */
+    public static byte[] compile(String source, Consumer<ReLangDiagnostic> warnings) throws IOException {
         var input = Source.newBuilder("relang", source, "module.re").build();
         var unknown = new ReLangType.UnknownType();
         var builtins = List.of(
@@ -53,6 +60,7 @@ public final class StepProgram {
                 new FunctionSignature("bodySize", List.of(
                         new ParamSignature("body", new ReLangType.BytesType(), null)), 1, new ReLangType.IntType(), null));
         var checked = ReLangTypeChecker.parseAndCheck(input, builtins);
+        checked.warnings().forEach(warnings);
         var plan = BytecodeLowering.lower(checked);
         StepValidator.validate(checked, plan);
         return ModuleFile.encode(source, BytecodeCompiler.compile(null, plan));

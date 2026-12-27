@@ -19,5 +19,12 @@ application {
 
 tasks.named('test') {
     inputs.files(rootProject.files('conformance/diagnostics/type/program.re',
+            'conformance/diagnostics/type-unicode/program.re', 'conformance/diagnostics/type-float/program.re',
+            'conformance/diagnostics/interpolation-effect/program.re',
+            'conformance/diagnostics/interpolation-expression/program.re',
+            'conformance/diagnostics/interpolation-lexer/program.re', 'relang-textmate/test/interpolation.re',
+            'conformance/diagnostics/byte-escape/program.re', 'conformance/diagnostics/cast-target/program.re',
+            'conformance/diagnostics/required-int/program.re', 'relang-textmate/test/scalars.re',
+            'conformance/diagnostics/minute-overflow/program.re', 'relang-textmate/test/durations.re',
             'conformance/diagnostics/overflow/program.re', 'conformance/primitives/minimum/program.re'))
 }

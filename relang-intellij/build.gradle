@@ -91,6 +91,9 @@ def unpackPlugin = tasks.register('unpackPluginForTest', Sync) {
 tasks.named('test') {
     dependsOn unpackPlugin
     inputs.files(tasks.named('copyTextMateBundle').map { it.source })
+    inputs.dir(project(':relang-textmate').file('test'))
+    inputs.files(rootProject.files('conformance/diagnostics/type-unicode/program.re',
+            'conformance/diagnostics/interpolation-effect/program.re'))
     systemProperty 'relang.grammar', project(':relang-textmate').projectDir
     classpath = fileTree(layout.buildDirectory.dir('plugin-under-test')) { include '**/*.jar' } + classpath
     useJUnit()

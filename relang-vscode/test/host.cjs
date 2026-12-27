@@ -6,7 +6,7 @@ const net = require('node:net');
 const { once } = require('node:events');
 const { execFileSync, spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
-const { runTests } = require('@vscode/test-electron');
+const { runTests, downloadAndUnzipVSCode, resolveCliPathFromVSCodeExecutablePath } = require('@vscode/test-electron');
 
 function startPort(server) {
     return new Promise((resolve, reject) => {
@@ -27,7 +27,6 @@ function startPort(server) {
 
 async function main() {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relang-host-'));
-    const workspace = path.join(dir, 'workspace');
     const vsix = path.join(dir, 'relang.vsix');
     const extension = path.join(dir, 'extension');
     const launcher = '../relang-lsp/build/install/relang-lsp/bin/relang-lsp';
@@ -42,23 +41,44 @@ async function main() {
         }
         server = spawn(launcher, ['--port', '0'], {stdio: ['ignore', 'pipe', 'inherit']});
         const port = await startPort(server);
-        fs.mkdirSync(path.join(workspace, '.vscode'), {recursive: true});
         // Activate against a closed port, then correct the setting in the extension host.
         const probe = net.createServer().listen(0, '127.0.0.1');
         await once(probe, 'listening');
         const closedPort = probe.address().port;
         await new Promise(resolve => probe.close(resolve));
-        fs.writeFileSync(path.join(workspace, '.vscode/settings.json'), JSON.stringify({'relang.lsp.port': closedPort}));
-        fs.copyFileSync('../conformance/diagnostics/type/program.re', path.join(workspace, 'program.re'));
-        await runTests({
-            vscodeExecutablePath: process.env.VSCODE_EXECUTABLE_PATH || (fs.existsSync(mac) ? mac : undefined),
-            extensionDevelopmentPath: extension,
-            extensionTestsPath: path.join(__dirname, 'run.cjs'),
-            extensionTestsEnv: { RELANG_TEST_PORT: String(port) },
-            launchArgs: [workspace, '--disable-extensions', '--disable-gpu',
-                '--user-data-dir=' + path.join(dir, 'profile'), '--extensions-dir=' + path.join(dir, 'extensions')],
-        });
-        assert.ok(fs.existsSync(path.join(workspace, 'passed')), 'Host exited without completing the test');
+        const vscodeExecutablePath = process.env.VSCODE_EXECUTABLE_PATH ||
+            (fs.existsSync(mac) ? mac : await downloadAndUnzipVSCode());
+        for (const mode of ['unpacked', 'installed']) {
+            const workspace = path.join(dir, mode);
+            fs.mkdirSync(path.join(workspace, '.vscode'), {recursive: true});
+            fs.writeFileSync(path.join(workspace, '.vscode/settings.json'), JSON.stringify({'relang.lsp.port': closedPort}));
+            fs.copyFileSync('../conformance/diagnostics/type/program.re', path.join(workspace, 'program.re'));
+            const extensions = path.join(dir, mode + '-extensions');
+            const args = ['--user-data-dir=' + path.join(dir, mode + '-profile'), '--extensions-dir=' + extensions];
+            let extensionDevelopmentPath = extension;
+            if (mode === 'installed') {
+                const env = {...process.env};
+                delete env.VSCODE_IPC_HOOK_CLI;
+                execFileSync(resolveCliPathFromVSCodeExecutablePath(vscodeExecutablePath),
+                    [...args, '--install-extension', vsix], {stdio: 'inherit', env});
+                // Only the test harness runs in development mode. ReLang must load from the VSIX.
+                extensionDevelopmentPath = path.join(dir, 'harness');
+                fs.mkdirSync(extensionDevelopmentPath);
+                fs.writeFileSync(path.join(extensionDevelopmentPath, 'package.json'), JSON.stringify({
+                    name: 'host-test', publisher: 'relang', version: '0.0.1', engines: {vscode: '*'},
+                }));
+            } else {
+                args.push('--disable-extensions');
+            }
+            await runTests({
+                vscodeExecutablePath,
+                extensionDevelopmentPath,
+                extensionTestsPath: path.join(__dirname, 'run.cjs'),
+                extensionTestsEnv: { RELANG_TEST_PORT: String(port), RELANG_TEST_INSTALL: mode === 'installed' ? extensions : '' },
+                launchArgs: [workspace, '--disable-gpu', ...args],
+            });
+            assert.ok(fs.existsSync(path.join(workspace, 'passed')), mode + ' host exited without completing the test');
+        }
     } finally {
         server?.kill();
         fs.rmSync(dir, {recursive: true, force: true, maxRetries: 3});

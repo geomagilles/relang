@@ -22,3 +22,13 @@
 ## Compatibility and limits
 
 The 000 binding `let as = 3; as` returns 3. Rename the binding and references before reserving `as`. Move the required-slot check for absence forward from 015 so an Int conversion cannot receive `none`. Tightening token boundaries can split old inputs differently. Detect formerly accepted spellings and document repairs before rejection.
+
+## Integration with 001
+
+On the script path, `let m = 7; let __0m = 8; 1__0m` changes from 7 to 8.
+A parenthesized `(1__0m)` still fails, now at the complete residual name.
+Neither form is a duration literal. Keep `1_0m` as the ten-minute spelling.
+A dynamic input or unchecked function result does not prove an Int, even
+with an Int annotation. Use RL2022 for unsupported or unproven conversions
+and RL2001 at a directly supplied absent value in a required Int binding.
+Mixed arithmetic and existing numeric slot rules remain until their owning steps.
