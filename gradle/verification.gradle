@@ -35,8 +35,9 @@ def requiredSuites = [
     ':relang-lsp:test': ['ReLangLspSessionTest'],
     ':relang-docs:test': ['DocumentationTest'],
     ':relang-intellij:test': ['ReLangEditorTest'],
-    ':relang-compiler:test': ['CompilerTest', 'CompiledProgramTest'],
-    ':relang-native:test': ['NativeInterpreterTest']
+    ':relang-compiler:test': ['CompilerTest'],
+    ':relang-compiler:compiledProgramTest': ['CompiledProgramTest'],
+    ':relang-native:nativeInterpreterTest': ['NativeInterpreterTest']
 ]
 
 // A successful aggregate can otherwise mask missing tools, NO-SOURCE tasks and JUnit assumptions.
@@ -71,11 +72,12 @@ def plugin = [':relang-intellij:test', ':relang-intellij:buildPlugin']
 def site = [':relang-docs:buildDocs']
 
 def fast = [':relang-core:test', ':relang-core:installDist', ':conformanceJvm'] + examples + grammar + client
-def additional = [':relang-core:nativeBytecodeTest', ':relang-compiler:test', ':relang-native:test',
-                  ':relang-compiler:nativeCompilerTest', ':relang-core:compileBytecodePoc',
-                  ':relang-native:stepLibrary', ':relang-native:runnerBuild',
-                  ':relang-compiler:nativeCompile', ':relang-native:nativeCompile', ':relang-compiler:installDist',
-                  ':relang-native:runnerTest', ':conformanceNative'] + host + plugin + site
+def additional = [':relang-compiler:test', ':relang-compiler:installDist', ':relang-native:stepClasses'] + host + plugin + site
+def nativeChecks = [':relang-core:compileBytecodePoc', ':relang-core:nativeBytecodeTest',
+                    ':relang-compiler:compiledProgramTest', ':relang-compiler:nativeCompile',
+                    ':relang-compiler:nativeCompilerTest', ':relang-native:nativeCompile',
+                    ':relang-native:nativeInterpreterTest', ':relang-native:stepLibrary',
+                    ':relang-native:runnerBuild', ':relang-native:runnerTest', ':conformanceNative']
 
 // Keep the same required tasks and JUnit report checks when CI runs a subset.
 [
@@ -99,7 +101,20 @@ tasks.register('verifyFast') {
 
 tasks.register('verifyAll') {
     group = 'verification'
-    description = 'Build all modules and verify native execution, runner, IDE hosts and published documentation.'
+    description = 'Build modules and verify JVM execution, IDE hosts and published documentation.'
     dependsOn 'verifyFast', additional, subprojects.collect { "${it.path}:build" }
     doLast { requireChecks(fast + additional) }
+}
+
+tasks.register('verifyNative') {
+    group = 'verification'
+    description = 'Verify the native interpreter, standalone compiler, step library and external runner.'
+    dependsOn nativeChecks
+    doLast { requireChecks(nativeChecks) }
+}
+
+tasks.register('verifyRelease') {
+    group = 'verification'
+    description = 'Run standard and native verification on the release candidate.'
+    dependsOn 'verifyAll', 'verifyNative'
 }

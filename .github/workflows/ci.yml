@@ -6,6 +6,11 @@ on:
     branches: [specs]
     tags: ['**']
   workflow_dispatch:
+    inputs:
+      native:
+        description: Include native verification
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,6 +39,7 @@ jobs:
         id: scope
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          VERIFY_NATIVE: ${{ inputs.native }}
         run: python3 -B .github/scripts/ci_scope.py
 
       - name: Check skills, development records and CI selection
@@ -54,22 +60,14 @@ jobs:
           cache: gradle
 
       - uses: actions/setup-node@v6
-        if: steps.scope.outputs.tasks == 'verifyAll' || contains(steps.scope.outputs.tasks, 'verifyVSCode')
+        if: steps.scope.outputs.tasks == 'verifyAll' || steps.scope.outputs.tasks == 'verifyRelease' || contains(steps.scope.outputs.tasks, 'verifyVSCode')
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: relang-vscode/package-lock.json
 
-      - name: Run selected documentation and editor checks
-        if: steps.scope.outputs.tasks != '' && steps.scope.outputs.tasks != 'verifyAll'
-        env:
-          TASKS: ${{ steps.scope.outputs.tasks }}
-        run: |
-          read -ra tasks <<< "$TASKS"
-          xvfb-run -a ./gradlew --continue "${tasks[@]}"
-
       - name: Install GraalVM Community and retain the Java 21 toolchain
-        if: steps.scope.outputs.tasks == 'verifyAll'
+        if: steps.scope.outputs.tasks == 'verifyRelease'
         run: |
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 -o graal.tar.gz https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.6.5.1/graalvm-community-jdk-25i6-25.0.5.1_linux-x64_bin.tar.gz
@@ -81,13 +79,21 @@ jobs:
           echo "GRAALVM_HOME=$RUNNER_TEMP/graal" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/graal/bin" >> "$GITHUB_PATH"
 
-      - name: Run full verification
-        id: full
-        if: steps.scope.outputs.tasks == 'verifyAll'
-        run: xvfb-run -a ./gradlew --continue "-Porg.gradle.java.installations.paths=$TOOLCHAIN_21" verifyAll
+      - name: Run selected verification
+        id: checks
+        if: steps.scope.outputs.tasks != ''
+        env:
+          TASKS: ${{ steps.scope.outputs.tasks }}
+        run: |
+          read -ra tasks <<< "$TASKS"
+          toolchain=()
+          if [[ -n ${TOOLCHAIN_21:-} ]]; then
+            toolchain+=("-Porg.gradle.java.installations.paths=$TOOLCHAIN_21")
+          fi
+          xvfb-run -a ./gradlew --continue "${toolchain[@]}" "${tasks[@]}"
 
       - name: Report durable recovery checks
-        if: always() && (steps.full.outcome == 'success' || steps.full.outcome == 'failure')
+        if: always() && (steps.scope.outputs.tasks == 'verifyAll' || steps.scope.outputs.tasks == 'verifyRelease') && (steps.checks.outcome == 'success' || steps.checks.outcome == 'failure')
         run: |
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           from pathlib import Path

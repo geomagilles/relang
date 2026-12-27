@@ -9,5 +9,5 @@
 - [ ] Execute the failure model’s aggregate inspection loop over `failed.causes` and compare source order, metadata and local observations with optional telemetry removed.
 - [ ] Run warmed JVM workloads, debugger stepping and mixed-process restore checks from Governance 09. Record throughput, restoration latency and size separately from native execution. Identify any pending deployment hardware qualification. The aggregate verification task alone does not run the benchmark.
 - [ ] Replay the complete ADR 10.2, 11.2 and 12.1 cases with the final grammar and real runtime. Include mixed strict and safe arithmetic, suspended conversion results, whole-record arms, labeled arguments, failed binding before effects and exactly one warning per affected call.
-- [ ] Run `./gradlew :relang-compiler:test :relang-compiler:nativeCompilerTest` and the new focused tests.
+- [ ] Run `./gradlew --continue verifyRelease` on the candidate and run the new focused tests.
 - [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).

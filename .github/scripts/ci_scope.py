@@ -34,7 +34,11 @@ def tasks_for(paths: list[str]) -> list[str]:
     return sorted(tasks)
 
 
-def select(event: str, ref: str, base: str) -> list[str]:
+def select(event: str, ref: str, base: str, native: bool = False) -> list[str]:
+    if event == "push" and ref.startswith("refs/tags/"):
+        return ["verifyRelease"]
+    if event == "workflow_dispatch":
+        return ["verifyRelease" if native else "verifyAll"]
     if event != "pull_request" and not (event == "push" and ref.startswith("refs/heads/")):
         return ["verifyAll"]
     if not re.fullmatch(r"[0-9a-f]{40}", base) or base == "0" * 40:
@@ -53,7 +57,10 @@ def select(event: str, ref: str, base: str) -> list[str]:
 
 
 if __name__ == "__main__":
-    selected = select(os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"], os.getenv("BASE_SHA", ""))
+    selected = select(
+        os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"], os.getenv("BASE_SHA", ""),
+        native=os.getenv("VERIFY_NATIVE") == "true",
+    )
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print("tasks=" + " ".join(selected), file=output)
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as summary:

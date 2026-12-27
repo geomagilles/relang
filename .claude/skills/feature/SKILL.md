@@ -16,7 +16,7 @@ append evidence to `verification.md`. Keep roadmap and dashboard synchronized du
 
 1. Confirm semantics from the applicable spec and decisions. Capture current behavior and add missing `conformance` cases and focused JUnit tests with `test`. Reproduce actual gaps first. Preserve passing behavior and avoid unnecessary implementation changes.
 2. Implement core semantics through the grammar, parser, type checker, bytecode lowering, compiler and runtime. Exercise error recovery and source ranges. Run focused tests after each change.
-3. Follow `durability`, `native` and `runner` for affected state and host behavior. Verify unchanged consumers against the new cases too.
+3. Follow `durability` and `runner` for affected JVM state and host behavior. Use `native` on request or to qualify native behavior. Record which consumers exercised the new cases.
 4. Follow `tooling` and the feature synchronization mode of `docs`. Keep examples executable with the delivered revision.
 5. Apply the inventory and matrix rules in the root Definition of Done using `compliance` evidence. Run `verify full`, fix regressions within scope and rerun. Record outcomes and blockers. On verified completion add the increment to `development/CHANGELOG.md` and update roadmap and dashboard together.
 

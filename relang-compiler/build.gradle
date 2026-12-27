@@ -36,15 +36,27 @@ jar {
     }
 }
 
-test {
+tasks.withType(Test).configureEach {
     useJUnitPlatform()
     dependsOn installDist
     inputs.dir(installDist.destinationDir)
+    systemProperty 'relang.compiler.jar', jar.archiveFile.get().asFile
+    systemProperty 'relang.compiler.launcher', new File(installDist.destinationDir, "bin/$project.name")
+}
+
+test {
+    exclude '**/CompiledProgramTest.class'
+}
+
+tasks.register('compiledProgramTest', Test) {
+    group = 'verification'
+    description = 'Build standalone programs with the JVM compiler and verify execution and recovery.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    include '**/CompiledProgramTest.class'
     def nested = rootProject.file('conformance/durability/nested')
     inputs.dir(nested)
     systemProperty 'relang.nested', nested
-    systemProperty 'relang.compiler.jar', jar.archiveFile.get().asFile
-    systemProperty 'relang.compiler.launcher', new File(installDist.destinationDir, "bin/$project.name")
 }
 
 graalvmNative {

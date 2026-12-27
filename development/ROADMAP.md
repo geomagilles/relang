@@ -38,7 +38,7 @@ even when the proposed change is small. A future plan records intended checks, n
 
 ### Literals and diagnostics
 
-Start with `1m` on the existing launcher. Each row includes CLI, native, editor and documentation checks from day one.
+Start with `1m` on the existing launcher. Each row includes CLI, editor and documentation checks from day one. Qualify native cases on demand and before release.
 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -169,13 +169,15 @@ Use the [scenario assignments](audits/roadmap-v0.1/1a2bbc0/coverage.md#recovery-
 at each listed increment. Record a case ID, host, command, expected and actual observation
 and report path in its verification record. A missing required case keeps the increment open.
 Document each contract discrepancy, owner and reviewed disposition in development records.
+Plan native cases alongside JVM cases. Run the native cases through `$native` on demand
+and through `verifyRelease` before publishing a release. Record which hosts ran each case.
 
 | Boundary | Required evidence at the same revision |
 | --- | --- |
 | Source to execution | Add valid, invalid, boundary and regression cases to [conformance](../conformance). Verify production ReLang.g4, parsing, lookup, type and effect checks, lowering, bytecode, execution, diagnostics and source spans. The separate target grammar test covers parsing only. |
 | Recovery | Suspend inside the changed expression or around a value it produces. Restart in a fresh process, compare saved operands, aliases, effect counts and order. Exercise compatibility rejection before effects and both sides of each affected commit boundary. |
-| Native and compiler | Compare the JVM with an external step-library consumer, the native interpreter and an actual program built with relangc. Exercise the new construct directly. A generic smoke sample alone leaves that case open. |
-| Runner | Drive deterministic success, failure and restart through [ReferenceRunner](../experiments/native-runtime/ReferenceRunner.java). Check correlation, outbox commit before send and exactly one incoming event per transition. For pure cases prove no commands. Test managed paths with DurableWorker too. Add missing protocol support in the owning feature before promising it. |
+| Native and compiler | For on-demand and release verification, compare the JVM with an external step-library consumer, the native interpreter and an actual program built with relangc. Exercise the new construct directly. A generic smoke sample alone leaves that case open. |
+| Runner | Drive deterministic success, failure and restart through the JVM step API and DurableWorker. On demand and before release, repeat through [ReferenceRunner](../experiments/native-runtime/ReferenceRunner.java). Check correlation, outbox commit before send and exactly one incoming event per transition. For pure cases prove no commands. Add missing protocol support in the owning feature before promising it. |
 | Editors | Test the shared diagnostic and relevant hover, hints and safe edits over LSP, UTF-16 ranges, TextMate scopes, installed VSIX and packaged IntelliJ host. A missing required surface stays open. |
 | Documentation | Update the user reference, examples and affected module READMEs. Run the examples and a real Writerside build. Keep future-only syntax in development plans. |
 | Completion | Run `./gradlew --continue verifyFast` during development and `./gradlew --continue verifyAll` on the candidate. Inspect [task coverage](../gradle/verification.gradle), actual reports, packaging and any extra scenarios. Record revision, commands, results, skips and justified exclusions. Update LANGUAGE, both compliance views, changelog, dashboard and this tracker together on verified delivery. |

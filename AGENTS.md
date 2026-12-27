@@ -17,7 +17,9 @@ from all reviewers and repeat until the discussion is clear. Stop before merging
 Use `$roadmap-audit` to review the sequence, `$roadmap-audit full` for independent reviews and
 `$roadmap-audit fix` to repair planning records and record the audit under `development/audits/`.
 Use `$conformance`, `$durability`, `$runner`, `$native` and `$tooling` for focused work.
-Use `$verify full` to check the whole repository. Use `$skill-audit` to review the skills themselves.
+Use `$verify full` for standard repository verification and `$native` for native builds on request.
+Use `$release` to check release readiness, including mandatory native verification.
+Use `$skill-audit` to review the skills themselves.
 Use `$dev-status` for current progress and `$spec-diff` for target changes. Both are read-only.
 Interpret `$status` in chat as shorthand for `$dev-status`. The registered command in Claude Code
 is `/dev-status` to avoid shadowing its built-in `/status`.
@@ -78,9 +80,7 @@ Keep planned v0.1 behavior separate from current guarantees.
 - [ ] Add positive, negative, boundary and regression tests. Run shared conformance cases across applicable execution modes.
 - [ ] Verify evaluation order and state across suspension, serialization and fresh-process restoration.
       Test snapshot compatibility according to the supported format policy.
-- [ ] Exercise the native library through an external consumer, run the native interpreter and compile and run
-      standalone programs. Compare observable behavior with the JVM.
-- [ ] Exercise the runner with deterministic effects. Deliver one event per engine transition and check commands,
+- [ ] Exercise the JVM step API and worker with deterministic effects. Deliver one event per engine transition and check commands,
       correlation, failures and restart behavior.
 - [ ] Verify diagnostics and language intelligence over LSP, TextMate tokenization, and the packaged VS Code and
       IntelliJ integrations in their hosts.
@@ -95,6 +95,11 @@ Keep planned v0.1 behavior separate from current guarantees.
 Explain each inapplicable item. Missing components, unavailable prerequisites, skipped tests and placeholder
 tasks leave required checks open. Mark the increment complete only when all applicable checks pass.
 For a scoped fix, audit or plan, report the actual scope verified without claiming full feature completion.
+
+Native builds and host verification run on request via `$native`. Include them when qualifying
+native behavior and record that evidence separately by revision. Compare the native interpreter,
+standalone programs, shared library and runner against JVM behavior. Before publishing a release,
+require `verifyRelease` to pass on the release revision.
 
 ## Language
 
@@ -138,15 +143,21 @@ Avoid:
 
 ## Build Commands
 
-See [verification prerequisites](README.md#verification). Both verification commands run
-`npm ci` in `relang-vscode`. Full verification includes Docker, native builds and editor hosts.
+See [verification prerequisites](README.md#verification). Standard verification runs
+`npm ci` in `relang-vscode`. Full verification includes Docker and editor hosts.
 
 ```bash
 # Check JVM execution, documentation examples, language server, grammar and extension
 ./gradlew verifyFast
 
-# Check all applicable Definition of Done suites
+# Check all standard Definition of Done suites
 ./gradlew --continue verifyAll
+
+# Check native execution and recovery on demand with GraalVM
+./gradlew --continue verifyNative
+
+# Check the release candidate with GraalVM and editor hosts
+./gradlew --continue verifyRelease
 
 # Build the project
 ./gradlew build

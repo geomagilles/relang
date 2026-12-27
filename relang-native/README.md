@@ -25,7 +25,8 @@ Use [GraalVM Community 25.6.5.1 with Native Image](../README.md#prerequisites) t
 ls -la relang-native/build/native/nativeCompile/relang
 ```
 
-Build time: ~1-2 minutes depending on hardware.
+Build time depends on hardware. Run `./gradlew :relang-native:nativeInterpreterTest`
+for interpreter tests or `./gradlew verifyNative` for the whole native suite.
 
 ## Shared library
 

@@ -58,6 +58,10 @@ exact UTF-8 source, including line endings, for checkpoint identity.
 ./relang-compiler/build/native/nativeCompile/relangc program.re -o myprogram
 ```
 
+Run `./gradlew :relang-compiler:compiledProgramTest` for standalone execution and
+recovery through the JVM compiler. The ordinary `:relang-compiler:test` task covers
+compiler argument and source validation.
+
 Keep the native launcher directory `build/native/nativeCompile/` together with its sibling
 `build/native/lib/`. The launcher passes these dependencies to Native Image. Run
 `./gradlew :relang-compiler:nativeCompilerTest` to build the native launcher, compile a

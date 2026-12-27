@@ -6,7 +6,7 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 | --- | --- |
 | `./gradlew conformanceJvm` | Installed JVM application |
 | `./gradlew conformanceNative` | Native interpreter |
-| `./gradlew :relang-compiler:test` | Standalone compilation, including [nested recovery](durability/nested) |
+| `./gradlew :relang-compiler:compiledProgramTest` | Standalone compilation, including [nested recovery](durability/nested) |
 | `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued) |
 | `./gradlew :relang-lsp:test testVSCodeHost` | Shared [type error](diagnostics/type) and live edits |
 
