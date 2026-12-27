@@ -1,36 +1,93 @@
 name: CI
 
 on:
-  push:
   pull_request:
+  push:
+    branches: [specs]
+    tags: ['**']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# Only a newer run for the same PR covers all earlier changes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
-  build:
-    name: Fast verification
+  verify:
+    name: Verification
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Select verification tasks
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 -B .github/scripts/ci_scope.py
+
+      - name: Check skills, development records and CI selection
+        run: |
+          python3 -m pip install PyYAML==6.0.5
+          python3 -B .claude/skills/skill-audit/scripts/check.py
+          python3 -B .claude/skills/roadmap-audit/scripts/check.py
+          for suite in roadmap-audit skill-audit spec-diff; do
+            python3 -B -m unittest discover -s ".claude/skills/$suite/scripts"
+          done
+          python3 -B -m unittest discover -s .github/scripts
 
       - uses: actions/setup-java@v6
+        if: steps.scope.outputs.tasks != ''
         with:
           distribution: temurin
           java-version: 21
           cache: gradle
 
       - uses: actions/setup-node@v6
+        if: steps.scope.outputs.tasks == 'verifyAll' || contains(steps.scope.outputs.tasks, 'verifyVSCode')
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: relang-vscode/package-lock.json
 
-      - run: ./gradlew --continue verifyFast
+      - name: Run selected documentation and editor checks
+        if: steps.scope.outputs.tasks != '' && steps.scope.outputs.tasks != 'verifyAll'
+        env:
+          TASKS: ${{ steps.scope.outputs.tasks }}
+        run: |
+          read -ra tasks <<< "$TASKS"
+          xvfb-run -a ./gradlew --continue "${tasks[@]}"
+
+      - name: Install GraalVM Community and retain the Java 21 toolchain
+        if: steps.scope.outputs.tasks == 'verifyAll'
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o graal.tar.gz https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.6.5.1/graalvm-community-jdk-25i6-25.0.5.1_linux-x64_bin.tar.gz
+          echo "d792848db26f1602f0a5cf2cd9279d9a652d32ab450d891ce616c9ca67e359d0  graal.tar.gz" | sha256sum --check
+          mkdir graal
+          tar -xzf graal.tar.gz -C graal --strip-components=1
+          echo "TOOLCHAIN_21=$JAVA_HOME" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$RUNNER_TEMP/graal" >> "$GITHUB_ENV"
+          echo "GRAALVM_HOME=$RUNNER_TEMP/graal" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/graal/bin" >> "$GITHUB_PATH"
+
+      - name: Run full verification
+        id: full
+        if: steps.scope.outputs.tasks == 'verifyAll'
+        run: xvfb-run -a ./gradlew --continue "-Porg.gradle.java.installations.paths=$TOOLCHAIN_21" verifyAll
 
       - name: Report durable recovery checks
-        if: always()
+        if: always() && (steps.full.outcome == 'success' || steps.full.outcome == 'failure')
         run: |
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           from pathlib import Path
@@ -53,47 +110,11 @@ jobs:
           raise SystemExit(int(failed))
           PY
 
-      - name: Upload test reports
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-reports
-          path: relang-*/build/reports/tests/
-
-  full:
-    name: Full verification
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 21
-          cache: gradle
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: relang-vscode/package-lock.json
-      - name: Install GraalVM Community and retain the Java 21 toolchain
-        run: |
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o graal.tar.gz https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.6.5.1/graalvm-community-jdk-25i6-25.0.5.1_linux-x64_bin.tar.gz
-          echo "d792848db26f1602f0a5cf2cd9279d9a652d32ab450d891ce616c9ca67e359d0  graal.tar.gz" | sha256sum --check
-          mkdir graal
-          tar -xzf graal.tar.gz -C graal --strip-components=1
-          echo "TOOLCHAIN_21=$JAVA_HOME" >> "$GITHUB_ENV"
-          echo "JAVA_HOME=$RUNNER_TEMP/graal" >> "$GITHUB_ENV"
-          echo "GRAALVM_HOME=$RUNNER_TEMP/graal" >> "$GITHUB_ENV"
-          echo "$RUNNER_TEMP/graal/bin" >> "$GITHUB_PATH"
-      - name: Run all checks with a display for the editor hosts
-        run: xvfb-run -a ./gradlew --continue "-Porg.gradle.java.installations.paths=$TOOLCHAIN_21" verifyAll
       - name: Upload verification reports
-        if: always()
+        if: always() && steps.scope.outputs.tasks != ''
         uses: actions/upload-artifact@v7
         with:
-          name: full-verification
+          name: verification-reports
           path: |
             relang-*/build/reports/tests/
             relang-docs/build/writerside/output/report.*
