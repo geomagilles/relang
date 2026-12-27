@@ -15,9 +15,11 @@ When either suspends, the runtime commits the entire batch of commands
 with the continuation. An available result adds no transaction boundary.
 A selection can be decided while its members still have pending outcomes.
 
-One execution has at most one active point of control. Inline calls and
-immediate collection lambdas share the caller's continuation. If a body
-suspends, the runtime can record other results and refill dispatch slots.
+Each execution has a single resumable continuation shared by inline calls
+and immediate collection lambdas. [Deferred callbacks](design-decisions.md#adr-93--check-effects-through-helpers-and-captured-values)
+finish without suspending. A child spawned by a compensation handler has
+its own continuation. If an immediate collection body suspends, the
+runtime can record other results and refill dispatch slots.
 It cannot start a later iteration while that one is waiting. See the
 [example with four requests](design-decisions.md#adr-91--allow-ordered-effects-and-suspension-in-map).
 

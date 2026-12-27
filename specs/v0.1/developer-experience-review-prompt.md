@@ -16,7 +16,7 @@ your conclusions. Assess the writing of the ADRs separately.
 
 ## Review in three passes
 
-The current record spans about 30,700 words and 73 ADRs. Work through every
+The current record spans about 31,500 words and 73 ADRs. Work through every
 batch below before delivering one consolidated review. Do not pause for approval
 between batches or turn each batch into a separate report.
 
@@ -24,8 +24,8 @@ between batches or turn each batch into a separate report.
 
 Read the introduction, both indexes, revision notes, integration status and checklist.
 Build a coverage table from the actual ADR headings and status lines. The
-current baseline has 55 user-validated records, including the deferral in
-3c.3, and 18 proposals. Adapt the table if the file has changed.
+current baseline has 56 user-validated records, including the deferral in
+3c.3, and 17 proposals. Adapt the table if the file has changed.
 
 Evaluate the validated design on its own and then with the proposed extensions.
 For example, 6.2 revises the closure rule in 3c.5. Proposal 13.2 explains how
@@ -76,6 +76,9 @@ later decision already resolves it. Trace at least these interactions end to end
   input. Trace the distinct actions admitted by `concurrency`, the direct handles
   returned by `wait` and the effect of explicit cancellation before
   refill. Separate group limits from provider quotas (C, D, E, F).
+- Compare the same helper in an immediate `map`, a deferred `earliest`
+  predicate and a `compensateWith` handler. Check captured `var` reads,
+  indirect suspension and the boundary of a named child (F, H).
 - Move `catch return` between a nested `map` and a named helper. Check
   which function returns, which requests were already created and whether
   a suspended compensation resumes before the return completes (A, D, F).

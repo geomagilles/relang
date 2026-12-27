@@ -4,9 +4,9 @@ This record distinguishes two sources of decisions against draft `5695d27`.
 The [integration status](#integration-status) maps each validated decision to
 the v0.1 specification and identifies remaining questions.
 
-- **User-validated** — ADRs 1 through 9.2 record the choices confirmed in
+- **User-validated** — ADRs 1 through 9.3 record the choices confirmed in
   discussion, including the deferral of repair after panic (3c.3).
-- **Proposed by Codex** — [ADRs 9.3 through 15.3](#proposed-decisions) give
+- **Proposed by Codex** — [ADRs 10.1 through 15.3](#proposed-decisions) give
   concrete recommendations for the remaining topics. These proposals have
   not received user approval. Each ADR carries its own status.
 
@@ -34,7 +34,7 @@ discussion, with suffixes to distinguish related choices.
 | [6. Compensation](#6-compensation) | [6.3](#adr-63--register-compensation-on-the-original-handle) · [6.4](#adr-64--preserve-the-original-failure-when-compensating) · [6.5](#adr-65--compensate-successful-effects-throughout-a-composition) · [6.6](#adr-66--preserve-the-winning-path-when-compensating-losers) · [6.7](#adr-67--compensate-in-parallel-and-sequence-calls-explicitly) · [6.8](#adr-68--resume-compensation-under-its-original-identity) |
 | [7. Awaitable metadata and failure causes](#7-awaitable-metadata-and-failure-causes) | [7.1](#adr-71--expose-identity-and-creation-time-on-every-handle) · [7.2](#adr-72--remove-awaitables-from-the-public-interface) · [7.3](#adr-73--preserve-the-causal-structure-of-composite-failures) |
 | [8. Collection concurrency](#8-collection-concurrency) | [8.1](#adr-81--preserve-input-positions-for-mapped-requests) · [8.2](#adr-82--limit-dispatch-across-distinct-actions) · [8.3](#adr-83--refill-slots-after-evaluating-the-wait) · [8.4](#adr-84--freeze-dispatch-limits-at-commit) · [8.5](#adr-85--validate-and-combine-dispatch-limits) |
-| [9. Sequential collection operations](#9-sequential-collection-operations) | [9.1](#adr-91--allow-ordered-effects-and-suspension-in-map) · [9.1a](#adr-91a--let-return-in-map-exit-the-enclosing-function) · [9.1b](#adr-91b--share-enclosing-bindings-with-inline-map) · [9.2](#adr-92--allow-effects-in-immediate-collection-lambdas) |
+| [9. Sequential collection operations](#9-sequential-collection-operations) | [9.1](#adr-91--allow-ordered-effects-and-suspension-in-map) · [9.1a](#adr-91a--let-return-in-map-exit-the-enclosing-function) · [9.1b](#adr-91b--share-enclosing-bindings-with-inline-map) · [9.2](#adr-92--allow-effects-in-immediate-collection-lambdas) · [9.3](#adr-93--check-effects-through-helpers-and-captured-values) |
 
 **Revisions that affect other records**
 
@@ -68,6 +68,11 @@ discussion, with suffixes to distinguish related choices.
 - [9.2](#adr-92--allow-effects-in-immediate-collection-lambdas) extends
   9.1–9.1b to the immediate bodies of `filter`, `find`, `any`, `all`,
   `reduce` and `sortedBy`. Deferred callbacks keep their own restrictions.
+- [9.3](#adr-93--check-effects-through-helpers-and-captured-values) keeps
+  one resumable continuation per execution. Both deferred callbacks
+  must finish without suspending. An `earliest` predicate reads the
+  current snapshot. A `compensateWith` handler can queue corrective work
+  and returns a handle. The compiler checks both contracts transitively.
 - **R1 closed.** ADRs [2](#adr-2--infer-suspension-across-calls) and
   [4.4](#adr-44--separate-selection-from-cancellation) put event delivery,
   resumption and explicit withdrawal of a pending receive in one transaction
@@ -162,10 +167,13 @@ the awaited expression. Only committed commands can reach a worker, start a
 child, arm a timer or register a receive. Successful execution closure also
 commits eligible background work (5.1, 6.2).
 
-Each execution has at most one active point of control. Inline calls
-and immediate collection lambdas share the caller's continuation
-(9.1, 9.2). Suspended frames cannot advance independently. A spawned
-child has its own execution.
+Each execution follows one sequential control flow and has a single
+resumable continuation. A suspension saves all the frames of inline calls
+and immediate collection lambdas together (9.1–9.2). No frame can resume
+independently. Deferred callbacks run to completion without suspending
+(9.3). The runtime can record several pending operations, evaluate open
+selections and queue corrections while the caller waits. A spawned child
+has its own execution and continuation.
 
 Process one event at a time per execution. Apply its resolutions and, if the
 wait is satisfied and the execution can resume, run the continuation until
@@ -175,11 +183,13 @@ Only then can another event be applied, even if both were already queued.
 An inline return or an immediately available `wait` or `await` result
 lets execution continue in the same transaction. Calling `earliest` or
 `concurrency` never suspends. A selection can be decided while collecting
-its outcomes still requires a suspension (4.9, 4.13). A dispatch limit commits with all the commands it covers.
+its outcomes still requires a suspension (4.9, 4.13). A dispatch limit
+commits with all the commands it covers.
 Check the wait and any resumed caller's cancellations before committing
 replacement dispatches. A pending wait still permits refill (8.3).
-Awaiting a pending selection or suspending inside a helper or compensation
-call can end the transaction.
+Waiting on a pending selection or suspending inside a helper,
+`compensate()` or `compensateLosers()` can end the transaction. The
+individual compensation handlers cannot suspend.
 
 **Recovery.** A crash before commit leaves the input event available for
 another attempt from the previous checkpoint. After commit, reuse the saved
@@ -1231,11 +1241,17 @@ clearance. Rejecting Alice permanently on her completion loses a valid
 approval when clearance arrives. A predicate can even ask for tasks
 that are still pending.
 
-**Decision.** A supplied predicate defines eligibility. Evaluate it at
-construction and after each event applied to the execution while the
-selection is open, including events affecting captured handles. Each pass
-sees a consistent snapshot after the event's state changes. Visit every
-distinct, as yet unaccepted candidate in first input order. Pending,
+**Decision.** A supplied predicate defines eligibility. Construction
+records the selection and its captures without invoking the predicate.
+Run the first pass when the runtime evaluates a wait that depends on
+the selection, or when another suspension submits the queued work (2).
+For example, in 4.11 the deadline already exists when `wait decision`
+activates the quorum. An immediately satisfied wait adds no suspension.
+
+While the selection remains open, run another pass after each event
+applied to the execution, including events affecting captured handles.
+Each pass sees a consistent snapshot after the event's state changes.
+Visit each distinct unaccepted candidate in first input order. Pending,
 successful, failed and effectively canceled handles are all eligible
 for evaluation. A cancellation request alone leaves a handle pending.
 
@@ -1270,7 +1286,8 @@ evaluation against that snapshot. Forbid `wait`, `await`, nonlocal return,
 external writes, logging, new operations, cancellation, compensation
 registration, dispatch changes and unrecorded clock or random reads.
 An immediate traversal inside a predicate inherits these restrictions
-(9.2). A predicate panic terminates the execution.
+(9.2). Reject violations at compile time, including through helpers (9.3).
+A predicate panic terminates the execution.
 
 **Cost.** An event can require one evaluation per unaccepted candidate,
 even when the event resolves none of them. A runtime can skip work only
@@ -1300,8 +1317,12 @@ let quorum = reviews.earliest(2) {
 }
 ```
 
-**Decision.** Infer purity transitively and expose LSP indications. If
-`qualifies` later calls a helper that starts an audit request, the compiler
+**Decision.** Infer purity and suspension separately through the call
+graph (9.3). A predicate must be pure and non-suspending. A compensation
+handler can initiate work but must also be non-suspending. Expose both
+properties through LSP indications.
+
+If `qualifies` later calls a helper that starts an audit request, the compiler
 must reject its use in the `earliest` predicate, including through an
 inner collection traversal. A direct call from an ordinary `filter`
 remains valid (9.2). An effect-free `divide(a, b)` can still
@@ -1425,7 +1446,7 @@ tasks.earliest(k) { predicate }   -> Awaitable<[!T]?, [*T]?>
   4.7). One match gives a one-element list. Zero gives `[]` immediately.
   No form returns a partial list.
 - **Eligibility.** A custom predicate replaces the success test (4.9).
-  `earliest(2) { true }` can accept two pending tasks at construction.
+  `earliest(2) { true }` can accept two pending tasks on its first pass.
   `earliest(2)` requires two successes. Even an explicit success
   predicate uses the general final-pass rule on a shortfall.
 - **Observation.** `wait s catch return` yields `[*T]?`.
@@ -1477,12 +1498,13 @@ against a timer bounds the time to **choose**. Collecting pending results
 can take longer (4.13).
 
 **Durability and dispatch.** Save the count, inputs, predicate and
-captures when the selection is constructed. Keep evaluating while the
+captures when the selection is constructed. Defer the first predicate
+pass until activation (4.9). Keep evaluating active selections while the
 caller waits elsewhere. Resume from committed acceptances and the exact
 winning ID. A losing selection stays live. Explicit cancellation targets its
-pending inputs, and the selection still follows its ordinary rules (4.6). `tasks.concurrency(3).earliest(5)`
-can reach five successes by refilling three slots. Queued actions remain
-candidates (8.2–8.3).
+pending inputs, and the selection still follows its ordinary rules (4.6).
+`tasks.concurrency(3).earliest(5)` can reach five successes by refilling
+three slots. Queued actions remain candidates (8.2–8.3).
 
 **Alternatives.** `first(2)` suggests a list prefix. `earliest(2)` makes
 time explicit. `upTo` suggests a partial result and `filter` lacks a
@@ -1812,11 +1834,13 @@ which may arrive after the code that started the request has returned.
 logical operation and returns the same handle. It preserves the receiver's
 static type, including `S` when visible (4.10). The handler receives
 the successful value as `it` or through an explicit parameter. It runs only
-on an explicit compensation request. The handler yields an awaitable
-so the runtime can queue several corrections and submit them together.
-It may outlive the registering function, so it cannot return from that
-function (9.1a). A handler can apply `concurrency(n)` to its own newly created actions
-before yielding the handle that represents its correction (6.7).
+on an explicit compensation request. Capture only immutable,
+checkpointable values at registration. The handler must yield an
+awaitable without suspending, even through helpers (9.3). It may outlive
+the registering function, so it cannot return from that function (9.1a).
+It can queue actions and apply `concurrency(n)` to them (6.7), or spawn
+a named child for a correction that needs to suspend. The compensation
+call waits on the returned handles (6.4).
 
 ```text
 Awaitable<T, S>.compensateWith(handler: (T) -> *U) -> Awaitable<T, S>
@@ -2033,7 +2057,9 @@ shipment could delay an independent refund. List position alone cannot
 tell the runtime which effects depend on each other.
 
 **Decision.** Within one call, compensate eligible targets in parallel
-by default. This applies to lists and composites alike. Request all
+by default. Invoke the non-suspending handlers in turn (9.3). Queue
+each correction without waiting for earlier ones to settle. This
+applies to lists and composites alike. Request all
 required cancellations at entry (6.5). If A is pending and B has
 succeeded, `[a, b].compensate()` can start B's correction immediately.
 If A succeeds later, its correction can overlap B's. Source order
@@ -2119,8 +2145,10 @@ a list changes its positions without sequencing the corrections.
 is recorded. Issuing another refund after restart could credit the same
 charge twice.
 
-**Decision.** Persist the handler association, the values it needs and
-the forward identity. For a creation with an attached handler, commit the
+**Decision.** Persist the handler association, its immutable captures
+and the forward identity. Record whether each handler has yielded a
+correction handle. Only the enclosing compensation call has a resumable
+continuation (9.3). For a creation with an attached handler, commit the
 registration with the forward intent before dispatch. Registration on an
 existing handle cannot retroactively protect an earlier dispatch.
 
@@ -2134,7 +2162,7 @@ Preserve the following across suspension and recovery.
 
 1. The current call and its continuation, graph edges, selection decisions, protected winners,
    original failure if supplied and source order.
-2. Each target's cancellation status, eligibility, handler progress and
+2. Each target's cancellation status, eligibility, handler invocation and
    corrective operation identities. Commit corrective intents with the
    continuation before sending. Save any dispatch groups created inside
    the handler with the ordinary action reservations (8.3, 8.5).
@@ -2675,8 +2703,9 @@ work. Requiring a pure transformation would rule it out. Banning only
 a direct `await` would still allow the same suspension inside a named
 helper. Developers need to predict when the next input can start.
 
-**Decision.** One workflow execution has **at most one active point of
-control** (2). `map` visits input positions sequentially in list order.
+**Decision.** One workflow execution has **one sequential control flow
+and one resumable continuation** (2). `map` visits input positions
+sequentially in list order.
 Each normal invocation contributes exactly one result. It can queue
 actions, call helpers, use `wait` or `await` directly and recover locally with
 `catch`. If the body suspends, the entire traversal pauses at that
@@ -2753,8 +2782,8 @@ computation follows the ordinary transaction rules (2).
 
 **Scope.** ADR 9.2 extends these rules to the other immediate collection
 operations, including short-circuiting searches. Iterations share the
-enclosing bindings (9.1b). An `earliest` predicate remains pure and
-non-suspending (4.9).
+enclosing bindings (9.1b). A `map` inside `earliest` or `compensateWith`
+inherits the deferred callback's restrictions (9.3).
 
 ### ADR 9.1a — Let return in map exit the enclosing function
 
@@ -2922,11 +2951,10 @@ spawn { "ready" }
 ```
 
 **Scope.** The same binding rules apply to the other immediate collection
-operations in 9.2. A named helper receives explicit arguments. An
-`earliest` predicate retains immutable data (4.9). Registering
-`compensateWith` inside a traversal does not give the deferred handler
-access to live iteration bindings. ADR 9.3 covers the exact deferred
-capture checks.
+operations in 9.2. A named helper receives explicit arguments. Both deferred
+callbacks retain immutable values (9.3). They cannot read or write an
+enclosing `var`. Copy the value to a `let` before registration if the
+handler needs the current iteration's value.
 
 **Why.** Sequential execution gives every read and write a defined order,
 including across suspension. Requiring a separate loop for a counter or
@@ -3048,18 +3076,131 @@ calls may be skipped. Never automatically move requests ahead of a
 traversal or introduce concurrency. Such a rewrite could contact C
 even when B alone would have sufficed (15.2).
 
-**Deferred callbacks.** An `earliest` predicate can run after its defining
-call returns. It remains pure, deterministic and non-suspending (4.9).
-A `compensateWith` handler runs only on explicit compensation and yields
-a corrective handle (6.3). Neither callback can return from its defining
-function (9.1a). Nesting an immediate traversal inside either callback
-preserves the outer restrictions. ADR 9.3 covers effect checking through
-helpers and deferred captures.
+**Deferred callbacks.** Both `earliest` and `compensateWith` can run
+callbacks after the defining function returns. Neither callback may
+suspend or return from its defining function (9.1a, 9.3). An immediate
+traversal nested inside either callback inherits that callback's effect
+restrictions. An ordinary `find` can await a request. A `find` inside a
+compensation handler or selection predicate cannot.
 
 **Why.** The operation determines which elements are visited. The same
 rules for effects, bindings and returns then apply at each visit. This
 lets a developer move a wait into a predicate or reducer without creating
 another execution path or losing the ability to stop early.
+
+### ADR 9.3 — Check effects through helpers and captured values
+
+**Status — User-validated.**
+
+**Problem.** A workflow can wait for two approvals or a deadline.
+Suspending on Alice inside the selection predicate could delay inspection
+of Bob and Carol and prevent the caller from reacting to the timer.
+Likewise, a compensation handler waiting for a refund could delay the
+start of an independent cancellation. Running each callback as a separate
+continuation would require scheduling and restoring several independently
+resumable computations inside one execution.
+
+**Decision.** Keep one sequential control flow and one resumable
+continuation per execution (2). Both deferred callbacks must finish
+without suspending. Their permissions differ because a predicate can run
+again on every event, while a handler is responsible for queuing
+corrective work. Report violations as compile-time errors.
+
+| Capability | Immediate collection body | `earliest` predicate | `compensateWith` handler |
+|---|---|---|---|
+| Read immutable bindings and inspect recorded handle state | Yes | Yes | Yes |
+| Declare and update invocation-local variables | Yes | Yes | Yes |
+| Read or reassign an enclosing `var` | Yes | No | No |
+| Create actions, configure dispatch or spawn a named child | Yes | No | Yes |
+| Suspend directly or through an inline helper | Yes | No | No |
+| `return` or `catch return` targeting the defining `fn` | Yes | No | No |
+| Normal result | Determined by the collection operation | `Bool` | A corrective awaitable `*U` |
+
+The immediate column describes an ordinary call site. A nested traversal
+inherits all restrictions of its enclosing callback (9.2). For example,
+a `map` inside an `earliest` predicate can increment a counter local to
+that predicate invocation. It cannot change a counter declared outside
+the predicate.
+
+**Selection.** Require a pure, deterministic predicate evaluated against
+the current snapshot (4.9). A status or data read can observe a different
+value on the next pass. It never waits for a new event. For example, with
+`reviews: [*Bool]`, the caller can wait for two positive answers.
+
+```relang statements
+let quorum = reviews.earliest(2) { it.data() ?? false }
+let deadline = timer(30s)
+let winner = wait (quorum or deadline) catch return
+```
+
+Both handles exist before the first predicate pass. If Alice is pending
+and Bob and Carol approve, the quorum can win without Alice. The
+alternative `reviews.earliest(2) { await it catch false }` is a static
+error. Spawning an audit request would also be an error, even if the
+predicate discarded its handle and never suspended.
+
+**Compensation.** Check the handler against the successful payload type
+at registration (6.3). It may inspect state, queue corrective actions
+and configure their dispatch. It must yield an awaitable. For a correction
+that needs to wait between steps, return a named child's handle.
+
+```relang program
+fn cancelBooking(id: String): !Unit {
+    let policy = await fetchCancellationPolicy(id) catch return
+    return await cancelFlight(id, policy)
+}
+
+fn reserve(trip: Trip): *Flight {
+    return bookFlight(trip).compensateWith {
+        spawn cancelBooking(it.id)
+    }
+}
+```
+
+The handler queues the child only when compensation is requested.
+The child's `await` and `catch return` belong to its own execution.
+The usual transfer rules apply to its arguments and result (9.1b).
+Calling a suspending helper inline in the handler is an error, even
+when that helper eventually returns an awaitable.
+
+**Captures and control flow.** Save immutable, checkpointable captures
+by value at registration. An immutable handle binding preserves the
+logical identity for subsequent snapshot reads. Reject even read-only
+access to an enclosing `var`. To retain its current value, copy it
+explicitly before constructing the callback.
+
+```relang statements
+var reason = "Customer request"
+let savedReason = reason
+let booking = reserveRoom(trip).compensateWith {
+    cancelRoom(it.id, savedReason)
+}
+reason = "Schedule change"
+```
+
+The handler retains `"Customer request"` across a return or restart.
+Using `reason` directly would be a static error. Resolve each write to
+its actual binding. A helper's private accumulator remains local. A
+named helper can return from its own body, including with `catch return`.
+Reject either form of return across a deferred boundary (9.1a).
+
+**Transitive checks.** Check every potentially executed path, including
+fallbacks, `catch` handlers, nested traversals and recursive helpers.
+Propagate effects through recursive calls until the inferred sets
+stabilize. Reject a call at a restricted site if its effects cannot be
+shown to satisfy the contract. Treat `wait`, `await`, `compensate` and
+`compensateLosers` as potentially suspending even for already settled
+inputs. Creating work, registering compensation and changing dispatch
+limits are effects even when their results are discarded. Distinguish
+queuing a child from executing its body. Check a deferred body under its
+own contract separately from the effects of registration.
+
+**Why errors?** A warning would admit a callback that could block the
+only continuation. Independent suspended callbacks would need rules for
+resumption order, overlapping predicate passes and unfinished invocations
+when a selection closes. Defer those semantics beyond v0.1. Recovery
+restores the caller's continuation, accepted candidates and corrective
+operation identities (4.9, 6.8).
 
 ## Proposed decisions
 
@@ -3077,65 +3218,12 @@ the existing draft, its rationale and examples describe the intended migration.
 
 | Topic | Proposed ADRs |
 |---|---|
-| [9. Effects in collection operations](#9-effects-in-collection-operations) | [9.3](#adr-93--check-effects-through-helpers-and-captured-values) |
 | [10. Domain types, equality and handle inspection](#10-domain-types-equality-and-handle-inspection) | [10.1](#adr-101--use-nominal-records-for-distinct-domain-values) · [10.2](#adr-102--compare-mixed-numeric-values-without-rounding-the-integer) · [10.3](#adr-103--widen-the-result-type-of-a-handle-without-changing-identity) · [10.4](#adr-104--use-properties-for-observation-and-calls-for-coordination) · [10.5](#adr-105--keep-conversion-diagnostics-separate-from-ordinary-absence) |
 | [11. Closed types and pattern matching](#11-closed-types-and-pattern-matching) | [11.1](#adr-111--keep-sealed-groups-closed-and-check-coverage-by-variant) · [11.2](#adr-112--destructure-records-by-field-name-in-match-arms) |
 | [12. Source syntax and parsing](#12-source-syntax-and-parsing) | [12.1](#adr-121--construct-records-with-named-arguments) · [12.2](#adr-122--parse-the-new-operators-without-type-directed-regrouping) |
 | [13. Language semantics and runtime policy](#13-language-semantics-and-runtime-policy) | [13.1](#adr-131--separate-observable-guarantees-from-deployment-choices) · [13.2](#adr-132--carry-committed-work-across-successful-parent-closure) · [13.3](#adr-133--correlate-failures-with-the-operation-that-produced-them) |
 | [14. Evolution and compatibility](#14-evolution-and-compatibility) | [14.1](#adr-141--classify-source-changes-independently-of-resume-compatibility) · [14.2](#adr-142--pin-portable-recovery-to-compatible-code-and-state) |
 | [15. Diagnostics and developer tooling](#15-diagnostics-and-developer-tooling) | [15.1](#adr-151--share-one-diagnostic-across-cli-and-editor) · [15.2](#adr-152--show-inferred-behavior-and-limit-automatic-edits) · [15.3](#adr-153--explain-the-outcome-of-a-durable-workflow-across-restarts) |
-
-## 9. Effects in collection operations
-
-### ADR 9.3 — Check effects through helpers and captured values
-
-**Status — Proposed by Codex.**
-
-**Problem.** A helper can read a captured handle from the current event
-snapshot or hide an operation that initiates work. Both can look like
-ordinary calls. ADR 4.9 permits the first and forbids the second. This
-proposal concerns how the compiler enforces that boundary.
-
-**Decision.** Track whether a helper can suspend, start work, mutate
-external state or consult data outside the recorded snapshot. Propagate
-the information through calls, including recursive groups until the summaries
-stabilize. Include the effects of every fallback or handler even when it
-rarely runs. Resolve `catch return` to the same lexical target as an
-explicit return (9.1a). A helper's early return stays inside that helper.
-Resolve writes to their actual binding. Immediate collection lambdas
-can update enclosing variables (9.1b, 9.2). A traversal inside a deferred
-`earliest` predicate must respect that predicate's restrictions, including
-through helpers. A helper's private accumulator stays local.
-Classify read-only observations of candidate and captured handles as
-snapshot reads, including through aliases. Both `wait` and `await` carry a
-suspension effect even when a particular operand has already resolved.
-Treat `concurrency` as an effect on the referenced actions, even if its
-result is discarded. Treat unknown effects conservatively at a restricted
-call site.
-
-**Deferred handlers.** `compensateWith` changes the registration at the
-call site. Like an `earliest` predicate, its handler may outlive that
-call. The handler can start corrective work and configure its dispatch
-with `concurrency(n)` (6.7). Both effects are forbidden in selection
-predicates (4.9). Require immutable, checkpointable captures and retain
-them by value. Check the handler against the successful payload type
-at registration. Require it to yield an awaitable without suspending.
-The deferred return restriction already applies (9.1a). This lets the runtime
-invoke handlers in turn and overlap the returned work (6.3, 6.5). A named
-child can perform a longer corrective workflow under the usual transfer
-rules.
-
-```relang
-fn approved(t: *Review): Bool = t.data()?.approved ?? false
-let accepted = reviews.earliest(2) { approved(it) }
-let cleared = reviews.earliest(2) { approved(it) and approved(compliance) }
-let invalid = reviews.earliest(2) { await checkRemotely(it.id) catch false }  // Rejected
-```
-
-**Why.** A captured handle can change between events. A fresh pass may
-accept a previously unaccepted candidate. The same snapshot must always
-give the same answer. Keep the summaries internal and explain a rejected
-call with its effect path (15.1).
 
 ## 10. Domain types, equality and handle inspection
 
@@ -3778,12 +3866,13 @@ and inferred collection types. Preserve readable source without an editor.
 | `tasks.concurrency(n)` after all actions have provably committed | Warn that the limit has no effect (8.4). Point to the earlier commit and suggest configuring the list before suspension. Avoid an automatic edit. |
 | `tasks.earliest(k)` above the distinct count | Show the requested count and distinct handle count. A predicate cannot repair an invalid count. |
 | `wait h` after widening `h` to `*T` | Point to the annotation that hid `S`. Suggest `await h` if only the outcome is needed. Show the precise inferred type or a compatible `Awaitable<T, S>` signature. |
-| Selection reads a mutable threshold | Suggest a local immutable snapshot before selection. |
+| Either deferred callback captures a `var` | Identify the binding and suggest copying its value into a `let` before registration (9.3). |
+| `reviews.earliest(2) { await it catch false }` | Identify the forbidden wait. For `[*Bool]`, suggest `it.data() ?? false` to test the current snapshot (4.9, 9.3). |
 | `await task!` with `task: *User` | Identify the invalid unwrap. Show where the `!` binds and explain failure propagation separately. |
 | `catch return` inside a function returning only `User` | Point to `return`. Explain that the function would return a failure. Suggest a local fallback or changing the signature to `!User`. |
 | `result catch return default` | Point to `default`. Use `catch default` to continue with that value or `catch { f -> return default }` to exit with it. |
 | `await group catch return` with a compensable sibling | Warn at the return and point to the registration. Show `catch { f -> return group.compensate(f) }` for review. |
-| `task.compensateWith { await undo(it.id) }` | Explain that the handler must return a handle. Show `{ undo(it.id) }`. |
+| `task.compensateWith { await undo(it.id) }` | Explain that the handler must yield a handle without suspending. Show `{ undo(it.id) }` for an action or a named child for a multi-step correction (9.3). |
 | `result!` with `result: !User` | Point to the postfix `!`. It requires an optional. Suggest `result catch return` to propagate failure or `result catch fallback` to recover locally. |
 | `task catch fallback` with `task: *User` | Explain that the handle has no failure alternative. Show `await task catch fallback` to handle its outcome. |
 | `await a catch return catch await b` | Point to the second `catch`. Show `await a catch await b catch return` to propagate only after both operations fail. |
@@ -3853,9 +3942,9 @@ cannot change the workflow result or erase evidence required for safe recovery.
 
 ## Integration status
 
-This table covers all 55 user-validated records, including the deferral in
+This table covers all 56 user-validated records, including the deferral in
 3c.3. Section numbers refer to the [canonical specification](relang-spec-v0.1-canonique.md).
-The final column tracks dependencies on the 18 proposals and unresolved
+The final column tracks dependencies on the 17 proposals and unresolved
 boundaries. These entries describe the draft language. Runtime support
 requires separate implementation and conformance testing.
 
@@ -3866,7 +3955,7 @@ requires separate implementation and conformance testing.
 | 3a | §6.2, §10.2, grammar | Final precedence (12.2) |
 | 3b | §5.1, §6.2 | None |
 | 3b.1 | §4.4, §10.2, grammar | Final type precedence (12.2) |
-| 3b.2 | §5.2, §6.2, §9.1, [failures §4.2](relang-failures-proposal.md#42-handling-failures), grammar | Deferred effect checks (9.3), final grouping (12.2) |
+| 3b.2 | §5.2, §6.2, §9.1, [failures §4.2](relang-failures-proposal.md#42-handling-failures), grammar | Final grouping (12.2) |
 | 3b.3 | §3.5, §5.1–5.2, §6.2, §10.2, grammar | Line rules (12.2) |
 | 3b.4 | §5.2, §6.2, §7.1, grammar | Final grouping (12.2) |
 | 3c.1 | §3.6, §7.1 | None |
@@ -3888,8 +3977,8 @@ requires separate implementation and conformance testing.
 | 4.6 | §6.7, §6.10, §9.1 | None |
 | 4.7 | §6.8, §6.10 | None |
 | 4.8 | §3.2, §6.8 | None |
-| 4.9 | §6.8 | Transitive effect checking (9.3) |
-| 4.9a | §5.1, §6.8 | Same as 4.9 |
+| 4.9 | §5.2, §6.8, §9.1 | None |
+| 4.9a | §5.1–5.2, §6.8 | None |
 | 4.10 | §4.4, §6.1, §6.3–6.4, §10.2, grammar | Mixed list inference (10.3) |
 | 4.11 | §6.2, §6.7–6.8, §6.10, §9.1–9.2, grammar | None. R3 closed. |
 | 4.12 | §4.7, §6.3–6.4, §6.8, §9.2 | None. R3 closed. |
@@ -3898,7 +3987,7 @@ requires separate implementation and conformance testing.
 | 5.2 | §5.1 | None |
 | 6.1 | §6.7 | None |
 | 6.2 | §6.7, §6.10, §9.1–9.2 | Dispatch, recovery and build retention after successful closure (13.2, 14.2) |
-| 6.3 | §5.2, §6.9–6.10, §9.1 | Handler captures and effects (9.3), overlapping registrations |
+| 6.3 | §5.2, §6.9–6.10, §9.1 | Overlapping registrations |
 | 6.4 | §6.9, §7.1, [failures §4.9](relang-failures-proposal.md#49-compensation-failures) | None |
 | 6.5 | §6.9, §6.10, §9.1 | Late child effects after a spawn timeout |
 | 6.6 | §6.4, §6.9 | Calls before resolution or on a non-race handle, protection inside a winning selection |
@@ -3914,8 +4003,9 @@ requires separate implementation and conformance testing.
 | 8.5 | §3.2, §3.6, §6.3, §6.10, §9.1–9.2 | None |
 | 9.1 | §3.1–3.3, §5.2, §6.2, §6.10, §9.1 | Diagnostic presentation (15.2) |
 | 9.1a | §5.1–5.2, §6.2, §6.7–6.9, §9.1, §10.2 | Diagnostic presentation (15.2) |
-| 9.1b | §3.2, §4.6, §5.1–5.2, §6.1, §9.1, grammar | Deferred capture checks (9.3) |
-| 9.2 | §3.1–3.3, §5.1–5.2, §6.2, §6.7–6.10, §9.1–9.2, §10.2 | Deferred effect checks (9.3), diagnostic presentation (15.2) |
+| 9.1b | §3.2, §4.6, §5.1–5.2, §6.1, §9.1, grammar | None |
+| 9.2 | §3.1–3.3, §5.1–5.2, §6.2, §6.7–6.10, §9.1–9.2, §10.2 | Diagnostic presentation (15.2) |
+| 9.3 | §3.1–3.2, §5.1–5.2, §6.8–6.9, §9.1–9.2 | Diagnostic presentation (15.1–15.2). Independently suspending callbacks are deferred. |
 
 The specification keeps the draft's rule where a proposal would change it without
 blocking a validated decision. This applies to mixed numeric comparison (10.2),
@@ -3963,6 +4053,9 @@ who reconciles its effects without changing the parent handle's outcome.
 | Compare `find` and `filter` in the warehouse example | After a decline and a reservation, only `filter` attempts the third warehouse. A propagated failure stops either traversal. Verify empty inputs and exits from nested traversals. | 3b.3, 9.1a, 9.2 |
 | Compare both approval examples in 9.2 and repeat with `all` stopping on a decline | Skip later calls or later observations as appropriate. Never cancel existing work on short-circuit. Warn only about serialized fresh requests. | 2, 6.1, 9.2, 15.2 |
 | Crash during a reducer and during key computation for an already ordered list with ties | Restore the saved accumulator or cached keys and resume the current invocation. Preserve key effects once per position and stable tie order. | 2, 9.1b, 9.2 |
+| Construct a quorum, then a deadline, then wait on their race | Run the first predicate pass at the wait. Pending Alice cannot delay approvals from Bob and Carol or the deadline. Reject `await it` even behind a status guard. | 2, 4.9, 9.3 |
+| Register a correction with a captured reason, then change the original variable | Reject direct capture of the `var`. Preserve an explicit `let` copy across recovery. Permit a local accumulator in either callback. | 6.3, 6.8, 9.3 |
+| Hide a wait inside a helper that returns a corrective handle | Reject the inline call, including through a fallback or nested `map`. Accept a named child with transferable arguments. Only the child can suspend inside the correction. | 2, 6.3, 9.3 |
 | Move a status test into a helper and read a captured pending handle | Allow snapshot reads even through an immediate traversal. Then add an external call to the helper and report its path from `earliest`. | 4.9, 9.2–9.3, 15.1 |
 | Race two different result types and recover before extracting the result | The winning handle retains its identity and the precise original remains usable. | 4.2, 10.3–10.4 |
 | Add a sealed variant and reorder fields | Report missing variants. Named construction and field patterns preserve unaffected meanings. | 11.1–12.1 |

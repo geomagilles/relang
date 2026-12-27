@@ -46,7 +46,7 @@ OUT:
    - Infer `Awaitable<T, S>` with direct operands. Reject `wait` after a `*T` annotation hides the source. Keep `await` valid.
    - Implement `wait h` as `!S` and `await h` as `!T`. Check `await (wait h)` including stored failures, products and optional selections. Preserve `catch return` as an early function exit with the original failure.
    - Implement `await tasks` in input order and `earliest` with [identity, order and threshold rules](../relang-spec-v0.1-canonique.md#68-selecting-from-a-list).
-   - Count successes by default, resolving a shortfall as soon as certain. With a predicate evaluate every unaccepted handle at construction and per event. Record each first acceptance and decide shortfall after the final pass.
+   - Count successes by default, resolving a shortfall as soon as certain. Record the predicate at construction. Evaluate every unaccepted handle at activation and on each subsequent event while open. Record each first acceptance and decide shortfall after the final pass.
    - Restore direct winners and distinguish a pending decision, `[]` and `none`. Resume pending collection after selection. Preserve acceptance order and keep item failures in their positions.
    - Apply [`concurrency(n)`](../relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) to distinct uncommitted external actions through the whole graph. Preserve list positions and source visibility.
    - Require a positive `Int` before changing policy. Commit all intents. Select the earliest created eligible action, reserve every applicable slot atomically and skip blocked actions. Keep timers, receives and children independent.
@@ -59,6 +59,7 @@ OUT:
    with the resumed step and any receive withdrawals before the next match.
 8. Read status locally. Preserve live observations at the next suspension.
 9. Implement [explicit compensation](../relang-spec-v0.1-canonique.md#69-explicit-compensation).
+   - Check the [deferred callback contracts](../design-decisions.md#adr-93--check-effects-through-helpers-and-captured-values) through inline helpers, fallbacks and nested traversals. Both callbacks require immutable captures and must finish without suspension. Only a compensation handler may enqueue work.
    - Register on the original identity. Atomically request cancellation of pending registered targets.
    - Protect shared winners for loser-only requests. Correct successes in parallel as they resolve.
    - Reject a concurrency argument on compensation calls during signature checking. Allow `concurrency(n)` inside a handler on the actions it creates. Persist each ordinary dispatch group independently.
@@ -90,6 +91,7 @@ OUT:
 
 ## Mandatory Tests
 
+- Reject direct and indirect suspension in either deferred callback, including on an already resolved handle. Reject capture of an enclosing `var`. Allow explicit immutable snapshots, local mutation and recorded handle reads. Verify a compensation handler can return a named child's handle even if the child suspends.
 - Check empty and committed lists with zero, negative and oversized positive limits. Only nonpositive limits panic. Verify creation order across reversed lists, aliases, overlapping composites and repeated limits.
 - Run the [R4 restart scenarios](Governance/03-golden-resume-tests.md). Check a quorum above the limit, explicit cancellation before refill, a failed action, alias reuse and pending losers. Verify mixed lists exclude previously committed actions from a new group.
 - Compare `!T?`, `!*T`, `*!T` and explicit unions. Test returning a failure, local recovery, successful absence and a panic bypassing `catch`.

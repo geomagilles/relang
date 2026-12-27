@@ -184,9 +184,11 @@ without captures. See [ADR 9.1b](design-decisions.md#adr-91b--share-enclosing-bi
 
 ### 6.4 Immediate and deferred invocation
 
-An ordinary collection traversal runs its lambda during the call. A
-selection predicate can read captured handles at each event. Snapshot a
-mutable threshold before the selection.
+An ordinary collection traversal runs its lambda during the call. Both
+deferred callbacks retain immutable, checkpointable values. They can read
+a captured handle's current recorded state. They can update their own
+locals. Reading or writing an enclosing `var` is a compile-time error.
+Copy a mutable threshold into a `let` before constructing the selection.
 
 ```relang statements
 let cutoff = threshold
@@ -206,15 +208,18 @@ fn reserve(trip: Trip): *Flight {
 The handler yields a handle so corrections can overlap. Within the handler,
 `concurrency(n)` can [limit the actions it creates](relang-awaitables-proposal.md#62-limiting-actions-within-one-correction).
 That call returns a list. Finish the handler with an awaitable such as
-a join of those actions. A call such as
-`await cancelFlight(ticket.id)` extracts an outcome instead. [ADR 9.3](design-decisions.md#adr-93--check-effects-through-helpers-and-captured-values)
-proposes the precise capture and effect restrictions. A `catch { f -> ... }`
-block handles a failure at the current expression and can return from its
-enclosing function. It never registers a deferred handler.
+a join of those actions. The compiler rejects `await cancelFlight(ticket.id)`
+because the handler must finish without suspending. If the correction
+needs to wait, return a named child's handle with `spawn`. See
+[ADR 9.3](design-decisions.md#adr-93--check-effects-through-helpers-and-captured-values).
+
+A `catch { f -> ... }` block handles a failure at the current expression.
+It can return from the enclosing function where that return is legal.
+It never registers a deferred handler.
 
 ## 7. Built-in Operations
 
-An ordinary collection traversal visits input positions from first to last and invokes its lambda exactly once per visited position. Each invocation must return before the next begins. A panic stops the traversal and terminates the execution. `any`, `all` and `find` stop on a decisive result. `earliest` with a predicate visits unaccepted candidates at construction and after each event while open. It preserves first acceptances and stops on a full selection or a final shortfall. See the [stopping rules](relang-collections-proposal.md#4-transformations) and [checkpoint rules](relang-collections-proposal.md#10-durability).
+An ordinary collection traversal visits input positions from first to last and invokes its lambda exactly once per visited position. Each invocation must return before the next begins. A panic stops the traversal and terminates the execution. `any`, `all` and `find` stop on a decisive result. `earliest` with a predicate visits unaccepted candidates at activation and after each event while open. It preserves first acceptances and stops on a full selection or a final shortfall. See the [stopping rules](relang-collections-proposal.md#4-transformations) and [checkpoint rules](relang-collections-proposal.md#10-durability).
 
 ### 7.1 Transformation
 
@@ -273,7 +278,7 @@ users.groupBy { it.department }
 
 ### 7.6 Waiting
 
-`earliest` builds a handle with an optional predicate. It saves immutable captures at construction so candidates can be evaluated after the enclosing helper returns.
+`earliest` builds a handle with an optional predicate. Construction saves immutable captures. The first predicate pass runs when a wait depends on the selection or another suspension submits the queued work. The enclosing helper may already have returned.
 
 ```relang statements
 let approvals = reviews.earliest(2) { it.data()?.approved ?? false }
@@ -396,8 +401,9 @@ Pre-creating all requests would change which reservations can happen.
 The compiler can warn that fresh requests run sequentially. A search
 stopping at a match is ordinary behavior. See [ADR 9.2](design-decisions.md#adr-92--allow-effects-in-immediate-collection-lambdas).
 
-An `earliest` predicate is deferred. Its purity and suspension restrictions
-apply even through a named helper or a nested traversal.
+Inside either deferred callback, the compiler checks a nested traversal
+and all of its inline helpers under the same restrictions. Both callbacks
+must finish without suspending. An `earliest` predicate must also be pure.
 
 ### 8.6 Returning from map
 

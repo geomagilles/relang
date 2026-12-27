@@ -21,7 +21,7 @@ A durable orchestration creates explicit external effects, saves progress at def
 
 ### 3.1 Principles
 
-Each execution has at most one active point of control in workflow code. Inline calls and collection traversals share this control path. An actual suspension saves its continuation. External operations may progress, and a spawned child has its own execution. Neither can start a second invocation of the suspended workflow.
+Each execution follows one sequential control flow and has a single resumable continuation. A suspension saves all inline calls and immediate traversal frames together. Deferred callbacks run without suspending (§5.2). External operations can progress concurrently. Each spawned child has its own execution and continuation.
 
 The runtime processes one event at a time per execution. On entry, and whenever an event enables resumption, run workflow code until the next suspension or terminal outcome. The event, the resulting continuation or outcome and the commands issued during that step form one transaction (§9.1). Only after commit may the runtime process the next event for that execution, even when several are queued.
 
@@ -227,13 +227,15 @@ Here `catch return` propagates the first failure observed in input order (§6.2)
 
 A `break` or `continue` must target an explicit loop without crossing a collection lambda boundary.
 
-**Deferred invocation.** An `earliest` predicate (§6.8) can outlive the defining call. It must remain pure, deterministic and non-suspending, even through helpers and nested traversals. A `compensateWith` handler (§6.9) runs on explicit compensation and yields a corrective handle. Neither deferred callback can return from its defining function. A named helper may return from its own body subject to the applicable effect restrictions.
+**Deferred invocation.** An `earliest` predicate (§6.8) and a `compensateWith` handler (§6.9) can outlive their defining call. Both must finish without suspending. The predicate must be pure and deterministic against the current snapshot. The handler may queue corrective actions, configure their dispatch or spawn a named child. It must yield an awaitable. Neither callback may return from its defining function, including through `catch return`. A named helper can return from its own body.
+
+Capture only immutable, checkpointable bindings by value at registration. Retain handle identities for snapshot reads. Reject reading or writing an enclosing `var` even if it is never reassigned. An explicit `let` copy preserves the current value. Each invocation may declare and update its own local variables.
+
+**Static checks.** Infer effects transitively through inline calls, recursive groups, nested immediate traversals and every fallback and handler. Reject an unproven or forbidden effect at the restricted call site. Both `wait` and `await` count as potentially suspending, even for settled operands. The same applies to `compensate` and `compensateLosers`. Check deferred bodies separately from registration. A `spawn` queues a child whose own body may suspend. See [ADR 9.3](design-decisions.md#adr-93--check-effects-through-helpers-and-captured-values).
 
 **Diagnostics.** Warn when an immediate collection lambda creates a fresh request and waits for it before proceeding to the next input. Explain the sequential requests even through helpers. Observing an existing handle alone warrants no serialization warning. Effects and short-circuiting alone warrant no warning. Tooling may show the stopping rule as an informational hint. Never automatically introduce concurrency or pre-create work a traversal could skip.
 
 In `inputs.map { fetch(it) }.concurrency(3)`, the traversal finishes before the limit applies. If a body can commit mapped actions before it returns their handles, point to the suspension and warn that those actions may escape the limit. Report a wholly ineffective limit only when proven (§6.10). Preserve evaluation order. See [ADR 9.1](design-decisions.md#adr-91--allow-ordered-effects-and-suspension-in-map).
-
-> **Open.** ADR 9.3 covers effect checks through helpers and deferred captures.
 
 ### 5.3 Modules
 
@@ -387,7 +389,8 @@ The race returns the quorum handle even if its decision is `none`. It can also r
 
 - **Count.** Count each logical identity once. Preserve first input positions for ties. A negative count or one above the distinct size panics at construction. Zero immediately selects `[]`, including on empty input, without calling the predicate.
 - **Default.** Include earlier successes in durable resolution order, then new ones as recorded. Failures and effective cancellations consume a chance. Resolve with `none` immediately when successes plus pending candidates fall below the count.
-- **Predicate.** At construction and after each event while open, evaluate the predicate on every distinct unaccepted candidate against the current event snapshot, in first input order. Include pending, successful, failed and canceled candidates. Revisit false results, including when an event changes a captured handle. Retain the first acceptance permanently. Order by acceptance pass, then first input position. When all candidates have resolved, finish the final pass and resolve with `none` on a shortfall. No outside dependency extends that deadline.
+- **Activation.** Record the predicate and its immutable captures at construction. Run the first pass when evaluating a wait that depends on the selection or when another suspension submits the queued work. In the example the deadline exists before the first pass. An immediately satisfied wait adds no commit boundary.
+- **Predicate.** On the first pass and after each event while open, evaluate the predicate on every distinct unaccepted candidate against the current snapshot, in first input order. Include pending, successful, failed and canceled candidates. Revisit false results, including when an event changes a captured handle. Retain the first acceptance permanently. Order by acceptance pass, then first input position. When all candidates have resolved, finish the final pass and resolve with `none` on a shortfall. No outside dependency extends that deadline.
 - **Effects.** Retain checkpointable immutable captures, including handle identities. Permit read-only observations of these handles and the candidate. Require deterministic, non-suspending evaluation through all calls. Reject `wait`, `await`, nonlocal return, external mutation, unrecorded inputs, creation or cancellation of work, compensation registration and dispatch changes. A panic terminates the execution. See [ADR 4.9](design-decisions.md#adr-49--reevaluate-unaccepted-candidates-on-each-event).
 - **Decision.** Commit the first requested number of acceptances, or `none`. Never return a partial list. A selection can win `or` or satisfy its position in `and` as soon as decided, including on successful absence. Continue tracking open selections while waiting elsewhere. Preserve acceptances on recovery (§9.2).
 - **Collection.** For `s = tasks.earliest(k)`, `wait s catch return` gives `[*T]?` and `await s catch return` gives `[!T]?`. Both have a top-level failure alternative before handling, as for any handle (§6.2). A shortfall and individual failures bypass `catch`. The default yields only successes. With a predicate, collection can suspend again for accepted pending handles. Preserve acceptance order even if they finish in reverse order. A failed member stays in its own position.
@@ -398,13 +401,13 @@ let handles = wait pending catch return
 let outcomes = await pending catch return
 ```
 
-If two inputs are pending at construction, `handles` is available immediately. `outcomes` waits for both. With `tasks.concurrency(3).earliest(5)`, queued actions remain candidates. A threshold can exceed the dispatch limit (§6.10).
+If two inputs are pending on the first pass, `wait pending` supplies `handles` without suspending. `outcomes` waits for both. With `tasks.concurrency(3).earliest(5)`, queued actions remain candidates. A threshold can exceed the dispatch limit (§6.10).
 
-> **Open.** ADR 9.3 proposes transitive effect checking. ADR 10.3 covers lists mixing success types and ADR 10.4 covers property spelling for inspection.
+> **Open.** ADR 10.3 covers lists mixing success types and ADR 10.4 covers property spelling for inspection.
 
 ### 6.9 Explicit compensation
 
-Use `task.compensateWith { undo(it.id) }` to associate a corrective action with the original operation. Registration returns the same handle and preserves its static type, including `S` when visible. The handler takes the successful payload as `it` or a named parameter and returns an awaitable `*U`. It runs only on an explicit request and cannot return from its defining function (§5.2). An inline helper may return the registered handle or request compensation through any alias. Handles cannot cross a `spawn` boundary (§4.6).
+Use `task.compensateWith { undo(it.id) }` to associate a corrective action with the original operation. Registration returns the same handle and preserves its static type, including `S` when visible. The handler takes the successful payload as `it` or a named parameter and returns an awaitable `*U`. On explicit compensation, invoke eligible handlers in turn without suspending (§5.2). The compensation call waits for the returned handles. For a corrective workflow that needs to suspend, return a named child's handle with `spawn`. An inline helper may return the registered handle or request compensation through any alias. Handles cannot cross a `spawn` boundary (§4.6).
 
 ```relang program
 fn reserve(trip: Trip): !Booking {
@@ -431,7 +434,7 @@ The first handler exits the function because the join failed. The second yields 
 
 Each call can suspend. On correction errors return one [`CompensationFailed`](relang-failures-proposal.md#49-compensation-failures) for that call. Preserve `f` if supplied. Wait for every targeted outcome and required correction even after one correction fails.
 
-1. Traverse all branches of `and`, `or` and `earliest`, including failed composites and race winners, deduplicating by logical identity. For loser-only compensation, first protect the recorded winning path. Use the saved graph and decisions because `selected()` omits unsuccessful sources. Follow the selected operand of each winning `or` and every operand of a winning `and`. A shared flight in `(flight and hotelA) or (flight and hotelB)` stays protected. A full call includes that flight.
+1. Traverse all branches of `and`, `or` and `earliest`, including failed composites and race winners, deduplicating by logical identity. For loser-only compensation, first protect the recorded winning path. Use the saved graph and decisions because `wait` exposes only the direct winner of a successful race. Follow the selected operand of each winning `or` and every operand of a winning `and`. A shared flight in `(flight and hotelA) or (flight and hotelB)` stays protected. A full call includes that flight.
 2. At entry, durably request cancellation of all pending registered targets together (§9.1). Unregistered primitives remain untouched. This differs from `cancel()`, which reaches every pending primitive. Neither request changes a committed outcome.
 3. Start corrections for known successes immediately. Correct each late success as it arrives, even if other targets remain pending. Skip failed or effectively canceled primitives. Reconcile unknown outcomes under §9.2. A successful domain refusal is data, so choose a handler whose result confirms the intended correction.
 4. Run independent corrections in parallel by default. Neither `compensate` nor `compensateLosers` accepts a concurrency argument. A limit on forward actions does not carry over to corrective actions. A `compensateWith` handler can apply `concurrency(n)` to the actions it creates, under the ordinary dispatch rules (§6.10). Separate invocations create independent groups.
@@ -453,7 +456,7 @@ let afterPayment = payment.compensate(failure)
 return (shipment and insurance).compensate(afterPayment)
 ```
 
-> **Open.** The protection boundary inside a winning `earliest` branch remains to be defined, including an impossible quorum. ADR 9.3 proposes capture and effect checks for deferred handlers. ADR 10.3 covers lists of different handle types. See the [integration questions](design-decisions.md#integration-checklist) for overlapping registrations and loser-only calls outside a decided race. A child can complete after the parent's spawn handle has permanently timed out (§6.7). The late report cannot trigger a success handler on that failed handle. Responsibility for reconciling such child effects remains open.
+> **Open.** The protection boundary inside a winning `earliest` branch remains to be defined, including an impossible quorum. ADR 10.3 covers lists of different handle types. See the [integration questions](design-decisions.md#integration-checklist) for overlapping registrations and loser-only calls outside a decided race. A child can complete after the parent's spawn handle has permanently timed out (§6.7). The late report cannot trigger a success handler on that failed handle. Responsibility for reconciling such child effects remains open.
 
 ### 6.10 Limiting action dispatch
 
@@ -534,7 +537,7 @@ For compensation, preserve the following state in these transactions.
 
 1. Commit a handler attached at creation with the forward intent before dispatch. Store its association with the operation ID and the values needed after the registering helper returns. A later registration cannot protect an earlier dispatch retroactively.
 2. Serialize entry to the compensation call with dispatch and resolution. Commit the request, distinct targets, graph edges, protected winner IDs, source order, original failure if any and required cancellation requests atomically.
-3. Save eligibility, handler progress and correction IDs. Commit each corrective intent with its continuation and any ordinary dispatch reservations (§6.10) before sending. Retain the outcome and any accumulated errors. Reuse both the forward and corrective identity after recovery.
+3. Save eligibility, which handlers have run and the returned correction IDs. Commit each corrective intent with the enclosing call's continuation and any ordinary dispatch reservations (§6.10) before sending. Retain the outcome and any accumulated errors. Reuse both the forward and corrective identity after recovery.
 
 ### 9.2 Recovery by operation
 

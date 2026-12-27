@@ -126,7 +126,7 @@ if handles == none {
 return "approved"
 ```
 
-The predicate runs at construction and after each event on all unaccepted handles, including pending and failed reviews. Retain the first approval of each identity. A second decline leaves the selection open while the third reviewer is pending. A final shortfall can win the race with `quorum` as the direct winner and `none` as its payload. See the [complete example and recovery rules](design-decisions.md#adr-411--compose-temporal-selections-with-earliest).
+Construction records the predicate. Here `wait race` activates it after the timer has been created. On that first pass and after each event while open, test all unaccepted handles, including pending and failed reviews. The predicate must be pure and cannot suspend. Retain the first approval of each identity. A second decline leaves the selection open while the third reviewer is pending. A final shortfall can win the race with `quorum` as the direct winner and `none` as its payload. See the [complete example and recovery rules](design-decisions.md#adr-411--compose-temporal-selections-with-earliest).
 
 ```relang statements
 let selection = tasks.earliest(2) { not it.isResolved() }
