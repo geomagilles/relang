@@ -53,12 +53,12 @@
     }
   },
   "scripts": {
-    "vscode:prepublish": "npm run compile",
+    "vscode:prepublish": "npm run copy-grammar && npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "lint": "eslint src --ext ts",
     "package": "vsce package",
-    "copy-grammar": "cp -r ../relang-textmate/syntaxes ./syntaxes && cp ../relang-textmate/language-configuration.json ./language-configuration.json"
+    "copy-grammar": "node -e \"const fs = require('node:fs'); for (const path of ['syntaxes', 'language-configuration.json']) fs.cpSync('../relang-textmate/' + path, path, {recursive: true})\""
   },
   "dependencies": {
     "vscode-languageclient": "^12.0.0"

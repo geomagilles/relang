@@ -1,6 +1,7 @@
 .vscode/**
 .vscode-test/**
 src/**
+syntaxes/syntaxes/**
 .gitignore
 tsconfig.json
 **/*.map
