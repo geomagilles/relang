@@ -48,7 +48,7 @@ The grammar uses the scope `source.relang` and defines highlighting for:
 | Durations (`5s`, `100ms`, `2h`, `1_0m`, `10min`) | `constant.numeric.duration.relang` |
 | Strings (`"hello"`) | `string.quoted.double.relang` |
 | Bytes (`b"\x00\xff"`) | `string.quoted.other.bytes.relang` |
-| String interpolation (`${expr}`) | `meta.interpolation.relang` |
+| String interpolation (`$name`, `${expr}`) | `meta.interpolation.relang` |
 | Escape sequences (`\n`, `\t`, `\"`, `\$`) | `constant.character.escape.relang` |
 | `true`, `false` | `constant.language.boolean.relang` |
 | `none`, `unit` | `constant.language.relang` |
@@ -56,6 +56,11 @@ The grammar uses the scope `source.relang` and defines highlighting for:
 Separate digits with a single underscore. In `1__0`, highlighting splits the
 integer `1` from the identifier `__0`. Byte strings support hex escapes such as
 `b"\x41"`. Invalid escapes use `invalid.illegal.escape.relang`.
+
+Inside strings, `$name` highlights the name as a variable. Braced expressions
+can contain nested blocks. Their closing braces stay distinct from the final
+interpolation delimiter. Write `\$name` for literal text. Byte strings keep
+dollar signs literal.
 
 ### Type Declarations
 

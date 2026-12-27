@@ -26,6 +26,16 @@ public record SourceRange(
         }
     }
 
+    /** ANTLR starts count code points. Snippet lengths already count UTF-16 units. */
+    public SourceRange toUtf16(String[] lines) {
+        if (startLine > lines.length || endLine > lines.length) return this;
+        var line = lines[startLine - 1];
+        var start = line.offsetByCodePoints(0, Math.min(startColumn, line.codePointCount(0, line.length())));
+        var end = startLine == endLine ? Math.min(line.length(), start + endColumn - startColumn)
+                : Math.min(lines[endLine - 1].length(), endColumn);
+        return new SourceRange(startLine, start, endLine, end);
+    }
+
     public static SourceRange point(int line, int column) {
         return new SourceRange(line, column, line, column + 1);
     }

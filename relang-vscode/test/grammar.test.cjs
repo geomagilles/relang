@@ -76,6 +76,29 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect('let awaitable = 5', 'awaitable', 'variable.other');
     expect('let s = "await"', 'await', 'string.quoted.double');
     expect('let n = 1 // await', '// await', 'comment.line.double-slash');
+    expect('"$n$n_3"', 'n_3', 'variable.other');
+    expect('"$n"', '$', 'punctuation.section.interpolation.begin');
+    expect('"price $"', '$', 'invalid.illegal.interpolation');
+    expect('"😀${1@}"', '@', 'invalid.illegal.interpolation');
+    expect('"\\$n"', '\\$', 'constant.character.escape');
+    for (const source of ['"\\$name"', '"\\${name}"', 'b"$name"', '// $name']) {
+        assert.ok(!tokenizer.tokenizeLine(source, INITIAL).tokens.some(
+            t => t.scopes.includes('meta.interpolation.relang')), source);
+    }
+    const nested = fs.readFileSync(path.join(shared, 'test/interpolation.re'), 'utf8').trim();
+    const closing = tokenizer.tokenizeLine(nested, INITIAL).tokens.filter(t =>
+        t.scopes.includes('punctuation.section.interpolation.end.relang'));
+    assert.deepEqual(closing.map(t => t.startIndex), [nested.lastIndexOf('}')]);
+    expect('"${1"; let x = 1', 'let', 'keyword.declaration');
+    for (const source of ['"missing', '"${1', '"${if true { 1', '"${1 // note']) {
+        const open = tokenizer.tokenizeLine(source, INITIAL);
+        const following = tokenizer.tokenizeLine('let x = 1', open.ruleStack);
+        assert.ok(following.tokens.some(t => t.scopes.includes('keyword.declaration.relang')), source);
+    }
+    expect('"${1 // note }"; let x = 1', 'let', 'keyword.declaration');
+    expect('"$as"', '$as', 'invalid.illegal.interpolation');
+    expect('"$true"', '$true', 'invalid.illegal.interpolation');
+    expect('"$true_value"', 'true_value', 'variable.other');
     registry.dispose();
 });
 

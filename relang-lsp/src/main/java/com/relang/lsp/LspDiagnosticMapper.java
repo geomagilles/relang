@@ -21,8 +21,8 @@ final class LspDiagnosticMapper {
 
     static JsonObject toLspDiagnostic(String uri, String sourceText, ReLangDiagnostic diagnostic) {
         var lsp = new JsonObject();
-        var lines = sourceText.split("\n", -1);
-        var primary = utf16(lines, diagnostic.primaryRange());
+        var lines = sourceText.split("\\r?\\n", -1);
+        var primary = diagnostic.primaryRange().toUtf16(lines);
         lsp.add("range", toRange(primary));
         lsp.addProperty("severity", toSeverity(diagnostic.severity()));
         lsp.addProperty("code", diagnostic.code().value());
@@ -37,7 +37,7 @@ final class LspDiagnosticMapper {
         var allFixes = new ArrayList<DiagnosticFix>();
         for (var fix : diagnostic.fixes()) {
             allFixes.add(new DiagnosticFix(fix.title(), fix.edits().stream()
-                    .map(edit -> new DiagnosticTextEdit(utf16(lines, edit.range()), edit.newText())).toList()));
+                    .map(edit -> new DiagnosticTextEdit(edit.range().toUtf16(lines), edit.newText())).toList()));
         }
         // The suggester uses Java string offsets, which are already UTF-16.
         diagnostic = new ReLangDiagnostic(diagnostic.code(), diagnostic.severity(), diagnostic.message(),
@@ -59,7 +59,7 @@ final class LspDiagnosticMapper {
             var info = new JsonObject();
             var location = new JsonObject();
             location.addProperty("uri", uri);
-            location.add("range", toRange(utf16(lines, note.range())));
+            location.add("range", toRange(note.range().toUtf16(lines)));
             info.add("location", location);
             info.addProperty("message", note.message());
             related.add(info);
@@ -91,16 +91,6 @@ final class LspDiagnosticMapper {
         jsonEdit.add("range", toRange(edit.range()));
         jsonEdit.addProperty("newText", edit.newText());
         return jsonEdit;
-    }
-
-    // ANTLR reports starts in code points. SourceRange.fromSnippet uses Java string lengths.
-    private static SourceRange utf16(String[] lines, SourceRange range) {
-        var line = lines[range.startLine() - 1];
-        var start = line.offsetByCodePoints(0, Math.min(range.startColumn(), line.codePointCount(0, line.length())));
-        var end = range.startLine() == range.endLine()
-                ? Math.min(line.length(), start + range.endColumn() - range.startColumn())
-                : Math.min(lines[range.endLine() - 1].length(), range.endColumn());
-        return new SourceRange(range.startLine(), start, range.endLine(), end);
     }
 
     private static JsonObject toRange(SourceRange range) {

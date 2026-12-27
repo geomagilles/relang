@@ -38,6 +38,8 @@ Run `./gradlew :relang-lsp:test`. The TCP test initializes a session, sends a
 valid document, incomplete edits, the [shared type error](../conformance/diagnostics/type/program.re)
 and a non-ASCII example. It checks the UTF-16 range of `none` in a required Int
 binding and verifies that replacing the document with [valid scalar expressions](../relang-textmate/test/scalars.re)
-clears diagnostics. It also checks a quick fix, close and shutdown.
+clears diagnostics. It checks that `RL2014` selects `@` after an emoji in the
+[invalid interpolation](../conformance/diagnostics/interpolation-lexer/program.re).
+It also checks a quick fix, close and shutdown.
 To check the launcher and a real client together, run the
 [VS Code host test](../relang-vscode/README.md#verification).

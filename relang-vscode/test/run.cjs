@@ -78,6 +78,18 @@ exports.run = async () => {
         'keyword.operator.cast': ['as'],
         'support.type': ['Float'],
     });
+    await replace(fixture('diagnostics/interpolation-expression'));
+    await expectDiagnostics(/^RL2014$/, new vscode.Range(0, 5, 0, 6));
+    await replace(fixture('diagnostics/interpolation-lexer'));
+    await expectDiagnostics(/^RL2014$/, new vscode.Range(0, 6, 0, 7));
+    const embedded = 'string.quoted.double.relang meta.interpolation.relang ';
+    await checkScopes('interpolation.re', {
+        [embedded + 'punctuation.section.interpolation.begin']: ['$', '${'],
+        [embedded + 'variable.other']: ['n', 'n'],
+        [embedded + 'punctuation.section.block.end']: ['}', '}'],
+        [embedded + 'punctuation.section.interpolation.end']: ['}'],
+        'string.quoted.double.relang constant.character.escape': ['\\$'],
+    });
     await vscode.commands.executeCommand('relang.restartLsp');
     await replace('missing');
     await expectDiagnostics(/^RL2002$/);

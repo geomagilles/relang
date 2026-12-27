@@ -5,6 +5,7 @@ import com.google.gson.Strictness;
 import com.google.protobuf.TextFormat;
 import com.relang.bytecode.StepProgram;
 import com.relang.nodes.ReLangDuration;
+import com.relang.parser.ReLangTypeCheckException;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.StepRequest;
@@ -148,6 +149,14 @@ public record CheckReference(Path store, String library) {
     private void boundaries() throws Throwable {
         check(start("pure", "42;").getState().getResult().getLongValue() == 42, "pure");
         try {
+            start("bad-interpolation", "fn send() = dispatch(\"echo\", 1); \"${send()@}\"");
+            throw new AssertionError("Invalid interpolation reached execution");
+        } catch (ReLangTypeCheckException expected) {
+            var error = expected.getErrors().getFirst();
+            check(error.code().equals("RL2014") && error.sourceSnippet().equals("@"), error);
+            new WorkflowStore(store).requireNew("bad-interpolation");
+        }
+        try {
             start("minute-timer", "await timer(1m);");
             throw new AssertionError("Step protocol accepted a managed timer");
         } catch (IllegalArgumentException expected) {
@@ -187,6 +196,8 @@ public record CheckReference(Path store, String library) {
         host.fixture("primitives/minimum", LocalValue.ValueCase.LONG_VALUE);
         host.fixture("primitives/minutes-separated", LocalValue.ValueCase.DURATION_MILLIS);
         host.fixture("primitives/interpolation", LocalValue.ValueCase.STRING_VALUE);
+        host.fixture("primitives/interpolation-short", LocalValue.ValueCase.STRING_VALUE);
+        host.fixture("durability/interpolation", LocalValue.ValueCase.STRING_VALUE);
         System.out.println("Reference runner matched JVM steps in both event orders and passed restart checks.");
     }
 }

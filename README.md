@@ -47,6 +47,11 @@ relang
 
 ### Upgrading scripts
 
+Keep quoted strings on one line. Replace physical line breaks with `\n` or `\r\n`.
+Escape literal dollars in strings. For example, `"\$x"` preserves the text
+`$x`. The spelling `"$x"` now inserts the value of `x` through
+[string interpolation](relang-docs/topics/reference-language-syntax.md#string-interpolation).
+
 The keyword `as` now introduces a [conversion to Float](relang-docs/topics/reference-language-syntax.md#converting-an-integer-to-float).
 Rename any variable, parameter, function, type or field called `as`. Update
 references, calls, named arguments, record constructors and field reads too.

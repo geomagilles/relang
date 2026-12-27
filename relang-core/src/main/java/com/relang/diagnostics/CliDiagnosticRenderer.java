@@ -29,7 +29,8 @@ public final class CliDiagnosticRenderer {
     public static String renderSingle(ReLangDiagnostic diagnostic, String sourceName, String sourceText) {
         Objects.requireNonNull(diagnostic, "diagnostic");
 
-        var range = diagnostic.primaryRange();
+        var lines = sourceText == null ? new String[0] : sourceText.split("\\r?\\n", -1);
+        var range = diagnostic.primaryRange().toUtf16(lines);
         var location = (sourceName == null || sourceName.isBlank() ? "<source>" : sourceName)
                 + ":" + range.startLine() + ":" + (range.startColumn() + 1);
         var title = switch (diagnostic.severity()) {
@@ -48,7 +49,7 @@ public final class CliDiagnosticRenderer {
                 .append('\n');
         builder.append(" --> ").append(location);
 
-        var frame = renderCodeFrame(range, sourceText);
+        var frame = renderCodeFrame(range, lines);
         if (!frame.isEmpty()) {
             builder.append('\n').append(frame);
         }
@@ -64,12 +65,7 @@ public final class CliDiagnosticRenderer {
         return builder.toString();
     }
 
-    private static String renderCodeFrame(SourceRange range, String sourceText) {
-        if (sourceText == null || sourceText.isBlank()) {
-            return "";
-        }
-
-        var lines = sourceText.split("\\R", -1);
+    private static String renderCodeFrame(SourceRange range, String[] lines) {
         var lineIndex = range.startLine() - 1;
         if (lineIndex < 0 || lineIndex >= lines.length) {
             return "";

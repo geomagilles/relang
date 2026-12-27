@@ -42,12 +42,47 @@ class ReLangEditorTest : BasePlatformTestCase() {
         }
     }
 
+    fun testInterpolationScopes() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/interpolation.re").readText().trim()
+        myFixture.configureByText("interpolation.re", source)
+        assertInterpolationScopes(source)
+        assertScope(source.indexOf('{', source.indexOf("true")), "{", "punctuation.section.block.begin")
+        assertScope(source.indexOf('}'), "}", "punctuation.section.block.end")
+        assertScope(source.lastIndexOf('}') - 1, "}", "punctuation.section.block.end")
+    }
+
+    fun testInterpolationOffsetsAfterEmoji() {
+        // IDEA 2024.3 skips adjacent matches after a surrogate pair. Check UTF-16
+        // positions separately from the tightly nested ASCII delimiters above.
+        val source = "let n = 2; \"😀\$n = \${  n  } and \\\$name\""
+        myFixture.configureByText("unicode.re", source)
+        assertInterpolationScopes(source)
+        assertScope(source.indexOf("  n") + 2, "n", "variable.other")
+    }
+
+    private fun assertInterpolationScopes(source: String) {
+        val short = source.indexOf('$')
+        assertScope(short, "$", "punctuation.section.interpolation.begin")
+        assertScope(short + 1, "n", "variable.other")
+        assertScope(source.indexOf("\${"), "\${", "punctuation.section.interpolation.begin")
+        assertScope(source.lastIndexOf('}'), "}", "punctuation.section.interpolation.end")
+        assertScope(source.indexOf('\\'), "\\$", "constant.character.escape")
+    }
+
     private fun assertScope(offset: Int, text: String, expected: String) {
         val token = myFixture.editor.highlighter.createIterator(offset)
         assertEquals(text, offset, token.start)
         assertEquals(text, offset + text.length, token.end)
         val scope = (token.tokenType as TextMateElementType).scope
         assertEquals(text, "$expected.relang", scope.scopeName.toString())
+    }
+
+    fun testUnfinishedInterpolationEndsAtNewline() {
+        val source = "\"\${if true { 1\nlet x = 1 ]"
+        myFixture.configureByText("unfinished.re", source)
+        assertScope(source.indexOf("let"), "let", "keyword.declaration")
+        val error = myFixture.doHighlighting(HighlightSeverity.ERROR).single()
+        assertEquals("Unmatched closing delimiter ']'", error.description)
     }
 
     fun testReLangEditing() {

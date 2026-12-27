@@ -236,6 +236,12 @@ scope, loops, lazy boolean operators, string interpolation, records, products, p
 matching and builtins. Both `await` and manual `checkpoint` statements can suspend inside
 nested calls.
 
+For [string interpolation](../relang-docs/topics/reference-language-syntax.md#string-interpolation),
+the checker resolves both `$name` and `${expression}` in the surrounding scope.
+If an embedded call suspends, the saved state retains the prefix already computed.
+The [recovery example](../conformance/durability/interpolation/program.re) increments
+a counter in the first expression and resumes the second with the counter still at one.
+
 For a pending wait, use the existing host protocol with polyglot bindings enabled.
 [BytecodeBackendTest](src/test/java/com/relang/bytecode/BytecodeBackendTest.java) shows how
 to persist a `SuspendedResult`, resolve the awaited handle with a Java `long`, then pass

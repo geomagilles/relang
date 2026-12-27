@@ -100,6 +100,13 @@ class ReLangLspSessionTest {
             change(15, Files.readString(Path.of("../relang-textmate/test/scalars.re")));
             assertTrue(diagnostics(15).isEmpty());
 
+            change(16, Files.readString(Path.of("../conformance/diagnostics/interpolation-expression/program.re")));
+            assertError(16, "RL2014", 5, 1);
+            change(17, Files.readString(Path.of("../conformance/diagnostics/interpolation-lexer/program.re")));
+            assertError(17, "RL2014", 6, 1);
+            change(18, Files.readString(Path.of("../relang-textmate/test/interpolation.re")));
+            assertTrue(diagnostics(18).isEmpty());
+
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             send("shutdown", 3, Map.of());

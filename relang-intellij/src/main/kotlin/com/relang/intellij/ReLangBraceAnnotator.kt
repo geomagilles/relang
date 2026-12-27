@@ -37,7 +37,9 @@ internal fun forEachDelimiter(text: CharSequence, visit: (Int, Char) -> Unit) {
     while (index < text.length) {
         val token = text[index++]
         when {
-            quoted && token == '\\' -> index++
+            token == '\n' || token == '\r' -> quoted = false
+            quoted && token == '\\' && text.getOrNull(index) == '"' -> index++
+            quoted && token == '\\' && text.getOrNull(index) == '\\' -> index++
             token == '"' -> quoted = !quoted
             quoted -> continue
             token == '/' && text.getOrNull(index) == '/' ->

@@ -137,11 +137,54 @@ next(fresh) & next(firstDone)
 // Result: (0 & 1)
 ```
 
+## String interpolation
+
+Use `$name` to insert a variable into a string. Use `${expression}` for a calculation
+or to mark where a name ends. For example, `"${n}x"` appends the letter `x` to the
+value of `n`, while `"$nx"` looks up a variable named `nx`.
+
+```relang
+let n = 2;
+"$n = ${1 + 1}"
+// Result: 2 = 2
+```
+
+Keep quoted strings on one line. Replace physical line breaks with `\n` or `\r\n`.
+In earlier builds, `"$x"` produced the literal text `$x`. Escape a dollar with
+`\$` to keep that text or to write a price such as `"\$10"`.
+
+```relang
+let x = 1;
+"\$x = $x"
+// Result: $x = 1
+```
+
+Each expression runs once, from left to right. If one suspends, execution
+continues with the part of the string already built. Braces inside an expression
+must balance. To use quoted text inside a calculation, bind it to a variable first.
+
+```relang
+let label = "items";
+let count = 2;
+"$label = ${if count > 0 { count } else { 0 }}"
+// Result: items = 2
+```
+
+Every unescaped dollar must introduce a name or a complete expression.
+The checker reports `RL2014` for a stray dollar, empty braces, an incomplete
+expression, extra tokens or a nested escaped quote.
+
+```relang
+"${1+}"
+// Error: RL2014
+```
+
 ## Byte literals
 
 Keep a byte literal on one line. Write `\x` followed by exactly two hexadecimal
 digits for a byte, `\\` for a backslash and `\"` for a quote. Use `\x0a` for
-a line feed. Escapes are decoded once. In this example, the backslash from
+a line feed. Dollar signs in byte literals are ordinary bytes. Escapes are
+decoded once. In this example, the backslash from
 `\x5c` and the following three characters remain four separate bytes.
 
 ```relang

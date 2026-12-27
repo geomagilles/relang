@@ -44,6 +44,40 @@ class GoldenRecoveryTest {
         }));
     }
 
+    private static DurableWorker interpolationWorker(Path dir, String format) throws IOException {
+        var program = Files.readString(Path.of("../conformance/durability/interpolation/program.re"));
+        return new DurableWorker(new CheckpointStore(dir.resolve("state"), format), Source.create("relang", program));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"json", "protobuf"})
+    void restoresInterpolationPrefixWithoutRepeatingEffects(String format) throws Exception {
+        var worker = interpolationWorker(temp, format);
+        worker.run(null);
+        var saved = worker.load().state();
+        assertEquals(2, saved.getFrameCount());
+        var caller = saved.framesInnermostFirst().getLast().getLocals();
+        assertEquals(1L, caller.get("effects"));
+        assertTrue(caller.containsValue("1 + "), caller::toString);
+        assertTrue(saved.getAwaitableTable().getAll().isEmpty());
+
+        run(InterpolationProcess.class, temp, format, "resume", 0);
+        var done = worker.load().state();
+        assertTrue(done.closed());
+        assertEquals("1 + 2 = 3, count=1", done.terminalResult());
+        assertTrue(done.getAwaitableTable().getAll().isEmpty());
+
+        var control = interpolationWorker(Files.createDirectory(temp.resolve("control")), format);
+        assertEquals(done.terminalResult(), control.run(control.run(null)).state().terminalResult());
+    }
+
+    static class InterpolationProcess {
+        public static void main(String[] args) throws Exception {
+            var worker = interpolationWorker(Path.of(args[0]), args[1]);
+            worker.run(worker.load());
+        }
+    }
+
     private static DurableWorker scalarWorker(Path dir, String format) {
         var source = Source.create("relang", """
                 let original = 9_007_199_254_740_992 + 1;
