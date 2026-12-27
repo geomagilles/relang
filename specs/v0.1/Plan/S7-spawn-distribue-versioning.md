@@ -76,6 +76,7 @@ OUT:
 ## Mandatory Tests
 
 - parent spawn child success.
+- Queue three named children from [an inline `map`](../design-decisions.md#adr-91b--share-enclosing-bindings-with-inline-map). Increment one parent variable before each call. Check for argument values 1, 2 and 3 after a single commit and recovery. Reject `spawn { ... }` even without captures.
 - parent spawn child failure -> `FunctionFailed` wrapper.
 - parent->child->grandchild chain preserves cause.
 - no duplicate child after a scheduler retry.

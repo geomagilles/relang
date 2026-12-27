@@ -146,7 +146,10 @@ users.filter { user -> user.age > 18 and user.isVerified }
 
 ## 6. Scope Access
 
-Inline transformations can read enclosing bindings. Restrictions on captured mutation remain open in [ADR 9.1b](design-decisions.md#adr-91b--restrict-captures-to-immutable-bindings).
+An inline `map` body can read enclosing bindings and update a visible
+`var`. Each iteration sees the preceding iteration's writes, even after
+suspension. The enclosing code sees the final value. A declaration inside
+the body creates a fresh binding for each input.
 
 ### 6.1 Accessing Outer Variables
 
@@ -163,7 +166,23 @@ let scale = 2
 [1, 2, 3].map { x -> x * scale + offset }  // uses both → [12, 14, 16]
 ```
 
-### 6.3 Immediate and deferred invocation
+### 6.3 Updating an enclosing variable
+
+```relang statements
+var total = 0
+let totals = [60, 30, 50].map { amount ->
+    total = total + amount
+    total
+}
+// totals = [60, 90, 140], total = 140
+```
+
+A `map` body can queue a named child call such as `spawn sendReport(total)`.
+The child receives the integer recorded for that call. Only the parent
+can update its own `total`. v0.1 rejects `spawn { ... }` even for a lambda
+without captures. See [ADR 9.1b](design-decisions.md#adr-91b--share-enclosing-bindings-with-inline-map).
+
+### 6.4 Immediate and deferred invocation
 
 An ordinary collection traversal runs its lambda during the call. A
 selection predicate reads only stable data. Snapshot a changing threshold
@@ -404,7 +423,8 @@ already have returned. See [ADR 9.1a](design-decisions.md#adr-91a--let-return-in
 | Named | No | Yes |
 | Storable | No | — |
 | Has type | No | — |
-| Scope access | **Yes** (like blocks) | **No** (closed) |
+| Scope access | `map` shares enclosing bindings. Deferred callbacks have separate capture rules. | **No** (closed) |
+| `spawn` target | No | Yes, with transferable inputs and results |
 | Recursion | No | Yes |
 | Direct `await` in body | Supported in `map` | Yes |
 | Explicit `return` | Exits the enclosing `fn` in `map`. Forbidden across a deferred boundary. | Exits this function |
@@ -443,7 +463,7 @@ users.filter { it.isActive }
 **Key principles:**
 - Pass lambdas directly to built-ins. `earliest` retains a predicate and `compensateWith` retains a handler.
 - No lambda types — cannot store or pass
-- Transparent scope — access variables from enclosing scope (like blocks)
+- An inline `map` shares lexical bindings with its enclosing block. Only named functions can be spawned.
 - Used exclusively with built-in operations (`map`, `filter`, `fold`, etc.)
 
 ---

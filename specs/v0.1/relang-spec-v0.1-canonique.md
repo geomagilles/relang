@@ -30,7 +30,7 @@ The runtime processes one event at a time per execution. On entry, and whenever 
 Each execution owns the following durable state.
 
 - `self.id`, `self.parentId` (absent at the root) and `self.createdAt` (UTC creation time).
-- Stack, typed locals, partial expression values, loop and collection traversal positions, cached keys, accumulators and program counter. A partial safe operation includes its evaluated operands, even absent ones.
+- Stack, typed locals (including enclosing bindings shared with an active `map`), partial expression values, loop and collection traversal positions, cached keys, accumulators and program counter. A partial safe operation includes its evaluated operands, even absent ones.
 - The next creation ordinal, awaitable table with composite graph edges, pending dispatches, unresolved outcome IDs, resolutions and coordination decisions.
 - Each dispatch group's limit, distinct member IDs, occupied slots and withdrawals. Preserve action creation ordinals and every group membership across recovery (§6.10).
 - The durable resolution order of handles, distinct from their timestamps, and each selection’s ordered candidates, count, predicate and immutable captures, committed votes, decision and source identities (§6.8).
@@ -178,7 +178,7 @@ An ordinary call can suspend. Infer this property transitively through the call 
 
 A statement may discard any value, including a handle or a `Failure`, without a diagnostic. Discarding a handle preserves the queued command or running operation. Discarding a value never suppresses a panic.
 
-An inline call `f(...)` runs in the caller's execution. `spawn f(...)` queues the creation of a distinct child and returns a handle. Bind positional arguments before named arguments. Fill omitted parameters with their declared defaults. Reject missing required parameters, unknown names and duplicate bindings. Functions in a module have unique names. User generics and user overloading are outside v0.1.
+An inline call `f(...)` runs in the caller's execution. `spawn f(...)` requires a named function, queues the creation of a distinct child and returns a handle. Record the transferable argument values at the call site (§4.6). Later reassignments in the parent cannot change those arguments. Reject a lambda as a spawn target even if it captures nothing. Bind positional arguments before named arguments. Fill omitted parameters with their declared defaults. Reject missing required parameters, unknown names and duplicate bindings. Functions in a module have unique names. User generics and user overloading are outside v0.1.
 
 Only the runtime library can supply multiple call signatures. Filter by argument names and arity, then require a unique match by static type. Prefer an exact match to one requiring numeric widening. Reject ambiguity. An interface signature is descriptive notation, separate from a source declaration.
 
@@ -199,6 +199,10 @@ let pages = tasks.map { await it catch fallback }
 
 Here `fallback` is an `HttpResponse`. The first `map` records all requests before the second starts. The first pending wait commits them together. The second `map` visits handles sequentially, including any that have already settled. It evaluates a fallback only when it reaches that failed input. An empty list invokes neither body.
 
+**Bindings in `map`.** The body shares the enclosing lexical bindings. It may read `let` and `var` and reassign a visible `var` under §5.1. Later reads in the body, subsequent iterations and the caller see the updated value. Body-local declarations are fresh for each input. Nested bodies use the nearest binding, including when a local shadows an outer variable. Restore the same bindings with the traversal after suspension (§3.2). A write inside `map` counts as reassignment for the compiler warning in §5.1.
+
+An iteration may queue `spawn f(...)` using a variable's current value. The body stays in the parent execution. The child receives its own argument values and cannot access the parent's variables. See [ADR 9.1b](design-decisions.md#adr-91b--share-enclosing-bindings-with-inline-map).
+
 **Return from `map`.** The final expression supplies the current element. An explicit `return` targets the nearest lexically enclosing `fn` through any number of inline `map` bodies. A named helper called inside `map` has its own return boundary. Evaluate the return operand to completion, preserving its progress if it suspends. Then abandon every intervening traversal without producing a partial list. Skip all remaining positions in those traversals. Already created work follows ordinary ownership and terminal rules (§6.7).
 
 ```relang program
@@ -215,7 +219,7 @@ A `break` or `continue` must target an explicit loop without crossing a `map` bo
 
 In `inputs.map { fetch(it) }.concurrency(3)`, the traversal finishes before the limit applies. If a body can commit mapped actions before it returns their handles, point to the suspension and warn that those actions may escape the limit. Report a wholly ineffective limit only when proven (§6.10). Preserve evaluation order. See [ADR 9.1](design-decisions.md#adr-91--allow-ordered-effects-and-suspension-in-map).
 
-> **Open.** ADR 9.1b covers captured mutation. ADRs 9.2 and 9.3 cover control flow and effects in other collection operations and checks through helpers.
+> **Open.** ADRs 9.2 and 9.3 cover captures, control flow and effects in other collection operations and checks through helpers.
 
 ### 5.3 Modules
 

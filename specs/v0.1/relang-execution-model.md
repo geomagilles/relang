@@ -210,6 +210,13 @@ A named function uses its own parameters and local bindings. It cannot
 capture a caller's local variable. Pass the required value explicitly
 so a child execution can receive its inputs on another worker.
 
+An [inline `map`](design-decisions.md#adr-91b--share-enclosing-bindings-with-inline-map)
+can update the enclosing function's variables. Restore those bindings
+along with the active iteration and completed prefix. A `spawn` inside
+the body records the arguments to a named function when the command is
+created. The child receives those values even if the parent reassigns
+a variable before commit. A lambda cannot be a spawn target.
+
 ```relang program
 fn discount(price: Float, rate: Float): Float = price * rate
 ```
