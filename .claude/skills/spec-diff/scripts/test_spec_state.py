@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
+from spec_history import check_history
 from spec_state import fingerprint
 
 
@@ -68,3 +69,32 @@ class SpecificationStateTest(unittest.TestCase):
         self.assertNotEqual(staged, fingerprint(self.root))
         self.assertEqual(self.git("diff", "--name-only", "HEAD^", "HEAD", "--", "specs/"),
                          b"specs/draft.md\n")
+
+    def test_base_merge_accepts_only_the_inherited_specification(self):
+        self.git("branch", "feature")
+        self.git("checkout", "-qb", "target")
+        self.spec.write_text("updated on target")
+        self.git("commit", "-qam", "Canonical update")
+        self.git("checkout", "-q", "feature")
+        (self.root / "plan.md").write_text("implementation")
+        self.git("add", "plan.md")
+        self.git("commit", "-qm", "Plan")
+        self.git("merge", "-q", "--no-edit", "target")
+        self.assertEqual(self.git("diff", "--name-only", "HEAD^", "HEAD", "--", "specs/"),
+                         b"specs/draft.md\n")
+        before = fingerprint(self.root)
+        check_history(self.root, "target")
+        self.assertEqual(fingerprint(self.root), before)
+        self.spec.write_text("changed by the merge")
+        self.git("commit", "--amend", "-qam", "Alter merge result")
+        with self.assertRaisesRegex(ValueError, "draft.md"):
+            check_history(self.root, "target")
+
+    def test_clean_range_cannot_hide_a_reverted_branch_edit(self):
+        self.git("branch", "target")
+        for content in ("branch edit", "original"):
+            self.spec.write_text(content)
+            self.git("commit", "-qam", content)
+        self.assertEqual(self.git("diff", "--name-only", "target...HEAD", "--", "specs/"), b"")
+        with self.assertRaisesRegex(ValueError, "draft.md"):
+            check_history(self.root, "target")

@@ -79,8 +79,37 @@ class StructureTest(unittest.TestCase):
 
     def test_latest_dated_section(self):
         record = self.add("003", "000", "Done") / "verification.md"
-        for text in ("2026-01-01. Not run.", "# 2026-01-01\n\nNot run.\n\nSee [plan](plan.md)."):
+        for text in ("2026-01-01. Not run.", "# 2026-01-01\n\nNot run.\n\nSee [plan](plan.md).",
+                     "## 2026-01-01 — Passed\n\nOK\n\n## 2026-01-02 — Release run\n\nNot run.",
+                     "## 2026-01-02 — Not run\n\nSee [plan](plan.md)."):
             record.write_text(text)
             self.assertIn("003 placeholder evidence for Done", check(self.root))
         record.write_text("Not run.\n\n## 2026-02-02 — Passed\n\nAll required checks passed.")
         self.assertEqual(check(self.root), [])
+
+    def test_completed_run_can_document_exclusions(self):
+        record = self.root / "versions/000-test/verification.md"
+        record.write_text("## 2026-12-28 — Release run\n\n"
+                          "All suites passed. The benchmark was not run (outside this scope).")
+        self.assertEqual(check(self.root), [])
+
+    def test_compliance_includes_every_citing_scope(self):
+        source = f"https://github.com/geomagilles/relang/blob/{'a' * 40}/specs/v0.1/"
+        recovery = f"[Recovery]({source}relang-spec-v0.1-canonique.md#92-recovery-by-operation)"
+        failure = f"[Failure]({source}relang-failures-proposal.md#24-invariants-normative)"
+        grammar = f"[Grammar]({source}ReLangV01.g4)"
+        for key in ("001", "002"):
+            with (self.root / f"versions/{key}-test/README.md").open("a") as out:
+                out.write(f"\n{recovery} · {failure} · {grammar}\n")
+        register = self.root / "COMPLIANCE.md"
+        one = "[001](versions/001-test/README.md)"
+        two = "[002](versions/002-test/README.md)"
+        register.write_text(f"| {recovery} | SAVE | Partial | {one} | — | {two} |\n"
+                            f"| {failure} · {grammar} | SRC | Planned | {one}, {two} | — | Check |\n")
+        self.assertEqual(check(self.root), [
+            "002 missing from COMPLIANCE.md for relang-spec-v0.1-canonique.md#92-recovery-by-operation"
+        ])
+        register.write_text(register.read_text().replace(f"{one} |", f"{one}, {two} |"))
+        self.assertEqual(check(self.root), [])
+        register.write_text(register.read_text().splitlines()[0])
+        self.assertEqual(len(check(self.root)), 4)

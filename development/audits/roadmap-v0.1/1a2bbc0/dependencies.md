@@ -34,6 +34,14 @@ on 013 and 015. The latter cannot depend on the complete cast implementation.
 The graph omits redundant direct edges. In particular 008 reaches 002 via 007,
 and 031 reaches 023 through failure equality.
 
+### PR #34 follow-up · 2026-12-27
+
+The original 036 prerequisites allowed collection immediately after 032, before
+source cancellation in 033. The [revised plan](../../../versions/036-positional-await/plan.md)
+requires both. Withdraw unsent `a` explicitly, then restore and collect two canceled
+aliases and the result of `b`. The case works before or after 034 and 035 remove implicit
+sibling cancellation.
+
 ## Before and after each increment
 
 | ID | Starting boundary | Proposed capability | Counterexample or regression check |

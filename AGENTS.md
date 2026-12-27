@@ -36,6 +36,11 @@ before committing and at completion. Inspect tools for unintended writes first. 
 copy outside the worktree. Preserve pre-existing and concurrent edits. On a mismatch, investigate
 and report it without reverting anyone's work. Exclude specification changes from development commits.
 Before pushing and at completion verify each new commit and the PR range independently.
+Run `python3 -B .claude/skills/spec-diff/scripts/spec_history.py <base>` against the fetched target.
+Ordinary commits must match their parent under `specs/`. For a merge already in history, compare
+its specification tree with the unique merge base of that commit and the target.
+This historical check never authorizes a merge that writes to the protected checkout or index.
+Report a conflict that requires such writes as a blocker for the maintainer.
 Run `git diff --exit-code <base>...HEAD -- specs/` using the actual target branch. Stop on any
 unexpected specification change. The fingerprint alone cannot establish a clean branch history.
 

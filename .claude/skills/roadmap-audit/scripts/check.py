@@ -5,11 +5,44 @@ from pathlib import Path
 
 STATES = {"Not started", "In progress", "Blocked", "Done"}
 FILES = ("README.md", "plan.md", "verification.md")
+DATE = r"\b\d{4}-\d{2}-\d{2}\b"
+SECTION = re.compile(
+    r"\]\([^\s)]*/specs/v0\.1/((?:relang-spec-v0\.1-canonique|relang-failures-proposal)"
+    r"\.md#[^\s)]+|ReLangV01\.g4)\)"
+)
+
+
+def has_placeholder(evidence: str) -> bool:
+    # Inspect the opening result, leaving authors free to describe an omitted check later.
+    sections = re.split(r"^#{1,3} [^\n]*?" + DATE, evidence, flags=re.M)
+    if len(sections) > 1:
+        title, _, body = sections[-1].partition("\n")
+        if re.match(r"[\s.:\-–—]*Not run\b", title, re.I):
+            return True
+    else:
+        body = re.sub(r"^#{1,3} .*$", "", evidence, flags=re.M)
+    return bool(re.match(r"\s*(?:" + DATE + r"[\s.:\-–—]*)?Not run\b", body, re.I))
+
+
+def registered_scopes(root: Path) -> dict[str, set[str]]:
+    register = root / "COMPLIANCE.md"
+    scopes = {}
+    if register.is_file():
+        for line in register.read_text(encoding="utf-8").splitlines():
+            cells = re.split(r"(?<!\\)\|", line.strip("|"))
+            if len(cells) != 6:
+                continue
+            for section in SECTION.findall(cells[0]):
+                scopes.setdefault(section, set()).update(
+                    re.findall(r"\[\d{3}\]\(versions/[^)]+/README\.md\)", cells[3])
+                )
+    return scopes
 
 
 def check(root: Path) -> list[str]:
     versions = root / "versions"
     roadmap = (root / "ROADMAP.md").read_text(encoding="utf-8")
+    scopes = registered_scopes(root)
     errors = []
     order = {}
     folders = {}
@@ -68,6 +101,10 @@ def check(root: Path) -> list[str]:
             if not docs[name].strip():
                 errors.append(f"{key} empty {name}")
         scope = docs.get("README.md", "")
+        link = f"[{key}](versions/{folder.name}/README.md)"
+        for section in sorted(set(SECTION.findall(scope))):
+            if link not in scopes.get(section, set()):
+                errors.append(f"{key} missing from COMPLIANCE.md for {section}")
         # The 000 template uses a table. Later scopes also use bold labels.
         match = re.search(r"^(?:\*\*Requires\*\*|\| Dependencies \|) +([^|\n]+)", scope, re.M)
         if not match or match[1].strip() != requires:
@@ -81,11 +118,10 @@ def check(root: Path) -> list[str]:
         elif "Source" in row and pin[1] not in row["Source"]:
             errors.append(f"{key} source link disagrees with scope pin")
         evidence = docs.get("verification.md", "")
-        if state == "Done" and not re.search(r"\b\d{4}-\d{2}-\d{2}\b", evidence):
-            errors.append(f"{key} missing dated evidence for Done")
         if state == "Done":
-            latest = re.split(r"^#{1,3} .*?\b\d{4}-\d{2}-\d{2}\b", evidence, flags=re.M)[-1]
-            if re.search(r"\bNot run\b", latest, re.I):
+            if not re.search(DATE, evidence):
+                errors.append(f"{key} missing dated evidence for Done")
+            if has_placeholder(evidence):
                 errors.append(f"{key} placeholder evidence for Done")
 
     if "000" not in order:
