@@ -198,6 +198,29 @@ If Gradle cannot discover JDK 21, pass
 `-Porg.gradle.java.installations.paths=/path/to/jdk-21`. See the
 [CI workflow](.github/workflows/ci.yml) for the complete Linux setup.
 
+#### GitHub Actions
+
+CI checks pull requests and pushes to the `specs` branch. A new commit cancels
+the previous run for that PR. Pushing a topic branch does not start a second run.
+Every run checks skill links, roadmap structure and Python tests. The run summary
+lists the [Gradle tasks selected from the changed files](.github/scripts/ci_scope.py).
+
+| Changes | Additional checks |
+|---|---|
+| Skills, agent instructions, `development/` | None |
+| `relang-docs/`, root and core READMEs | `verifyDocs` runs examples and builds the Writerside site |
+| VS Code or LSP | `verifyVSCode` tests the server, lints and tests the extension, then exercises the packaged VSIX against the server |
+| IntelliJ | `verifyIntelliJ` builds and tests the packaged plugin |
+| Shared TextMate grammar and configuration | Both editor checks |
+| Core, compiler, native library, runner, conformance, build configuration, CI or unrecognized paths | `verifyAll` |
+
+Mixed changes combine checks in one Gradle invocation. Full verification already
+includes `verifyFast` and all three targeted suites. CI also runs `verifyAll` for
+release tags and when the change range is unavailable. To request a full run on
+any branch, select **Actions → CI → Run workflow** and choose the branch.
+Every language increment still requires full verification under the
+[Definition of Done](AGENTS.md#definition-of-done).
+
 ### Build Commands
 
 ```bash
