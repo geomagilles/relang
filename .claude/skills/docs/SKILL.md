@@ -1,9 +1,22 @@
 ---
 name: docs
-description: Reorganize ReLang documentation into focused, indexed guides for readers and AI agents.
+description: Synchronize ReLang documentation and executable examples with implemented features, or reorganize developer guides.
 ---
 
 # Docs Command
+
+## Feature synchronization
+
+For language changes and documentation corrections, use this mode alone. Read `relang-docs/AGENTS.md`
+and the nested `doc-writer` skill before editing Writerside topics. Trace current behavior to tests and
+the language inventory. Update affected reference topics, tutorials, CLI help examples and READMEs.
+Label future syntax explicitly. Keep complete examples in the executable corpus or test extracted snippets
+with their stated setup. Check expected outputs and diagnostics. Verify links and build with Writerside.
+Report missing validation separately. The Gradle placeholder cannot establish a successful docs build.
+
+## Developer guide reorganization
+
+The remaining instructions apply only to requested reorganization of Markdown developer guides.
 
 Reorganize the documentation for the topic or directory requested by the user.
 

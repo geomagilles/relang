@@ -158,6 +158,9 @@ When refactoring, apply these Java idioms for GraalVM Truffle:
 
 ## Verification Checklist
 
+- [ ] Compare affected conformance cases before and after the change, including diagnostics and effect order.
+- [ ] For changes to evaluation or saved state, use `durability` to compare restart traces and supported old snapshots.
+
 - [ ] No compilation errors: `./gradlew build`
 - [ ] All tests pass: `./gradlew test`
 - [ ] ANTLR grammar generates correctly: `./gradlew generateGrammarSource`

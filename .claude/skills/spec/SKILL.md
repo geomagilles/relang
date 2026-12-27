@@ -7,6 +7,11 @@ description: Draft a technical specification for a requested ReLang language fea
 
 Create a detailed technical specification for a new feature in the ReLang programming language.
 
+Read `specs/README.md`, the target version's canonical specification and relevant design decisions.
+Separate approved behavior from proposals. Define observable semantics before implementation choices.
+Include acceptance cases with source, inputs, expected values or diagnostic ranges, evaluation order,
+and any command, event and restart traces needed by the shared conformance suite.
+
 ## Process
 
 1. **Review documentation** to understand project standards:
@@ -20,7 +25,8 @@ Create a detailed technical specification for a new feature in the ReLang progra
 3. Identify suspension sites, live operands and how `BytecodeProgram` restores them.
    Review the corresponding polyglot and durable worker tests.
 
-4. **Write specification to `/docs/specs/spec_[feature_name].md`** containing:
+4. **Write the proposal** in the requested location or the applicable repository specification directory.
+   Keep exploratory work outside the normative v0.1 scope. Include the following sections.
    ````markdown
    # Feature: [Name]
 
@@ -65,7 +71,7 @@ Create a detailed technical specification for a new feature in the ReLang progra
     - Summary of the proposed solution
     - Key decisions made (and why)
     - Any questions (only if truly needed)
-    - Ask: "Should I proceed with implementation?"
+    - Stop at the specification unless implementation was requested.
 
 ## Best Practice Defaults
 

@@ -33,6 +33,11 @@ description: Generate user-oriented release notes for a new version
 
 ## Instructions
 
+For release notes, check the compliance matrix and full verification evidence for the target revision.
+Distinguish shipped behavior from planned or partial work. Document user-visible limitations and any
+snapshot or host migration requirements. Report the evidence and gaps separately to the requester.
+For `--draft`, leave verification unclaimed and skip history and evidence collection.
+
 When this command is invoked:
 
 1. **Gather git history** to understand what changed

@@ -7,6 +7,11 @@ description: Write JUnit tests for requested ReLang features, including checkpoi
 
 Create comprehensive tests for the requested feature or code.
 
+Use JUnit for implementation behavior, including frame state and error paths. For observable language
+contracts, reuse fixtures from the `conformance` skill across adapters. For stateful changes consult
+`durability` and distinguish in-memory resume from restoration through the persisted format.
+Run the focused tests and check the report for discovery, skips and failures.
+
 ## ReLang Tests (JUnit 5)
 
 **Location & Naming:**
