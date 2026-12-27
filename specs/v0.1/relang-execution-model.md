@@ -9,10 +9,11 @@ Host operations and testing sketches use text blocks.
 
 ReLang resumes a durable orchestration by restoring its last committed state.
 An action, timer, signal receive or spawned function returns a handle of type
-`*T`. Creating the handle records a command. The explicit expression
-`await t` yields a value of type `T | Failure`. If it suspends, the runtime
-commits the entire batch of commands with the continuation. A resolved
-handle supplies its result in the current transaction.
+`Awaitable<T, *T>`. Creating it records a command. `wait t` yields the
+original primitive handle or its failure. `await t` yields `T | Failure`.
+When either suspends, the runtime commits the entire batch of commands
+with the continuation. An available result adds no transaction boundary.
+A selection can be decided while its members still have pending outcomes.
 
 One execution has at most one active point of control. Inline calls and
 immediate collection lambdas share the caller's continuation. If a body
@@ -145,7 +146,8 @@ code again.
 | `await tasks` | Restore input order, repeated positions and committed outcomes. |
 | Immediate collection lambda suspended directly or in a helper | Restore the input, position, locals, enclosing bindings, expression and call stack. Restore the result prefix, accumulator or cached keys as appropriate. Reuse earlier outcomes, including inputs that settled before their turn. |
 | `concurrency(n)` | Restore creation ordinals, all group memberships and slot owners before dispatch. Preserve reservations across retries and reconciliation. A duplicate result cannot free another slot. |
-| `earliest` / `selected()` | Restore distinct input IDs, first positions, count, predicate captures, committed votes and durable resolution order. Preserve the complete list of matching values and aligned recursive sources when the threshold is met. Distinguish successful `none` from a pending handle. |
+| `wait` / `earliest` | Restore direct winners, distinct inputs, first positions, count, predicate captures and ordered acceptances. Recheck unaccepted candidates on the next event. Distinguish undecided, `none`, `[]` and selected IDs. |
+| `await` after selection | Resume collection of the same handles. Preserve acceptance order, successes and per-item failures even when completions arrive in reverse order. |
 | `catch` | Restore the selected fallback, original failure if bound and any partial expression. Reuse an existing backup request. |
 | Compensation | Restore target and protected IDs, cancellation requests, handlers, correction identities and accumulated errors. Reconcile uncertain sends before another attempt. |
 
@@ -173,7 +175,7 @@ A checkpoint retains enough state to restore the current computation.
 | Execution | Identity, creation time, parent reference, lifecycle status and version metadata |
 | Continuation | Stack, locals, intermediate values and program counter |
 | Observations | Already captured clock values and status reads, logical counters for creation and randomness |
-| Awaitables | Identities, creation times, saved inputs, states, results or failures, durable resolution order, composite branch references and decisions, selection captures, votes and source identities |
+| Awaitables | Identities, creation times, saved inputs, states, results or failures, durable resolution order, composite branch references and decisions, selection captures, ordered acceptances, direct winner identities and collection progress |
 | Action dispatch | Group limits, action creation ordinals, memberships, occupied slots and withdrawals |
 | Events and timers | Queued events and processing order, absolute deadlines, accepted signal IDs, buffered messages and pending receives |
 | Compensation | Persistent handler associations and data, original failure, target order, protected winners, cancellation and correction progress |

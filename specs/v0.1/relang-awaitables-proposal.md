@@ -1,6 +1,6 @@
 # ReLang awaitables
 
-An awaitable is a first-class handle to a pending or resolved operation. Its full type is `Awaitable<T, S>`. The short form `*T` hides the source type `S`. Explicitly awaiting it produces a value of type `T | Failure`. See the [canonical draft](relang-spec-v0.1-canonique.md) and [failure model](relang-failures-proposal.md).
+An awaitable is a first-class handle to a pending or resolved operation. Its full type is `Awaitable<T, S>`. The short form `*T` hides the source type `S`. With the full type, `wait` gives `!S` for the direct selection. With either type, `await` gives `!T` for the outcome. See the [canonical draft](relang-spec-v0.1-canonique.md) and [failure model](relang-failures-proposal.md).
 
 ## 1. Creation
 
@@ -27,7 +27,7 @@ match result {
 }
 ```
 
-To propagate a failure unchanged, use `await request catch return`. A repeated await observes the same recorded outcome. At an unresolved await the runtime checkpoints before suspension. [Lifecycle](relang-lifecycle-proposal.md) describes the ordering of status reads, resolution and recovery.
+Use `await request catch return` to propagate failure. With an inferred primitive handle, `wait request catch return` returns the handle itself on success. Both handlers exit the enclosing function on failure. A repeated observation uses the recorded decision. Either prefix can suspend, committing queued commands with the continuation. [Lifecycle](relang-lifecycle-proposal.md) describes the ordering of status reads, resolution and recovery.
 
 ## 3. Coordination
 
@@ -45,7 +45,7 @@ let joined = t1 and t2 and t3
 let (a & b & c) = await joined catch return
 ```
 
-The result follows [tuple rules](relang-tuples-proposal.md). With inferred primitive handles, `joined.selected()` gives `(t1 & t2 & t3)` on success and `none` otherwise. The first failure resolves the composite as `AndFailed` with that failure in `cause`. Pending siblings can still start or finish and may satisfy another expression that shares them. The original handles expose their outcomes once each sibling settles.
+The result follows [tuple rules](relang-tuples-proposal.md). `wait joined` gives `(t1 & t2 & t3)` on success and the recorded `AndFailed` otherwise. The first failure resolves the composite as `AndFailed` with that failure in `cause`. Pending siblings can still start or finish and may satisfy another expression that shares them. The original handles expose their outcomes once each sibling settles.
 
 ### 3.2 Racing operands
 
@@ -58,7 +58,17 @@ match await raced {
 }
 ```
 
-A winner fixes the composite result. Pending losers can still start or finish. Call `raced.cancel()` after the wait to request cancellation. They can still succeed. If both operands have the same success type, the value does not identify its source. For primitive requests whose sources are visible, `raced.selected() == primary` identifies a primary success. If both fail, the race yields `OrFailed` and `raced.selected()` is `none`.
+A winner fixes the composite result. Pending losers can still start or finish. Call `raced.cancel()` after the wait to request cancellation. They can still succeed. If both operands have the same success type, the value does not identify its source. Use `wait raced` to identify the winner before reading the value.
+
+```relang statements
+let winner = wait raced catch return
+let usedFallback = winner == fallback
+let data = await winner catch return
+```
+
+If both providers fail, the first handler returns the race's `OrFailed`
+immediately. `await (wait raced) catch return` propagates that same failure.
+A successful provider already has its data. Reading it adds no suspension.
 
 ### 3.3 Identity and metadata
 
@@ -79,11 +89,11 @@ let separate = x != y       // true, two compositions
 fn identify(t: *Timestamp): String = t.id
 ```
 
-`selected()` reads the successful sources recursively without waiting. For `a or (b and (c or d))` the possibilities on success are `a`, `(b & c)` and `(b & d)`. The [source type](design-decisions.md#adr-410--type-awaitables-by-result-and-source) must be visible to call the method. An annotation such as `*Timestamp` hides it while preserving identity and status. Retain the original handles to inspect branches individually. An aggregate failure carries its [causes](relang-failures-proposal.md#23-composite-causes).
+For `a or (b and (c or d))`, `wait` yields `a`, the original join handle or the outer failure. Keep the inner race to identify C or D. A `*Timestamp` annotation hides the [source type](design-decisions.md#adr-410--type-awaitables-by-result-and-source), so `wait` on that alias is a static error. The alias still supports `await`, status reads and identity comparison. A new race has its own source contract even when its operands hide theirs. An aggregate failure carries its [causes](relang-failures-proposal.md#23-composite-causes).
 
 ### 3.4 Selecting from a list
 
-Use `await tasks` to collect every outcome in input order. Use `earliest` to request a specific number of qualifying successes in durable order. These operations can share the same requests.
+Use `await tasks` to collect every outcome in input order. Use `earliest` to request a specific number of successes or predicate matches. These operations can share the same requests.
 
 ```relang statements
 let tasks = [a, a, b]
@@ -91,31 +101,40 @@ let first = tasks.earliest(1)
 let all = tasks.earliest()
 let chronological = await all catch return
 let preview = await first catch return
-let sources = first.selected()
+let sources = wait first catch return
 let positional = await tasks
 ```
 
-If B fails first, `all` immediately decides `none`. Both `chronological` and `all.selected()` are `none`. The separate `first` selection keeps waiting. If A then succeeds, `preview` is `[valueA]`, `sources` is `[a]` and `positional` is `[valueA, valueA, failureB]`.
+If B fails first, `all` immediately decides `none`. Both `chronological` and `wait all` are `none`. The separate `first` selection keeps waiting. If A then succeeds, `preview` is `[valueA]`, `sources` is `[a]` and `positional` is `[valueA, valueA, failureB]`.
 
-A repeated handle counts once towards a threshold. Omit the count to require all distinct handles to succeed. Every form yields the requested number of values or `none` as soon as the threshold becomes impossible. Zero selects an empty list. A negative count or one above the distinct size panics at construction.
+A repeated handle counts once towards a threshold. Omit the count to require all distinct handles to qualify. The default counts successes and signals a shortfall as soon as it is certain. A custom predicate can change its answer on a later event, so a shortfall waits for the final pass with all inputs resolved. Zero selects an empty list. A negative count or one above the distinct size panics at construction.
 
-To race two approvals against a deadline, build both handles before waiting. Here three distinct primitive review requests retain their inferred source type.
+To race two approvals against a deadline, build both handles before waiting. Here the caller has three distinct review requests.
 
 ```relang statements
 let quorum = reviews.earliest(2) { it.data()?.approved ?? false }
 let deadline = timer(24h)
 let race = quorum or deadline
-let result = await race catch return
-if race.selected() == deadline {
+let winner = wait race catch return
+if winner == deadline {
     return "escalate"
 }
-if result == none {
+let handles = wait quorum catch return
+if handles == none {
     return "impossible"
 }
 return "approved"
 ```
 
-The predicate inspects only successful reviews. A second decline or failure makes two approvals impossible, so the quorum can win the race with `none`. Two matches give two approvals and the corresponding sources in durable completion order. A timer win selects the timer itself. See the [complete example and recovery rules](design-decisions.md#adr-411--compose-temporal-selections-with-earliest).
+The predicate runs at construction and after each event on all unaccepted handles, including pending and failed reviews. Retain the first approval of each identity. A second decline leaves the selection open while the third reviewer is pending. A final shortfall can win the race with `quorum` as the direct winner and `none` as its payload. See the [complete example and recovery rules](design-decisions.md#adr-411--compose-temporal-selections-with-earliest).
+
+```relang statements
+let selection = tasks.earliest(2) { not it.isResolved() }
+let chosen = wait selection catch return
+let collected = await selection catch return
+```
+
+When the predicate selects two pending operations, `chosen` is available before `collected`. The latter preserves acceptance order even if the second operation finishes first. If one fails, its failure stays in the corresponding list position. The outer `catch return` sees a successful list. See [the two stages of collection](design-decisions.md#adr-413--wait-for-handles-and-await-their-outcomes).
 
 Selection preserves queued and active work. To stop listening after the first approval, explicitly cancel the remaining receive before the next suspension.
 
@@ -230,4 +249,4 @@ A separate booking has its own group. A limit on the original bookings does not 
 
 ## 7. Summary
 
-A handle preserves operation identity within its execution. Use `await` to observe the outcome, `catch return` to propagate failure, `and` for fixed products, `or` for first success, `earliest` for temporal selection and `selected()` for successful sources.
+A handle preserves operation identity within its execution. Use `await` to observe the outcome, `catch return` to propagate failure, `and` for fixed products, `or` for first success, `earliest` for temporal selection and `wait` for direct handles.

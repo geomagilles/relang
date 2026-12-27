@@ -177,13 +177,13 @@ let chronological = await tasks.earliest() catch return
 let positional = await tasks
 ```
 
-Assume at least ten distinct requests. The first wait yields the first ten successes in durable order or `none` if ten become impossible. The second requires every distinct request to succeed. A single failure makes it resolve to `none`. The third gives one outcome per input position, including repeated aliases and failures. Keep the selection handle to read its aligned [sources](relang-awaitables-proposal.md#34-selecting-from-a-list).
+Assume at least ten distinct requests. The first wait yields the first ten successes in durable order or `none` if ten become impossible. The second requires every distinct request to succeed. A single failure makes it resolve to `none`. The third gives one outcome per input position, including repeated aliases and failures. Use `wait` on the selection for its aligned [handles](relang-awaitables-proposal.md#34-selecting-from-a-list).
 
 If only the outcomes matter, `await urls.map { http.get(it) }` preserves every input position. The mapping queues one request per URL before the wait. Runtime quotas can delay physical dispatch.
 
 For a fixed number of handles, use the binary [coordination operators](relang-awaitables-proposal.md). The `and` result is a product and the `or` result is a union. Neither operator takes a list argument. No form cancels the remaining handles. Use `tasks.cancel()`.
 
-Selection visits resolutions in durable order, once per identity. Only successful handles reach the predicate. Stop at the requested number of matches or at impossibility. When testing a threshold, include every untested candidate, even one that has already resolved. `earliest(10)` requires ten distinct successes. Selection alone leaves all pending requests eligible for dispatch under their existing limits.
+`earliest(10)` counts distinct successes in resolution order. With a predicate, `earliest(10) { p(it) }` takes the first ten distinct acceptances, including pending or failed operations if they qualify. Revisit unaccepted handles on every event until the count is met or all candidates resolve. `wait` returns the direct handles and `await` collects `[!T]` in acceptance order. Both yield `none` on a shortfall. Selection leaves pending requests eligible for dispatch under their existing limits.
 
 To request [compensation](relang-spec-v0.1-canonique.md#69-explicit-compensation) on registered effects, use `tasks.compensate()` directly. The call requests cancellation of pending targets before waiting and can correct independent successes in parallel.
 

@@ -34,10 +34,11 @@ format must preserve their meaning across serialization.
      composite and ordered branch references in the awaitable table for
      coordination, recovery and recursive cancellation.
 3. Preserve each awaitable's identity, creation time, status, resolution
-   time and result or failure when resolved. Record the durable resolution order
+   time, decision and any available payload or failure. Record the durable resolution order
    separately from timestamps. For `earliest`, save the threshold, distinct
-   inputs and first positions, predicate captures and committed votes. Keep
-   the selected values and recursive sources aligned in durable order.
+   inputs and first positions, predicate captures and ordered acceptances.
+   Preserve direct winner identities and collection progress independently.
+   Align outcomes with selected handles even across a second suspension.
    Distinguish a met threshold (including zero), a successful `none` and
    a pending decision. Restore aliases to the same entry.
    For each [dispatch group](../../relang-spec-v0.1-canonique.md#610-limiting-action-dispatch),

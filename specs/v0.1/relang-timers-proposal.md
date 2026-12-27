@@ -62,21 +62,22 @@ The timer can still fire. The runtime commits its timestamp as the winner. The w
 
 ## 4. Same-type races
 
-The expression `task or timer(d)` combines two `Timestamp` successes into a single `Timestamp` type if `task` is also a `*Timestamp`. A value alone cannot identify its source. Keep the race handle to identify the first success with `race.selected() == deadline`. For two handles of the same type, `earliest(1)` can also select the first success. Here the caller handles the absence of a success explicitly.
+The expression `task or timer(d)` combines two `Timestamp` successes into a single `Timestamp` type if `task` is also a `*Timestamp`. A value alone cannot identify its source. Keep the race handle to identify the first success with `(wait race catch return) == deadline`. For two handles of the same type, `earliest(1)` can also select the first success. Here the caller handles the absence of a success explicitly.
 
 ```relang statements
 let reading = readEventTime()
 let deadline = timer(30s)
 let first = [reading, deadline].earliest(1)
-let timestamps = await first catch return
-if timestamps == none {
+let handles = wait first catch return
+if handles == none {
     return handleBothFailures(reading.failure()!, deadline.failure()!)
 }
-if first.selected()![0] == deadline {
+if handles![0] == deadline {
     reading.cancel()
     return onTimeout()
 }
-return handleReading(timestamps![0])
+let timestamp = await reading catch return
+return handleReading(timestamp)
 ```
 
 A failed reading leaves the timer in contention. A canceled timer leaves the reading in contention. Only two failed inputs produce `none`, which passes through `catch return`. A list decision supplies one timestamp and one original source. Use `or` when total failure should produce `OrFailed`.

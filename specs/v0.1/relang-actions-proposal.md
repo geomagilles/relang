@@ -339,11 +339,12 @@ let primary = http.get(primaryUrl)
 let fallback = http.get(fallbackUrl)
 
 let race = primary or fallback
-let result = await race catch return
-let usedPrimary = race.selected() == primary
+let winner = wait race catch return
+let usedPrimary = winner == primary
+let result = await winner catch return
 ```
 
-A successful race exposes the provider through `selected()`. If both fail, `catch return` propagates `OrFailed`. For a one-element list containing the first success or `none` if both fail, use [`earliest(1)`](relang-awaitables-proposal.md#34-selecting-from-a-list). The other request can still complete after a cancellation request.
+A successful race exposes the provider through `wait`. If both fail, `catch return` propagates `OrFailed`. For a one-element list containing the first success or `none` if both fail, use [`earliest(1)`](relang-awaitables-proposal.md#34-selecting-from-a-list). The other request can still complete after a cancellation request.
 
 ### 11.3 List of Actions
 

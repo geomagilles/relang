@@ -310,7 +310,7 @@ t1 == t2                         // false, two separate operations
 (t1 or t2) == (t1 or t2)         // false, two separate compositions
 ```
 
-A precise handle and its `*T` alias still compare equal. With inferred primitives, `race.selected() == deadline` compares a compatible source handle by identity. An absent, list or product alternative compares unequal to the timer. This does not allow structural comparison of collections containing handles. See [recursive selection](design-decisions.md#adr-412--inspect-recursive-sources-with-selected). Comparing two fresh calls is always false. To compare results, await both handles.
+A precise handle and its `*T` alias still compare equal. After `let winner = wait race catch return`, `winner == deadline` compares a compatible handle alternative by identity. If the quorum won with `none` as its payload, the winner is still the quorum handle. This does not allow structural comparison of collections containing handles. See [direct selection](design-decisions.md#adr-412--select-direct-operands-of-nested-compositions). Comparing two fresh calls is always false. To compare results, await both handles.
 
 ```relang statements
 let u1 = await t1 catch return

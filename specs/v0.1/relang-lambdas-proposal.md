@@ -3,7 +3,7 @@
 ## 1. Overview
 
 Supply lambdas directly to built-in operations. Ordinary collection calls invoke
-them during traversal. `earliest` retains a predicate for successful candidates. `compensateWith` registers a handler for a later explicit
+them during traversal. `earliest` retains a predicate for unaccepted handles. `compensateWith` registers a handler for a later explicit
 compensation call. User code cannot store a lambda, return it as a value or
 pass it to a user-defined function.
 
@@ -185,12 +185,12 @@ without captures. See [ADR 9.1b](design-decisions.md#adr-91b--share-enclosing-bi
 ### 6.4 Immediate and deferred invocation
 
 An ordinary collection traversal runs its lambda during the call. A
-selection predicate reads only stable data. Snapshot a changing threshold
-before the selection.
+selection predicate can read captured handles at each event. Snapshot a
+mutable threshold before the selection.
 
 ```relang statements
 let cutoff = threshold
-let approvals = reviews.earliest(2) { it.data()!.score >= cutoff }
+let approvals = reviews.earliest(2) { it.data() != none and it.data()!.score >= cutoff }
 ```
 
 A [compensation handler](relang-spec-v0.1-canonique.md#69-explicit-compensation)
@@ -214,7 +214,7 @@ enclosing function. It never registers a deferred handler.
 
 ## 7. Built-in Operations
 
-An ordinary collection traversal visits input positions from first to last and invokes its lambda exactly once per visited position. Each invocation must return before the next begins. A panic stops the traversal and terminates the execution. `any`, `all` and `find` stop on a decisive result. `earliest` visits distinct candidates in durable resolution order and tests only successful ones. It stops when the threshold is met or becomes impossible. See the [stopping rules](relang-collections-proposal.md#4-transformations) and [checkpoint rules](relang-collections-proposal.md#10-durability).
+An ordinary collection traversal visits input positions from first to last and invokes its lambda exactly once per visited position. Each invocation must return before the next begins. A panic stops the traversal and terminates the execution. `any`, `all` and `find` stop on a decisive result. `earliest` with a predicate visits unaccepted candidates at construction and after each event while open. It preserves first acceptances and stops on a full selection or a final shortfall. See the [stopping rules](relang-collections-proposal.md#4-transformations) and [checkpoint rules](relang-collections-proposal.md#10-durability).
 
 ### 7.1 Transformation
 
@@ -273,13 +273,13 @@ users.groupBy { it.department }
 
 ### 7.6 Waiting
 
-`earliest` builds a handle with an optional predicate. It saves immutable captures at construction so a vote can be evaluated after the enclosing helper returns.
+`earliest` builds a handle with an optional predicate. It saves immutable captures at construction so candidates can be evaluated after the enclosing helper returns.
 
 ```relang statements
 let approvals = reviews.earliest(2) { it.data()?.approved ?? false }
 ```
 
-A selection predicate can further restrict successes. Failed or effectively canceled inputs never reach it. It must be pure, deterministic and non-suspending, and may capture only immutable data. Calling `concurrency(n)` changes dispatch policy and is forbidden in a predicate. Use `reviews.concurrency(3).earliest(2) { it.data()?.approved ?? false }` to configure external review requests before selection. The compiler checks named functions the predicate calls. See the [canonical rules](relang-spec-v0.1-canonique.md#68-selecting-from-a-list).
+The predicate receives pending, successful, failed and canceled handles. It must be pure, deterministic and non-suspending. Both `wait` and `await` are forbidden. Capture only immutable values. A captured handle retains its identity and exposes the current event snapshot. False can become true on a later pass. Accepted candidates keep their positions permanently. A shortfall is final once every input has resolved. Calling `concurrency(n)` changes dispatch policy and is forbidden in a predicate. Use `reviews.concurrency(3).earliest(2) { it.data()?.approved ?? false }` to configure external review requests before selection. The compiler checks named functions the predicate calls. See the [canonical rules](relang-spec-v0.1-canonique.md#68-selecting-from-a-list).
 
 ### 7.7 Iteration
 
@@ -442,7 +442,7 @@ already have returned. See [ADR 9.1a](design-decisions.md#adr-91a--let-return-in
 | Scope access | Immediate collection lambdas share enclosing bindings. Deferred callbacks have separate capture rules. | **No** (closed) |
 | `spawn` target | No | Yes, with transferable inputs and results |
 | Recursion | No | Yes |
-| Direct `await` in body | Allowed in immediate collection lambdas | Yes |
+| Direct `wait` or `await` in body | Allowed in immediate collection lambdas | Yes |
 | Explicit `return` | Exits the enclosing `fn` in immediate collection lambdas. Forbidden across a deferred boundary. | Exits this function |
 | Use case | Inline with built-ins | Reusable logic |
 

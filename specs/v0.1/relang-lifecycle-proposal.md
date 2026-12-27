@@ -7,10 +7,10 @@ An awaitable has one owner execution. The [execution model](relang-execution-mod
 | State | `isResolved()` | `isSucceeded()` | `isFailed()` | Result of `await t` |
 |---|---|---|---|---|
 | `Pending` | false | false | false | Suspend until resolution |
-| `Succeeded` | true | true | false | Stored success value |
+| `Succeeded` | true | true | false | Collect the committed selection, waiting for pending members if necessary |
 | `Failed` | true | false | true | Stored `Failure` |
 
-A pending handle can reach one terminal state. The runtime commits the transition, result and resolution timestamp with the resulting workflow state. Later deliveries cannot replace a terminal result. A pending action with an uncertain external outcome keeps its handle while the runtime reconciles that outcome.
+A pending handle can reach one terminal state. The runtime commits the decision, its value or selected identities and the resolution timestamp with the resulting workflow state. Later deliveries cannot replace a terminal result. A pending action with an uncertain external outcome keeps its handle while the runtime reconciles that outcome.
 
 ## 2. Read-only inspection
 
@@ -29,10 +29,10 @@ Any `*T`, including a composite, also exposes immutable `t.id: String` and `t.cr
 
 - An action [waiting for a dispatch slot](relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) is pending. Its `createdAt` stays fixed when it gets a slot.
 - `resolvedAt()` returns `none` while pending. Two handles can share a timestamp, so it does not define completion order.
-- `data()` returns the success value on success and `none` otherwise. A successful optional result can itself be `none`. Use `isSucceeded()` to distinguish that case.
+- `data()` returns the success value when available and `none` otherwise. Even on success, the payload may be absent or still being collected.
 - `failure()` returns the recorded failure only in the failed state and `none` otherwise.
 
-With a visible source type, `t: Awaitable<T, S>` also supports `t.selected() -> S?`. This local read returns `none` while pending or failed. On success it returns the [recursive selection](design-decisions.md#adr-412--inspect-recursive-sources-with-selected). Every `earliest` form succeeds with `none` when its threshold becomes impossible. A pending selection also has no sources. Check `isResolved()` to distinguish the two.
+For `t: Awaitable<T, S>`, `wait t` can suspend until a decision exists. It returns the [direct selection](design-decisions.md#adr-412--select-direct-operands-of-nested-compositions) or the recorded failure. A successful selection can return `none` for an unmet threshold or a list of accepted handles. Some members can still be pending. `isResolved()` describes the decision, while `await t` waits for the payload too. This distinction also applies to a race or join containing the selection.
 
 ## 3. Ordering reads and recovery
 
@@ -75,4 +75,4 @@ Use `f.meta.id` to look up runtime diagnostics. Matching a language failure requ
 
 ## 6. Summary
 
-Use `await` to consume a result and status reads to inspect it. Checkpoints preserve committed observations, handle references and terminal outcomes. A later read can see progress without changing a previous branch decision.
+Use `wait` to identify selected handles, `await` to collect their outcomes and status reads for a nonblocking snapshot. Checkpoints preserve committed observations, handle references and terminal outcomes. A later read can see progress without changing a previous branch decision.

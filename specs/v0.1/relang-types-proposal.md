@@ -81,7 +81,7 @@ An exhaustive `match` must cover every remaining alternative. A wildcard covers 
 
 ### 4.3 Race results
 
-Given two requests for `T`, `await (a or b)` has type `T | Failure`. The result carries no branch index. With inferred primitive handles, `let race = a or b` retains the source type. After a successful wait, `race.selected() == a` identifies the provider. If both fail, `await race` yields `OrFailed` and `race.selected()` yields `none`. If the winning source must travel with the value, have each branch return a distinct record before composing the handles.
+Given two requests for `T`, `await (a or b)` has type `T | Failure`. The result carries no branch index. With `let race = a or b`, `wait race` has type `!*T`. Compare the winner with `a` or `b` after handling failure. If both fail, `await race` and `wait race` yield the same `OrFailed`. If the winning source must travel with the value, have each branch return a distinct record before composing the handles.
 
 ```relang program
 type Primary { response: HttpResponse }
@@ -115,9 +115,9 @@ fn sameOperation(a: *Timestamp, b: *Timestamp): Bool {
 }
 ```
 
-The full type `Awaitable<T, S>` adds a statically known source type. Its read-only `selected()` method returns `S?`. A primitive producing `T` infers `Awaitable<T, *T>`. For `a: Awaitable<A, P>` and `b: Awaitable<B, Q>`, a join has type `Awaitable<A & B, P & Q>` and a race has type `Awaitable<A | B, P | Q>`.
+The full type `Awaitable<T, S>` pairs the success type `T` with a direct selection `S`. For `h` of that type, `wait h` yields `!S` and `await h` yields `!T`. A primitive producing `T` infers `Awaitable<T, *T>`. With `a: *A` and `b: *B`, a join has type `Awaitable<A & B, *A & *B>` and a race has type `Awaitable<A | B, *A | *B>`. Any `earliest` form on `[*T]` has type `Awaitable<[!T]?, [*T]?>`.
 
-A binding or signature using `*T` hides `S`. Calling `selected()` through that binding is a static error. Inference and explicit full signatures can preserve the source contract. See [ADR 4.10](design-decisions.md#adr-410--type-awaitables-by-result-and-source). Keep the original handles to inspect unsuccessful branches.
+A binding or signature using `*T` hides `S`. Applying `wait` to that binding is a static error. Inference and explicit full signatures can preserve the source contract. See [ADR 4.10](design-decisions.md#adr-410--type-awaitables-by-result-and-source). Keep the original handles to inspect unsuccessful branches.
 
 ## 5. Structural equality
 

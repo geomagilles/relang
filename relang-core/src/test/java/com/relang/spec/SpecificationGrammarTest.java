@@ -183,6 +183,26 @@ class SpecificationGrammarTest {
     }
 
     @Test
+    void groupWaitWithCoordinationBeforePropagation() {
+        var race = statements("wait a or b and c catch return").statement(0).expr();
+        assertEquals("wait", race.prefixExpr().WAIT().getText());
+        assertEquals("aorbandc", race.prefixExpr().prefixExpr().coalesce().getText());
+        assertEquals("return", race.catchClause(0).RETURN().getText());
+
+        var nested = statements("await wait tasks.earliest(2) { not it.isResolved() } catch return")
+                .statement(0).expr();
+        assertEquals("await", nested.prefixExpr().AWAIT().getText());
+        assertEquals("wait", nested.prefixExpr().prefixExpr().WAIT().getText());
+        assertEquals("tasks.earliest(2){notit.isResolved()}",
+                nested.prefixExpr().prefixExpr().prefixExpr().coalesce().getText());
+        assertEquals("catchreturn", nested.catchClause(0).getText());
+        assertEquals(1, statements("await (wait race) catch return").statement().size());
+        for (var body : List.of("task.wait()", "task?.wait()", "try wait task", "wait task catch return value")) {
+            checkSyntax("fn bad() { " + body + " }", "reject");
+        }
+    }
+
+    @Test
     void parseCatchAsOneExpressionWithOrderedAlternatives() {
         for (var fallback : List.of("return", "default", "none", "guest()", "{ f -> recover(f) }",
                 "{ f -> return booking.compensate(f) }", "{ \"error\": true }")) {
@@ -261,7 +281,7 @@ class SpecificationGrammarTest {
     @Test
     void parseSelectionBeforeAwaitAndCatch() {
         for (var source : List.of("await tasks", "await tasks.earliest()", "tasks.earliest(2)",
-                "tasks.earliest { it.isSucceeded() }", "quorum.selected() == deadline",
+                "tasks.earliest { it.isSucceeded() }", "(wait race catch return) == deadline",
                 "tasks.earliest(2) { it.isSucceeded() } or timer(24h)")) {
             assertEquals(1, statements(source).statement().size(), source);
         }
@@ -292,8 +312,15 @@ class SpecificationGrammarTest {
         checkSyntax("""
                 fn race(a: Awaitable<A, *A>, b: Awaitable<B, *B>,
                         c: Awaitable<C, *C>, d: Awaitable<D, *D>):
-                        Awaitable<A | (B & (C | D)), *A | (*B & (*C | *D))> {
+                        Awaitable<A | (B & (C | D)), *A | *(B & (C | D))> {
                     return a or (b and (c or d))
+                }
+                """, "program");
+        checkSyntax("""
+                fn inspect(tasks: [*Review]): ![!Review]? {
+                    let selection: Awaitable<[!Review]?, [*Review]?> = tasks.earliest(2)
+                    let handles: ![*Review]? = wait selection
+                    return await handles
                 }
                 """, "program");
         for (var type : List.of("Awaitable", "Awaitable<T>", "Awaitable<T, S, U>")) {

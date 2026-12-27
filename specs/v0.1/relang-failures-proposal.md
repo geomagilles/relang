@@ -269,6 +269,12 @@ the failure against the nearest enclosing `fn`. The returning branch
 contributes no value to the operation. A named helper returns to the iteration that
 called it. A deferred handler cannot exit its defining function.
 
+`wait race catch return` and `await race catch return` both exit the
+enclosing function on total failure, preserving the original `OrFailed`.
+On success the first expression supplies a handle and the second supplies
+its outcome. `await (wait race)` alone keeps failure as a value. See
+[ADR 3b.4](design-decisions.md#adr-3b4--preserve-early-return-across-wait-and-await).
+
 In `status`, the binding has the same behavior as this match.
 
 ```relang statements
@@ -284,7 +290,7 @@ exits the enclosing function. `default` is an ordinary binding. A call such
 as `catch readCachedStatus(url)` runs only on failure. Combine the continuing
 alternatives as for a `match`. A failure from the fallback passes to the next
 handler in source order. The fallback can suspend under the enclosing rules.
-See [Core §6.2](relang-spec-v0.1-canonique.md#62-await-and-propagation).
+See [Core §6.2](relang-spec-v0.1-canonique.md#62-wait-await-and-propagation).
 
 Local invariant violations produce no `Failure`. A panic bypasses every
 form of `catch`. Use [safe operators](relang-operators-proposal.md#23-safe-arithmetic)
@@ -343,12 +349,12 @@ If one branch succeeds:
 2. queued and active losers may still satisfy other expressions,
 3. later loser outcomes do not alter the language result.
 
-When the source type is visible, `race.selected()` exposes the recursive
-sources of that success. Any [`earliest` selection](relang-spec-v0.1-canonique.md#68-selecting-from-a-list)
-can win with `none` as soon as its threshold becomes impossible. A failed
-candidate contributes neither a value nor a source. Its failure remains
-available through the original handle and through a positional list wait.
-Impossibility introduces no new failure variant.
+With a visible source type, `wait race` returns the direct winning handle
+or the same `OrFailed` as `await race`. An [`earliest` selection](relang-spec-v0.1-canonique.md#68-selecting-from-a-list)
+can win with `none` as its payload. The default counts successes. A
+predicate can accept a failed or pending candidate. A selected failure
+appears in its list position when collected. Neither a shortfall nor
+an individual failure in a list triggers an outer `catch`.
 
 A timer that wins produces its `Timestamp`. An earlier failed branch cannot
 win a first-success race. If the task and timer both fail the result is

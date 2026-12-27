@@ -17,7 +17,7 @@ package com.relang.spec;
         if (_input.index() == 0 || !sameLine()) return true;
         if (_input.index() > 1 && _input.LA(-1) == RETURN && _input.LA(-2) == CATCH) return false;
         return !"try".equals(_input.LT(-1).getText())
-                || (_input.LA(1) != AWAIT && _input.LA(1) != ID);
+                || (_input.LA(1) != AWAIT && _input.LA(1) != WAIT && _input.LA(1) != ID);
     }
 }
 
@@ -62,9 +62,9 @@ conditionArm: expr '->' branch ','? ;
 branch      : block | returnStmt | 'break' | 'continue' | expr ;
 returnStmt  : RETURN ({sameLine()}? expr)? ;
 
-// Apply handlers left to right, after the whole awaited expression (§10.2).
+// Apply handlers left to right, after the whole prefix expression (§10.2).
 expr        : prefixExpr catchClause* ;
-prefixExpr  : AWAIT prefixExpr | coalesce ;
+prefixExpr  : (AWAIT | WAIT) prefixExpr | coalesce ;
 catchClause : CATCH (RETURN | handler | prefixExpr) ;
 handler     : '{' ID '->' statement+ '}' ;
 coalesce    : disjunction ('??' coalesce)? ;
@@ -108,6 +108,7 @@ literal     : scalar | INTERPOLATED_STRING ;
 scalar      : INT | FLOAT | DURATION | BYTES | STRING | 'true' | 'false' | 'none' | 'unit' ;
 
 AWAIT    : 'await' ;
+WAIT     : 'wait' ;
 CATCH    : 'catch' ;
 RETURN   : 'return' ;
 // Reject the removed cast spelling before it can become "as" followed by "!T".

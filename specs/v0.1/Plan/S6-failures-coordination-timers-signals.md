@@ -12,7 +12,7 @@ IN:
 - local `catch` recovery and inline failure propagation.
 - explicit compensation of registered effects and durable correction state.
 - `and`/`or` awaitables.
-- selection of qualifying successes in durable resolution order and composite failure causes in operand order.
+- direct handle selection with `wait`, outcome collection with `await` and composite failure causes in operand order.
 - `timer(...)`, `receive<T>()`.
 - `concurrency(n)` on lists of handles with simulated external actions.
 
@@ -43,10 +43,11 @@ OUT:
    - Resolve `and` as `AndFailed` when a branch fails.
    - Resolve `or` with the first success or `OrFailed` when all branches fail.
    - Preserve pending operands, including queued actions. Implement explicit `cancel()` through the composite graph.
-   - Infer `Awaitable<T, S>` and reject `selected()` after an explicit `*T` annotation hides the source contract.
+   - Infer `Awaitable<T, S>` with direct operands. Reject `wait` after a `*T` annotation hides the source. Keep `await` valid.
+   - Implement `wait h` as `!S` and `await h` as `!T`. Check `await (wait h)` including stored failures, products and optional selections. Preserve `catch return` as an early function exit with the original failure.
    - Implement `await tasks` in input order and `earliest` with [identity, order and threshold rules](../relang-spec-v0.1-canonique.md#68-selecting-from-a-list).
-   - Test only successful candidates. Resolve with the full number of matches or `none` as soon as the threshold becomes impossible.
-   - Restore recursive `selected()` results and distinguish an empty list from `none` and a pending decision without sorting timestamps.
+   - Count successes by default, resolving a shortfall as soon as certain. With a predicate evaluate every unaccepted handle at construction and per event. Record each first acceptance and decide shortfall after the final pass.
+   - Restore direct winners and distinguish a pending decision, `[]` and `none`. Resume pending collection after selection. Preserve acceptance order and keep item failures in their positions.
    - Apply [`concurrency(n)`](../relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) to distinct uncommitted external actions through the whole graph. Preserve list positions and source visibility.
    - Require a positive `Int` before changing policy. Commit all intents. Select the earliest created eligible action, reserve every applicable slot atomically and skip blocked actions. Keep timers, receives and children independent.
    - Release all reservations once on terminal resolution. Refill after evaluating the wait and any resumed cancellations. Restore every group across a restart.
@@ -92,7 +93,8 @@ OUT:
 - Check empty and committed lists with zero, negative and oversized positive limits. Only nonpositive limits panic. Verify creation order across reversed lists, aliases, overlapping composites and repeated limits.
 - Run the [R4 restart scenarios](Governance/03-golden-resume-tests.md). Check a quorum above the limit, explicit cancellation before refill, a failed action, alias reuse and pending losers. Verify mixed lists exclude previously committed actions from a new group.
 - Compare `!T?`, `!*T`, `*!T` and explicit unions. Test returning a failure, local recovery, successful absence and a panic bypassing `catch`.
-- Verify that `catch return` alone never runs a handler. Restore a suspended fallback without starting it again.
+- Compare `wait h` and `await h` for primitives, nested joins, races and selections. Restore a selection of pending requests, then collect a late success and an item failure in acceptance order.
+- Verify that `catch return` exits the enclosing function with the original failure and never starts compensation. Restore a suspended fallback without starting it again.
 - Exercise failed joins, shared winners, aliases, late successes and nested errors in the [restart scenarios](Governance/03-golden-resume-tests.md).
 
 - Panic on absent unwrap, failed `as` conversion, invalid list access and [integer arithmetic errors](../relang-operators-proposal.md#integer-boundaries). Check that each safe form returns `none` and still evaluates every operand.

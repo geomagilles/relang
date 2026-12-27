@@ -174,7 +174,7 @@ A Boolean and a handle cannot be combined. Handles may have different success ty
 
 ## 5. Coordination Operators
 
-For awaitable types only. The table shows result-only annotations. When both operands retain their source types `P` and `Q`, inference gives `Awaitable<A & B, P & Q>` for a join and `Awaitable<A | B, P | Q>` for a race.
+For awaitable types only. The table shows result-only annotations. For `*A` and `*B` operands, inference gives `Awaitable<A & B, *A & *B>` for a join and `Awaitable<A | B, *A | *B>` for a race.
 
 | Operator | Description | Result Type |
 |----------|-------------|-------------|
@@ -186,7 +186,7 @@ let both: *(User & Orders) = getUser() and getOrders()
 let any: *(Primary | Fallback) = tryPrimary() or tryFallback()
 ```
 
-The first success wins a race. If every branch fails, the result of `await` is `OrFailed`. A timer winning the race is a successful `Timestamp`, distinct from aggregate failure. [Union normalization](relang-types-proposal.md#42-union-normalization) keeps just one copy of each alternative. For two `*T` operands, `or` returns `*T` with no branch tag. Neither operator cancels the operands it leaves pending. For primitive operands with inferred types, `race.selected()` identifies the successful source. To compose a threshold with either operator, use [`earliest(k)`](relang-awaitables-proposal.md#34-selecting-from-a-list).
+The first success wins a race. If every branch fails, the result of `await` is `OrFailed`. A timer winning the race is a successful `Timestamp`, distinct from aggregate failure. [Union normalization](relang-types-proposal.md#42-union-normalization) keeps just one copy of each alternative. For two `*T` operands, `or` returns `*T` with no branch tag. Neither operator cancels the operands it leaves pending. `wait race` returns the direct winning operand or the same `OrFailed` as `await race`. To compose a threshold with either operator, use [`earliest(k)`](relang-awaitables-proposal.md#34-selecting-from-a-list).
 
 ---
 
@@ -464,10 +464,10 @@ The expression grammar uses the following order, highest first. A token has the 
 | 11 | `and` | Chain | Boolean conjunction or coordination |
 | 12 | `or` | Chain | Boolean disjunction or race |
 | 13 | `??` | Right | Default value |
-| 14 | `await` | Right | Await resolution |
+| 14 | `wait`, `await` | Right | Select direct handles or collect outcomes |
 | 15 | `catch` | Left | Recover locally or propagate with `catch return` |
 
-Grouping never depends on operand types. Evaluate a Boolean chain left to right with short-circuiting. For handles, a chain of the same operator forms one composite. Parenthesized subcompositions and bound intermediates keep their own identities and failure trees. Postfix steps chain in source order before `await`. The draft uses the groupings proposed in [ADR 12.2](design-decisions.md#adr-122--parse-the-new-operators-without-type-directed-regrouping).
+Grouping never depends on operand types. Evaluate a Boolean chain left to right with short-circuiting. For handles, a chain of the same operator forms one composite. Parenthesized subcompositions and bound intermediates keep their own identities and failure trees. Postfix steps chain in source order before `wait` and `await`. The draft uses the groupings proposed in [ADR 12.2](design-decisions.md#adr-122--parse-the-new-operators-without-type-directed-regrouping).
 
 In types, apply `*` and `!` from right to left before `?`, then `&` and `|`. `!A & B` means `(!A) & B`. Write `!(A & B)` to make the entire product fallible. In expressions, `&` separates components of a parenthesized tuple.
 
@@ -481,6 +481,8 @@ a and b or c        // (a and b) or c for both Bool and handles
 a?.b + c            // (a?.b) + c, grouping only, check optionality separately
 x as Float + 1      // (x as Float) + 1 for x: Int
 user?.name ?? "?"   // (user?.name) ?? "?"
+wait a or b catch return   // (wait (a or b)) catch return
+await wait race            // await (wait race)
 await t1 or t2      // await (t1 or t2)
 await a or b catch return  // (await (a or b)) catch return
 await a catch await b catch c  // ((await a) catch (await b)) catch c

@@ -16,7 +16,7 @@ your conclusions. Assess the writing of the ADRs separately.
 
 ## Review in three passes
 
-The current record spans about 30,300 words and 71 ADRs. Work through every
+The current record spans about 30,700 words and 73 ADRs. Work through every
 batch below before delivering one consolidated review. Do not pause for approval
 between batches or turn each batch into a separate report.
 
@@ -24,7 +24,7 @@ between batches or turn each batch into a separate report.
 
 Read the introduction, both indexes, revision notes, integration status and checklist.
 Build a coverage table from the actual ADR headings and status lines. The
-current baseline has 53 user-validated records, including the deferral in
+current baseline has 55 user-validated records, including the deferral in
 3c.3, and 18 proposals. Adapt the table if the file has changed.
 
 Evaluate the validated design on its own and then with the proposed extensions.
@@ -42,9 +42,9 @@ Revisit dependencies as needed. The last column refers to the scenarios below.
 
 | Batch | Primary ADRs | Count | Focus | Scenarios |
 |---|---|---:|---|---|
-| A | 1, 2, 3a, 3b–3b.3, 3c.1, 3c.3–3c.5 | 11 | Bindings, suspension, failure boundaries and finality | 2, 6 |
+| A | 1, 2, 3a, 3b–3b.4, 3c.1, 3c.3–3c.5 | 12 | Bindings, suspension, failure boundaries and finality | 2, 6 |
 | B | 3c.2–3c.2.6, 10.5, 12.2 | 9 | Optional operations, conversions and parsing | 1 |
-| C | 4.1–4.3, 4.7–4.8, 4.10–4.12, 7.1–7.2, 10.3–10.4 | 12 | Selection, identity, ordering and inferred types | 3, 4 |
+| C | 4.1–4.3, 4.7–4.8, 4.10–4.13, 7.1–7.2, 10.3–10.4 | 13 | Selection, identity, ordering and inferred types | 3, 4 |
 | D | 4.4–4.6, 5.1–5.2, 6.1–6.2, 7.3, 13.2–13.3 | 10 | Ownership, explicit cancellation, causes and delivery | 3, 5, 6 |
 | E | 8.1–8.5, 13.1 | 6 | Mapping, action dispatch, commitment, selection and runtime quotas | 4, 7 |
 | F | 4.9, 4.9a, 9.1–9.3, 15.1–15.2 | 9 | Immediate traversals, captures, purity, control flow and diagnostics | 4, 7 |
@@ -73,8 +73,8 @@ later decision already resolves it. Trace at least these interactions end to end
 - A heterogeneous race affects inferred types, branch identification,
   cancellation and late signal delivery (B, C, D).
 - A `map` returning composite handles can queue several operations per
-  input. Trace the distinct actions admitted by `concurrency`, the sources
-  returned by `selected()` and the effect of explicit cancellation before
+  input. Trace the distinct actions admitted by `concurrency`, the direct handles
+  returned by `wait` and the effect of explicit cancellation before
   refill. Separate group limits from provider quotas (C, D, E, F).
 - Move `catch return` between a nested `map` and a named helper. Check
   which function returns, which requests were already created and whether
@@ -191,8 +191,11 @@ Reuse examples across sections to avoid repetition.
 4. Race two approvals against a deadline. Include a duplicate handle, a
    failed candidate and a case where the quorum becomes impossible. Compare
    `await tasks`, `await tasks.earliest()` and a filtered threshold. Inspect
-   `selected()` on the race and on `a or (b and (c or d))`. Pass the handle
-   through a helper first with `Awaitable<T, S>`, then with `*T`.
+   `wait` on the race and on `a or (b and (c or d))`. Let a predicate
+   accept pending work. Crash before collecting outcomes, then fail one
+   selected request. Contrast item failure with `wait race catch return`
+   after total failure. Pass the handle through a helper first with
+   `Awaitable<T, S>`, then with `*T`.
 5. Share an operand across composites. Cancel an already resolved composite.
    Explain which other work could be affected and how to diagnose it.
 6. Start a background notification. Compare successful and unsuccessful parent
