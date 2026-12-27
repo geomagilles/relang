@@ -158,7 +158,7 @@ for task in tasks {
 }
 ```
 
-[Inline collection lambdas](relang-lambdas-proposal.md#85-no-await-inside-lambdas) cannot be stored or returned. The lambda body cannot contain `await`, but a named function called by a lambda may suspend. A checkpoint preserves its call frame and the enclosing collection operation's progress.
+[Inline collection lambdas](relang-lambdas-proposal.md#85-await-in-map) cannot be stored or returned. A `map` body can suspend directly at `await` or inside a named helper. A checkpoint preserves the current invocation and the enclosing traversal's progress. Later positions wait for this invocation to return.
 
 ## 8. Schema evolution
 

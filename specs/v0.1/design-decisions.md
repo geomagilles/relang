@@ -4,9 +4,9 @@ This record distinguishes two sources of decisions against draft `5695d27`.
 The [integration status](#integration-status) maps each validated decision to
 the v0.1 specification and identifies remaining questions.
 
-- **User-validated** — ADRs 1 through 8.5 record the choices confirmed in
+- **User-validated** — ADRs 1 through 9.1 record the choices confirmed in
   discussion, including the deferral of repair after panic (3c.3).
-- **Proposed by Codex** — [ADRs 9.1 through 15.3](#proposed-decisions) give
+- **Proposed by Codex** — [ADRs 9.1a through 15.3](#proposed-decisions) give
   concrete recommendations for the remaining topics. These proposals have
   not received user approval. Each ADR carries its own status.
 
@@ -34,6 +34,7 @@ discussion, with suffixes to distinguish related choices.
 | [6. Compensation](#6-compensation) | [6.3](#adr-63--register-compensation-on-the-original-handle) · [6.4](#adr-64--preserve-the-original-failure-when-compensating) · [6.5](#adr-65--compensate-successful-effects-throughout-a-composition) · [6.6](#adr-66--preserve-the-winning-path-when-compensating-losers) · [6.7](#adr-67--compensate-in-parallel-and-sequence-calls-explicitly) · [6.8](#adr-68--resume-compensation-under-its-original-identity) |
 | [7. Awaitable metadata and failure causes](#7-awaitable-metadata-and-failure-causes) | [7.1](#adr-71--expose-identity-and-creation-time-on-every-handle) · [7.2](#adr-72--remove-awaitables-from-the-public-interface) · [7.3](#adr-73--preserve-the-causal-structure-of-composite-failures) |
 | [8. Collection concurrency](#8-collection-concurrency) | [8.1](#adr-81--preserve-input-positions-for-mapped-requests) · [8.2](#adr-82--limit-dispatch-across-distinct-actions) · [8.3](#adr-83--refill-slots-after-evaluating-the-wait) · [8.4](#adr-84--freeze-dispatch-limits-at-commit) · [8.5](#adr-85--validate-and-combine-dispatch-limits) |
+| [9. Sequential mapping](#9-sequential-mapping) | [9.1](#adr-91--allow-ordered-effects-and-suspension-in-map) |
 
 **Revisions that affect other records**
 
@@ -57,6 +58,9 @@ discussion, with suffixes to distinguish related choices.
   actions are active. Respect every applicable limit. After handling
   the wait and any resumed caller's cancellations, admit the earliest
   created action that fits all its groups.
+- [9.1](#adr-91--allow-ordered-effects-and-suspension-in-map) permits
+  direct and indirect suspension in `map`. One execution follows one
+  control path. External actions created by successive iterations can overlap.
 - **R1 closed.** ADRs [2](#adr-2--infer-suspension-across-calls) and
   [4.4](#adr-44--separate-selection-from-cancellation) put event delivery,
   resumption and explicit withdrawal of a pending receive in one transaction
@@ -147,6 +151,10 @@ with the continuation of both `load` and `status`. This includes work outside
 the awaited expression. Only committed commands can reach a worker, start a
 child, arm a timer or register a receive. Successful execution closure also
 commits eligible background work (5.1, 6.2).
+
+Each execution has at most one active point of control. Inline calls
+and `map` iterations share the caller's continuation (9.1). Suspended
+frames cannot advance independently. A spawned child has its own execution.
 
 Process one event at a time per execution. Apply its resolutions and, if the
 wait is satisfied and the execution can resume, run the continuation until
@@ -2460,8 +2468,10 @@ change any frozen membership. The positive limit check always applies.
 
 **Why.** A helper can suspend conditionally. Even an explicit `await`
 can complete synchronously, leaving the commands local. Check actual
-commitment dynamically in all cases. A possible suspension alone is
-insufficient evidence for a warning. A compiler must never silently
+commitment dynamically in all cases. A possible suspension alone cannot
+justify saying the limit has no effect. If a `map` body can commit its
+requests before configuration, explain that risk separately (9.1).
+A compiler must never silently
 move a limit across a call or change the user's scheduling policy.
 
 ### ADR 8.5 — Validate and combine dispatch limits
@@ -2590,6 +2600,95 @@ owners with the admission decision (8.3). After a crash while B is active,
 restore B in both groups under its original ID. No restart can expose a
 partial reservation or admit B a second time.
 
+## 9. Sequential mapping
+
+### ADR 9.1 — Allow ordered effects and suspension in map
+
+**Status — User-validated.**
+
+**Problem.** `urls.map { http.get(it) }` intentionally creates external
+work. Requiring a pure transformation would rule it out. Banning only
+a direct `await` would still allow the same suspension inside a named
+helper. Developers need to predict when the next input can start.
+
+**Decision.** One workflow execution has **at most one active point of
+control** (2). `map` visits input positions sequentially in list order.
+Each normal invocation contributes exactly one result. It can queue
+actions, call helpers, use `await` directly and recover locally with
+`catch`. If the body suspends, the entire traversal pauses at that
+expression. The next position of that traversal waits for this invocation
+to return. The same rule holds at every level of a nested `map`. An empty input produces an empty
+list without invoking the body.
+
+**Where the wait happens.** The following functions have the same
+return type. Each `http.get` returns a fresh handle without suspending.
+
+```relang program
+fn fetchTogether(urls: [String]): [!HttpResponse] {
+    return await urls.map { http.get(it) }
+}
+
+fn fetchInOrder(urls: [String]): [!HttpResponse] {
+    return urls.map { await http.get(it) }
+}
+```
+
+The first traversal creates every handle before the wait. The requests
+can overlap. The second creates one request, waits for its outcome and
+only then creates the next. Extracting the second body into a named
+helper preserves that order. Both lists keep failures in their original
+positions. Neither expression creates parallel lambda invocations.
+
+**Concurrent requests with per-item recovery.** Separate creation from
+observation when requests can overlap and each failure needs a fallback.
+
+```relang program
+fn fetchPages(urls: [String], fallback: HttpResponse): [HttpResponse] {
+    return urls
+        .map { http.get(it) }
+        .concurrency(3)
+        .map { await it catch fallback }
+}
+```
+
+Assume four requests A through D. The first traversal finishes before
+the limit is applied. The second traversal reaches A and suspends.
+While the traversal waits, the runtime continues recording outcomes.
+
+| Event | Dispatch and outcomes | Workflow position |
+|---|---|---|
+| First wait commits | Admit A, B and C. Queue D. | Waiting on A at index 0. |
+| B fails first | Save B's failure and admit D (8.3). | The second `map` is still at A. B's fallback has not run. |
+| A succeeds while C is pending | Reuse B's recorded failure when its turn arrives. | Append A's value, then the fallback for B. Wait on C at index 2. |
+
+An already resolved handle introduces no suspension. The fallback runs
+when the traversal reaches B. The arrival of B's result cannot run the
+second invocation ahead of A. A spawned child has its own execution
+and can progress concurrently with its parent.
+
+**Diagnostics.** Allow both forms and explain the consequences at the
+call site. Trace suspending helpers as well as direct waits (2, 15.2).
+
+- Warn when the body creates fresh work and waits for it before the
+  next input. Explain the sequential requests and show how to create
+  handles first if overlap is intended. Never reorder effects automatically.
+- If a body can commit requests before a following `concurrency(n)` call,
+  point to the suspension and explain which requests may escape the
+  limit. Reserve the definite no-effect warning for a proven prior
+  commit (8.4). Avoid duplicate warnings for the same cause.
+- An `await` on an existing input handle alone gives no reason to warn
+  about serialized dispatch. The second `map` in `fetchPages` is intentional.
+
+**Recovery.** Save the current index, completed prefix, body locals,
+partial expressions and inline call frames with the wait. Resume the
+same invocation after a crash. Reuse committed actions and outcomes,
+including later inputs that settled early. Repeating uncommitted local
+computation follows the ordinary transaction rules (2).
+
+**Scope.** These rules apply to `map`. Selection predicates remain pure
+and non-suspending (4.9). Nonlocal control flow (9.1a) and captured
+mutation (9.1b) remain separate proposals.
+
 ## Proposed decisions
 
 The following ADRs give one recommended design for each remaining choice.
@@ -2601,13 +2700,12 @@ the existing draft, its rationale and examples describe the intended migration.
 | ADR | Recommendation | Main trade-off |
 |---|---|---|
 | [13.2](#adr-132--carry-committed-work-across-successful-parent-closure) | Continue only previously authorized work after success. | The runtime must track delivery even after the parent closes. |
-| [9.1](#adr-91--allow-ordered-effects-and-suspension-in-map) | Permit suspension inside the transformation. | A wait in the body can serialize requests that look concurrent. |
 | [10.2](#adr-102--compare-mixed-numeric-values-without-rounding-the-integer) | Compare direct numeric operands exactly. | Code relying on implicit rounding can take a different branch. |
 | [12.1](#adr-121--construct-records-with-named-arguments) | Use named arguments to construct records. | The grammar becomes simpler, but existing brace constructors need migration. |
 
 | Topic | Proposed ADRs |
 |---|---|
-| [9. Effects in collection operations](#9-effects-in-collection-operations) | [9.1](#adr-91--allow-ordered-effects-and-suspension-in-map) · [9.2](#adr-92--keep-predicates-reducers-and-ordering-keys-free-of-writes) · [9.3](#adr-93--check-effects-through-helpers-and-captured-values) |
+| [9. Effects in collection operations](#9-effects-in-collection-operations) | [9.1a](#adr-91a--keep-control-transfers-local-to-the-transformation) · [9.1b](#adr-91b--restrict-captures-to-immutable-bindings) · [9.2](#adr-92--keep-predicates-reducers-and-ordering-keys-free-of-writes) · [9.3](#adr-93--check-effects-through-helpers-and-captured-values) |
 | [10. Domain types, equality and handle inspection](#10-domain-types-equality-and-handle-inspection) | [10.1](#adr-101--use-nominal-records-for-distinct-domain-values) · [10.2](#adr-102--compare-mixed-numeric-values-without-rounding-the-integer) · [10.3](#adr-103--widen-the-result-type-of-a-handle-without-changing-identity) · [10.4](#adr-104--use-properties-for-observation-and-calls-for-coordination) · [10.5](#adr-105--keep-conversion-diagnostics-separate-from-ordinary-absence) |
 | [11. Closed types and pattern matching](#11-closed-types-and-pattern-matching) | [11.1](#adr-111--keep-sealed-groups-closed-and-check-coverage-by-variant) · [11.2](#adr-112--destructure-records-by-field-name-in-match-arms) |
 | [12. Source syntax and parsing](#12-source-syntax-and-parsing) | [12.1](#adr-121--construct-records-with-named-arguments) · [12.2](#adr-122--parse-the-new-operators-without-type-directed-regrouping) |
@@ -2617,42 +2715,36 @@ the existing draft, its rationale and examples describe the intended migration.
 
 ## 9. Effects in collection operations
 
-### ADR 9.1 — Allow ordered effects and suspension in map
+### ADR 9.1a — Keep control transfers local to the transformation
 
 **Status — Proposed by Codex.**
 
-**Problem.** Requiring every lambda to be pure would reject the useful idiom
-`urls.map { fetch(it) }`. Banning only the token `await` would permit the
-same suspension when hidden inside a named helper.
+**Problem.** A `return` inside `map` could exit the enclosing function
+after some effects have committed and before a complete result exists.
 
-**Decision.** Allow ordered effects and suspension in `map` transformations,
-including direct `await`. Require exactly one result of the
-expected type for each normal invocation. Allow body-local variables and
-capture only immutable bindings. Reject writes to enclosing bindings and nonlocal
-`return`, `break` or `continue` in an inline transformation. This rules
-out both `catch return` and `catch { f -> return f }` (3b.3). Local recovery
-with a fallback value or a handler that yields a value is allowed. Use a
-loop for early exit from the enclosing function. A named helper retains
-its own function boundary and can use `catch return` there.
+**Decision.** Reject nonlocal `return`, `break` and `continue` in an inline
+transformation, including `catch return` and `catch { f -> return f }`.
+Local recovery with a fallback or a handler that yields a value remains
+available (9.1). Use a loop to exit early. A named helper retains its own
+function boundary and can use `catch return` there (3b.3).
 
-```relang
-let together = await urls.map { fetch(it) }      // Wait after mapping
-let serial = urls.map { await fetch(it) }        // Proposed wait per input
-let pages = urls.map { await fetch(it) catch cachedPage(it) }
-```
+**Why.** Sequential traversal fixes the order of effects. It leaves the
+meaning of an early exit as a separate language choice.
 
-**Why.** This revises the [draft lambda restriction](relang-lambdas-proposal.md#85-no-await-inside-lambdas).
-If `fetch` immediately returns a fresh handle, the first expression queues
-all requests before waiting. The second waits for each request before
-starting the next one. A named helper that waits internally has the same
-effect. Show suspension at the call site through the LSP.
-In `urls.map { fetch(it) }.concurrency(3)`, an actual suspension inside
-`fetch` commits all earlier intents before the call to `concurrency`.
-Only the remaining uncommitted actions can join the group (8.4).
+### ADR 9.1b — Restrict captures to immutable bindings
 
-**Recovery.** Preserve the index, completed prefix, body locals and pending
-call frames. Restarting an interrupted traversal at index zero could recreate
-every request in that prefix.
+**Status — Proposed by Codex.**
+
+**Problem.** A transformation can read or update enclosing state across
+iterations. Moving it into a helper can make that dependency hard to see.
+
+**Decision.** Allow body-local variables. Capture only immutable bindings
+and reject writes to enclosing bindings in an inline transformation.
+Use a loop or explicit accumulator when the next step needs prior state.
+
+**Why.** A single execution path prevents simultaneous writes (9.1).
+It still allows one iteration to change the input of the next. Keeping
+that dependency explicit is a separate choice from allowing suspension.
 
 ### ADR 9.2 — Keep predicates, reducers and ordering keys free of writes
 
@@ -2665,7 +2757,7 @@ an earlier match skips later calls.
 
 **Decision.** For `filter`, `find`, `any`, `all`, `reduce` and `sortedBy`, allow
 pure calculations and read-only inspection of the current handle element.
-Apply the capture and control-flow restrictions from 9.1.
+Apply the proposed control-flow and capture restrictions from 9.1a–9.1b.
 Reject starting or canceling work, registering or executing compensations,
 logging, external mutation, clock or random reads and suspension, including
 through helpers. Pass accumulation explicitly through the reducer result.
@@ -3376,9 +3468,11 @@ and inferred collection types. Preserve readable source without an editor.
 | `result!` with `result: !User` | Point to the postfix `!`. It requires an optional. Suggest `result catch return` to propagate failure or `result catch fallback` to recover locally. |
 | `task catch fallback` with `task: *User` | Explain that the handle has no failure alternative. Show `await task catch fallback` to handle its outcome. |
 | `await a catch return catch await b` | Point to the second `catch`. Show `await a catch await b catch return` to propagate only after both operations fail. |
-| `urls.map { await fetch(it) catch return }` | Explain the nonlocal return. Suggest a loop for early exit or a local fallback for each element. |
+| `urls.map { await fetch(it) catch return }` | Under 9.1a, explain the nonlocal return. Suggest a loop for early exit or a local fallback for each element. |
 | `name catch "Guest"` with `name: String?` | Explain that `none` is absence. Suggest `name ?? "Guest"`. |
-| A helper in `map` waits before returning a handle | Show the path to the wait and explain that it delays the next input. |
+| `urls.map { await http.get(it) }` | Explain that each request settles before the next starts (9.1). Suggest creating handles first if overlap is wanted. |
+| A helper in `map` may commit a request before returning its handle | Show the path to the wait. If a dispatch limit follows, explain which requests may already be committed (8.4, 9.1). |
+| `requests.map { await it catch fallback }` | No serialization warning for observing previously created handles. |
 | Incomplete sealed match | List uncovered variants and offer explicit arm stubs for review. |
 | Standalone handle or failure discarded | Remain silent under 5.1 and 5.2. |
 
@@ -3436,21 +3530,21 @@ cannot change the workflow result or erase evidence required for safe recovery.
 
 ## Integration status
 
-This table covers all 49 user-validated records, including the deferral in
+This table covers all 50 user-validated records, including the deferral in
 3c.3. Section numbers refer to the [canonical specification](relang-spec-v0.1-canonique.md).
-The final column tracks dependencies on the 20 proposals and unresolved
+The final column tracks dependencies on the 21 proposals and unresolved
 boundaries. These entries describe the draft language. Runtime support
 requires separate implementation and conformance testing.
 
 | ADR | Integrated in | Open dependencies |
 |---|---|---|
 | 1 | §2, §5.1, grammar | None |
-| 2 | §3.1–3.3, §5.1, §6.1–6.2, §6.10, §9.1 | None |
+| 2 | §3.1–3.3, §5.1–5.2, §6.1–6.2, §6.10, §9.1 | None |
 | 3a | §6.2, §10.2, grammar | Final precedence (12.2) |
 | 3b | §5.1, §6.2 | None |
 | 3b.1 | §4.4, §10.2, grammar | Final type precedence (12.2) |
-| 3b.2 | §6.2, §9.1, [failures §4.2](relang-failures-proposal.md#42-handling-failures), grammar | Lambda effects (9.1–9.3), final grouping (12.2) |
-| 3b.3 | §3.5, §5.1, §6.2, §10.2, grammar | Nonlocal returns in lambdas (9.1), line rules (12.2) |
+| 3b.2 | §6.2, §9.1, [failures §4.2](relang-failures-proposal.md#42-handling-failures), grammar | Remaining lambda restrictions (9.1a–9.3), final grouping (12.2) |
+| 3b.3 | §3.5, §5.1, §6.2, §10.2, grammar | Nonlocal returns in lambdas (9.1a), line rules (12.2) |
 | 3c.1 | §3.6, §7.1 | None |
 | 3c.2 | §3.6, §4.1, §4.3, §4.7 | None |
 | 3c.2.1 | §4.1, grammar | Final precedence and line rule of `-?` (12.2) |
@@ -3493,6 +3587,7 @@ requires separate implementation and conformance testing.
 | 8.3 | §3.2, §6.7, §6.10, §9.1–9.2 | Delivery after successful closure (13.2) |
 | 8.4 | §5.2, §6.10, §9.1 | Diagnostic presentation (15.2) |
 | 8.5 | §3.2, §3.6, §6.3, §6.10, §9.1–9.2 | None |
+| 9.1 | §3.1–3.3, §5.2, §6.2, §6.10, §9.1 | Nonlocal exits and captures (9.1a–9.1b), diagnostic presentation (15.2) |
 
 The specification keeps the draft's rule where a proposal would change it without
 blocking a validated decision. This applies to mixed numeric comparison (10.2),
@@ -3532,6 +3627,8 @@ who reconciles its effects without changing the parent handle's outcome.
 | Pass zero or a negative dispatch limit on an empty or committed list | Panic before changing policy. A positive limit above the distinct count is valid. | 3c.2, 8.4–8.5 |
 | Configure a list after an unrelated wait | Warn on a proven prior commit. Compare a synchronous wait and a mixed list. Newly configured actions alone consume the new slots. | 2, 8.4, 15.2 |
 | Map four inputs to `[a, b, a, c]` and await the list. B fails first, then C and A succeed. | Keep four outcomes in input order. B's failure belongs to position 1. Positions 0 and 2 reuse A's result after recovery. | 4.7, 4.11, 8.1–8.2 |
+| Compare `await urls.map { http.get(it) }` with `urls.map { await http.get(it) }` | Preserve positional outcomes in both cases. Only the first queues all requests up front. Warn on the second and trace equivalent waits in helpers. | 2, 9.1, 15.2 |
+| Observe four existing handles with `map` and three dispatch slots | When B fails before A, admit D. Run B's fallback only after A returns. Restore the same index and outcomes after a crash. Avoid a serialization warning. | 8.3, 9.1 |
 | Crash while a helper in the fourth `map` invocation is suspended on a request | Restore the completed prefix, partial invocation and existing request ID. Reconcile any uncertain send before retrying under the saved policy. | 9.1, 13.1 |
 | Move a status test into a helper and then make it read an unrelated pending handle | The first edit preserves selection behavior. The second reports the dependency. | 4.9, 9.2–9.3, 15.1 |
 | Race two different result types and recover before extracting the result | The winning handle retains its identity and the precise original remains usable. | 4.2, 10.3–10.4 |
@@ -3539,7 +3636,7 @@ who reconciles its effects without changing the parent handle's outcome.
 | Use `!User?` and `User? \| Failure` interchangeably | Both require the same match coverage. `catch return` preserves `none` and propagates the original failure. | 3a, 3b, 3b.1, 3b.3, 11.1 |
 | Compare `catch default`, `catch guestProfile()` and `catch none` | Resolve `default` as a binding. Only failure calls the helper in the second form. The last expression yields an optional. | 3b.2–3b.3, 12.2 |
 | Resume `await a catch await b catch return` during the fallback | Reuse the backup handle. If it fails, return its failure exactly as `catch { f -> return f }` would. | 3b.2–3b.3, 6.1–6.2, 12.2 |
-| Move `catch return` from a fallible helper into an inline `map` body | Reject the nonlocal return just as for the expanded handler. | 3b.3, 9.1, 15.2 |
+| Move `catch return` from a fallible helper into an inline `map` body | Under 9.1a, reject the nonlocal return just as for the expanded handler. | 3b.3, 9.1a, 15.2 |
 | Evaluate `(findName(id) catch offline()) ?? guest()` | A present name skips both calls. Only failure calls `offline()`. A successful `none` calls only `guest()`. | 3b.1, 3b.2, 12.2 |
 | Crash during a request started by `catch { f -> ... }` | Resume the selected handler with the original failure and committed request IDs. An uncertain primary cannot start the fallback. | 3b.2, 3c.1, 13.1, 13.3 |
 | Move a panicking inline helper into a child | Local panic bypasses `catch`. A parent can recover from `FunctionPanicked` or propagate it and finish as `Failed`. | 3b.2–3b.3, 3c.2.5, 3c.4 |

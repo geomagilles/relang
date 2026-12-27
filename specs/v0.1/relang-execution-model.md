@@ -14,7 +14,13 @@ An action, timer, signal receive or spawned function returns a handle of type
 commits the entire batch of commands with the continuation. A resolved
 handle supplies its result in the current transaction.
 
-An inline call shares the caller's execution. A spawned function runs as a
+One execution has at most one active point of control. Inline calls and
+`map` iterations share the caller's continuation. If the current iteration
+suspends, the runtime can record other results and refill dispatch slots.
+It cannot start a later iteration while that one is waiting. See the
+[example with four requests](design-decisions.md#adr-91--allow-ordered-effects-and-suspension-in-map).
+
+A spawned function runs as a
 child with its own execution identity. Both use the same language-level
 failure contract. A panic terminates the execution in which it occurs.
 
@@ -131,6 +137,7 @@ code again.
 | `receive<T>()` | Restore accepted messages and pending receives. Commit consumption together with resolution to avoid delivering the same message twice. |
 | `and` / `or` | Restore branch handles and the committed decision, including winner or failure causes. Late sibling completions cannot change it. |
 | `await tasks` | Restore input order, repeated positions and committed outcomes. |
+| `map` suspended directly or in a helper | Resume the current input with its locals, pending expression, call stack and completed prefix. Preserve any later inputs that settled early. |
 | `concurrency(n)` | Restore creation ordinals, all group memberships and slot owners before dispatch. Preserve reservations across retries and reconciliation. A duplicate result cannot free another slot. |
 | `earliest` / `selected()` | Restore distinct input IDs, first positions, count, predicate captures, committed votes and durable resolution order. Preserve the complete list of matching values and aligned recursive sources when the threshold is met. Distinguish successful `none` from a pending handle. |
 | `catch` | Restore the selected fallback, original failure if bound and any partial expression. Reuse an existing backup request. |

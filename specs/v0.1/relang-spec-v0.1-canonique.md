@@ -21,7 +21,9 @@ A durable orchestration creates explicit external effects, saves progress at def
 
 ### 3.1 Principles
 
-The runtime processes one event at a time per execution. On entry, and whenever an event enables resumption, run workflow code until the next suspension or terminal outcome. The event, the resulting continuation or outcome and the commands issued during that step form one transaction (§9.1). Only after commit may the runtime process the next event for that execution, even when several are queued. External work and other executions may run concurrently.
+Each execution has at most one active point of control in workflow code. Inline calls and collection traversals share this control path. An actual suspension saves its continuation. External operations may progress, and a spawned child has its own execution. Neither can start a second invocation of the suspended workflow.
+
+The runtime processes one event at a time per execution. On entry, and whenever an event enables resumption, run workflow code until the next suspension or terminal outcome. The event, the resulting continuation or outcome and the commands issued during that step form one transaction (§9.1). Only after commit may the runtime process the next event for that execution, even when several are queued.
 
 ### 3.2 Execution state
 
@@ -184,13 +186,24 @@ Evaluate the receiver and supplied arguments once in textual order, including na
 
 ### 5.2 Inline lambdas
 
-Ordinary collection operations invoke inline lambdas during traversal. An `earliest` predicate can outlive the call that constructed the selection (§6.8). A compensation registration retains a deferred handler (§6.9). Except for selection predicates (§6.8), a collection lambda can read enclosing locals, create handles and queue child executions. It cannot contain `await` directly. A named function called from a lambda may suspend. Save its continuation along with the traversal state. Lambdas cannot be stored, returned or passed to user functions. `it` names the single implicit parameter.
+Ordinary collection operations invoke inline lambdas during traversal. An `earliest` predicate can outlive the call that constructed the selection (§6.8). A compensation registration retains a deferred handler (§6.9). Except for selection predicates (§6.8), a collection lambda can read enclosing locals, create handles and queue child executions. A `map` transformation may use `await` directly or call a helper that suspends. Other collection lambdas retain the draft restriction on direct `await`. Ordinary traversal helpers can suspend. Selection predicates must be non-suspending even through helpers (§6.8). Lambdas cannot be stored, returned or passed to user functions. `it` names the single implicit parameter.
 
 For ordinary traversals, visit elements in input order. Selection visits distinct resolutions in durable order, tests only successful handles and stops as soon as the answer is known (§6.8). Invoke the lambda exactly once per visited position in the logical execution. Each invocation returns before the next begins. An invocation can leave commands queued or operations pending. Stop `find` and `any` at the first true predicate and `all` at the first false predicate. On empty input they return `none`, `false` and `true`, respectively. For `sortedBy`, compute and cache all keys in input order before sorting. Compare cached keys only and preserve input order for equal keys. A panic stops traversal and terminates the execution. A checkpoint inside an invocation preserves its partial evaluation, position, earlier keys and results. Recovery may repeat uncommitted local computation under §9, but must reuse committed effects.
 
-In `inputs.map { fetch(it) }.concurrency(3)`, complete the traversal before configuring dispatch (§6.10). A non-suspending factory can queue all the commands locally. A suspension inside a helper commits earlier commands before the limit applies.
+**Sequential `map`.** Each normally completed invocation supplies one result in input order. If an invocation suspends, pause the traversal at that expression. No later iteration can begin while the current one is suspended. Preserve the active index, body locals, inline call frames, partially evaluated expressions and completed prefix. A new outcome for a later input may update the handle table and free dispatch slots (§6.10). Only the current invocation can advance the traversal (§3.1).
 
-> **Open.** ADRs 9.1 to 9.3 propose the effects, captures and control transfers allowed in each kind of lambda. The rules for nonlocal returns from a collection lambda, including `catch return` and `catch { f -> return f }`, remain open. Local fallback expressions follow the effects allowed in their context. Call a named function, or use a loop to stop on the first failure.
+```relang statements
+let tasks = urls.map { http.get(it) }.concurrency(3)
+let pages = tasks.map { await it catch fallback }
+```
+
+Here `fallback` is an `HttpResponse`. The first `map` records all requests before the second starts. The first pending wait commits them together. The second `map` visits handles sequentially, including any that have already settled. It evaluates a fallback only when it reaches that failed input. An empty list invokes neither body.
+
+**Diagnostics.** Warn when a transformation starts a fresh request and waits for it before creating the next one. Explain serialization through direct waits and helpers. An existing input handle in `tasks.map { await it }` alone warrants no such warning.
+
+In `inputs.map { fetch(it) }.concurrency(3)`, the traversal finishes before the limit applies. If a body can commit mapped actions before it returns their handles, point to the suspension and warn that those actions may escape the limit. Report a wholly ineffective limit only when proven (§6.10). Preserve evaluation order. See [ADR 9.1](design-decisions.md#adr-91--allow-ordered-effects-and-suspension-in-map).
+
+> **Open.** ADRs 9.1a and 9.1b propose restrictions on nonlocal control flow and captured mutation. This includes `catch return` and `catch { f -> return f }`. Local recovery can yield a value for the current input. A named helper keeps its own return boundary. Use a loop to stop on the first failure. ADRs 9.2 and 9.3 cover other collection effects and checks through helpers.
 
 ### 5.3 Modules
 

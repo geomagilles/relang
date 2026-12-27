@@ -146,7 +146,7 @@ users.filter { user -> user.age > 18 and user.isVerified }
 
 ## 6. Scope Access
 
-Lambdas have **transparent scope** — they can access variables from their enclosing context, just like `if`/`for` blocks.
+Inline transformations can read enclosing bindings. Restrictions on captured mutation remain open in [ADR 9.1b](design-decisions.md#adr-91b--restrict-captures-to-immutable-bindings).
 
 ### 6.1 Accessing Outer Variables
 
@@ -324,35 +324,49 @@ fn factorial(n: Int): Int {
 }
 ```
 
-### 8.5 No Await Inside Lambdas
+### 8.5 Await in map
 
-An inline lambda may queue work and return a handle. It cannot contain `await`. For instance, `urls.map { url -> await fetch(url) }` is a compile error. Await the handles in the enclosing function.
-
-```relang statements
-let fetches = urls.map { url -> fetch(url) }
-for task in fetches {
-    match await task {
-        r: Response -> use(r)
-        f: Failure -> report(f)
-    }
-}
-```
-
-When `fetch` returns an action handle without suspending, the first wait submits all queued requests together. The [collections guide](relang-collections-proposal.md#8-dynamic-batches) shows how to retain both successes and failures.
-
-The restriction applies to the lambda body itself. A named function called from a lambda may use `await`. If that function suspends, the collection operation pauses inside the current invocation.
+`map` invokes its body once per input position, in order. It may suspend
+directly or through a helper. Each invocation must return before the next
+begins. Compare these two functions.
 
 ```relang program
 fn load(url: String): !HttpResponse {
     return await http.get(url)
 }
 
-fn loadInOrder(urls: [String]): [HttpResponse | Failure] {
-    urls.map { url -> load(url) }
+fn loadInOrder(urls: [String]): [!HttpResponse] {
+    return urls.map { load(it) }
+}
+
+fn loadInOrderInline(urls: [String]): [!HttpResponse] {
+    return urls.map { await http.get(it) }
 }
 ```
 
-Here each request resolves before the next starts. Recovery restores the suspended call, index and previously collected outcomes. The result keeps every failure as data. To stop at the first failure, use a loop with `catch return`. Whether `catch return` may appear directly in a lambda body is open in [ADR 9.1](design-decisions.md#adr-91--allow-ordered-effects-and-suspension-in-map).
+Both mappings wait for the current request before creating the next.
+The compiler warns about this sequencing in either form. On recovery,
+resume the same invocation with its locals and previous results.
+
+To overlap requests while keeping a fallback per URL, create the handles
+first. Here `fallback` is an `HttpResponse`.
+
+```relang statements
+let responses = urls
+    .map { http.get(it) }
+    .concurrency(3)
+    .map { await it catch fallback }
+```
+
+The second `map` waits on existing handles. Up to three requests can be
+active while the workflow observes one input at a time. See the
+[execution trace](design-decisions.md#adr-91--allow-ordered-effects-and-suspension-in-map).
+
+Use a loop with `catch return` to stop on the first failure. The rule
+for a return from inside an inline transformation is still open in
+[ADR 9.1a](design-decisions.md#adr-91a--keep-control-transfers-local-to-the-transformation).
+Direct `await` remains restricted to `map` among collection lambdas.
+Selection predicates cannot suspend even through a named helper.
 
 ---
 
@@ -366,7 +380,7 @@ Here each request resolves before the next starts. Recovery restores the suspend
 | Has type | No | — |
 | Scope access | **Yes** (like blocks) | **No** (closed) |
 | Recursion | No | Yes |
-| Direct `await` in body | No | Yes |
+| Direct `await` in body | Supported in `map` | Yes |
 | Use case | Inline with built-ins | Reusable logic |
 
 **Key distinction:** Lambdas can access variables from enclosing scope (like `if`/`for` blocks). Named functions (`fn`) are **closed** — they have no access to the caller’s locals. Spawning also requires transferable arguments and results.

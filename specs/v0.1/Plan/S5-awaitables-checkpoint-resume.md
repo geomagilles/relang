@@ -83,6 +83,7 @@ OUT:
 ## Mandatory Tests
 
 - `await` suspends and resumes correctly (single awaitable / sequential chains only).
+- Suspend a sequential `map` directly and in a helper. Resume the current iteration with its locals and prefix before evaluating another input. Check that empty input starts no work.
 - already resolved results are not replayed.
 - locals and repeated references to one handle are restored exactly.
 - crash before the first suspension commits causes no dispatch.

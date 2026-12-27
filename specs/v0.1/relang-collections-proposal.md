@@ -67,6 +67,8 @@ let allOk = xs.all { x -> x >= 0 }
 
 Each of these transformations invokes its [inline lambda](relang-lambdas-proposal.md#7-built-in-operations) once per visited element in input order. Each invocation returns before the next begins. An action it starts may still be running. A panic stops iteration and terminates the execution.
 
+A `map` body can [await a result](relang-lambdas-proposal.md#85-await-in-map) directly or through a helper. In `urls.map { await http.get(it) }`, a slow first request delays creation of the second. In `await urls.map { http.get(it) }`, the first wait comes after all the handles have been created. Both yield `[!HttpResponse]` in input order.
+
 | Operation | Stop at the first element where | Result there | Result if none, including empty input |
 |---|---|---|---|
 | `any` | Predicate is true | `true` | `false` |
@@ -187,6 +189,8 @@ let outcomes = await [c, b, a]
 ```
 
 A was created first. B needs both slots, so the runtime skips B and admits C. Once A and C settle, B takes both slots for one request. The outcomes still appear in C, B, A order.
+
+For local recovery, `requests.map { await it catch fallback }` observes the existing requests one at a time. Their dispatch can still overlap. A failed request's fallback runs only at its input position.
 
 Configure the list before the first actual suspension, including one inside a helper. An earlier transaction may already have committed some requests. Only uncommitted actions join the new group. See [R4](design-decisions.md#8-collection-concurrency) for composite inputs, late configuration and recovery.
 
