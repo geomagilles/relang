@@ -2,10 +2,13 @@ package com.relang.parser;
 
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.source.SourceSection;
+import com.relang.diagnostics.DiagnosticCodes;
 import org.antlr.v4.runtime.BaseErrorListener;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
+import org.antlr.v4.runtime.LexerNoViableAltException;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.antlr.v4.runtime.misc.Interval;
 import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Recognizer;
 import org.antlr.v4.runtime.Token;
@@ -51,6 +54,27 @@ public final class ReLangTruffleParser {
                         ? token.getText()
                         : null;
                 var translated = SyntaxDiagnosticTranslator.translate(msg, sourceSnippet);
+                if (e instanceof LexerNoViableAltException failure) {
+                    int start = failure.getStartIndex();
+                    var input = lexer.getInputStream();
+                    sourceSnippet = input.getText(Interval.of(start, start));
+                    int next = input.LA(1);
+                    if ("\"".equals(sourceSnippet)) {
+                        // Recovery would treat the next closing quote as a new opener.
+                        if (next == '\r' || next == '\n' || next == Token.EOF) {
+                            errors.add(new SyntaxError(DiagnosticCodes.SYNTAX_GENERIC, line, charPositionInLine,
+                                    "String is not closed on its line.", sourceSnippet,
+                                    "Close the string on this line or use \\n for a line break."));
+                        } else {
+                            int slash = input.index() - 1;
+                            errors.add(new SyntaxError(DiagnosticCodes.SYNTAX_GENERIC, line,
+                                    charPositionInLine + slash - start, "Invalid escape in string.",
+                                    input.getText(Interval.of(slash, input.index())),
+                                    "Use \\\\ for a literal backslash."));
+                        }
+                        throw new ReLangSyntaxException(errors, source.getName(), source.getCharacters().toString());
+                    }
+                }
                 errors.add(new SyntaxError(
                         translated.code(),
                         line,

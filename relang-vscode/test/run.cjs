@@ -13,8 +13,10 @@ exports.run = async () => {
         const deadline = Date.now() + 20000;
         while (Date.now() < deadline) {
             const diagnostics = vscode.languages.getDiagnostics(doc.uri);
-            if (pattern ? diagnostics.some(d => pattern.test(d.code?.value ?? d.code) &&
-                (!range || range.isEqual(d.range))) : !diagnostics.length) return;
+            if (!pattern && !diagnostics.length) return;
+            const found = pattern && diagnostics.find(d => pattern.test(d.code?.value ?? d.code) &&
+                (!range || range.isEqual(d.range)));
+            if (found) return found;
             await delay(100);
         }
         assert.fail('Expected ' + pattern + ', got ' + JSON.stringify(vscode.languages.getDiagnostics(doc.uri)));
@@ -22,6 +24,22 @@ exports.run = async () => {
     async function replace(text) {
         const range = new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length));
         assert.ok(await editor.edit(edit => edit.replace(range, text)));
+    }
+    async function actionsAt(diagnostic) {
+        return vscode.commands.executeCommand('vscode.executeCodeActionProvider',
+            doc.uri, diagnostic.range, 'quickfix');
+    }
+    async function checkMismatch(line, offset) {
+        const error = await expectDiagnostics(/^RL2001$/, new vscode.Range(line, offset, line, offset + 6));
+        assert.equal(error.severity, vscode.DiagnosticSeverity.Error);
+        assert.equal(doc.getText(error.range), '"oops"');
+        assert.match(error.message, /Cannot assign String to variable of declared type Int/);
+        assert.match(error.message, /Use a value compatible with Int/);
+        const [note] = error.relatedInformation;
+        assert.equal(note.message, 'Declared type Int');
+        assert.equal(note.location.uri.toString(), doc.uri.toString());
+        assert.ok(note.location.range.isEqual(new vscode.Range(line, offset - 6, line, offset - 3)));
+        assert.equal(doc.getText(note.location.range), 'Int');
     }
     const extension = vscode.extensions.getExtension('relang.relang-vscode');
     if (process.env.RELANG_TEST_INSTALL) {
@@ -35,12 +53,20 @@ exports.run = async () => {
     await vscode.commands.executeCommand('relang.restartLsp');
     await vscode.workspace.getConfiguration('relang').update(
         'lsp.port', Number(process.env.RELANG_TEST_PORT), vscode.ConfigurationTarget.Workspace);
-    await expectDiagnostics(/^RL2001$/);
+    await checkMismatch(0, 13);
     await replace('let n = ');
     await expectDiagnostics(/^RL1/);
     await replace('let n: Int = 42;');
     await expectDiagnostics(null);
     const fixture = name => fs.readFileSync(path.join(__dirname, '../../conformance', name, 'program.re'), 'utf8');
+    await replace(fixture('diagnostics/type-unicode'));
+    assert.ok(await editor.edit(edit => edit.setEndOfLine(vscode.EndOfLine.CRLF)));
+    assert.equal(doc.getText(), fixture('diagnostics/type-unicode'));
+    await checkMismatch(1, 27);
+    await replace(fixture('diagnostics/type-float'));
+    const numeric = await expectDiagnostics(/^RL2001$/, new vscode.Range(0, 13, 0, 16));
+    assert.match(numeric.message, /finite, integral value in the signed 64-bit range/);
+    assert.ok(!(await actionsAt(numeric)).some(action => action.edit || action.isPreferred));
     await replace(fixture('diagnostics/overflow'));
     await expectDiagnostics(/^RL2021$/);
     await replace(fixture('primitives/minimum'));
@@ -82,6 +108,10 @@ exports.run = async () => {
     await expectDiagnostics(/^RL2014$/, new vscode.Range(0, 5, 0, 6));
     await replace(fixture('diagnostics/interpolation-lexer'));
     await expectDiagnostics(/^RL2014$/, new vscode.Range(0, 6, 0, 7));
+    await replace(fixture('diagnostics/interpolation-effect'));
+    const nested = await expectDiagnostics(/^RL2014$/, new vscode.Range(1, 12, 1, 13));
+    assert.equal(doc.getText(nested.range), '@');
+    assert.ok(!(await actionsAt(nested)).some(action => action.edit || action.isPreferred));
     const embedded = 'string.quoted.double.relang meta.interpolation.relang ';
     await checkScopes('interpolation.re', {
         [embedded + 'punctuation.section.interpolation.begin']: ['$', '${'],
@@ -92,12 +122,15 @@ exports.run = async () => {
     });
     await vscode.commands.executeCommand('relang.restartLsp');
     await replace('missing');
-    await expectDiagnostics(/^RL2002$/);
-    const actions = await vscode.commands.executeCommand('vscode.executeCodeActionProvider',
-        doc.uri, new vscode.Range(0, 0, 0, 7), 'quickfix');
-    const fix = actions.find(action => action.edit && action.title.includes('missing'));
-    assert.ok(fix, 'Expected a quick fix for the undefined variable');
+    const missing = await expectDiagnostics(/^RL2002$/);
+    assert.ok(missing.message.includes('Declare it first with `let missing = ...`'));
+    assert.ok(!(await actionsAt(missing)).some(action => action.edit || action.isPreferred));
+    await replace('let missing = 42; missing;;');
+    const extra = await expectDiagnostics(/^RL1001$/, new vscode.Range(0, 26, 0, 27));
+    const fix = (await actionsAt(extra)).find(action => action.title === 'Remove duplicate final semicolon');
+    assert.ok(fix?.edit, 'Expected a checked duplicate semicolon removal');
     assert.ok(await vscode.workspace.applyEdit(fix.edit));
+    assert.equal(doc.getText(), 'let missing = 42; missing;');
     await expectDiagnostics(null);
     assert.ok(await doc.save());
     fs.writeFileSync(vscode.Uri.joinPath(root, 'passed').fsPath, 'ok');

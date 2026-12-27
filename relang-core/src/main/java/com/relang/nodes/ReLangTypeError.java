@@ -4,6 +4,7 @@ import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.source.SourceSection;
+import com.relang.diagnostics.CliDiagnosticRenderer;
 import com.relang.diagnostics.DiagnosticCode;
 import com.relang.diagnostics.DiagnosticCodes;
 import com.relang.diagnostics.InlineDiagnosticRenderer;
@@ -42,7 +43,7 @@ public class ReLangTypeError extends AbstractTruffleException {
 
     @TruffleBoundary
     private ReLangTypeError(ReLangDiagnostic diagnostic, Node location) {
-        super(InlineDiagnosticRenderer.render(diagnostic), location);
+        super(render(diagnostic, location), location);
         this.diagnostic = diagnostic;
     }
 
@@ -53,6 +54,13 @@ public class ReLangTypeError extends AbstractTruffleException {
             diagnostic = diagnostic.withHelp(help);
         }
         return diagnostic;
+    }
+
+    private static String render(ReLangDiagnostic diagnostic, Node location) {
+        var section = location == null ? null : location.getSourceSection();
+        if (section == null || !section.isAvailable()) return InlineDiagnosticRenderer.render(diagnostic);
+        var source = section.getSource();
+        return CliDiagnosticRenderer.renderUtf16(diagnostic, source.getName(), source.getCharacters().toString());
     }
 
     private static SourceRange rangeFor(Node node) {
@@ -66,7 +74,7 @@ public class ReLangTypeError extends AbstractTruffleException {
         var startLine = Math.max(1, section.getStartLine());
         var endLine = Math.max(startLine, section.getEndLine());
         var startColumn = Math.max(0, section.getStartColumn() - 1);
-        var endColumn = Math.max(startColumn + 1, section.getEndColumn());
+        var endColumn = Math.max(startLine == endLine ? startColumn + 1 : 0, section.getEndColumn());
         return new SourceRange(startLine, startColumn, endLine, endColumn);
     }
 }

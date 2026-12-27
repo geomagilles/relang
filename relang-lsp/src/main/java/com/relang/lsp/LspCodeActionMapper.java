@@ -1,86 +1,113 @@
 package com.relang.lsp;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import com.relang.diagnostics.ReLangDiagnostic;
 
-/**
- * Builds LSP code actions from diagnostic data payloads.
- */
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
 final class LspCodeActionMapper {
+    private static final Gson GSON = new Gson();
 
-    private LspCodeActionMapper() {
-        // Utility class
-    }
+    private LspCodeActionMapper() {}
 
-    static JsonArray toCodeActions(String uri, JsonArray diagnostics) {
-        var actions = new JsonArray();
-        if (uri == null || diagnostics == null) {
-            return actions;
+    // A fresh identity binds an immutable URI/version/text tuple, even after close and reopen.
+    record Document(String uri, String text, Integer version, String snapshot) {
+        Document(String uri, String text, JsonElement version) {
+            this(uri, text, readInteger(version), UUID.randomUUID().toString());
         }
 
-        for (var diagnosticElement : diagnostics) {
-            if (!diagnosticElement.isJsonObject()) {
-                continue;
-            }
-            var diagnostic = diagnosticElement.getAsJsonObject();
-            var quickFixes = readQuickFixes(diagnostic);
-            for (var fix : quickFixes) {
-                actions.add(toCodeAction(uri, diagnostic, fix));
-            }
-        }
-        return actions;
-    }
-
-    private static JsonArray readQuickFixes(JsonObject diagnostic) {
-        var data = diagnostic.get("data");
-        if (data == null || !data.isJsonObject()) {
-            return new JsonArray();
-        }
-        var quickFixes = data.getAsJsonObject().get("relangQuickFixes");
-        if (quickFixes == null || !quickFixes.isJsonArray()) {
-            return new JsonArray();
-        }
-        return quickFixes.getAsJsonArray();
-    }
-
-    private static JsonObject toCodeAction(String uri, JsonObject diagnostic, JsonElement fixElement) {
-        var action = new JsonObject();
-        action.addProperty("kind", "quickfix");
-
-        if (fixElement.isJsonObject() && fixElement.getAsJsonObject().has("title")) {
-            action.addProperty("title", fixElement.getAsJsonObject().get("title").getAsString());
-        } else {
-            action.addProperty("title", "Apply ReLang quick fix");
-        }
-
-        var diagnosticArray = new JsonArray();
-        diagnosticArray.add(diagnostic);
-        action.add("diagnostics", diagnosticArray);
-        action.add("edit", toWorkspaceEdit(uri, fixElement));
-        action.addProperty("isPreferred", true);
-        return action;
-    }
-
-    private static JsonObject toWorkspaceEdit(String uri, JsonElement fixElement) {
-        var workspaceEdit = new JsonObject();
-        var changes = new JsonObject();
-        var edits = new JsonArray();
-
-        if (fixElement.isJsonObject()) {
-            var fixObject = fixElement.getAsJsonObject();
-            var fixEdits = fixObject.get("edits");
-            if (fixEdits != null && fixEdits.isJsonArray()) {
-                for (var edit : fixEdits.getAsJsonArray()) {
-                    if (edit.isJsonObject()) {
-                        edits.add(edit.getAsJsonObject());
-                    }
-                }
+        private static Integer readInteger(JsonElement value) {
+            if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) return null;
+            try {
+                return Integer.valueOf(value.getAsString());
+            } catch (NumberFormatException ignored) {
+                return null;
             }
         }
 
-        changes.add(uri, edits);
-        workspaceEdit.add("changes", changes);
-        return workspaceEdit;
+        boolean accepts(JsonElement next) {
+            var incoming = readInteger(next);
+            return version == null || (incoming != null && incoming > version);
+        }
+
+        JsonArray diagnostics() {
+            var result = new JsonArray();
+            for (var diagnostic : ReLangDiagnosticsEngine.analyze(uri, text)) {
+                result.add(map(diagnostic));
+            }
+            return result;
+        }
+
+        private JsonObject map(ReLangDiagnostic diagnostic) {
+            var mapped = LspDiagnosticMapper.toLspDiagnostic(uri, text, diagnostic);
+            var data = mapped.has("data") ? mapped.getAsJsonObject("data") : new JsonObject();
+            data.addProperty("relangSnapshot", snapshot);
+            if (version != null) data.addProperty("relangVersion", version);
+            mapped.add("data", data);
+            return mapped;
+        }
+    }
+
+    static JsonArray toCodeActions(Document document, JsonObject params) {
+        var result = new JsonArray();
+        if (document.version() == null || !(params.get("context") instanceof JsonObject context)
+                || !(context.get("diagnostics") instanceof JsonArray supplied) || supplied.isEmpty()
+                || !(params.get("range") instanceof JsonObject range)) return result;
+        if (context.has("only") && (!(context.get("only") instanceof JsonArray kinds)
+                || !kinds.contains(new JsonPrimitive("quickfix")))) return result;
+        var target = params.getAsJsonObject("textDocument");
+        if (!document.uri().equals(target.get("uri").getAsString())
+                || target.has("version") && !document.version().equals(Document.readInteger(target.get("version")))) {
+            return result;
+        }
+
+        var diagnostics = ReLangDiagnosticsEngine.analyze(document.uri(), document.text());
+        if (diagnostics.size() != 1) return result;
+        var diagnostic = diagnostics.getFirst();
+        var current = document.map(diagnostic);
+        var location = current.getAsJsonObject("range");
+        if (!supplied.contains(current) || !overlaps(range, location)
+                || !LspQuickFixSuggester.canRemoveExtraSemicolon(document.uri(), document.text(), diagnostic)) {
+            return result;
+        }
+
+        var identifier = Map.of("uri", document.uri(), "version", document.version());
+        var edits = List.of(Map.of("range", location, "newText", ""));
+        var changes = List.of(Map.of("textDocument", identifier, "edits", edits));
+        result.add(GSON.toJsonTree(Map.of(
+                "title", "Remove duplicate final semicolon",
+                "kind", "quickfix",
+                "edit", Map.of("documentChanges", changes),
+                "diagnostics", List.of(current))));
+        return result;
+    }
+
+    private static boolean overlaps(JsonObject range, JsonObject location) {
+        if (!(range.get("start") instanceof JsonObject start) || !(range.get("end") instanceof JsonObject end)) {
+            return false;
+        }
+        try {
+            var first = position(start);
+            var last = position(end);
+            var tokenStart = position(location.getAsJsonObject("start"));
+            var tokenEnd = position(location.getAsJsonObject("end"));
+            if (first == last) return tokenStart <= first && first < tokenEnd;
+            return first < last && first < tokenEnd && tokenStart < last;
+        } catch (IllegalArgumentException ignored) {
+            return false;
+        }
+    }
+
+    private static long position(JsonObject point) {
+        var line = Document.readInteger(point.get("line"));
+        var column = Document.readInteger(point.get("character"));
+        if (line == null || column == null || line < 0 || column < 0) throw new IllegalArgumentException();
+        return ((long) line << 32) | column;
     }
 }

@@ -17,7 +17,11 @@ The build targets IntelliJ IDEA Community 2024.3.7.1 and needs a Java 21 toolcha
 The test loads the plugin JAR from the unpacked ZIP and runs in the IntelliJ platform test application with TextMate enabled.
 It checks duration, number, byte escape, cast and interpolation scopes and offsets
 in `.re` files. Separate cases check nested braces and UTF-16 offsets after an emoji.
-It also opens a valid `if` expression, types an unmatched delimiter,
+The [diagnostic fixture](../conformance/diagnostics/type-unicode/program.re)
+checks the type scope and the exact range of a delimiter typed after an emoji.
+The editor normalizes CRLF to LF. A [nested expression](../conformance/diagnostics/interpolation-effect/program.re)
+checks the invalid token scope on `@`. These checks use the local grammar and annotator.
+The test also opens a valid `if` expression, types an unmatched delimiter,
 corrects the edit and checks folding around strings and comments.
 
 Use `./gradlew :relang-intellij:runIde` for interactive testing.
@@ -33,6 +37,11 @@ plain interpolation text. The IDE counts each UTF-16 surrogate separately
 when converting offsets to UTF-8 bytes. This affects highlighting only.
 The plugin tests check nested braces without an emoji and check the exact
 offsets of `$n` and `${  n  }` with an emoji on the same line.
+
+In the diagnostic fixture, IDEA reports the start of the `Int` token at
+offset 32 instead of 33 after newline normalization. The tests replace
+`😀` with `ok` for the TextMate checks on `Int` and `@`, preserving both
+UTF-16 offsets. The delimiter checks use the original emoji in both files.
 
 ## Optional language server
 

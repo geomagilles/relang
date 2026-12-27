@@ -1,1 +1,5 @@
-{"diagnostic":"RL2001","at":"1:1"}
+{
+  "diagnostic": "RL2001",
+  "at": "1:14",
+  "width": 2
+}

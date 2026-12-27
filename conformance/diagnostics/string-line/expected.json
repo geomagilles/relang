@@ -1,0 +1,7 @@
+{
+  "diagnostic": "RL1000",
+  "at": "1:9",
+  "width": 1,
+  "message": "String is not closed on its line.",
+  "help": "Close the string on this line or use \\n for a line break."
+}

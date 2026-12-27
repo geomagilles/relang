@@ -146,6 +146,37 @@ public record CheckReference(Path store, String library) {
         return ReferenceRunner.run(11, store.toString(), id, "next");
     }
 
+    private void locatedDiagnostics() throws Throwable {
+        try {
+            start("bad-type", Files.readString(Path.of("../../conformance/diagnostics/type/program.re")));
+            throw new AssertionError("Invalid annotation reached the runtime");
+        } catch (ReLangTypeCheckException expected) {
+            var error = expected.getErrors().getFirst();
+            check(error.code().equals("RL2001") && error.sourceSnippet().equals("\"oops\""), error);
+            check(expected.getMessage().contains("module.re:1:14\n"), expected);
+            new WorkflowStore(store).requireNew("bad-type");
+        }
+        try {
+            start("zero", Files.readString(Path.of("../../conformance/diagnostics/divide-zero/program.re")));
+            throw new AssertionError("Native step returned a result for integer division by zero");
+        } catch (Runner.Rejection expected) {
+            check(expected.code == -4 && expected.getMessage().contains("error[RL3001]"), expected);
+            check(expected.getMessage().contains("module.re:2:13\n"), expected);
+            check(expected.getMessage().contains("  | " + " ".repeat(12) + "^^^^^\n"), expected);
+            new WorkflowStore(store).requireNew("zero");
+        }
+        var pending = start("zero-reply", "let n = await dispatch(\"echo\", 0);\r\n(1 / n);");
+        pending(pending, List.of(0L));
+        try {
+            next("zero-reply");
+            throw new AssertionError("Native step accepted a zero divisor after restart");
+        } catch (Runner.Rejection expected) {
+            check(expected.code == -4 && expected.getMessage().contains("error[RL3001]"), expected);
+            check(expected.getMessage().contains("module.re:2:2\n"), expected);
+            check(cli("zero-reply", "status").equals(pending), "Failed step changed the committed outbox");
+        }
+    }
+
     private void boundaries() throws Throwable {
         check(start("pure", "42;").getState().getResult().getLongValue() == 42, "pure");
         try {
@@ -189,6 +220,7 @@ public record CheckReference(Path store, String library) {
         var host = new CheckReference(Files.createTempDirectory(Path.of("build"), "reference-"),
                 Path.of(args[0], System.mapLibraryName("relang")).toString());
         host.queued(Path.of("../../conformance/events/queued"));
+        host.locatedDiagnostics();
         host.boundaries();
         host.fixture("durability/nested", LocalValue.ValueCase.LONG_VALUE);
         host.fixture("durability/int-to-float", LocalValue.ValueCase.STRING_VALUE);

@@ -9,6 +9,7 @@ import com.relang.parser.ReLangTruffleParser;
 import com.relang.parser.ReLangTypeChecker;
 import com.relang.parser.TypeError;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -30,8 +31,10 @@ final class ReLangDiagnosticsEngine {
             var source = Source.newBuilder("relang", sourceText, sourceName).build();
 
             var tree = ReLangTruffleParser.parseAntlr(source);
-            var diagnostics = new ReLangTypeChecker().check(tree).stream().map(TypeError::toDiagnostic).toList();
-            return LspQuickFixSuggester.withLocalDeclarations(sourceText, tree, diagnostics);
+            var checker = new ReLangTypeChecker();
+            var diagnostics = new ArrayList<>(checker.check(tree).stream().map(TypeError::toDiagnostic).toList());
+            diagnostics.addAll(checker.getWarnings());
+            return List.copyOf(diagnostics);
         } catch (ReLangSyntaxException syntaxException) {
             return syntaxException.getDiagnostics();
         } catch (Exception e) {

@@ -36,9 +36,9 @@ tasks.register('conformanceNative', Exec) {
 }
 
 def requiredSuites = [
-    ':relang-core:test': ['StringInterpolationTest', 'ScalarLiteralTest', 'ScalarTypeTest', 'DurationLiteralTest', 'GoldenRecoveryTest', 'DurableWorkerTest', 'StepProgramTest', 'LauncherProcessTest'],
+    ':relang-core:test': ['LocatedDiagnosticTest', 'WarningPipelineTest', 'StringInterpolationTest', 'ScalarLiteralTest', 'ScalarTypeTest', 'DurationLiteralTest', 'GoldenRecoveryTest', 'DurableWorkerTest', 'StepProgramTest', 'LauncherProcessTest'],
     ':relang-core:nativeBytecodeTest': ['DurableContinuationTest'],
-    ':relang-lsp:test': ['ReLangLspSessionTest'],
+    ':relang-lsp:test': ['LspCodeActionMapperTest', 'LspDiagnosticMapperTest', 'ReLangLspSessionTest'],
     ':relang-docs:test': ['DocumentationTest'],
     ':relang-intellij:test': ['ReLangEditorTest'],
     ':relang-compiler:test': ['CompilerTest', 'CompiledProgramTest'],

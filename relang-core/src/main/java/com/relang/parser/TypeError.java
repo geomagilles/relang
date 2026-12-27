@@ -3,6 +3,7 @@ package com.relang.parser;
 import com.relang.diagnostics.DiagnosticCode;
 import com.relang.diagnostics.DiagnosticCodes;
 import com.relang.diagnostics.DiagnosticNote;
+import com.relang.diagnostics.DiagnosticSeverity;
 import com.relang.diagnostics.ReLangDiagnostic;
 import com.relang.diagnostics.SourceRange;
 
@@ -19,8 +20,14 @@ public record TypeError(
         String message,
         String sourceSnippet,
         String help,
-        List<DiagnosticNote> notes
+        List<DiagnosticNote> notes,
+        String expected,
+        String actual
 ) {
+    public TypeError(String code, int line, int column, String message, String sourceSnippet, String help,
+                     List<DiagnosticNote> notes) {
+        this(code, line, column, message, sourceSnippet, help, notes, null, null);
+    }
 
     public TypeError {
         code = Objects.requireNonNullElse(code, DiagnosticCodes.TYPE_GENERIC.value());
@@ -54,14 +61,8 @@ public record TypeError(
 
     public ReLangDiagnostic toDiagnostic() {
         var diagnosticCode = DiagnosticCodes.find(code).orElse(DiagnosticCodes.TYPE_GENERIC);
-        var diagnostic = ReLangDiagnostic.error(diagnosticCode, message, SourceRange.fromSnippet(line, column, sourceSnippet));
-        if (!notes.isEmpty()) {
-            diagnostic = diagnostic.withNotes(notes);
-        }
-        if (help != null && !help.isBlank()) {
-            diagnostic = diagnostic.withHelp(help);
-        }
-        return diagnostic;
+        return new ReLangDiagnostic(diagnosticCode, DiagnosticSeverity.ERROR, message,
+                SourceRange.fromSnippet(line, column, sourceSnippet), notes, help, List.of(), expected, actual);
     }
 
     public String format() {

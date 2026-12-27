@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-28 — 004 Located diagnostics across hosts
+
+- Locate static and runtime diagnostics at the relevant expression. Include type information, related locations and numeric guidance.
+- Show uncertain fixes as advice. Recheck a duplicate final semicolon against the current document before offering a versioned edit.
+- Identify an unclosed string at the opening quote. Report invalid escapes separately.
+- See [verification](versions/004-diagnostic-locations/verification.md) for host coverage and limitations.
+
 ### 2026-12-28 — 003 Checked string interpolation
 
 - Interpolate `$name` and balanced `${expression}` once in source order. Retain the prefix across recovery.

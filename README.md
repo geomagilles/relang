@@ -158,6 +158,9 @@ and [standalone language server](relang-lsp/README.md) for setup and supported e
 ## Command-Line Reference
 
 See [launcher options and exit codes](relang-docs/topics/reference-cli.md).
+[Located diagnostics](relang-docs/topics/reference-cli.md#reading-a-diagnostic)
+use one-based lines and UTF-16 columns. For a wrong initializer, follow the
+carets to the value and the note to its declared type.
 A suspended program exits with code 75. Supply `--state-out` to save state.
 
 ReLang uses one Truffle Bytecode DSL interpreter. See [debugging a program](relang-core/README.md#debugging-a-program)

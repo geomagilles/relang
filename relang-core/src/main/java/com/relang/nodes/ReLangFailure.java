@@ -4,6 +4,7 @@ import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
+import com.oracle.truffle.api.source.SourceSection;
 
 import java.io.Serial;
 import java.io.Serializable;
@@ -99,9 +100,13 @@ public final class ReLangFailure implements TruffleObject, Serializable {
 
     public ReLangRecord detail() { return detail; }
     public Object member(String name) {
+        return member(name, null);
+    }
+
+    public Object member(String name, SourceSection location) {
         if (name.equals("message")) return message;
         if (name.equals("variant")) return detail == null ? "Failure" : message;
-        return detail == null ? ReLangNone.SINGLETON : detail.getField(name);
+        return detail == null ? ReLangNone.SINGLETON : detail.getField(name, location);
     }
 
     public ReLangFailure(String message) {

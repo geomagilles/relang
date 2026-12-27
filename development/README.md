@@ -3,12 +3,12 @@
 | Question | Current answer |
 | --- | --- |
 | What is the target? | [ReLang v0.1](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/README.md) at `1a2bbc0`. See the [planning basis](ROADMAP.md#planning-basis). |
-| What has been delivered? | Through [003 — Checked string interpolation](versions/003-interpolation/README.md), **Done** |
+| What has been delivered? | Through [004 — Located diagnostics across hosts](versions/004-diagnostic-locations/README.md), **Done** |
 | What is active? | No active increment |
-| What comes next? | [004 — Located diagnostics across hosts](versions/004-diagnostic-locations/README.md) |
+| What comes next? | [005 — Typed functions and ordered defaults](versions/005-function-contracts/README.md) |
 | How far does the plan go? | [60 increments after 000](ROADMAP.md#reading-the-sequence), through [060 — v0.1 readiness](versions/060-v01-readiness/README.md). |
 | Which decisions are pending? | [056–058](ROADMAP.md#decisions-needed-for-full-compensation) need rules for overlapping registrations, winning selections and late child effects. They block full readiness. |
-| Last full verification | [2026-12-28, local macOS arm64](versions/003-interpolation/verification.md) |
+| Last full verification | [2026-12-28, local macOS arm64](versions/004-diagnostic-locations/verification.md) |
 | Current functional compliance | [20 behavior families](COMPLIANCE.md). All required local suites passed. Direct evidence varies by host. |
 | Target coverage | [Partial](COMPLIANCE.md#target-coverage). The register maps 73 validated decisions and 16 governance IDs. The audit assigns 67 decision cases and 55 recovery traces. Overall denominator unknown. |
 

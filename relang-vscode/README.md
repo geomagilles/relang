@@ -3,7 +3,11 @@
 Open a local `.re` file to activate ReLang. The shared TextMate grammar provides
 syntax highlighting, bracket pairing and line comments. The optional
 [language server](https://github.com/geomagilles/relang/blob/specs/relang-lsp/README.md)
-adds syntax and type diagnostics and quick fixes.
+adds syntax and type diagnostics and quick fixes. For `let n: Int = "oops";`,
+the Problems panel highlights `"oops"` and links to the `Int` annotation.
+Review the guidance before choosing values or numeric conversions. For
+`let n = 1;;`, Quick Fix can remove the duplicate final semicolon after
+the server checks the corrected program.
 
 ## Installing the extension
 
@@ -54,5 +58,7 @@ profile. It then installs the VSIX in a second clean profile and opens a `.re` f
 to check automatic activation. Both runs inspect duration, number, byte escape,
 cast and interpolation scopes. They check diagnostic ranges for duration overflow, `none` in
 a required Int binding, malformed bytes and an unsupported cast. They also
-check that `RL2014` points to `@` in `"😀${1@}"`. They correct the errors, restart
-the client and apply a quick fix. The server runs on a temporary port.
+check the annotation link after an emoji and CRLF and verify that `RL2014`
+points to `@` in `"😀${1@}"` and after a call. They restart the client, check
+that an unresolved name offers guidance without an edit, and apply the
+duplicate semicolon fix. The server runs on a temporary port.

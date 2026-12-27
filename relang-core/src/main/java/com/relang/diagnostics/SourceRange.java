@@ -41,6 +41,10 @@ public record SourceRange(
     }
 
     public static SourceRange fromSnippet(int line, int column, String snippet) {
+        if (snippet != null && snippet.contains("\n")) {
+            int breaks = (int) snippet.chars().filter(c -> c == '\n').count();
+            return new SourceRange(line, column, line + breaks, snippet.length() - snippet.lastIndexOf('\n') - 1);
+        }
         var length = (snippet == null || snippet.isEmpty()) ? 1 : snippet.length();
         return new SourceRange(line, column, line, column + length);
     }

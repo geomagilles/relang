@@ -1,0 +1,3 @@
+# Preserve deliberately mixed Unicode and CRLF diagnostic inputs.
+diagnostics/type-unicode/program.re -text whitespace=cr-at-eol
+diagnostics/divide-zero/program.re -text whitespace=cr-at-eol

@@ -192,8 +192,19 @@ public class StringInterpolationTest {
         }
         for (var lineBreak : new String[]{"\r", "\n", "\r\n"}) {
             var code = "\"${1" + lineBreak + "+2}\"";
-            assertThrows(PolyglotException.class, () -> context.eval("relang", code));
+            assertUnclosed(code, 1);
+            assertUnclosed("let t = \"a" + lineBreak + "b\";", 9);
         }
+        assertUnclosed("let t = \"unfinished", 9);
+    }
+
+    private void assertUnclosed(String code, int column) {
+        var failure = assertThrows(PolyglotException.class, () -> context.eval("relang", code));
+        var message = failure.getMessage();
+        assertTrue(message.contains("error[RL1000]: String is not closed on its line."), message);
+        assertTrue(message.contains(":1:" + column + "\n"), message);
+        assertTrue(message.contains("use \\n for a line break"), message);
+        assertEquals(1, message.lines().filter(line -> line.startsWith("error[")).count());
     }
 
     @Test

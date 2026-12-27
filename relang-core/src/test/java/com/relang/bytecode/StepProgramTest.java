@@ -49,7 +49,8 @@ class StepProgramTest {
         var start = program.step(START);
         var id = start.getCommands(0).getOperationId();
         var error = assertRejected(PROGRAM_FAILED, program, reply(start.getState(), id, number(0)));
-        assertEquals("/ by zero", error.getMessage());
+        assertTrue(error.getMessage().contains("error[RL3001]"), error::getMessage);
+        assertTrue(error.getMessage().contains("module.re:1:36"), error::getMessage);
         // The host still holds a usable state.
         assertEquals(number(5), program.step(reply(start.getState(), id, number(2))).getState().getResult());
         assertRejected(PROGRAM_FAILED, program("dispatch(\"\", 1); 2;"), START);
