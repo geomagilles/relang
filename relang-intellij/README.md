@@ -15,7 +15,7 @@ From the repository root, run
 
 The build targets IntelliJ IDEA Community 2024.3.7.1 and needs a Java 21 toolchain.
 The test loads the plugin JAR from the unpacked ZIP and runs in the IntelliJ platform test application with TextMate enabled.
-It opens a `.re` file, checks a valid `if` expression, types an unmatched delimiter,
+It checks duration token scopes and offsets in a `.re` file, opens a valid `if` expression, types an unmatched delimiter,
 corrects the edit and checks folding around strings and comments.
 
 Use `./gradlew :relang-intellij:runIde` for interactive testing.

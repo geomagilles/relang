@@ -26,7 +26,7 @@ positional or named arguments. Use `let` for a binding and `=` to update it.
 | Signed 64-bit `Int`, `Float` | `1_000`, `-3`, `1.5`, `2e3` |
 | `Bool`, `String` | `true`, `false`, `"hello"` |
 | `Bytes`, `Json` | `b"abc"`, `json("42")` |
-| `Duration`, `Timestamp` | `1ms`, `5s`, `10min`, `2h`, `now()` |
+| `Duration`, `Timestamp` | `1ms`, `5s`, `1m`, `10min`, `2h`, `now()` |
 | Unit and absence | `unit`, `none` |
 | Optional, union and product | `Int?`, `Int \| String`, `Int & String` |
 | List and awaitable | `[Int]`, `*Int` |
@@ -47,6 +47,39 @@ its millisecond representation produces `RL2021`. The signed lower bound is vali
 ```relang
 9223372036854775807h
 // Error: RL2021
+```
+
+## Duration literals
+
+Write a whole number followed immediately by `ms` (milliseconds), `s` (seconds),
+`m` or `min` (minutes), or `h` (hours). You can put a single underscore between
+digits for any unit. The launcher prints the largest whole unit that fits exactly.
+For example, `1m` displays as `1min` and represents 60,000 milliseconds.
+
+```relang
+let timeout: Duration = 1_0m;
+timeout
+// Result: 10min
+```
+
+The largest whole-minute literal is `153722867280912m`. Adding one minute exceeds
+the signed 64-bit millisecond range.
+
+```relang
+153722867280913m
+// Error: RL2021
+```
+
+When upgrading older scripts, check numbers immediately followed by identifiers.
+For example, `let m = 7; 1m` now returns a duration instead of reading `m`.
+Even `1more` starts with the duration `1m` and leaves the identifier `ore`.
+Use a newline or semicolon to keep two statements separate.
+
+```relang
+let m = 7;
+1
+m
+// Result: 7
 ```
 
 ## Records and lists

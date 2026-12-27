@@ -27,20 +27,18 @@ public final class Literals {
     }
 
     public static long durationMillis(ReLangParser.ExprDurationContext ctx) {
-        var text = ctx.DURATION().getText();
-        long millis;
-        if (text.endsWith("ms")) {
-            millis = Long.parseLong(text.substring(0, text.length() - 2));
-        } else if (text.endsWith("min")) {
-            millis = Math.multiplyExact(Long.parseLong(text.substring(0, text.length() - 3)), 60_000);
-        } else if (text.endsWith("h")) {
-            millis = Math.multiplyExact(Long.parseLong(text.substring(0, text.length() - 1)), 3_600_000);
-        } else if (text.endsWith("s")) {
-            millis = Math.multiplyExact(Long.parseLong(text.substring(0, text.length() - 1)), 1_000);
-        } else {
-            throw new RuntimeException("Invalid duration literal: " + text);
-        }
-        return millis;
+        var text = ctx.DURATION().getText().replace("_", "");
+        var end = 0;
+        while (Character.isDigit(text.charAt(end))) end++;
+        var magnitude = Long.parseLong(text, 0, end, 10);
+        var scale = switch (text.substring(end)) {
+            case "ms" -> 1;
+            case "s" -> 1_000;
+            case "m", "min" -> 60_000;
+            case "h" -> 3_600_000;
+            default -> throw new IllegalArgumentException("Invalid duration literal: " + text);
+        };
+        return Math.multiplyExact(magnitude, scale);
     }
 
     public static byte[] bytes(ReLangParser.ExprBytesContext ctx) {

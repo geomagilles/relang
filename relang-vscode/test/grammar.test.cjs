@@ -33,6 +33,26 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect('if (x!=1e-2)', '1e-2', 'constant.numeric.float');
     expect('1..=4', '..=', 'keyword.operator.range');
     expect('timer(1min)', '1min', 'constant.numeric.duration');
+    for (const literal of fs.readFileSync(path.join(shared, 'test/durations.re'), 'utf8').trim().split(';')) {
+        expect('timer(' + literal + ')', literal, 'constant.numeric.duration');
+    }
+    for (const source of ['1__0m', '1_m', '_1m', 'time1m', '"1m"', '// 1m']) {
+        assert.ok(!tokenizer.tokenizeLine(source, INITIAL).tokens.some(
+            t => t.scopes.includes('constant.numeric.duration.relang')), source);
+    }
+    expect('1.5m', '1.5', 'constant.numeric.float');
+    expect('1e-2m', '1e-2', 'constant.numeric.float');
+    expect('1more', '1m', 'constant.numeric.duration');
+    expect('1more', 'ore', 'variable.other');
+    expect('1m2m', '2m', 'constant.numeric.duration');
+    expect('1min2m', '2m', 'constant.numeric.duration');
+    expect('1m1.5m', '1.5', 'constant.numeric.float');
+    expect('1__0m', '1__0', 'constant.numeric.integer');
+    expect('1mtrue', 'true', 'constant.language.boolean');
+    expect('1mlet x = 1', 'let', 'keyword.declaration');
+    expect('1minread()', 'read', 'entity.name.function.call');
+    expect('1minute', 'ute', 'variable.other');
+    expect('1minValue', '1min', 'constant.numeric.duration');
     expect('let awaitable = 5', 'awaitable', 'variable.other');
     expect('let s = "await"', 'await', 'string.quoted.double');
     expect('let n = 1 // await', '// await', 'comment.line.double-slash');

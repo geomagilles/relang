@@ -2,8 +2,10 @@ package com.relang.intellij
 
 import com.intellij.lang.annotation.HighlightSeverity
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import org.jetbrains.plugins.textmate.language.syntax.lexer.TextMateElementType
 import java.nio.file.Path
 import kotlin.io.path.readBytes
+import kotlin.io.path.readText
 
 class ReLangEditorTest : BasePlatformTestCase() {
     fun testPackagedBundleMatchesSharedSources() {
@@ -12,6 +14,20 @@ class ReLangEditorTest : BasePlatformTestCase() {
             val resource = requireNotNull(ReLangTextMateBundleProvider::class.java.getResource("/$name"))
             assertTrue(resource.toString(), resource.toString().contains("/plugin-under-test/"))
             assertTrue(name, source.resolve(name).readBytes().contentEquals(resource.readBytes()))
+        }
+    }
+
+    fun testDurationScopes() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/durations.re").readText().trim()
+        myFixture.configureByText("durations.re", source)
+        var offset = 0
+        for (literal in source.split(';')) {
+            val token = myFixture.editor.highlighter.createIterator(offset)
+            assertEquals(literal, offset, token.start)
+            assertEquals(literal, offset + literal.length, token.end)
+            val scope = (token.tokenType as TextMateElementType).scope
+            assertEquals(literal, "constant.numeric.duration.relang", scope.scopeName.toString())
+            offset = token.end + 1
         }
     }
 

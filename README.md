@@ -45,6 +45,14 @@ relang hello.re
 relang
 ```
 
+### Upgrading scripts
+
+Both `1m` and `1min` mean one minute. Before upgrading, check for numbers directly
+followed by identifiers, including numbers with digit separators such as `1_0m`.
+Use a newline or semicolon where you intended separate statements.
+See [duration literals](relang-docs/topics/reference-language-syntax.md#duration-literals)
+for examples. Keep the matching build for executions already in progress.
+
 ### Checkpoint and Resume
 
 Save this program as `order.re`. Manual checkpoints are specific to this implementation.

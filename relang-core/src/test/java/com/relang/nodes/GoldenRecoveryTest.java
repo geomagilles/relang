@@ -1,8 +1,11 @@
 package com.relang.nodes;
 
+import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -10,6 +13,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -26,8 +30,8 @@ class GoldenRecoveryTest {
         return rows.stream().map(row -> DynamicTest.dynamicTest(row[0], () -> {
             var dir = Files.createDirectory(temp.resolve(row[0]));
             var format = rows.indexOf(row) % 2 == 0 ? "protobuf" : "json";
-            if (!row[0].equals("NONE")) run(dir, format, row[0], 86);
-            run(dir, format, "NONE", 0);
+            if (!row[0].equals("NONE")) run(RecoveryProcess.class, dir, format, row[0], 86);
+            run(RecoveryProcess.class, dir, format, "NONE", 0);
             var state = new CheckpointStore(dir.resolve("state"), format).read().state();
             assertEquals("COMPLETED", state.header().getLifecycle());
             var trace = List.of(Files.readAllLines(dir.resolve("sends")).size(),
@@ -39,17 +43,73 @@ class GoldenRecoveryTest {
         }));
     }
 
-    private static void run(Path dir, String format, String fault, int expected) throws Exception {
+    @ParameterizedTest
+    @CsvSource({"json,1m", "json,1min", "protobuf,1m", "protobuf,1min"})
+    void minuteTimerSurvivesRestart(String format, String literal) throws Exception {
+        var clock = new AtomicLong(1000);
+        var worker = timerWorker(temp, format, literal, clock);
+        var waiting = worker.run(null).state();
+        var id = waiting.getAwaitedHandleId();
+        assertEquals(1, waiting.getAwaitableTable().getAll().size());
+        var handle = waiting.getAwaitableTable().get(id);
+        assertTrue(handle.isPending());
+        assertEquals(Operation.Kind.TIMER, handle.operation().kind());
+        assertEquals(1000, handle.getCreatedAt());
+        assertEquals(61_000, handle.operation().deadline());
+
+        run(TimerProcess.class, temp, format, literal, 0);
+        var done = worker.load().state();
+        assertTrue(done.closed());
+        assertEquals(1, done.getAwaitableTable().getAll().size());
+        assertEquals(1, done.getAwaitableTable().get(id).observations());
+        var result = assertInstanceOf(ReLangProduct.class, done.terminalResult());
+        assertEquals(new ReLangDuration(600_000), result.get(0));
+        assertEquals(new ReLangTimestamp(61_000), result.get(1));
+        assertEquals(new ReLangDuration(600_000), result.get(2));
+
+        var control = timerWorker(Files.createDirectory(temp.resolve("control")), format, "1min", clock);
+        var pending = control.run(null);
+        clock.set(61_000);
+        var completed = control.run(pending).state();
+        assertEquals(result, completed.terminalResult());
+        assertEquals(1, completed.getAwaitableTable().getAll().size());
+    }
+
+    private static DurableWorker timerWorker(Path dir, String format, String literal, AtomicLong clock) {
+        var code = """
+                let saved = %s;
+                let t = timer(%s);
+                saved & (await t) & saved;
+                """.formatted(literal.equals("1min") ? "10min" : "1_0m", literal);
+        return new DurableWorker(new CheckpointStore(dir.resolve("state"), format), Source.create("relang", code),
+                "test-binding", clock::get, ignored -> {});
+    }
+
+    static class TimerProcess {
+        public static void main(String[] args) throws Exception {
+            var clock = new AtomicLong(60_999);
+            var worker = timerWorker(Path.of(args[0]), args[1], args[2], clock);
+            var waiting = worker.load();
+            assertEquals(waiting.revision(), worker.fireTimers().revision());
+            clock.incrementAndGet();
+            var fired = worker.fireTimers();
+            assertNotEquals(waiting.revision(), fired.revision());
+            assertEquals(fired.revision(), worker.fireTimers().revision());
+            worker.run(fired);
+        }
+    }
+
+    private static void run(Class<?> entry, Path dir, String format, String argument, int expected) throws Exception {
         var out = dir.resolve("worker.log");
         var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-ea", "-cp", System.getProperty("relang.test.classpath"), RecoveryProcess.class.getName(),
-                dir.toString(), format, fault)
+                "-ea", "-cp", System.getProperty("relang.test.classpath"), entry.getName(),
+                dir.toString(), format, argument)
                 .redirectErrorStream(true).redirectOutput(out.toFile()).start();
         if (!process.waitFor(30, TimeUnit.SECONDS)) {
             process.destroyForcibly();
-            fail("Worker stalled at " + fault);
+            fail("Worker stalled at " + argument);
         }
-        assertEquals(expected, process.exitValue(), () -> fault + " " + read(out));
+        assertEquals(expected, process.exitValue(), () -> argument + " " + read(out));
     }
 
     private static String read(Path file) {
