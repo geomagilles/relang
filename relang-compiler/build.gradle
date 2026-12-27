@@ -13,32 +13,38 @@ dependencies {
     implementation libs.protobuf.java
 
     testImplementation libs.junit.jupiter
+    testImplementation libs.gson
     testRuntimeOnly libs.junit.platform.launcher
-}
-
-test {
-    useJUnitPlatform()
-
-    // Pass classpath to tests for running the compiler
-    systemProperty 'relang.compiler.classpath', sourceSets.main.runtimeClasspath.asPath
-
-    // Tests depend on classes being compiled
-    dependsOn 'classes'
 }
 
 application {
     mainClass = 'com.relang.compiler.ReLangCompiler'
 }
 
+// Native Image needs the original module descriptors and multi-release entries.
+tasks.register('compilerRuntime', Sync) {
+    from configurations.runtimeClasspath
+    into layout.buildDirectory.dir('lib')
+}
+
 jar {
-    dependsOn ':relang-core:jar'
-    manifest {
-        attributes 'Main-Class': 'com.relang.compiler.ReLangCompiler'
+    dependsOn compilerRuntime
+    inputs.files(configurations.runtimeClasspath)
+    manifest.attributes 'Main-Class': application.mainClass.get()
+    doFirst {
+        manifest.attributes 'Class-Path': configurations.runtimeClasspath.files.collect { "../lib/$it.name" }.join(' ')
     }
-    from {
-        configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) }
-    }
-    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+test {
+    useJUnitPlatform()
+    dependsOn installDist
+    inputs.dir(installDist.destinationDir)
+    def nested = rootProject.file('conformance/durability/nested')
+    inputs.dir(nested)
+    systemProperty 'relang.nested', nested
+    systemProperty 'relang.compiler.jar', jar.archiveFile.get().asFile
+    systemProperty 'relang.compiler.launcher', new File(installDist.destinationDir, "bin/$project.name")
 }
 
 graalvmNative {
@@ -47,8 +53,33 @@ graalvmNative {
             imageName = 'relangc'
             mainClass = 'com.relang.compiler.ReLangCompiler'
             buildArgs.addAll([
-                '-H:+ReportExceptionStackTraces'
+                '-H:+ReportExceptionStackTraces',
+                '-J--enable-native-access=ALL-UNNAMED',
+                '--initialize-at-build-time=com.relang,org.antlr.v4.runtime,com.google.gson,com.google.protobuf'
             ])
         }
     }
+}
+
+// A native compiler must still supply bytecode to Native Image when compiling user programs.
+tasks.register('nativeCompilerRuntime', Sync) {
+    from configurations.runtimeClasspath
+    from(jar) { rename { 'relang-compiler.jar' } }
+    into layout.buildDirectory.dir('native/lib')
+}
+
+tasks.named('nativeCompile') { dependsOn nativeCompilerRuntime }
+
+tasks.register('nativeCompilerTest', Exec) {
+    group = 'verification'
+    description = 'Compile and execute a program through the native relangc launcher.'
+    dependsOn nativeCompile
+    def launcher = layout.buildDirectory.file('native/nativeCompile/relangc')
+    workingDir temporaryDir
+    commandLine 'sh', '-ec', '''
+        "$1" "$2" -o ./hello
+        actual=$(./hello)
+        echo "$actual"
+        echo "$actual" | grep -Fx 'Result: 30'
+    ''', 'nativeCompilerTest', launcher.get().asFile, file('src/test/resources/samples/hello.re')
 }

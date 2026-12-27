@@ -36,6 +36,10 @@ To embed the [event-driven core](../relang-core/README.md#event-driven-execution
 ./gradlew :relang-native:stepLibrary
 ```
 
+To verify the library through an external Java 25 process, set `JAVA_HOME` and `GRAALVM_HOME` to
+the same GraalVM and run `./gradlew :relang-native:runnerTest`. This also tests the
+[reference runner](../experiments/native-runtime/README.md#reference-runner) across process restarts.
+
 The shared library and C headers appear under `relang-native/build/native/stepLibrary/`.
 Create one GraalVM isolate per loaded library and use a single attached platform thread per isolate.
 Resolve all symbols against the same library as its isolate, including the GraalVM entry points.

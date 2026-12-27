@@ -26,7 +26,7 @@ class LspQuickFixSuggesterTest {
 
         assertFalse(fixes.isEmpty());
         var edit = fixes.getFirst().edits().getFirst();
-        assertEquals(", /* TODO */, /* TODO */", edit.newText());
+        assertEquals(", 0, 0", edit.newText());
     }
 
     @Test
@@ -58,7 +58,7 @@ class LspQuickFixSuggesterTest {
 
         assertFalse(fixes.isEmpty());
         var edit = fixes.getFirst().edits().getFirst();
-        assertTrue(edit.newText().contains("age: /* TODO */"));
+        assertTrue(edit.newText().contains("age: 0"));
     }
 
     @Test

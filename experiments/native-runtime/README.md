@@ -22,6 +22,43 @@ It compares each JVM and native response byte for byte, delivers the second resu
 checks duplicate and conflicting replies and the code of each rejection, evicts the module, and resumes Java state in a new native handle.
 The test supplies synthetic replies. A real runner owns persistence, publication, retries and action execution.
 
+## Reference runner
+
+From the repository root, run `./gradlew :relang-native:runnerTest` to build the host and execute
+all event and restart checks. Use the same GraalVM 25 installation for `JAVA_HOME` and
+`GRAALVM_HOME`. On Linux and macOS the following example starts the
+[queued event scenario](../../conformance/events/queued/program.re) in a fresh store. Each
+invocation opens the same store, reads the committed response and exits after at most one step.
+
+```sh
+cd experiments/native-runtime
+store=$(mktemp -d)
+library=$(find ../../relang-native/build/native/stepLibrary -name 'librelang.*' \
+    \( -name '*.dylib' -o -name '*.so' \))
+reference_runner() {
+    "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -cp "build/runner:$(cat build/cp)" \
+        ReferenceRunner "$store" demo "$@"
+}
+reference_runner start ../../conformance/events/queued/program.re "$library"
+reference_runner status
+reference_runner next
+reference_runner next
+reference_runner next
+```
+
+The output is a Protobuf text `StepResponse`. Each `echo` command returns its argument, and
+`fail` takes a string and returns a ReLang failure with that message. The host can safely
+recompute these pure replies from committed commands after a crash. It delivers the first
+ready reply, or the one selected by `next OPERATION_ID`, then commits its removal with the
+new state and commands. The example returns 705 in either [delivery order](../../conformance/events/queued/scenario.json).
+`-Drelang.nowMillis=0` on the Java command line fixes the clock for repeatable tests.
+
+Use `resume` for an explicit `checkpoint`. When no handler is available, `next` returns the
+unchanged response. Selecting an unavailable operation while waiting fails without advancing.
+After a terminal result (including a failure), `next` leaves remaining commands visible and
+delivers nothing. Only use trusted libraries and local stores. This host provides no external
+I/O, automatic retries or exactly-once delivery guarantee for real effects.
+
 ## Resume across runtime upgrades
 
 [WorkflowRunner](WorkflowRunner.java) runs several native libraries in one Java 25 process. Each library

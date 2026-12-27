@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   build:
-    name: Build and test
+    name: Fast verification
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -21,16 +21,13 @@ jobs:
           java-version: 21
           cache: gradle
 
-      # relang-native and relang-intellij are left out: they need GraalVM
-      # native-image and a full IntelliJ IDEA download. Without native-image,
-      # the relang-compiler tests that produce executables skip themselves.
-      - name: Build and test
-        run: >-
-          ./gradlew --continue
-          :relang-core:build
-          :relang-lsp:build
-          :relang-compiler:build
-          :relang-textmate:check
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: relang-vscode/package-lock.json
+
+      - run: ./gradlew --continue verifyFast
 
       - name: Report durable recovery checks
         if: always()
@@ -62,3 +59,41 @@ jobs:
         with:
           name: test-reports
           path: relang-*/build/reports/tests/
+
+  full:
+    name: Full verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: relang-vscode/package-lock.json
+      - name: Install GraalVM Community and retain the Java 21 toolchain
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o graal.tar.gz https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.6.5.1/graalvm-community-jdk-25i6-25.0.5.1_linux-x64_bin.tar.gz
+          echo "d792848db26f1602f0a5cf2cd9279d9a652d32ab450d891ce616c9ca67e359d0  graal.tar.gz" | sha256sum --check
+          mkdir graal
+          tar -xzf graal.tar.gz -C graal --strip-components=1
+          echo "TOOLCHAIN_21=$JAVA_HOME" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$RUNNER_TEMP/graal" >> "$GITHUB_ENV"
+          echo "GRAALVM_HOME=$RUNNER_TEMP/graal" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/graal/bin" >> "$GITHUB_PATH"
+      - name: Run all checks with a display for the editor hosts
+        run: xvfb-run -a ./gradlew --continue "-Porg.gradle.java.installations.paths=$TOOLCHAIN_21" verifyAll
+      - name: Upload verification reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: full-verification
+          path: |
+            relang-*/build/reports/tests/
+            relang-docs/build/writerside/output/report.*

@@ -1,72 +1,42 @@
-# Handling Failures
+# Handle a failed result
 
-This tutorial explains the canonical v0.1 failure contract.
+A failure can travel through a program as a value. A malformed program fails before
+execution. Run each example separately to see the difference.
 
-## What You Will Learn
-
-- The `Failure` envelope and `FailureKind`
-- Propagation rules (`!`, inline call, `spawn` boundary)
-- Aggregation semantics with `or`
-
-## 1. Canonical Failure Shape
+## Inspect a failed handle
 
 ```relang
-type Failure {
-  id: String
-  kind: FailureKind
-  sourceId: String?
-  failedAt: Timestamp
-  execution: ExecutionRef
-  cause: Failure?
-  causes: [Failure]?
-}
+let outcome = resolved(Failure("out of stock"));
+outcome.isFailed()
+// Result: true
 ```
 
-Core rule:
+The implementation helper `Failure(message)` creates a simple failure. The durable worker
+also creates structured failures with metadata, for example `AndFailed` and `OrFailed`.
 
-- `cause` and `causes` are mutually exclusive
-
-## 2. Await Returns `T | Failure`
+## Propagate the failure
 
 ```relang
-fn charge(order: Order): *Receipt {
-  payments.charge(order)
+fn reserve() {
+    let stock = resolved(Failure("out of stock"));
+    (await stock)!;
+    return 42;
 }
-
-fn pay(order: Order): Receipt | Failure {
-  let r = await charge(order)
-  match r {
-    receipt: Receipt -> receipt
-    f: Failure -> f
-  }
-}
+reserve()
+// Result: Failure("out of stock")
 ```
 
-## 3. Propagation with `!`
+The postfix `!` returns the failure from `reserve` before reaching the final return.
+Replace `Failure("out of stock")` with `7` to follow the successful path to 42.
+
+## Recognize a diagnostic
 
 ```relang
-fn payStrict(order: Order): Receipt | Failure {
-  await charge(order)!
-}
+let quantity: Int = "two";
+// Error: RL2001
 ```
 
-## 4. Inline vs Distributed Propagation
+The declared type and initializer disagree. The [file launcher](reference-cli.md) exits
+with status 1. Change `"two"` to `2` before running it again.
 
-- Inline call `f(...)`: failure propagates as-is in same execution
-- Distributed call `await spawn f(...)`: parent observes `FunctionFailed` with child failure as `cause`
-
-## 5. Aggregation with `or`
-
-If all branches fail:
-
-- `or` returns a `Failure` with `kind = AllFailed(...)`
-- branch failures are in `causes` in lexical branch order
-
-## 6. Business Errors vs Infrastructure Failures
-
-- Business/domain outcomes: model as normal data (`Declined`, `InsufficientFunds`, ...)
-- Infrastructure/execution errors: always `Failure`
-
-## Next Step
-
-Continue with [Controlling Execution](tutorial-execution-control.md).
+Next, [save and restore a calculation](tutorial-execution-control.md).

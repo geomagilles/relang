@@ -1,67 +1,46 @@
-# Getting Started with ReLang v0.1
+# Run your first program
 
-This tutorial gets you started with the v0.1 language model defined in `specs/v0.1`.
+Use a checkout of the repository, a JDK 21 installation for Gradle's Java toolchain and a
+POSIX shell. Run commands from the repository root. The Gradle wrapper downloads the build
+dependencies on first use.
 
-## What You Will Learn
+## Build the launcher
 
-- Core syntax (`fn`, `type`, `let`, `match`)
-- Explicit await (`await e`)
-- Basic failure handling (`T | Failure`)
+```bash
+./gradlew :relang-core:installDist
+```
 
-## 1. Write a Minimal Program
+## Write a program
 
-Create `hello.re`:
+Save the following as `hello.re` at the repository root.
 
 ```relang
 type Greeting { message: String }
 
-fn buildGreeting(name: String): Greeting {
-  Greeting { message: "Hello, " + name }
+fn greet(name: String): Greeting {
+    return Greeting { message: "Hello, " + name };
 }
 
-fn main(): Greeting {
-  buildGreeting("ReLang")
-}
+let greeting = greet("ReLang");
+greeting.message
+// Result: Hello, ReLang
 ```
 
-Key points:
+The type defines a record with one field. The function builds the record, and the final
+expression reads the field. The launcher evaluates top-level expressions in order. A
+function named `main` runs only if you call it.
 
-- Functions are top-level declarations
-- Last expression can be the return value
-- User types are immutable records (`type`)
+## Run and change it
 
-## 2. Add an Awaitable Boundary
-
-```relang
-type User { id: String, name: String }
-
-fn fetchUser(id: String): *User {
-  http.get("https://api.example.com/users/" + id)
-}
-
-fn main(id: String): User | Failure {
-  let result = await fetchUser(id)
-  match result {
-    u: User -> u
-    f: Failure -> f
-  }
-}
+```bash
+./relang-core/build/install/relang-core/bin/relang-core hello.re
 ```
 
-Key points:
+Look for `Result: Hello, ReLang`. Replace `"ReLang"` with your name and run the same
+command. You can edit the source without rebuilding the launcher.
 
-- Effects return `*T`
-- `await` produces `T | Failure`
-- `match` handles both success and failure
+Try passing `42` in place of the name. The type checker reports `RL2001` because
+`greet` expects a string. Restore the string before continuing.
 
-## 3. Read the v0.1 Contracts
-
-Use these as canonical references:
-
-- `/Users/gilles/dev/relang/specs/v0.1/relang-spec-v0.1-canonique.md`
-- `/Users/gilles/dev/relang/specs/v0.1/relang-failures-proposal.md`
-- `/Users/gilles/dev/relang/specs/v0.1/relang-functions.md`
-
-## Next Step
-
-Continue with [Working with Awaitables](tutorial-awaitables.md).
+Next, [work with an awaitable](tutorial-awaitables.md) or
+[explore the language syntax](reference-language-syntax.md).

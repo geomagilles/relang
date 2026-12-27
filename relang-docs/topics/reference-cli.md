@@ -1,39 +1,29 @@
-# CLI Reference
+# File launcher reference
 
-This page defines the documentation contract for CLI behavior relative to v0.1.
+The JVM distribution provides `relang-core`. The native interpreter is named `relang`.
+With no source file the JVM launcher starts an interactive session.
 
-## Scope
+```text
+relang [options] [file.re]
+```
 
-`specs/v0.1` is normative for language/runtime semantics, but does not standardize a full command-line interface.
+## Options
 
-Because of that, CLI flags are implementation-specific and may vary across launchers.
+| Option | Meaning |
+| --- | --- |
+| `--state-in PATH` | Read and verify a worker snapshot. Used alone, this leaves the input file unchanged. |
+| `--state-out PATH` | Save suspended or completed worker state. Use a new path when starting. To update an existing execution, supply the same path for both options. |
+| `--state-format FORMAT` | Select `json` (default) or `protobuf` for both state paths. |
+| `--inspect` | Enable the Chrome DevTools inspector. |
+| `--inspect.port N` | Choose the inspector port. The default is 4711. Use 0 for an available port. |
+| `-h`, `--help` | Print usage. |
 
-## Required Documentation Rule
+## File execution status
 
-Any runtime that exposes a `relang` command should document, in its own module README:
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Evaluation finished. An ordinary result can itself be a failure value. |
+| 1 | An error prevented completion, for example a parse error, invalid state or missing file. |
+| 75 | Execution suspended at a checkpoint or unresolved wait. A state file is written only with `--state-out`. |
 
-- invocation syntax
-- input source conventions
-- exit code contract
-- suspend/resume operational flags (if any)
-- diagnostics and logging flags
-
-## Stable Semantic Expectations
-
-Regardless of CLI shape, runtimes must preserve v0.1 semantics for:
-
-- explicit `await`
-- awaitable coordination (`and`, `or`)
-- `Failure` propagation rules
-- snapshot/resume behavior across effect boundaries
-
-## Repository Pointers
-
-- `/Users/gilles/dev/relang/relang-core/README.md`
-- `/Users/gilles/dev/relang/relang-native/README.md`
-- `/Users/gilles/dev/relang/relang-compiler/README.md`
-
-## See Also
-
-- [Language Syntax Reference](reference-language-syntax.md)
-- [How to Run Programs](howto-run-programs.md)
+See [Run a program](howto-run-programs.md) and [Save and resume a checkpoint](howto-suspend-resume.md).

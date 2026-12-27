@@ -4,15 +4,10 @@ import com.intellij.lang.ASTNode
 import com.intellij.lang.folding.FoldingBuilderEx
 import com.intellij.lang.folding.FoldingDescriptor
 import com.intellij.openapi.editor.Document
-import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiElement
 
 class ReLangFoldingBuilder : FoldingBuilderEx() {
-    companion object {
-        private val LOG = Logger.getInstance(ReLangFoldingBuilder::class.java)
-    }
-
     override fun buildFoldRegions(
         root: PsiElement,
         document: Document,
@@ -27,12 +22,12 @@ class ReLangFoldingBuilder : FoldingBuilderEx() {
         val stack = ArrayDeque<Int>()
         val descriptors = mutableListOf<FoldingDescriptor>()
 
-        for (index in text.indices) {
-            when (text[index]) {
+        forEachDelimiter(text) { index, token ->
+            when (token) {
                 '{' -> stack.addLast(index)
                 '}' -> {
                     if (stack.isEmpty()) {
-                        continue
+                        return@forEachDelimiter
                     }
                     val start = stack.removeLast()
                     if (spansMultipleLines(document, start, index)) {
@@ -42,7 +37,6 @@ class ReLangFoldingBuilder : FoldingBuilderEx() {
             }
         }
 
-        LOG.info("ReLang folding regions for $fileName: ${descriptors.size}")
         return descriptors.toTypedArray()
     }
 

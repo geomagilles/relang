@@ -1,68 +1,46 @@
-# Working with Awaitables
+# Work with an awaitable
 
-This tutorial covers the v0.1 awaitable model.
+An awaitable is a handle to an outcome. You can create a handle now and read the outcome
+later. In this example the outcome is already available, so you need no external service.
 
-## What You Will Learn
+## Read the result
 
-- How awaitables are created
-- How to resolve them with `await e`
-- How `await e!` propagates failures
-
-## 1. Create Awaitables
-
-Effects return awaitables (`*T`):
+Run this as a [source file](howto-run-programs.md).
 
 ```relang
-fn getUser(id: String): *User {
-  http.get("https://api.example.com/users/" + id)
-}
-
-fn getOrders(id: String): *[Order] {
-  http.get("https://api.example.com/users/" + id + "/orders")
-}
+let price = resolved(21);
+let quantity = 2;
+let amount = await price;
+amount * quantity
+// Result: 42
 ```
 
-## 2. Resolve Awaitables Explicitly
+`price` is the handle. `amount` holds the value obtained by `await`. Waiting on the
+same resolved handle a second time returns its saved outcome.
+
+## Inspect a handle
 
 ```relang
-fn load(id: String): (User & [Order]) | Failure {
-  let userResult = await getUser(id)
-  match userResult {
-    u: User -> {
-      let ordersResult = await getOrders(id)
-      match ordersResult {
-        o: [Order] -> (u & o)
-        f: Failure -> f
-      }
-    }
-    f: Failure -> f
-  }
-}
+let price = resolved(21);
+price.isResolved() and price.isSucceeded()
+// Result: true
 ```
 
-## 3. Propagate with `!`
+Status methods let you inspect a handle without waiting for it to change. In a durable
+worker, observations can cause the runtime to persist information before continuing.
 
-`await e!` is sugar for `(await e)!`.
+## When the result comes later
 
-```relang
-fn loadUser(id: String): User {
-  await getUser(id)!
-}
-```
+The implementation also provides `pending()` for an unresolved handle. The expression
+`await pending()` suspends. Reloading the snapshot alone cannot deliver a reply.
 
-Semantics:
+A host using `DurableWorker` can resolve a pending handle or dispatch a request. For example,
+`request("quote", 21, 1, 5s)` describes a provider request with argument 21, a single
+attempt and a five-second timeout. The host supplies the provider. The launcher does not
+contact a service named `quote`.
 
-- success: unwraps and returns `T`
-- failure: propagates `Failure`
+A worker can also fire due timers and deliver records to `receive<Approval>()` after
+a corresponding `signal Approval` declaration. See the
+[worker integration example](https://github.com/geomagilles/relang/blob/specs/relang-core/README.md#durable-execution).
 
-## 4. Identity and Lifecycle
-
-Per spec:
-
-- Primitive awaitables have stable identity (`id`, `createdAt`)
-- `and` / `or` compositions do not create a new identity object
-- Runtime snapshots include awaitable table and resolution state
-
-## Next Step
-
-Continue with [Coordinating Tasks](tutorial-coordination.md).
+Next, [combine two handles](tutorial-coordination.md).

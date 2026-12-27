@@ -9,8 +9,9 @@ mkdir -p "$out/benchmark-classes" "$out/runtime" "$out/bulk/runtime"
 case "${1:-benchmark}" in
     events)
         export GRAALVM_HOME="${GRAALVM_HOME:-$JAVA_HOME}"
-        ../../gradlew -p ../.. -I "$PWD/classpath.gradle" "-PdemoOutput=$out" \
-            :relang-native:demoClasspath :relang-native:stepLibrary
+        if [ "${RELANG_PREPARED:-}" != 1 ]; then
+            exec ../../gradlew -p ../.. :relang-native:runnerBuild
+        fi
         "$JAVA_HOME/bin/javac" -proc:none -cp "$(cat "$out/cp")" -d "$out/benchmark-classes" src/Compile.java
         ;;
     benchmark)
@@ -21,7 +22,7 @@ case "${1:-benchmark}" in
 esac
 cp="$out/benchmark-classes:$(cat "$out/cp")"
 version=$(cat "$out/runtime-version")
-"$JAVA_HOME/bin/javac" -proc:none -cp "$cp" -d "$out/runner" Runner.java RuntimeVersion.java WorkflowRunner.java WorkflowStore.java
+"$JAVA_HOME/bin/javac" -proc:none -cp "$cp" -d "$out/runner" Runner.java RuntimeVersion.java WorkflowRunner.java WorkflowStore.java ReferenceRunner.java
 for program in examples/*.re; do
     name=$(basename "$program" .re)
     "$JAVA_HOME/bin/java" -cp "$cp" com.relang.bytecode.Compile "$program" "$out/runtime/$name.rbc"

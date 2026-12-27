@@ -1,54 +1,30 @@
-# State Format Reference (v0.1)
+# State formats
 
-This page documents the required semantic content of runtime snapshots for v0.1.
+The same program can use different persistence protocols depending on its host.
 
-## Scope
+## Worker snapshot version 1
 
-The canonical spec defines what state must be preserved, not a mandatory on-disk wire format.
+The file launcher, compiled executable and `DurableWorker` use a worker snapshot.
+JSON and Protobuf encode the same logical state. The file extension has no effect on the
+chosen encoding. See the [launcher options](reference-cli.md).
 
-A runtime may use JSON, protobuf, binary, or another format, as long as semantics are preserved.
+| Data | Purpose |
+| --- | --- |
+| Format version, source digest, code version and backend | Reject incompatible execution before entering the program |
+| Continuation frames, site IDs and typed live slots | Resume suspended calls with their earlier operands |
+| Awaitable table, operation history and signals | Preserve outcomes, pending work and delivery information |
+| Closed state and terminal result | Return a completed execution's result on subsequent loads |
 
-## Required Snapshot Content
+Keep the exact source, runtime build and host bindings. Protect snapshots like application data.
+A snapshot can include provider inputs and outcomes. Use the store's commit API for updates.
+Manual edits can invalidate the saved state.
 
-A v0.1-compatible snapshot includes:
+## Step protocol
 
-- execution identity/context (`self.id`, parent linkage, creation metadata)
-- call stack, locals, and program counter
-- awaitable table (identity, status, resolved values/failures)
-- workflow time metadata (including persisted timer deadlines)
-- state/code version metadata for compatibility checks
+A runner using `StepProgram` or the native step library persists a Protobuf `StepState`
+and the immutable `.rbc` module. A checkpoint in this state identifies the module by
+its digest. A step can also return commands, even when it reaches a final result.
+Persist the returned state and pending commands together before dispatch.
 
-## Required Resume Behavior
-
-On resume, runtime must:
-
-1. load latest stable snapshot
-2. restore stack, locals, and control position
-3. restore already-resolved awaitables without replaying those effects
-4. continue execution from the same semantic point
-
-## Compatibility Rules
-
-Canonical expectations from `specs/v0.1`:
-
-- default resume only with same `codeVersion`
-- version mismatch is rejected unless explicit migration is configured
-- migration should use versioned state strategy
-
-## Checkpoint Boundaries
-
-Checkpointing is mandatory around unresolved effect waits (`await`, timer wait, signal wait) and awaitable status transitions observed by runtime.
-
-## Implementation Notes
-
-Any serialization format is acceptable if it preserves:
-
-- deterministic restore of language-visible values
-- durable linkage between failures and execution context
-- stable interpretation of `Failure` and awaitable status fields
-
-## See Also
-
-- [How to Suspend and Resume](howto-suspend-resume.md)
-- [How Resumability Works](explanation-resumability.md)
-- [Runtime Versioning and Compatibility](explanation-runtime-versioning.md)
+A worker snapshot cannot be passed to the step API. Retain the original execution host
+when recovering work. See [runtime versioning](explanation-runtime-versioning.md).

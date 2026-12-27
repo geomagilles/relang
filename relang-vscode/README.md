@@ -1,156 +1,54 @@
-# ReLang VS Code Extension
+# ReLang VS Code extension
 
-Language support for ReLang, a resumable programming language built on GraalVM Truffle.
+Open a local `.re` file to activate ReLang. The shared TextMate grammar provides
+syntax highlighting, bracket pairing and line comments. The optional
+[language server](https://github.com/geomagilles/relang/blob/specs/relang-lsp/README.md)
+adds syntax and type diagnostics and quick fixes.
 
-## Features
+## Installing the extension
 
-- Syntax highlighting for `.re` files
-- Bracket matching and auto-closing
-- Code folding
-- LSP support (code completion, diagnostics, go-to-definition) when connected to GraalVM LSP server
+Use Node.js 24 and npm. From the repository root, run
 
-## Quick Start: Test Syntax Highlighting
-
-### Step 1: Setup the extension
-
-```bash
+```sh
 cd relang-vscode
-
-# Install dependencies
-npm install
-
-# Copy the TextMate grammar from the shared module
-npm run copy-grammar
-```
-
-### Step 2: Launch the extension
-
-1. Open the `relang-vscode` folder in VS Code:
-   ```bash
-   code relang-vscode
-   ```
-
-2. Press `F5` to launch the **Extension Development Host**
-   - This opens a new VS Code window with your extension loaded
-
-### Step 3: Open a sample ReLang file
-
-In the Extension Development Host window, open one of the sample files:
-- File → Open → navigate to `relang-core/src/test/resources/samples/factorial.re`
-
-Or create a new file `test.re` with this content:
-```
-fn factorial(n) {
-    if (n < 2) {
-        return 1;
-    }
-    return n * factorial(n - 1);
-}
-
-result = factorial(5);
-checkpoint;
-```
-
-### Step 4: Verify highlighting
-
-You should see:
-- `fn`, `if`, `return`, `checkpoint` highlighted as keywords
-- `factorial`, `n`, `result` as identifiers
-- Numbers highlighted
-- Operators and punctuation styled
-
-## Quick Start: Test Code Completion (LSP)
-
-LSP provides code completion, diagnostics, and go-to-definition. This requires GraalVM.
-
-### Step 1: Start the LSP server
-
-In a terminal (from the project root):
-```bash
-./gradlew :relang-lsp:run
-```
-
-You should see:
-```
-Starting ReLang LSP server on port 8123...
-[Graal LSP] Starting server and listening on localhost/127.0.0.1:8123
-```
-
-Keep this terminal running.
-
-### Step 2: Launch VS Code with the extension
-
-```bash
-cd relang-vscode
-code .
-```
-
-Press `F5` to launch the Extension Development Host.
-
-### Step 3: Test LSP features
-
-Open a `.re` file in the Extension Development Host. You should now have:
-- Error diagnostics (red underlines for syntax errors)
-- Code completion (press `Ctrl+Space`)
-- Hover documentation
-
-Check the Output panel (`View` → `Output` → select "ReLang Language Server") to verify the connection.
-
-## Prerequisites
-
-- Node.js 22.13 or later in the 22.x series, or Node.js 24+ and npm
-- VS Code 1.91 or later
-- GraalVM 25+ (required for LSP features)
-
-## Building the Extension
-
-```bash
-# Compile TypeScript
-npm run compile
-
-# Package as .vsix file
+npm ci
 npm run package
 ```
 
-This creates `relang-vscode-0.1.0.vsix` in the current directory.
-
-## Installing the Extension (Production)
-
-```bash
-code --install-extension relang-vscode-0.1.0.vsix
-```
-
-Or in VS Code: `Extensions` → `...` menu → `Install from VSIX...`
+Select **Extensions → Install from VSIX** and choose the generated `.vsix` file.
+Packaging copies the shared grammar and compiles TypeScript. For development, run
+`npm run copy-grammar` and `npm run compile` before launching an extension host.
 
 ## Configuration
 
-Open VS Code settings (`Cmd+,` / `Ctrl+,`) and search for "relang":
+Start the server from the repository root using `./gradlew :relang-lsp:run`.
+The extension connects to `127.0.0.1` on `relang.lsp.port` (default 8123).
+Use **ReLang: Restart Language Client** after starting a missing server.
+Set `relang.lsp.enabled` to `false` for syntax highlighting alone.
+Changing either setting restarts or stops the client.
+**ReLang: Show Version** displays the extension version.
 
-| Setting | Default | Description |
-|---------|---------|-------------|
-| `relang.lsp.enabled` | `true` | Enable LSP support |
-| `relang.lsp.port` | `8123` | LSP server port |
+Try `let n: Int = "oops";` and replace the string with `42`.
+The type error should disappear. The server currently offers no completion, hover or navigation.
 
-## Project Structure
+## Verification
 
+From the repository root, run
+
+```sh
+./gradlew :relang-lsp:installDist
+cd relang-vscode
+npm ci
+npm run lint
+npm run compile
+npm test
+npm run test:host
 ```
-relang-vscode/
-├── package.json          # Extension manifest
-├── src/
-│   └── extension.ts      # Extension entry point (LSP client)
-├── syntaxes/             # Copied from relang-textmate
-│   └── relang.tmLanguage.json
-├── language-configuration.json  # Copied from relang-textmate
-└── out/                  # Compiled JavaScript (generated)
-```
 
-## Troubleshooting
-
-**Syntax highlighting not working?**
-- Ensure you ran `npm run copy-grammar`
-- Check the file has `.re` extension
-
-**LSP not connecting?**
-- Verify the LSP server is running: `./gradlew :relang-lsp:run`
-- Check the port setting matches (default: 8123)
-- Look at VS Code's Output panel → "ReLang Language Server"
+The unit tests tokenize source with Oniguruma and check repeated grammar copies.
+The host test requires `unzip` and a display. Use `xvfb-run -a npm run test:host`
+on headless Linux. Set `VSCODE_EXECUTABLE_PATH` to a VS Code executable or let the
+test use the standard macOS installation or download VS Code.
+It unpacks a freshly built VSIX, checks both grammar files and opens the extension in a
+temporary profile. It starts the installed server on a temporary port, checks edits,
+restarts the client and applies a quick fix.

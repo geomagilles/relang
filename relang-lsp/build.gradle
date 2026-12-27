@@ -15,3 +15,8 @@ dependencies {
 application {
     mainClass = 'com.relang.lsp.ReLangLspLauncher'
 }
+
+tasks.named('test') {
+    inputs.files(rootProject.files('conformance/diagnostics/type/program.re',
+            'conformance/diagnostics/overflow/program.re', 'conformance/primitives/minimum/program.re'))
+}

@@ -1,0 +1,78 @@
+import com.relang.bytecode.StepProgram;
+import com.relang.proto.ResumableStateProtos.LocalValue;
+import com.relang.proto.StepProtos.Completion;
+import com.relang.proto.StepProtos.Dispatch;
+import com.relang.proto.StepProtos.StepResponse;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Optional;
+
+/** Single-transition reference host. Only deterministic, replayable handlers belong here. */
+public final class ReferenceRunner {
+    private static Optional<Completion> execute(Dispatch command) {
+        var value = switch (command.getAction()) {
+            case "echo" -> command.getArgument();
+            case "fail" -> LocalValue.newBuilder().setFailureMessage(command.getArgument().getStringValue()).build();
+            default -> null; // No local handler. Leave the command in the outbox.
+        };
+        return Optional.ofNullable(value).map(reply -> Completion.newBuilder()
+                .setOperationId(command.getOperationId()).setValue(reply).build());
+    }
+
+    static StepResponse next(WorkflowRunner host, String id, String operation, long now) throws Throwable {
+        var previous = host.read(id).response();
+        if (previous.getState().hasResult()) return previous;
+        // Recreate the queue from the committed outbox after every restart.
+        var ready = previous.getCommandsList().stream().map(ReferenceRunner::execute)
+                .flatMap(Optional::stream).toList();
+        var selected = ready.stream().filter(reply -> operation == null || operation.equals(reply.getOperationId()))
+                .findFirst();
+        if (selected.isPresent()) return host.completeLocal(id, selected.get(), now).response();
+        if (operation != null) throw new IllegalArgumentException("No ready command for " + operation);
+        return previous;
+    }
+
+    static StepResponse run(long now, String... args) throws Throwable {
+        if (args.length < 3) throw usage();
+        var store = Path.of(args[0]);
+        var id = args[1];
+        try (var host = new WorkflowRunner(store)) {
+            return switch (args[2]) {
+                case "start" -> {
+                    if (args.length != 5) throw usage();
+                    var bytes = StepProgram.compile(Files.readString(Path.of(args[3])));
+                    host.setDefaultRuntime(Path.of(args[4]));
+                    var module = Files.createTempFile(store, "program-", ".rbc");
+                    try {
+                        Files.write(module, bytes);
+                        yield host.start(id, module, now).response();
+                    } finally {
+                        Files.deleteIfExists(module);
+                    }
+                }
+                case "status" -> {
+                    if (args.length != 3) throw usage();
+                    yield host.read(id).response();
+                }
+                case "next" -> {
+                    if (args.length > 4) throw usage();
+                    yield next(host, id, args.length == 4 ? args[3] : null, now);
+                }
+                case "resume" -> {
+                    if (args.length != 3) throw usage();
+                    yield host.resume(id, now).response();
+                }
+                default -> throw usage();
+            };
+        }
+    }
+
+    private static IllegalArgumentException usage() {
+        return new IllegalArgumentException("ReferenceRunner STORE ID (start SOURCE LIBRARY | status | next [OPERATION_ID] | resume)");
+    }
+
+    public static void main(String[] args) throws Throwable {
+        System.out.print(run(Long.getLong("relang.nowMillis", System.currentTimeMillis()), args));
+    }
+}

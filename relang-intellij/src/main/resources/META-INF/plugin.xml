@@ -13,7 +13,7 @@
     </ul>
 
     <h3>Optional: LSP Support</h3>
-    <p>For code completion and go-to-definition, install the LSP4IJ plugin and configure
+    <p>For syntax and type diagnostics, install the LSP4IJ plugin and configure
     it to connect to localhost:8123. Then run:
     <code>./gradlew :relang-lsp:run</code>.</p>
     ]]></description>

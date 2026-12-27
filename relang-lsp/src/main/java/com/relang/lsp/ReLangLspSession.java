@@ -1,6 +1,7 @@
 package com.relang.lsp;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -22,7 +23,7 @@ import java.util.Map;
  */
 final class ReLangLspSession implements Closeable {
 
-    private static final Gson GSON = new Gson();
+    private static final Gson GSON = new GsonBuilder().serializeNulls().create();
     private static final String JSON_RPC = "2.0";
 
     private final Socket socket;
@@ -116,7 +117,7 @@ final class ReLangLspSession implements Closeable {
         if (uri == null || text == null) return;
 
         documents.put(uri, text);
-        publishDiagnostics(uri, text);
+        publishDiagnostics(uri, text, textDocument.get("version"));
     }
 
     private void handleDidChange(JsonObject params) throws IOException {
@@ -137,7 +138,7 @@ final class ReLangLspSession implements Closeable {
         }
 
         documents.put(uri, text);
-        publishDiagnostics(uri, text);
+        publishDiagnostics(uri, text, textDocument.get("version"));
     }
 
     private void handleDidClose(JsonObject params) throws IOException {
@@ -170,11 +171,12 @@ final class ReLangLspSession implements Closeable {
         sendResponse(id, actions);
     }
 
-    private void publishDiagnostics(String uri, String text) throws IOException {
+    private void publishDiagnostics(String uri, String text, JsonElement version) throws IOException {
         var diagnostics = ReLangDiagnosticsEngine.analyze(uri, text);
         var payload = new JsonObject();
         payload.addProperty("uri", uri);
 
+        if (version != null) payload.add("version", version);
         var lspDiagnostics = new JsonArray();
         for (var diagnostic : diagnostics) {
             lspDiagnostics.add(LspDiagnosticMapper.toLspDiagnostic(uri, text, diagnostic));

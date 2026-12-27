@@ -1,134 +1,113 @@
-# Language Syntax Reference (v0.1)
+# Language syntax in this build
 
-This reference summarizes the canonical v0.1 syntax from `/Users/gilles/dev/relang/specs/v0.1/relang-spec-v0.1-canonique.md`.
+This page describes the current interpreter. Use the [implementation inventory](https://github.com/geomagilles/relang/blob/specs/development/LANGUAGE.md)
+to check coverage across hosts. The target v0.1 specification describes additional forms.
 
-## Keywords
+## Source files
 
-`import`, `from`, `type`, `sealed`, `fn`, `let`, `if`, `else`, `match`, `for`, `in`, `while`, `break`, `continue`, `return`, `await`, `spawn`
-
-## Core Declarations
-
-```relang
-import PaymentsClient from "payments"
-
-type Order { id: String, total: Int }
-sealed PaymentState
-
-fn process(order: Order): Receipt | Failure {
-  let charged = await charge(order)
-  match charged {
-    r: Receipt -> r
-    f: Failure -> f
-  }
-}
-```
-
-Rules:
-
-- declarations are top-level
-- functions are top-level (`fn`)
-- no executable top-level statements
-
-## Function Forms
+Declare types before functions and top-level statements. The launcher evaluates
+top-level code in source order. The last expression can supply a result.
+Use `//` for a line comment. Semicolons separate statements and are optional
+where the parser can identify the boundary.
 
 ```relang
-fn add(a: Int, b: Int): Int = a + b
+fn scale(x: Int, by: Int = 2): Int = x * by;
+scale(x: 21)
+// Result: 42
+```
 
-fn normalize(value: Int): Int {
-  if value < 0 { -value } else { value }
+Functions can have an expression body or a block with `return`. Calls can supply
+positional or named arguments. Use `let` for a binding and `=` to update it.
+
+## Values and type notation
+
+| Form | Examples |
+| --- | --- |
+| Signed 64-bit `Int`, `Float` | `1_000`, `-3`, `1.5`, `2e3` |
+| `Bool`, `String` | `true`, `false`, `"hello"` |
+| `Bytes`, `Json` | `b"abc"`, `json("42")` |
+| `Duration`, `Timestamp` | `1ms`, `5s`, `10min`, `2h`, `now()` |
+| Unit and absence | `unit`, `none` |
+| Optional, union and product | `Int?`, `Int \| String`, `Int & String` |
+| List and awaitable | `[Int]`, `*Int` |
+
+An integer literal outside the signed range or a duration literal that overflows
+its millisecond representation produces `RL2021`. The signed lower bound is valid.
+
+```relang
+-9223372036854775808
+// Result: -9223372036854775808
+```
+
+```relang
+9223372036854775808
+// Error: RL2021
+```
+
+```relang
+9223372036854775807h
+// Error: RL2021
+```
+
+## Records and lists
+
+Declare a record with `type`, initialize named fields and read them with `.`.
+A `sealed` declaration names a family. A declaration such as `type Paid: Status { id: Int }`
+belongs to the previously declared `sealed Status` family. Use `signal` to declare
+a signal record for the worker.
+
+```relang
+type Order { id: Int }
+let order = Order { id: 42 };
+order.id
+// Result: 42
+```
+
+Lists support `find`, `any` and `all` with a predicate. Use an explicit item name
+or the implicit `it`. A direct `await` in the predicate is unsupported.
+
+```relang
+let values = [1, 2, 3];
+values.any { n -> n > 2 } and values.all { it > 0 }
+// Result: true
+```
+
+## Operators and control flow
+
+Use `+`, `-`, `*`, `/` and `%` for arithmetic, and `==`, `!=`, `<`, `<=`, `>`
+and `>=` for comparisons. Boolean expressions use `not`, `and` and `or`.
+The product operator `&` combines values. Parenthesize mixed expressions to
+make the intended grouping explicit.
+
+Use `if` and `else` to select a branch. Loops support `while`, `for`,
+`break` and `continue`. A range excludes the upper bound with `..` and includes it with `..=`.
+
+```relang
+let total = 0;
+for i in 1..=4 {
+    total = total + i;
 }
+total
+// Result: 10
 ```
 
-## Statements
+A `match` can compare a subject with expressions or `none`, or evaluate conditions
+without a subject. Use `_` as a fallback. Typed pattern bindings are outside this build.
 
-- `let Pattern = Expr`
-- `LValue = Expr`
-- `return Expr`
-- expression statements
-- `if` / `match`
-- `for` / `while`
-- `break` / `continue`
-
-## Expressions
-
-- `await Expr` and `await Expr!`
-- `spawn CallExpr`
-- arithmetic/comparison/logical operators
-- coordination operators (`and`, `or`) for awaitables
-- product (`&`) and union (`|`) type/value forms
-- list literals (`[a, b]`)
-
-## Type Forms
-
-- simple: `Int`, `String`, `Failure`, ...
-- optional: `T?`
-- list: `[T]`
-- map: `Map<K, V>`
-- product: `A & B`
-- union: `A | B`
-
-## Canonical Minimal EBNF
-
-```ebnf
-Program        = { Decl } ;
-Decl           = TypeDecl | SealedDecl | FnDecl | ImportDecl ;
-
-ImportDecl      = "import" ImportSpec "from" ModuleRef ;
-ImportSpec      = "*" | "*" "as" Ident | Ident { "," Ident } ;
-
-TypeDecl        = "type" Ident "{" { FieldDecl } "}" ;
-SealedDecl      = "sealed" Ident ;
-FieldDecl       = Ident ":" Type [ "=" Expr ] ;
-
-FnDecl          = { Annotation } "fn" Ident "(" [ Params ] ")" [ ":" Type ] FnBody ;
-Params          = Param { "," Param } ;
-Param           = Ident ":" Type [ "=" Expr ] ;
-FnBody          = Block | "=" Expr ;
-
-Block           = "{" { Stmt } [ Expr ] "}" ;
-Stmt            = LetStmt | AssignStmt | ReturnStmt | ExprStmt | IfStmt | MatchStmt
-                | ForStmt | WhileStmt | BreakStmt | ContinueStmt ;
-
-LetStmt         = "let" Pattern "=" Expr ;
-AssignStmt      = LValue "=" Expr ;
-ReturnStmt      = "return" Expr ;
-ExprStmt        = Expr ;
-
-IfStmt          = "if" Expr Block [ "else" Block ] ;
-MatchStmt       = "match" Expr "{" { MatchArm } "}" ;
-MatchArm        = Pattern "->" (Block | Expr) ;
-
-ForStmt         = "for" Pattern "in" Expr Block ;
-WhileStmt       = "while" Expr Block ;
-
-Expr            = AwaitExpr | SpawnExpr | BinaryExpr | UnaryExpr | PrimaryExpr ;
-AwaitExpr       = "await" Expr [ "!" ] ;
-SpawnExpr       = "spawn" CallExpr ;
-CallExpr        = PrimaryExpr "(" [ Args ] ")" ;
-Args            = Arg { "," Arg } ;
-Arg             = [ Ident ":" ] Expr ;
-
-PrimaryExpr     = Literal | Ident | "(" Expr ")" | TupleExpr | ListExpr | MatchExpr | IfExpr ;
-TupleExpr       = "(" Expr "&" Expr { "&" Expr } ")" ;
-ListExpr        = "[" [ Expr { "," Expr } ] "]" ;
-
-Type            = SimpleType | OptionalType | ListType | MapType | ProductType | UnionType ;
-SimpleType      = Ident ;
-OptionalType    = Type "?" ;
-ListType        = "[" Type "]" ;
-MapType         = "Map" "<" Type "," Type ">" ;
-ProductType     = Type "&" Type { "&" Type } ;
-UnionType       = Type "|" Type { "|" Type } ;
+```relang
+let count = 2;
+match count { 1 -> "single", _ -> "multiple" }
+// Result: multiple
 ```
 
-## Not in v0.1 Core
+## Awaitables and failures
 
-- `checkpoint;` keyword
-- language-level `retry` construct
-- language-level `timeout(...)` primitive
-- first-class function types
-
-## See Also
-
-- [Failure Model Tutorial](tutorial-failures.md)
-- [Awaitables Tutorial](tutorial-awaitables.md)
+- `await handle` reads the outcome and can suspend. `resolved(value)` and `pending()`
+  are implementation helpers. See [awaitables](tutorial-awaitables.md).
+- With awaitables, `and` joins and `or` races. See [coordination](tutorial-coordination.md).
+- `(await handle)!` propagates a failure. See [failure handling](tutorial-failures.md).
+- In a worker, `timer(5s)`, `request("quote", 21, 1, 5s)` and `receive<Approval>()`
+  require the host to advance time or deliver an event. A timeout can race a task
+  with a timer. The core has no `retry` statement.
+- `checkpoint;` explicitly suspends in this implementation. See [checkpoint recovery](howto-suspend-resume.md).
+- `dispatch` belongs to the [step compiler](reference-native-builds.md).

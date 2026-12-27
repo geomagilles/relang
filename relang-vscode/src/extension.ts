@@ -8,34 +8,35 @@ import {
 
 let client: LanguageClient | undefined;
 
+let transition = Promise.resolve();
+
 export function activate(context: ExtensionContext) {
-    const config = workspace.getConfiguration('relang');
-    const lspEnabled = config.get<boolean>('lsp.enabled', true);
-
-    if (lspEnabled) {
-        startLspClient(context);
-    }
-
-    // Register command to restart LSP
     context.subscriptions.push(
-        commands.registerCommand('relang.restartLsp', async () => {
-            if (client) {
-                await client.stop();
-            }
-            startLspClient(context);
-        })
-    );
-
-    // Register command to show ReLang version
-    context.subscriptions.push(
+        commands.registerCommand('relang.restartLsp', restart),
         commands.registerCommand('relang.showVersion', () => {
-            window.showInformationMessage('ReLang Extension v0.1.0');
+            window.showInformationMessage('ReLang Extension v' + context.extension.packageJSON.version);
+        }),
+        workspace.onDidChangeConfiguration(event => {
+            if (event.affectsConfiguration('relang.lsp')) {
+                void restart();
+            }
         })
     );
+    return restart();
 }
 
-async function startLspClient(context: ExtensionContext) {
+function restart() {
+    transition = transition.then(startLspClient);
+    return transition;
+}
+
+async function startLspClient() {
+    await client?.dispose();
+    client = undefined;
     const config = workspace.getConfiguration('relang');
+    if (!config.get<boolean>('lsp.enabled', true)) {
+        return;
+    }
     const port = config.get<number>('lsp.port', 8123);
 
     const serverOptions = (): Promise<StreamInfo> => {
@@ -61,9 +62,6 @@ async function startLspClient(context: ExtensionContext) {
 
     const clientOptions: LanguageClientOptions = {
         documentSelector: [{ scheme: 'file', language: 'relang' }],
-        synchronize: {
-            fileEvents: workspace.createFileSystemWatcher('**/*.re'),
-        },
     };
 
     client = new LanguageClient(
@@ -75,16 +73,13 @@ async function startLspClient(context: ExtensionContext) {
 
     try {
         await client.start();
-        context.subscriptions.push(client);
     } catch {
         // Connection failed - LSP features won't be available but syntax highlighting still works
         console.log('ReLang LSP not available - syntax highlighting only mode');
     }
 }
 
-export function deactivate(): Thenable<void> | undefined {
-    if (!client) {
-        return undefined;
-    }
-    return client.stop();
+export async function deactivate() {
+    await transition;
+    await client?.dispose();
 }

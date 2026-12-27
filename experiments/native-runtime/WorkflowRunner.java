@@ -63,11 +63,16 @@ public final class WorkflowRunner implements AutoCloseable {
     }
 
     public Execution complete(String id, Completion completion, long nowMillis) throws Throwable {
-        return advance(id, StepRequest.newBuilder().setCompletion(completion).setNowMillis(nowMillis));
+        return advance(id, StepRequest.newBuilder().setCompletion(completion).setNowMillis(nowMillis), false);
+    }
+
+    /** Commit a pure local effect's reply and remove its command in the same store write. */
+    Execution completeLocal(String id, Completion completion, long nowMillis) throws Throwable {
+        return advance(id, StepRequest.newBuilder().setCompletion(completion).setNowMillis(nowMillis), true);
     }
 
     public Execution resume(String id, long nowMillis) throws Throwable {
-        return advance(id, StepRequest.newBuilder().setResume(Continue.getDefaultInstance()).setNowMillis(nowMillis));
+        return advance(id, StepRequest.newBuilder().setResume(Continue.getDefaultInstance()).setNowMillis(nowMillis), false);
     }
 
     /**
@@ -94,7 +99,7 @@ public final class WorkflowRunner implements AutoCloseable {
         return new Execution(saved.startedWith(), saved.runtime(), response(id, saved.moduleId(), saved.response()));
     }
 
-    private Execution advance(String id, StepRequest.Builder event) throws Throwable {
+    private Execution advance(String id, StepRequest.Builder event, boolean local) throws Throwable {
         checkOpen();
         var saved = store.read(id);
         var origin = saved.startedWith();
@@ -111,8 +116,11 @@ public final class WorkflowRunner implements AutoCloseable {
         var next = step(pin, saved.moduleId(), id, event.setState(previous.getState()).build());
         // A redelivered reply changes nothing. Keep the record and its unacknowledged commands.
         if (next.getState().equals(previous.getState())) return new Execution(origin, last, previous);
+        var outstanding = local ? previous.getCommandsList().stream()
+                .filter(c -> !c.getOperationId().equals(event.getCompletion().getOperationId())).toList()
+                : previous.getCommandsList();
         return save(id, origin, pin, saved.moduleId(), next.toBuilder().clearCommands()
-                .addAllCommands(previous.getCommandsList()).addAllCommands(next.getCommandsList()).build());
+                .addAllCommands(outstanding).addAllCommands(next.getCommandsList()).build());
     }
 
     private Execution save(String id, RuntimeId origin, RuntimeId pin, String moduleId, StepResponse response)

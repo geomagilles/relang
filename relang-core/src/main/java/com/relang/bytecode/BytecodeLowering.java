@@ -246,7 +246,7 @@ final class BytecodeLowering {
         var type = checked.typeOf(expr);
         var result = temporary(type);
         switch (expr) {
-            case ExprIntContext n -> body.add(new Constant(result, Long.parseLong(n.getText().replace("_", ""))));
+            case ExprIntContext n -> body.add(new Constant(result, Literals.integer(n)));
             case ExprFloatContext n -> body.add(new Constant(result, Double.parseDouble(n.getText().replace("_", ""))));
             case ExprTrueContext ignored -> body.add(new Constant(result, true));
             case ExprFalseContext ignored -> body.add(new Constant(result, false));
@@ -255,6 +255,7 @@ final class BytecodeLowering {
             case ExprDurationContext d -> body.add(new Constant(result, new ReLangDuration(Literals.durationMillis(d))));
             case ExprBytesContext b -> body.add(new Constant(result, new ReLangBytes(Literals.bytes(b))));
             case ExprStringContext s -> string(s, result);
+            case ExprNegateContext n when Literals.isMinimumInt(n) -> body.add(new Constant(result, Long.MIN_VALUE));
             case ExprNegateContext n -> body.add(new Unary(result, NEGATE, expression(n.expr()), location(n)));
             case ExprNotContext n -> body.add(new Unary(result, NOT, expression(n.expr()), location(n)));
             case ExprBinaryContext b -> binary(result, b.op.getText(), b.left, b.right);

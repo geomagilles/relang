@@ -1,32 +1,24 @@
 # ReLang
 
-A resumable programming language built on GraalVM Truffle with checkpoint-based execution state persistence.
+ReLang is an experimental language built on GraalVM Truffle. At a manual checkpoint
+or a blocked wait, the interpreter can save live values and suspended calls. A
+compatible process can continue the same computation later.
 
-## Overview
-
-ReLang is an experimental programming language that can suspend execution at any point, serialize its complete state to disk, and resume later from exactly where it left off. This enables:
-
-- **Long-running computations** that survive process restarts
-- **Workflow orchestration** with durable execution
-- **Debugging** with time-travel capabilities
-- **Distributed computing** with state migration
+Start with the [tutorial](relang-docs/topics/tutorial-getting-started.md). The
+[implementation inventory](development/LANGUAGE.md) describes current support.
+The [v0.1 specification](specs/v0.1/README.md) defines the target.
 
 ## Quick Start
 
 ### Prerequisites
 
-- JDK 21 for the Gradle compilation toolchain
-- Gradle 9.9.4 (wrapper included)
-- [GraalVM Community 25.6.5.1](https://github.com/graalvm/graalvm-ce-builds/releases/tag/graal-25.6.5.1) for native builds and the full test suite. Native Image must match the Truffle version in `gradle/libs.versions.toml`.
+For the JVM examples, install a JDK 21 toolchain and use the included Gradle
+9.9.4 wrapper from the repository root. The shell examples assume a POSIX shell.
 
-Set `JAVA_HOME` to the GraalVM JDK, then run the following in your shell.
-
-```bash
-export GRAALVM_HOME="$JAVA_HOME"
-export PATH="$JAVA_HOME/bin:$PATH"
-native-image --version
-./gradlew test
-```
+Native builds also need [GraalVM Community 25.6.5.1](https://github.com/graalvm/graalvm-ce-builds/releases/tag/graal-25.6.5.1)
+with Native Image and a system C toolchain. This version matches the Truffle
+libraries in `gradle/libs.versions.toml`. See [verification](#verification)
+for the full environment.
 
 ### Run a Program
 
@@ -36,12 +28,17 @@ native-image --version
 
 # Define a shortcut to its launcher for this shell session
 relang() { ./relang-core/build/install/relang-core/bin/relang-core "$@"; }
+```
 
-# Create and run a ReLang program
-cat > hello.re << 'EOF'
+Save the following as `hello.re` at the repository root.
+
+```relang
 let greeting = "Hello, ReLang!";
 greeting
-EOF
+// Result: Hello, ReLang!
+```
+
+```bash
 relang hello.re
 
 # Start the REPL
@@ -50,89 +47,36 @@ relang
 
 ### Checkpoint and Resume
 
-These commands use the `relang` shortcut defined above. Running the launcher directly matters here:
-`./gradlew run` reports a suspended program as a build failure instead of returning exit code 75.
+Save this program as `order.re`. Manual checkpoints are specific to this implementation.
+
+```relang
+fn shipping(): Int {
+    checkpoint;
+    return 5;
+}
+let subtotal = 37;
+subtotal + shipping()
+// After resume: 42
+```
+
+Use a fresh state path and run these commands individually in the same shell.
+The launcher returns 75 at suspension, which Gradle `run` treats as a build failure.
 
 ```bash
-# Create a test program with checkpoints
-cat > test.re << 'EOF'
-let x = 0;
-while (x < 5) {
-    x = x + 1;
-    checkpoint;
-}
-x
-EOF
+# Suspends with exit code 75
+relang order.re --state-out order.json
 
-# Run until first checkpoint (exits with code 75)
-relang test.re --state-out state.json
-
-# Resume and continue (exits 75 again at next checkpoint)
-relang test.re --state-in state.json --state-out state.json
-
-# Keep resuming until completion (exits with code 0 and prints "Result: 5")
-until relang test.re --state-in state.json --state-out state.json; do
-    [ $? -eq 75 ] || break
-done
+# Completes with exit code 0 and prints "Result: 42"
+relang order.re --state-in order.json --state-out order.json
 ```
 
 ## Language Features
 
-```
-// Variables and arithmetic
-let x = 42;
-let y = x * 2 + 10;
-
-// Functions
-fn factorial(n: Int): Int {
-    if (n < 2) {
-        return 1;
-    }
-    return n * factorial(n - 1);
-}
-
-// Control flow
-let result = 0;
-if (x < 100) {
-    result = factorial(5);
-} else {
-    result = 0;
-}
-
-// Loops
-let sum = 0;
-let i = 0;
-while (i < 10) {
-    sum = sum + i;
-    i = i + 1;
-}
-
-// Checkpoints - suspend execution here
-checkpoint;
-
-// The last expression is the program result
-sum
-```
-
-### Types
-
-| Type | Description | Examples |
-|------|-------------|----------|
-| `Int` | 64-bit signed integer | `0`, `42`, `-1` |
-| `Bool` | Boolean value | `true`, `false` |
-
-### Operators
-
-| Category | Operators |
-|----------|-----------|
-| Arithmetic | `+`, `-`, `*`, `/` |
-| Comparison | `<`, `==` |
-
-### Keywords
-
-```
-let  fn  if  else  while  return  checkpoint  true  false
-```
+See the [syntax reference](relang-docs/topics/reference-language-syntax.md) for types,
+functions, control flow and collections. Try [awaitables](relang-docs/topics/tutorial-awaitables.md),
+[coordination](relang-docs/topics/tutorial-coordination.md) and
+[failures](relang-docs/topics/tutorial-failures.md). For embedded runners,
+see [event-driven execution](relang-core/README.md#event-driven-execution).
 
 ## Project Structure
 
@@ -150,6 +94,15 @@ relang/
 
 ## Building Native Executables
 
+Set `JAVA_HOME` to the matching GraalVM installation. Keep JDK 21 installed
+for Gradle's compilation toolchain.
+
+```bash
+export GRAALVM_HOME="$JAVA_HOME"
+export PATH="$JAVA_HOME/bin:$PATH"
+native-image --version
+```
+
 ### Native Interpreter (`relang`)
 
 Build a standalone native interpreter binary:
@@ -158,7 +111,7 @@ Build a standalone native interpreter binary:
 ./gradlew :relang-native:nativeCompile
 
 # Run directly
-./relang-native/build/native/nativeCompile/relang program.re
+./relang-native/build/native/nativeCompile/relang hello.re
 ```
 
 ### Compiler (`relangc`)
@@ -167,60 +120,22 @@ Compile ReLang programs to standalone native executables:
 
 ```bash
 # Build the compiler (requires native-image in PATH)
-./gradlew :relang-compiler:run --args="$PWD/program.re -o $PWD/myprogram"
+./gradlew :relang-compiler:run --args="$PWD/hello.re -o $PWD/myprogram"
 
 # Run the compiled program
 ./myprogram
-./myprogram --state-out state.json  # With checkpointing
+./myprogram --state-out hello.json  # Record completion at a fresh path
 ```
 
 ## IDE Support
 
-### VS Code
-
-```bash
-cd relang-vscode
-npm install
-npm run copy-grammar
-code .
-# Press F5 to launch Extension Development Host
-```
-
-### IntelliJ IDEA
-
-```bash
-./gradlew :relang-intellij:runIde
-```
-
-### LSP Server
-
-```bash
-./gradlew :relang-lsp:run
-```
-
-Both IDEs support:
-- Syntax highlighting
-- LSP integration (code completion, diagnostics)
-- File type recognition
+See the [VS Code extension](relang-vscode/README.md), [IntelliJ plugin](relang-intellij/README.md)
+and [standalone language server](relang-lsp/README.md) for setup and supported editor features.
 
 ## Command-Line Reference
 
-```
-Usage: relang [options] [file.re]
-
-Options:
-  --state-in <file>     Load execution state before running
-  --state-out <file>    Save state when checkpoint is hit
-  --state-format <fmt>  State format: json (default) | protobuf
-  --inspect             Enable Chrome DevTools debugger
-  --inspect.port <n>    Inspector port (default 4711, use 0 for a free port)
-  --help, -h            Show help
-
-Exit codes:
-  0   Program completed successfully
-  1   Runtime or parse error
-  75  Suspended at checkpoint (state saved)
-```
+See [launcher options and exit codes](relang-docs/topics/reference-cli.md).
+A suspended program exits with code 75. Supply `--state-out` to save state.
 
 ReLang uses one Truffle Bytecode DSL interpreter. See [debugging a program](relang-core/README.md#debugging-a-program)
 and the [benchmarks](benchmarks/README.md) for startup, warmed execution, snapshot size
@@ -265,10 +180,28 @@ the snapshot. See [durable execution](relang-core/README.md#durable-execution).
 
 ## Development
 
+### Verification
+
+`./gradlew verifyFast` runs JVM tests, [conformance cases](conformance/),
+language server tests, documentation examples, TextMate validation and VS Code
+lint, tests and compilation. Install JDK 21, Python 3.9+ and Node.js 24 with npm.
+The task runs `npm ci` in `relang-vscode`, replacing its installed dependencies.
+
+`./gradlew verifyAll` adds module builds, native interpreter and compiled program
+checks, the shared library and runner, IDE packaging and host tests, and the
+[Writerside build](relang-docs/README.md#build-the-site). Use the
+[native environment](#building-native-executables), Docker with Linux amd64
+container support and a display. Allow downloads for dependencies and editor hosts.
+On headless Linux, use `xvfb-run -a ./gradlew --continue verifyAll`.
+
+If Gradle cannot discover JDK 21, pass
+`-Porg.gradle.java.installations.paths=/path/to/jdk-21`. See the
+[CI workflow](.github/workflows/ci.yml) for the complete Linux setup.
+
 ### Build Commands
 
 ```bash
-./gradlew build              # Build all modules
+./gradlew build              # Build all modules, including Writerside (Docker)
 ./gradlew test               # Run tests
 ./gradlew :relang-core:run   # Run launcher
 ```
@@ -295,10 +228,8 @@ Full documentation is available in the `relang-docs` module using JetBrains Writ
 - [CLI Reference](relang-docs/topics/reference-cli.md)
 - [How Resumability Works](relang-docs/topics/explanation-resumability.md)
 
-## License
-
-[Add your license here]
-
 ## Contributing
 
-[Add contribution guidelines here]
+Check the [development dashboard](development/README.md) and
+[Definition of Done](AGENTS.md#definition-of-done) before starting a change.
+The [documentation checks](relang-docs/README.md) run the ReLang examples on this page.

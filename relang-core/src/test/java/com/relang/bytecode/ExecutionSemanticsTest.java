@@ -12,6 +12,16 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ExecutionSemanticsTest {
     @Test
+    void preservesLiteralBoundariesAndLargeInterpolatedFloats() throws Exception {
+        assertValue("9223372036854775807", "9_223_372_036_854_775_807;");
+        assertValue("-9223372036854775808", "-9_223_372_036_854_775_808;");
+        assertValue("9223372036854775807ms", "9223372036854775807ms;");
+        assertValue("-1.0E30 / 1.0E30 / 42.0", "\"${-1e30} / ${1e30} / ${42.0}\";");
+        var source = "let n = -9223372036854775808; checkpoint; n;";
+        assertEquals("-9223372036854775808", resume(source, suspend(source)));
+    }
+
+    @Test
     void optimizedGuardsPreserveLoopControlAndOperandOrder() {
         assertValue("42", """
                 let i = 0;

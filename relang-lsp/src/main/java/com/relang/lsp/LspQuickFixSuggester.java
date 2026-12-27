@@ -47,10 +47,10 @@ final class LspQuickFixSuggester {
 
         var name = matcher.group(1);
         var line = diagnostic.primaryRange().startLine();
-        var insertion = SourceRange.point(line, 0);
+        var insertion = new SourceRange(line, 0, line, 0);
         var fix = new DiagnosticFix(
-                "Create local variable '" + name + "'",
-                List.of(new DiagnosticTextEdit(insertion, "let " + name + " = /* TODO */\n"))
+                "Create local variable '" + name + "' initialized to 0",
+                List.of(new DiagnosticTextEdit(insertion, "let " + name + " = 0;\n"))
         );
         return List.of(fix);
     }
@@ -64,7 +64,7 @@ final class LspQuickFixSuggester {
         var name = matcher.group(1);
         var range = diagnostic.primaryRange();
         var insertionColumn = findIdentifierEnd(sourceText, range.startLine(), range.startColumn(), name);
-        var insertion = SourceRange.point(range.startLine(), insertionColumn);
+        var insertion = new SourceRange(range.startLine(), insertionColumn, range.startLine(), insertionColumn);
         var fix = new DiagnosticFix(
                 "Add type annotation to '" + name + "'",
                 List.of(new DiagnosticTextEdit(insertion, ": Int"))
@@ -124,7 +124,7 @@ final class LspQuickFixSuggester {
         var inner = lookup.text().substring(call.openOffset() + 1, call.closeOffset());
         var placeholders = new StringJoiner(", ");
         for (var i = 0; i < missing; i++) {
-            placeholders.add("/* TODO */");
+            placeholders.add("0");
         }
 
         var insertionText = inner.trim().isEmpty()
@@ -132,7 +132,7 @@ final class LspQuickFixSuggester {
                 : ", " + placeholders;
         var insertion = lookup.rangeAt(call.closeOffset(), call.closeOffset());
         return List.of(new DiagnosticFix(
-                "Add missing arguments",
+                "Add missing arguments with placeholder 0",
                 List.of(new DiagnosticTextEdit(insertion, insertionText))
         ));
     }
@@ -186,9 +186,9 @@ final class LspQuickFixSuggester {
 
         var insertion = lookup.rangeAt(closeBrace, closeBrace);
         var prefix = needsLeadingComma(lookup.text(), startOffset, closeBrace) ? ", " : "";
-        var text = prefix + missingField + ": /* TODO */";
+        var text = prefix + missingField + ": 0";
         return List.of(new DiagnosticFix(
-                "Add missing field '" + missingField + "'",
+                "Add missing field '" + missingField + "' with placeholder 0",
                 List.of(new DiagnosticTextEdit(insertion, text))
         ));
     }

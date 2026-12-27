@@ -88,3 +88,35 @@ tasks.register('stepLibrary', Exec) {
                 '-cp', stepClasspath.asPath, '-o', new File(directory, 'librelang').absolutePath
     }
 }
+
+def host = rootProject.file('experiments/native-runtime')
+def graalHome = providers.environmentVariable('GRAALVM_HOME').orElse(providers.environmentVariable('JAVA_HOME'))
+tasks.register('runnerBuild', Exec) {
+    group = 'build'
+    description = 'Build the external Java host and runtime variants for recovery tests.'
+    dependsOn stepLibrary
+    workingDir host
+    commandLine 'sh', './build.sh', 'events'
+    environment 'RELANG_PREPARED', '1'
+    inputs.property('graalHome', graalHome)
+    inputs.property('relangRuntimeVersion', stepVersion)
+    inputs.files(stepClasspath).withNormalizer(ClasspathNormalizer)
+    inputs.property('classpathPaths', providers.provider { stepClasspath.asPath })
+    inputs.files(fileTree(host) { include '*.java', 'build.sh', 'examples/*.re', 'src/Compile.java' })
+    ['runner', 'runtime', 'benchmark-classes', 'next', 'future'].each { outputs.dir(new File(host, "build/$it")) }
+    outputs.files(new File(host, 'build/cp'), new File(host, 'build/runtime-version'))
+    doFirst {
+        environment 'JAVA_HOME', graalHome.get()
+        new File(host, 'build/cp').text = stepClasspath.asPath
+        new File(host, 'build/runtime-version').text = stepVersion.get()
+    }
+}
+
+tasks.register('runnerTest', Exec) {
+    group = 'verification'
+    description = 'Exercise the native ABI, deterministic command host and recovery across JVM processes.'
+    dependsOn runnerBuild
+    workingDir host
+    commandLine 'sh', './check.sh', 'events'
+    doFirst { environment 'JAVA_HOME', graalHome.get() }
+}

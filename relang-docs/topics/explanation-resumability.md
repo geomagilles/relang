@@ -1,60 +1,30 @@
-# How Resumability Works (v0.1)
+# How recovery works
 
-This explanation describes the conceptual v0.1 durability model.
+A process can stop between issuing a request and receiving its reply. Recovery has
+two parts. The interpreter remembers what the program was computing. The host tracks
+what happened outside the process.
 
-## Core Idea
+## Where the program stopped
 
-ReLang durability is snapshot-based:
+At an explicit `checkpoint;` or a blocked `await`, the interpreter can yield a
+continuation. Each saved frame identifies its suspension site and live local values.
+The [shipping tutorial](tutorial-execution-control.md) pauses in a function while a
+caller holds the left operand of an addition.
 
-- effects are explicit (`*T` awaitables)
-- unresolved waits create runtime suspension points
-- runtime persists execution state
-- resume restores and continues without replaying already-resolved effects
+After validating the snapshot, the runtime resumes the innermost frame first. Its
+return value flows back into the caller. A manual checkpoint can continue immediately.
+A blocked handle needs a resolution. The saved awaitable table lets subsequent reads
+observe the recorded outcome.
 
-## Where Suspension Happens
+## What happened outside the process
 
-In canonical v0.1, suspension is tied to runtime-observed effect boundaries, especially:
+Suppose a provider processed a payment just before a worker crashed. Sending it
+again may charge the customer twice. With `DurableWorker`, a recorded request intent
+and a missing receipt leave an uncertain outcome. The host can confirm a verified result
+or invalidate an attempt once the provider guarantees it cannot take effect. See
+[runtime versioning and compatibility](explanation-runtime-versioning.md).
 
-- `await` on unresolved awaitables
-- long waits (`receive<T>()`, timer waits)
-
-There is no dedicated `checkpoint;` surface keyword in canonical syntax.
-
-## What State Is Captured
-
-A checkpoint captures at least:
-
-- execution identity and context (`self`)
-- call stack and local bindings
-- control position (program counter)
-- awaitable table and resolution status
-- version metadata used for compatibility checks
-
-## Resume Flow
-
-1. load latest stable snapshot
-2. restore stack/locals/control position
-3. reuse already-resolved awaitable results
-4. continue execution from the restored point
-
-This avoids re-running completed external effects.
-
-## Version Safety
-
-Default behavior is same-code-version resume only.
-
-If code version changes, resume is rejected unless explicit state migration is configured.
-
-## Why This Model
-
-Compared with full replay systems:
-
-- fewer implicit assumptions about replay safety
-- clearer effect boundaries in source code (`await`)
-- operationally robust for long-running orchestration
-
-## See Also
-
-- [State Format Reference](reference-state-format.md)
-- [Truffle Architecture](explanation-truffle.md)
-- [Runtime Versioning and Compatibility](explanation-runtime-versioning.md)
+For the [step protocol](reference-state-format.md), the host stores new commands
+and state together. It uses operation IDs to deduplicate external work and correlates
+each completion with one command. A checkpoint alone cannot give a remote service
+exactly-once behavior.

@@ -1,0 +1,88 @@
+import groovy.xml.XmlSlurper
+
+def npmStep = { String taskName, String previous, String... arguments ->
+    tasks.register(taskName, Exec) {
+        group = 'verification'
+        if (previous) dependsOn previous
+        workingDir 'relang-vscode'
+        commandLine(['npm'] + arguments.toList())
+    }
+}
+
+npmStep('installVSCodeDependencies', null, 'ci', '--prefer-offline', '--no-audit', '--no-fund')
+npmStep('lintVSCode', 'installVSCodeDependencies', 'run', 'lint')
+npmStep('testVSCode', 'lintVSCode', 'test')
+npmStep('compileVSCode', 'testVSCode', 'run', 'compile')
+npmStep('testVSCodeHost', 'compileVSCode', 'run', 'test:host').configure {
+    dependsOn ':relang-lsp:installDist'
+}
+
+tasks.register('conformanceJvm', Exec) {
+    group = 'verification'
+    dependsOn ':relang-core:installDist'
+    commandLine 'python3', 'conformance/check.py', 'relang-core/build/install/relang-core/bin/relang-core'
+}
+
+tasks.register('conformanceNative', Exec) {
+    group = 'verification'
+    dependsOn ':relang-native:nativeCompile'
+    commandLine 'python3', 'conformance/check.py', 'relang-native/build/native/nativeCompile/relang'
+}
+
+def requiredSuites = [
+    ':relang-core:test': ['GoldenRecoveryTest', 'DurableWorkerTest', 'StepProgramTest', 'LauncherProcessTest'],
+    ':relang-core:nativeBytecodeTest': ['DurableContinuationTest'],
+    ':relang-lsp:test': ['ReLangLspSessionTest'],
+    ':relang-docs:test': ['DocumentationTest'],
+    ':relang-intellij:test': ['ReLangEditorTest'],
+    ':relang-compiler:test': ['CompilerTest', 'CompiledProgramTest'],
+    ':relang-native:test': ['NativeInterpreterTest']
+]
+
+// A successful aggregate can otherwise mask missing tools, NO-SOURCE tasks and JUnit assumptions.
+def requireChecks = { List<String> paths ->
+    paths.each { path ->
+        def check = tasks.getByPath(path)
+        if (!check.state.executed || check.state.noSource || (check.state.skipped && !check.state.upToDate)) {
+            throw new GradleException("Required check did not run: ${path}")
+        }
+        if (check instanceof Test) {
+            def reports = check.reports.junitXml.outputLocation.get().asFileTree.matching { include 'TEST-*.xml' }
+            requiredSuites[path].each { name ->
+                if (!reports.any { it.name.endsWith(".${name}.xml") }) {
+                    throw new GradleException("Missing ${name} report for ${path}")
+                }
+            }
+            reports.each { report ->
+                def suite = new XmlSlurper().parse(report)
+                if (suite.@tests.toInteger() == 0 || ['failures', 'errors', 'skipped'].any { suite.@"$it".toInteger() }) {
+                    throw new GradleException("Empty, failed or skipped tests in ${report}")
+                }
+            }
+        }
+    }
+}
+
+def fast = [':relang-core:test', ':relang-lsp:test', ':relang-docs:test', ':relang-docs:checkExamples',
+            ':relang-textmate:validateGrammar', ':installVSCodeDependencies', ':lintVSCode', ':testVSCode',
+            ':compileVSCode', ':relang-core:installDist', ':conformanceJvm']
+def additional = [':relang-core:nativeBytecodeTest', ':relang-compiler:test', ':relang-native:test',
+                  ':relang-compiler:nativeCompilerTest', ':relang-core:compileBytecodePoc',
+                  ':relang-native:stepLibrary', ':relang-native:runnerBuild', ':relang-lsp:installDist',
+                  ':relang-compiler:nativeCompile', ':relang-native:nativeCompile', ':relang-compiler:installDist',
+                  ':relang-native:runnerTest', ':relang-intellij:test', ':relang-intellij:buildPlugin',
+                  ':relang-docs:buildDocs', ':testVSCodeHost', ':conformanceNative']
+
+tasks.register('verifyFast') {
+    group = 'verification'
+    description = 'Run JVM, language server, documentation example and tokenizer checks.'
+    dependsOn fast
+    doLast { requireChecks(fast) }
+}
+
+tasks.register('verifyAll') {
+    group = 'verification'
+    description = 'Build all modules and verify native execution, runner, IDE hosts and published documentation.'
+    dependsOn 'verifyFast', additional, subprojects.collect { "${it.path}:build" }
+    doLast { requireChecks(fast + additional) }
+}
