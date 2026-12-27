@@ -74,9 +74,13 @@ let e = 7;
 
 ## Converting an integer to Float
 
-Use `as Float` when you need a binary64 value. Rename older bindings called
-`as` and all their references before upgrading. Unary minus binds before
+Use `as Float` when you need a binary64 value. Unary minus binds before
 the conversion, which binds before multiplication and addition.
+
+The name `as` is reserved. Rename any variable, parameter, function, type or
+field that used it. Update function calls and named arguments along with their
+declarations. For example, renaming a field from `as` to `value` changes both
+the constructor to `Reading { value: 3 }` and the field read to `reading.value`.
 
 ```relang
 let count = 2;
@@ -113,6 +117,24 @@ in a separate match arm.
 let count: Int? = none;
 match count { none -> 0, _ -> 1 }
 // Result: 0
+```
+
+This match tests whether a count exists. Inside the `_` arm, `count` still has
+type `Int?`, so `count + 1` fails with `RL2006`. For arithmetic, initialize a
+required `Int` with its actual starting value. If zero and absence mean different
+things, store a separate `Bool` and check it before reading the integer.
+
+For example, the first item has index zero. After processing item zero,
+the next index is one.
+
+```relang
+type Cursor { index: Int, started: Bool }
+fn next(cursor: Cursor): Int =
+    if cursor.started { cursor.index + 1 } else { 0 };
+let fresh = Cursor { index: 0, started: false };
+let firstDone = Cursor { index: 0, started: true };
+next(fresh) & next(firstDone)
+// Result: (0 & 1)
 ```
 
 ## Byte literals

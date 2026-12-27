@@ -70,3 +70,34 @@ no skips, failures or errors (core 1,454, native bytecode 14, compiler 19, docs 
 IntelliJ 5 reused, LSP 12, native 19). Only the Kotlin configuration error guard
 and disabled searchable options tasks were skipped. The npm tokenizer and editor
 hosts cover TextMate. Only development records changed after testing.
+
+## 2026-12-27 — PR #37 review
+
+Reproduced three failures in ScalarTypeTest on 9eb5c8e before fixing the
+two regressions. Preserved implicit Unit blocks pending [005](../005-function-contracts/README.md).
+The two legacy examples actually return 1 and 3. No new runtime discard
+or change to explicit returns. Optional slots check sealed membership
+without widening concrete alternatives. The shared types/optional-family
+case returns C with m equal to 2.
+
+Independent review caught premature widening to the parent, order-dependent
+acceptance of an unrelated Boolean, and a regression with an explicit
+S | None target. Stopped the superseded verification runs and repeated
+the affected reviews. ScalarTypeTest now passes all 76 checks, including
+both forms of match and the concrete A | C | None union. Existing limitations
+remain for lists that reject differing elements before encountering none
+and for nested branches already inferred as Unknown. Full type normalization
+remains with 015.
+
+Updated the README and syntax reference for function and field renames,
+constructor labels, reads and calls. The migration examples produced 0
+and (0 & 1). Confirmed RL2006 for arithmetic in a wildcard arm with Int?.
+
+On the same host, ./gradlew --continue verifyFast verifyAll passed in 7m42s
+with 66 tasks executed and 26 reused. The 493 inputs above 9eb5c8e had SHA-256
+`89c2496c328d17acdc6f48037f60db83c9dfd0e7e9bab72e22faf614b60a9b21`
+before and after testing by the 000 method. Both launchers passed 67 cases.
+All 1,561 JUnit executions passed without skips, including 32 documentation
+examples. All 181 Writerside inspections passed. The same Gradle exclusions
+apply. Checked the installed editors, native compiler, external runner,
+both reply orders and restart. Only evidence changed after testing.

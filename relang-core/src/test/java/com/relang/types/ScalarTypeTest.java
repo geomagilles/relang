@@ -120,6 +120,51 @@ class ScalarTypeTest {
         assertEquals("RL2001", error.code());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "fn f(): Unit { [1, 2].find { it == 1 }; } f()",
+            "fn f(n: Int?): Unit { let c = n; } f(3)"
+    })
+    void preservesLegacyUnitBlockAnnotations(String code) {
+        check(code);
+    }
+
+    private static final String FAMILY = """
+            sealed S
+            type A: S { n: Int }
+            type C: S { m: Int }
+            type Box { s: S? }
+            """;
+    private static final String CHOICE = "match k { 0 -> none, 1 -> A { n: 1 }, _ -> C { m: 2 } }";
+
+    @Test
+    void acceptsOptionalSealedChoicesAcrossSlots() {
+        check(FAMILY + "fn f(k: Int): S? = " + CHOICE + "; f(2)");
+        check(FAMILY + "fn f(k: Int): S? { " + CHOICE + " } f(2)");
+        check(FAMILY + "let k = 1; let s: S? = " + CHOICE + "; s");
+        check(FAMILY + "let k = 1; let v: A | C | None = " + CHOICE + "; v");
+        check(FAMILY + "let k = 1; let v: S | None = match k { "
+                + "0 -> A { n: 1 }, 1 -> C { m: 2 }, _ -> none }; v");
+        check(FAMILY + "let s: S? = if true { A { n: 1 } } else { none }; s");
+        check(FAMILY + "let k = 2; Box { s: " + CHOICE + " }");
+        check(FAMILY + "fn take(s: S?): S? = s; let k = 0; take(" + CHOICE + ")");
+        assertThrows(ReLangTypeCheckException.class, () -> check(FAMILY + "let k = 0; let s: S = " + CHOICE));
+        assertThrows(ReLangTypeCheckException.class, () -> check(FAMILY + "let k = 1; let s: S? = "
+                + CHOICE.replace("C { m: 2 }", "true")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "match k { 0 -> A { n: 1 }, 1 -> true, _ -> none }",
+            "match k { 0 -> A { n: 1 }, 1 -> none, _ -> true }",
+            "match { k == 0 -> A { n: 1 }, k == 1 -> true, _ -> none }"
+    })
+    void rejectsUnrelatedVariantsRegardlessOfOrder(String choice) {
+        var error = assertThrows(ReLangTypeCheckException.class,
+                () -> check(FAMILY + "let k = 1; let s: S? = " + choice + "; s"));
+        assertEquals("RL2001", error.getErrors().getFirst().code());
+    }
+
     @Test
     void includesWhitespaceInOperandRange() {
         var error = assertThrows(ReLangTypeCheckException.class, () -> check("(1 + 2.0) as Float"));

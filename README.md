@@ -47,10 +47,15 @@ relang
 
 ### Upgrading scripts
 
-Rename variables and parameters named `as` before using this build. The word now
-introduces a [conversion to Float](relang-docs/topics/reference-language-syntax.md#converting-an-integer-to-float).
-Replace repeated separators such as `1__0` with `1_0`. Use `Int?` and handle
-`none` explicitly when an integer can be absent.
+The keyword `as` now introduces a [conversion to Float](relang-docs/topics/reference-language-syntax.md#converting-an-integer-to-float).
+Rename any variable, parameter, function, type or field called `as`. Update
+references, calls, named arguments, record constructors and field reads too.
+Replace repeated separators such as `1__0` with `1_0`.
+
+If a counter starts at zero, replace `let count: Int = none` with
+`let count: Int = 0`. If absence is meaningful, see
+[optional values](relang-docs/topics/reference-language-syntax.md#optional-values)
+for how to track it separately when doing arithmetic.
 
 Both `1m` and `1min` mean one minute. Before upgrading, check for numbers directly
 followed by identifiers, including numbers with digit separators such as `1_0m`.
