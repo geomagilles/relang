@@ -5,6 +5,14 @@ description: Deliver one planned ReLang increment through implementation, verifi
 
 # Deliver one increment
 
+## Select the scope
+
+Use the current session by default. Honor an explicit environment request and
+stop on a mismatch before selecting work or writing files. Check the
+[verification prerequisites](../../../README.md#verification) for the chosen
+environment. Report missing prerequisites and keep affected checks open.
+Environment setup or verification alone never authorizes delivery.
+
 `$deliver next` resumes eligible work or selects the next roadmap entry. `$deliver 001`
 targets that ID. A unique planned name also works. Keep the same ID through retries.
 Stay with its PR through the review loop below. Never merge, release, start another
@@ -76,6 +84,8 @@ review as an open step. Never weaken the acceptance criteria to close a finding.
 ## Verify and publish
 
 1. Use `$compliance <ID>` read-only and `$verify full` on the integrated candidate.
+   Include its working changes. Record the environment, tested revision and results
+   separately from GitHub Actions. A successful run on the base cannot certify a feature.
    Apply the [Definition of Done](../../../AGENTS.md#definition-of-done) and
    [cross-component checks](../../../development/ROADMAP.md#every-increment).
    Inspect actual reports, skips and artifacts. Repair regressions and repeat affected

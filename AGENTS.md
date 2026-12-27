@@ -22,6 +22,12 @@ Use `$dev-status` for current progress and `$spec-diff` for target changes. Both
 Interpret `$status` in chat as shorthand for `$dev-status`. The registered command in Claude Code
 is `/dev-status` to avoid shadowing its built-in `/status`.
 
+Cloud execution is optional. Run the same skills in the current session by default.
+Honor an explicit environment request and stop on a mismatch before selecting work or writing files.
+For the [private ReLang environment](.claude/skills/cloud/SKILL.md), use `$cloud status` for
+read-only inspection, `$cloud setup` to create or repair it, `$cloud check` to probe prerequisites
+and `$cloud verify` to run `$verify full` there. None of these starts an increment.
+
 ## Specification protection
 
 Treat the entire `specs/` tree as strictly read-only in every development workflow, including
