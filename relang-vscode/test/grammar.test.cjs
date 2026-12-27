@@ -22,6 +22,11 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
         assert.ok(tokens.some(t => source.slice(t.startIndex, t.endIndex) === token &&
             t.scopes.includes(scope + '.relang')), token + ' in ' + source + ': ' + JSON.stringify(tokens));
     }
+    const diagnosticLine = name => fs.readFileSync(path.join(shared, '../conformance/diagnostics', name,
+        'program.re'), 'utf8').trim().split(/\r?\n/).at(-1);
+    expect(diagnosticLine('type-unicode'), 'Int', 'support.type');
+    expect(diagnosticLine('type-unicode'), 'oops', 'string.quoted.double');
+    expect(diagnosticLine('interpolation-effect'), '@', 'invalid.illegal.interpolation');
     expect('signal Approval { ok: Bool }', 'signal', 'keyword.declaration.type');
     expect('type Record {}', 'Record', 'entity.name.type');
     expect('fn add(a: Int)', 'add', 'entity.name.function');

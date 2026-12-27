@@ -29,7 +29,7 @@ final class ReLangLspSession implements Closeable {
     private final Socket socket;
     private final BufferedInputStream in;
     private final BufferedOutputStream out;
-    private final Map<String, String> documents = new HashMap<>();
+    private final Map<String, LspCodeActionMapper.Document> documents = new HashMap<>();
 
     ReLangLspSession(Socket socket) throws IOException {
         this.socket = socket;
@@ -116,7 +116,6 @@ final class ReLangLspSession implements Closeable {
         var text = readString(textDocument.get("text"));
         if (uri == null || text == null) return;
 
-        documents.put(uri, text);
         publishDiagnostics(uri, text, textDocument.get("version"));
     }
 
@@ -127,17 +126,18 @@ final class ReLangLspSession implements Closeable {
         var uri = readString(textDocument.get("uri"));
         if (uri == null) return;
 
+        var previous = documents.get(uri);
+        if (previous == null || !previous.accepts(textDocument.get("version"))) return;
         var changes = params.getAsJsonArray("contentChanges");
         if (changes == null || changes.isEmpty()) {
             return;
         }
         var lastChange = changes.get(changes.size() - 1).getAsJsonObject();
         var text = readString(lastChange.get("text"));
-        if (text == null) {
+        if (text == null || lastChange.has("range")) {
             return;
         }
 
-        documents.put(uri, text);
         publishDiagnostics(uri, text, textDocument.get("version"));
     }
 
@@ -163,25 +163,17 @@ final class ReLangLspSession implements Closeable {
         var uri = params != null && params.get("textDocument") != null
                 ? readString(params.getAsJsonObject("textDocument").get("uri"))
                 : null;
-        var diagnostics = params != null && params.get("context") != null
-                ? params.getAsJsonObject("context").getAsJsonArray("diagnostics")
-                : null;
-
-        var actions = LspCodeActionMapper.toCodeActions(uri, diagnostics);
-        sendResponse(id, actions);
+        var document = documents.get(uri);
+        sendResponse(id, document == null ? new JsonArray() : LspCodeActionMapper.toCodeActions(document, params));
     }
 
     private void publishDiagnostics(String uri, String text, JsonElement version) throws IOException {
-        var diagnostics = ReLangDiagnosticsEngine.analyze(uri, text);
+        var document = new LspCodeActionMapper.Document(uri, text, version);
+        documents.put(uri, document);
         var payload = new JsonObject();
         payload.addProperty("uri", uri);
-
         if (version != null) payload.add("version", version);
-        var lspDiagnostics = new JsonArray();
-        for (var diagnostic : diagnostics) {
-            lspDiagnostics.add(LspDiagnosticMapper.toLspDiagnostic(uri, text, diagnostic));
-        }
-        payload.add("diagnostics", lspDiagnostics);
+        payload.add("diagnostics", document.diagnostics());
         sendNotification("textDocument/publishDiagnostics", payload);
     }
 

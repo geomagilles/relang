@@ -20,12 +20,19 @@ Each `expected.json` describes exactly one of these outcomes.
   followed by exit 0 with exactly one result line, `Result: 3`. Each transition starts a new process.
   The first saves a fresh snapshot. Each subsequent process restores and updates that same file.
   A zero count runs without state options. A failure returned as a value is a normal result.
-- `{"diagnostic":"RL2001","at":"1:1"}` requires exit 1 and an error on stderr matching
+- Add `"warnings":[]` to a result to require [silence](diagnostics/silent). A nonempty array
+  checks the exact warnings in order across the run, including any restarts. Each entry
+  uses the diagnostic fields below and requires warning severity. The adapter tests use
+  a synthetic warning to exercise this path independently of language warning rules.
+- `{"diagnostic":"RL2001","at":"1:14","width":6}` requires exit 1 and an error on stderr matching
   both the code and the one-based line and UTF-16 column. RL1xxx denotes parsing and RL2xxx denotes
   static checking. Add `"width":16` to check the exact number and position of carets in that
   error's single-line frame, as in [minute overflow](diagnostics/minute-overflow).
-- `{"diagnostic":"RL3003"}` checks the runtime code and exit 1. The launcher omits the location
-  for this failure.
+  Supply `message`, `notes` and `help` to match the exact explanation, ordered related sites
+  and guidance on the same error. Each note has a `message` and an `at` location.
+  Compare [type](diagnostics/type) with [type after CRLF and an emoji](diagnostics/type-unicode).
+- [Division by zero](diagnostics/divide-zero) and [incomplete match](diagnostics/match)
+  check the runtime code, location, caret width and exit 1.
 
 Run `python3 -B -m unittest discover -s conformance` to test the diagnostic matcher.
 The adapters check displayed values. JVM unit tests also check types. The compiler builds a binary

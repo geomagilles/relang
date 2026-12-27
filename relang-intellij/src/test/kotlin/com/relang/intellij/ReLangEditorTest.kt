@@ -85,6 +85,31 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEquals("Unmatched closing delimiter ']'", error.description)
     }
 
+    fun testDiagnosticFixturesAndDelimiterCorrection() {
+        val root = Path.of(System.getProperty("relang.grammar")).parent.resolve("conformance/diagnostics")
+        val source = root.resolve("type-unicode/program.re").readText()
+        assertTrue(source.contains("\r\n"))
+        // IDEA normalizes line endings in editor documents. Offsets count UTF-16 units.
+        val normalized = source.replace("\r\n", "\n").trimEnd()
+        // Preserve the exact UTF-16 offsets for TextMate while avoiding IDEA 2024.3's
+        // surrogate-pair bug. Exercise the local annotator on the original emoji.
+        myFixture.configureByText("type.re", normalized.replace("😀", "ok"))
+        assertScope(normalized.indexOf("Int"), "Int", "support.type")
+        myFixture.configureByText("unicode.re", normalized + "<caret>")
+        myFixture.type(" ]")
+        val error = myFixture.doHighlighting(HighlightSeverity.ERROR).single()
+        assertEquals(normalized.length + 1, error.startOffset)
+        assertEquals(normalized.length + 2, error.endOffset)
+        myFixture.performEditorAction(com.intellij.openapi.actionSystem.IdeActions.ACTION_EDITOR_BACKSPACE)
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+
+        val nested = root.resolve("interpolation-effect/program.re").readText().trimEnd()
+        myFixture.configureByText("nested.re", nested.replace("😀", "ok"))
+        assertScope(nested.indexOf('@'), "@", "invalid.illegal.interpolation")
+        myFixture.configureByText("nestedUnicode.re", nested)
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testReLangEditing() {
         val plugin = ReLangBraceAnnotator::class.java.getResource("ReLangBraceAnnotator.class").toString()
         assertTrue(plugin, plugin.contains("/plugin-under-test/"))

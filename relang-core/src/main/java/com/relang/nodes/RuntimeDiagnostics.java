@@ -21,6 +21,12 @@ public final class RuntimeDiagnostics {
         );
     }
 
+    public static Spec zeroDivisor(String operator) {
+        return new Spec(DiagnosticCodes.RUNTIME_INVALID_OPERATION,
+                "Integer '" + operator + "' requires a nonzero divisor, got 0.",
+                "Check the divisor before evaluating this expression.");
+    }
+
     public static Spec invalidNegation(Object value) {
         return new Spec(DiagnosticCodes.RUNTIME_INVALID_OPERATION,
                 "Unary '-' requires a number, got " + typeName(value) + ".", "Use an Int or Float operand.");
@@ -32,6 +38,12 @@ public final class RuntimeDiagnostics {
                 "await requires an Awaitable value, got " + typeName(value) + ".",
                 "Wrap a value with `resolved(...)` or use an existing Awaitable."
         );
+    }
+
+    public static Spec invalidTraversalReceiver(Object value) {
+        return new Spec(DiagnosticCodes.RUNTIME_INVALID_OPERATION,
+                "Traversal requires a List, got " + typeName(value) + ".",
+                "Check the collection value before traversal.");
     }
 
     public static Spec invalidFieldAccess(String fieldName, Object receiver) {
@@ -56,6 +68,12 @@ public final class RuntimeDiagnostics {
                 "Range " + boundName + " must be Int, got " + typeName(value) + ".",
                 "Convert the bound to Int before iterating."
         );
+    }
+
+    public static Spec logicalOperandMustBeAwaitable(String operator, Object value) {
+        return new Spec(DiagnosticCodes.RUNTIME_INVALID_OPERATION,
+                "Right operand of '" + operator + "' must be Awaitable, got " + typeName(value) + ".",
+                "Use two awaitables when combining operations.");
     }
 
     public static Spec logicalOperandMustBeBool(String operator, Object value) {

@@ -5,6 +5,7 @@ import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
+import com.oracle.truffle.api.source.SourceSection;
 
 import java.io.Serial;
 import java.io.Serializable;
@@ -36,8 +37,12 @@ public final class ReLangRecord implements TruffleObject, Serializable {
     public Map<String, Object> getFields() { return Collections.unmodifiableMap(fields); }
 
     public Object getField(String name) {
+        return getField(name, null);
+    }
+
+    public Object getField(String name, SourceSection location) {
         if (!fields.containsKey(name)) {
-            throw new ReLangTypeError(null, RuntimeDiagnostics.missingRecordField(name, typeName));
+            throw ReLangTypeError.at(location, RuntimeDiagnostics.missingRecordField(name, typeName));
         }
         return fields.get(name);
     }

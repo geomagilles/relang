@@ -121,7 +121,7 @@ public class CompilerTest {
         Files.writeString(input, "let x: Int = \"bad\";");
         var result = runCompiler(input.toString());
         assertEquals(1, result.exitCode());
-        assertTrue(result.stderr().contains("error[RL2001]") && result.stderr().contains("invalid.re:1:1"), result.stderr());
+        assertTrue(result.stderr().contains("error[RL2001]") && result.stderr().contains("invalid.re:1:14\n"), result.stderr());
         assertFalse(result.stderr().contains("Syntax error"), result.stderr());
     }
 

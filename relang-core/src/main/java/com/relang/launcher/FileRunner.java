@@ -116,7 +116,8 @@ public final class FileRunner {
                 return ExitCodes.OK;
             }
         } catch (IOException | RuntimeException e) {
-            System.err.println("Error: " + e.getMessage());
+            var message = e.getMessage();
+            System.err.println(message != null && message.startsWith("error[") ? message : "Error: " + message);
             return ExitCodes.ERROR;
         }
     }

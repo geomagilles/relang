@@ -210,8 +210,8 @@ final class BytecodeLowering {
         operands.removeLast();
         var counter = temporary(IntType.INSTANCE);
         var limit = temporary(IntType.INSTANCE);
-        body.add(new Unary(counter, RANGE_START, start, location(statement)));
-        body.add(new Unary(limit, RANGE_END, end, location(statement)));
+        body.add(new Unary(counter, RANGE_START, start, location(bounds.getFirst())));
+        body.add(new Unary(limit, RANGE_END, end, location(bounds.getLast())));
         operands.add(counter);
         operands.add(limit);
         var outer = variables.get(name);
@@ -311,7 +311,7 @@ final class BytecodeLowering {
         var input = retain(traversal.receiver);
         var cursor = constant(0L, IntType.INSTANCE);
         var limit = temporary(IntType.INSTANCE);
-        body.add(new Unary(limit, SIZE, input, location(traversal)));
+        body.add(new Unary(limit, SIZE, input, location(traversal.receiver)));
         operands.add(cursor);
         operands.add(limit);
         var name = traversal.item == null ? "it" : traversal.item.getText();
@@ -377,13 +377,13 @@ final class BytecodeLowering {
         body.add(new BranchUnless(isHandle, checkBoolean, span(left)));
         body.add(new Jump(evaluate));
         body.add(checkBoolean);
-        body.add(new Unary(result, op, first, location(owner)));
+        body.add(new Unary(result, op, first, location(left)));
         body.add(new BranchUnless(result, op == AND ? end : evaluate, span(left)));
         if (op == OR) body.add(new Jump(end));
         body.add(evaluate);
         var second = expression(right);
         operands.removeLast();
-        var operator = new BinaryOperator(op == AND ? "and" : "or", location(owner));
+        var operator = new BinaryOperator(op == AND ? "and" : "or", location(right));
         body.add(new Binary(result, operator, first, second));
         // Recompute after the RHS, which may have suspended and restored only live operands.
         body.add(new Unary(isHandle, IS_HANDLE, result, location(owner)));
@@ -484,11 +484,7 @@ final class BytecodeLowering {
 
     private Slot unary(Operator op, ExprContext expr, ReLangType type) {
         var result = temporary(type);
-        var owner = switch (op) {
-            case CONDITION, AND, OR, GUARD -> expr.getParent();
-            default -> expr;
-        };
-        body.add(new Unary(result, op, expression(expr), location(owner)));
+        body.add(new Unary(result, op, expression(expr), location(expr)));
         return result;
     }
 
@@ -524,10 +520,6 @@ final class BytecodeLowering {
     }
 
     private SourceSection location(ParserRuleContext ctx) {
-        // Attribute a standalone expression to its enclosing statement.
-        while (ctx.getParent() instanceof ExprParenContext || ctx.getParent() instanceof StatementExprContext) {
-            ctx = ctx.getParent();
-        }
         return ReLangTruffleParser.section(checked.source(), ctx);
     }
 
