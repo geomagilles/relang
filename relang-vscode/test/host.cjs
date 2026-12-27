@@ -2,6 +2,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const net = require('node:net');
+const { once } = require('node:events');
 const { execFileSync, spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const { runTests } = require('@vscode/test-electron');
@@ -41,12 +43,18 @@ async function main() {
         server = spawn(launcher, ['--port', '0'], {stdio: ['ignore', 'pipe', 'inherit']});
         const port = await startPort(server);
         fs.mkdirSync(path.join(workspace, '.vscode'), {recursive: true});
-        fs.writeFileSync(path.join(workspace, '.vscode/settings.json'), JSON.stringify({'relang.lsp.port': port}));
+        // Activate against a closed port, then correct the setting in the extension host.
+        const probe = net.createServer().listen(0, '127.0.0.1');
+        await once(probe, 'listening');
+        const closedPort = probe.address().port;
+        await new Promise(resolve => probe.close(resolve));
+        fs.writeFileSync(path.join(workspace, '.vscode/settings.json'), JSON.stringify({'relang.lsp.port': closedPort}));
         fs.copyFileSync('../conformance/diagnostics/type/program.re', path.join(workspace, 'program.re'));
         await runTests({
             vscodeExecutablePath: process.env.VSCODE_EXECUTABLE_PATH || (fs.existsSync(mac) ? mac : undefined),
             extensionDevelopmentPath: extension,
             extensionTestsPath: path.join(__dirname, 'run.cjs'),
+            extensionTestsEnv: { RELANG_TEST_PORT: String(port) },
             launchArgs: [workspace, '--disable-extensions', '--disable-gpu',
                 '--user-data-dir=' + path.join(dir, 'profile'), '--extensions-dir=' + path.join(dir, 'extensions')],
         });

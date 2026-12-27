@@ -20,23 +20,17 @@ class LspDiagnosticMapperTest {
     @Test
     @DisplayName("maps code, range, help, and related information")
     void mapsDiagnosticFields() {
-        var diagnostic = ReLangDiagnostic.error(
-                        DiagnosticCodes.TYPE_UNDEFINED_VARIABLE,
-                        "Undefined variable 'x'",
-                        new SourceRange(2, 4, 2, 5)
-                )
-                .withHelp("Declare it first with `let x = ...`.")
-                .withFixes(List.of(new DiagnosticFix(
-                        "Sample custom fix",
-                        List.of(new DiagnosticTextEdit(SourceRange.point(2, 0), "// fix\n"))
-                )))
-                .withNotes(List.of(new DiagnosticNote("Declared elsewhere", new SourceRange(1, 0, 1, 3))));
-
         var source = """
                 fn main(): Int {
                     x
                 }
                 """;
+        var analyzed = ReLangDiagnosticsEngine.analyze("test.re", source).getFirst();
+        var custom = new DiagnosticFix("Sample custom fix",
+                List.of(new DiagnosticTextEdit(SourceRange.point(2, 0), "// fix\n")));
+        var diagnostic = analyzed.withFixes(List.of(custom, analyzed.fixes().getFirst()))
+                .withNotes(List.of(new DiagnosticNote("Declared elsewhere", new SourceRange(1, 0, 1, 3))));
+
         var mapped = LspDiagnosticMapper.toLspDiagnostic("file:///tmp/test.re", source, diagnostic);
         assertEquals("RL2002", mapped.get("code").getAsString());
         assertEquals("relang", mapped.get("source").getAsString());
@@ -51,7 +45,10 @@ class LspDiagnosticMapperTest {
         assertTrue(mapped.has("relatedInformation"));
         assertEquals(1, mapped.getAsJsonArray("relatedInformation").size());
         assertTrue(mapped.getAsJsonObject("data").has("relangQuickFixes"));
-        assertTrue(mapped.getAsJsonObject("data").getAsJsonArray("relangQuickFixes").size() >= 2);
+        var fixes = mapped.getAsJsonObject("data").getAsJsonArray("relangQuickFixes");
+        assertEquals(2, fixes.size());
+        assertEquals(custom.title(), fixes.get(0).getAsJsonObject().get("title").getAsString());
+        assertEquals("Create local variable 'x' initialized to 0", fixes.get(1).getAsJsonObject().get("title").getAsString());
     }
 
     @Test

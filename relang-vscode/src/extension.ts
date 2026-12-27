@@ -26,13 +26,25 @@ export function activate(context: ExtensionContext) {
 }
 
 function restart() {
-    transition = transition.then(startLspClient);
+    transition = transition.then(startLspClient).catch(error => {
+        console.error('Could not restart the ReLang language client', error);
+    });
     return transition;
 }
 
-async function startLspClient() {
-    await client?.dispose();
+async function disposeClient() {
+    const previous = client;
     client = undefined;
+    try {
+        await previous?.dispose();
+    } catch (error) {
+        // A failed start or a shutdown timeout must not block the next connection.
+        console.warn('Could not dispose the ReLang language client', error);
+    }
+}
+
+async function startLspClient() {
+    await disposeClient();
     const config = workspace.getConfiguration('relang');
     if (!config.get<boolean>('lsp.enabled', true)) {
         return;
@@ -81,5 +93,5 @@ async function startLspClient() {
 
 export async function deactivate() {
     await transition;
-    await client?.dispose();
+    await disposeClient();
 }

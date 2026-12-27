@@ -6,6 +6,7 @@ dependencies {
     implementation project(':relang-core')
     implementation libs.graalvm.truffle.api
     implementation libs.gson
+    implementation libs.antlr.runtime
 
     testImplementation libs.junit.jupiter
     testImplementation libs.graalvm.polyglot

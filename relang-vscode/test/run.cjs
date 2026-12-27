@@ -22,8 +22,13 @@ exports.run = async () => {
         const range = new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length));
         assert.ok(await editor.edit(edit => edit.replace(range, text)));
     }
+    const extension = vscode.extensions.getExtension('relang.relang-vscode');
+    await extension.activate();
+    assert.ok(extension.isActive);
+    await vscode.commands.executeCommand('relang.restartLsp');
+    await vscode.workspace.getConfiguration('relang').update(
+        'lsp.port', Number(process.env.RELANG_TEST_PORT), vscode.ConfigurationTarget.Workspace);
     await expectDiagnostics(/^RL2001$/);
-    assert.ok(vscode.extensions.getExtension('relang.relang-vscode').isActive);
     await replace('let n = ');
     await expectDiagnostics(/^RL1/);
     await replace('let n: Int = 42;');

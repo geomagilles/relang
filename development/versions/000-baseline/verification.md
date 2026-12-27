@@ -119,3 +119,18 @@ The [compliance matrix](../../COMPLIANCE.md) identifies untested host combinatio
 differences. Baseline acceptance covers the current local execution and editor contracts.
 The full cross-product of cases, target-only syntax, hosted services and distributed effects
 remain outside that claim.
+
+## 2026-12-27 — PR #33 editor review
+
+On top of `5040f41010de7228d3485dc4a9a3459064460efb`, the local editor changes and tests
+produced input digest `a21c5f5512d4ef4d134f925b4c7a6826a7eb8d1fc328e313b28682e0b883e9a8`
+(397 files, same method and environment as above). The previous commit's
+[hosted CI run](https://github.com/geomagilles/relang/actions/runs/52105931025) passed.
+
+- The new tests initially reproduced three LSP test failures and the packaged extension's
+  rejected restart after activation on a closed port.
+- After repair, `./gradlew --continue verifyFast testVSCodeHost` passed. The 12 LSP tests
+  include applied edits in multiline and inline statements, UTF-16 offsets after an emoji,
+  and suppression in expression-bodied functions and parameter defaults. The packaged
+  VS Code host recovered after a failed restart and a workspace port correction, then
+  restarted a connected client and applied the suggested declaration.

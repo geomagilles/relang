@@ -1,10 +1,16 @@
 package com.relang.lsp;
 
+import com.relang.diagnostics.DiagnosticCodes;
 import com.relang.diagnostics.DiagnosticFix;
 import com.relang.diagnostics.DiagnosticTextEdit;
 import com.relang.diagnostics.ReLangDiagnostic;
 import com.relang.diagnostics.SourceRange;
+import com.relang.parser.ReLangBaseVisitor;
+import com.relang.parser.ReLangParser;
+import org.antlr.v4.runtime.tree.TerminalNode;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.StringJoiner;
 import java.util.regex.Pattern;
@@ -14,7 +20,6 @@ import java.util.regex.Pattern;
  */
 final class LspQuickFixSuggester {
 
-    private static final Pattern UNDEFINED_VARIABLE = Pattern.compile("^Undefined variable '([A-Za-z_][A-Za-z0-9_]*)'$");
     private static final Pattern MISSING_TYPE_ANNOTATION = Pattern.compile("^Parameter '([A-Za-z_][A-Za-z0-9_]*)' must have a type annotation$");
     private static final Pattern ARITY_REQUIRES_AT_LEAST = Pattern.compile("^Function '([A-Za-z_][A-Za-z0-9_]*)' requires at least (\\d+) arguments, got (\\d+)$");
     private static final Pattern ARITY_ACCEPTS_AT_MOST = Pattern.compile("^Function '([A-Za-z_][A-Za-z0-9_]*)' accepts at most (\\d+) arguments, got (\\d+)$");
@@ -29,7 +34,6 @@ final class LspQuickFixSuggester {
 
     static List<DiagnosticFix> suggest(String sourceText, ReLangDiagnostic diagnostic) {
         return switch (diagnostic.code().value()) {
-            case "RL2002" -> suggestUndefinedVariable(diagnostic);
             case "RL2005" -> suggestMissingTypeAnnotation(sourceText, diagnostic);
             case "RL2003" -> suggestArity(sourceText, diagnostic);
             case "RL2004" -> suggestUnknownFunction(sourceText, diagnostic);
@@ -39,20 +43,64 @@ final class LspQuickFixSuggester {
         };
     }
 
-    private static List<DiagnosticFix> suggestUndefinedVariable(ReLangDiagnostic diagnostic) {
-        var matcher = UNDEFINED_VARIABLE.matcher(diagnostic.message());
-        if (!matcher.matches()) {
-            return List.of();
+    // Attach edits before the mapper converts ANTLR columns to UTF-16. Visit the parsed document
+    // once, even when several names are unresolved.
+    static List<ReLangDiagnostic> withLocalDeclarations(String source, ReLangParser.SourceContext tree,
+                                                      List<ReLangDiagnostic> diagnostics) {
+        var unresolved = new HashMap<SourceRange, Integer>();
+        for (var i = 0; i < diagnostics.size(); i++) {
+            var diagnostic = diagnostics.get(i);
+            if (diagnostic.code().equals(DiagnosticCodes.TYPE_UNDEFINED_VARIABLE)) {
+                var range = diagnostic.primaryRange();
+                unresolved.put(SourceRange.point(range.startLine(), range.startColumn()), i);
+            }
         }
+        if (unresolved.isEmpty()) return diagnostics;
 
-        var name = matcher.group(1);
-        var line = diagnostic.primaryRange().startLine();
-        var insertion = new SourceRange(line, 0, line, 0);
-        var fix = new DiagnosticFix(
-                "Create local variable '" + name + "' initialized to 0",
-                List.of(new DiagnosticTextEdit(insertion, "let " + name + " = 0;\n"))
-        );
-        return List.of(fix);
+        var result = new ArrayList<>(diagnostics);
+        var lines = source.split("\n", -1);
+        var newline = source.contains("\r\n") ? "\r\n" : "\n";
+        new ReLangBaseVisitor<Void>() {
+            @Override
+            public Void visitTerminal(TerminalNode node) {
+                var token = node.getSymbol();
+                if (token.getType() != ReLangParser.ID) return null;
+                var index = unresolved.get(SourceRange.point(token.getLine(), token.getCharPositionInLine()));
+                if (index == null) return null;
+                var diagnostic = diagnostics.get(index);
+                var fix = localDeclaration(node, lines, newline);
+                if (fix != null) {
+                    var fixes = new ArrayList<>(diagnostic.fixes());
+                    fixes.add(fix);
+                    result.set(index, diagnostic.withFixes(fixes));
+                }
+                return null;
+            }
+        }.visit(tree);
+        return List.copyOf(result);
+    }
+
+    private static DiagnosticFix localDeclaration(TerminalNode node, String[] lines, String newline) {
+        ReLangParser.StatementContext statement = null;
+        for (var parent = node.getParent(); parent != null; parent = parent.getParent()) {
+            if (parent instanceof ReLangParser.TypedParamContext
+                    || parent instanceof ReLangParser.FunctionExprContext) return null;
+            if (statement == null && parent instanceof ReLangParser.StatementContext enclosing) {
+                statement = enclosing;
+            }
+        }
+        if (statement == null) return null;
+
+        var start = statement.getStart();
+        var line = start.getLine();
+        var column = start.getCharPositionInLine();
+        var text = lines[line - 1];
+        var prefix = text.substring(0, text.offsetByCodePoints(0, column));
+        var separator = prefix.isBlank() ? newline + prefix : " ";
+        var insertion = new SourceRange(line, column, line, column);
+        var name = node.getText();
+        return new DiagnosticFix("Create local variable '" + name + "' initialized to 0",
+                List.of(new DiagnosticTextEdit(insertion, "let " + name + " = 0;" + separator)));
     }
 
     private static List<DiagnosticFix> suggestMissingTypeAnnotation(String sourceText, ReLangDiagnostic diagnostic) {

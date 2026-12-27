@@ -66,7 +66,9 @@ class ReLangLspSessionTest {
                     .getAsJsonArray(URI).get(0).getAsJsonObject();
             var insertion = edit.getAsJsonObject("range");
             assertEquals(insertion.get("start"), insertion.get("end"));
-            change(5, edit.get("newText").getAsString() + source);
+            var offset = insertion.getAsJsonObject("start").get("character").getAsInt();
+            assertEquals(source.indexOf("missing"), offset);
+            change(5, source.substring(0, offset) + edit.get("newText").getAsString() + source.substring(offset));
             assertTrue(diagnostics(5).isEmpty());
 
             change(6, Files.readString(Path.of("../conformance/diagnostics/overflow/program.re")));
