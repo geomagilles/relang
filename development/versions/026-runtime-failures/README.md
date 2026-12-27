@@ -1,0 +1,20 @@
+# 026 — Runtime-owned failures and root outcomes
+
+[Roadmap](../../ROADMAP.md) · [Plan](plan.md) · [Evidence](verification.md)
+
+**v0.1 specification** `16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76`
+
+[§7.1](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#71-unique-type) · [§7.2](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#72-business-and-infrastructure-outcomes) · [§3.5](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-spec-v0.1-canonique.md#35-execution-lifecycle-and-host-operations) · [Failure §2](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-failures-proposal.md#2-core-types) · [Failure §3](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-failures-proposal.md#3-action-families-language-level) · [Failure §4.8](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-failures-proposal.md#48-root-boundary) · [Failure §5.1](https://github.com/geomagilles/relang/blob/16e6f859c4323dc5f6ffd6d51b6cd28c8305dc76/specs/v0.1/relang-failures-proposal.md#51-language-vs-runtime-diagnostics)
+
+**Requires** 022, 025
+
+**Inventory** [FAIL, DATA, HOST, STEP](../../LANGUAGE.md)
+
+## Acceptance
+
+- Return a runtime failure inline without changing its ID. A top-level failure closes as Failed. The same value inside a list closes as Completed. A business decline stays data.
+- Reject forged constructors, cyclic causes, missing source IDs and invalid action family pairs on decode. Metadata participates in equality.
+
+## Compatibility and limits
+
+Replace ValueFailed, free constructors and wire strings only with explicit mapping or incompatibility. Never guess a missing source. Use one entry per distinct failed correction in the RFC.
