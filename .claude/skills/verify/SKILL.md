@@ -11,9 +11,20 @@ results for an explicit increment or a calling implementation workflow, append d
 `development/versions/NNN-slug/verification.md` with exact revision and local changes. Preserve prior
 runs and leave completion decisions to the calling workflow.
 
+Use the current session by default. If the user names an environment, check
+the session against it before any writes. Stop on a mismatch without falling
+back to another machine. Local verification has no dependency on Codex Cloud.
+
+On the dedicated ReLang Codex Cloud machine, follow the
+[environment instructions](../cloud/references/cloud.md#environment) before task
+discovery. Use the [cloud commands](../cloud/references/cloud.md#verification)
+for the requested scope only. Run the full block once for full scope, including
+working changes for a delivery candidate. Read the guide directly without
+invoking the calling skill or provisioning tools.
+
 Use the requested scope, defaulting to full for repository-wide verification. Inspect `settings.gradle`, module build files, `./gradlew tasks --all`, npm scripts and CI. Prefer `verifyFast` or `verifyAll` only if defined and inspect their coverage. Fill gaps with available checks. Keep implementation changes outside a verification-only request.
 
-- **Fast**. Run `./gradlew :relang-core:test` and available quick conformance and affected module tests. State omissions.
+- **Fast**. Run `./gradlew --continue verifyFast` with JDK 21. If unavailable, run `./gradlew :relang-core:test`, quick conformance and affected module tests where possible. State omissions.
 - **Native**, **tooling**, **durability** or another component. Use the matching skill's verification guidance and actual module tasks. Keep the requested scope.
 - **Full**. Cover every applicable root Definition of Done item. Run the Gradle build and tests, including the separate `./gradlew :relang-core:nativeBytecodeTest` task, shared corpus, restart and runner scenarios, native consumer and executable checks, LSP protocol and tokenizer suites, both editor host and packaging tests, executable examples and a real Writerside build. Check `relang-vscode` separately as an npm project. Inspect `relang-docs:buildDocs` before relying on it because it may only print instructions.
 

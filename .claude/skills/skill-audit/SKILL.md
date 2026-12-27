@@ -17,6 +17,12 @@ Run `python3 .claude/skills/skill-audit/scripts/check.py` with an optional skill
 
 Trace typical handoffs against AGENTS.md. Check for cycles, incompatible status vocabularies, false success, stale examples, scope expansion and prerequisites that cannot be met. Treat structural validation and runtime discovery as separate evidence.
 
+For `cloud`, `verify` and `deliver`, compare a local session with the dedicated cloud
+environment. Trace both `$deliver next` and `$cloud verify` through `$verify full`.
+Check that only delivery selects work, only explicit setup changes the environment,
+and verification uses the appropriate commands once. Simulate provisioning, network
+access and publication in fixtures. Keep the real cloud configuration untouched.
+
 Check that `development/ROADMAP.md` owns progress and the dashboard, inventory, compliance tables,
 changelog and increment directories use the exact paths in AGENTS.md. Treat any workflow that writes
 to `specs/` as a high-priority defect. Observe the root protection rules for audit fixes too.

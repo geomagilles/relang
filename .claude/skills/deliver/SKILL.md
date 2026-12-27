@@ -1,30 +1,17 @@
 ---
 name: deliver
-description: Deliver one planned ReLang increment through implementation, verification, a pull request and follow-up on human and automated reviews. Use check-cloud to test the ReLang Codex Cloud environment without starting an increment. Use feature for implementation alone and feature-plan for planning alone.
+description: Deliver one planned ReLang increment through implementation, verification, a pull request and follow-up on human and automated reviews. Use for end-to-end delivery. Use feature for implementation alone and feature-plan for planning alone.
 ---
 
 # Deliver one increment
 
-## Choose the execution environment
-
-Handle `$deliver check-cloud` and environment setup requests **before selecting an
-increment**. Follow the [Codex Cloud checks](references/cloud.md) on the requested
-revision. Report results and stop. Never run baseline, plan or implement a feature,
-change development records, commit, push or open a PR in this mode.
-
-When choosing a new session, recommend the dedicated **ReLang** Codex Cloud
-environment. For a delivery in an existing session, use these rules.
-
-- If no environment is named, continue in the current one when it meets the
-  [verification prerequisites](../../../README.md#verification). This includes
-  local `$deliver next` and `/deliver 001`. Report missing prerequisites and keep
-  the delivery blocked until they are available.
-- Honor an explicit local request in a local session. For an explicit cloud request
-  or `$deliver check-cloud`, confirm the ReLang environment, repository, revision
-  and toolchain. If the requested environment differs from the current one, report
-  the mismatch and stop before selecting work or making changes.
-
 ## Select the scope
+
+Use the current session by default. Honor an explicit environment request and
+stop on a mismatch before selecting work or writing files. Check the
+[verification prerequisites](../../../README.md#verification) for the chosen
+environment. Report missing prerequisites and keep affected checks open.
+Environment setup or verification alone never authorizes delivery.
 
 `$deliver next` resumes eligible work or selects the next roadmap entry. `$deliver 001`
 targets that ID. A unique planned name also works. Keep the same ID through retries.
@@ -97,11 +84,8 @@ review as an open step. Never weaken the acceptance criteria to close a finding.
 ## Verify and publish
 
 1. Use `$compliance <ID>` read-only and `$verify full` on the integrated candidate.
-   In ReLang's dedicated cloud environment use the [Linux verification commands](references/cloud.md#verification)
-   on the candidate including its working changes. Record the environment, tested
-   revision and actual results separately from GitHub Actions. A setup run on the
-   base cannot certify a feature. Keep missing cloud capabilities visible and never
-   use older CI results to clear a missing check.
+   Include its working changes. Record the environment, tested revision and results
+   separately from GitHub Actions. A successful run on the base cannot certify a feature.
    Apply the [Definition of Done](../../../AGENTS.md#definition-of-done) and
    [cross-component checks](../../../development/ROADMAP.md#every-increment).
    Inspect actual reports, skips and artifacts. Repair regressions and repeat affected
