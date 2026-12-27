@@ -525,6 +525,13 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     @Override
     public ReLangType visitExprInt(ReLangParser.ExprIntContext ctx) {
+        try {
+            Literals.integer(ctx);
+        } catch (NumberFormatException e) {
+            if (!(ctx.getParent() instanceof ReLangParser.ExprNegateContext n && Literals.isMinimumInt(n))) {
+                addError(ctx, TypeDiagnostics.literalOutOfRange("Int"));
+            }
+        }
         return ReLangType.IntType.INSTANCE;
     }
 
@@ -569,6 +576,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     @Override
     public ReLangType visitExprDuration(ReLangParser.ExprDurationContext ctx) {
+        try {
+            Literals.durationMillis(ctx);
+        } catch (NumberFormatException | ArithmeticException e) {
+            addError(ctx, TypeDiagnostics.literalOutOfRange("Duration"));
+        }
         return ReLangType.DurationType.INSTANCE;
     }
 

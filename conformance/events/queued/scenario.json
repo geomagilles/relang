@@ -1,0 +1,15 @@
+{
+  "initial": [7, 5],
+  "orders": [
+    [
+      { "deliver": 7, "pending": [5, 700] },
+      { "deliver": 5, "pending": [700] },
+      { "deliver": 700, "pending": [], "result": 705 }
+    ],
+    [
+      { "deliver": 5, "pending": [7] },
+      { "deliver": 7, "pending": [700] },
+      { "deliver": 700, "pending": [], "result": 705 }
+    ]
+  ]
+}

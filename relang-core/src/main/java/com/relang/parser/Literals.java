@@ -16,17 +16,27 @@ public final class Literals {
     public record Embedded(ReLangParser.ExprContext expression) implements Part {}
     static final class UnclosedInterpolation extends IllegalArgumentException {}
 
+    public static long integer(ReLangParser.ExprIntContext ctx) {
+        return Long.parseLong(ctx.getText().replace("_", ""));
+    }
+
+    // The grammar separates the sign. Only the minimum Int has an unrepresentable magnitude.
+    public static boolean isMinimumInt(ReLangParser.ExprNegateContext ctx) {
+        return ctx.expr() instanceof ReLangParser.ExprIntContext n
+                && n.getText().replace("_", "").matches("0*9223372036854775808");
+    }
+
     public static long durationMillis(ReLangParser.ExprDurationContext ctx) {
         var text = ctx.DURATION().getText();
         long millis;
         if (text.endsWith("ms")) {
             millis = Long.parseLong(text.substring(0, text.length() - 2));
         } else if (text.endsWith("min")) {
-            millis = Long.parseLong(text.substring(0, text.length() - 3)) * 60_000;
+            millis = Math.multiplyExact(Long.parseLong(text.substring(0, text.length() - 3)), 60_000);
         } else if (text.endsWith("h")) {
-            millis = Long.parseLong(text.substring(0, text.length() - 1)) * 3_600_000;
+            millis = Math.multiplyExact(Long.parseLong(text.substring(0, text.length() - 1)), 3_600_000);
         } else if (text.endsWith("s")) {
-            millis = Long.parseLong(text.substring(0, text.length() - 1)) * 1_000;
+            millis = Math.multiplyExact(Long.parseLong(text.substring(0, text.length() - 1)), 1_000);
         } else {
             throw new RuntimeException("Invalid duration literal: " + text);
         }

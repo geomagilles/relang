@@ -322,7 +322,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
 
     @TruffleBoundary
     private static String formatDouble(double value) {
-        if (value == Math.floor(value) && Double.isFinite(value)) {
+        if (value == Math.floor(value) && value >= -0x1p63 && value < 0x1p63) {
             return Long.toString((long) value) + ".0";
         }
         return Double.toString(value);

@@ -1,45 +1,26 @@
-# Truffle Architecture
+# How ReLang runs on Truffle
 
-This page explains how ReLang is implemented on Truffle while respecting the v0.1 language contract.
+Consider the expression `subtotal + shipping()`. If `shipping` suspends, the runtime
+must remember the value of `subtotal` and where to put the return value. ReLang makes
+these choices before it emits executable instructions.
 
-## High-Level Pipeline
+## From source to instructions
 
-1. Parse ReLang source
-2. Build Truffle AST nodes
-3. Execute through Truffle interpreter
-4. Let Graal optimize hot paths
+1. The ANTLR parser reads the source. The type checker resolves names and checks
+   expressions, retaining locations for diagnostics.
+2. `BytecodeLowering` creates a `BytecodePlan` with an evaluation order, local slots
+   and suspension sites. The plan identifies which slots a site needs on resume.
+3. `BytecodeCompiler` emits operations and resume labels using the Truffle Bytecode
+   DSL. `DurableRoot` defines the operations.
+4. `BytecodeProgram` manages calls and continuations. A suspension leaves a stack
+   of guest frames that can be saved outside the JVM.
 
-## Why Truffle Fits ReLang
+On recovery, the runtime can restore the subtotal, finish the call and perform the
+addition. Replaying the whole expression could repeat an effect or observe a new value.
+See [how recovery works](explanation-resumability.md).
 
-ReLang needs:
+## JVM and native execution
 
-- precise control of evaluation points (`await`, `spawn`, control flow)
-- state capture/restore support for durable resume
-- efficient execution for orchestration-heavy workloads
-
-Truffle provides a strong base for all three.
-
-## Interaction with Durability
-
-Truffle execution frames and node structure map naturally to snapshot state:
-
-- frame locals become serializable bindings
-- control position can be represented at AST/block boundaries
-- runtime can restore and continue from saved interpreter state model
-
-The exact internal mechanism is implementation-specific, but language-visible behavior must follow `specs/v0.1`.
-
-## Language vs Implementation
-
-`specs/v0.1` is normative for semantics.
-
-Truffle internals are an implementation strategy and can evolve as long as these semantics remain stable:
-
-- `await` contract
-- failure propagation model
-- snapshot/resume observable behavior
-
-## See Also
-
-- [How Resumability Works](explanation-resumability.md)
-- [Language Syntax Reference](reference-language-syntax.md)
+On a matching GraalVM, the JVM distribution can optimize frequently executed guest
+functions. The [native interpreter and standalone executables](reference-native-builds.md)
+use an ahead-of-time build of the interpreter. Both use the same bytecode operations.

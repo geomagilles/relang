@@ -31,22 +31,19 @@ This module contains:
 
 ## Running
 
+Run these commands from the repository root. Start with the
+[hello and order programs](../README.md#run-a-program) and a fresh `order.json`.
+Use the installed launcher to observe exit code 75 at suspension.
+
 ```bash
-# Run a file
-./gradlew :relang-core:run --args="path/to/program.re"
-
-# Start REPL
-./gradlew :relang-core:run
-
-# Run with checkpointing
-./gradlew :relang-core:run --args="program.re --state-out state.json"
-
-# Resume from checkpoint
-./gradlew :relang-core:run --args="program.re --state-in state.json"
-
-# Enable debugger
-./gradlew :relang-core:run --args="--inspect program.re"
+./gradlew :relang-core:installDist
+bin=./relang-core/build/install/relang-core/bin/relang-core
+"$bin" hello.re
+"$bin" order.re --state-out order.json
+"$bin" order.re --state-in order.json --state-out order.json
 ```
+
+Run `"$bin"` without a file for the REPL. See the [CLI reference](../relang-docs/topics/reference-cli.md).
 
 ### Debugging a program
 
@@ -86,6 +83,7 @@ let b = dispatch("load", 2);
 let first = await a;
 let second = await b;
 first + second;
+// After B=20, A=10: 30
 ```
 
 Compile once with `StepProgram.compile(source)` and save the returned `.rbc` bytes. Load them with
@@ -193,29 +191,8 @@ effects require atomic persistence.
 
 The full grammar is in [ReLang.g4](src/main/antlr/com/relang/parser/ReLang.g4).
 
-```antlr
-program     : function* statement* EOF ;
-
-function    : 'fn' IDENTIFIER '(' params? ')' block ;
-
-statement   : assignment
-            | ifStmt
-            | whileStmt
-            | returnStmt
-            | 'checkpoint' ';'
-            | expr ';'
-            ;
-
-expr        : expr ('*'|'/') expr
-            | expr ('+'|'-') expr
-            | expr ('<'|'==') expr
-            | IDENTIFIER '(' args? ')'
-            | IDENTIFIER
-            | NUMBER
-            | 'true' | 'false'
-            | '(' expr ')'
-            ;
-```
+See the [current syntax reference](../relang-docs/topics/reference-language-syntax.md)
+for examples checked against the interpreter.
 
 ## Dependencies
 
@@ -328,17 +305,7 @@ Sample programs are in `src/test/resources/samples/`:
 
 ## LSP Server
 
-LSP is provided by the dedicated `relang-lsp` module:
-
-```bash
-./gradlew :relang-lsp:run --args="--port 8123"
-```
-
-Features:
-- Syntax error diagnostics
-- Code completion
-- Hover documentation
-- Go-to-definition
+See [relang-lsp](../relang-lsp/README.md) for launch instructions and editor capabilities.
 
 ## Extending
 

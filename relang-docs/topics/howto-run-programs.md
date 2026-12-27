@@ -1,50 +1,40 @@
-# How to Run ReLang Programs
+# Run a program
 
-This guide describes how to run ReLang programs in this repository while staying aligned with `specs/v0.1`.
-
-## 1. Run from Sources (Development)
-
-From `/Users/gilles/dev/relang`:
+Use a JDK 21 toolchain and a shell at the repository root. Build the JVM launcher once
+and set a shortcut in this shell.
 
 ```bash
-./gradlew :relang-core:run --args="path/to/program.re"
+./gradlew :relang-core:installDist
+bin=./relang-core/build/install/relang-core/bin/relang-core
 ```
 
-If your launcher differs, use the module README in `/Users/gilles/dev/relang/relang-core/README.md`.
+## Run a source file
 
-## 2. Structure Programs as Declarations
-
-Per v0.1 modules:
-
-- one file is one module
-- top-level contains declarations (`type`, `sealed`, `fn`, `import`)
-- no executable top-level statements
-
-Use an explicit entry function (for example `main`).
-
-## 3. Write Effectful Code with Explicit Await
+Save this program as `total.re`.
 
 ```relang
-fn main(id: String): User | Failure {
-  let result = await http.get("https://api.example.com/users/" + id)
-  match result {
-    u: User -> u
-    f: Failure -> f
-  }
-}
+fn total(price: Int, quantity: Int): Int = price * quantity;
+total(quantity: 2, price: 21)
+// Result: 42
 ```
 
-## 4. Understand What Is Runtime-Defined
+```bash
+"$bin" total.re
+```
 
-The language spec defines semantics, not a mandatory operational CLI contract for:
+Check for `Result: 42` and exit code 0. For a build-time smoke test you can also use
+`./gradlew :relang-core:run --args="$PWD/total.re"`. Pass an absolute path because
+the Gradle application task runs in the module directory.
 
-- debug ports
-- state file flags
-- wire format of persisted snapshots
+## Try one expression
 
-Treat these as runtime/implementation concerns unless explicitly documented by the active launcher.
+Run `"$bin"` without a file and enter `21 * 2` at the prompt. Use a file for
+[checkpoint recovery](howto-suspend-resume.md).
 
-## See Also
+## Inspect a program
 
-- [CLI Reference](reference-cli.md)
-- [Language Syntax Reference](reference-language-syntax.md)
+Run `"$bin" --inspect --inspect.port 0 total.re` and open the printed URL in Chrome
+DevTools. The inspector waits for a debugger. Step over the function call and inspect
+the local bindings. To run without waiting, omit both options.
+
+See the [CLI reference](reference-cli.md) or [native build instructions](reference-native-builds.md).

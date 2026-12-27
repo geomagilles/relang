@@ -1,11 +1,12 @@
 # Implementation roadmap
 
-Target [v0.1](../specs/v0.1/README.md). Planning revision is unpinned. Only the baseline is scheduled. Feature order will be
-determined from the verified inventory and the target specification.
+Target [v0.1](../specs/v0.1/README.md). Increment 000 is complete. Its [scope](versions/000-baseline/README.md) pins the assessed revision.
+No feature increment has been selected. Use the [verified inventory](LANGUAGE.md) and
+[target gaps](COMPLIANCE.md#target-coverage) when planning the sequence.
 
 | ID | Increment | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| 000 | [Functional baseline](versions/000-baseline/README.md) | None | Not started | [Checklist](versions/000-baseline/plan.md) | [Not run](versions/000-baseline/verification.md) |
+| 000 | [Functional baseline](versions/000-baseline/README.md) | None | Done | [Checklist](versions/000-baseline/plan.md) | [Full verification](versions/000-baseline/verification.md) |
 
 ## Selection rules
 

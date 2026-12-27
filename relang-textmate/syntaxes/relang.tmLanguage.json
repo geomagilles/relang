@@ -21,14 +21,6 @@
         {
           "name": "comment.line.double-slash.relang",
           "match": "//.*$"
-        },
-        {
-          "name": "comment.block.relang",
-          "begin": "/\\*",
-          "end": "\\*/",
-          "captures": {
-            "0": { "name": "punctuation.definition.comment.relang" }
-          }
         }
       ]
     },
@@ -75,7 +67,7 @@
     "type-declarations": {
       "patterns": [
         {
-          "match": "\\b(type)\\s+([A-Z][a-zA-Z0-9_]*)",
+          "match": "\\b(type|signal)\\s+([A-Z][a-zA-Z0-9_]*)",
           "captures": {
             "1": { "name": "keyword.declaration.type.relang" },
             "2": { "name": "entity.name.type.relang" }
@@ -94,7 +86,15 @@
       "patterns": [
         {
           "name": "keyword.control.relang",
-          "match": "\\b(if|else|while|return|for|in|match|await|break|continue)\\b"
+          "match": "\\b(if|else|while|return|for|in|match|await|receive|break|continue)\\b"
+        },
+        {
+          "name": "meta.function.definition.relang",
+          "match": "\\b(fn)\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\s*\\(",
+          "captures": {
+            "1": { "name": "keyword.declaration.function.relang" },
+            "2": { "name": "entity.name.function.relang" }
+          }
         },
         {
           "name": "keyword.declaration.function.relang",
@@ -121,14 +121,6 @@
     "functions": {
       "patterns": [
         {
-          "name": "meta.function.definition.relang",
-          "match": "\\b(fn)\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\s*\\(",
-          "captures": {
-            "1": { "name": "keyword.declaration.function.relang" },
-            "2": { "name": "entity.name.function.relang" }
-          }
-        },
-        {
           "name": "meta.function.call.relang",
           "match": "\\b([a-zA-Z_][a-zA-Z0-9_]*)\\s*\\(",
           "captures": {
@@ -145,7 +137,7 @@
         },
         {
           "name": "constant.numeric.float.relang",
-          "match": "\\b[0-9]([0-9_]*[0-9])?\\.[0-9]([0-9_]*[0-9])?([eE][+-]?[0-9]+)?\\b"
+          "match": "\\b[0-9]([0-9_]*[0-9])?(?:\\.[0-9]([0-9_]*[0-9])?([eE][+-]?[0-9]+)?|[eE][+-]?[0-9]+)\\b"
         },
         {
           "name": "constant.numeric.integer.relang",
@@ -178,6 +170,14 @@
         {
           "name": "keyword.operator.comparison.relang",
           "match": "(==|!=|<=|>=|<|>)"
+        },
+        {
+          "name": "keyword.operator.propagate.relang",
+          "match": "!"
+        },
+        {
+          "name": "keyword.operator.optional.relang",
+          "match": "[?]"
         },
         {
           "name": "keyword.operator.assignment.relang",

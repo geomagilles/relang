@@ -109,18 +109,29 @@ Avoid:
 |-------------------|------------------------------------------------------------------------|-------------------------------------|
 | `relang-core`     | Truffle language implementation (parser, bytecode, runtime, launcher) | [README](relang-core/README.md)     |
 | `relang-lsp`      | Standalone LSP server launcher                                          | [README](relang-lsp/README.md)      |
-| `relang-native`   | Native image build for `relang` interpreter                            | [README](relang-native/README.md)   |
+| `relang-native`   | Native interpreter and step library                                    | [README](relang-native/README.md)   |
+| `experiments/native-runtime` | Reference runner for local commands and individual replies | [README](experiments/native-runtime/README.md) |
+| `conformance` | Shared source programs and observable expectations | [README](conformance/README.md) |
 | `relang-compiler` | Compiler (`relangc`) producing standalone native executables           | [README](relang-compiler/README.md) |
 | `relang-textmate` | Shared TextMate grammar for syntax highlighting                        | [README](relang-textmate/README.md) |
 | `relang-vscode`   | VS Code extension (syntax, LSP client)                                 | [README](relang-vscode/README.md)   |
-| `relang-intellij` | IntelliJ plugin (syntax, LSP via LSP4IJ)                               | [README](relang-intellij/README.md) |
+| `relang-intellij` | IntelliJ plugin (TextMate, delimiter checks and folding)                | [README](relang-intellij/README.md) |
 | `relang-docs`     | Writerside documentation                                               | [README](relang-docs/README.md)     |
 | `specs`           | Relang 0.1 specifications                                              | [README](specs/v0.1/README.md)     |
 | `development`     | Implementation status, plans and verification history                  | [README](development/README.md)    |
 
 ## Build Commands
 
+See [verification prerequisites](README.md#verification). Both verification commands run
+`npm ci` in `relang-vscode`. Full verification includes Docker, native builds and editor hosts.
+
 ```bash
+# Check JVM execution, documentation examples, language server, grammar and extension
+./gradlew verifyFast
+
+# Check all applicable Definition of Done suites
+./gradlew --continue verifyAll
+
 # Build the project
 ./gradlew build
 

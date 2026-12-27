@@ -3,15 +3,12 @@
 | Question | Current answer |
 | --- | --- |
 | What is the target? | [ReLang v0.1](../specs/v0.1/README.md) |
-| What has been delivered? | No increment has been verified under this process. |
-| What is active? | None |
-| What comes next? | [000 — Functional baseline](versions/000-baseline/README.md), **Not started** |
-| Last full verification | [Not run](versions/000-baseline/verification.md) |
-| Current functional compliance | Unknown pending the initial audit |
-| Target coverage | Unmeasured |
-
-The repository already contains an implementation. Empty records mean it has yet to be assessed here.
-Start with the [baseline plan](versions/000-baseline/plan.md). Feature selection waits for verified completion of 000.
+| What has been delivered? | [000 — Functional baseline](versions/000-baseline/README.md), **Done** |
+| What is active? | No active increment |
+| What comes next? | Select the first feature using the [roadmap](ROADMAP.md) and target gaps |
+| Last full verification | [2026-12-27, local macOS arm64](versions/000-baseline/verification.md) |
+| Current functional compliance | [20 behavior families](COMPLIANCE.md). All required local suites passed. Direct evidence varies by host. |
+| Target coverage | [Partial](COMPLIANCE.md#target-coverage). Overall denominator unknown. |
 
 ## Where to look
 

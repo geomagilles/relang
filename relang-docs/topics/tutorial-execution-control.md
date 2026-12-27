@@ -1,67 +1,34 @@
-# Controlling Execution (v0.1)
+# Control execution across a restart
 
-This tutorial covers execution control patterns that are valid in core v0.1.
+A manual checkpoint lets you observe recovery locally. This statement belongs to
+the current implementation. The target v0.1 language describes suspension at
+effect boundaries instead.
 
-## What You Will Learn
+## Pause inside a call
 
-- How to express deadlines with `timer(...)`
-- How to coordinate work with `and` / `or`
-- What is runtime policy vs language syntax
-
-## 1. Deadline Pattern
-
-Core v0.1 has no dedicated `timeout(...)` syntax.
-
-Use `or` with a timer:
+Save this program as `order.re`.
 
 ```relang
-fn fetchWithDeadline(id: String): User | Failure {
-  let result = await (http.get("https://api.example.com/users/" + id) or timer(5s))
-  match result {
-    u: User -> u
-    f: Failure -> f
-  }
+fn shipping(): Int {
+    checkpoint;
+    return 5;
 }
+let subtotal = 37;
+subtotal + shipping()
+// After resume: 42
 ```
 
-## 2. Parallel Coordination Pattern
+Run the [checkpoint commands](howto-suspend-resume.md) for `order.re`. The first
+process stops inside `shipping`. It must remember both the caller's subtotal
+and which operation will consume the return value.
 
-```relang
-fn aggregate(id: String): (User & [Order]) | Failure {
-  let result = await (getUser(id) and getOrders(id))
-  match result {
-    pair: (User & [Order]) -> pair
-    f: Failure -> f
-  }
-}
-```
+## Resume in a fresh process
 
-## 3. Signal Wait Pattern
+The second process restores the function and returns 5. The caller adds it to 37
+and the launcher prints `Result: 42`. Launching the same completed state again
+returns its recorded result.
 
-```relang
-fn waitApproval(): Approval | Failure {
-  let result = await receive<Approval>()
-  match result {
-    a: Approval -> a
-    f: Failure -> f
-  }
-}
-```
+To see the compatibility check, change the source after saving a checkpoint.
+Resume fails. Restore the exact original program and use the same build to continue.
 
-## 4. Retry Is Runtime Policy in v0.1
-
-In v0.1:
-
-- no `retry` language keyword
-- retry behavior is configured by runtime/action family policy
-- attempts are reported through failure metadata (`ActionFailed` / `ActionTimedOut`)
-
-## 5. Determinism and Time
-
-- `now()` reads current UTC wall-clock time
-- values captured before snapshot are restored on resume
-- new `now()` calls after resume read current time
-
-## Next Step
-
-Use [How to Suspend and Resume](howto-suspend-resume.md) for operational guidance.
+Read [how resumability works](explanation-resumability.md) for the details.

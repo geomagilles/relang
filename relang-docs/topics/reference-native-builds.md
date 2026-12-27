@@ -1,56 +1,53 @@
-# Native Builds Reference
+# Native builds and embedding
 
-This page covers native build modules in this repository and their relation to the v0.1 spec.
+Run commands from the repository root with a JDK 21 compilation toolchain and GraalVM
+Community 25.6.5.1. Set `JAVA_HOME` and `GRAALVM_HOME` to that GraalVM and add its
+`bin` directory to `PATH`. Check `native-image --version`. Use the same version as
+the Truffle libraries in `gradle/libs.versions.toml`.
 
-## Modules
+## Native interpreter
 
-- `/Users/gilles/dev/relang/relang-native`: native interpreter packaging
-- `/Users/gilles/dev/relang/relang-compiler`: compiler (`relangc`) for standalone native executables
-- `/Users/gilles/dev/relang/relang-core`: language/runtime implementation on Truffle
-
-## Semantic Contract
-
-Native binaries must preserve v0.1 language/runtime semantics from `specs/v0.1`, including:
-
-- explicit await model (`await`)
-- awaitable coordination (`and` / `or`)
-- canonical failure propagation model
-- durable snapshot/resume semantics
-
-## Build Commands (Repository)
-
-From `/Users/gilles/dev/relang`:
+Build once, then pass the source file to the executable. This command uses
+[the greeting program](tutorial-getting-started.md).
 
 ```bash
-./gradlew :relang-native:build
-./gradlew :relang-compiler:build
+./gradlew :relang-native:nativeCompile
+./relang-native/build/native/nativeCompile/relang hello.re
 ```
 
-For module-specific packaging/running instructions, consult each module README:
+## Standalone executable
 
-- `/Users/gilles/dev/relang/relang-native/README.md`
-- `/Users/gilles/dev/relang/relang-compiler/README.md`
+The compiler embeds one source program into the executable.
 
-## Runtime Surface Variability
+```bash
+./gradlew :relang-compiler:run --args="$PWD/hello.re -o $PWD/hello"
+./hello
+```
 
-Native launchers can differ in:
+Both forms can use [worker snapshots](reference-state-format.md).
 
-- binary name and invocation shape
-- operational flags
-- logging and diagnostics options
+## Shared library
 
-But they must remain semantically aligned with `specs/v0.1`.
+```bash
+./gradlew :relang-native:stepLibrary
+```
 
-## Validation Checklist
+The library and C headers appear under `relang-native/build/native/stepLibrary/`.
+This API runs a compiled `.rbc` module. Use `StepProgram.compile` on the JVM to
+produce the module. Load it once per isolate with `relang_load` and call `relang_step`
+with a serialized `StepRequest` for each transition.
 
-When validating native outputs:
+| Input | Runner responsibility |
+| --- | --- |
+| Start | Assign a unique execution ID and supply the clock |
+| Completion | Supply the latest state and one result or failure with its operation ID |
+| Resume | Continue from an explicit checkpoint without a blocked operation |
 
-1. confirm `await` returns `T | Failure`
-2. confirm `spawn` boundary wraps child failures as `FunctionFailed`
-3. confirm `or` all-failed behavior produces `AllFailed` with ordered causes
-4. confirm resume restores language-visible state across effect boundaries
+A single response can contain multiple commands. Persist them with the new state before
+running effects. Use operation IDs as idempotency keys and serialize updates to each
+execution. Send completions individually, even when two effects finish together.
 
-## See Also
-
-- [CLI Reference](reference-cli.md)
-- [State Format Reference](reference-state-format.md)
+The step compiler supports `dispatch(action, argument)`. For `request`, `timer`,
+signals or joining and racing awaitables, use the worker. See the
+[C ABI](https://github.com/geomagilles/relang/blob/specs/relang-native/README.md#shared-library)
+and [runner prototype](https://github.com/geomagilles/relang/blob/specs/experiments/native-runtime/README.md).

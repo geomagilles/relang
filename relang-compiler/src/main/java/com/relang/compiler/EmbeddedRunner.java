@@ -4,10 +4,8 @@ import com.relang.launcher.FileRunner;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -88,14 +86,8 @@ public class EmbeddedRunner {
             if (is == null) {
                 throw new IOException("Embedded source not found");
             }
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
-                StringBuilder sb = new StringBuilder();
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    sb.append(line).append("\n");
-                }
-                return sb.toString();
-            }
+            // The persisted source hash includes line endings and the final newline.
+            return new String(is.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 

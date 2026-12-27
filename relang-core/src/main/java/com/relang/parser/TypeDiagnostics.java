@@ -12,6 +12,11 @@ final class TypeDiagnostics {
         // Utility class
     }
 
+    static Spec literalOutOfRange(String type) {
+        return new Spec(DiagnosticCodes.TYPE_LITERAL_OUT_OF_RANGE, type + " literal out of range",
+                "Use a signed 64-bit value" + (type.equals("Duration") ? " in milliseconds." : "."));
+    }
+
     static Spec awaitInPredicate() {
         return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, "Direct await in a collection predicate",
                 "Move the await to a named function called from the predicate.");

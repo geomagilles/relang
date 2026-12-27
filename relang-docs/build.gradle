@@ -1,15 +1,63 @@
-plugins {
-    id 'org.jetbrains.dokka' version '2.3.1' apply false
+dependencies {
+    testImplementation project(':relang-core')
+    testImplementation libs.graalvm.polyglot
+    testImplementation libs.protobuf.java
+    testImplementation libs.junit.jupiter
+    testRuntimeOnly libs.junit.platform.launcher
 }
 
-// This module contains Writerside documentation
-// Build is handled by JetBrains Writerside IDE or CI plugin
+test {
+    inputs.files(fileTree('topics') { include '**/*.md' },
+            rootProject.file('README.md'), rootProject.file('relang-core/README.md'))
+}
 
-tasks.register('buildDocs') {
-    description = 'Placeholder for Writerside documentation build'
-    group = 'documentation'
-    doLast {
-        println 'Documentation is built using JetBrains Writerside.'
-        println 'Open this module in Writerside IDE or use the Writerside GitHub Action.'
+tasks.register('checkExamples') {
+    group = 'verification'
+    description = 'Run the ReLang programs in Writerside topics and the root and core READMEs.'
+    dependsOn test
+}
+
+def workspace = layout.buildDirectory.dir('writerside')
+def staged = workspace.map { it.dir('sources') }
+def output = workspace.map { it.dir('output') }
+
+def stageDocs = tasks.register('stageDocs', Sync) {
+    into staged.map { it.dir('relang-docs') }
+    from('.') { include 'rl.tree', 'writerside.cfg', 'v.list', 'images/**' }
+    from('.') {
+        include 'topics/**/*.md'
+        // Writerside has no ReLang highlighter. Keep the executable tags in Git.
+        filter { line -> line == '```relang' ? '```text' : line }
     }
 }
+
+tasks.register('buildDocs', Exec) {
+    group = 'documentation'
+    description = 'Render Writerside HTML in Docker and verify the inspection report and published topics.'
+    dependsOn stageDocs
+    inputs.dir staged
+    outputs.dir output
+    commandLine 'docker', 'run', '--rm', '--platform', 'linux/amd64',
+            // Writerside deletes and recreates its output directory, so mount the parent.
+            '-v', "${workspace.get().asFile}:/opt/docs",
+            '-e', 'SOURCE_DIR=/opt/docs/sources', '-e', 'MODULE_INSTANCE=relang-docs/rl',
+            '-e', 'OUTPUT_DIR=/opt/docs/output', '-e', 'RUNNER=other',
+            'jetbrains/writerside-builder:2026.08.0328'
+    doLast {
+        def directory = output.get().asFile
+        def report = new groovy.json.JsonSlurper().parse(new File(directory, 'report.json'))
+        if (!report.testsTotal || report.testsErrorsCount != 0 || report.testsWarningsCount != 0) {
+            throw new GradleException("Writerside inspections failed. See $directory/report.html")
+        }
+        new java.util.zip.ZipFile(new File(directory, 'webHelpRL2-all.zip')).withCloseable { archive ->
+            staged.get().dir('relang-docs/topics').asFileTree.matching { include '**/*.md' }.each { topic ->
+                def page = topic.name.replaceFirst(/\.md$/, '.html')
+                if (!archive.getEntry(page)?.size) {
+                    throw new GradleException("Writerside did not publish $page. Check rl.tree.")
+                }
+            }
+        }
+    }
+}
+
+tasks.named('build') { dependsOn 'buildDocs' }

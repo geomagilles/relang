@@ -60,7 +60,7 @@ public final class ReLangLspLauncher {
     private static int parsePort(String value) {
         try {
             var port = Integer.parseInt(value);
-            if (port <= 0 || port > 65535) {
+            if (port < 0 || port > 65535) {
                 fail("Port out of range: " + value);
             }
             return port;
@@ -77,12 +77,9 @@ public final class ReLangLspLauncher {
     }
 
     private static void startServer(String host, int port) {
-        var address = host + ":" + port;
-        System.out.println("Starting ReLang LSP server on " + address + "...");
-        System.out.println("Press Ctrl+C to stop.");
-
         try (var serverSocket = new ServerSocket()) {
             serverSocket.bind(new InetSocketAddress(host, port));
+            System.out.println("ReLang LSP listening on " + host + ":" + serverSocket.getLocalPort());
             while (true) {
                 var client = serverSocket.accept();
                 Thread.ofPlatform()
@@ -113,7 +110,7 @@ public final class ReLangLspLauncher {
 
                 Options:
                   --host <host>  Host to bind (default: 127.0.0.1)
-                  --port <port>  Port to bind (default: 8123)
+                  --port <port>  Port to bind (default: 8123, 0 for an available port)
                   --help, -h     Show this help
 
                 Examples:

@@ -6,6 +6,7 @@ dependencies {
     implementation project(':relang-core')
     implementation libs.graalvm.truffle.api
     implementation libs.gson
+    implementation libs.antlr.runtime
 
     testImplementation libs.junit.jupiter
     testImplementation libs.graalvm.polyglot
@@ -14,4 +15,9 @@ dependencies {
 
 application {
     mainClass = 'com.relang.lsp.ReLangLspLauncher'
+}
+
+tasks.named('test') {
+    inputs.files(rootProject.files('conformance/diagnostics/type/program.re',
+            'conformance/diagnostics/overflow/program.re', 'conformance/primitives/minimum/program.re'))
 }

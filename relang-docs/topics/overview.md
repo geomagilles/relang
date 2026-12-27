@@ -1,52 +1,27 @@
-# ReLang Documentation
+# ReLang documentation
 
-This documentation is aligned with the normative spec in `/Users/gilles/dev/relang/specs/v0.1/relang-spec-v0.1-canonique.md` and its companion `/Users/gilles/dev/relang/specs/v0.1/relang-failures-proposal.md`.
+ReLang programs can suspend, save their state and continue in another process. Try the
+[getting started tutorial](tutorial-getting-started.md) to run a small program, then
+[save a checkpoint](howto-suspend-resume.md) and resume it.
 
-## What ReLang v0.1 Is
+## Choose a host
 
-ReLang v0.1 is a durable orchestration language:
+| Goal | Start here |
+| --- | --- |
+| Run a local file or try an expression | [Run a program](howto-run-programs.md) |
+| Save a computation and finish it later | [Control execution](tutorial-execution-control.md) |
+| Send requests, deliver signals or advance timers | [Awaitables](tutorial-awaitables.md) |
+| Drive a compiled module with individual replies | [Native builds and embedding](reference-native-builds.md) |
+| Upgrade an application with work in progress | [Runtime compatibility](explanation-runtime-versioning.md) |
 
-- Effects are explicit and return awaitables (`*T`)
-- `await` is explicit (`await e`)
-- Runtime snapshots execution state at effect boundaries
-- Resume continues from the latest stable snapshot
+## What is available?
 
-## Canonical Concepts
+These pages document the interpreter in this checkout. The
+[ReLang v0.1 specification](https://github.com/geomagilles/relang/blob/specs/specs/v0.1/README.md)
+defines the target language. Some examples in that specification use imports, typed match
+bindings, distributed `spawn` or HTTP bindings that this interpreter does not accept.
+The current file launcher executes top-level statements and supports an explicit
+`checkpoint;` statement. Both are implementation-specific.
 
-- Awaitables: `*T`
-- Coordination: `and`, `or`
-- Optional values: `T?` with `none`
-- Failure contract: single `Failure` envelope with `FailureKind`
-- Function invocation modes: inline (`f(...)`) and distributed (`spawn f(...)`)
-
-## Documentation Structure
-
-This module follows Diataxis:
-
-- Tutorials: guided learning paths
-- How-to Guides: task-focused instructions
-- Reference: precise syntax/contracts
-- Explanation: conceptual internals and design rationale
-
-## Minimal Canonical Example
-
-```relang
-type Order { id: String, total: Int }
-type Receipt { id: String }
-
-fn charge(order: Order): *Receipt {
-  payments.charge(order)
-}
-
-fn process(order: Order): Receipt | Failure {
-  let payment = await charge(order)
-  match payment {
-    r: Receipt -> r
-    f: Failure -> f
-  }
-}
-```
-
-## Source of Truth
-
-When a documentation page conflicts with implementation experiments or historical drafts, use `specs/v0.1` as source of truth.
+For the supported forms, see the [syntax reference](reference-language-syntax.md).
+For the distinction between persistence models, see [state formats](reference-state-format.md).

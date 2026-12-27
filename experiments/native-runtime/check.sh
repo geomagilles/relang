@@ -11,6 +11,7 @@ modules="$PWD/build/runtime"
 case "${1:-benchmark}" in
     events)
         first="$PWD/../../relang-native/build/native/stepLibrary"
+        "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -cp "$classes:$cp" CheckReference "$first"
         second="$PWD/build/next"
         other=$(cat build/next/runtime-version)
         future="$PWD/build/future"
