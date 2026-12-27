@@ -69,22 +69,34 @@ For `$deliver check-cloud`, verify the named environment from the cloud task con
 Use a clean checkout and confirm the expected SHA independently. Inspect the build
 tasks for writes first. Run the following from the repository root in a Bash
 subshell. Reuse the commands on a delivery candidate only after recording its
-local changes. Keep the log outside the checkout.
+local changes. The script prints the location of a fresh evidence directory
+outside the checkout. It archives the fast suites before the full run repeats them.
 The [verification tasks](../../../../gradle/verification.gradle) run `npm ci` in
 `relang-vscode` and include the packaged VS Code host test in `verifyAll`.
 
 ```bash
-set -eu
+set -euo pipefail
 export GIT_OPTIONAL_LOCKS=0
 guard=.claude/skills/spec-diff/scripts/spec_state.py
 fingerprint=$(python3 -B "$guard")
 trap 'python3 -B "$guard" --expect "$fingerprint" || exit 1' EXIT
+if [[ ! -r /workspace/relang-env/activate ]]; then
+    echo 'Missing ReLang activation script. Check the environment install log.' >&2
+    exit 1
+fi
 source /workspace/relang-env/activate
+evidence=$(mktemp -d /workspace/relang-verification.XXXXXXXX)
+printf 'Verification evidence in %s\n' "$evidence"
 git rev-parse HEAD
 git status --short --branch
 failed=0
 run_check() {
     "$@" || { printf 'Failed: %s\n' "$*" >&2; failed=1; }
+}
+log_build() {
+    local log=$1
+    shift
+    "$@" 2>&1 | tee "$evidence/$log"
 }
 run_check python3 -B .claude/skills/skill-audit/scripts/check.py
 run_check python3 -B .claude/skills/roadmap-audit/scripts/check.py
@@ -96,8 +108,9 @@ run_check npm --version
 run_check docker info --format '{{.ServerVersion}}'
 if [[ -n ${TOOLCHAIN_21:-} ]]; then
     run_check "$TOOLCHAIN_21/bin/java" -version
-    run_check env -u GRAALVM_HOME JAVA_HOME="$TOOLCHAIN_21" PATH="$TOOLCHAIN_21/bin:$PATH" \
+    run_check log_build fast.log env -u GRAALVM_HOME JAVA_HOME="$TOOLCHAIN_21" PATH="$TOOLCHAIN_21/bin:$PATH" \
         ./gradlew --continue --no-build-cache --rerun-tasks verifyFast
+    run_check tar -czf "$evidence/fast-xml.tar.gz" relang-{core,lsp,docs}/build/test-results/test/TEST-*.xml
 else
     echo 'Missing TOOLCHAIN_21' >&2
     failed=1
@@ -105,7 +118,7 @@ fi
 python3 -B "$guard" --expect "$fingerprint"
 if [[ -n ${GRAALVM_HOME:-} && -n ${TOOLCHAIN_21:-} ]]; then
     run_check "$GRAALVM_HOME/bin/native-image" --version
-    run_check env JAVA_HOME="$GRAALVM_HOME" PATH="$GRAALVM_HOME/bin:$PATH" \
+    run_check log_build full.log env JAVA_HOME="$GRAALVM_HOME" PATH="$GRAALVM_HOME/bin:$PATH" \
         xvfb-run -a ./gradlew --continue --no-build-cache --rerun-tasks \
         "-Porg.gradle.java.installations.paths=$TOOLCHAIN_21" verifyAll
 else
@@ -116,13 +129,15 @@ git status --short --branch
 exit "$failed"
 ```
 
-Inspect both logs and the [required suites](../../../../gradle/verification.gradle).
-Record actual test and skip counts from `relang-*/build/test-results/*/TEST-*.xml`,
+Inspect `fast.log`, `full.log` and the [required suites](../../../../gradle/verification.gradle).
+Count tests and skips separately using `fast-xml.tar.gz` for `verifyFast` and
+`relang-*/build/test-results/*/TEST-*.xml` for `verifyAll`,
 including the specification grammar and native continuation tests. Check JVM and
 native conformance, compiled programs, the shared library and one-event runner,
 LSP and tokenizer results, VSIX activation, the IntelliJ plugin ZIP and host test,
 and `relang-docs/build/writerside/output/report.json` with the rendered site.
-Retain log locations, failures and missing outputs. Check for unexpected changes.
+Record the evidence directory, failures and missing outputs. Exclude stale reports
+from tasks that did not execute in the corresponding log. Check for unexpected changes.
 Finish with `python3 -B .claude/skills/spec-diff/scripts/spec_history.py <base>`
 and `git diff --exit-code <base>...HEAD -- specs/` against the verified target
 reference or SHA. Report any mismatch without restoring files.

@@ -12,12 +12,17 @@ increment**. Follow the [Codex Cloud checks](references/cloud.md) on the request
 revision. Report results and stop. Never run baseline, plan or implement a feature,
 change development records, commit, push or open a PR in this mode.
 
-Prefer the dedicated **ReLang** Codex Cloud environment for new deliveries. Honor
-an explicit local workflow. For cloud requests, confirm the environment, repository,
-revision and toolchain before selecting work. If the task is running elsewhere,
-report the mismatch and stop before making changes. Never silently move a cloud
-request to a local checkout or a default environment. Creating an environment or
-editing this skill does not start delivery.
+When choosing a new session, recommend the dedicated **ReLang** Codex Cloud
+environment. For a delivery in an existing session, use these rules.
+
+- If no environment is named, continue in the current one when it meets the
+  [verification prerequisites](../../../README.md#verification). This includes
+  local `$deliver next` and `/deliver 001`. Report missing prerequisites and keep
+  the delivery blocked until they are available.
+- Honor an explicit local request in a local session. For an explicit cloud request
+  or `$deliver check-cloud`, confirm the ReLang environment, repository, revision
+  and toolchain. If the requested environment differs from the current one, report
+  the mismatch and stop before selecting work or making changes.
 
 ## Select the scope
 
@@ -92,7 +97,7 @@ review as an open step. Never weaken the acceptance criteria to close a finding.
 ## Verify and publish
 
 1. Use `$compliance <ID>` read-only and `$verify full` on the integrated candidate.
-   In Codex Cloud use the [Linux verification commands](references/cloud.md#verification)
+   In ReLang's dedicated cloud environment use the [Linux verification commands](references/cloud.md#verification)
    on the candidate including its working changes. Record the environment, tested
    revision and actual results separately from GitHub Actions. A setup run on the
    base cannot certify a feature. Keep missing cloud capabilities visible and never
