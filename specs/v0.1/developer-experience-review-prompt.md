@@ -16,7 +16,7 @@ your conclusions. Assess the writing of the ADRs separately.
 
 ## Review in three passes
 
-The current record spans about 25,700 words and 70 ADRs. Work through every
+The current record spans about 27,000 words and 70 ADRs. Work through every
 batch below before delivering one consolidated review. Do not pause for approval
 between batches or turn each batch into a separate report.
 
@@ -24,8 +24,8 @@ between batches or turn each batch into a separate report.
 
 Read the introduction, both indexes, revision notes, integration status and checklist.
 Build a coverage table from the actual ADR headings and status lines. The
-current baseline has 48 user-validated records, including the deferral in
-3c.3, and 22 proposals. Adapt the table if the file has changed.
+current baseline has 49 user-validated records, including the deferral in
+3c.3, and 21 proposals. Adapt the table if the file has changed.
 
 Evaluate the validated design on its own and then with the proposed extensions.
 For example, 6.2 revises the closure rule in 3c.5. Proposal 13.2 explains how
@@ -200,6 +200,8 @@ Reuse examples across sections to avoid repetition.
    a restart. Repeat with `tasks.concurrency(2)` configured before suspension.
    Trace a failure followed by a refill, then an immediate cancellation on
    reaching a threshold. Check a limit set after an unrelated wait.
+   Repeat with overlapping groups on composites. Compare creation order,
+   resolution order and input order, including a blocked older action.
 8. Model order and payment identifiers, compare mixed numbers near the binary64
    precision boundary, then refactor a record and add a sealed alternative.
    Check which call sites and matches require changes.

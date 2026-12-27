@@ -30,7 +30,7 @@ Each execution owns the following durable state.
 - `self.id`, `self.parentId` (absent at the root) and `self.createdAt` (UTC creation time).
 - Stack, typed locals, partial expression values, loop and collection traversal positions, cached keys, accumulators and program counter. A partial safe operation includes its evaluated operands, even absent ones.
 - The next creation ordinal, awaitable table with composite graph edges, pending dispatches, unresolved outcome IDs, resolutions and coordination decisions.
-- Each dispatch group's limit, distinct member IDs, queue, occupied slots and withdrawals (§6.10).
+- Each dispatch group's limit, distinct member IDs, occupied slots and withdrawals. Preserve action creation ordinals and every group membership across recovery (§6.10).
 - The durable resolution order of handles, distinct from their timestamps, and each selection’s ordered candidates, count, predicate and immutable captures, committed votes, decision and source identities (§6.8).
 - The selected `catch` branch, any live failure binding and fallback progress. Compensation registrations, target sets, protected winners and correction progress (§6.9, §9.1).
 - Absolute deadlines, queued events and their processing order, accepted signal IDs and pending receives.
@@ -89,6 +89,7 @@ The following strict operations panic on invalid runtime input.
 | A partial `as` cast | A value the supported conversion rejects (§4.7) |
 | Postfix `!` | `none` |
 | Constructing `earliest(count)` | A negative count, or one above the number of distinct handles (§6.8) |
+| Configuring `concurrency(n)` | A zero or negative limit, including on an empty list (§6.10) |
 
 Reject statically invalid programs before execution. v0.1 provides no `panic()`, assertion primitive or panic handler. A panic in a spawned child leaves the child `Panicked` and reaches the parent as `FunctionPanicked` (§7.1).
 
@@ -404,7 +405,9 @@ return (shipment and insurance).compensate(afterPayment)
 [*T].concurrency(n: Int)              -> [*T]
 ```
 
-For a positive `n`, attach one shared dispatch limit to the pending, uncommitted external actions reachable from the list. Return the original list with the same positions, aliases and source type visibility. The call has a scheduling effect even if its result is discarded. It creates no handles, sends no requests and never suspends.
+Require `n` to be a strictly positive `Int`. Check it before changing dispatch policy. Zero and negative values panic even on an empty list or a list of committed actions (§3.6). A limit above the number of actions is valid.
+
+Each call adds an independent dispatch limit to the pending, uncommitted external actions reachable from the list. Return the original list with the same positions, aliases and source type visibility. The call has a scheduling effect even if its result is discarded. It creates no handles, sends no requests and never suspends.
 
 ```relang statements
 let tasks = customers.map { fetchInvoices(it.id) }.concurrency(3)
@@ -415,13 +418,14 @@ tasks.cancel()
 
 Assume at least five distinct requests. On the fifth success or as soon as five successes become impossible, the caller can withdraw queued requests before the freed slot is reused. Without the final call, remaining actions stay eligible. To collect every outcome instead, use `await tasks` (§6.2).
 
-- **Membership.** Traverse all inputs of `and`, `or` and `earliest`, including pending branches of resolved composites. Count each reachable external action once by logical identity. Composites, timers, receives and spawned calls consume no slots. A group never extends into another execution. Work outside the group follows its own policy.
+- **Membership.** Traverse all inputs of `and`, `or` and `earliest`, including pending branches of resolved composites. Count each reachable external action once per group by logical identity. Keep all applicable limits, even when multiple groups share a leaf. Repeating a limit on the same members enforces the tightest cap. Composites, timers, receives and spawned calls consume no slots. A group never extends into another execution. Work outside the group follows its own policy.
 - **Commit.** A real suspension or successful closure commits the commands and their limits together, even if the wait is unrelated. Leave already committed actions under their existing policies, including unsent actions. They occupy no slots in a new group. Resolved inputs have no work to schedule. Warn if the compiler can prove the entire call is too late. Keep the call valid. A synchronous `await` introduces no commit.
-- **Admission.** Reserve a slot per admitted action until its terminal outcome. Admit up to `n` eligible actions initially and refill as slots become available (§9.1). Never require a whole composite to fit. In `[a or b].concurrency(1)`, one operand can remain queued until the other settles. Ordinary resolution, `selected()` and explicit cancellation rules apply (§§6.3–6.8).
-- **Release.** Each terminal success, failure or effective cancellation releases its reservation once. An attempt, a cancellation request or delivery uncertainty alone releases nothing. A permitted retry uses the same slot. A queued action withdrawn before admission never held one.
-- **Lifetime.** Surviving actions retain their group after successful closure. Other terminal outcomes suppress further dispatch (§6.7). Provider quotas can delay a send after admission. The limit caps logical actions, with no promise of simultaneous physical execution.
+- **Admission.** Initially and on each refill (§9.1), choose the otherwise dispatchable action with the smallest persistent creation ordinal (§6.3) among those with capacity in every applicable group. Skip blocked actions. Reserve one slot in every applicable group atomically and admit the action once. Repeat until no eligible action remains. List positions, composite creation order and configuration order give no priority.
+- **Composition.** A composite holds no slots. Each of its actions can be admitted independently. In `[a or b].concurrency(1)`, if A was created first, B can wait for A to settle. The outcome of a composite leaves its groups intact. Only an action's own outcome frees its slots. The ordinary rules for resolution, `selected()` and explicit cancellation still apply (§§6.3–6.8).
+- **Release.** On the first terminal success, failure or effective cancellation, release all the action's reservations together and exactly once. An attempt, a cancellation request or delivery uncertainty alone releases nothing. A permitted retry uses the same reservations. A queued action withdrawn before admission held none.
+- **Lifetime.** Surviving actions retain all applicable limits after successful closure. Other terminal outcomes suppress further dispatch (§6.7). Provider quotas can delay physical sends after admission.
 
-> **Open.** [ADR 8.5](design-decisions.md#adr-85--validate-and-combine-dispatch-limits) proposes handling nonpositive limits, choosing between eligible actions and combining overlapping groups configured before commit.
+For example, consider A, B and C created in order. With `[b, a].concurrency(1)` and `[b, c].concurrency(1)`, admit A, skip B and admit C. B waits for both slots. Queued actions hold no reservations, so overlapping groups alone cannot prevent admission when all slots are free. External dependencies can still prevent an admitted action from completing. See [ADR 8.5](design-decisions.md#adr-85--validate-and-combine-dispatch-limits) for a cycle of overlapping composites.
 
 ## 7. Canonical failure
 
@@ -485,8 +489,8 @@ Closure as `Completed` permits eligible external actions and spawns committed be
 
 | Operation or state | Required behavior after recovery |
 |---|---|
-| `concurrency(n)` | Restore the saved group, queue, withdrawals and occupied slots before scheduling. A committed result cannot free a slot twice. Preserve the cap across successful closure. |
-| Committed action known to be unsent | Wait for admission if limited. Reuse an existing reservation. Ensure no earlier worker can still send. Dispatch under the saved identity when eligible. Record the attempt before sending. |
+| `concurrency(n)` | Restore action ordinals, all group memberships, limits, withdrawals and slot owners before scheduling. Never restore only some of an action’s reservations. A committed result cannot free slots twice. Preserve all caps across successful closure. |
+| Committed action known to be unsent | Wait for admission if limited. Reuse any existing reservations together. Ensure no earlier worker can still send. Dispatch under the saved identity when eligible. Record the attempt before sending. |
 | Sent or possibly sent, outcome unknown | Reconcile with the provider. Retry only with guaranteed deduplication under the same key or explicit permission to repeat the operation. Otherwise suspend as `Suspended(OutcomeUnknown)`. |
 | Durable success or failure | Reuse that resolution. Ignore duplicate acknowledgements. |
 | `spawn` | Use the parent ID and creation ordinal as a stable child identity. Atomically create or find that child. |

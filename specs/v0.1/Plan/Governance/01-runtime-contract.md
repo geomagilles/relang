@@ -38,7 +38,9 @@ format must preserve their meaning across serialization.
    Distinguish a met threshold (including zero), a successful `none` and
    a pending decision. Restore aliases to the same entry.
    For each [dispatch group](../../relang-spec-v0.1-canonique.md#610-limiting-action-dispatch),
-   save the limit, distinct member IDs, queue, occupied slots and withdrawals.
+   save the limit, distinct member IDs, occupied slots and withdrawals.
+   Preserve action creation ordinals. Restore every reservation of a
+   shared action together. A queued action must hold no reservations.
    Commit each refill with the triggering event, coordination decisions and
    any resumed caller's cancellation requests. Keep slots across attempts
    and reconciliation. Preserve limits on work surviving successful closure.

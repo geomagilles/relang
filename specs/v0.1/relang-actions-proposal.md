@@ -17,7 +17,7 @@ A built-in can have several documented call shapes. The compiler selects one by 
 ### 2.1 Durable invocation
 
 1. The runtime queues the request locally with an identity derived from the execution ID and creation ordinal.
-2. At suspension or successful closure, it commits all eligible requests, serialized inputs, policies, deadlines and handles with the workflow state. A [dispatch limit](relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) admits only as many distinct actions as there are slots. The remaining requests stay committed and queued. A provider quota may further delay delivery.
+2. At suspension or successful closure, it commits all eligible requests, serialized inputs, policies, deadlines and handles with the workflow state. The runtime admits the earliest created eligible action and reserves its slots across [all applicable limits](relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) atomically. The remaining requests stay committed and queued. A provider quota may further delay delivery.
 3. It records each resolved result and exposes it through the same handle after recovery. Physical attempts and logical outcomes have distinct guarantees, described in §9.
 
 ### 2.2 Error boundary
@@ -267,12 +267,12 @@ The [canonical recovery rules](relang-spec-v0.1-canonique.md#92-recovery-by-oper
 | Last known state | Recovery behavior |
 |---|---|
 | No creation committed | No dispatch was allowed. Execution can recreate the request. |
-| Waiting for a concurrency slot | Restore the queue and wait for admission. A committed withdrawal prevents dispatch. |
+| Waiting for a concurrency slot | Restore creation order and wait for room in every applicable group. A committed withdrawal prevents dispatch. |
 | Admitted or unlimited, definitely unsent | Ensure no previous worker can still send it. Record the attempt before sending the saved request under its original identity. |
 | Dispatch possible, provider result uncertain | Reconcile with the provider. Retry only with guaranteed deduplication or an explicitly repeatable operation. Otherwise suspend as `Suspended(OutcomeUnknown)`. |
 | Terminal result committed | Restore the saved result, resolution time and continuation. Never issue a new attempt for this handle. |
 
-A limited action retains its slot during retries and reconciliation. Only its first terminal outcome releases the slot. An uncertain outcome can occur after a remote service accepts work, even if the worker has received the reply but has yet to commit it. The runtime must preserve the identity until it establishes the outcome. It cannot infer failure, cancellation or permission to repeat a charge from a missing response.
+A limited action retains all its reservations during retries and reconciliation. Its first terminal outcome releases them together. An uncertain outcome can occur after a remote service accepts work, even if the worker has received the reply but has yet to commit it. The runtime must preserve the identity until it establishes the outcome. It cannot infer failure, cancellation or permission to repeat a charge from a missing response.
 
 Suppose a payment request is still in transit when a replacement worker looks up the transaction. The provider can truthfully report no charge and apply the delayed request a moment later. Before sending another unprotected request, persist proof that **every** earlier attempt had no effect and can no longer take effect. For example, the provider could atomically confirm non-execution and permanently reject all earlier attempt IDs, including sends from a stale worker. A worker lease or a negative lookup alone cannot give this guarantee.
 

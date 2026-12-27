@@ -175,6 +175,19 @@ requests.cancel()
 
 With at least five distinct requests, the runtime can collect five successes over several refills. If five become impossible, `firstFive` is `none`. In either case `requests.cancel()` can remove queued requests before another slot is filled. Omit it to keep working and later collect `await requests`.
 
+Use a strictly positive `Int`. Even an empty list panics on `concurrency(0)`. A request shared across lists must fit all their limits.
+
+```relang statements
+let a = http.get(urlA)
+let b = http.get(urlB)
+let c = http.get(urlC)
+[b, a].concurrency(1)
+[b, c].concurrency(1)
+let outcomes = await [c, b, a]
+```
+
+A was created first. B needs both slots, so the runtime skips B and admits C. Once A and C settle, B takes both slots for one request. The outcomes still appear in C, B, A order.
+
 Configure the list before the first actual suspension, including one inside a helper. An earlier transaction may already have committed some requests. Only uncommitted actions join the new group. See [R4](design-decisions.md#8-collection-concurrency) for composite inputs, late configuration and recovery.
 
 ## 9. Maps
@@ -222,7 +235,7 @@ let original: Int? = counts["done"]    // none
 
 Checkpoints preserve lists, maps and the positions of active loops. For an active collection operation, also save its input, current index, continuation within the invocation and partial results, including accumulators or cached sort keys. If `audit.record` above returns a handle without suspending, all three commands stay queued until the next suspension or successful closure. Recovery reuses committed requests and completed keys. Local computation since the last checkpoint may repeat.
 
-An element containing a handle is restored by reference to the same execution's awaitable table. Resolved results remain available. Restore any [dispatch group](relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) with its remaining queue and occupied slots. See [checkpoint eligibility](relang-types-proposal.md#7-checkpoint-eligibility) for rules governing transfer to children and external operations.
+An element containing a handle is restored by reference to the same execution's awaitable table. Resolved results remain available. Restore creation ordinals and all [dispatch groups](relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) with their membership and occupied slots. See [checkpoint eligibility](relang-types-proposal.md#7-checkpoint-eligibility) for rules governing transfer to children and external operations.
 
 ## 11. Summary
 

@@ -48,7 +48,8 @@ OUT:
    - Test only successful candidates. Resolve with the full number of matches or `none` as soon as the threshold becomes impossible.
    - Restore recursive `selected()` results and distinguish an empty list from `none` and a pending decision without sorting timestamps.
    - Apply [`concurrency(n)`](../relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) to distinct uncommitted external actions through the whole graph. Preserve list positions and source visibility.
-   - Commit all intents, admit up to the limit and refill after evaluating each wait and any resumed cancellations. Keep timers, receives and children independent.
+   - Require a positive `Int` before changing policy. Commit all intents. Select the earliest created eligible action, reserve every applicable slot atomically and skip blocked actions. Keep timers, receives and children independent.
+   - Release all reservations once on terminal resolution. Refill after evaluating the wait and any resumed cancellations. Restore every group across a restart.
 5. Link composite failures by `meta.sourceId`. Commit one decisive `AndFailed.cause`
    or all `OrFailed.causes` in source order with the resolution.
 6. Compute the absolute timer deadline `fireAt` at creation and persist it with the command batch.
@@ -87,6 +88,7 @@ OUT:
 
 ## Mandatory Tests
 
+- Check empty and committed lists with zero, negative and oversized positive limits. Only nonpositive limits panic. Verify creation order across reversed lists, aliases, overlapping composites and repeated limits.
 - Run the [R4 restart scenarios](Governance/03-golden-resume-tests.md). Check a quorum above the limit, explicit cancellation before refill, a failed action, alias reuse and pending losers. Verify mixed lists exclude previously committed actions from a new group.
 - Compare `!T?`, `!*T`, `*!T` and explicit unions. Test returning a failure, local recovery, successful absence and a panic bypassing `catch`.
 - Verify that `catch return` alone never runs a handler. Restore a suspended fallback without starting it again.

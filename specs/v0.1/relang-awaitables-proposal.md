@@ -150,7 +150,7 @@ let pairs = customers.map {
 let outcomes = await pairs
 ```
 
-`concurrency(3)` returns the same list. Up to three distinct external actions can be active across all the races. A race can start with one operand still queued. A winner leaves the other operand eligible, even if it has yet to start. Call `pairs.cancel()` to stop pending work when it is safe to do so.
+`concurrency(3)` returns the same list. Up to three distinct external actions can be active across all the races. The runtime admits the oldest eligible action by creation ordinal. A race can start with one operand still queued. If the same action also belongs to another group, it must have room in both. See [overlapping compositions](design-decisions.md#adr-85--validate-and-combine-dispatch-limits). A winner leaves the other operand eligible, even if it has yet to start. Call `pairs.cancel()` to stop pending work when it is safe to do so.
 
 ```relang statements
 let tasks = urls.map { http.get(it) }.concurrency(3)

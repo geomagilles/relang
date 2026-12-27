@@ -4,9 +4,9 @@ This record distinguishes two sources of decisions against draft `5695d27`.
 The [integration status](#integration-status) maps each validated decision to
 the v0.1 specification and identifies remaining questions.
 
-- **User-validated** — ADRs 1 through 8.4 record the choices confirmed in
+- **User-validated** — ADRs 1 through 8.5 record the choices confirmed in
   discussion, including the deferral of repair after panic (3c.3).
-- **Proposed by Codex** — [ADRs 8.5 through 15.3](#proposed-decisions) give
+- **Proposed by Codex** — [ADRs 8.6 through 15.3](#proposed-decisions) give
   concrete recommendations for the remaining topics. These proposals have
   not received user approval. Each ADR carries its own status.
 
@@ -33,7 +33,7 @@ discussion, with suffixes to distinguish related choices.
 | [5 and 6. Discarding results and owning work](#5-and-6-discarding-results-and-owning-work) | [5.1](#adr-51--permit-fire-and-forget-calls) · [5.2](#adr-52--permit-silent-discard-of-recoverable-failures) · [6.1](#adr-61--keep-ownership-at-execution-level) · [6.2](#adr-62--let-existing-work-survive-successful-completion) |
 | [6. Compensation](#6-compensation) | [6.3](#adr-63--register-compensation-on-the-original-handle) · [6.4](#adr-64--preserve-the-original-failure-when-compensating) · [6.5](#adr-65--compensate-successful-effects-throughout-a-composition) · [6.6](#adr-66--preserve-the-winning-path-when-compensating-losers) · [6.7](#adr-67--compensate-in-parallel-and-sequence-calls-explicitly) · [6.8](#adr-68--resume-compensation-under-its-original-identity) |
 | [7. Awaitable metadata and failure causes](#7-awaitable-metadata-and-failure-causes) | [7.1](#adr-71--expose-identity-and-creation-time-on-every-handle) · [7.2](#adr-72--remove-awaitables-from-the-public-interface) · [7.3](#adr-73--preserve-the-causal-structure-of-composite-failures) |
-| [8. Collection concurrency](#8-collection-concurrency) | [8.1](#adr-81--preserve-input-positions-for-mapped-requests) · [8.2](#adr-82--limit-dispatch-across-distinct-actions) · [8.3](#adr-83--refill-slots-after-evaluating-the-wait) · [8.4](#adr-84--freeze-dispatch-limits-at-commit) |
+| [8. Collection concurrency](#8-collection-concurrency) | [8.1](#adr-81--preserve-input-positions-for-mapped-requests) · [8.2](#adr-82--limit-dispatch-across-distinct-actions) · [8.3](#adr-83--refill-slots-after-evaluating-the-wait) · [8.4](#adr-84--freeze-dispatch-limits-at-commit) · [8.5](#adr-85--validate-and-combine-dispatch-limits) |
 
 **Revisions that affect other records**
 
@@ -51,11 +51,12 @@ discussion, with suffixes to distinguish related choices.
   qualifying successes. `await` and `selected()` give aligned values and
   recursive sources, or both give `none` on impossibility. Positional
   `await tasks` retains failures.
-- **R4 closed.** [8.1–8.4](#8-collection-concurrency) separate positional
+- **R4 closed.** [8.1–8.5](#8-collection-concurrency) separate positional
   results from dispatch. `await customers.map { fetchInvoices(it.id) }.concurrency(3)`
   keeps one outcome per customer while at most three distinct external
-  actions are active. A terminal outcome frees a slot. Evaluate the wait
-  and let any resumed caller cancel work before filling that slot.
+  actions are active. Respect every applicable limit. After handling
+  the wait and any resumed caller's cancellations, admit the earliest
+  created action that fits all its groups.
 - **R1 closed.** ADRs [2](#adr-2--infer-suspension-across-calls) and
   [4.4](#adr-44--separate-selection-from-cancellation) put event delivery,
   resumption and explicit withdrawal of a pending receive in one transaction
@@ -494,7 +495,9 @@ optional form at the point where invalid input is expected.
 **Boundaries.** Signed minimum divided by −1 overflows. Its remainder by −1 is
 zero. Floating-point arithmetic retains IEEE 754 behavior. A missing map key
 already yields an optional value. These rules do not turn every lookup into a
-strict list index.
+strict list index. A dispatch limit also has a strict precondition.
+`tasks.concurrency(0)` panics even on an empty list (8.5). In contrast,
+`tasks.earliest(0)` asks for zero successes and resolves with `[]` (4.11).
 
 ### ADR 3c.2.1 — Attach optionality to a specific operation
 
@@ -1060,9 +1063,9 @@ Counting occurrences could satisfy a two-person threshold with one response.
 **Decision.** For `earliest`, count each logical handle once, retaining its
 first position for tie-breaking. Ordinary lists, `map` and positional
 `await` preserve repeated positions. A dispatch group counts each distinct
-reachable action once, even through different composites (8.2).
-Compensation also uses logical identity,
-including across overlapping graphs and repeated calls (6.8).
+reachable action once, even through different composites (8.2). The
+same action can occupy one slot in each of several groups (8.5).
+Compensation also uses logical identity, including across overlapping graphs and repeated calls (6.8).
 
 ```relang
 let reviews = [alice, alice, bob]
@@ -1089,6 +1092,8 @@ could be returned as `[a, c]` in input order or `[c, a]` in completion order.
 **Decision.** Use durable resolution order, including for handles already
 resolved at the time of the call. For a shared durable transition, break ties
 by first input position. Preserve the order across checkpoint and recovery.
+An action's creation ordinal determines admission among eligible actions
+(8.5). A later admission can still resolve first and win a selection.
 
 ```relang statements
 let tasks = [a, a, b, c]
@@ -1469,7 +1474,10 @@ The intermediate handle `pair` is absent from the source type. Keep it
 separately to inspect its own status.
 If both outer branches fail, `chosen` is `none` and `outcome` carries the
 `OrFailed` tree (7.3). For `a and a` both positions contain `a`. Only a
-collection threshold deduplicates its candidates (4.7).
+collection threshold deduplicates its candidates (4.7). If two distinct
+races `a or b` and `a or c` both select `a`, a threshold of two on those
+races can return sources `[a, a]`. The shared action consumes one slot per
+dispatch group and runs once (8.5).
 
 **A quorum of races.** Let A, B, C and D be primitive requests for the
 same profile. Each of the two races supplies at most one match.
@@ -1970,7 +1978,8 @@ active corrections. Neither budget delays cancellation requests.
 Pending forward operations consume no correction slots.
 Even at one slot, request cancellation of all pending targets at entry.
 If A is pending and B has succeeded, `[a, b].compensate(concurrency: 1)`
-can correct B immediately. The limit alone gives no ordering guarantee.
+can correct B immediately. The creation order for forward admission
+(8.5) gives no ordering guarantee for corrections.
 
 **Sequencing.** Write separate statements when payment must be compensated
 before shipment and insurance. Each statement waits for its own call.
@@ -2072,6 +2081,11 @@ and recovery. Parameters, annotations, aliases and collection extraction keep
 the same access. `compensateWith` preserves both fields. The corrective
 operation has its own identity so a refund can be traced separately from
 the charge (6.4, 6.8).
+
+Preserve the unique creation ordinal within the execution. Dispatch
+compares the ordinals of the underlying actions (8.5). Two operations
+can share `createdAt`. Adding an alias, a composition or a dispatch group
+never changes an action's ordinal.
 
 **Why.** Equality alone suffices for branching but cannot provide a stable log
 correlation key. Primitive-only metadata complicates generic observation and
@@ -2248,10 +2262,10 @@ creates a composite or changes any handle or source identity.
 
 The second line describes the same operation when the source type is
 hidden. Aliases refer to the same configured actions, even if the caller
-discards the returned list. A positive `n` caps the number of admitted,
-unresolved external actions in this group. A larger limit than the number
-of actions is harmless. Omit the call for no group limit. Provider quotas
-can further delay physical sends (13.1).
+discards the returned list. Require a strictly positive `Int` (8.5).
+Each call caps the number of admitted, unresolved actions in its own
+group. A larger limit than the number of actions is harmless. Other
+groups still apply. Provider quotas can delay physical sends (13.1).
 
 | Input | What consumes a slot |
 |---|---|
@@ -2265,12 +2279,26 @@ The examples use fresh external actions A, B and C. Mixed element type
 inference is a separate question (10.3). The limit follows the graph
 regardless of what the static source type exposes.
 
-**Composition.** A limit can be smaller than the number of operands.
-With `[a or b].concurrency(1)`, if A starts first and stays pending,
-B waits. If A succeeds, B can still start unless explicitly canceled.
-If A fails, the race still needs B. A join can likewise run in stages.
-There is no guarantee that both branches start together. Callers must
-allow enough capacity for actions that depend on each other externally.
+**Composition.** Follow the original graph through every level of
+composition, even when the source type is hidden. Each group covers
+the distinct pending, uncommitted actions reachable through its inputs.
+The composite itself needs no slot. See the [overlapping groups example](#adr-85--validate-and-combine-dispatch-limits).
+
+For `[x].concurrency(1)`, let A and B be fresh actions created in that
+order. A takes the slot first. Each row is a separate choice of `x`.
+
+| `x` | A succeeds while B is queued | A fails while B is queued |
+|---|---|---|
+| `a or b` | Resolve with A's value. | Wait for B. |
+| `a and b` | Wait for B. | Resolve with `AndFailed`. |
+| `[a, b].earliest(1)` | Resolve with `[valueA]`. | Wait for B. |
+| `[a, b].earliest(2)` | Wait for B. | Resolve with `none`. |
+
+In every row B can start when A settles. If the decision wakes the
+caller, it can explicitly cancel B before refill (8.3). Otherwise the
+runtime can admit B even when `x` has already resolved. There is no
+guarantee that both branches start together. Allow enough capacity for
+actions that depend on each other externally.
 
 **Alternatives.** Counting three races can admit six actions. Reserving
 space for a whole race can strand it forever under a smaller limit.
@@ -2300,15 +2328,15 @@ caller receives five values and can read their aligned sources through
 The explicit cancellation runs in either case.
 
 **Decision.** At the next suspension commit all intents, their group
-membership and the wait together. Initially admit up to `n` eligible
-actions, three in this example.
-Only admitted, committed work may be sent. For each later event, use
+memberships and the wait together. Admit actions in creation order
+among those that fit every applicable limit (8.5). Here at most three
+can be active. Only admitted, committed work may be sent. For each later event, use
 the same execution transaction as in ADR 2.
 
 1. Record each new terminal action outcome. Success, failure or effective
-   cancellation frees the action's slot once. A duplicate delivery frees
-   nothing. An interim attempt failure, a cancellation request and an
-   uncertain outcome leave the slot occupied.
+   cancellation releases all the action's slots together, exactly once.
+   A duplicate delivery, interim attempt failure, cancellation request or
+   uncertain outcome releases nothing. Composite decisions free no slots.
 2. Propagate resolutions through the graph. Check the current wait, even
    if the event came from a different branch.
 3. If the wait permits resumption, run the caller until it suspends again
@@ -2316,7 +2344,7 @@ the same execution transaction as in ADR 2.
    defer refill until the caller can run or the execution closes (§9.2).
    Apply withdrawals, compensation requests and the owner's
    closure rules before admitting replacements (4.4, 6.2, 6.5).
-4. Fill free slots from the remaining eligible actions. A still-pending
+4. Reapply the admission rule in 8.5 until no action fits. A still-pending
    wait keeps its continuation without executing workflow code. Commit
    the event, decisions, queue, reservations and execution state together.
    Only then may workers send the newly admitted requests.
@@ -2327,7 +2355,7 @@ For example, consider three races and six distinct actions.
 let results = await [a or b, c or d, e or f].concurrency(3)
 ```
 
-Assume admission in A to F order, with no additional provider delays.
+Assume A through F were created in that order, with no provider delays.
 
 | Event | Decision | Active after commit | Waiting for a slot |
 |---|---|---|---|
@@ -2350,10 +2378,11 @@ fifth wakes the caller. Canceling now withdraws the eighth request and
 requests cancellation of the two remaining active actions. Without
 `requests.cancel()`, the eighth could still start.
 
-**Recovery.** Persist the limit, ordered queue, distinct action IDs,
-occupied slots and withdrawals with the operation table. Restore admitted
+**Recovery.** Persist each group's limit and members, action IDs and
+creation ordinals, occupied slots and withdrawals with the operation
+table. Restore admitted
 but unsent actions under the same reservations. Reconcile uncertain sends
-under their original IDs. An authorized retry uses the same slot. A crash
+under their original IDs. An authorized retry keeps all its slots. A crash
 before the refill commits leaves the event pending. A crash after commit
 cannot allocate another replacement for that event. A successful owner
 may leave a limited group running under the same cap (6.2). Unsuccessful
@@ -2390,13 +2419,141 @@ Help     Apply .concurrency(3) when constructing tasks.
 For a mixed list, include only pending, uncommitted actions. If A and B
 have committed and C and D are new, `[a, b, c, d].concurrency(1)` lets
 one of C and D run at a time. A and B keep their original policies.
-An already resolved action contributes no work.
+An already resolved action contributes no work. Before commit each
+valid call adds a constraint (8.5). After commit a new call cannot
+change any frozen membership. The positive limit check always applies.
 
 **Why.** A helper can suspend conditionally. Even an explicit `await`
 can complete synchronously, leaving the commands local. Check actual
 commitment dynamically in all cases. A possible suspension alone is
 insufficient evidence for a warning. A compiler must never silently
 move a limit across a call or change the user's scheduling policy.
+
+### ADR 8.5 — Validate and combine dispatch limits
+
+**Status — User-validated.**
+
+**Problem.** A payment can count toward both a customer's limit and
+a provider's limit. Choosing either limit alone could overload the
+other. Merging both groups under one limit would serialize unrelated
+payments.
+
+```relang statements
+let a = charge(alice, stripe)
+let b = charge(alice, paypal)
+let c = charge(bob, paypal)
+
+[a, b].concurrency(1)    // One payment at a time for Alice
+[b, c].concurrency(1)    // One payment at a time through PayPal
+
+let results = await [a, b, c]
+```
+
+Assume each call returns a fresh action without suspending. B belongs
+to both groups. A and C share neither customer nor provider.
+
+**Decision.** Each `concurrency(n)` call adds an independent constraint
+to the distinct, pending, uncommitted actions reachable from its list
+(8.2, 8.4). Respect **all** applicable limits. Aliases within a group
+count once. An action in two groups uses one slot in each for the same
+logical operation. Reversing the two configuration calls preserves both
+constraints.
+
+**Validation.** Require a strictly positive `Int`. Check it at the call
+before attaching any policy. Zero or a negative value panics locally
+(3c.2), even for an empty list or a list of committed actions. A limit
+above the number of actions is valid. Omit the call to add no constraint.
+For identical members configured before commit,
+`tasks.concurrency(10).concurrency(3)` and the reverse order both impose
+an effective limit of three. A later call cannot relax an earlier limit.
+
+**Admission.** Use the same rule for initial admission and every refill
+after the wait and cancellation checks in 8.3.
+
+1. Among otherwise dispatchable actions with room in **every** applicable
+   group, choose the one with the smallest persistent creation ordinal
+   in this execution (7.1). Skip blocked actions without reserving any
+   capacity for them.
+2. Atomically reserve one slot in every applicable group and admit the
+   action once. Recheck capacity after each admission. Continue until
+   no eligible action remains.
+3. On the first terminal outcome, release all the action's reservations
+   together, exactly once. A retry or reconciliation retains them.
+   A queued action withdrawn before admission held no slots.
+
+| Transition | Alice slot | PayPal slot | Queued |
+|---|---|---|---|
+| Initial suspension | A | C | B |
+| A settles first | Free | C | B |
+| C settles | B | B | Empty |
+| B settles | Free | Free | Empty |
+
+B is older than C but cannot take the PayPal slot while A occupies the
+Alice slot. C can use the PayPal slot immediately. Once B is admitted, the two entries
+for B describe one action. If B had been created first, it would have
+run alone initially. Creation order gives a predictable choice even when
+another choice could fill more slots.
+
+**Ordering.** List order determines positional outcomes (8.1). Durable
+resolution order determines `earliest` (4.8). Creation order determines
+admission among eligible actions. A provider can still delay or reorder
+physical sends (13.1). Neither the order of the lists nor the order of
+their operands establishes a separate queue for each limit.
+
+**Overlapping composites.** Apply the limits to all the actions reachable
+through `and`, `or` and `earliest`, including branches outside the eventual
+selection. Keep the composite graph intact for resolution and cancellation.
+Assume three fresh actions of the same type created in order A1, A2, A3.
+
+```relang statements
+let race = a1 or a2
+let pair = a2 and a3
+let first = [a3, a1].earliest(1)
+
+[race].concurrency(1)
+[pair].concurrency(1)
+[first].concurrency(1)
+
+let outcome = await (race and pair and first)
+```
+
+Each singleton list configures the actions of one composite. The resulting
+groups are {A1, A2}, {A2, A3} and {A3, A1}. Only the actions use slots.
+Assume all three succeed and the caller requests no cancellation.
+
+| Event | Composite decisions | Next admission and occupied groups |
+|---|---|---|
+| Initial suspension | All pending | A1 takes a slot in each of the `race` and `first` groups, despite appearing last in `first`. |
+| A1 succeeds | `race` selects `a1` and `first` selects `[a1]`. The outer wait still needs `pair`. | A2 occupies `race` and `pair`. |
+| A2 succeeds | `pair` still needs A3. | A3 occupies `pair` and `first`. |
+| A3 succeeds | `pair` and the outer join succeed. | None. All slots are free. |
+
+A1's success releases both of its slots. The two composite decisions
+neither release extra capacity nor remove their groups. A2 and A3
+remain subject to all their limits. Withdrawing them through a resolved
+composite can break `pair` (4.6). For example, a caller awaiting only
+`race` could call `race.cancel()` immediately after A1 wins and prevent
+A2 from starting. Without that explicit call the loser remains eligible.
+
+**Progress.** With `[a, b].concurrency(1)` and `[b, a].concurrency(1)`,
+requiring an action to head both lists would block both actions. Here
+the older action can start. The same reasoning covers cycles of any
+size. Queued actions hold no slots. If no action is admitted, every
+group has positive capacity, so the oldest otherwise dispatchable
+action must be admitted if one exists. No action can hold one
+reservation while waiting to acquire another. A pending composition
+holds no slot while it waits for its operands.
+
+This guarantee concerns admission. An admitted external action can
+still wait indefinitely for an effect of a queued action. For example,
+a long poll for confirmation could occupy the only slot needed to send
+the confirmation link. A local `receive<Confirmed>()` consumes no slot
+when the application can deliver confirmation as a signal (8.2).
+
+**Recovery.** Persist creation ordinals, all group memberships and slot
+owners with the admission decision (8.3). After a crash while B is active,
+restore B in both groups under its original ID. No restart can expose a
+partial reservation or admit B a second time.
 
 ## Proposed decisions
 
@@ -2415,7 +2572,7 @@ the existing draft, its rationale and examples describe the intended migration.
 
 | Topic | Proposed ADRs |
 |---|---|
-| [8. Dispatch and compensation limits](#8-dispatch-and-compensation-limits) | [8.5](#adr-85--validate-and-combine-dispatch-limits) · [8.6](#adr-86--validate-limits-on-parallel-compensation) |
+| [8. Compensation limits](#8-compensation-limits) | [8.6](#adr-86--validate-limits-on-parallel-compensation) |
 | [9. Effects in collection operations](#9-effects-in-collection-operations) | [9.1](#adr-91--allow-ordered-effects-and-suspension-in-map) · [9.2](#adr-92--keep-predicates-reducers-and-ordering-keys-free-of-writes) · [9.3](#adr-93--check-effects-through-helpers-and-captured-values) |
 | [10. Domain types, equality and handle inspection](#10-domain-types-equality-and-handle-inspection) | [10.1](#adr-101--use-nominal-records-for-distinct-domain-values) · [10.2](#adr-102--compare-mixed-numeric-values-without-rounding-the-integer) · [10.3](#adr-103--widen-the-result-type-of-a-handle-without-changing-identity) · [10.4](#adr-104--use-properties-for-observation-and-calls-for-coordination) · [10.5](#adr-105--keep-conversion-diagnostics-separate-from-ordinary-absence) |
 | [11. Closed types and pattern matching](#11-closed-types-and-pattern-matching) | [11.1](#adr-111--keep-sealed-groups-closed-and-check-coverage-by-variant) · [11.2](#adr-112--destructure-records-by-field-name-in-match-arms) |
@@ -2424,40 +2581,7 @@ the existing draft, its rationale and examples describe the intended migration.
 | [14. Evolution and compatibility](#14-evolution-and-compatibility) | [14.1](#adr-141--classify-source-changes-independently-of-resume-compatibility) · [14.2](#adr-142--pin-portable-recovery-to-compatible-code-and-state) |
 | [15. Diagnostics and developer tooling](#15-diagnostics-and-developer-tooling) | [15.1](#adr-151--share-one-diagnostic-across-cli-and-editor) · [15.2](#adr-152--show-inferred-behavior-and-limit-automatic-edits) · [15.3](#adr-153--explain-the-outcome-of-a-durable-workflow-across-restarts) |
 
-## 8. Dispatch and compensation limits
-
-### ADR 8.5 — Validate and combine dispatch limits
-
-**Status — Proposed by Codex.**
-
-**Problem.** The same uncommitted action can appear in two calls to
-`concurrency`. Silently replacing the first limit could violate a
-caller's budget. A zero limit could leave a workflow waiting forever.
-
-```relang statements
-let customer = [a, b].concurrency(1)
-let provider = [b, c].concurrency(1)
-let outcomes = await [a, b, c]
-```
-
-**Decision.** Validate `n` before modifying any policy. A nonpositive
-`Int` panics even on an empty list, as proposed for corrections (8.6).
-For positive limits, keep each group independently. Admit a shared
-action only when every applicable group has room. Reserve all its slots
-atomically and release them together. Never hold a subset while waiting.
-In the example, A and C may run together. B runs alone and is sent once.
-Repeating a limit on the same members has the effect of the tighter cap.
-
-**Scheduling.** Prefer first occurrence in list and operand order within
-a group. Skip an action blocked by another group to allow eligible work
-to proceed. Persist the reservations actually chosen. Physical delivery
-order still depends on the runtime (13.1).
-
-**Why.** Taking the most recent policy makes behavior depend on helper
-call order. Rejecting overlaps requires identifying aliases before
-dispatch. Independent limits preserve both callers' budgets at the cost
-of tracking membership in several groups. A later call can never change
-a committed action (8.4).
+## 8. Compensation limits
 
 ### ADR 8.6 — Validate limits on parallel compensation
 
@@ -2467,7 +2591,8 @@ a committed action (8.4).
 are list entries. The caller needs to know what counts toward a limit
 and whether an invalid limit can trigger cancellation.
 
-**Decision.** Validate a supplied `concurrency` as a positive `Int` before
+**Decision.** Apply the same positive `Int` check as forward dispatch
+(8.5) to the separate `concurrency` argument of `compensate`. Validate before
 requesting cancellation or starting any correction. A nonpositive limit
 panics even for an empty list. Allow a limit above the number of targets.
 Omitting the argument places no per-call limit on parallel compensation
@@ -2981,7 +3106,7 @@ retry loops can accidentally turn one logical operation into several charges.
 
 **Decision.** Specify the behavior a workflow can observe. Keep provider policy values
 and physical scheduling in the runtime, subject to the caller's dispatch
-limit (8.2–8.4). Capture the effective policy, binding
+limits (8.2–8.5). Capture the effective policy, binding
 version, deadline and attempt budget with the operation intent before dispatch.
 Apply an action override before its family default. With no retry configuration,
 allow one attempt. A later policy change applies to new operations.
@@ -2991,7 +3116,7 @@ allow one attempt. A later policy change applies to new operations.
 | One logical identity and at most one observed terminal outcome | Provider, transport and worker placement |
 | One event per execution transaction, including any resumption and cancellation before the next suspension (2, 4.4) | Storage engine and scheduling across executions |
 | Input positions for list waits and durable order for selection (4.7–4.8, 4.11) | Provider capacity and physical delivery order |
-| At most `n` active actions per `concurrency(n)` group, with cancellation before refill (8.2–8.4) | Additional provider quotas and worker scheduling |
+| Creation order among eligible actions, atomic reservations across all groups and cancellation before refill (8.2–8.5) | Additional provider quotas and worker scheduling |
 | Immediate cancellation requests, parallel compensation, explicit sequencing and error order (6.4–6.8) | Provider capacity and physical overlap within those constraints |
 | No unsafe repeat of an uncertain effect | Permitted retries, attempt limit and backoff within that constraint |
 | Observable timeout, cancellation and parent closure semantics | Configured deadline and provider cancellation mechanism |
@@ -3000,7 +3125,7 @@ allow one attempt. A later policy change applies to new operations.
 can delay dispatch even when the execution has committed ten requests.
 Adding `.concurrency(3)` admits at most three of those ten. The provider
 may still run only two. A configured retry can issue another physical
-attempt under the same ID and slot. Calling `fetch(it)` again creates a
+attempt under the same ID and reservations. Calling `fetch(it)` again creates a
 new logical operation, including when that call is a `catch` fallback. A workflow timer
 winning selection never grants retry permission.
 
@@ -3023,14 +3148,14 @@ In the same durable transition as `Completed`, preserve eligibility for the
 parent's eligible external action and spawn intents, including those first
 committed at successful closure (6.2).
 Retain their original identity, versioned binding, arguments, progress, policy,
-deadline, dispatch group, slot and cancellation state. The runtime can
+deadline, ordinal, group memberships, reservations and cancellation state. The runtime can
 deliver and reconcile these intents without evaluating another parent
 instruction. No new parent intent can be created after closure.
 
 | State at closure or restart | Required behavior |
 |---|---|
-| Waiting for a concurrency slot | Preserve the group and limit. Admit only as slots become available without reopening the owner. |
-| Admitted or unlimited, provably unsent action | Exclude stale senders, then dispatch under the saved identity and any existing reservation if still eligible. |
+| Waiting for a concurrency slot | Preserve every limit. Admit the earliest eligible action with room in all its groups without reopening the owner. |
+| Admitted or unlimited, provably unsent action | Exclude stale senders, then dispatch under the saved identity and all existing reservations if still eligible. |
 | Eligible committed spawn, child creation uncertain | Find or create the same child using parent identity and creation ordinal. |
 | Child already running | Preserve its lifecycle, any effective deadline and any cancellation already requested. |
 | Already canceled, expired or resolved | Preserve that state. Successful closure never revokes a cancellation or renews a budget. |
@@ -3232,6 +3357,7 @@ and inferred collection types. Preserve readable source without an editor.
 | `var` never reassigned | Warn and offer a proven-safe change to `let`. |
 | `a ?? b and c` | Show `a ?? (b and c)` and the alternative `(a ?? b) and c`. Ask the developer to choose before regrouping. |
 | `x /? y` with two nonoptional floats | Explain that zero produces an IEEE result and that only absence could yield `none`. |
+| `tasks.concurrency(0)` | Explain the positive `Int` requirement and the panic (8.5). Omit the call to add no limit. |
 | `tasks.concurrency(n)` after all actions have provably committed | Warn that the limit has no effect (8.4). Point to the earlier commit and suggest configuring the list before suspension. Avoid an automatic edit. |
 | `tasks.earliest(k)` above the distinct count | Show the requested count and distinct handle count. A predicate cannot repair an invalid count. |
 | `selected()` after widening to `*T` | Point to the annotation that hid `S`. Show the precise inferred type or a compatible `Awaitable<T, S>` signature. |
@@ -3280,7 +3406,8 @@ requested cancellation from an effective one. Keep raw payloads out of default
 diagnostics.
 
 For a dispatch group, show its limit, occupied slots and waiting action
-IDs. Distinguish an action waiting for a slot from an admitted action
+IDs. For a blocked action, show its creation ordinal and which groups
+are full (8.5). Distinguish an action waiting for a slot from an admitted action
 waiting for a worker or a provider quota (8.3).
 
 For compensation, distinguish pending cancellation, effective cancellation
@@ -3303,9 +3430,9 @@ cannot change the workflow result or erase evidence required for safe recovery.
 
 ## Integration status
 
-This table covers all 48 user-validated records, including the deferral in
+This table covers all 49 user-validated records, including the deferral in
 3c.3. Section numbers refer to the [canonical specification](relang-spec-v0.1-canonique.md).
-The final column tracks dependencies on the 22 proposals and unresolved
+The final column tracks dependencies on the 21 proposals and unresolved
 boundaries. These entries describe the draft language. Runtime support
 requires separate implementation and conformance testing.
 
@@ -3355,10 +3482,11 @@ requires separate implementation and conformance testing.
 | 7.1 | §6.3 | None |
 | 7.2 | §6.3 | None |
 | 7.3 | §7.1, [failures §2.3](relang-failures-proposal.md#23-composite-causes) | None |
-| 8.1 | §5.2, §6.2, §6.10, §11–12 | None. R4 closed with 8.2–8.4. |
-| 8.2 | §6.1, §6.8–6.10 | Invalid limits and overlapping groups (8.5), mixed element types (10.3) |
-| 8.3 | §3.2, §6.7, §6.10, §9.1–9.2 | Queue preference (8.5), delivery after successful closure (13.2) |
+| 8.1 | §5.2, §6.2, §6.10, §11–12 | None. R4 closed with 8.2–8.5. |
+| 8.2 | §6.1, §6.8–6.10 | Mixed element types (10.3) |
+| 8.3 | §3.2, §6.7, §6.10, §9.1–9.2 | Delivery after successful closure (13.2) |
 | 8.4 | §5.2, §6.10, §9.1 | Diagnostic presentation (15.2) |
+| 8.5 | §3.2, §3.6, §6.3, §6.10, §9.1–9.2 | None. Compensation limits remain separate (8.6). |
 
 The specification keeps the draft's rule where a proposal would change it without
 blocking a validated decision. This applies to mixed numeric comparison (10.2),
@@ -3393,6 +3521,9 @@ who reconciles its effects without changing the parent handle's outcome.
 | Wait for five successes with three slots and at least eight requests | Refill on each terminal outcome while the wait is pending. On the fifth success, immediate `tasks.cancel()` prevents another admission. Test impossibility and a timer win too. | 2, 4.4, 4.11, 8.2–8.3 |
 | Race two pairs sharing A under a single slot | A consumes a single slot across both races. A win leaves queued losers eligible unless explicitly canceled. | 4.5–4.7, 8.2 |
 | Crash across a refill with B still active | Restore the queued and admitted identities. Duplicate results, retry attempts and a cancellation request cannot free B's slot. | 8.3, 13.1–13.2 |
+| Configure overlapping unit limits on `[a,b]` and `[b,c]` | With A, B, C created in order, admit A and C. B waits without holding a slot. Restore both reservations together when B starts. Reverse the lists and configuration calls with the same result. | 7.1, 8.3–8.5 |
+| Repeat the cycle of `race`, `pair` and `first` from 8.5 | Admit A1, A2, A3 in order. Preserve both early decisions, all memberships and the remaining join through recovery. | 4.5, 4.12, 8.2–8.5 |
+| Pass zero or a negative dispatch limit on an empty or committed list | Panic before changing policy. A positive limit above the distinct count is valid. | 3c.2, 8.4–8.5 |
 | Configure a list after an unrelated wait | Warn on a proven prior commit. Compare a synchronous wait and a mixed list. Newly configured actions alone consume the new slots. | 2, 8.4, 15.2 |
 | Map four inputs to `[a, b, a, c]` and await the list. B fails first, then C and A succeed. | Keep four outcomes in input order. B's failure belongs to position 1. Positions 0 and 2 reuse A's result after recovery. | 4.7, 4.11, 8.1–8.2 |
 | Crash while a helper in the fourth `map` invocation is suspended on a request | Restore the completed prefix, partial invocation and existing request ID. Reconcile any uncertain send before retrying under the saved policy. | 9.1, 13.1 |

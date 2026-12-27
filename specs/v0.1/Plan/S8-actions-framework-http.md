@@ -48,7 +48,7 @@ OUT:
    Otherwise reconcile or park in `Suspended(OutcomeUnknown)`.
 7. Integrate best-effort cancellation (observable state).
 8. Add latency + attempts instrumentation.
-9. Honor [dispatch reservations](../relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) before sending. Retain one slot per admitted logical action across retries and reconciliation.
+9. Honor [dispatch reservations](../relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) before sending. Retain one slot per admitted logical action in every applicable group across retries and reconciliation.
 
 ## Explicit Error Management and DevEx Tasks
 

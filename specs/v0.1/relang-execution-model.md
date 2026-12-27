@@ -54,8 +54,11 @@ before another signal can match it. A status read observes local state
 without opening a new transaction. See the [atomic boundaries](relang-spec-v0.1-canonique.md#91-atomic-boundaries).
 
 With [`tasks.concurrency(n)`](relang-spec-v0.1-canonique.md#610-limiting-action-dispatch),
-commit all commands but reserve at most `n` slots for external actions.
-A terminal result frees its slot once. Recompute the wait and run any
+commit all commands and admit the oldest eligible action by creation
+ordinal. Reserve one slot in each applicable group atomically. Skip
+blocked actions and repeat until none fit. Each group admits up to its
+strictly positive limit. Only the action's terminal result releases all
+its reservations, exactly once. Recompute the wait and run any
 enabled continuation before admitting replacements. Commit the new
 reservations with the event. A still-pending wait allows refill without
 running workflow code. A caller that wakes and calls `tasks.cancel()`
@@ -77,7 +80,7 @@ may continue (§9.2).
 | Last known state at a crash | Recovery |
 |---|---|
 | Creation was never committed | No dispatch was permitted. The expression can run again. |
-| Creation was committed and the runtime can prove no earlier worker dispatched or can still dispatch | Respect the saved queue and any existing reservation. Once admitted, schedule the original operation using its saved inputs and identity. Record the attempt before sending. |
+| Creation was committed and the runtime can prove no earlier worker dispatched or can still dispatch | Respect creation order among eligible actions and reuse all existing reservations. Once admitted, schedule the original operation using its saved inputs and identity. Record the attempt before sending. |
 | The provider may have accepted the request but no durable outcome exists | Check the provider for a recorded result. Retry only under the conditions below. |
 | Resolution was committed | Restore the saved result or failure, even if the workflow had yet to await it. |
 
@@ -128,7 +131,7 @@ code again.
 | `receive<T>()` | Restore accepted messages and pending receives. Commit consumption together with resolution to avoid delivering the same message twice. |
 | `and` / `or` | Restore branch handles and the committed decision, including winner or failure causes. Late sibling completions cannot change it. |
 | `await tasks` | Restore input order, repeated positions and committed outcomes. |
-| `concurrency(n)` | Restore the queue and slot owners before dispatch. Preserve reservations across retries and reconciliation. A duplicate result cannot free another slot. |
+| `concurrency(n)` | Restore creation ordinals, all group memberships and slot owners before dispatch. Preserve reservations across retries and reconciliation. A duplicate result cannot free another slot. |
 | `earliest` / `selected()` | Restore distinct input IDs, first positions, count, predicate captures, committed votes and durable resolution order. Preserve the complete list of matching values and aligned recursive sources when the threshold is met. Distinguish successful `none` from a pending handle. |
 | `catch` | Restore the selected fallback, original failure if bound and any partial expression. Reuse an existing backup request. |
 | Compensation | Restore target and protected IDs, cancellation requests, handlers, active slots, correction identities and accumulated errors. Reconcile uncertain sends before another attempt. |
@@ -156,7 +159,7 @@ A checkpoint retains enough state to restore the current computation.
 | Continuation | Stack, locals, intermediate values and program counter |
 | Observations | Already captured clock values and status reads, logical counters for creation and randomness |
 | Awaitables | Identities, creation times, saved inputs, states, results or failures, durable resolution order, composite branch references and decisions, selection captures, votes and source identities |
-| Action dispatch | Group limits, ordered pending IDs, distinct action membership, occupied slots and withdrawals |
+| Action dispatch | Group limits, action creation ordinals, memberships, occupied slots and withdrawals |
 | Events and timers | Queued events and processing order, absolute deadlines, accepted signal IDs, buffered messages and pending receives |
 | Compensation | Persistent handler associations and data, original failure, target order, protected winners, concurrency limit, cancellation and correction progress |
 
