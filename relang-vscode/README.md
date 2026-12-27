@@ -51,6 +51,7 @@ on headless Linux. Set `VSCODE_EXECUTABLE_PATH` to a VS Code executable or let t
 test use the standard macOS installation or download VS Code.
 The test checks the packaged grammar and opens the unpacked extension in a temporary
 profile. It then installs the VSIX in a second clean profile and opens a `.re` file
-to check automatic activation. Both runs inspect duration token scopes, check that
-RL2021 covers all of `153722867280913m` and clears after correction, restart the
-client and apply a quick fix. The server runs on a temporary port.
+to check automatic activation. Both runs inspect duration, number, byte escape
+and cast scopes. They check diagnostic ranges for duration overflow, `none` in
+a required Int binding, malformed bytes and an unsupported cast. They correct the
+errors, restart the client and apply a quick fix. The server runs on a temporary port.

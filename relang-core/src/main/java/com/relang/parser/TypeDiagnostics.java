@@ -12,6 +12,16 @@ final class TypeDiagnostics {
         // Utility class
     }
 
+    static Spec invalidCastOperand() {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_CAST, "Conversion to Float requires a proven Int operand",
+                "Use an Int literal or a calculation with verified Int inputs.");
+    }
+
+    static Spec unsupportedCast(String target) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_CAST, "Unsupported conversion to " + target,
+                "Only conversion from Int to Float is supported.");
+    }
+
     static Spec literalOutOfRange(String type) {
         return new Spec(DiagnosticCodes.TYPE_LITERAL_OUT_OF_RANGE, type + " literal out of range",
                 "Use a signed 64-bit value" + (type.equals("Duration") ? " in milliseconds." : "."));

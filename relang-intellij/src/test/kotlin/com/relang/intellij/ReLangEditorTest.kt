@@ -22,13 +22,32 @@ class ReLangEditorTest : BasePlatformTestCase() {
         myFixture.configureByText("durations.re", source)
         var offset = 0
         for (literal in source.split(';')) {
-            val token = myFixture.editor.highlighter.createIterator(offset)
-            assertEquals(literal, offset, token.start)
-            assertEquals(literal, offset + literal.length, token.end)
-            val scope = (token.tokenType as TextMateElementType).scope
-            assertEquals(literal, "constant.numeric.duration.relang", scope.scopeName.toString())
-            offset = token.end + 1
+            assertScope(offset, literal, "constant.numeric.duration")
+            offset += literal.length + 1
         }
+    }
+
+    fun testScalarScopes() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/scalars.re").readText().trim()
+        myFixture.configureByText("scalars.re", source)
+        for ((token, scope) in listOf(
+            "1_2.5e+0_1" to "constant.numeric.float",
+            "42e0" to "constant.numeric.float",
+            "\\x41" to "constant.character.escape",
+            "9_007_199_254_740_993" to "constant.numeric.integer",
+            "as" to "keyword.operator.cast",
+            "Float" to "support.type"
+        )) {
+            assertScope(source.indexOf(token), token, scope)
+        }
+    }
+
+    private fun assertScope(offset: Int, text: String, expected: String) {
+        val token = myFixture.editor.highlighter.createIterator(offset)
+        assertEquals(text, offset, token.start)
+        assertEquals(text, offset + text.length, token.end)
+        val scope = (token.tokenType as TextMateElementType).scope
+        assertEquals(text, "$expected.relang", scope.scopeName.toString())
     }
 
     fun testReLangEditing() {

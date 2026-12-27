@@ -85,6 +85,10 @@ tasks.register('nativeCompilerTest', Exec) {
         actual=$(./minutes)
         echo "$actual"
         test "$actual" = 'Result: 10min'
+        "$1" "$5" -o ./converted
+        actual=$(./converted)
+        echo "$actual"
+        test "$actual" = 'Result: 9.007199254740992E15'
         if "$1" "$4" -o ./invalid 2>overflow.log; then
             echo 'Unexpectedly compiled overflowing duration' >&2
             exit 1
@@ -95,5 +99,6 @@ tasks.register('nativeCompilerTest', Exec) {
         grep -F -A 1 'error[RL2021]' overflow.log | grep -E 'program[.]re:1:1$'
     ''', 'nativeCompilerTest', launcher.get().asFile, file('src/test/resources/samples/hello.re'),
             rootProject.file('conformance/primitives/minutes-separated/program.re'),
-            rootProject.file('conformance/diagnostics/minute-overflow/program.re')
+            rootProject.file('conformance/diagnostics/minute-overflow/program.re'),
+            rootProject.file('conformance/primitives/int-to-float/program.re')
 }

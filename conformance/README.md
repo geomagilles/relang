@@ -7,8 +7,8 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 | `./gradlew conformanceJvm` | Installed JVM application |
 | `./gradlew conformanceNative` | Native interpreter |
 | `./gradlew :relang-compiler:test` | Standalone compilation, including [nested recovery](durability/nested) |
-| `./gradlew :relang-compiler:nativeCompilerTest` | Native compiler and standalone [minutes](primitives/minutes-separated) |
-| `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued) and [minutes](primitives/minutes-separated) |
+| `./gradlew :relang-compiler:nativeCompilerTest` | Native compiler and standalone [minutes](primitives/minutes-separated) and [conversion](primitives/int-to-float) |
+| `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued), [minutes](primitives/minutes-separated) and [conversion recovery](durability/int-to-float) |
 | `./gradlew :relang-lsp:test testVSCodeHost` | Shared [type error](diagnostics/type), [minute overflow](diagnostics/minute-overflow) and live edits |
 
 ## File launchers
@@ -30,6 +30,14 @@ Each `expected.json` describes exactly one of these outcomes.
 Run `python3 -B -m unittest discover -s conformance` to test the diagnostic matcher.
 The adapters check displayed values. JVM unit tests also check types. The compiler builds a binary
 per source, so its focused tests reuse the nested case and cover additional standalone programs.
+The [pure conversion](primitives/int-to-float) checks the launcher's scientific notation.
+The [recovery case](durability/int-to-float) compares the original integer and the rounded
+float together using string interpolation after a restart.
+The [expected-type case](primitives/numeric-expected) records a temporary compatibility
+rule. This build still accepts an integer in a `Float` binding and displays the computed
+integer as `42`. When [005](../development/versions/005-function-contracts/README.md)
+rejects that binding, retain the case as a diagnostic and use an explicit conversion
+for the positive control.
 The [verification record](../development/versions/000-baseline/verification.md) distinguishes the suites.
 
 ## Command host

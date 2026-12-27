@@ -42,8 +42,19 @@ class ExecutionSemanticsTest {
                 n;
                 """);
         assertValue("true", "let x = 1; (x & 2) == (1 & 2);");
-        assertFailure("let x: Int = none;\nwhile x < 42 { x = x + 1; }", "RL3001");
-        assertFailure("let x: Int = none;\nx = x + 1;", "RL3001");
+    }
+
+    @Test
+    void rejectsAbsenceAtTheInitializerBeforeExecutingOperations() {
+        for (var operation : List.of("while x < 42 { x = x + 1; }", "x = x + 1;", "x != 3;")) {
+            try (var context = context()) {
+                var source = "let x: Int = none;\n" + operation;
+                var error = assertThrows(PolyglotException.class, () -> context.eval("relang", source));
+                assertTrue(error.getMessage().contains("RL2001"), error.getMessage());
+                assertTrue(error.getMessage().contains(":1:14\n"), error.getMessage());
+                assertTrue(error.getMessage().contains("  |              ^^^^\n"), error.getMessage());
+            }
+        }
     }
 
     @Test
@@ -133,7 +144,6 @@ class ExecutionSemanticsTest {
         assertFailure("not await resolved(1);", "RL3001");
         assertFailure("-(await resolved(\"hello\"));", "RL3001");
         assertFailure("(await resolved(true)) == 1;", "RL3001");
-        assertFailure("let x: Int = none; x != 3;", "RL3001");
         assertFailure("await resolved(1.0) % 2;", "RL3001");
         assertFailure("let x = 1;\nwhile (await resolved(x)) { break; }", "RL3005");
         assertFailure("let x = 1;\nmatch { await resolved(x) -> 4, _ -> 2 };", "RL3005");

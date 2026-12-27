@@ -82,12 +82,23 @@ class ReLangLspSessionTest {
 
             var minutes = Files.readString(Path.of("../conformance/diagnostics/minute-overflow/program.re")).strip();
             change(8, minutes);
-            assertMinuteOverflow(8, 0);
+            assertError(8, "RL2021", 0, 16);
             var prefix = "let smile = \"😄\"; ";
             change(9, prefix + minutes);
-            assertMinuteOverflow(9, prefix.length());
+            assertError(9, "RL2021", prefix.length(), 16);
             change(10, Files.readString(Path.of("../relang-textmate/test/durations.re")));
             assertTrue(diagnostics(10).isEmpty());
+
+            change(11, "42 as");
+            assertTrue(diagnostics(11).getFirst().get("code").getAsString().startsWith("RL1"));
+            change(12, prefix + Files.readString(Path.of("../conformance/diagnostics/required-int/program.re")));
+            assertError(12, "RL2001", prefix.length() + 13, 4);
+            change(13, Files.readString(Path.of("../conformance/diagnostics/byte-escape/program.re")));
+            assertError(13, "RL1001", 0, 7);
+            change(14, Files.readString(Path.of("../conformance/diagnostics/cast-target/program.re")));
+            assertError(14, "RL2022", 6, 3);
+            change(15, Files.readString(Path.of("../relang-textmate/test/scalars.re")));
+            assertTrue(diagnostics(15).isEmpty());
 
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
@@ -98,14 +109,14 @@ class ReLangLspSessionTest {
         }
     }
 
-    private void assertMinuteOverflow(int version, int offset) throws IOException {
+    private void assertError(int version, String code, int offset, int width) throws IOException {
         var errors = diagnostics(version);
         assertEquals(1, errors.size(), errors.toString());
         var error = errors.getFirst();
-        assertEquals("RL2021", error.get("code").getAsString());
+        assertEquals(code, error.get("code").getAsString());
         assertEquals(GSON.toJsonTree(Map.of(
                 "start", Map.of("line", 0, "character", offset),
-                "end", Map.of("line", 0, "character", offset + 16))), error.get("range"));
+                "end", Map.of("line", 0, "character", offset + width))), error.get("range"));
     }
 
     private void change(int version, String text) throws IOException {

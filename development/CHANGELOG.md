@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-27 — 002 Scalar tokens and explicit conversion to Float
+
+- Convert a proven Int with `as Float`. Large integers can round.
+- Rename bindings called `as`, use one separator between digits and
+  declare optional slots for absent values. Keep byte literals on one line.
+- See [verification](versions/002-literal-boundaries/verification.md) for host coverage and limitations.
+
 ### 2026-12-27 — 001 Minute literals and digit separators
 
 - Write `1m` for `1min` or `1_0m` for ten minutes. All duration units accept

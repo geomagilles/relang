@@ -38,6 +38,7 @@ public final class DiagnosticCodes {
     public static final DiagnosticCode UNSUPPORTED_CONSTRUCT = new DiagnosticCode("RL2019", DiagnosticCategory.TYPE, "Unsupported language construct");
     public static final DiagnosticCode TYPE_INVALID_DECLARATION = new DiagnosticCode("RL2020", DiagnosticCategory.TYPE, "Invalid declaration");
     public static final DiagnosticCode TYPE_LITERAL_OUT_OF_RANGE = new DiagnosticCode("RL2021", DiagnosticCategory.TYPE, "Literal out of range");
+    public static final DiagnosticCode TYPE_INVALID_CAST = new DiagnosticCode("RL2022", DiagnosticCategory.TYPE, "Invalid conversion");
 
     // RL3xxx: runtime diagnostics
     public static final DiagnosticCode RUNTIME_GENERIC = new DiagnosticCode("RL3000", DiagnosticCategory.RUNTIME, "Runtime error");
@@ -77,6 +78,7 @@ public final class DiagnosticCodes {
             UNSUPPORTED_CONSTRUCT,
             TYPE_INVALID_DECLARATION,
             TYPE_LITERAL_OUT_OF_RANGE,
+            TYPE_INVALID_CAST,
             RUNTIME_GENERIC,
             RUNTIME_INVALID_OPERATION,
             RUNTIME_UNKNOWN_FUNCTION,

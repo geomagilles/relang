@@ -1,7 +1,7 @@
 # Implementation roadmap
 
-**Next** [002 — Scalar tokens and explicit conversion to Float](versions/002-literal-boundaries/README.md).
-Verified through [001](versions/001-duration-minutes/verification.md). No feature is active.
+**Next** [003 — Checked string interpolation](versions/003-interpolation/README.md).
+Verified through [002](versions/002-literal-boundaries/verification.md). No feature is active.
 Use the [current language](LANGUAGE.md) for what runs today and the
 [target register](COMPLIANCE.md#target-coverage) for the gaps behind this sequence.
 
@@ -43,7 +43,7 @@ Start with `1m` on the existing launcher. Each row includes CLI, native, editor 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
 | 001 | [Minute literals and digit separators](versions/001-duration-minutes/README.md) | [§4.1](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/relang-spec-v0.1-canonique.md#41-values-and-literals) | 000 | Done | [Plan](versions/001-duration-minutes/plan.md) | [Record](versions/001-duration-minutes/verification.md) |
-| 002 | [Scalar tokens and explicit conversion to Float](versions/002-literal-boundaries/README.md) | [§4.1](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/relang-spec-v0.1-canonique.md#41-values-and-literals) | 000 | Not started | [Plan](versions/002-literal-boundaries/plan.md) | [Record](versions/002-literal-boundaries/verification.md) |
+| 002 | [Scalar tokens and explicit conversion to Float](versions/002-literal-boundaries/README.md) | [§4.1](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/relang-spec-v0.1-canonique.md#41-values-and-literals) | 000 | Done | [Plan](versions/002-literal-boundaries/plan.md) | [Record](versions/002-literal-boundaries/verification.md) |
 | 003 | [Checked string interpolation](versions/003-interpolation/README.md) | [§10.2](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/relang-spec-v0.1-canonique.md#102-strings-and-expressions) | 000 | Not started | [Plan](versions/003-interpolation/plan.md) | [Record](versions/003-interpolation/verification.md) |
 | 004 | [Located diagnostics across hosts](versions/004-diagnostic-locations/README.md) | [§10.3](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/relang-spec-v0.1-canonique.md#103-compiler-and-editor-diagnostics) | 000 | Not started | [Plan](versions/004-diagnostic-locations/plan.md) | [Record](versions/004-diagnostic-locations/verification.md) |
 
