@@ -541,11 +541,10 @@ public class ReLangTypeCheckerTest {
         }
 
         @Test
-        @DisplayName("reassign to none is ok")
+        @DisplayName("optional accepts reassignment to none")
         void testReassignToNone() {
-            // none is assignable to any type
             var src = """
-                        let x = 42;
+                        let x: Int? = 42;
                         x = none;
                         x;
                     """;

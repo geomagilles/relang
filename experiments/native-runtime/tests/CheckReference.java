@@ -122,6 +122,10 @@ public record CheckReference(Path store, String library) {
         check(current.getCommandsCount() == 0 && result.getValueCase() == type, current);
         var actual = switch (type) {
             case LONG_VALUE -> Long.toString(result.getLongValue());
+            case DOUBLE_VALUE -> {
+                check(result.getDoubleValue() == 9_007_199_254_740_992.0, current);
+                yield Double.toString(result.getDoubleValue());
+            }
             case STRING_VALUE -> result.getStringValue();
             case DURATION_MILLIS -> {
                 check(result.getDurationMillis() == 600_000L, current);
@@ -178,6 +182,8 @@ public record CheckReference(Path store, String library) {
         host.queued(Path.of("../../conformance/events/queued"));
         host.boundaries();
         host.fixture("durability/nested", LocalValue.ValueCase.LONG_VALUE);
+        host.fixture("durability/int-to-float", LocalValue.ValueCase.STRING_VALUE);
+        host.fixture("primitives/int-to-float", LocalValue.ValueCase.DOUBLE_VALUE);
         host.fixture("primitives/minimum", LocalValue.ValueCase.LONG_VALUE);
         host.fixture("primitives/minutes-separated", LocalValue.ValueCase.DURATION_MILLIS);
         host.fixture("primitives/interpolation", LocalValue.ValueCase.STRING_VALUE);

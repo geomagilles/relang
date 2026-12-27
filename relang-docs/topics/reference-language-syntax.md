@@ -49,6 +49,84 @@ its millisecond representation produces `RL2021`. The signed lower bound is vali
 // Error: RL2021
 ```
 
+## Numbers and digit separators
+
+`42` is an `Int`. A decimal point or exponent gives a literal type `Float`,
+so `42.0` and `42e0` are both floating-point values. You can put a single
+underscore between digits, including in the exponent.
+
+```relang
+1_2.5e+0_1
+// Result: 125.0
+```
+
+In older scripts, replace `1__0` with `1_0` to keep the value ten. The parser
+now reads `1__0` as `1` followed by the identifier `__0`. Likewise, `1e` leaves
+an identifier `e` because the exponent lacks digits. At the top level, each
+identifier can start the next statement. In parentheses, the extra token
+causes a syntax error.
+
+```relang
+let e = 7;
+(1e)
+// Error: RL1001
+```
+
+## Converting an integer to Float
+
+Use `as Float` when you need a binary64 value. Rename older bindings called
+`as` and all their references before upgrading. Unary minus binds before
+the conversion, which binds before multiplication and addition.
+
+```relang
+let count = 2;
+0.5 + count as Float
+// Result: 2.5
+```
+
+Conversion can round large integers. Keep the original `Int` for operations
+that require exact values, such as comparing adjacent record numbers.
+
+```relang
+let original = 9007199254740993;
+let rounded = original as Float;
+"${original} and ${rounded}"
+// Result: 9007199254740993 and 9007199254740992.0
+```
+
+This build only supports converting a proven `Int` to `Float`. An unsupported
+target or an operand whose type the checker cannot establish produces `RL2022`.
+This includes direct casts of unverified function results. The checker can
+follow a field from a record literal or a traversal item from a list of integers.
+It cannot yet prove a chain of field reads or a field of a traversal item.
+Some mixed arithmetic
+such as `5.0 / 2` still works in this interpreter.
+
+## Optional values
+
+Use `Int?` where a value can be absent. Assigning `none` to a required
+`Int` produces `RL2001` before execution. Check defaults, record fields,
+list elements, arguments and return values when upgrading. Handle absence
+in a separate match arm.
+
+```relang
+let count: Int? = none;
+match count { none -> 0, _ -> 1 }
+// Result: 0
+```
+
+## Byte literals
+
+Keep a byte literal on one line. Write `\x` followed by exactly two hexadecimal
+digits for a byte, `\\` for a backslash and `\"` for a quote. Use `\x0a` for
+a line feed. Escapes are decoded once. In this example, the backslash from
+`\x5c` and the following three characters remain four separate bytes.
+
+```relang
+b"\x41\x5cx42"
+// Result: b"\x41\x5c\x78\x34\x32"
+```
+
 ## Duration literals
 
 Write a whole number followed immediately by `ms` (milliseconds), `s` (seconds),

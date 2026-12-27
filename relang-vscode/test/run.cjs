@@ -47,15 +47,37 @@ exports.run = async () => {
     await expectDiagnostics(null);
     await replace(fixture('diagnostics/minute-overflow'));
     await expectDiagnostics(/^RL2021$/, new vscode.Range(0, 0, 0, 16));
-    const durations = fs.readFileSync(path.join(__dirname, '../../relang-textmate/test/durations.re'), 'utf8').trim();
-    await replace(durations);
-    await expectDiagnostics(null);
-    assert.ok(await doc.save());
-    // The workbench captures TextMate tokens from disk as {c: text, t: scope stack}.
-    const tokens = await vscode.commands.executeCommand('_workbench.captureSyntaxTokens', doc.uri);
-    assert.equal(tokens.map(token => token.c).join(''), durations);
-    assert.deepEqual(tokens.filter(token => token.t === 'source.relang constant.numeric.duration.relang')
-        .map(token => token.c), durations.split(';'));
+    async function checkScopes(name, expected) {
+        const source = fs.readFileSync(path.join(__dirname, '../../relang-textmate/test', name), 'utf8').trim();
+        await replace(source);
+        await expectDiagnostics(null);
+        assert.ok(await doc.save());
+        // The workbench captures TextMate tokens from disk as {c: text, t: scope stack}.
+        const tokens = await vscode.commands.executeCommand('_workbench.captureSyntaxTokens', doc.uri);
+        assert.equal(tokens.map(token => token.c).join(''), source);
+        for (const [scope, values] of Object.entries(expected)) {
+            const matches = tokens.filter(token => token.t === 'source.relang ' + scope + '.relang');
+            assert.deepEqual(matches.map(token => token.c), values, scope);
+        }
+    }
+    await checkScopes('durations.re', {
+        'constant.numeric.duration': ['1m', '1_0m', '1ms', '1min', '1_0s', '1_0h', '1_0min'],
+    });
+    await replace('42 as');
+    await expectDiagnostics(/^RL1/);
+    await replace(fixture('diagnostics/required-int'));
+    await expectDiagnostics(/^RL2001$/, new vscode.Range(0, 13, 0, 17));
+    await replace(fixture('diagnostics/byte-escape'));
+    await expectDiagnostics(/^RL1001$/, new vscode.Range(0, 0, 0, 7));
+    await replace(fixture('diagnostics/cast-target'));
+    await expectDiagnostics(/^RL2022$/, new vscode.Range(0, 6, 0, 9));
+    await checkScopes('scalars.re', {
+        'constant.numeric.float': ['1_2.5e+0_1', '42e0'],
+        'string.quoted.other.bytes.relang constant.character.escape': ['\\x41'],
+        'constant.numeric.integer': ['9_007_199_254_740_993'],
+        'keyword.operator.cast': ['as'],
+        'support.type': ['Float'],
+    });
     await vscode.commands.executeCommand('relang.restartLsp');
     await replace('missing');
     await expectDiagnostics(/^RL2002$/);

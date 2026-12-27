@@ -255,6 +255,13 @@ final class BytecodeLowering {
             case ExprDurationContext d -> body.add(new Constant(result, new ReLangDuration(Literals.durationMillis(d))));
             case ExprBytesContext b -> body.add(new Constant(result, new ReLangBytes(Literals.bytes(b))));
             case ExprStringContext s -> string(s, result);
+            case ExprCastContext c -> {
+                // Step v3 persists operator names. Existing mixed multiplication widens the
+                // proven Int once, and multiplying by 1.0 preserves every resulting bit.
+                var input = expression(c.expr());
+                body.add(new Binary(result, new BinaryOperator("*", location(c)), input,
+                        constant(1.0, type)));
+            }
             case ExprNegateContext n when Literals.isMinimumInt(n) -> body.add(new Constant(result, Long.MIN_VALUE));
             case ExprNegateContext n -> body.add(new Unary(result, NEGATE, expression(n.expr()), location(n)));
             case ExprNotContext n -> body.add(new Unary(result, NOT, expression(n.expr()), location(n)));

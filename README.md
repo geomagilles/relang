@@ -47,6 +47,11 @@ relang
 
 ### Upgrading scripts
 
+Rename variables and parameters named `as` before using this build. The word now
+introduces a [conversion to Float](relang-docs/topics/reference-language-syntax.md#converting-an-integer-to-float).
+Replace repeated separators such as `1__0` with `1_0`. Use `Int?` and handle
+`none` explicitly when an integer can be absent.
+
 Both `1m` and `1min` mean one minute. Before upgrading, check for numbers directly
 followed by identifiers, including numbers with digit separators such as `1_0m`.
 Use a newline or semicolon where you intended separate statements.

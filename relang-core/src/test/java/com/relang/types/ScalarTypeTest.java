@@ -1,0 +1,128 @@
+package com.relang.types;
+
+import com.oracle.truffle.api.source.Source;
+import com.relang.diagnostics.SourceRange;
+import com.relang.parser.ReLangTypeCheckException;
+import com.relang.parser.ReLangTypeChecker;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ScalarTypeTest {
+    private static void check(String code) {
+        ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", code, "scalar.re").build());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "let n: Int = none; n as Float",
+            "let n = 1; n = none;",
+            "let n: Int | String = none;",
+            "let n: [[Int]] = [[1, none]];",
+            "let a: [Int] = [none, await resolved(1)]; a",
+            "let a: [Int] = [await resolved(1), none]; a",
+            "let a: [Int] = if true { [none] } else { [1] }; a",
+            "fn f(): [Int] { if true { [none] } else { [1] } } f()",
+            "let n: Int = match 1 { 1 -> none, 2 -> true, _ -> 3 }; n + 1",
+            "let n: Int = match 1 { 1 -> true, 2 -> 3, _ -> none }; n",
+            "let n: Int = if true { none } else { await resolved(1) }; n",
+            "let pair: Int & Bool = if true { none & true } else { 1 & false }; pair",
+            "let p: Int & Bool & Int = 1 & true & none; p",
+            "let p: Int & Bool & Int = none & true & 1; p",
+            "let p: Int & Bool & Int = 1 & (none & 1); p",
+            "fn f(n: Int = none): Int = n;",
+            "fn f(n: Int): Int = n; f(n: none)",
+            "type Box { n: Int } Box { n: none }",
+            "fn f(): Int = none;",
+            "fn f(): Int { none }",
+            "fn f(): Int { return none; }"
+    })
+    void rejectsAbsenceAtRequiredValue(String code) {
+        var error = assertThrows(ReLangTypeCheckException.class, () -> check(code)).getErrors().getFirst();
+        assertEquals("RL2001", error.code());
+        int column = code.indexOf("none");
+        assertEquals(new SourceRange(1, column, 1, column + 4), error.toDiagnostic().primaryRange());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "let n: Int | None = none;",
+            "let n: Int? | String = none;",
+            "let n: Int? = 1; n = none; match n { none -> 0, _ -> 1 }",
+            "let values: [Int?] = [none, 1, none];",
+            "let a: [Int?] = [none, await resolved(1), 2, none]; a",
+            "let p: [Int & Int?] = [1 & none, 2 & 3]; p",
+            "let x: Int = await pending(); x",
+            "let a: [[Int?]] = [[1], [none]]; a",
+            "let a: [[Int?]] = [[none], [1]]; a",
+            "let a: [Int?] = if true { [none] } else { [1] }; a",
+            "let pair: Int? & Bool = if true { none & true } else { 1 & false }; pair",
+            "let n: Int | Bool | None = match 1 { 1 -> none, 2 -> true, _ -> 3 }; n",
+            "let n: Int? = if true { none } else { await resolved(1) }; n",
+            "[1, 2].any { it as Float == 2.0 }",
+            "let xs = [1, 2]; xs.any { it as Float == 2.0 }",
+            "(match 1 { 1 -> 2, _ -> 3 }) as Float",
+            "(match { true -> { 1 }, _ -> 2 }) as Float",
+            "type Box { n: Int } Box { n: 1 }.n as Float",
+            "type Box { n: Int } let b = Box { n: 1 }; b.n as Float",
+            "fn f(n: Int? = none): Int? { return n; } f(none);",
+            "type Box { n: Int? } Box { n: none }",
+            "let n = 1; n = n + 1; n as Float",
+            "fn f(n: Int = 3): Float = (n * 2) as Float; f(); f(4)",
+            "let x = if true { 1 } else { 2 }; x as Float",
+            "let x = 1; if true { let x = true; x; } x as Float"
+    })
+    void acceptsOptionalValuesAndVerifiedInputs(String code) {
+        check(code);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "true as Float", "42.0 as Float", "none as Float", "42 as Int", "42 as Float?",
+            "let n: Int? = 2; n as Float",
+            "fn f(): Int { true } f() as Float",
+            "fn f(): Int { true } [1, f()].any { it as Float == 2.0 }",
+            "fn f(): Int { true } (match 1 { 1 -> 2, _ -> f() }) as Float",
+            "type Box { n: Int } Box { n: await pending() }.n as Float",
+            "fn f(): Int { true } let n = f(); (n + 1) as Float",
+            "let n: Int = await pending(); n as Float",
+            "let n = 1; n = await pending(); n as Float",
+            "fn f(n: Int) = n as Float; f(await pending())",
+            "fn f(n: Int = await pending()) = n as Float; f()",
+            "fn f(n: Int) = n as Float; fn g(m: Int) = f(m); g(await pending())",
+            "fn f(): Int { true } let n = 0; while false { n as Float; n = f(); }"
+    })
+    void rejectsUnsupportedOrUnverifiedConversions(String code) {
+        var error = assertThrows(ReLangTypeCheckException.class, () -> check(code)).getErrors().getFirst();
+        assertEquals("RL2022", error.code(), error::message);
+    }
+
+    @Test
+    void carriesAbsenceThroughAnInferredLocalWithADynamicAlternative() {
+        var code = "let n = if true {none} else {await resolved(1)}; let x: Int = n; x + 1";
+        var error = assertThrows(ReLangTypeCheckException.class, () -> check(code)).getErrors().getFirst();
+        assertEquals("RL2001", error.code());
+        assertEquals(code.indexOf("n; x + 1"), error.column());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "let p: [Int & Int?] = [1 & none, true & none]; p",
+            "let p: [Int & Int?] = [true & none, 1 & none]; p",
+            "let a: [Int?] = [none, await resolved(1), true]; a",
+            "let a: [Int?] = [await resolved(1), none, true]; a",
+            "let a: [Int?] = [none, true, await resolved(1)]; a"
+    })
+    void preservesIncompatibleKnownComponentsWhenJoiningOptionalElements(String code) {
+        var error = assertThrows(ReLangTypeCheckException.class, () -> check(code)).getErrors().getFirst();
+        assertEquals("RL2001", error.code());
+    }
+
+    @Test
+    void includesWhitespaceInOperandRange() {
+        var error = assertThrows(ReLangTypeCheckException.class, () -> check("(1 + 2.0) as Float"));
+        assertEquals(new SourceRange(1, 0, 1, 9), error.getDiagnostics().getFirst().primaryRange());
+    }
+}

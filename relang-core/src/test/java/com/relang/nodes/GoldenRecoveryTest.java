@@ -6,6 +6,7 @@ import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -41,6 +42,52 @@ class GoldenRecoveryTest {
                             .mapToInt(h -> Math.toIntExact(h.observations())).sum());
             assertEquals(Arrays.stream(row).skip(1).map(Integer::parseInt).toList(), trace);
         }));
+    }
+
+    private static DurableWorker scalarWorker(Path dir, String format) {
+        var source = Source.create("relang", """
+                let original = 9_007_199_254_740_992 + 1;
+                let evaluations = 0;
+                let rounded = (if true { evaluations = evaluations + 1; original } else { 0 }) as Float;
+                let cursor = 9007199254740992.0;
+                let tiny = 4.9e-32_4;
+                checkpoint;
+                original & rounded & cursor & tiny & (rounded > cursor) & evaluations
+                """);
+        return new DurableWorker(new CheckpointStore(dir.resolve("state"), format), source);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"json", "protobuf"})
+    void restoresIntegerAndRoundedFloat(String format) throws Exception {
+        var worker = scalarWorker(temp, format);
+        worker.run(null);
+        var saved = worker.load().state();
+        var locals = saved.peekFrame().getLocals();
+        assertEquals(9_007_199_254_740_993L, locals.get("original"));
+        assertEquals(9_007_199_254_740_992.0, locals.get("rounded"));
+        assertEquals(Double.MIN_VALUE, locals.get("tiny"));
+        assertEquals(1L, locals.get("evaluations"));
+        assertTrue(saved.getAwaitableTable().getAll().isEmpty());
+
+        run(ScalarProcess.class, temp, format, "resume", 0);
+        var done = worker.load().state();
+        assertTrue(done.closed());
+        assertTrue(done.getAwaitableTable().getAll().isEmpty());
+        var result = assertInstanceOf(ReLangProduct.class, done.terminalResult());
+        assertEquals(9_007_199_254_740_993L, result.get(0));
+        assertEquals(9_007_199_254_740_992.0, result.get(1));
+        assertEquals(result.get(1), result.get(2));
+        assertEquals(1L, Double.doubleToRawLongBits(assertInstanceOf(Double.class, result.get(3))));
+        assertEquals(false, result.get(4));
+        assertEquals(1L, result.get(5));
+    }
+
+    static class ScalarProcess {
+        public static void main(String[] args) throws Exception {
+            var worker = scalarWorker(Path.of(args[0]), args[1]);
+            worker.run(worker.load());
+        }
     }
 
     @ParameterizedTest

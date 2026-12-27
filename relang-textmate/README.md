@@ -44,7 +44,7 @@ The grammar uses the scope `source.relang` and defines highlighting for:
 | Token | Scope |
 |-------|-------|
 | Integers (`42`, `1_000`) | `constant.numeric.integer.relang` |
-| Floats (`3.14`, `1e-2`, `1.0e10`) | `constant.numeric.float.relang` |
+| Floats (`3.14`, `1e-2`, `1_2.5e+0_1`) | `constant.numeric.float.relang` |
 | Durations (`5s`, `100ms`, `2h`, `1_0m`, `10min`) | `constant.numeric.duration.relang` |
 | Strings (`"hello"`) | `string.quoted.double.relang` |
 | Bytes (`b"\x00\xff"`) | `string.quoted.other.bytes.relang` |
@@ -52,6 +52,10 @@ The grammar uses the scope `source.relang` and defines highlighting for:
 | Escape sequences (`\n`, `\t`, `\"`, `\$`) | `constant.character.escape.relang` |
 | `true`, `false` | `constant.language.boolean.relang` |
 | `none`, `unit` | `constant.language.relang` |
+
+Separate digits with a single underscore. In `1__0`, highlighting splits the
+integer `1` from the identifier `__0`. Byte strings support hex escapes such as
+`b"\x41"`. Invalid escapes use `invalid.illegal.escape.relang`.
 
 ### Type Declarations
 
@@ -74,6 +78,8 @@ The grammar uses the scope `source.relang` and defines highlighting for:
 |-------|-------|
 | `+`, `-`, `*`, `/`, `%` | `keyword.operator.arithmetic.relang` |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | `keyword.operator.comparison.relang` |
+| `as` | `keyword.operator.cast.relang` |
+| `as!` | `invalid.illegal.cast.relang` |
 | `?` | `keyword.operator.optional.relang` |
 | `!` | `keyword.operator.propagate.relang` |
 | `=` | `keyword.operator.assignment.relang` |

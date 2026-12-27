@@ -35,15 +35,19 @@ public sealed interface ReLangType
         if (this.equals(target)) return true;
         if (this instanceof ListType a && target instanceof ListType b) return a.element().isAssignableTo(b.element());
         if (this instanceof UnknownType || target instanceof UnknownType) return true;
-        // NoneType is assignable to any type (ReLang allows none in any variable)
-        if (this instanceof NoneType) return true;
+        if (this instanceof UnionType union && containsAbsence()) {
+            return union.alternatives().stream().allMatch(t -> t.isAssignableTo(target));
+        }
         // Implicit widening: Int is assignable to Float
         if (this instanceof IntType && target instanceof FloatType) return true;
         if (target instanceof OptionalType opt) {
-            return this.isAssignableTo(opt.inner());
+            return this instanceof NoneType || unwrapOptional().isAssignableTo(opt.inner());
         }
         // T is assignable to T | U (union contains T)
         if (target instanceof UnionType union) {
+            if (this instanceof OptionalType opt) {
+                return opt.inner().isAssignableTo(target) && NoneType.INSTANCE.isAssignableTo(target);
+            }
             return union.alternatives().stream().anyMatch(this::isAssignableTo);
         }
         // Product A & B is assignable to Product A & B if components match pairwise
@@ -55,6 +59,17 @@ public sealed interface ReLangType
             return true;
         }
         return false;
+    }
+
+    default boolean containsAbsence() {
+        return switch (this) {
+            case NoneType ignored -> true;
+            case OptionalType ignored -> true;
+            case ListType list -> list.element().containsAbsence();
+            case ProductType product -> product.components().stream().anyMatch(ReLangType::containsAbsence);
+            case UnionType union -> union.alternatives().stream().anyMatch(ReLangType::containsAbsence);
+            default -> false;
+        };
     }
 
     /** Unwrap OptionalType to its inner type; otherwise return self. */
