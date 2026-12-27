@@ -14,9 +14,9 @@ format must preserve their meaning across serialization.
    with all resulting commands, local withdrawals and the continuation at
    suspension or the terminal outcome. Retry an interrupted event first.
    Include partially evaluated operands and active collection traversals.
-   Preserve one workflow continuation per execution. A direct wait in
-   `map` and a wait inside a helper must restore the same input position
-   before any subsequent invocation can begin.
+   Preserve one workflow continuation per execution. For every immediate
+   collection lambda, a direct wait and a wait inside a helper must restore
+   the same input position before any subsequent invocation can begin.
    Save the selected `catch` branch, original failure binding and fallback progress.
    Restore the current invocation, index, partial results and cached sort keys.
 2. Encode the concrete variant of the sealed `Failure` type and its declared fields.

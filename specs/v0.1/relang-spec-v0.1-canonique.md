@@ -30,7 +30,7 @@ The runtime processes one event at a time per execution. On entry, and whenever 
 Each execution owns the following durable state.
 
 - `self.id`, `self.parentId` (absent at the root) and `self.createdAt` (UTC creation time).
-- Stack, typed locals (including enclosing bindings shared with an active `map`), partial expression values, loop and collection traversal positions, cached keys, accumulators and program counter. A partial safe operation includes its evaluated operands, even absent ones.
+- Stack, typed locals (including enclosing bindings shared with an active traversal), partial expression values, loop and collection traversal positions, cached keys, accumulators and program counter. A partial safe operation includes its evaluated operands, even absent ones.
 - The next creation ordinal, awaitable table with composite graph edges, pending dispatches, unresolved outcome IDs, resolutions and coordination decisions.
 - Each dispatch group's limit, distinct member IDs, occupied slots and withdrawals. Preserve action creation ordinals and every group membership across recovery (§6.10).
 - The durable resolution order of handles, distinct from their timestamps, and each selection’s ordered candidates, count, predicate and immutable captures, committed votes, decision and source identities (§6.8).
@@ -172,7 +172,7 @@ A top-level `fn` uses parameters and local variables. It may refer to declared f
 
 `let` introduces an immutable binding and `var` a reassignable one. Parameters and loop iteration bindings are immutable. Warn when a `var` is never reassigned. `const` remains a module-level compile-time constant (§5.3). An immutable handle binding always names the same operation, whose state can still change.
 
-A function that can return a `Failure` has a return type that admits it, usually `!T` or equivalently `T | Failure`. Reject an annotation that excludes a failure the body can return. Without an annotation, infer the alternative from the body, including returns that exit the function through inline `map` bodies (§5.2).
+A function that can return a `Failure` has a return type that admits it, usually `!T` or equivalently `T | Failure`. Reject an annotation that excludes a failure the body can return. Without an annotation, infer the alternative from the body, including returns that exit the function through immediate collection lambdas (§5.2).
 
 An ordinary call can suspend. Infer this property transitively through the call graph and expose it through tooling. There is no `suspend` or `sync` declaration, and a suspending call needs no `await`. If a callee suspends, preserve the continuation of every inline caller. Infer purity transitively in the same way (§6.8). There is no `pure` modifier.
 
@@ -186,11 +186,23 @@ Evaluate the receiver and supplied arguments once in textual order, including na
 
 ### 5.2 Inline lambdas
 
-Ordinary collection operations invoke inline lambdas during traversal. An `earliest` predicate can outlive the call that constructed the selection (§6.8). A compensation registration retains a deferred handler (§6.9). Except for selection predicates (§6.8), a collection lambda can read enclosing locals, create handles and queue child executions. A `map` transformation may use `await` directly or call a helper that suspends. Other collection lambdas retain the draft restriction on direct `await`. Ordinary traversal helpers can suspend. Selection predicates must be non-suspending even through helpers (§6.8). Lambdas cannot be stored, returned or passed to user functions. `it` names the single implicit parameter.
+**Immediate invocation.** The bodies of `map`, `filter`, `find`, `any`, `all`, `reduce` and `sortedBy` run sequentially on the caller's control path. They may suspend directly at `await` or through helpers, start actions, queue named child calls, cancel work and register or perform compensation. An outer context's effect restrictions still apply. Lambdas cannot be stored, returned, spawned or passed to user functions. `it` names the single implicit parameter. See [ADR 9.2](design-decisions.md#adr-92--allow-effects-in-immediate-collection-lambdas).
 
-For ordinary traversals, visit elements in input order. Selection visits distinct resolutions in durable order, tests only successful handles and stops as soon as the answer is known (§6.8). Invoke the lambda exactly once per visited position in the logical execution. Each invocation returns before the next begins. An invocation can leave commands queued or operations pending. Stop `find` and `any` at the first true predicate and `all` at the first false predicate. On empty input they return `none`, `false` and `true`, respectively. For `sortedBy`, compute and cache all keys in input order before sorting. Compare cached keys only and preserve input order for equal keys. A panic stops traversal and terminates the execution. A checkpoint inside an invocation preserves its partial evaluation, position, earlier keys and results. Recovery may repeat uncommitted local computation under §9, but must reuse committed effects.
+Visit input positions from first to last. Invoke the body once per visited position in the logical execution, including repeated elements. Each invocation must finish before the next begins. On normal traversal the operation determines when to stop.
 
-**Sequential `map`.** Each normally completed invocation supplies one result in input order. If an invocation suspends, pause the traversal at that expression. No later iteration can begin while the current one is suspended. Preserve the active index, body locals, inline call frames, partially evaluated expressions and completed prefix. A new outcome for a later input may update the handle table and free dispatch slots (§6.10). Only the current invocation can advance the traversal (§3.1).
+| Operation | Rule | Empty input |
+|---|---|---|
+| `map` | Collect one result per input. | `[]` |
+| `filter` | Keep each input for which the predicate yields `true`, in order. | `[]` |
+| `find` | Return the first matching input, or `none` if none matches. | `none` |
+| `any` | Stop at the first `true`, otherwise return `false`. | `false` |
+| `all` | Stop at the first `false`, otherwise return `true`. | `true` |
+| `reduce(initial)` | Start with `initial`. Pass the accumulator and each element to the body, replacing the accumulator with the result. | `initial` |
+| `sortedBy` | Compute one key per position in input order. Compare only cached keys. Preserve input order for equal keys. | `[]` |
+
+An empty input skips the body. Preserve observable key evaluations even on an already sorted input. Short-circuiting skips later invocations and the work they would have created. It leaves existing work subject to ordinary ownership and terminal rules (§6.7). A panic stops traversal and terminates the execution.
+
+**Suspension.** Pause at the active expression. Save the input, position, locals, enclosing bindings, call frames and partial evaluation, including any result prefix, accumulator or cached keys. Later handles may settle and free dispatch slots (§6.10). Only the current invocation can advance the traversal (§3.1). On recovery, resume that invocation and reuse committed effects. Uncommitted computation may repeat (§9.1).
 
 ```relang statements
 let tasks = urls.map { http.get(it) }.concurrency(3)
@@ -199,11 +211,11 @@ let pages = tasks.map { await it catch fallback }
 
 Here `fallback` is an `HttpResponse`. The first `map` records all requests before the second starts. The first pending wait commits them together. The second `map` visits handles sequentially, including any that have already settled. It evaluates a fallback only when it reaches that failed input. An empty list invokes neither body.
 
-**Bindings in `map`.** The body shares the enclosing lexical bindings. It may read `let` and `var` and reassign a visible `var` under §5.1. Later reads in the body, subsequent iterations and the caller see the updated value. Body-local declarations are fresh for each input. Nested bodies use the nearest binding, including when a local shadows an outer variable. Restore the same bindings with the traversal after suspension (§3.2). A write inside `map` counts as reassignment for the compiler warning in §5.1.
+**Enclosing bindings.** The body shares the enclosing lexical bindings. It may read `let` and `var` and reassign a visible `var` under §5.1. Later reads in the body, subsequent iterations and the caller see the updated value. Body-local declarations are fresh for each input. Nested bodies use the nearest binding, including when a local shadows an outer variable. Restore the same bindings with the traversal after suspension (§3.2). A write from an immediate collection lambda counts as reassignment for the compiler warning in §5.1.
 
 An iteration may queue `spawn f(...)` using a variable's current value. The body stays in the parent execution. The child receives its own argument values and cannot access the parent's variables. See [ADR 9.1b](design-decisions.md#adr-91b--share-enclosing-bindings-with-inline-map).
 
-**Return from `map`.** The final expression supplies the current element. An explicit `return` targets the nearest lexically enclosing `fn` through any number of inline `map` bodies. A named helper called inside `map` has its own return boundary. Evaluate the return operand to completion, preserving its progress if it suspends. Then abandon every intervening traversal without producing a partial list. Skip all remaining positions in those traversals. Already created work follows ordinary ownership and terminal rules (§6.7).
+**Return from a traversal.** The final expression supplies the result of an invocation. An explicit `return` targets the nearest lexically enclosing `fn` through any number of immediate collection lambdas. A named helper has its own return boundary. Evaluate the return operand to completion, preserving its progress if it suspends. Then abandon every intervening traversal without producing a partial result. Skip all remaining positions in those traversals. Already created work follows ordinary ownership and terminal rules (§6.7).
 
 ```relang program
 fn loadAll(tasks: [*Profile]): ![Profile] {
@@ -213,13 +225,15 @@ fn loadAll(tasks: [*Profile]): ![Profile] {
 
 Here `catch return` propagates the first failure observed in input order (§6.2), even if a later request failed earlier. On success the list contains only profiles. To visit every position and keep each outcome, omit `catch return` and declare the result as `[!Profile]`. See [ADR 9.1a](design-decisions.md#adr-91a--let-return-in-map-exit-the-enclosing-function).
 
-A `break` or `continue` must target an explicit loop without crossing a `map` boundary. A deferred selection predicate (§6.8) or compensation handler (§6.9) cannot return from its defining function, even through an inner `map`. A named helper may return from its own body subject to the applicable effect restrictions.
+A `break` or `continue` must target an explicit loop without crossing a collection lambda boundary.
 
-**Diagnostics.** Warn when a transformation starts a fresh request and waits for it before creating the next one. Explain serialization through direct waits and helpers. An existing input handle in `tasks.map { await it }` alone warrants no such warning.
+**Deferred invocation.** An `earliest` predicate (§6.8) can outlive the defining call. It must remain pure, deterministic and non-suspending, even through helpers and nested traversals. A `compensateWith` handler (§6.9) runs on explicit compensation and yields a corrective handle. Neither deferred callback can return from its defining function. A named helper may return from its own body subject to the applicable effect restrictions.
+
+**Diagnostics.** Warn when an immediate collection lambda creates a fresh request and waits for it before proceeding to the next input. Explain the sequential requests even through helpers. Observing an existing handle alone warrants no serialization warning. Effects and short-circuiting alone warrant no warning. Tooling may show the stopping rule as an informational hint. Never automatically introduce concurrency or pre-create work a traversal could skip.
 
 In `inputs.map { fetch(it) }.concurrency(3)`, the traversal finishes before the limit applies. If a body can commit mapped actions before it returns their handles, point to the suspension and warn that those actions may escape the limit. Report a wholly ineffective limit only when proven (§6.10). Preserve evaluation order. See [ADR 9.1](design-decisions.md#adr-91--allow-ordered-effects-and-suspension-in-map).
 
-> **Open.** ADRs 9.2 and 9.3 cover captures, control flow and effects in other collection operations and checks through helpers.
+> **Open.** ADR 9.3 covers effect checks through helpers and deferred captures.
 
 ### 5.3 Modules
 
@@ -247,7 +261,7 @@ Evaluate the left operand of `catch` once. Its normalized type must admit a top-
 | `e catch { f -> ... }` | Bind the original failure to immutable `f` and yield the final expression. An explicit `return` exits the enclosing function. |
 | `e catch return` | Return the original failure immediately, exactly as in `e catch { f -> return f }`. Preserve its identity, metadata and causes. |
 
-Remove top-level failure alternatives from the continuing success type. Combine that type with the fallback result as for a `match`. A returning branch contributes no value. A fallible fallback can feed another `catch` without re-entering the same handler. Check both spellings of propagation against the same enclosing function, including inside `map` (§5.2). Reject propagation where an explicit return is forbidden or the function cannot return the failure (§5.1). No form automatically retries or compensates work.
+Remove top-level failure alternatives from the continuing success type. Combine that type with the fallback result as for a `match`. A returning branch contributes no value. A fallible fallback can feed another `catch` without re-entering the same handler. Check both spellings of propagation against the same enclosing function, including inside immediate collection lambdas (§5.2). Reject propagation where an explicit return is forbidden or the function cannot return the failure (§5.1). No form automatically retries or compensates work.
 
 ```relang program
 fn load(url: String, backup: String): !HttpResponse {
@@ -529,6 +543,7 @@ Closure as `Completed` permits eligible external actions and spawns committed be
 | Signal receive | Restore the queued message or recorded consumption under §6.6. |
 | `and` or `or` | Restore the original branches and any committed aggregate decision and causes. |
 | `await tasks` | Restore input positions, aliases and recorded outcomes. |
+| Immediate collection traversal | Restore the active invocation with the saved position, bindings, partial result, accumulator or cached keys (§5.2). Preserve any earlier stopping decision. |
 | `earliest` and `selected()` | Restore the selection ID, distinct candidates and first positions, durable order, count, predicate captures and committed votes. Restore a full list of qualifying values and its aligned sources, a successful `none` or a pending decision as distinct states. Restore recursive sources and race decisions even for handles observed later. |
 | Compensation | Restore the call and registrations. Check late successes, reuse settled corrections and reconcile uncertain sends under their original IDs. A recorded cancellation blocks fresh attempts of the targeted forward operation. |
 
@@ -553,7 +568,7 @@ The group limit in §6.10 applies independently of provider policy. The runtime 
 - Parse the longest expression allowed by the grammar. Call and index suffixes must begin on the same line as the preceding token. A leading `-` on a new line begins a unary expression. The same line rule applies to `-?`. A return value must start on the `return` line. A leading `.` or `?.` can continue a chain across lines. Put a binary minus at the end of the previous line when continuing a subtraction.
 - Identifiers are case-sensitive. A control statement's body belongs to that statement. A trailing lambda is permitted only at a built-in lambda parameter. Resolve the shared `namedBraces` form after name lookup. If the path denotes a record type, `Point { x }` initializes the field from the same-named local. If it denotes a built-in operation expecting a lambda, `xs.map { it }` means `(xs).map { it }`. Reject an unresolved or ambiguous path. An explicit field initializer or an explicit lambda parameter removes the ambiguity.
 - In a `match` arm an opening brace directly after `->` takes the block interpretation whenever both parses are possible. Thus `_ -> {}` yields `unit` regardless of expected type. Use `_ -> ({})` for the empty object expression and supply a map context for an empty map. A type mismatch never changes the parse.
-- A block ending in an expression yields that value. Other blocks yield `unit`. An `if` without an `else` is a statement. Resolve `return`, `break` and `continue` lexically, applying the `map` and deferred handler rules in §5.2. Bindings in a `for` iteration are fresh.
+- A block ending in an expression yields that value. Other blocks yield `unit`. An `if` without an `else` is a statement. Resolve `return`, `break` and `continue` lexically, applying the immediate and deferred lambda rules in §5.2. Bindings in a `for` iteration are fresh.
 
 ```relang statements
 let t = http.get(url)

@@ -59,7 +59,7 @@ let changed = current != original    // true
 let result = await current
 ```
 
-An [inline `map`](relang-lambdas-proposal.md#63-updating-an-enclosing-variable) can reassign an enclosing `var`. A write to that binding counts when checking whether the variable could be a `let`. A write to a shadowing declaration counts only for the inner binding.
+An [immediate collection lambda](relang-lambdas-proposal.md#63-updating-an-enclosing-variable) can reassign an enclosing `var`. A write to that binding counts when checking whether the variable could be a `let`. A write to a shadowing declaration counts only for the inner binding.
 
 ## 4. Shadowing
 

@@ -67,7 +67,9 @@ let allOk = xs.all { x -> x >= 0 }
 
 Each of these transformations invokes its [inline lambda](relang-lambdas-proposal.md#7-built-in-operations) once per visited element in input order. Each invocation returns before the next begins. An action it starts may still be running. A panic stops iteration and terminates the execution.
 
-A `map` body can [await a result](relang-lambdas-proposal.md#85-await-in-map) directly or through a helper. In `urls.map { await http.get(it) }`, a slow first request delays creation of the second. In `await urls.map { http.get(it) }`, the first wait comes after all the handles have been created. Both yield `[!HttpResponse]` in input order.
+The immediate bodies of `map`, `filter`, `find`, `any`, `all`, `reduce` and `sortedBy` can [await a result](relang-lambdas-proposal.md#85-await-in-map) directly or through a helper. They share enclosing bindings and the nearest function's return boundary. See [ADR 9.2](design-decisions.md#adr-92--allow-effects-in-immediate-collection-lambdas).
+
+For example, the placement of `await` controls when requests can overlap. In `urls.map { await http.get(it) }`, a slow first request delays creation of the second. In `await urls.map { http.get(it) }`, the first wait comes after all the handles have been created. Both yield `[!HttpResponse]` in input order.
 
 To propagate a failure, use `tasks.map { await it catch return }` inside a function that admits `Failure`. The first failure observed in input order [exits the function](relang-lambdas-proposal.md#86-returning-from-map). Successful completion yields the entire list of success values. An early return leaves previously created handles under the execution's usual ownership rules.
 
@@ -77,7 +79,24 @@ To propagate a failure, use `tasks.map { await it catch return }` inside a funct
 | `all` | Predicate is false | `false` | `true` |
 | `find` | Predicate is true | Matching element | `none` |
 
-These operations skip all later invocations, including any effects those invocations would have started.
+These operations skip later invocations and the work they would have started. They leave existing handles under their ordinary ownership rules.
+
+```relang statements
+let valid = checks.all { await it catch false }
+```
+
+Here `checks` contains existing `*Bool` handles. A failed check gives `false` and ends observation. Later checks may already be running. Use `cancel()` explicitly if they should stop.
+
+A reducer can wait on each input while requests overlap. On empty input it returns the initial accumulator without invoking the body.
+
+```relang program
+fn totalAmount(invoices: [Invoice]): !Int {
+    let amounts = invoices.map { fetchAmount(it.id) }.concurrency(3)
+    return amounts.reduce(0) { total, task ->
+        total + (await task catch return)
+    }
+}
+```
 
 ## 5. Search
 
@@ -105,7 +124,13 @@ let ordered = orders.sortedBy { order ->
 }
 ```
 
-For three orders this example creates three logical audit requests in input order, regardless of the number of comparisons. The [action delivery rules](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules) govern physical attempts.
+For three orders this example creates three logical audit requests in input order, even when the orders are already sorted. An asynchronous selector also runs sequentially.
+
+```relang statements
+let ranked = customers.sortedBy { await fetchScore(it.id) catch 0 }
+```
+
+Each request settles before the next begins. A failed lookup contributes a key of zero. Equal scores keep their original order. The [action delivery rules](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules) govern physical attempts.
 
 ## 7. Iteration and destructuring
 

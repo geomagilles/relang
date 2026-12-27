@@ -15,15 +15,15 @@ commits the entire batch of commands with the continuation. A resolved
 handle supplies its result in the current transaction.
 
 One execution has at most one active point of control. Inline calls and
-`map` iterations share the caller's continuation. If the current iteration
+immediate collection lambdas share the caller's continuation. If a body
 suspends, the runtime can record other results and refill dispatch slots.
 It cannot start a later iteration while that one is waiting. See the
 [example with four requests](design-decisions.md#adr-91--allow-ordered-effects-and-suspension-in-map).
 
-An explicit [return through `map`](design-decisions.md#adr-91a--let-return-in-map-exit-the-enclosing-function)
+An explicit [return through a traversal](design-decisions.md#adr-92--allow-effects-in-immediate-collection-lambdas)
 exits the nearest enclosing `fn`. If the return operand suspends, resume
 that operand with the same target. Then discard the intervening traversal
-frames and partial lists. A helper returning to the iteration leaves that
+frames and partial results. A helper returning to the iteration leaves that
 iteration active. A function return alone adds no commit or cancellation.
 
 A spawned function runs as a
@@ -143,7 +143,7 @@ code again.
 | `receive<T>()` | Restore accepted messages and pending receives. Commit consumption together with resolution to avoid delivering the same message twice. |
 | `and` / `or` | Restore branch handles and the committed decision, including winner or failure causes. Late sibling completions cannot change it. |
 | `await tasks` | Restore input order, repeated positions and committed outcomes. |
-| `map` suspended directly or in a helper | Resume the current input with its locals, pending expression, call stack and completed prefix. Preserve any later inputs that settled early. |
+| Immediate collection lambda suspended directly or in a helper | Restore the input, position, locals, enclosing bindings, expression and call stack. Restore the result prefix, accumulator or cached keys as appropriate. Reuse earlier outcomes, including inputs that settled before their turn. |
 | `concurrency(n)` | Restore creation ordinals, all group memberships and slot owners before dispatch. Preserve reservations across retries and reconciliation. A duplicate result cannot free another slot. |
 | `earliest` / `selected()` | Restore distinct input IDs, first positions, count, predicate captures, committed votes and durable resolution order. Preserve the complete list of matching values and aligned recursive sources when the threshold is met. Distinguish successful `none` from a pending handle. |
 | `catch` | Restore the selected fallback, original failure if bound and any partial expression. Reuse an existing backup request. |
@@ -210,7 +210,7 @@ A named function uses its own parameters and local bindings. It cannot
 capture a caller's local variable. Pass the required value explicitly
 so a child execution can receive its inputs on another worker.
 
-An [inline `map`](design-decisions.md#adr-91b--share-enclosing-bindings-with-inline-map)
+An [immediate collection lambda](design-decisions.md#adr-92--allow-effects-in-immediate-collection-lambdas)
 can update the enclosing function's variables. Restore those bindings
 along with the active iteration and completed prefix. A `spawn` inside
 the body records the arguments to a named function when the command is

@@ -263,10 +263,10 @@ fn cachedStatus(url: String): !Int {
 
 `e catch return` means `e catch { f -> return f }`. Propagation requires
 a context permitting return and a return type admitting that failure.
-Infer the alternative if the annotation is omitted. Inside an inline
-[`map` body](relang-lambdas-proposal.md#86-returning-from-map), check
+Infer the alternative if the annotation is omitted. Inside an
+[immediate collection lambda](relang-lambdas-proposal.md#86-returning-from-map), check
 the failure against the nearest enclosing `fn`. The returning branch
-contributes no element. A named helper returns to the iteration that
+contributes no value to the operation. A named helper returns to the iteration that
 called it. A deferred handler cannot exit its defining function.
 
 In `status`, the binding has the same behavior as this match.

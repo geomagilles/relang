@@ -101,7 +101,7 @@ Markdown fences labeled `relang program` contain declarations. `relang statement
 ## Scope decisions
 
 - Built-ins accept inline collection lambdas, deferred selection predicates and compensation handlers. First-class functions and user generics remain deferred.
-- [`map` runs sequentially](relang-lambdas-proposal.md#85-await-in-map), even across a direct `await` or a suspending helper. Create handles first to overlap requests. [`catch return` inside `map`](relang-lambdas-proposal.md#86-returning-from-map) propagates the first failure observed in input order from the enclosing `fn`.
+- [Immediate collection lambdas](design-decisions.md#adr-92--allow-effects-in-immediate-collection-lambdas) run sequentially, even across a wait. They share the enclosing function's bindings and return boundary. `find`, `any` and `all` can skip later invocations. Stopping observation leaves previously created work under ordinary ownership rules.
 - For [dynamic batches](relang-collections-proposal.md#8-dynamic-batches), `await tasks` preserves input positions. `earliest` selects qualifying successes in durable order or resolves with `none` when its threshold becomes impossible. Use [`tasks.concurrency(n)`](relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) before suspension to cap active external actions independently of the wait.
 - `Awaitable<T, S>` exposes successful sources through `selected()`. `*T` hides that information. See [the approval race](design-decisions.md#adr-411--compose-temporal-selections-with-earliest).
 - Local panics bypass `catch`. Explicit panic and assertion primitives, lexical task scopes and detached spawns remain outside v0.1.

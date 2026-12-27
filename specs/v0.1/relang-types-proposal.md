@@ -158,7 +158,7 @@ for task in tasks {
 }
 ```
 
-[Inline collection lambdas](relang-lambdas-proposal.md#85-await-in-map) cannot be stored or returned. A `map` body can suspend directly at `await` or inside a named helper. A checkpoint preserves the current invocation and the enclosing traversal's progress. Later positions wait for this invocation to return.
+[Inline collection lambdas](relang-lambdas-proposal.md#85-await-in-map) cannot be stored or returned. An immediate collection lambda can suspend directly at `await` or inside a named helper. A checkpoint preserves the current invocation and the enclosing traversal's progress. Later positions wait for this invocation to return.
 
 ## 8. Schema evolution
 

@@ -146,8 +146,8 @@ users.filter { user -> user.age > 18 and user.isVerified }
 
 ## 6. Scope Access
 
-An inline `map` body can read enclosing bindings and update a visible
-`var`. Each iteration sees the preceding iteration's writes, even after
+An immediate collection lambda can read enclosing bindings and update
+a visible `var`. Each iteration sees the preceding iteration's writes, even after
 suspension. The enclosing code sees the final value. A declaration inside
 the body creates a fresh binding for each input.
 
@@ -345,9 +345,9 @@ fn factorial(n: Int): Int {
 
 ### 8.5 Await in map
 
-`map` invokes its body once per visited position, in input order. It may suspend
-directly or through a helper. Each invocation must return before the next
-begins. Compare these two functions.
+The immediate bodies of `map`, `filter`, `find`, `any`, `all`, `reduce`
+and `sortedBy` may suspend directly or through a helper. Each invocation
+must finish before the next begins. Compare these two uses of `map`.
 
 ```relang program
 fn load(url: String): !HttpResponse {
@@ -381,14 +381,30 @@ The second `map` waits on existing handles. Up to three requests can be
 active while the workflow observes one input at a time. See the
 [execution trace](design-decisions.md#adr-91--allow-ordered-effects-and-suspension-in-map).
 
-Direct `await` remains restricted to `map` among collection lambdas.
-Selection predicates cannot suspend even through a named helper.
+The same rule applies to a search. Here `find` waits for each warehouse
+in turn. If B can reserve the order, it skips C entirely.
+
+```relang program
+fn firstWarehouse(warehouses: [Warehouse], order: Order): !Warehouse? {
+    return warehouses.find {
+        await reserveIfAvailable(it.id, order) catch return
+    }
+}
+```
+
+Pre-creating all requests would change which reservations can happen.
+The compiler can warn that fresh requests run sequentially. A search
+stopping at a match is ordinary behavior. See [ADR 9.2](design-decisions.md#adr-92--allow-effects-in-immediate-collection-lambdas).
+
+An `earliest` predicate is deferred. Its purity and suspension restrictions
+apply even through a named helper or a nested traversal.
 
 ### 8.6 Returning from map
 
-The last expression gives `map` the current element. An explicit `return`
-in the body exits the nearest enclosing `fn`, even inside nested mappings.
-Compare these two uses of `load` from §8.5.
+The final expression supplies one result for the operation, such as a
+mapped element, a predicate's `Bool`, an accumulator or a sort key.
+An explicit `return` exits the nearest enclosing `fn`, even through
+nested immediate collection lambdas. Compare these uses of `load` from §8.5.
 
 ```relang program
 fn keepOutcomes(urls: [String]): [!HttpResponse] {
@@ -408,8 +424,8 @@ partial list and never creates the third request. Writing
 expression containing `catch return` into a helper, propagate again
 at its call site to preserve early exit from the original function.
 
-A loop inside `map` can use `break` and `continue` for that loop only.
-Neither jump can cross `map`. A deferred `earliest` predicate or
+An explicit loop inside an immediate lambda can use `break` and
+`continue`. Neither jump can cross the lambda boundary. A deferred `earliest` predicate or
 `compensateWith` handler cannot exit its defining function, which may
 already have returned. See [ADR 9.1a](design-decisions.md#adr-91a--let-return-in-map-exit-the-enclosing-function).
 
@@ -423,11 +439,11 @@ already have returned. See [ADR 9.1a](design-decisions.md#adr-91a--let-return-in
 | Named | No | Yes |
 | Storable | No | — |
 | Has type | No | — |
-| Scope access | `map` shares enclosing bindings. Deferred callbacks have separate capture rules. | **No** (closed) |
+| Scope access | Immediate collection lambdas share enclosing bindings. Deferred callbacks have separate capture rules. | **No** (closed) |
 | `spawn` target | No | Yes, with transferable inputs and results |
 | Recursion | No | Yes |
-| Direct `await` in body | Supported in `map` | Yes |
-| Explicit `return` | Exits the enclosing `fn` in `map`. Forbidden across a deferred boundary. | Exits this function |
+| Direct `await` in body | Allowed in immediate collection lambdas | Yes |
+| Explicit `return` | Exits the enclosing `fn` in immediate collection lambdas. Forbidden across a deferred boundary. | Exits this function |
 | Use case | Inline with built-ins | Reusable logic |
 
 **Key distinction:** Lambdas can access variables from enclosing scope (like `if`/`for` blocks). Named functions (`fn`) are **closed** — they have no access to the caller’s locals. Spawning also requires transferable arguments and results.
@@ -463,7 +479,7 @@ users.filter { it.isActive }
 **Key principles:**
 - Pass lambdas directly to built-ins. `earliest` retains a predicate and `compensateWith` retains a handler.
 - No lambda types — cannot store or pass
-- An inline `map` shares lexical bindings with its enclosing block. Only named functions can be spawned.
+- Immediate collection lambdas share lexical bindings with the enclosing block. Only named functions can be spawned.
 - Used exclusively with built-in operations (`map`, `filter`, `fold`, etc.)
 
 ---

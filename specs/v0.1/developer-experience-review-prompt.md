@@ -16,7 +16,7 @@ your conclusions. Assess the writing of the ADRs separately.
 
 ## Review in three passes
 
-The current record spans about 29,300 words and 71 ADRs. Work through every
+The current record spans about 30,300 words and 71 ADRs. Work through every
 batch below before delivering one consolidated review. Do not pause for approval
 between batches or turn each batch into a separate report.
 
@@ -24,8 +24,8 @@ between batches or turn each batch into a separate report.
 
 Read the introduction, both indexes, revision notes, integration status and checklist.
 Build a coverage table from the actual ADR headings and status lines. The
-current baseline has 52 user-validated records, including the deferral in
-3c.3, and 19 proposals. Adapt the table if the file has changed.
+current baseline has 53 user-validated records, including the deferral in
+3c.3, and 18 proposals. Adapt the table if the file has changed.
 
 Evaluate the validated design on its own and then with the proposed extensions.
 For example, 6.2 revises the closure rule in 3c.5. Proposal 13.2 explains how
@@ -47,7 +47,7 @@ Revisit dependencies as needed. The last column refers to the scenarios below.
 | C | 4.1–4.3, 4.7–4.8, 4.10–4.12, 7.1–7.2, 10.3–10.4 | 12 | Selection, identity, ordering and inferred types | 3, 4 |
 | D | 4.4–4.6, 5.1–5.2, 6.1–6.2, 7.3, 13.2–13.3 | 10 | Ownership, explicit cancellation, causes and delivery | 3, 5, 6 |
 | E | 8.1–8.5, 13.1 | 6 | Mapping, action dispatch, commitment, selection and runtime quotas | 4, 7 |
-| F | 4.9, 4.9a, 9.1–9.3, 15.1–15.2 | 9 | Sequential mapping, captures, purity, control flow and diagnostics | 4, 7 |
+| F | 4.9, 4.9a, 9.1–9.3, 15.1–15.2 | 9 | Immediate traversals, captures, purity, control flow and diagnostics | 4, 7 |
 | G | 10.1–10.2, 11.1–11.2, 12.1, 14.1–14.2, 15.3 | 8 | Domain modeling, refactoring, compatibility and debugging | 8, 9 |
 | H | 6.3–6.8 | 6 | Explicit compensation, shared effects, failure preservation and recovery | 5, 6, 10 |
 
@@ -208,6 +208,9 @@ Reuse examples across sections to avoid repetition.
    Compare a fresh request awaited in `map` with `await` on an existing
    input handle. Check when the next iteration starts, what survives a
    restart and which warning applies when a helper hides the suspension.
+   Contrast `find` with `filter` when a match reserves stock. Compare an
+   approval request created in `any` with an existing handle. Resume a
+   suspended reducer and a sort key, then check ordered effects and ties.
 8. Model order and payment identifiers, compare mixed numbers near the binary64
    precision boundary, then refactor a record and add a sealed alternative.
    Check which call sites and matches require changes.

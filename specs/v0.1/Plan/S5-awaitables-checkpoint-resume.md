@@ -83,7 +83,7 @@ OUT:
 ## Mandatory Tests
 
 - `await` suspends and resumes correctly (single awaitable / sequential chains only).
-- Suspend a sequential `map` directly and in a helper. Resume the current iteration with its locals and prefix before evaluating another input. Check that empty input starts no work.
+- Suspend each [immediate collection lambda](../design-decisions.md#adr-92--allow-effects-in-immediate-collection-lambdas) directly and in a helper. Restore the active position, bindings, partial result, accumulator or cached keys as applicable. Verify short-circuiting, stable ties and empty inputs.
 - already resolved results are not replayed.
 - locals and repeated references to one handle are restored exactly.
 - crash before the first suspension commits causes no dispatch.

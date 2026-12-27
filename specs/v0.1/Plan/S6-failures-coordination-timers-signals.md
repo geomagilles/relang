@@ -35,7 +35,7 @@ OUT:
    source IDs for `AndFailed` and `OrFailed`, acyclic causes and nonempty correction errors.
 3. Normalize `!T` to `T | Failure` before type checking. Infer or check the alternative.
    - Implement lazy fallback expressions and `catch { f -> ... }`. Save the selected branch on suspension.
-   - Resolve `catch return` and `catch { f -> return f }` to the same enclosing `fn` through nested `map` bodies. A named helper keeps its own target. Reject returns crossing deferred predicates or compensation handlers ([ADR 9.1a](../design-decisions.md#adr-91a--let-return-in-map-exit-the-enclosing-function)).
+   - Resolve `catch return` and `catch { f -> return f }` to the same enclosing `fn` through nested immediate collection lambdas, including a `find` inside a `reduce`. A named helper keeps its own target. Reject returns crossing deferred predicates or compensation handlers ([ADR 9.1a](../design-decisions.md#adr-91a--let-return-in-map-exit-the-enclosing-function)).
    - Reject `catch return` on an operand that cannot fail or in a function whose return type excludes `Failure`.
    - Implement [panics](../relang-spec-v0.1-canonique.md#36-panic) for absent unwrap, failed `as` conversion, invalid list access and integer arithmetic.
 4. Implement coordination:
