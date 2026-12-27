@@ -227,7 +227,7 @@ Here `catch return` propagates the first failure observed in input order (§6.2)
 
 A `break` or `continue` must target an explicit loop without crossing a collection lambda boundary.
 
-**Deferred invocation.** An `earliest` predicate (§6.8) and a `compensateWith` handler (§6.9) can outlive their defining call. Both must finish without suspending. The predicate must be pure and deterministic against the current snapshot. The handler may queue corrective actions, configure their dispatch or spawn a named child. It must yield an awaitable. Neither callback may return from its defining function, including through `catch return`. A named helper can return from its own body.
+**Deferred invocation.** An `earliest` predicate (§6.8) and a `compensateWith` handler (§6.9) can outlive their defining call. Both must finish without suspending. The predicate must be pure and deterministic against the current snapshot. The handler may queue corrective actions, configure their dispatch or spawn a named child. It must yield a corrective awaitable or a list of them. Neither callback may return from its defining function, including through `catch return`. A named helper can return from its own body.
 
 Capture only immutable, checkpointable bindings by value at registration. Retain handle identities for snapshot reads. Reject reading or writing an enclosing `var` even if it is never reassigned. An explicit `let` copy preserves the current value. Each invocation may declare and update its own local variables.
 
@@ -407,7 +407,7 @@ If two inputs are pending on the first pass, `wait pending` supplies `handles` w
 
 ### 6.9 Explicit compensation
 
-Use `task.compensateWith { undo(it.id) }` to associate a corrective action with the original operation. Registration returns the same handle and preserves its static type, including `S` when visible. The handler takes the successful payload as `it` or a named parameter and returns an awaitable `*U`. On explicit compensation, invoke eligible handlers in turn without suspending (§5.2). The compensation call waits for the returned handles. For a corrective workflow that needs to suspend, return a named child's handle with `spawn`. An inline helper may return the registered handle or request compensation through any alias. Handles cannot cross a `spawn` boundary (§4.6).
+Use `task.compensateWith { undo(it.id) }` to associate a corrective action with the original operation. Registration returns the same handle and preserves its static type, including `S` when visible. The handler takes the successful payload as `it` or a named parameter and returns one corrective handle `*U` or a list `[*U]`. On explicit compensation, invoke eligible handlers in turn without suspending (§5.2). The compensation call waits for the returned handles. For a corrective workflow that needs to suspend, return a named child's handle with `spawn`. An inline helper may return the registered handle or request compensation through any alias. Handles cannot cross a `spawn` boundary (§4.6).
 
 ```relang program
 fn reserve(trip: Trip): !Booking {
@@ -432,15 +432,19 @@ The first handler exits the function because the join failed. The second yields 
 | `target.compensate(f)` | Same targets | `Failure`, preserving the exact input `f` if no correction fails |
 | `race.compensateLosers()` | Registered losers of a successful `or`, excluding all protected identities | `!Unit` |
 
-Each call can suspend. On correction errors return one [`CompensationFailed`](relang-failures-proposal.md#49-compensation-failures) for that call. Preserve `f` if supplied. Wait for every targeted outcome and required correction even after one correction fails.
+Each call can suspend. On correction errors return one [`CompensationFailed`](relang-failures-proposal.md#49-compensation-failures) for that call. Preserve `f` if supplied. Wait for each targeted outcome and each correction declared by the handler, even after another correction fails. Order errors by forward target in source order, then by position within each returned list.
 
-1. Traverse all branches of `and`, `or` and `earliest`, including failed composites and race winners, deduplicating by logical identity. For loser-only compensation, first protect the recorded winning path. Use the saved graph and decisions because `wait` exposes only the direct winner of a successful race. Follow the selected operand of each winning `or` and every operand of a winning `and`. A shared flight in `(flight and hotelA) or (flight and hotelB)` stays protected. A full call includes that flight.
+**Handler results.** A single returned handle declares one correction. A list declares each distinct returned handle for that target, in first occurrence order. An empty list requires no correction. Observe each handle's ordinary outcome. The developer chooses which results to expose separately. Returning `[a, b]` preserves both failures. Returning `a and b` or `[a and b]` exposes one fail-fast `AndFailed` on failure. A returned `or` can succeed through an alternative. A successful `none` or a failure nested inside successful data remains a success. No implicit traversal of corrective operands or discarded requests adds further errors.
+
+**Diagnostic.** Warn when a returned correction is statically known to be an `and` handle, including inside a list or through a known alias or helper. Explain that later failures can be missed and suggest separate handles when all outcomes matter. Allow the join. A product result type alone does not establish a join. See [ADR 6.4](design-decisions.md#adr-64--preserve-the-original-failure-when-compensating).
+
+1. In the forward graph traverse all branches of `and`, `or` and `earliest`, including failed composites and race winners, deduplicating by logical identity. For loser-only compensation, first protect the recorded winning path. Use the saved graph and decisions because `wait` exposes only the direct winner of a successful race. Follow the selected operand of each winning `or` and every operand of a winning `and`. A shared flight in `(flight and hotelA) or (flight and hotelB)` stays protected. A full call includes that flight.
 2. At entry, durably request cancellation of all pending registered targets together (§9.1). Unregistered primitives remain untouched. This differs from `cancel()`, which reaches every pending primitive. Neither request changes a committed outcome.
 3. Start corrections for known successes immediately. Correct each late success as it arrives, even if other targets remain pending. Skip failed or effectively canceled primitives. Reconcile unknown outcomes under §9.2. A successful domain refusal is data, so choose a handler whose result confirms the intended correction.
 4. Run independent corrections in parallel by default. Neither `compensate` nor `compensateLosers` accepts a concurrency argument. A limit on forward actions does not carry over to corrective actions. A `compensateWith` handler can apply `concurrency(n)` to the actions it creates, under the ordinary dispatch rules (§6.10). Separate invocations create independent groups.
 5. Reuse the same logical correction, including a recorded error, through aliases, repeated calls and restarts. An ordinary `await` still observes the original operation.
 
-For example, the [booking handler in ADR 6.7](design-decisions.md#adr-67--compensate-in-parallel-and-sequence-calls-explicitly) configures three corrective actions before yielding a join. It admits up to two actions per booking. This limit leaves cancellation requests and other handlers independent.
+For example, the [booking handler in ADR 6.7](design-decisions.md#adr-67--compensate-in-parallel-and-sequence-calls-explicitly) returns a list of three independent corrections with `concurrency(2)`. It admits up to two actions per booking. This limit leaves cancellation requests and other handlers independent.
 
 Use successive calls to express dependencies. The second call requests cancellation only when it starts. Here even a failed refund permits both later corrections to run because the first result is discarded.
 
@@ -537,7 +541,7 @@ For compensation, preserve the following state in these transactions.
 
 1. Commit a handler attached at creation with the forward intent before dispatch. Store its association with the operation ID and the values needed after the registering helper returns. A later registration cannot protect an earlier dispatch retroactively.
 2. Serialize entry to the compensation call with dispatch and resolution. Commit the request, distinct targets, graph edges, protected winner IDs, source order, original failure if any and required cancellation requests atomically.
-3. Save eligibility, which handlers have run and the returned correction IDs. Commit each corrective intent with the enclosing call's continuation and any ordinary dispatch reservations (§6.10) before sending. Retain the outcome and any accumulated errors. Reuse both the forward and corrective identity after recovery.
+3. Save eligibility, which handlers have run and each handler’s ordered correction IDs. Distinguish an empty result from a handler yet to run. Commit each corrective intent with the enclosing call's continuation and any ordinary dispatch reservations (§6.10) before sending. Retain the outcome and any accumulated errors. Reuse both the forward and corrective identity after recovery.
 
 ### 9.2 Recovery by operation
 

@@ -205,10 +205,13 @@ fn reserve(trip: Trip): *Flight {
 }
 ```
 
-The handler yields a handle so corrections can overlap. Within the handler,
-`concurrency(n)` can [limit the actions it creates](relang-awaitables-proposal.md#62-limiting-actions-within-one-correction).
-That call returns a list. Finish the handler with an awaitable such as
-a join of those actions. The compiler rejects `await cancelFlight(ticket.id)`
+Return a single handle or a list of handles. To report several failures
+independently, return the individual corrections. A final expression
+such as `[flight, hotel, car].concurrency(2)` both [limits the actions](relang-awaitables-proposal.md#62-limiting-actions-within-one-handler)
+and returns the list. A returned `and` remains a single fail-fast
+correction and triggers a warning when the compiler can identify it.
+
+The compiler rejects `await cancelFlight(ticket.id)`
 because the handler must finish without suspending. If the correction
 needs to wait, return a named child's handle with `spawn`. See
 [ADR 9.3](design-decisions.md#adr-93--check-effects-through-helpers-and-captured-values).

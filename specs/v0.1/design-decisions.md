@@ -72,7 +72,8 @@ discussion, with suffixes to distinguish related choices.
   one resumable continuation per execution. Both deferred callbacks
   must finish without suspending. An `earliest` predicate reads the
   current snapshot. A `compensateWith` handler can queue corrective work
-  and returns a handle. The compiler checks both contracts transitively.
+  and returns a handle or a list of handles (6.3–6.4). The compiler
+  checks both contracts transitively.
 - **R1 closed.** ADRs [2](#adr-2--infer-suspension-across-calls) and
   [4.4](#adr-44--separate-selection-from-cancellation) put event delivery,
   resumption and explicit withdrawal of a pending receive in one transaction
@@ -84,7 +85,10 @@ discussion, with suffixes to distinguish related choices.
   and compensates successes in parallel. Separate calls express sequence.
   A handler can limit the actions it creates with `concurrency(n)` (6.7,
   8.2–8.5). Limits shared across independent handlers are deferred.
-  Neither `catch return` nor resolution of `and` or `or` starts compensation.
+  The handler author chooses which outcomes to report independently.
+  A returned `and` keeps its ordinary fail-fast behavior and warrants
+  a compiler warning (6.4). Neither `catch return` nor resolution of
+  `and` or `or` starts compensation.
 
 ## 1 and 2. Bindings and suspension
 
@@ -1835,16 +1839,19 @@ logical operation and returns the same handle. It preserves the receiver's
 static type, including `S` when visible (4.10). The handler receives
 the successful value as `it` or through an explicit parameter. It runs only
 on an explicit compensation request. Capture only immutable,
-checkpointable values at registration. The handler must yield an
-awaitable without suspending, even through helpers (9.3). It may outlive
-the registering function, so it cannot return from that function (9.1a).
+checkpointable values at registration. The handler must yield one
+awaitable or a list of awaitables without suspending, even through
+helpers (9.3). It may outlive the registering function, so it cannot
+return from that function (9.1a).
 It can queue actions and apply `concurrency(n)` to them (6.7), or spawn
 a named child for a correction that needs to suspend. The compensation
 call waits on the returned handles (6.4).
 
 ```text
-Awaitable<T, S>.compensateWith(handler: (T) -> *U) -> Awaitable<T, S>
-*T.compensateWith(handler: (T) -> *U)              -> *T
+Awaitable<T, S>.compensateWith(handler: (T) -> *U)   -> Awaitable<T, S>
+Awaitable<T, S>.compensateWith(handler: (T) -> [*U]) -> Awaitable<T, S>
+*T.compensateWith(handler: (T) -> *U)                -> *T
+*T.compensateWith(handler: (T) -> [*U])              -> *T
 ```
 
 ```relang
@@ -1865,6 +1872,21 @@ neither. A later `await flight` still yields the original outcome.
 Choose an action whose success confirms the correction. As with other
 actions, a domain refusal returned as data does not become a `Failure`
 automatically (3c.1).
+
+**Several corrections for one effect.** The same registration can
+return a dynamically sized list. Here `releaseStock` returns `*Unit`.
+
+```relang statements
+let order = createOrder(items).compensateWith { created ->
+    created.reservations.map { releaseStock(it.id) }
+}
+```
+
+The handler runs once for the successful order on explicit compensation.
+Each distinct returned handle declares one correction. An empty list requires
+no correction. The list follows ordinary element typing (10.3 proposes
+widening for mixed result types). Returning a single handle is equivalent
+to returning a singleton list for compensation purposes.
 
 **Ownership.** The association survives aliases, list extraction and inline
 calls in the same execution. A helper can compensate a handle it receives.
@@ -1887,10 +1909,10 @@ only the refund error loses the reason the workflow stopped. Returning
 only the first error hides the outstanding charge.
 
 **Decision.** Compensation calls can suspend (2). Each call waits for all
-targeted operations and their required corrections to settle, even after
-one correction fails. Failure or effective cancellation of a forward
-operation adds no compensation error. The same two forms apply to a
-handle, a composite or a list of handles.
+targeted operations and the correction handles returned by their
+handlers to settle, even after one correction fails. Failure or effective
+cancellation of a forward operation adds no compensation error. The same
+two forms apply to a handle, a composite or a list of handles.
 
 | Call | Result type | All corrections succeed or none apply | One or more corrections fail |
 |---|---|---|---|
@@ -1926,9 +1948,52 @@ type CompensationError {
 `CompensationFailed` with fresh metadata and a nonempty `failures` list.
 Each entry identifies the forward operation by `operationId` and preserves
 the corrective operation's failure in `cause`. Preserve each failure's
-identity, metadata and complete cause tree (7.3). Report errors
-in source order, independent of dispatch or completion order. No live
+identity, metadata and complete cause tree (7.3). Order errors first
+by forward target in source order and then by the handler's list order,
+regardless of dispatch or completion order. Several entries can have the
+same `operationId` when several corrections of one effect fail. No live
 handles enter the failure value.
+
+**What counts as a correction?** The developer declares which outcomes
+matter by returning handles (6.3). Observe the top-level outcome of
+each returned handle. Keep a composite's ordinary semantics even when
+it appears inside a list. A handler that queues additional work and
+omits its handle from the result cannot rely on compensation to wait
+for it or report its failure.
+
+```relang statements
+let booking = reservePackage(trip).compensateWith {
+    let flight = cancelFlight(it.flightId)
+    let hotel = cancelHotel(it.hotelId)
+    [flight, hotel]
+}
+```
+
+Assume the package succeeded, confirmation failed with `f` and the
+caller uses `booking.compensate(f)`. The hotel cancellation fails first.
+The flight cancellation fails later.
+
+| Handler result | When the call can finish | Errors in `CompensationFailed.failures` |
+|---|---|---|
+| `[flight, hotel]` | After both cancellations settle | Two entries for `booking.id`, flight first and hotel second |
+| `flight and hotel` | At the hotel's failure | One `AndFailed` with the hotel failure as its decisive cause |
+| `[flight and hotel]` | At the hotel's failure | One `AndFailed` with the same decisive cause |
+
+All three preserve `original = f`. In the last two cases the flight
+can still be pending. Its later outcome cannot change the recorded
+`AndFailed` or the compensation result. With `[a and b, c]` the call
+also waits for C, even if the join has already failed. A returned
+`a or b` is a single alternative correction. A successful alternative
+satisfies it. Total failure preserves the entire `OrFailed` (7.3).
+As with any successful payload, `none` from `earliest` is data.
+
+**Compiler warning.** Warn when a handler returns a known fail-fast
+`and`, directly or as a list element. Include aliases and helper results
+when the compiler can establish their origin. Point to the join, explain
+that later failures may be absent and suggest returning separate handles
+if each outcome matters. This is legal code. A product payload type alone
+cannot identify a join (4.10). No warning can certify that the handler
+exposes every correction. Diagnostic presentation is covered by 15.2.
 
 **Why.** One aggregate shape covers one failed refund and a whole batch.
 The caller can match `CompensationFailed` to identify incomplete recovery.
@@ -1949,6 +2014,11 @@ traverse every `and`, `or` and `earliest` input, including a race winner and
 the descendants of failed composites. Apply the exclusions in 6.6 for
 `compensateLosers()`. Composition itself never starts compensation.
 
+This traversal applies to the **forward graph**. For example,
+`(a and b).compensate()` reaches registrations on both A and B.
+A handler returning `a and b` declares one **corrective handle**.
+Observe its own outcome without recursively expanding the join (6.4).
+
 At the start of the call, request best-effort cancellation of all pending
 targets in one durable step (6.8). Withdraw any targets still waiting
 for a dispatch slot before the next refill (8.3). Their handlers never
@@ -1956,8 +2026,8 @@ run because they produced no effect. Start correcting known successes
 immediately. A dispatch limit inside a handler cannot delay cancellation
 of other targets (6.7). Observe each remaining target independently.
 A late success becomes eligible as soon as it resolves, even while other
-cancellation requests are outstanding. Only completion of the call requires
-every outcome (6.4).
+cancellation requests are outstanding. Completion of the call requires
+each targeted outcome and each declared correction outcome (6.4).
 
 ```relang
 fn bookTrip(trip: Trip): !Booking {
@@ -2076,22 +2146,20 @@ can group those actions using ordinary `concurrency(n)` (8.2–8.5).
 
 ```relang statements
 let booking = reservePackage(trip).compensateWith {
-    let flight = cancelFlight(it.flightId)
-    let hotel = cancelHotel(it.hotelId)
-    let car = cancelCar(it.carId)
-
-    [flight, hotel, car].concurrency(2)
-    flight and hotel and car
+    [
+        cancelFlight(it.flightId),
+        cancelHotel(it.hotelId),
+        cancelCar(it.carId)
+    ].concurrency(2)
 }
 ```
 
-Here `reservePackage` returns a booking handle. Each cancellation
-returns a fresh `*Unit` without suspending. Registration alone starts
-no cancellation. When the handler runs, it limits
-dispatch to two actions for this booking. Flight and hotel are admitted
-first. The car can start when a slot opens. The final `and` yields the
-correction handle and retains its ordinary fail-fast behavior (4.1).
-The list returned by `concurrency` is discarded.
+Each cancellation returns a fresh `*Unit` without suspending.
+`concurrency(2)` returns the same list, so the handler declares three
+independent corrections. Flight and hotel are admitted first. If hotel
+fails, its slot becomes available for the car. The call still waits
+for flight and car. If all three fail, the list of errors follows
+flight, hotel, car order (6.4).
 
 **Scope.** Each invocation creates its own group. Two bookings using
 this handler can have four corrective actions active between them.
@@ -2146,10 +2214,12 @@ is recorded. Issuing another refund after restart could credit the same
 charge twice.
 
 **Decision.** Persist the handler association, its immutable captures
-and the forward identity. Record whether each handler has yielded a
-correction handle. Only the enclosing compensation call has a resumable
-continuation (9.3). For a creation with an attached handler, commit the
-registration with the forward intent before dispatch. Registration on an
+and the forward identity. Distinguish a handler awaiting invocation
+from one that returned an empty list. Save the ordered identities of
+the returned handles, preserving each composite as one correction.
+Only the enclosing compensation call has a resumable continuation (9.3).
+For a creation with an attached handler, commit the registration with
+the forward intent before dispatch. Registration on an
 existing handle cannot retroactively protect an earlier dispatch.
 
 **Starting compensation.** Atomically record the compensation request,
@@ -2163,7 +2233,7 @@ Preserve the following across suspension and recovery.
 1. The current call and its continuation, graph edges, selection decisions, protected winners,
    original failure if supplied and source order.
 2. Each target's cancellation status, eligibility, handler invocation and
-   corrective operation identities. Commit corrective intents with the
+   ordered correction IDs. Commit corrective intents with the
    continuation before sending. Save any dispatch groups created inside
    the handler with the ordinary action reservations (8.3, 8.5).
 3. Resolved corrections and accumulated failures. Reuse an existing
@@ -2171,7 +2241,7 @@ Preserve the following across suspension and recovery.
    previously recorded failure. Resume unfinished work under the same ID.
 
 **Recovery.** Apply the [delivery rules](relang-spec-v0.1-canonique.md#92-recovery-by-operation)
-to both the forward action and its correction. A timeout alone cannot
+to the forward action and each correction. A timeout alone cannot
 establish that a charge or refund did not happen. While delivery remains
 uncertain, `Suspended(OutcomeUnknown)` blocks workflow progress. A new
 physical attempt requires the usual evidence or safe repetition guarantee
@@ -2182,7 +2252,10 @@ An explicit call can suspend before the function returns. Host
 cancellation and a local panic retain their terminal rules (3c.5, 6.2).
 Reconcile outstanding evidence without reopening the execution.
 
-**Why.** Identity deduplication gives one logical correction per target.
+**Why.** Repeated visits to the same registration share a logical invocation.
+Restore its declared corrections under their own identities. A repeated
+reference to one correction in that list uses its first position for
+error ordering and contributes at most one error for the target.
 Physical delivery still depends on the provider. A resumed worker must
 distinguish a saved result from an uncertain send.
 
@@ -2206,7 +2279,7 @@ alias.createdAt == request.createdAt        // true
 **Decision.** Give every logical operation, including each composite, its own
 unique immutable `id` and immutable `createdAt`. Preserve both across checkpoints
 and recovery. Parameters, annotations, aliases and collection extraction keep
-the same access. `compensateWith` preserves both fields. The corrective
+the same access. `compensateWith` preserves both fields. Each corrective
 operation has its own identity so a refund can be traced separately from
 the charge (6.4, 6.8).
 
@@ -2322,8 +2395,10 @@ Keeping only metadata would force callers to retrieve out-of-band diagnostics.
 **Compensation.** If the caller passes this `AndFailed` to `compensate`,
 a successful correction returns the same tree. A failed correction adds
 a `CompensationFailed` wrapper (6.4). Its `original` holds the entire
-tree. Each corrective failure has its own cause tree. Appending those
-failures to `OrFailed.causes` would change the recorded race outcome.
+tree. Each failed handle returned by a handler contributes its own
+cause tree. A corrective `and` still supplies only its decisive cause.
+Appending those failures to `OrFailed.causes` would change the recorded
+race outcome.
 
 ## 8. Collection concurrency
 
@@ -3114,7 +3189,7 @@ corrective work. Report violations as compile-time errors.
 | Create actions, configure dispatch or spawn a named child | Yes | No | Yes |
 | Suspend directly or through an inline helper | Yes | No | No |
 | `return` or `catch return` targeting the defining `fn` | Yes | No | No |
-| Normal result | Determined by the collection operation | `Bool` | A corrective awaitable `*U` |
+| Normal result | Determined by the collection operation | `Bool` | One corrective handle `*U` or a list `[*U]` |
 
 The immediate column describes an ordinary call site. A nested traversal
 inherits all restrictions of its enclosing callback (9.2). For example,
@@ -3141,8 +3216,10 @@ predicate discarded its handle and never suspended.
 
 **Compensation.** Check the handler against the successful payload type
 at registration (6.3). It may inspect state, queue corrective actions
-and configure their dispatch. It must yield an awaitable. For a correction
-that needs to wait between steps, return a named child's handle.
+and configure their dispatch. It must yield a handle or a list of
+handles. A `map` returning corrective handles is valid. An `await`
+inside that `map` is a compile-time error. For a correction that needs
+to wait between steps, return a named child's handle.
 
 ```relang program
 fn cancelBooking(id: String): !Unit {
@@ -3336,7 +3413,9 @@ prevents transfer across an execution boundary.
 **Compensation.** Widening `[stock, payment, shipment]` in 6.7 preserves
 each registration. A handler attached before widening still receives its
 original success type. The list stores handles and can reverse their
-effects without extracting a common payload.
+effects without extracting a common payload. The same proposed widening
+allows a handler to return `[a and b, c]` when the join and C have
+different result types. Each remains one correction (6.4).
 
 **Why.** Wrapping each branch in a distinct record would add work just to
 identify a winner. Erasing to `Any` would lose exhaustiveness. Widening keeps
@@ -3872,7 +3951,8 @@ and inferred collection types. Preserve readable source without an editor.
 | `catch return` inside a function returning only `User` | Point to `return`. Explain that the function would return a failure. Suggest a local fallback or changing the signature to `!User`. |
 | `result catch return default` | Point to `default`. Use `catch default` to continue with that value or `catch { f -> return default }` to exit with it. |
 | `await group catch return` with a compensable sibling | Warn at the return and point to the registration. Show `catch { f -> return group.compensate(f) }` for review. |
-| `task.compensateWith { await undo(it.id) }` | Explain that the handler must yield a handle without suspending. Show `{ undo(it.id) }` for an action or a named child for a multi-step correction (9.3). |
+| `task.compensateWith { await undo(it.id) }` | Reject suspension. Show `{ undo(it.id) }` for an action, a list of handles for independent corrections, or a named child for a multi-step correction (9.3). |
+| `compensateWith { a and b }` or `compensateWith { [a and b] }` | Warn that the join can finish at the first failure. Suggest `{ [a, b] }` to wait for both outcomes. Keep the join legal and avoid automatic rewrites (6.4). |
 | `result!` with `result: !User` | Point to the postfix `!`. It requires an optional. Suggest `result catch return` to propagate failure or `result catch fallback` to recover locally. |
 | `task catch fallback` with `task: *User` | Explain that the handle has no failure alternative. Show `await task catch fallback` to handle its outcome. |
 | `await a catch return catch await b` | Point to the second `catch`. Show `await a catch await b catch return` to propagate only after both operations fail. |
@@ -3987,8 +4067,8 @@ requires separate implementation and conformance testing.
 | 5.2 | §5.1 | None |
 | 6.1 | §6.7 | None |
 | 6.2 | §6.7, §6.10, §9.1–9.2 | Dispatch, recovery and build retention after successful closure (13.2, 14.2) |
-| 6.3 | §5.2, §6.9–6.10, §9.1 | Overlapping registrations |
-| 6.4 | §6.9, §7.1, [failures §4.9](relang-failures-proposal.md#49-compensation-failures) | None |
+| 6.3 | §5.2, §6.9–6.10, §9.1 | Mixed correction lists (10.3), overlapping registrations |
+| 6.4 | §6.9, §7.1, [failures §4.9](relang-failures-proposal.md#49-compensation-failures) | Diagnostic presentation (15.2) |
 | 6.5 | §6.9, §6.10, §9.1 | Late child effects after a spawn timeout |
 | 6.6 | §6.4, §6.9 | Calls before resolution or on a non-race handle, protection inside a winning selection |
 | 6.7 | §6.9–6.10, §10.1, §12 | Heterogeneous handle lists (10.3). Shared limits across handlers are deferred. |
@@ -4074,6 +4154,9 @@ who reconciles its effects without changing the parent handle's outcome.
 | Parse both optional navigation spellings and the former `await t!` | Confirm grouping by syntax before checking types. | 3a, 3c.2.6, 12.2 |
 | Register a correction, alias its handle and pass it to an inline helper | Registration keeps the ID. Either alias can request the same correction. Passing the handle to a child fails type checking. | 6.1, 6.3, 6.8, 7.1 |
 | Compare `catch return` with `catch { f -> return group.compensate(f) }` after an `and` failure in an inline helper | Only the explicit call requests cancellation of pending registered targets. Correct a late success immediately while another target is pending. Return the original `AndFailed` if corrections succeed. | 3b.3, 4.5, 6.4–6.5, 15.2 |
+| Return `[flight, hotel]` from one handler and fail hotel first | Wait for flight. If it fails, report both failures with the same forward ID in list order. Restore the outstanding handle and the earlier error across a crash. | 6.3–6.4, 6.8 |
+| Return `flight and hotel` or `[flight and hotel]` | Warn for either spelling. Preserve the single `AndFailed` and its decisive cause. A late sibling failure leaves the aggregate unchanged. | 6.4, 7.3, 15.2 |
+| Return an empty mapped list, a repeated handle or a race from a handler | An empty list is complete. A repeated handle causes one logical correction. One successful alternative satisfies the race. | 6.3–6.4, 6.8 |
 | Fail two independent corrections in reverse order while a third succeeds late | Wait for all three. Keep the original failure, both forward IDs and both causes in source order. Also test the overload without an original. | 6.4–6.5, 7.3, 11.1, 13.3 |
 | Compensate losers of `(flight and hotelA) or (flight and hotelB)`, then the whole race | Exclude the shared flight and winning hotel from cancellation and correction on the first call. Reverse each successful booking once across both calls. | 4.7, 6.5–6.6 |
 | Let `package` win after only the flight succeeds in `(flight and hotel) or package` | Reach the successful flight inside the failed join. Preserve the package during loser compensation. | 6.5–6.6, 7.2 |

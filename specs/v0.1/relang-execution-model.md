@@ -151,7 +151,7 @@ code again.
 | `wait` / `earliest` | Restore direct winners, distinct inputs, first positions, count, predicate captures and ordered acceptances. Recheck unaccepted candidates on the next event. Distinguish undecided, `none`, `[]` and selected IDs. |
 | `await` after selection | Resume collection of the same handles. Preserve acceptance order, successes and per-item failures even when completions arrive in reverse order. |
 | `catch` | Restore the selected fallback, original failure if bound and any partial expression. Reuse an existing backup request. |
-| Compensation | Restore target and protected IDs, cancellation requests, handlers, correction identities and accumulated errors. Reconcile uncertain sends before another attempt. |
+| Compensation | Restore target and protected IDs, cancellation requests, handlers, each handler’s ordered correction IDs and accumulated errors. Reconcile uncertain sends before another attempt. |
 
 Recovery cost depends on live state, pending work and the storage engine.
 Restoring a snapshot avoids executing the entire workflow history. It

@@ -60,10 +60,11 @@ OUT:
 8. Read status locally. Preserve live observations at the next suspension.
 9. Implement [explicit compensation](../relang-spec-v0.1-canonique.md#69-explicit-compensation).
    - Check the [deferred callback contracts](../design-decisions.md#adr-93--check-effects-through-helpers-and-captured-values) through inline helpers, fallbacks and nested traversals. Both callbacks require immutable captures and must finish without suspension. Only a compensation handler may enqueue work.
+   - Accept `*U` or `[*U]` as the handler result. Preserve the receiver's type. Observe each returned correction directly. Warn about known fail-fast joins in either form, without expanding them or rejecting them.
    - Register on the original identity. Atomically request cancellation of pending registered targets.
    - Protect shared winners for loser-only requests. Correct successes in parallel as they resolve.
    - Reject a concurrency argument on compensation calls during signature checking. Allow `concurrency(n)` inside a handler on the actions it creates. Persist each ordinary dispatch group independently.
-   - Respect explicit sequencing and stable error ordering. Persist all progress.
+   - Persist ordered corrective handles per target, including an empty result. Order errors by forward target and then by first list position. Preserve explicit sequencing.
 
 ## Explicit Error Management and DevEx Tasks
 
@@ -97,6 +98,7 @@ OUT:
 - Compare `!T?`, `!*T`, `*!T` and explicit unions. Test returning a failure, local recovery, successful absence and a panic bypassing `catch`.
 - Compare `wait h` and `await h` for primitives, nested joins, races and selections. Restore a selection of pending requests, then collect a late success and an item failure in acceptance order.
 - Verify that `catch return` exits the enclosing function with the original failure and never starts compensation. Restore a suspended fallback without starting it again.
+- Compare `[a, b]`, `a and b` and `[a and b]` as handler results. Expect a warning for the two joins. Check a helper returning a join and a primitive returning a product. Test empty lists, repeated aliases, an `or` with a successful fallback and a mapped list with `concurrency(2)`.
 - Exercise failed joins, shared winners, aliases, late successes and nested errors in the [restart scenarios](Governance/03-golden-resume-tests.md).
 
 - Panic on absent unwrap, failed `as` conversion, invalid list access and [integer arithmetic errors](../relang-operators-proposal.md#integer-boundaries). Check that each safe form returns `none` and still evaluates every operand.

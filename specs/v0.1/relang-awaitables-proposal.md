@@ -231,19 +231,21 @@ If A wins, protect the shared flight and hotel A. Request cancellation of a pend
 
 For a failed join, suppose the car fails at 100 ms while flight and hotel are pending. Calling `group.compensate(f)` requests both cancellations at entry. If the hotel succeeds at 300 ms, start its correction immediately. If the flight fails at 500 ms, skip its handler. Once the hotel correction succeeds, return the original join failure. A failed correction instead yields [`CompensationFailed`](relang-failures-proposal.md#49-compensation-failures).
 
-### 6.2 Limiting actions within one correction
+### 6.2 Limiting actions within one handler
 
 ```relang statements
 let booking = reservePackage(trip).compensateWith {
-    let flight = cancelFlight(it.flightId)
-    let hotel = cancelHotel(it.hotelId)
-    let car = cancelCar(it.carId)
-    [flight, hotel, car].concurrency(2)
-    flight and hotel and car
+    [
+        cancelFlight(it.flightId),
+        cancelHotel(it.hotelId),
+        cancelCar(it.carId)
+    ].concurrency(2)
 }
 ```
 
-When the handler runs, up to two of its three actions can be active at once. The last expression returns the join handle. As usual, `and` fails on the first failure. The other actions can still be pending at that point.
+The handler returns three handles. At most two cancellations can be active at once. If the hotel cancellation fails first, the car can still start. Compensation waits for all three and reports failures in list order.
+
+A handler can also return a single handle. Returning `flight and hotel` or `[flight and hotel]` declares one fail-fast join. The compiler warns that only its decisive failure reaches compensation. Return `[flight, hotel]` to collect both outcomes. This differs from `(flight and hotel).compensate()`, which traverses the original bookings to find both registrations. See [ADR 6.4](design-decisions.md#adr-64--preserve-the-original-failure-when-compensating).
 
 A separate booking has its own group. A limit on the original bookings does not constrain the corrective actions. For a list of bookings, call `bookings.compensate()` to begin cancellation and compensation immediately. Waiting for `await bookings` first would delay both until all the bookings settle. Use [separate calls](relang-spec-v0.1-canonique.md#69-explicit-compensation) for strict sequencing.
 

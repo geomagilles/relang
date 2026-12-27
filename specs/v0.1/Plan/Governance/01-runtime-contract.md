@@ -65,9 +65,9 @@ format must preserve their meaning across serialization.
    intent. Persist the handler reference, required values and operation ID.
    At compensation entry commit the target set, winner exclusions, source
    order, original failure and all required cancellation requests together.
-   Preserve per-target progress, corrective intent IDs and results. Store
+   Preserve per-target progress, ordered corrective handle IDs and results. Store
    groups created inside a handler with ordinary dispatch state (item 3).
-   Aliases and restarts reuse the same correction.
+   Aliases and restarts reuse the returned handles, including a recorded empty list.
    Never invoke an unused registration on closure.
 5. Keep operational attempt telemetry separate. A runtime report uses
    `failureId = failure.meta.id`. Dropping that report must leave matching,

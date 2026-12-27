@@ -16,7 +16,7 @@ your conclusions. Assess the writing of the ADRs separately.
 
 ## Review in three passes
 
-The current record spans about 31,500 words and 73 ADRs. Work through every
+The current record spans about 32,300 words and 73 ADRs. Work through every
 batch below before delivering one consolidated review. Do not pause for approval
 between batches or turn each batch into a separate report.
 
@@ -229,7 +229,9 @@ Reuse examples across sections to avoid repetition.
     fail two corrections out of order. Check the original failure, target IDs
     and recovery after a crash during a refund. Compare `catch return` with
     explicit compensation. Trace two handlers that each limit their own
-    corrective actions and check which limits survive a restart.
+    corrective actions and check which limits survive a restart. Compare
+    a handler returning `[a, b]` with one returning `[a and b]`. Explain
+    the warning and which late failures the caller can observe.
 
 ## Return a prioritized review
 

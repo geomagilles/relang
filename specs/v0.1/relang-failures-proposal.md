@@ -411,15 +411,25 @@ introduces the wrapper in §4.4.
 ### 4.9 Compensation failures
 
 An explicit [compensation call](relang-spec-v0.1-canonique.md#69-explicit-compensation)
-waits for every required correction. A failed or effectively canceled forward
+waits for every correction declared by the handlers. For each target,
+observe the single returned awaitable or each distinct handle in its
+returned list. A failed or effectively canceled forward
 operation contributes no correction error. If no correction fails, return
 the exact original failure when supplied, otherwise `unit`.
 
 On one or more errors, create a fresh `CompensationFailed`. Its `original`
 holds the supplied failure, or `none` for `compensate()` and `compensateLosers()`.
-List errors in source order regardless of completion order. Each `operationId`
-names the forward effect. Its `cause` keeps the corrective operation's
-complete failure, including its own metadata and nested causes.
+Order errors by forward target in source order, then by the first
+position of each failed handle in the returned list. Several entries can
+name the same forward `operationId`. Each `cause` preserves the failure
+of the returned handle, including its own metadata and nested causes.
+
+For example, returning `[refund, release]` from one handler preserves
+both errors if both fail. Returning `[refund and release]` declares one
+join. Its `AndFailed` holds only the decisive cause even if the sibling
+later fails. The compiler warns about known corrective joins. The
+developer chooses which handles to expose independently. See
+[ADR 6.4](design-decisions.md#adr-64--preserve-the-original-failure-when-compensating).
 
 ```relang statements
 let next = payment.compensate(failure)
