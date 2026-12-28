@@ -47,6 +47,11 @@ final class SnapshotCodec {
         obj.addProperty("lifecycle", h.getLifecycle());
         obj.addProperty("continuationHash", HexFormat.of().formatHex(h.getContinuationHash().toByteArray()));
         if (h.hasParentExecutionId()) obj.addProperty("parentExecutionId", h.getParentExecutionId());
+        if (h.hasStartEntry()) obj.addProperty("startEntry", h.getStartEntry());
+        if (h.hasStartArguments()) obj.addProperty("startArguments", h.getStartArguments());
+        var blockers = new JsonArray();
+        h.getHostBlockersList().forEach(blockers::add);
+        obj.add("hostBlockers", blockers);
         return obj;
     }
 
@@ -54,11 +59,11 @@ final class SnapshotCodec {
         // Gson's getAsInt truncates fractional and overflowing numbers before the checksum check.
         var version = obj.get("snapshotVersion");
         if (version == null || !version.isJsonPrimitive() || !version.getAsJsonPrimitive().isNumber()
-                || !"1".equals(version.getAsString())) {
+                || !Integer.toString(ResumableState.SNAPSHOT_VERSION).equals(version.getAsString())) {
             throw new SnapshotException(null, "Unsupported snapshot version");
         }
         var h = SnapshotHeader.newBuilder()
-                .setSnapshotVersion(1)
+                .setSnapshotVersion(ResumableState.SNAPSHOT_VERSION)
                 .setBackend(obj.get("backend").getAsString())
                 .setFrameLayout(obj.get("frameLayout").getAsString())
                 .setCodeVersion(obj.get("codeVersion").getAsString())
@@ -70,6 +75,11 @@ final class SnapshotCodec {
                 .setLifecycle(obj.get("lifecycle").getAsString())
                 .setContinuationHash(ByteString.copyFrom(HexFormat.of().parseHex(obj.get("continuationHash").getAsString())));
         if (obj.has("parentExecutionId")) h.setParentExecutionId(obj.get("parentExecutionId").getAsString());
+        if (obj.has("startEntry")) h.setStartEntry(obj.get("startEntry").getAsString());
+        if (obj.has("startArguments")) h.setStartArguments(obj.get("startArguments").getAsString());
+        if (obj.has("hostBlockers")) {
+            for (var blocker : obj.getAsJsonArray("hostBlockers")) h.addHostBlockers(blocker.getAsString());
+        }
         return h.build();
     }
 

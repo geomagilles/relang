@@ -95,7 +95,7 @@ public final class BytecodeProgram {
                 run.maxDepth = context.getEnv().getOptions().get(ReLang.MAX_CONTINUATION_DEPTH);
                 run.bindings = context.bindings();
                 run.entry = entry;
-                var result = state == null ? run.start(arguments) : run.resume(state);
+                var result = state == null ? run.start(arguments) : run.resume(state, arguments);
                 if (result instanceof ContinuationResult) {
                     result = run.capture(result, state == null ? new ResumableState() : state);
                 }
@@ -217,11 +217,18 @@ public final class BytecodeProgram {
     }
 
     Object resume(ResumableState state) {
+        return resume(state, List.of());
+    }
+
+    private Object resume(ResumableState state, List<Object> arguments) {
         if (actions == null) {
             if (state.getSourceHash() == null) throw new IllegalArgumentException("Missing source hash");
             state.verifyModule(sourceHash, bindings);
-            validateStack(state);
+            if (!state.starting()) validateStack(state);
             state.validate();
+            if (state.hostBlocked()) return state;
+            // A durable start has no frames. Its checked arguments are pinned by the source envelope.
+            if (state.starting()) return start(arguments);
         }
         if (state.closed()) throw new IllegalArgumentException("Execution already closed");
         if (handles.blocked()) return state;

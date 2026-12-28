@@ -53,7 +53,14 @@ ready reply, or the one selected by `next OPERATION_ID`, then commits its remova
 new state and commands. The example returns 705 in either [delivery order](../../conformance/events/queued/scenario.json).
 `-Drelang.nowMillis=0` on the Java command line fixes the clock for repeatable tests.
 
-Use `resume` for an explicit `checkpoint`. When no handler is available, `next` returns the
+Use `create` with the same arguments as `start` to commit a checked entry
+before running any code. Use `describe` for a payload-free JSON summary.
+Restrict `status` and the other raw command outputs to trusted callers.
+Use `cancel` to close a running or suspended owner and fence sends. A late
+reply can still settle work. Use `resume` for a ready start or explicit `checkpoint`.
+A pending wait or host blocker stays suspended. The Java API accepts initial
+blockers in `create`. Call `setBlockers` to replace them after policy review.
+A resource limit cannot be cleared in this step host. When no handler is available, `next` returns the
 unchanged response. Selecting an unavailable operation while waiting fails without advancing.
 After successful completion, `next` can still deliver a surviving command. A late reply
 updates operation evidence while the result stays fixed. A failed result blocks new sends. Only use trusted libraries and local stores. This host provides no external
@@ -161,8 +168,8 @@ separate from [worker snapshots](../../relang-core/README.md#durable-execution).
   before the first start if it differs from the runtime identity. Modules bind the entire imported source closure, selected module, function and argument contract to the artifact digest. They include source references and structured loops for the instrumented bytecode. The loader
   rejects earlier module formats before reading the instructions. Recompile source for new runs.
 - [StepState](../../relang-core/src/main/proto/step.proto) binds the execution ID, operation counter
-  and continuation or terminal result to the module digest. Keep the original module for each execution.
-- [`ReLang-runner/3`](../../development/decisions/005-event-commit.md) stores
+  and checked start, continuation or terminal outcome to the module digest. Keep the original module for each execution.
+- [`ReLang-runner/4`](../../development/decisions/006-execution-lifecycle.md) stores
   the execution ID, original and last-used runtime identities, module digest,
   snapshot format, language identity, action signatures, code version and
   checksummed journal containing the response, inbox, publication status, writer and revision. Supply a stable versioned action manifest with
@@ -223,7 +230,7 @@ stays in a function frame across waits. The [immediate consumer](examples/consum
 
 Run `./gradlew :relang-native:runnerTest` from the repository root for current
 recovery checks. The [historical recovery matrix](qualification/README.md)
-uses archived runner/1 builds. It cannot qualify runner/3. The [unified measurements](UNIFIED.md) cover
+uses archived runner/1 builds. It cannot qualify runner/4. The [unified measurements](UNIFIED.md) cover
 startup, module loading, body lifetime and 1,000 sequential events through the public
 step ABI. The [compatibility RFC](../../specs/v0.1/contracts/10-runtime-compatibility.md)
 defines the proposed release gate and rollback procedure.

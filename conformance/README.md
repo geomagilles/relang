@@ -77,7 +77,9 @@ unknown actions and missing reply orders fail verification.
 The JVM launcher, native interpreter and compiled program each submit one
 binary `StepRequest` per process. Every `StepResponse` must match the JVM API
 including state, command order, operation IDs and result. The next process
-receives the previous response's state. The worker and
+receives the previous response's state. Each launcher also exercises a blocked
+start, policy repair, wait, cancellation, repeated cancellation and late reply.
+The [identity case](events/identity) checks the root identity across a reply. The worker and
 [CheckReference](../experiments/native-runtime/tests/CheckReference.java)
 use the same schedules. See [queued](events/queued) for both orders of the
 two initial replies and the final result 705.

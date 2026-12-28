@@ -2,7 +2,7 @@
 
 The same program can use different persistence protocols depending on its host.
 
-## Worker snapshot version 1
+## Worker snapshot version 2
 
 The file launcher, compiled executable and `DurableWorker` use a worker snapshot.
 JSON and Protobuf encode the same logical state. The file extension has no effect on the
@@ -11,6 +11,8 @@ chosen encoding. See the [launcher options](reference-cli.md).
 | Data | Purpose |
 | --- | --- |
 | Format version, source digest, code version and backend | Reject incompatible execution before entering the program |
+| Execution ID, UTC creation time and optional parent ID | Keep the same identity after restart |
+| Named start record and host blockers | Retain checked arguments when the first transition cannot run |
 | Continuation frames, site IDs and typed live slots | Resume suspended calls with their earlier operands |
 | Awaitable table, operation history and signals | Preserve outcomes, pending work and delivery information |
 | Closed state and terminal result | Return a completed execution's result on subsequent loads |
@@ -18,6 +20,32 @@ chosen encoding. See the [launcher options](reference-cli.md).
 Keep the exact source, runtime build and host bindings. Protect snapshots like application data.
 A snapshot can include provider inputs and outcomes. Use the store's commit API for updates.
 Manual edits can invalidate the saved state.
+
+## Execution identity
+
+A root can read its identifier as `self.id`, its creation time as `self.createdAt`
+and its absent parent as `self.parentId`. The time is a UTC timestamp. It stays
+fixed when the host supplies a new clock on resume.
+
+This single-file step module receives the integer 7. The first resume leaves
+the wait pending. The reply to command 0 lets the function return its owner's ID.
+
+```relang
+// Step module: orders.notify [7]
+fn notify(n: Int): String {
+    let reply = await dispatch("echo", n);
+    return self.id;
+}
+// Event: 100 start echo(7) wait=0
+// Event: 200 resume wait=0
+// Event: 300 0=7 result=job-1
+```
+
+Use the host's `describe` operation to inspect the code version, suspension
+reasons, wait IDs, committed decisions and outstanding work. A host blocker
+can suspend a start with no wait ID. A pending wait can coexist with a blocker.
+Cancellation fixes the owner's outcome and prevents further sends. A late reply
+can still update the operation history.
 
 ## Step protocol
 

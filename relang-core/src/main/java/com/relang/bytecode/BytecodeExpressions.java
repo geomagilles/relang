@@ -59,6 +59,7 @@ final class BytecodeExpressions {
 
     private static void count(int[] refs, Op op) {
         switch (op) {
+            case ExecutionField field -> refs[field.target().index()]++;
             case Constant c -> refs[c.target().index()]++;
             case Copy c -> {
                 refs[c.target().index()]++;

@@ -216,6 +216,11 @@ final class TypeDiagnostics {
         );
     }
 
+    static Spec unknownExecutionField(String fieldName) {
+        return new Spec(DiagnosticCodes.TYPE_UNKNOWN_FIELD, "Unknown execution field '" + fieldName + "'",
+                "Use `self.id`, `self.parentId` or `self.createdAt`.");
+    }
+
     static Spec unknownFieldInType(String fieldName, String typeName) {
         return new Spec(
                 DiagnosticCodes.TYPE_UNKNOWN_FIELD,

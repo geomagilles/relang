@@ -89,6 +89,17 @@ public final class ModuleLaunch {
         return Source.newBuilder("relang", text, name).uri(URI.create("relang-entry:/" + name)).buildLiteral();
     }
 
+    /** Public code identity covers the closure and selector. Private launch data stays in the recovery hash. */
+    public static String codeDigest(Source source) {
+        var text = source.getCharacters().toString();
+        if ("relang-entry".equals(source.getURI().getScheme())) {
+            int marker = text.lastIndexOf("\n// ");
+            if (marker < 0 || text.lastIndexOf(' ') <= marker + 4) throw new IllegalArgumentException("Invalid entry");
+            text = text.substring(0, text.lastIndexOf(' '));
+        }
+        return ResumableState.computeSourceHash(text);
+    }
+
     public static Prepared decode(String text) {
         var marker = text.lastIndexOf("\n// ");
         if (marker < 0) throw new IllegalArgumentException("Missing module entry");

@@ -1,10 +1,15 @@
 package com.relang.nodes;
 
+import com.google.gson.JsonParser;
+import com.relang.module.ModuleBundle;
+import com.relang.module.ModuleLaunch;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -48,6 +53,74 @@ public final class DurableWorker {
         this(store, source, ResumableState.DEFAULT_BINDINGS, System::currentTimeMillis, ignored -> {});
     }
 
+    /** Admit a named root before the first workflow transition. */
+    public static String start(CheckpointStore store, ModuleBundle bundle, String entry, String argsJson,
+                               HostBlocker... blockers) throws IOException {
+        // Validate the original text first, including duplicate fields and inactive signature alternatives.
+        ModuleLaunch.prepare(bundle, entry, argsJson);
+        var arguments = JsonParser.parseString(argsJson).toString();
+        var launch = ModuleLaunch.resumeSource(bundle, entry, arguments);
+        var root = new ResumableState();
+        root.start(ResumableState.computeSourceHash(launch.getCharacters().toString()), entry, arguments, new AwaitableTable());
+        root.hostBlockers(Arrays.stream(blockers).map(Enum::name).distinct().toList());
+        return store.commit(null, root).executionId();
+    }
+
+    /** Rebind only to the same module closure. The caller cannot replace the entry or its arguments. */
+    public static DurableWorker open(CheckpointStore store, ModuleBundle bundle) throws IOException {
+        var current = store.read();
+        var header = current.state().header();
+        if (!header.hasStartEntry()) throw new IllegalArgumentException("Expected a named root");
+        var launch = ModuleLaunch.resumeSource(bundle, header.getStartEntry(), header.getStartArguments());
+        var worker = new DurableWorker(store, launch);
+        worker.verify(current);
+        return worker;
+    }
+
+    private Loaded target(String id) throws IOException {
+        var current = load();
+        if (!current.revision().executionId().equals(id)) throw new IllegalArgumentException("Unknown execution");
+        return current;
+    }
+
+    public ExecutionDescription describe(String id) throws IOException {
+        var current = target(id);
+        var version = ResumableState.codeVersion(ModuleLaunch.codeDigest(source), bindings);
+        return ExecutionDescription.from(current.state(), version);
+    }
+
+    /** Manual resume delivers no event. A still-pending wait must remain pending. */
+    public Loaded resume(String id) throws IOException {
+        var current = target(id);
+        var state = current.state();
+        if (state.getAwaitedHandleId() != null && state.getAwaitableTable().get(state.getAwaitedHandleId()).isPending()) {
+            return current;
+        }
+        return run(current);
+    }
+
+    public enum HostBlocker { ResourceLimit, InvalidPolicy }
+
+    /** Reject a transition before admission, retaining the last committed continuation or start. */
+    public Loaded suspend(String id, HostBlocker blocker) throws IOException {
+        return setBlocker(target(id), blocker, true);
+    }
+
+    /** The host has revalidated the repaired policy. A separate resume is required. */
+    public Loaded revalidatePolicy(String id) throws IOException {
+        return setBlocker(target(id), HostBlocker.InvalidPolicy, false);
+    }
+
+    private Loaded setBlocker(Loaded current, HostBlocker blocker, boolean add) throws IOException {
+        var state = current.state();
+        var reasons = new ArrayList<>(state.header().getHostBlockersList());
+        if (state.closed() || reasons.contains(blocker.name()) == add) return current;
+        if (add) reasons.add(blocker.name());
+        else reasons.remove(blocker.name());
+        state.hostBlockers(reasons);
+        return transition(current, false, Boundary.BEFORE_CONTINUATION, Boundary.AFTER_CONTINUATION);
+    }
+
     public Loaded load() throws IOException {
         return verify(store.read());
     }
@@ -76,7 +149,7 @@ public final class DurableWorker {
         if (previous != null) {
             verify(previous);
             var old = verify(current).state();
-            if (old.closed()) return current;
+            if (old.closed() || old.hostBlocked()) return current;
             var table = old.getAwaitableTable();
             if (old.getAwaitedHandleId() != null && table.get(old.getAwaitedHandleId()).isPending()) {
                 if (!table.matchSignal() && !table.fireDue()) return current;
@@ -91,12 +164,13 @@ public final class DurableWorker {
         var old = previous == null ? null : previous.state();
         var table = old == null ? new AwaitableTable() : old.getAwaitableTable();
         table.manage(clock);
+        if (old == null) table.createdAt(table.now());
         int count = table.getAll().size();
         try (var context = builder.allowAllAccess(true).build()) {
             var session = new DurableSession(table, bindings);
             var host = context.getPolyglotBindings();
             host.putMember("durableSession", session);
-            if (old != null) host.putMember("resumeState", new SuspendedResult(old));
+            if (old != null && !old.starting()) host.putMember("resumeState", new SuspendedResult(old));
             var value = context.eval(source);
             if (session.result() != null) {
                 var terminal = new ResumableState();
@@ -106,6 +180,10 @@ public final class DurableWorker {
                 return commit(previous, terminal, Boundary.BEFORE_TERMINAL, Boundary.AFTER_TERMINAL);
             }
             SuspendedResult suspended = value.asHostObject();
+            if (old != null && old.starting()) {
+                // Initial execution has no resume frames. Attach its new continuation to the durable root.
+                suspended.state().capture(old.getSourceHash(), bindings, old.header(), table, null);
+            }
             boolean created = count != table.getAll().size();
             return commit(previous, suspended.state(),
                     created ? Boundary.BEFORE_CREATION : Boundary.BEFORE_CONTINUATION,
@@ -117,7 +195,7 @@ public final class DurableWorker {
         var state = loaded.state();
         var table = state.getAwaitableTable();
         var awaited = state.getAwaitedHandleId();
-        if (state.closed() || awaited == null || table.get(awaited).isPending() || table.blocked()) {
+        if (state.closed() || state.hostBlocked() || awaited == null || table.get(awaited).isPending() || table.blocked()) {
             return transition(loaded, false, Boundary.BEFORE_RESOLUTION, Boundary.AFTER_RESOLUTION);
         }
         // No resolution-only snapshot when the event wakes the continuation.
@@ -135,8 +213,15 @@ public final class DurableWorker {
         return resolved(loaded, contextBuilder());
     }
 
+    public Loaded signal(String executionId, String id, String type, Object value) throws IOException {
+        return signal(target(executionId), id, type, value);
+    }
+
     public Loaded signal(String id, String type, Object value) throws IOException {
-        var loaded = load();
+        return signal(load(), id, type, value);
+    }
+
+    private Loaded signal(Loaded loaded, String id, String type, Object value) throws IOException {
         var table = loaded.state().getAwaitableTable();
         if (loaded.state().closed() && table.signals().stream().noneMatch(s -> s.id().equals(id))) {
             throw new IllegalStateException("Execution closed");
@@ -172,8 +257,11 @@ public final class DurableWorker {
         return resolved(loaded, contextBuilder());
     }
 
-    public Loaded cancel() throws IOException {
-        var loaded = load();
+    public Loaded cancel(String id) throws IOException { return cancel(target(id)); }
+
+    public Loaded cancel() throws IOException { return cancel(load()); }
+
+    private Loaded cancel(Loaded loaded) throws IOException {
         if (loaded.state().closed()) return loaded;
         loaded.state().getAwaitableTable().close(true);
         return transition(loaded, true, Boundary.BEFORE_TERMINAL, Boundary.AFTER_TERMINAL);
@@ -181,6 +269,7 @@ public final class DurableWorker {
 
     public Loaded dispatch(String id, Provider provider) throws IOException {
         var loaded = load();
+        if (loaded.state().hostBlocked()) throw new IllegalStateException("Execution suspended by host");
         var handle = pending(loaded, id);
         var op = handle.operation();
         if (!loaded.state().closed() && loaded.state().getAwaitableTable().blocked()) {
@@ -190,19 +279,40 @@ public final class DurableWorker {
         var attempt = op.begin(clock.getAsLong());
         var intent = transition(loaded, false, Boundary.BEFORE_INTENT, Boundary.AFTER_INTENT);
         hook.accept(Boundary.BEFORE_DISPATCH);
-        store.checkCurrent(intent);
         var time = clock.getAsLong();
+        // Admit the send only after all host callbacks. Cancellation after this fence is best effort.
+        try {
+            store.checkCurrent(intent);
+        } catch (SnapshotException stale) {
+            retireUnsent(load(), id, attempt, time, "Revision changed before provider invocation");
+            throw stale;
+        }
         if (time >= op.deadline()) {
-            // This process owns the attempt and has not called the provider yet.
-            op.reconcile(attempt.id(), INVALIDATED, "Expired before provider invocation");
-            intent.state().getAwaitableTable().fireDue(handle, time);
-            return reconciled(intent);
+            return retireUnsent(intent, id, attempt, time, "Expired before provider invocation");
         }
         var result = provider.send(new Request(id, attempt.id(), op.name(), op.argument(), op.deadline()));
         hook.accept(Boundary.AFTER_DISPATCH);
         var resolved = confirm(id, attempt.id(), result, "provider response");
         acknowledge(id, provider);
         return resolved;
+    }
+
+    /** Only this sender can prove the provider was never called. Retry just that verdict across unrelated writes. */
+    private Loaded retireUnsent(Loaded current, String id, Operation.Attempt attempt, long time, String reason)
+            throws IOException {
+        var proof = new Invalidation(attempt.id(), reason, true, true);
+        while (true) {
+            var handle = current.state().getAwaitableTable().get(id);
+            if (handle == null || !handle.operation().uncertain()
+                    || !handle.operation().attempts().getLast().equals(attempt)) return current;
+            try {
+                return invalidate(current, id, proof, time);
+            } catch (SnapshotException conflict) {
+                var latest = load();
+                if (latest.revision().equals(current.revision())) throw conflict;
+                current = latest;
+            }
+        }
     }
 
     /** A lost acknowledgement can be repeated without invoking send again. */
@@ -248,12 +358,14 @@ public final class DurableWorker {
 
     public Loaded invalidate(String id, Invalidation proof) throws IOException {
         if (!proof.noEffect() || !proof.fenced()) throw new IllegalArgumentException("OutcomeUnknown");
-        var loaded = load();
+        return invalidate(load(), id, proof, clock.getAsLong());
+    }
+
+    private Loaded invalidate(Loaded loaded, String id, Invalidation proof, long time) throws IOException {
         var table = loaded.state().getAwaitableTable();
         var h = Objects.requireNonNull(table.get(id));
         var op = h.operation();
         op.reconcile(proof.attemptId(), INVALIDATED, proof.evidence());
-        var time = clock.getAsLong();
         if (h.cancellationRequested()) {
             h.fail(ReLangFailure.create("ActionCanceled", table.executionId(), id, time, Map.of(
                     "actionType", "host", "actionName", op.name(), "canceledAt", new ReLangTimestamp(time),

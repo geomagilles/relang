@@ -51,6 +51,7 @@ import java.util.stream.Stream;
  */
 public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
+    private static final ReLangType OPTIONAL_STRING = new ReLangType.OptionalType(ReLangType.StringType.INSTANCE);
     private ModuleLinker linker;
     private final Map<ReLangParser.ExprStringContext, List<Literals.Part>> templates = new IdentityHashMap<>();
     private final Map<ReLangParser.CallArgContext, Integer> argumentIndices = new IdentityHashMap<>();
@@ -62,6 +63,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private final Map<ParserRuleContext, ReLangType> inferredBindingTypes = new IdentityHashMap<>();
     private final Map<SourceRange, ReLangParser.StatementLetContext> locals = new LinkedHashMap<>();
     private final Map<SourceRange, Integer> firstBindingWrites = new HashMap<>();
+    private final Set<ReLangParser.ExprFieldAccessContext> executionFields = new HashSet<>();
     private final Set<ReLangParser.ExprIdContext> selfReads = new HashSet<>();
     private final Set<ReLangParser.ExprIdContext> repeatedReads = new HashSet<>();
     private final Map<SourceRange, ReLangType> initialReadTypes = new HashMap<>();
@@ -429,7 +431,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             throw new ReLangTypeCheckException(errors, source.getName(), source.getCharacters().toString());
         }
         return new CheckedSource(source, tree, types, functionSignatures,
-                templates, callSignatures, argumentIndices, constantReads, getWarnings());
+                templates, callSignatures, argumentIndices, constantReads, executionFields, getWarnings());
     }
 
     /**
@@ -446,6 +448,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         inferredBindingTypes.clear();
         locals.clear();
         firstBindingWrites.clear();
+        executionFields.clear();
         selfReads.clear();
         repeatedReads.clear();
         initialReadTypes.clear();
@@ -1359,6 +1362,13 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (isNumericValue(left) && isNumericValue(right)) return ReLangType.BoolType.INSTANCE;
         if (left instanceof ReLangType.BoolType && right instanceof ReLangType.BoolType) return ReLangType.BoolType.INSTANCE;
         if (left instanceof ReLangType.StringType && right instanceof ReLangType.StringType) return ReLangType.BoolType.INSTANCE;
+        if (left instanceof ReLangType.TimestampType && right instanceof ReLangType.TimestampType
+                || left.equals(OPTIONAL_STRING)
+                    && (right instanceof ReLangType.NoneType || left.equals(right))
+                || right.equals(OPTIONAL_STRING)
+                    && left instanceof ReLangType.NoneType) {
+            return ReLangType.BoolType.INSTANCE;
+        }
         // Structural equality for user-defined record types (same type name)
         if (left instanceof ReLangType.UserType utL && right instanceof ReLangType.UserType utR
                 && utL.name().equals(utR.name())) return ReLangType.BoolType.INSTANCE;
@@ -1928,9 +1938,23 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     @Override
     public ReLangType visitExprFieldAccess(ReLangParser.ExprFieldAccessContext ctx) {
+        var fieldName = ctx.ID().getText();
+        // self is contextual. An ordinary local binding or linked module name takes precedence.
+        if (ctx.expr() instanceof ReLangParser.ExprIdContext id && id.ID().getText().equals("self")
+                && !currentScope.isDefined("self")) {
+            executionFields.add(ctx);
+            return switch (fieldName) {
+                case "id" -> ReLangType.StringType.INSTANCE;
+                case "parentId" -> OPTIONAL_STRING;
+                case "createdAt" -> ReLangType.TimestampType.INSTANCE;
+                default -> {
+                    addError(ctx, TypeDiagnostics.unknownExecutionField(fieldName));
+                    yield ReLangType.UnknownType.INSTANCE;
+                }
+            };
+        }
         var receiverType = visit(ctx.expr());
         if (nonCompleting.contains(ctx.expr())) return ReLangType.UnknownType.INSTANCE;
-        var fieldName = ctx.ID().getText();
 
         if (receiverType instanceof ReLangType.AwaitableType) {
             var shape = shapes.get(ctx.expr());

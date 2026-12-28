@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
@@ -676,9 +677,83 @@ class DurableWorkerTest {
         var host = worker(REQUEST, "protobuf");
         var id = host.run(null).state().getAwaitedHandleId();
         fault = event -> {
-            if (event == BEFORE_DISPATCH) assertDoesNotThrow(host::cancel);
+            if (event == BEFORE_DISPATCH) assertDoesNotThrow(() -> host.cancel());
         };
         assertThrows(SnapshotException.class, () -> host.dispatch(id, req -> fail("sent after cancellation")));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void policyChangeBeforeInvocationLeavesNoUnknownEffect(String format) throws Exception {
+        var host = worker(REQUEST, format);
+        var waiting = host.run(null);
+        var execution = waiting.revision().executionId();
+        var id = waiting.state().getAwaitedHandleId();
+        fault = event -> {
+            if (event == BEFORE_DISPATCH) assertDoesNotThrow(() ->
+                    host.suspend(execution, DurableWorker.HostBlocker.InvalidPolicy));
+        };
+        assertThrows(SnapshotException.class, () -> host.dispatch(id, req -> fail("sent under invalid policy")));
+        fault = ignored -> {};
+        var restarted = worker(REQUEST, format);
+        var blocked = restarted.describe(execution);
+        assertFalse(blocked.blockers().contains("OutcomeUnknown"));
+        assertTrue(blocked.blockers().contains("InvalidPolicy"));
+        assertEquals("INVALIDATED", blocked.outstanding().getFirst().attempts().getFirst().outcome());
+        restarted.revalidatePolicy(execution);
+        assertEquals(42L, restarted.dispatch(id, DurableWorker.Request::argument).state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void policyRepairDuringInvalidationRetiresOnlyUnsentAttempt(String format) throws Exception {
+        var host = worker(REQUEST, format);
+        var waiting = host.run(null);
+        var execution = waiting.revision().executionId();
+        var id = waiting.state().getAwaitedHandleId();
+        var repaired = new AtomicBoolean();
+        fault = event -> {
+            if (event == BEFORE_DISPATCH) assertDoesNotThrow(() ->
+                    host.suspend(execution, DurableWorker.HostBlocker.InvalidPolicy));
+            if (event == BEFORE_RESOLUTION && !repaired.getAndSet(true)) {
+                assertDoesNotThrow(() -> host.revalidatePolicy(execution));
+            }
+        };
+        assertThrows(SnapshotException.class, () -> host.dispatch(id, req -> fail("sent under invalid policy")));
+        assertTrue(repaired.get());
+        assertEquals(List.of("Wait"), host.describe(execution).blockers());
+        fault = ignored -> {};
+        assertEquals(42L, host.dispatch(id, DurableWorker.Request::argument).state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void staleSenderPreservesCompetingVerdict(String format) throws Exception {
+        var host = worker(REQUEST, format);
+        var id = host.run(null).state().getAwaitedHandleId();
+        fault = event -> {
+            if (event == BEFORE_DISPATCH) assertDoesNotThrow(() -> {
+                var operation = host.load().state().getAwaitableTable().get(id).operation();
+                host.confirm(id, operation.attempts().getLast().id(), 42L, "reconciled");
+            });
+        };
+        assertThrows(SnapshotException.class, () -> host.dispatch(id, req -> fail("sent after receipt")));
+        assertEquals(42L, host.load().state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void cancellationDuringFinalClockReadFencesProviderSend(String format) throws Exception {
+        var canceler = worker(REQUEST, format);
+        var waiting = canceler.run(null);
+        var execution = waiting.revision().executionId();
+        var armed = new AtomicBoolean();
+        var sender = new DurableWorker(new CheckpointStore(dir.resolve("state"), format),
+                Source.create("relang", REQUEST), "provider-v1", () -> {
+                    if (armed.getAndSet(false)) assertDoesNotThrow(() -> canceler.cancel(execution));
+                    return time.get();
+                }, event -> {
+                    if (event == BEFORE_DISPATCH) armed.set(true);
+                });
+        assertThrows(SnapshotException.class, () -> sender.dispatch(waiting.state().getAwaitedHandleId(),
+                req -> fail("sent after cancellation during the deadline check")));
+        assertEquals("Canceled", canceler.describe(execution).state());
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
@@ -773,7 +848,7 @@ class DurableWorkerTest {
         var id = worker.run(null).state().getAwaitedHandleId();
         var path = dir.resolve("state");
         var root = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
-        for (Number version : List.<Number>of(1.5, 4294967297L)) {
+        for (Number version : List.<Number>of(2.5, 4294967298L)) {
             root.getAsJsonObject("header").addProperty("snapshotVersion", version);
             var invalid = root.toString();
             Files.writeString(path, invalid);
@@ -797,7 +872,7 @@ class DurableWorkerTest {
         assertArrayEquals(bytes, Files.readAllBytes(path));
         var state = initial.state();
         var header = state.header();
-        for (var incompatible : List.of(header.toBuilder().setSnapshotVersion(2).build(),
+        for (var incompatible : List.of(header.toBuilder().setSnapshotVersion(header.getSnapshotVersion() + 1).build(),
                 header.toBuilder().setCodeVersion("other").build(),
                 header.toBuilder().setFrameLayout("other").build(),
                 header.toBuilder().setBackend("ast").build(),

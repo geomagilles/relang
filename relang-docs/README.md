@@ -34,7 +34,13 @@ End it with an expectation on its own line.
 | `// Error: RL2001` | Require the named diagnostic |
 | `// After resume: 42` | Save a manual checkpoint and complete it using a new worker and the stored JSON |
 | `// After 5 resumes: 5` | Require exactly five manual suspensions and restart from disk each time |
-| `// After B=20, A=10: 30` | Run the two-command `load` example with the second completion first |
+| `// Event: 789 0=10 result=30` | Check the final event in a step trace |
+
+Start a step example with `// Step script` or `// Step module: orders.notify [7]`.
+End with one line per event. Give the clock in UTC milliseconds, then `start`,
+`resume`, `cancel` or a zero-based command index and JSON reply joined by `=`.
+List new commands in order and the expected wait index, checkpoint or terminal outcome.
+See [state formats](topics/reference-state-format.md).
 
 The test report identifies examples by path and starting line. Shell commands and
 host-language integration snippets are outside this source example test.

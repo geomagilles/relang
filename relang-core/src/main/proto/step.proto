@@ -16,11 +16,25 @@ message StepState {
   oneof position {
     ResumableStateProto checkpoint = 4;
     LocalValue result = 5;
+    StartRecord start = 8; // validated entry, before executing any workflow code
+    Continue canceled = 9;
   }
   // All external intents, in creation order, including after the owner closes.
   repeated StepOperation operations = 6;
   // Includes local resolved() handles, even when they leave the live graph.
   int64 resolution_count = 7;
+  optional int64 created_at = 10; // required UTC milliseconds, including epoch zero
+  // Host blockers supplement the checkpoint's Wait or Checkpoint reason.
+  repeated string blockers = 11;
+}
+
+message StartRecord {
+  repeated LocalValue arguments = 1;
+}
+
+// Replace host blockers without entering the workflow. Clearing a blocker does not resume.
+message SetBlockers {
+  repeated string blockers = 1;
 }
 
 message StepOperation {
@@ -32,6 +46,7 @@ message StepOperation {
   bool failed = 6;
   // Empty while pending. On resolution replaces command.argument with its canonical SHA-256.
   bytes argument_digest = 7;
+  bool cancellation_requested = 8; // remains true even after a late resolution
 }
 
 message Completion {
@@ -47,10 +62,14 @@ message StepRequest {
   oneof event {
     string start = 2; // host-assigned unique execution ID
     Completion completion = 3;
-    Continue resume = 4; // only for an explicit checkpoint
+    Continue resume = 4;
+    Continue cancel = 7;
+    SetBlockers set_blockers = 10;
   }
   int64 now_millis = 5; // host clock for this step, including now()
   repeated LocalValue arguments = 6; // positional entry values, only on start
+  repeated string blockers = 8; // initial host blockers, only on start
+  bool defer_start = 9; // persist a validated start before first execution
 }
 
 message Dispatch {

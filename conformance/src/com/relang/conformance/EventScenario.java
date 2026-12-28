@@ -6,7 +6,9 @@ import com.google.gson.Strictness;
 import com.relang.bytecode.StepProgram;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
+import com.relang.proto.StepProtos.Continue;
 import com.relang.proto.StepProtos.Dispatch;
+import com.relang.proto.StepProtos.SetBlockers;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
 
@@ -99,10 +101,43 @@ public record EventScenario(String id, Path directory, List<Long> initial, List<
                 }
             }
         }
+        lifecycle(builder, input, output, errors);
         Files.write(input, new byte[]{(byte) 0x80});
         run(builder, id + " malformed request", 1, errors);
         if (Files.size(output) != 0 || !Files.readString(errors).contains("Malformed step request")) {
             throw new AssertionError(id + " expected a rejection without state " + Files.readString(errors));
+        }
+    }
+
+    private void lifecycle(ProcessBuilder builder, Path input, Path output, Path errors) throws Exception {
+        var program = StepProgram.load(StepProgram.compile(Files.readString(directory.resolve("program.re"))));
+        var empty = Continue.getDefaultInstance();
+        var events = List.of(StepRequest.newBuilder().setStart("root").setDeferStart(true).addBlockers("InvalidPolicy"),
+                StepRequest.newBuilder().setResume(empty),
+                StepRequest.newBuilder().setSetBlockers(SetBlockers.getDefaultInstance()),
+                StepRequest.newBuilder().setResume(empty), StepRequest.newBuilder().setResume(empty),
+                StepRequest.newBuilder().setCancel(empty), StepRequest.newBuilder().setCancel(empty),
+                StepRequest.newBuilder().setCompletion(trace(0, "root").get(1).request().getCompletion()));
+        StepResponse previous = null;
+        for (int i = 0; i < events.size(); i++) {
+            var event = events.get(i).setNowMillis(100 + i);
+            if (previous != null) event.setState(previous.getState());
+            var request = event.build();
+            Files.write(input, request.toByteArray());
+            var context = id + " lifecycle " + i;
+            run(builder, context, 0, errors);
+            var actual = StepResponse.parseFrom(Files.readAllBytes(output));
+            var state = actual.getState();
+            if (!actual.equals(program.step(request)) || state.getCreatedAt() != 100
+                    || !state.getExecutionId().equals("root") || state.hasStart() != (i < 3)
+                    || state.hasCanceled() != (i >= 5) || state.hasCheckpoint() != (i == 3 || i == 4)
+                    || state.getBlockersCount() != (i < 2 ? 1 : 0)
+                    || actual.getCommandsCount() != (i == 3 ? initial.size() : 0)
+                    || (i == 1 || i == 4 || i == 6) && !state.equals(previous.getState())
+                    || i == 7 && state.getOperationsList().stream().noneMatch(op -> op.getResolutionOrder() > 0)) {
+                throw new AssertionError(context + " " + actual);
+            }
+            previous = actual;
         }
     }
 

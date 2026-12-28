@@ -23,6 +23,7 @@ public class AwaitableTable implements Serializable {
     private final Map<String, Signal> signals = new LinkedHashMap<>();
     private final Map<String, List<AwaitableHandle>> parents = new LinkedHashMap<>();
     private String executionId = UUID.randomUUID().toString();
+    private long createdAt = System.currentTimeMillis();
     private transient LongSupplier clock;
     private transient boolean managed;
     private long nextOperation = -1;
@@ -38,7 +39,9 @@ public class AwaitableTable implements Serializable {
     void restoreResolutionOrder(long order) { resolutionSequence = Math.max(resolutionSequence, order); }
 
     public String executionId() { return executionId; }
-    void executionId(String id) { executionId = id; }
+    public void executionId(String id) { executionId = id; }
+    public long createdAt() { return createdAt; }
+    public void createdAt(long millis) { createdAt = millis; }
     public long now() { return clock == null ? System.currentTimeMillis() : clock.getAsLong(); }
     public void manage(LongSupplier clock) { this.clock = clock; managed = true; }
     public boolean managed() { return managed; }

@@ -2,9 +2,11 @@ package com.relang.bytecode;
 
 import com.google.protobuf.ByteString;
 import com.relang.parser.ReLangTypeCheckException;
+import com.relang.proto.ResumableStateProtos.ListValue;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Continue;
+import com.relang.proto.StepProtos.SetBlockers;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
 import com.relang.proto.StepProtos.StepState;
@@ -86,6 +88,150 @@ class StepProgramTest {
         assertRejected(REJECTED_COMPLETION, program, reply(done, id, number(0)));
         assertRejected(REJECTED_COMPLETION, program, reply(done, "foreign", number(42)));
         assertEquals(done, program.step(reply(done, id, number(42))).getState());
+    }
+
+    private static StepRequest resume(StepState state) {
+        return StepRequest.newBuilder().setState(state).setResume(Continue.getDefaultInstance()).setNowMillis(789).build();
+    }
+
+    private static StepRequest cancel(StepState state) {
+        return StepRequest.newBuilder().setState(state).setCancel(Continue.getDefaultInstance()).build();
+    }
+
+    private static StepRequest blockers(StepState state, String... reasons) {
+        return StepRequest.newBuilder().setState(state)
+                .setSetBlockers(SetBlockers.newBuilder().addAllBlockers(List.of(reasons))).build();
+    }
+
+    @Test
+    void blockedStartPreservesCheckedArgumentsAndRootCreationTimeBeforeAnyDispatch() throws IOException {
+        var bytes = StepProgram.compileModule("shop", """
+                fn load(x: Int): Int {
+                    let h = dispatch("echo", x);
+                    await h;
+                    x
+                }
+                """, "shop.load");
+        var program = StepProgram.load(bytes);
+        var start = START.toBuilder().addArguments(number(42)).addBlockers("InvalidPolicy").build();
+        var blocked = StepResponse.parseFrom(program.step(start.toByteArray()));
+        assertEquals(0, blocked.getCommandsCount());
+        var state = blocked.getState();
+        assertTrue(state.hasStart());
+        assertEquals(List.of(number(42)), state.getStart().getArgumentsList());
+        assertEquals(List.of("InvalidPolicy"), state.getBlockersList());
+        assertEquals(123, state.getCreatedAt());
+        assertEquals(blocked, StepProgram.load(bytes).step(resume(state)));
+        assertTrue(program.step(cancel(state)).getState().hasCanceled());
+
+        var running = StepResponse.parseFrom(StepProgram.load(bytes).step(blockers(state).toByteArray()));
+        assertEquals(program.step(start.toBuilder().clearBlockers().setDeferStart(true).build()), running);
+        var waiting = StepProgram.load(bytes).step(resume(running.getState()));
+        assertFalse(waiting.getState().hasStart());
+        assertEquals(123, waiting.getState().getCreatedAt());
+        assertEquals(789, waiting.getState().getOperations(0).getCreatedAt());
+        assertEquals(number(42), waiting.getCommands(0).getArgument());
+        var done = program.step(reply(waiting.getState(), waiting.getCommands(0).getOperationId(), number(1)));
+        assertEquals(number(42), done.getState().getResult());
+        assertEquals(123, done.getState().getCreatedAt());
+    }
+
+    @Test
+    void rejectsMalformedOrHiddenEntryValuesBeforeAdmissionAndAgainOnRestore() throws IOException {
+        assertThrows(IllegalArgumentException.class, () -> StepProgram.compileModule(
+                "shop", "fn f(x: Int | *Int): Int = 1", "shop.f"));
+        var program = StepProgram.load(StepProgram.compileModule("shop", "fn f(x: [Int]): Int = 1", "shop.f"));
+        var start = START.toBuilder().addBlockers("InvalidPolicy");
+        assertRejected(INVALID_REQUEST, program, start.build());
+        var valid = LocalValue.newBuilder().setListValue(ListValue.newBuilder().addElements(number(7))).build();
+        var state = program.step(start.addArguments(valid).build()).getState();
+        var unknown = com.google.protobuf.UnknownFieldSet.newBuilder().mergeVarintField(50, 1).build();
+        for (var bad : List.of(LocalValue.newBuilder().setAwaitableRef("hidden").build(),
+                number(7).toBuilder().setUnknownFields(unknown).build(), LocalValue.getDefaultInstance(),
+                LocalValue.newBuilder().setStringValue("wrong").build())) {
+            var invalid = LocalValue.newBuilder().setListValue(ListValue.newBuilder().addElements(bad)).build();
+            assertRejected(INVALID_REQUEST, program, start.setArguments(0, invalid).build());
+            var corrupt = state.toBuilder();
+            corrupt.getStartBuilder().setArguments(0, invalid);
+            assertRejected(INVALID_REQUEST, program, resume(corrupt.build()));
+        }
+        assertRejected(INVALID_REQUEST, program, resume(state.toBuilder().clearCreatedAt().build()));
+        assertRejected(INVALID_REQUEST, program, resume(state.toBuilder().setNextOperation(1).build()));
+        assertRejected(INVALID_REQUEST, program, resume(state).toBuilder().setDeferStart(true).build());
+    }
+
+    @Test
+    void hostBlockersSupplementTheWaitAndCannotBeBypassedByResume() throws IOException {
+        var program = program("await pending();");
+        var waiting = program.step(START);
+        var state = waiting.getState();
+        var id = state.getCheckpoint().getAwaitedHandleId();
+        var blocked = program.step(blockers(state, "InvalidPolicy", "ResourceLimit"));
+        assertEquals(List.of("InvalidPolicy", "ResourceLimit"), blocked.getState().getBlockersList());
+        assertEquals(state.getCheckpoint(), blocked.getState().getCheckpoint());
+        assertEquals(blocked, program.step(resume(blocked.getState())));
+        assertRejected(INVALID_REQUEST, program, reply(blocked.getState(), id, number(42)));
+        assertRejected(INVALID_REQUEST, program, blockers(blocked.getState(), "InvalidPolicy"));
+        var limited = program.step(blockers(blocked.getState(), "ResourceLimit"));
+        assertEquals(limited, program.step(resume(limited.getState())));
+        assertTrue(program.step(cancel(limited.getState())).getState().hasCanceled());
+        assertRejected(INVALID_REQUEST, program, blockers(state, "Wait"));
+        assertRejected(INVALID_REQUEST, program, blockers(state, "InvalidPolicy", "InvalidPolicy"));
+        var repaired = program.step(blockers(program.step(blockers(state, "InvalidPolicy")).getState()));
+        assertEquals(state, repaired.getState());
+        assertEquals(repaired, program.step(resume(repaired.getState())));
+        assertEquals(number(42), program.step(reply(repaired.getState(), id, number(42))).getState().getResult());
+    }
+
+    @Test
+    void rootFailureCancelsOnlyPendingWorkAndKeepsEvidenceOfLateSuccess() throws IOException {
+        var program = program("let a = pending(); dispatch(\"notify\", 1); await a;");
+        var waiting = program.step(START);
+        var failure = LocalValue.newBuilder().setFailureMessage("unavailable").build();
+        var failed = program.step(reply(waiting.getState(), waiting.getCommands(0).getOperationId(), failure));
+        var state = failed.getState();
+        assertEquals(failure, state.getResult());
+        assertFalse(state.getOperations(0).getCancellationRequested());
+        assertTrue(state.getOperations(1).getCancellationRequested());
+        assertEquals(failed, program.step(cancel(state)));
+        var corrupt = state.toBuilder();
+        corrupt.getOperationsBuilder(1).clearCancellationRequested();
+        assertRejected(INVALID_REQUEST, program, resume(corrupt.build()));
+        var late = program.step(reply(state, waiting.getCommands(1).getOperationId(), number(1)));
+        assertEquals(failure, late.getState().getResult());
+        assertTrue(late.getState().getOperations(1).getCancellationRequested());
+        assertEquals(2, late.getState().getResolutionCount());
+        assertEquals(late, program.step(resume(late.getState())));
+    }
+
+    @Test
+    void cancelAndReplyKeepTheFirstTerminalDecisionAcrossRestarts() throws IOException {
+        var bytes = StepProgram.compile("await pending(); dispatch(\"more\", 1); 7");
+        var program = StepProgram.load(bytes);
+        var waiting = program.step(START).getState();
+        var id = waiting.getCheckpoint().getAwaitedHandleId();
+        var canceled = StepResponse.parseFrom(program.step(cancel(waiting).toByteArray()));
+        assertTrue(canceled.getState().hasCanceled());
+        assertFalse(canceled.getState().hasCheckpoint());
+        assertTrue(canceled.getState().getOperations(0).getCancellationRequested());
+        assertEquals(canceled, StepProgram.load(bytes).step(cancel(canceled.getState())));
+        assertEquals(canceled, program.step(resume(canceled.getState())));
+        var late = StepProgram.load(bytes).step(reply(canceled.getState(), id, number(1)));
+        assertTrue(late.getState().hasCanceled());
+        assertTrue(late.getState().getOperations(0).getCancellationRequested());
+        assertEquals(0, late.getCommandsCount());
+        assertEquals(1, late.getState().getResolutionCount());
+        assertEquals(late, program.step(reply(late.getState(), id, number(1))));
+        assertRejected(REJECTED_COMPLETION, program, reply(late.getState(), id, number(2)));
+
+        var done = program.step(reply(waiting, id, number(1)));
+        assertEquals(number(7), done.getState().getResult());
+        assertEquals(1, done.getCommandsCount());
+        assertFalse(done.getState().getOperations(1).getCancellationRequested());
+        assertEquals(done.getState(), StepProgram.load(bytes).step(cancel(done.getState())).getState());
+        assertEquals(0, program.step(resume(done.getState())).getCommandsCount());
+        var both = cancel(waiting).toByteString().concat(resume(waiting).toByteString());
+        assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.step(both.toByteArray())).kind());
     }
 
     @Test
@@ -182,6 +328,34 @@ class StepProgramTest {
         // The host still holds a usable state.
         assertEquals(number(5), program.step(reply(start.getState(), id, number(2))).getState().getResult());
         assertRejected(PROGRAM_FAILED, program("dispatch(\"\", 1); 2;"), START);
+    }
+
+    @Test
+    void liveStateReservesSpaceForEveryHostBlockerAndCancellation() throws IOException {
+        var program = program("""
+                let page = await pending();
+                let a = pending();
+                let b = pending();
+                checkpoint;
+                await a;
+                await b;
+                bodySize(page);
+                """);
+        var first = program.step(START);
+        var id = first.getCommands(0).getOperationId();
+        // Measure with the same protobuf length-prefix widths as the near-limit page.
+        int sample = 3 * 1024 * 1024;
+        var probe = program.step(reply(first.getState(), id, bytes(sample))).getState();
+        var blocked = program.step(blockers(probe, "ResourceLimit", "InvalidPolicy")).getState();
+        int limit = sample + StepProgram.MAX_STATE_BYTES - blocked.getSerializedSize();
+        assertRejected(TOO_LARGE, program, reply(first.getState(), id, bytes(limit + 1)));
+        var full = program.step(reply(first.getState(), id, bytes(limit))).getState();
+        var suspended = program.step(blockers(full, "InvalidPolicy", "ResourceLimit")).getState();
+        assertEquals(StepProgram.MAX_STATE_BYTES, suspended.getSerializedSize());
+        var canceled = program.step(cancel(suspended)).getState();
+        assertTrue(canceled.hasCanceled());
+        assertTrue(canceled.getOperations(1).getCancellationRequested());
+        assertTrue(canceled.getOperations(2).getCancellationRequested());
     }
 
     @Test
@@ -735,8 +909,10 @@ class StepProgramTest {
         assertRejected(REJECTED_COMPLETION, program, reply(state, "unknown", number(1)));
         assertRejected(INVALID_REQUEST, program, reply(state, id, LocalValue.getDefaultInstance()));
         assertRejected(INVALID_REQUEST, program, reply(state, id, LocalValue.newBuilder().setAwaitableRef(id).build()));
-        assertRejected(INVALID_REQUEST, program, StepRequest.newBuilder()
+        var resumed = program.step(StepRequest.newBuilder()
                 .setState(state).setResume(Continue.getDefaultInstance()).build());
+        assertEquals(state, resumed.getState());
+        assertEquals(0, resumed.getCommandsCount());
         var corrupt = state.toBuilder();
         corrupt.getCheckpointBuilder().clearFrames();
         assertRejected(INVALID_REQUEST, program, reply(corrupt.build(), id, number(1)));

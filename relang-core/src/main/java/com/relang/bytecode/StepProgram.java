@@ -2,6 +2,7 @@ package com.relang.bytecode;
 
 import com.google.protobuf.ByteString;
 import com.google.protobuf.CodedInputStream;
+import com.google.protobuf.CodedOutputStream;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.WireFormat;
 import com.oracle.truffle.api.bytecode.ContinuationResult;
@@ -23,7 +24,9 @@ import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.ResumableStateProtos.OperationProto;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import com.relang.proto.StepProtos.Completion;
+import com.relang.proto.StepProtos.Continue;
 import com.relang.proto.StepProtos.Dispatch;
+import com.relang.proto.StepProtos.StartRecord;
 import com.relang.proto.StepProtos.StepOperation;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
@@ -50,6 +53,7 @@ public final class StepProgram {
     // guarantees that every accepted state can still receive a reply of nearly 16 MiB.
     public static final int MAX_STATE_BYTES = 16 * 1024 * 1024;
     public static final int MAX_REQUEST_BYTES = 2 * MAX_STATE_BYTES;
+    private static final List<String> HOST_BLOCKERS = List.of("ResourceLimit", "InvalidPolicy");
 
     // Dispatch, pending and resolved handles all use local operations in the step protocol.
     private static final OperationProto LOCAL = OperationProto.newBuilder().setKind("LOCAL").build();
@@ -133,7 +137,8 @@ public final class StepProgram {
             for (int tag; (tag = input.readTag()) != 0; ) {
                 switch (WireFormat.getTagFieldNumber(tag)) {
                     case StepRequest.START_FIELD_NUMBER, StepRequest.COMPLETION_FIELD_NUMBER,
-                            StepRequest.RESUME_FIELD_NUMBER -> {
+                            StepRequest.RESUME_FIELD_NUMBER, StepRequest.CANCEL_FIELD_NUMBER,
+                            StepRequest.SET_BLOCKERS_FIELD_NUMBER -> {
                         if (seen) throw new StepException(INVALID_REQUEST, "Expected exactly one event");
                         seen = true;
                     }
@@ -168,23 +173,47 @@ public final class StepProgram {
         if (start == request.hasState() || request.getEventCase() == StepRequest.EventCase.EVENT_NOT_SET) {
             throw new StepException(INVALID_REQUEST, "Expected a start without state or an event with state");
         }
-        if ((!start || module.entry() == null) && request.getArgumentsCount() != 0) {
-            throw new StepException(INVALID_REQUEST, "Arguments are only valid when starting a named entry");
+        if (!start && (request.getArgumentsCount() != 0 || request.getBlockersCount() != 0 || request.getDeferStart())) {
+            throw new StepException(INVALID_REQUEST, "Arguments, initial blockers and deferral require a start");
         }
-        var arguments = start && module.entry() != null ? entryArguments(request) : List.<Object>of();
-        var previous = request.getState();
-        var execution = start ? request.getStart() : previous.getExecutionId();
-        if (execution.isBlank()) throw new StepException(INVALID_REQUEST, "Missing execution ID");
-        var restored = start ? prepare(ResumableState.fromProto(ResumableStateProto.getDefaultInstance())) : restore(previous);
-        var next = previous.toBuilder().setExecutionId(execution).setModuleId(id());
+        if (!request.getUnknownFields().asMap().isEmpty() || !request.getCancel().getUnknownFields().asMap().isEmpty()
+                || !request.getResume().getUnknownFields().asMap().isEmpty()
+                || !request.getSetBlockers().getUnknownFields().asMap().isEmpty()) {
+            throw new StepException(INVALID_REQUEST, "Unsupported step request fields");
+        }
+        if (request.hasSetBlockers()) checkBlockers(request.getSetBlockers().getBlockersList());
+        var previous = start ? StepState.newBuilder().setModuleId(id()).setExecutionId(request.getStart())
+                .setCreatedAt(request.getNowMillis()).addAllBlockers(request.getBlockersList())
+                .setStart(StartRecord.newBuilder().addAllArguments(request.getArgumentsList())).build() : request.getState();
+        var restored = restore(previous);
+        var next = previous.toBuilder();
         if (request.hasCompletion() && !recordCompletion(next, request.getCompletion())) {
-            return StepResponse.newBuilder().setState(previous).build();
+            return response(next, List.of());
         }
         // Late replies update surviving work, never the owner's result or continuation.
-        if (previous.hasResult()) return response(next, List.of());
+        if (previous.hasResult() || previous.hasCanceled()) return response(next, List.of());
+        if (request.hasCancel()) {
+            requestCancellation(next);
+            return response(next.clearBlockers().setCanceled(Continue.getDefaultInstance()), List.of());
+        }
+        if (request.hasSetBlockers()) {
+            var blockers = request.getSetBlockers().getBlockersList();
+            if (previous.getBlockersList().contains("ResourceLimit") && !blockers.contains("ResourceLimit")) {
+                throw new StepException(INVALID_REQUEST, "ResourceLimit requires a compatible profile migration");
+            }
+            return response(next.clearBlockers().addAllBlockers(blockers), List.of());
+        }
+        if (previous.getBlockersCount() != 0 && request.hasCompletion()) {
+            throw new StepException(INVALID_REQUEST, "Keep the completion queued while suspended by the host");
+        }
+        if (request.getDeferStart() || previous.getBlockersCount() != 0
+                || request.hasResume() && previous.getCheckpoint().hasAwaitedHandleId()) {
+            return response(next, List.of());
+        }
         var state = restored.state();
         var handles = state.getAwaitableTable();
-        handles.beginStep(execution, request.getNowMillis(), previous.getNextOperation());
+        handles.beginStep(previous.getExecutionId(), request.getNowMillis(), previous.getNextOperation());
+        handles.createdAt(previous.getCreatedAt());
         handles.restoreStepCounters(previous.getNextOperation(), previous.getResolutionCount());
         var actions = restored.actions();
         var run = restored.run();
@@ -196,12 +225,10 @@ public final class StepProgram {
                 next.setCheckpoint(snapshot(state, handles));
                 return response(next, actions);
             }
-        } else if (request.hasResume() && state.getAwaitedHandleId() != null) {
-            throw new StepException(INVALID_REQUEST, "Cannot continue an action wait without its result");
         }
 
         try {
-            var result = start ? run.start(arguments) : run.resume(state);
+            var result = previous.hasStart() ? run.start(restored.arguments()) : run.resume(state);
             if (result instanceof ContinuationResult) {
                 run.capture(result, state);
                 next.setCheckpoint(snapshot(state, handles));
@@ -216,17 +243,22 @@ public final class StepProgram {
         return response(next, actions);
     }
 
-    private List<Object> entryArguments(StepRequest request) {
-        try {
-            var values = new ArrayList<Object>();
-            for (var value : request.getArgumentsList()) {
-                var decoded = StateValueCodec.fromProto(external(value, INVALID_REQUEST), null);
-                values.add(decoded);
-            }
-            return module.entry().bind(values);
-        } catch (IllegalArgumentException e) {
-            throw new StepException(INVALID_REQUEST, e.getMessage(), e);
+    private static void checkBlockers(List<String> blockers) {
+        if (blockers.isEmpty()) return;
+        if (new HashSet<>(blockers).size() != blockers.size()
+                || !HOST_BLOCKERS.containsAll(blockers)) {
+            throw new StepException(INVALID_REQUEST, "Unknown or duplicate host blocker");
         }
+    }
+
+    private List<Object> entryArguments(StartRecord record) {
+        if (module.entry() == null) {
+            if (record.getArgumentsCount() != 0) {
+                throw new StepException(INVALID_REQUEST, "Arguments are only valid when starting a named entry");
+            }
+            return List.of();
+        }
+        return module.entry().bind(record.getArgumentsList().stream().map(StepProgram::checkExternalValue).toList());
     }
 
     private static void checkRequestSize(int size) {
@@ -239,26 +271,38 @@ public final class StepProgram {
         return e.getMessage() == null ? e.toString() : e.getMessage();
     }
 
-    private record Prepared(ResumableState state, Actions actions, BytecodeProgram run) {}
+    private record Prepared(ResumableState state, Actions actions, BytecodeProgram run, List<Object> arguments) {}
 
-    private Prepared prepare(ResumableState state) {
+    private Prepared prepare(ResumableState state, List<Object> arguments) {
         var actions = new Actions(state.getAwaitableTable());
-        return new Prepared(state, actions, new BytecodeProgram(module, actions));
+        return new Prepared(state, actions, new BytecodeProgram(module, actions), arguments);
     }
 
     // Only the step protocol can restore this state. Managed worker envelopes use a separate reader.
     private Prepared restore(StepState saved) {
-        checkStateSize(saved.getSerializedSize());
+        checkStateSize(saved);
         if (!id().equals(saved.getModuleId())) {
             throw new StepException(WRONG_MODULE, "State belongs to a different module");
         }
-        if (saved.getExecutionId().isBlank() || saved.getNextOperation() < 0 || !saved.getUnknownFields().asMap().isEmpty()) {
+        if (saved.getExecutionId().isBlank() || saved.getNextOperation() < 0
+                || !saved.hasCreatedAt() || !saved.getUnknownFields().asMap().isEmpty()) {
             throw new StepException(INVALID_REQUEST, "Invalid step state header");
         }
         try {
+            checkBlockers(saved.getBlockersList());
             checkOperations(saved);
-            if (saved.hasResult()) {
-                checkExternalValue(saved.getResult());
+            if (saved.hasStart()) {
+                if (saved.getNextOperation() != 0 || !saved.getStart().getUnknownFields().asMap().isEmpty()) {
+                    throw new IllegalArgumentException("Invalid start record");
+                }
+                var arguments = entryArguments(saved.getStart());
+                return prepare(ResumableState.fromProto(ResumableStateProto.getDefaultInstance()), arguments);
+            }
+            if (saved.hasResult() || saved.hasCanceled()) {
+                if (saved.getBlockersCount() != 0 || !saved.getCanceled().getUnknownFields().asMap().isEmpty()) {
+                    throw new IllegalArgumentException("Invalid terminal state");
+                }
+                if (saved.hasResult()) checkExternalValue(saved.getResult());
                 return null; // A closed execution has no continuation to prepare.
             }
             if (!saved.hasCheckpoint()) throw new IllegalArgumentException("Missing checkpoint");
@@ -267,7 +311,7 @@ public final class StepProgram {
             var state = ResumableState.fromProto(checkpoint);
             // Reject unknown fields and lossy or ambiguous values anywhere in the wire graph.
             if (!state.toProto().equals(checkpoint)) throw new IllegalArgumentException("Unsupported checkpoint data");
-            var restored = prepare(state);
+            var restored = prepare(state, List.of());
             restored.run().validateStack(state);
             return restored;
         } catch (StepException e) {
@@ -277,8 +321,21 @@ public final class StepProgram {
         }
     }
 
+    private static void requestCancellation(StepState.Builder next) {
+        for (int i = 0; i < next.getOperationsCount(); i++) {
+            if (next.getOperations(i).getReplyDigest().isEmpty()) {
+                next.getOperationsBuilder(i).setCancellationRequested(true);
+            }
+        }
+    }
+
+    private static boolean failed(LocalValue result) {
+        return result.hasFailure() || result.hasFailureMessage();
+    }
+
     private static void checkOperations(StepState state) {
         var live = state.getCheckpoint().getAwaitablesMap();
+        var canceling = state.hasCanceled() || failed(state.getResult());
         var operations = new HashMap<String, StepOperation>();
         var orders = new HashSet<Long>();
         long previous = -1;
@@ -290,6 +347,7 @@ public final class StepProgram {
             if (ordinal <= previous || ordinal >= state.getNextOperation()
                     || !id.equals(AwaitableTable.stepOperationId(state.getExecutionId(), ordinal))
                     || operations.put(id, operation) != null || command.getAction().isBlank()
+                    || operation.getCancellationRequested() && !canceling
                     || !operation.getUnknownFields().asMap().isEmpty() || !command.getUnknownFields().asMap().isEmpty()) {
                 throw new IllegalArgumentException("Invalid step operation");
             }
@@ -298,7 +356,8 @@ public final class StepProgram {
             if (operation.getReplyDigest().isEmpty()) {
                 pending++;
                 checkExternalValue(command.getArgument());
-                if (order != 0 || operation.getFailed() || !operation.getArgumentDigest().isEmpty()
+                if (operation.getCancellationRequested() != canceling
+                        || order != 0 || operation.getFailed() || !operation.getArgumentDigest().isEmpty()
                         || state.hasCheckpoint() && !live.containsKey(id)) {
                     throw new IllegalArgumentException("Invalid pending operation");
                 }
@@ -359,6 +418,21 @@ public final class StepProgram {
         }
     }
 
+    private static void checkStateSize(StepState state) {
+        int size = state.getSerializedSize();
+        checkStateSize(size);
+        // Any live position must still be able to record both blockers. Cancellation drops the
+        // checkpoint, freeing more than each pending operation's flag in its required live handle.
+        if (state.hasStart() || state.hasCheckpoint()) {
+            for (var blocker : HOST_BLOCKERS) {
+                if (!state.getBlockersList().contains(blocker)) {
+                    size += CodedOutputStream.computeStringSize(StepState.BLOCKERS_FIELD_NUMBER, blocker);
+                }
+            }
+            checkStateSize(size);
+        }
+    }
+
     private static void checkStateSize(int size) {
         if (size > MAX_STATE_BYTES) {
             throw new StepException(TOO_LARGE, "Workflow state exceeds " + MAX_STATE_BYTES + " bytes");
@@ -368,13 +442,14 @@ public final class StepProgram {
     private static StepResponse response(StepState.Builder next, Actions actions) {
         next.setNextOperation(actions.handles.nextOperation()).setResolutionCount(actions.handles.resolutionCount());
         next.addAllOperations(actions.operations);
+        if (failed(next.getResult())) requestCancellation(next);
         return response(next, actions.operations);
     }
 
     private static StepResponse response(StepState.Builder next, List<StepOperation> created) {
         var state = next.build();
         // Fail while the host still holds a state that it can submit again.
-        checkStateSize(state.getSerializedSize());
+        checkStateSize(state);
         var response = StepResponse.newBuilder().setState(state);
         for (var operation : created) response.addCommands(operation.getCommand());
         return response.build();
@@ -410,12 +485,14 @@ public final class StepProgram {
         checkExternalValue(reply.getValue());
     }
 
-    private static void checkExternalValue(LocalValue value) {
+    private static Object checkExternalValue(LocalValue value) {
         external(value, INVALID_REQUEST);
         try {
-            if (!StateValueCodec.toProto(StateValueCodec.fromProto(value, null)).equals(value)) {
+            var decoded = StateValueCodec.fromProto(value, null);
+            if (!StateValueCodec.toProto(decoded).equals(value)) {
                 throw new StepException(INVALID_REQUEST, "Invalid external value");
             }
+            return decoded;
         } catch (IllegalArgumentException malformed) {
             throw new StepException(INVALID_REQUEST, describe(malformed), malformed);
         }

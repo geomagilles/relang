@@ -1,9 +1,12 @@
 import com.relang.RuntimeIdentity;
+import com.relang.nodes.ExecutionDescription;
+import com.relang.nodes.StateValueCodec;
 import com.relang.bytecode.StepException;
 import com.relang.bytecode.StepProgram;
 import com.relang.proto.RunnerProtos.Journal;
 import com.relang.proto.RunnerProtos.Publication;
 import com.relang.proto.RunnerProtos.QueuedReply;
+import com.relang.proto.StepProtos.SetBlockers;
 import com.relang.proto.StepProtos.StepOperation;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
@@ -27,7 +30,7 @@ import java.util.function.Consumer;
  * No native handle or deployment path is persisted.
  */
 public final class WorkflowRunner implements AutoCloseable {
-    private static final int SNAPSHOT_FORMAT = 2;
+    private static final int SNAPSHOT_FORMAT = 3;
     private static final String DEFAULT_BINDINGS = "echo(T):T@1;fail(String):Failure@1;external(String,T):T@1";
 
     /** The caller supplies the complete canonical signature and version manifest for its handlers. */
@@ -90,8 +93,20 @@ public final class WorkflowRunner implements AutoCloseable {
     }
 
     public Execution start(String id, Path module, long nowMillis, Collection<LocalValue> arguments) throws Throwable {
+        return start(id, module, nowMillis, arguments, List.of(), false);
+    }
+
+    /** Persist the checked entry without executing it. Resume explicitly after clearing host blockers. */
+    public Execution create(String id, Path module, long nowMillis, Collection<LocalValue> arguments,
+                            List<String> blockers) throws Throwable {
+        return start(id, module, nowMillis, arguments, blockers, true);
+    }
+
+    private Execution start(String id, Path module, long nowMillis, Collection<LocalValue> arguments,
+                            List<String> blockers, boolean defer) throws Throwable {
         checkOpen();
         var inputs = List.copyOf(arguments);
+        var reasons = List.copyOf(blockers);
         checkOpen();
         store.requireNew(id);
         if (defaultRuntime == null) throw new IllegalStateException("No default runtime for new executions");
@@ -99,7 +114,7 @@ public final class WorkflowRunner implements AutoCloseable {
         var moduleId = store.installModule(module);
         var program = program(pin, moduleId);
         var response = step(program, moduleId, id, StepRequest.newBuilder().setStart(id)
-                .addAllArguments(inputs).setNowMillis(nowMillis).build());
+                .addAllBlockers(reasons).setDeferStart(defer).addAllArguments(inputs).setNowMillis(nowMillis).build());
         return save(id, pin, pin, moduleId, response, Journal.newBuilder());
     }
 
@@ -114,6 +129,14 @@ public final class WorkflowRunner implements AutoCloseable {
 
     public Execution resume(String id, long nowMillis) throws Throwable {
         return advance(id, StepRequest.newBuilder().setResume(Continue.getDefaultInstance()).setNowMillis(nowMillis), false);
+    }
+
+    public Execution cancel(String id, long nowMillis) throws Throwable {
+        return advance(id, StepRequest.newBuilder().setCancel(Continue.getDefaultInstance()).setNowMillis(nowMillis), false);
+    }
+
+    public Execution setBlockers(String id, List<String> blockers) throws Throwable {
+        return advance(id, StepRequest.newBuilder().setSetBlockers(SetBlockers.newBuilder().addAllBlockers(blockers)), false);
     }
 
     /** Accept without evaluating. A replacement writer always sees the oldest reply first. */
@@ -230,8 +253,8 @@ public final class WorkflowRunner implements AutoCloseable {
         var status = journal.getPublicationOrDefault(key, Publication.UNSENT);
         var resolved = !op.getReplyDigest().isEmpty();
         var state = admitted.response().getState();
-        var failed = state.hasResult() && (state.getResult().hasFailure() || state.getResult().hasFailureMessage());
-        var eligible = !failed && !resolved && (status == Publication.UNSENT || status == Publication.SENDING)
+        var eligible = state.getBlockersCount() == 0 && !op.getCancellationRequested()
+                && !resolved && (status == Publication.UNSENT || status == Publication.SENDING)
                 && journal.getInboxList().stream().noneMatch(q -> q.getCompletion().getOperationId().equals(key));
         var command = resolved && status != Publication.ACKNOWLEDGED && status != Publication.LOCAL
                 ? admitted.response().getCommandsList().stream()
@@ -323,6 +346,42 @@ public final class WorkflowRunner implements AutoCloseable {
         }
     }
 
+    public record Operation(String id, long ordinal, Publication publication, boolean eligible,
+                            boolean cancellationRequested, long resolutionOrder, String outcome) {}
+
+    public record Description(String executionId, String codeVersion, long createdAt, String state,
+                              List<String> reasons, List<String> diagnostics, List<String> waitIds,
+                              List<Operation> decisions, List<Operation> outstanding, List<String> causeIds) {}
+
+    /** Validated diagnostics. No arguments, handler payloads, result values or failure messages. */
+    public Description describe(String id) throws Throwable {
+        var admitted = admit(id);
+        var state = admitted.response().getState();
+        var reasons = new java.util.ArrayList<>(state.getBlockersList());
+        var checkpoint = state.getCheckpoint();
+        var waits = checkpoint.hasAwaitedHandleId() ? List.of(checkpoint.getAwaitedHandleId()) : List.<String>of();
+        if (state.hasCheckpoint()) reasons.add(waits.isEmpty() ? "Checkpoint" : "Wait");
+        var status = switch (state.getPositionCase()) {
+            case CANCELED -> "Canceled";
+            case RESULT -> state.getResult().hasFailure() || state.getResult().hasFailureMessage() ? "Failed" : "Completed";
+            case START, CHECKPOINT -> reasons.isEmpty() ? "Running" : "Suspended";
+            default -> throw new IOException("Unknown execution position");
+        };
+        var operations = state.getOperationsList().stream().map(op -> {
+            var delivery = delivery(admitted, op);
+            return new Operation(op.getCommand().getOperationId(), op.getOrdinal(), delivery.publication(),
+                    delivery.eligible(), op.getCancellationRequested(), op.getResolutionOrder(),
+                    !delivery.resolved() ? "Pending" : op.getFailed() ? "Failed" : "Succeeded");
+        }).toList();
+        return new Description(id, admitted.saved().identity().codeVersion(), state.getCreatedAt(), status,
+                List.copyOf(reasons), ExecutionDescription.diagnostics(reasons), waits,
+                operations.stream().filter(op -> op.resolutionOrder() > 0)
+                        .sorted(java.util.Comparator.comparingLong(Operation::resolutionOrder)).toList(),
+                operations.stream().filter(op -> op.resolutionOrder() == 0).toList(),
+                state.getResult().hasFailure()
+                        ? ExecutionDescription.causes(StateValueCodec.fromProto(state.getResult(), null)) : List.of());
+    }
+
     /** Inspect stored status only. Use ready() before publishing commands. */
     public Execution read(String id) throws IOException {
         checkOpen();
@@ -377,7 +436,10 @@ public final class WorkflowRunner implements AutoCloseable {
 
     private Execution advance(String id, StepRequest.Builder event, boolean local) throws Throwable {
         var admitted = admit(id);
-        if (admitted.saved().journal().getInboxCount() != 0) {
+        var state = admitted.response().getState();
+        var resumesCode = event.hasResume() && state.hasCheckpoint() && state.getBlockersCount() == 0
+                && !state.getCheckpoint().hasAwaitedHandleId();
+        if (admitted.saved().journal().getInboxCount() != 0 && (event.hasCompletion() || resumesCode)) {
             throw new IllegalStateException("Process the oldest queued reply first");
         }
         return prepare(id, admitted, event, local, false).commit();
@@ -467,7 +529,7 @@ public final class WorkflowRunner implements AutoCloseable {
         var response = StepResponse.parseFrom(bytes);
         var state = response.getState();
         if (!id.equals(state.getExecutionId()) || !moduleId.equals(state.getModuleId())
-                || !(state.hasCheckpoint() || state.hasResult())) {
+                || !(state.hasCheckpoint() || state.hasResult() || state.hasStart() || state.hasCanceled())) {
             throw new IOException("Step response does not match the execution");
         }
         return response;

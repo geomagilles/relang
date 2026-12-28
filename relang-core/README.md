@@ -122,12 +122,15 @@ The normal CLI and polyglot backends keep their existing behavior. The step comp
 `dispatch(action, argument)` and the benchmark helper `bodySize(bytes)`.
 
 ```relang
+// Step script
 let a = dispatch("load", 1);
 let b = dispatch("load", 2);
 let first = await a;
 let second = await b;
 first + second;
-// After B=20, A=10: 30
+// Event: 123 start load(1) load(2) wait=0
+// Event: 456 1=20 wait=0
+// Event: 789 0=10 result=30
 ```
 
 For a module, use `StepProgram.compileModule("orders", source, "orders.total")`.
@@ -152,11 +155,11 @@ For a script, compile once with `StepProgram.compile(source)` and save the retur
 both accept a serialized [StepRequest](src/main/proto/step.proto) and return a serialized `StepResponse`.
 Java also accepts the generated messages directly.
 
-Keep `StepState` separate from [version 1 worker snapshots](#durable-execution). A step resumes
+Keep `StepState` separate from [version 2 worker snapshots](#durable-execution). A step resumes
 against the original module digest. The worker checks the source, compiler build, backend and host
 bindings. The two formats cannot be exchanged. Use the worker for `timer`, `request`, signal
-reception and `and` or `or` on awaitables. The step compiler rejects these operations because
-the host protocol only accepts action completions and explicit checkpoint resumes after startup.
+reception and `and` or `or` on awaitables. The step compiler rejects those operations.
+After startup, send one completion, resume, blocker update or cancellation per request.
 Boolean `and` and `or` on action results remain available.
 
 ```java
@@ -176,13 +179,14 @@ The [tests](src/test/java/com/relang/bytecode/StepProgramTest.java) show both re
 | B returns 20 | None | Waiting on A, with B saved |
 | A returns 10 | None | Result 30 |
 
+- Use `defer_start` to persist a validated entry before the first instruction. A blocked start retains its inputs. Keep replies queued while the host is blocked. A resume with an unresolved wait or host blocker leaves state unchanged. A cancellation commits a terminal position and requests cancellation of pending operations.
 - Each step runs until an unresolved await, an explicit `checkpoint` or completion. Send `resume` for a checkpoint without an awaited ID. Supply the host clock in milliseconds for `now()` and handle creation.
 - A dispatch creates its command immediately. A step can return commands alongside a final result. `pending()` dispatches the action `pending` with a unit argument. `resolved(value)` stays local.
 - Arguments, replies and terminal results use [LocalValue](src/main/proto/resumable_state.proto). Use products or records for structured data and `failure_message` for an action failure. These values must contain no awaitable references. The step compiler rejects a program whose result or action argument has an awaitable type. A final declaration such as `let h = dispatch("load", 1)` yields `unit` and retains the command. Ending with a separate read of `h` would expose the handle as the result and fail compilation.
 - Persist the entire `StepState` and enqueue new commands in one transaction, for example with an outbox. Serialize updates per execution or retry a failed compare-and-set against the latest state. Run workers only after commit. Use operation IDs as idempotency keys.
 - Retrying an identical request reproduces its commands. The ordered operation table keeps pending arguments, creation ordinals and timestamps. On resolution it replaces the argument with its digest and records the reply digest and resolution order. The host retains any unacknowledged command in its outbox. Command history counts toward the state size limit. An identical completion has no effect. Foreign IDs and conflicting replies are rejected. A late reply for pending work can update its evidence after closure without changing the terminal result.
 - A rejected step throws [StepException](src/main/java/com/relang/bytecode/StepException.java) and returns no new state, so the previous state stays usable. `PROGRAM_FAILED` means the guest program raised an error and the same request fails again. The other kinds describe a request the host can correct.
-- A `StepState` is limited to 16 MiB and a `StepRequest` to 32 MiB, so an accepted state always has room for a reply of nearly 16 MiB. A step whose next state would exceed the limit fails with `TOO_LARGE`. A smaller reply or failure may help if the payload caused the overflow. If retained operation metadata alone exhausts the limit, no smaller reply can recover the execution. Bound the number of operations per run.
+- A `StepState` is limited to 16 MiB and a `StepRequest` to 32 MiB, so an accepted state always has room for a reply of nearly 16 MiB. Live positions reserve space for both host blockers. A step whose next state would exceed the limit fails with `TOO_LARGE`. A smaller reply or failure may help if the payload caused the overflow. If retained operation metadata alone exhausts the limit, no smaller reply can recover the execution. Bound the number of operations per run.
 - Suspended calls use the default `relang.MaxContinuationDepth`.
 - Use trusted state and matching module bytes. The module ID is the SHA-256 digest of the compiled bytes. The module includes source text for diagnostic locations and loads without parsing. Retain the immutable bytes when deploying new versions.
 
@@ -201,19 +205,28 @@ use an ahead-of-time build of the interpreter without a runtime guest compiler.
 
 ### Durable execution
 
-The [version 1 snapshot](../specs/v0.1/contracts/08-snapshot-v1.md) supports
+The [version 2 worker snapshot](../development/decisions/006-execution-lifecycle.md) supports
 JSON and [Protobuf](src/main/proto/resumable_state.proto). Both carry the same header,
 continuation, typed values, operation history, signals and terminal result. Use the same
 source, compiler build and host binding version across restarts. The worker's
 `codeVersion` binds the generated runtime identity, the source digest and the
-host's binding version. For a named entry, the digest covers every imported file,
-the public selector and the supplied arguments. Change the binding version when
+host's binding version. For a named entry the private recovery digest covers every imported file,
+the public selector and the supplied arguments. The code version in `describe`
+excludes arguments so it stays the same for different inputs. Change the binding version when
 an action signature or its semantics change.
 
 A build mismatch reports `[RL3006] IncompatibleCode` before invoking providers.
 An unsupported snapshot format is a separate host error. Both leave the input
 untouched. Restore the matching build and bindings to continue. Resuming a closed
-execution returns its recorded outcome without dispatching again.
+execution returns its recorded outcome. The host can still deliver eligible
+work after success. Failure and cancellation prevent further sends.
+
+Use `DurableWorker.start(store, bundle, entry, argsJson)` to validate and persist
+a named root before execution. Pass optional initial host blockers after the arguments.
+On restart, use `DurableWorker.open(store, bundle)` with the same module closure.
+Call `describe(id)` for a redacted view, `resume(id)` to run a ready continuation,
+or `cancel(id)` to close an active execution. The guest reads `self.id` (String),
+`self.createdAt` (UTC Timestamp) and `self.parentId` (String?, absent for roots).
 
 Use a new local file for each execution. Resume with the same input and output path to
 commit further progress. The CLI returns 75 at a manual checkpoint or pending wait.

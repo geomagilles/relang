@@ -110,6 +110,21 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testExecutionFieldsAndShadowedSelfRemainIdentifiers() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/self.re").readText().trim()
+        myFixture.configureByText("self.re", source)
+        assertScope(source.indexOf("self:"), "self", "variable.other")
+        val accesses = Regex("self[.]([a-zA-Z]+)").findAll(source).toList()
+        assertEquals(listOf("id", "id", "parentId", "createdAt"), accesses.map { it.groupValues[1] })
+        for (access in accesses) {
+            val offset = access.range.first
+            assertScope(offset, "self", "variable.other")
+            assertScope(offset + 4, ".", "punctuation.accessor")
+            assertScope(offset + 5, access.groupValues[1], "variable.other")
+        }
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testInterpolationScopes() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/interpolation.re").readText().trim()
         myFixture.configureByText("interpolation.re", source)

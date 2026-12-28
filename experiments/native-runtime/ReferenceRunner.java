@@ -30,6 +30,7 @@ public final class ReferenceRunner {
     static StepResponse next(WorkflowRunner host, String id, String operation, long now,
                              java.util.function.Function<Dispatch, Optional<Completion>> handler) throws Throwable {
         var previous = host.ready(id).response();
+        if (previous.getState().getBlockersCount() > 0 && operation == null) return previous;
         if (host.hasQueuedReply(id)) {
             if (operation != null) throw new IllegalStateException("Process the oldest queued reply first");
             return host.processNext(id).response();
@@ -53,7 +54,7 @@ public final class ReferenceRunner {
         var id = args[1];
         try (var host = new WorkflowRunner(store)) {
             return switch (args[2]) {
-                case "start" -> {
+                case "start", "create" -> {
                     if (args.length != 5 && args.length != 8) throw usage();
                     var file = Path.of(args[3]);
                     var named = file.toString().endsWith(".relang");
@@ -67,6 +68,7 @@ public final class ReferenceRunner {
                     var module = Files.createTempFile(store, "program-", ".rbc");
                     try {
                         Files.write(module, bytes);
+                        if (args[2].equals("create")) yield host.create(id, module, now, values, java.util.List.of()).response();
                         yield host.start(id, module, now, values).response();
                     } finally {
                         Files.deleteIfExists(module);
@@ -80,6 +82,10 @@ public final class ReferenceRunner {
                     if (args.length > 4) throw usage();
                     yield next(host, id, args.length == 4 ? args[3] : null, now);
                 }
+                case "cancel" -> {
+                    if (args.length != 3) throw usage();
+                    yield host.cancel(id, now).response();
+                }
                 case "resume" -> {
                     if (args.length != 3) throw usage();
                     yield host.resume(id, now).response();
@@ -90,10 +96,16 @@ public final class ReferenceRunner {
     }
 
     private static IllegalArgumentException usage() {
-        return new IllegalArgumentException("ReferenceRunner STORE ID (start SOURCE LIBRARY [ROOT ENTRY ARGS_JSON] | status | next [OPERATION_ID] | resume)");
+        return new IllegalArgumentException("ReferenceRunner STORE ID (start|create SOURCE LIBRARY [ROOT ENTRY ARGS_JSON] | describe | status | next [OPERATION_ID] | resume | cancel)");
     }
 
     public static void main(String[] args) throws Throwable {
+        if (args.length == 3 && args[2].equals("describe")) {
+            try (var host = new WorkflowRunner(Path.of(args[0]))) {
+                System.out.println(new com.google.gson.Gson().toJson(host.describe(args[1])));
+            }
+            return;
+        }
         System.out.print(run(Long.getLong("relang.nowMillis", System.currentTimeMillis()), args));
     }
 }

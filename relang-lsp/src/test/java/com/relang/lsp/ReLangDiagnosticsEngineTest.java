@@ -8,9 +8,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @DisplayName("ReLang Diagnostics Engine")
@@ -44,6 +47,32 @@ class ReLangDiagnosticsEngineTest {
             assertEquals("const N: Int", hover.getAsJsonObject("contents").get("value").getAsString());
             var errors = ReLangDiagnosticsEngine.analyze(uri, "fn main(): Int = \"s\"", root);
             assertEquals(List.of("RL2001"), errors.stream().map(d -> d.code().value()).toList(), uri);
+        }
+    }
+
+    @Test
+    void hoversOnlyCheckedExecutionFieldsInScriptsAndModules(@TempDir Path root) {
+        var fields = Map.of("id", "String", "parentId", "String?", "createdAt", "Timestamp");
+        var line = "fn identity() = \"😄\" & self.id & self.parentId & self.createdAt";
+        var shadow = "fn read(self: Item): Int = self.id";
+        var source = "type Item { id: Int }\r\n" + line + "\r\n" + shadow;
+        for (var file : List.of("main.re", "main.relang")) {
+            var buffer = new ReLangDiagnosticsEngine.Buffer(root.resolve(file).toUri().toString(), source);
+            var analysis = ReLangDiagnosticsEngine.inspect(buffer, root, Map.of());
+            assertTrue(analysis.local().isEmpty(), analysis.local().toString());
+            for (var field : fields.entrySet()) {
+                var name = field.getKey();
+                int column = line.indexOf("." + name) + 1;
+                var hover = analysis.hover(1, column + 1);
+                assertNotNull(hover, name);
+                assertEquals("self." + name + ": " + field.getValue(),
+                        hover.getAsJsonObject("contents").get("value").getAsString());
+                var range = hover.getAsJsonObject("range");
+                assertEquals(column, range.getAsJsonObject("start").get("character").getAsInt());
+                assertEquals(column + name.length(), range.getAsJsonObject("end").get("character").getAsInt());
+                assertNull(analysis.hover(1, column + name.length()));
+            }
+            assertNull(analysis.hover(2, shadow.lastIndexOf("id")));
         }
     }
 

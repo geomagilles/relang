@@ -141,6 +141,22 @@ exports.run = async () => {
     await expectDiagnostics(/^RL2001$/);
     await replace('fn stop(): Int { return 7 } stop()');
     await expectDiagnostics(null);
+    await replace(fixture('diagnostics/self-field'));
+    const unknownField = await expectDiagnostics(/^RL2010$/, new vscode.Range(0, 12, 0, 26));
+    assert.equal(doc.getText(unknownField.range), 'self.startedAt');
+    await checkScopes('self.re', {'punctuation.accessor': ['.', '.', '.', '.']});
+    async function executionHover(offset) {
+        const results = await vscode.commands.executeCommand('vscode.executeHoverProvider', doc.uri, doc.positionAt(offset));
+        return results.flatMap(hover => hover.contents.map(item =>
+            (typeof item === 'string' ? item : item.value).replaceAll('&nbsp;', ' ').replace(/\\([.?:])/g, '$1')));
+    }
+    const self = doc.getText();
+    for (const [field, type] of Object.entries({id: 'String', parentId: 'String?', createdAt: 'Timestamp'})) {
+        const text = await executionHover(self.lastIndexOf('self.' + field) + 5);
+        assert.ok(text.some(value => value.includes('self.' + field + ': ' + type)), JSON.stringify(text));
+    }
+    const shadowed = await executionHover(self.indexOf('self.id') + 5);
+    assert.ok(!shadowed.some(value => value.includes('self.id: String')), JSON.stringify(shadowed));
     await checkScopes('bindings.re', {'keyword.declaration': ['let', 'var']});
     const bindings = 'let smile = "😀"; ' + doc.getText();
     const keyword = bindings.indexOf('var');
