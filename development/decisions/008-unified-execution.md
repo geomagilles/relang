@@ -23,7 +23,9 @@ of those rules and makes one transition contract authoritative.
 ```text
 CLI / managed JVM host  ──→ relang-runner ──→ relang-core
 native step library     ───────────────────→ relang-core
-compiler / LSP          ───────────────────→ relang-core
+relang-compiler         ──→ relang-runner ──→ relang-core
+native interpreter      ──→ relang-runner ──→ relang-core
+LSP                     ───────────────────→ relang-core
 ```
 
 - **relang-core** owns checked programs, evaluation, semantic state and its codecs,
@@ -34,7 +36,9 @@ compiler / LSP          ──────────────────�
 - **relang-runner** owns DurableWorker, CheckpointStore implementations, journal
   framing and checksums, writer fencing, inbox, outbox, clocks, timer scheduling,
   provider calls and recovery. Move FileRunner and the CLI composition root with
-  the worker. Rewire distribution tasks and embedding examples. Keep the installed
+  the worker, including LaunchTarget. EmbeddedRunner stays in relang-compiler
+  and uses FileRunner from relang-runner. The native interpreter links the runner
+  for ReLangLauncher. Rewire distribution tasks and embedding examples. Keep the installed
   command, options and exit codes. Core tests use in-memory values. Host process
   tests live with the runner.
 - Keep the native step ABI as an adapter to core. An independent host such as
@@ -48,7 +52,8 @@ compiler / LSP          ──────────────────�
 transition(program, previousState, event, context)
   -> Applied(nextState, orderedNewCommands)
    | Rejected(diagnostic)
-   | Blocked(reason, retryInput)
+   | EvidenceCommitted(nextState, diagnostic)
+   | Blocked(nextState, diagnostic, retryInput)
 describe(state) -> redacted status
 ```
 
@@ -87,11 +92,26 @@ Preserve entry arguments until initial execution, partial operands and continuat
 aliases, ordered operations, resolutions, deduplication evidence, blockers and
 terminal outcome. A duplicate with the same identity and value is a no-op.
 Reject conflicting reuse, invalid arguments and unknown targets without advancing
-guest state. A blocked transition retains the input and last good state, records
-a host diagnostic and suppresses automatic retries. A valid blocked Start is
-Applied. Preserve control access to revalidation and cancellation while blocked.
-Keep verified external evidence even if guest evaluation fails, discard speculative
-commands and retain the prior continuation as required by decision 005. A defined
+guest state. Rejected leaves state and input untouched.
+
+- EvidenceCommitted consumes the input and atomically saves the verified
+  verdict, resolution and prior continuation with zero new commands. Discard
+  speculative guest work. Report the guest error only after the commit succeeds.
+  A crash before commit retries the original input. After commit, never deliver
+  the receipt again. This preserves decision 005. A local guest error without
+  verified evidence leaves the previous revision retryable.
+- Blocked commits only the suspension reason and diagnostic over the last
+  good state, retaining the exact input unconsumed for explicit retry. Emit
+  no commands and suppress automatic retries. Keep revalidation and cancellation
+  accessible. A valid initially blocked Start is Applied. The 013 resource
+  limit case uses Blocked for a breach during evaluation.
+
+The logical result is independent of the wire response. In 061 characterize
+the raw compiled PROGRAM_FAILED path, which returns no state and leaves the
+reply queued by the host. Require an evidence-only projection for verified
+replies at the shared engine boundary in 062. Never acknowledge a reply on
+a raw error. Review any necessary transport or persistence change first.
+A defined
 terminal guest outcome commits as Applied. Panic persistence belongs to 013.
 
 ## Commit and recovery
@@ -100,7 +120,7 @@ terminal guest outcome commits as Applied. Panic persistence belongs to 013.
    Read the head event, state and revision under the current writer fence. Select
    one eligible input. Preserve reply order across writer replacement.
 2. Apply the event and run all enabled guest work to the next wait or closure.
-   In one conditional commit consume the input, replace state and append the
+   For Applied, in one conditional commit consume the input, replace state and append the
    entire command batch with its publication status. A stale writer discards
    its result. A crash before commit retries the same envelope. A crash after
    commit recovers from the outbox without replaying guest code.
