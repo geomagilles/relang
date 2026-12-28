@@ -81,7 +81,7 @@ class GoldenRecoveryTest {
     private static DurableWorker scalarWorker(Path dir, String format) {
         var source = Source.create("relang", """
                 let original = 9_007_199_254_740_992 + 1;
-                let evaluations = 0;
+                var evaluations = 0;
                 let rounded = (if true { evaluations = evaluations + 1; original } else { 0 }) as Float;
                 let cursor = 9007199254740992.0;
                 let tiny = 4.9e-32_4;

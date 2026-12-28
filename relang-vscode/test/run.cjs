@@ -129,6 +129,44 @@ exports.run = async () => {
             assert.deepEqual(matches.map(token => token.c), values, scope);
         }
     }
+    await checkScopes('bindings.re', {'keyword.declaration': ['let', 'var']});
+    const bindings = 'let smile = "😀"; ' + doc.getText();
+    const keyword = bindings.indexOf('var');
+    const name = bindings.indexOf('count');
+    const write = bindings.indexOf('count', name + 1);
+    await replace('var count = ');
+    await expectDiagnostics(/^RL1/);
+    const repeated = bindings + '; count = count + 1';
+    await replace(repeated.replace('var', 'let'));
+    const immutable = await expectDiagnostics(/^RL2026$/, new vscode.Range(0, write, 0, write + 5));
+    assert.equal(immutable.severity, vscode.DiagnosticSeverity.Error);
+    assert.ok(immutable.relatedInformation[0].location.range.isEqual(new vscode.Range(0, name, 0, name + 5)));
+    const mutable = (await actionsAt(immutable)).find(action => action.title === "Change 'let' to 'var'");
+    assert.ok(mutable?.edit, 'Expected a checked declaration edit');
+    const edits = mutable.edit.get(doc.uri);
+    assert.equal(edits.length, 1);
+    assert.ok(edits[0].range.isEqual(new vscode.Range(0, keyword, 0, keyword + 3)));
+    assert.equal(edits[0].newText, 'var');
+    assert.ok(await inHostStep('changing the declaration to var', () => vscode.workspace.applyEdit(mutable.edit)));
+    assert.equal(doc.getText(), repeated);
+    await expectDiagnostics(null);
+    const hovers = await inHostStep('checking the mutable binding type', () =>
+        vscode.commands.executeCommand('vscode.executeHoverProvider', doc.uri, new vscode.Position(0, name)));
+    const hoverText = hovers.flatMap(hover => hover.contents.map(item => typeof item === 'string' ? item : item.value));
+    assert.ok(hoverText.some(text => text?.replaceAll('&nbsp;', ' ').includes('var count: Int')),
+        JSON.stringify(hoverText));
+    await replace(bindings.slice(0, write));
+    const unused = await expectDiagnostics(/^RL2027$/, new vscode.Range(0, name, 0, name + 5));
+    assert.equal(unused.severity, vscode.DiagnosticSeverity.Warning);
+    const makeFixed = (await actionsAt(unused)).find(action => action.title === "Change 'var' to 'let'");
+    assert.ok(makeFixed?.edit, 'Expected a checked immutable declaration edit');
+    const fixedEdits = makeFixed.edit.get(doc.uri);
+    assert.equal(fixedEdits.length, 1);
+    assert.ok(fixedEdits[0].range.isEqual(new vscode.Range(0, keyword, 0, keyword + 3)));
+    assert.equal(fixedEdits[0].newText, 'let');
+    assert.ok(await inHostStep('changing the declaration to let', () => vscode.workspace.applyEdit(makeFixed.edit)));
+    assert.equal(doc.getText(), bindings.slice(0, write).replace('var', 'let'));
+    await expectDiagnostics(null);
     await checkScopes('durations.re', {
         'constant.numeric.duration': ['1m', '1_0m', '1ms', '1min', '1_0s', '1_0h', '1_0min'],
     });

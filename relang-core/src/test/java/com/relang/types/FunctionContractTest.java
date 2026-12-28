@@ -431,7 +431,7 @@ class FunctionContractTest {
         assertEquals(floatList, ReLangTypeChecker.parseAndCheck(source("probe([])"), listOverloads)
                 .callSignatures().values().iterator().next());
         var reassignedList = assertThrows(ReLangTypeCheckException.class, () -> ReLangTypeChecker.parseAndCheck(
-                source("let values = []; values = [1]; probe(values)"), listOverloads));
+                source("var values = []; values = [1]; probe(values)"), listOverloads));
         assertEquals("RL2024", reassignedList.getErrors().getFirst().code());
     }
 

@@ -5,12 +5,12 @@ fn empty(values: [Int]): Bool = not (values.any { true });
 fn yes() = await resolved(true);
 
 fn first() {
-    let values = [];
+    var values = [];
     values = [7];
     values.find { yes() }
 }
 
-let values = [];
+var values = [];
 let before = values.any { positive(it) };
 let literal = [].any { positive(it) };
 values = [1, 2];
@@ -22,7 +22,7 @@ let nested = [[]].any { item -> empty(item) };
 let host = [await resolved(3)];
 let legacy = host.any { positive(it) };
 let known = [4].any { positive(it) };
-let records = [];
+var records = [];
 records = [Item { rank: 5 }];
 let field = records.any { positive(it.rank) };
 "$before, $literal, $any, $all, $found, $fromFirst, $nested, $legacy, $known, $field"

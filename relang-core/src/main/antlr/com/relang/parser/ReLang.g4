@@ -49,7 +49,7 @@ command
     ;
 
 statement
-    : 'let' ID (':' typeRef)? '=' expr ';'?                    # StatementLet
+    : ('let' | 'var') ID (':' typeRef)? '=' expr ';'?          # StatementLet
     | assignment ';'?                                            # StatementAssignment
     | 'if' '(' expr ')' block ('else' block)?                   # StatementIf
     | 'if' expr block ('else' block)?                            # StatementIfNoParens

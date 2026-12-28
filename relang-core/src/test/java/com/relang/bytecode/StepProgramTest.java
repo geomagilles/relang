@@ -214,6 +214,39 @@ class StepProgramTest {
     }
 
     @Test
+    void mutableSlotsSurviveTwoReloadsWithoutCommands() throws IOException {
+        var source = Files.readString(Path.of("../conformance/durability/mutable-slots/program.re"));
+        var bytes = StepProgram.compile(source);
+        var response = StepProgram.load(bytes).step(START);
+        for (int i = 0; i < 2; i++) {
+            assertTrue(response.getState().hasCheckpoint());
+            assertEquals(0, response.getCommandsCount());
+            var resume = StepRequest.newBuilder().setState(response.getState())
+                    .setResume(Continue.getDefaultInstance()).build();
+            response = StepResponse.parseFrom(StepProgram.load(bytes).step(resume.toByteArray()));
+        }
+        assertEquals(0, response.getCommandsCount());
+        assertEquals(number(12), response.getState().getResult());
+    }
+
+    @Test
+    void suspendedAssignmentKeepsTheOldValueUntilItsReply() throws IOException {
+        var bytes = StepProgram.compile("""
+                var total: Int = 2;
+                total = total + await dispatch("load", total);
+                total;
+                """);
+        var first = StepProgram.load(bytes).step(START);
+        assertEquals(1, first.getCommandsCount());
+        var command = first.getCommands(0);
+        assertEquals(number(2), command.getArgument());
+        var request = reply(first.getState(), command.getOperationId(), number(40));
+        var done = StepResponse.parseFrom(StepProgram.load(bytes).step(request.toByteArray()));
+        assertEquals(0, done.getCommandsCount());
+        assertEquals(number(42), done.getState().getResult());
+    }
+
+    @Test
     void resumesASuspendedFloatArgumentWithBothWireTagsIntact() throws IOException {
         var source = Files.readString(Path.of("../conformance/durability/function-float/program.re"));
         var bytes = StepProgram.compile(source);
@@ -497,7 +530,7 @@ class StepProgramTest {
     @Test
     void repeatedEventsRetainOnlyTheLiveOperation() throws IOException {
         var program = program("""
-                let n = 0;
+                var n = 0;
                 while (n < 1001) { n = n + await dispatch("next", n); }
                 n;
                 """);

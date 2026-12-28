@@ -36,9 +36,19 @@ Connecting an external LSP client there requires separate setup.
   The server checks the current URI, version, text and requested range. Closing
   and reopening the file invalidates earlier diagnostics, even at the same version.
 - For `let n = 1;;`, the server can remove the duplicate final semicolon if
-  the resulting document passes analysis. The edit uses versioned
+  the resulting document has no errors. Warnings such as `RL2027` on
+  `var n = 1;;` still allow the edit. The edit uses versioned
   `documentChanges`. Clients must check the version before applying the edit.
-- Completion, hover, definitions and document symbols are unavailable.
+- For `let n = 1; n = 2;`, `RL2026` flags the write. The server can offer
+  a versioned edit that replaces the declaration keyword with `var` if
+  the corrected document passes analysis. Parameters and loop variables
+  stay immutable. Several writes to the same binding need just one edit.
+- A `var` with no later assignment produces warning `RL2027`. Quick Fix can
+  replace its declaration keyword with `let`. Other warnings do not prevent
+  either binding correction. The corrected document must have no errors.
+- Hover over a local declaration name in a valid document to see its
+  binding kind and type, for example `var count: Int`.
+- Completion, definitions and document symbols are unavailable.
 
 ## Testing the LSP
 

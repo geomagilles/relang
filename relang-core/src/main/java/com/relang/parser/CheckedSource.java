@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** One parse tree and the final types of expressions, let bindings and function signatures. */
+/** One parse tree and the final types of expressions, local bindings and function signatures. */
 public record CheckedSource(Source source, ReLangParser.SourceContext tree,
                             Map<ParserRuleContext, ReLangType> types, Map<String, FunctionSignature> functions,
                             Map<ReLangParser.ExprStringContext, List<Literals.Part>> templates,

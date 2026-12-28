@@ -103,11 +103,11 @@ final class TypeDiagnostics {
         );
     }
 
-    static Spec undefinedVariable(String name) {
+    static Spec undefinedVariable(String name, boolean assignment) {
         return new Spec(
                 DiagnosticCodes.TYPE_UNDEFINED_VARIABLE,
                 "Undefined variable '" + name + "'",
-                "Declare it first with `let " + name + " = ...`."
+                "Declare it first with `" + (assignment ? "var " : "let ") + name + " = ...`."
         );
     }
 
@@ -270,8 +270,16 @@ final class TypeDiagnostics {
     static Spec immutableParameterReassignment(String name) {
         return new Spec(
                 DiagnosticCodes.TYPE_IMMUTABLE_PARAMETER,
-                "Cannot reassign parameter '" + name + "'; parameters are immutable. Use 'let " + name + " = ...' to shadow instead",
-                "Introduce a new local with `let " + name + " = ...`."
+                "Cannot reassign parameter '" + name + "'",
+                "Introduce a mutable copy with `var " + name + " = " + name + "` before assigning to it."
+        );
+    }
+
+    static Spec immutableBinding(String name, boolean loop) {
+        return new Spec(
+                DiagnosticCodes.TYPE_IMMUTABLE_BINDING,
+                loop ? "Cannot reassign loop variable '" + name + "'" : "Cannot reassign immutable binding '" + name + "'",
+                loop ? "Declare a separate mutable local with `var`." : "Use `var` to declare a mutable binding."
         );
     }
 

@@ -48,7 +48,7 @@ class DiagnosticScenarioMatrixTest {
             Scenario.exact("missing field in constructor", "type User { name: String, age: Int } User{name: \"a\"};", "RL2011"),
             Scenario.exact("field type mismatch", "type User { age: Int } User{age: \"x\"};", "RL2001"),
             Scenario.exact("declared assignment mismatch", "let x: Int = \"x\";", "RL2001"),
-            Scenario.exact("assignment mismatch", "let x: Int = 1; x = \"x\";", "RL2001"),
+            Scenario.exact("assignment mismatch", "var x: Int = 1; x = \"x\";", "RL2001"),
             Scenario.exact("immutable parameter", "fn f(x: Int): Int { x = 2; return x; } f(1);", "RL2012"),
             Scenario.exact("invalid if condition", "if 1 { 1; }", "RL2013"),
             Scenario.exact("invalid while condition", "while \"x\" { break; }", "RL2013"),

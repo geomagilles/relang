@@ -1,5 +1,5 @@
 fn ifBreak(): Int {
-    let total = 0;
+    var total = 0;
     for i in 0..5 {
         let item: Int = if i == 3 { break } else { i };
         total = total + item;
@@ -7,7 +7,7 @@ fn ifBreak(): Int {
     total
 }
 fn ifContinue(): Int {
-    let total = 0;
+    var total = 0;
     for i in 0..5 {
         let item = if i == 3 { continue } else { i };
         total = total + item;
@@ -15,7 +15,7 @@ fn ifContinue(): Int {
     total
 }
 fn matchBreak(): Int {
-    let total = 0;
+    var total = 0;
     for i in 0..5 {
         let item: Int = match i { 3 -> { break }, _ -> i };
         total = total + item;
@@ -23,7 +23,7 @@ fn matchBreak(): Int {
     total
 }
 fn matchContinue(): Int {
-    let total = 0;
+    var total = 0;
     for i in 0..5 {
         let item: Int = match i { 3 -> { continue }, _ -> i };
         total = total + item;

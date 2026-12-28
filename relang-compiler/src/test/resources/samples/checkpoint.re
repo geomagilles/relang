@@ -1,5 +1,5 @@
 fn process(x: Int): Int {
-    let result = x * 2;
+    var result = x * 2;
     checkpoint;
     result = result + 10;
     return result;

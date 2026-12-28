@@ -47,8 +47,8 @@ class DurableContinuationTest {
     @Test
     void loopRevisitsTheSameYieldWithDifferentLocals() throws Exception {
         check("""
-                let i = 0;
-                let sum = 0;
+                var i = 0;
+                var sum = 0;
                 while (i < 3) {
                     sum = sum + effect(i) + await pending();
                     i = i + 1;
@@ -85,7 +85,7 @@ class DurableContinuationTest {
                     if (n > 0) { return effect(n) + work(n - 1); }
                     return effect(10) + await pending() * effect(20) + await pending();
                 }
-                let total = 0;
+                var total = 0;
                 for i in effect(1)..=effect(2) {
                     total = total + work(i);
                 }
@@ -97,7 +97,7 @@ class DurableContinuationTest {
     @Test
     void skipsPreviousConditionsAndRestoresTheLoopBackEdge() throws Exception {
         check("""
-                let i = 0;
+                var i = 0;
                 while (effect(i) < await pending()) {
                     if (effect(i + 10) == 10) {
                         i = i + await pending();
@@ -113,12 +113,12 @@ class DurableContinuationTest {
     @Test
     void routesRestoresThroughSiblingLoopsAndThenBackToTheOuterBlock() throws Exception {
         check("""
-                let sum = 0;
+                var sum = 0;
                 for i in 1..=3 {
                     if i == 2 { continue; }
                     sum = sum + effect(i) + await pending();
                 }
-                let n = 0;
+                var n = 0;
                 while n < 2 {
                     n = n + 1;
                     sum = sum + effect(10 + n) + await pending();
@@ -131,7 +131,7 @@ class DurableContinuationTest {
     @Test
     void preservesRangeBoundsAndNestedLoopCounters() throws Exception {
         check("""
-                let sum = 0;
+                var sum = 0;
                 for i in effect(1)..await pending() {
                     for j in effect(1)..=2 {
                         sum = sum + effect(i * 10 + j) + await pending();

@@ -42,6 +42,8 @@ public final class DiagnosticCodes {
     public static final DiagnosticCode TYPE_REPEATED_POSITIONAL_TYPES = new DiagnosticCode("RL2023", DiagnosticCategory.TYPE, "Repeated positional parameter types");
     public static final DiagnosticCode TYPE_NO_MATCHING_SIGNATURE = new DiagnosticCode("RL2024", DiagnosticCategory.TYPE, "No matching function signature");
     public static final DiagnosticCode TYPE_AMBIGUOUS_CALL = new DiagnosticCode("RL2025", DiagnosticCategory.TYPE, "Ambiguous function call");
+    public static final DiagnosticCode TYPE_IMMUTABLE_BINDING = new DiagnosticCode("RL2026", DiagnosticCategory.TYPE, "Immutable binding reassignment");
+    public static final DiagnosticCode TYPE_NEVER_REASSIGNED = new DiagnosticCode("RL2027", DiagnosticCategory.TYPE, "Mutable binding never reassigned");
 
     // RL3xxx: runtime diagnostics
     public static final DiagnosticCode RUNTIME_GENERIC = new DiagnosticCode("RL3000", DiagnosticCategory.RUNTIME, "Runtime error");
@@ -85,6 +87,8 @@ public final class DiagnosticCodes {
             TYPE_REPEATED_POSITIONAL_TYPES,
             TYPE_NO_MATCHING_SIGNATURE,
             TYPE_AMBIGUOUS_CALL,
+            TYPE_IMMUTABLE_BINDING,
+            TYPE_NEVER_REASSIGNED,
             RUNTIME_GENERIC,
             RUNTIME_INVALID_OPERATION,
             RUNTIME_UNKNOWN_FUNCTION,

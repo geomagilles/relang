@@ -7,16 +7,16 @@ fn terminalInitializer(): Int {
 fn unchangedRead(): Int {
     let value = if true { 1 } else { false };
     if true {
-        let value = if true { 1 } else { "a" };
+        var value = if true { 1 } else { "a" };
         value = "shadowed";
     }
     value + 1
 }
 
 fn rangeTotal(): Int {
-    let total = 0;
+    var total = 0;
     for i in 0..2 {
-        let value = if true { 1 } else { "a" };
+        var value = if true { 1 } else { "a" };
         total = total + value;
         value = "b";
     }
@@ -24,10 +24,10 @@ fn rangeTotal(): Int {
 }
 
 fn whileTotal(): Int {
-    let total = 0;
-    let i = 0;
+    var total = 0;
+    var i = 0;
     while i < 2 {
-        let value = if true { 1 } else { "a" };
+        var value = if true { 1 } else { "a" };
         total = total + value;
         value = "b";
         i = i + 1;
@@ -35,27 +35,27 @@ fn whileTotal(): Int {
     total
 }
 
-let text = if true { 1 } else { "a" };
+var text = if true { 1 } else { "a" };
 text = "b";
-let optional = if true { 1 } else { none };
+var optional = if true { 1 } else { none };
 optional = none;
-let matched = match { true -> 1, _ -> "a" };
+var matched = match { true -> 1, _ -> "a" };
 matched = "z";
-let skippedGuard = match { false -> "a", _ -> 1 };
+var skippedGuard = match { false -> "a", _ -> 1 };
 skippedGuard = "y";
-let inverse = if false { 1 } else { "a" };
+var inverse = if false { 1 } else { "a" };
 inverse = 6;
 
-let nested = ((if true { if true { 1 } else { none } } else { "a" }));
+var nested = ((if true { if true { 1 } else { none } } else { "a" }));
 nested = none;
-let values = [[if true { 1 } else { "a" }]];
+var values = [[if true { 1 } else { "a" }]];
 values = [["b"]];
-let prewrite = if true { 10 } else { "a" };
+var prewrite = if true { 10 } else { "a" };
 let original: Int = prewrite;
 prewrite = "after";
-let rhs = if true { 1 } else { "a" };
+var rhs = if true { 1 } else { "a" };
 rhs = rhs + 1;
-let embedded = if true { 1 } else { "a" };
+var embedded = if true { 1 } else { "a" };
 let replacement = "inside";
 "${if true { embedded = replacement; 0 } else { 0 }}";
 

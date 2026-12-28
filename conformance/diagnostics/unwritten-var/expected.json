@@ -1,0 +1,11 @@
+{
+  "result": "7",
+  "suspensions": 0,
+  "warnings": [
+    {
+      "diagnostic": "RL2027",
+      "at": "1:5",
+      "width": 5
+    }
+  ]
+}
