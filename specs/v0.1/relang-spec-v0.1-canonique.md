@@ -59,6 +59,18 @@ The portable v0.1 profile requires exact-match recovery. Cross-version migration
 
 Use a single source dialect for v0.1. For each incompatible change, record the old and new behavior, affected examples and tests, and migration steps. Classify syntax, typing, observable execution and persisted state separately. The worker and the presence of a keyword never select a dialect. For example, replacing `T | Failure` with `!T` needs no state conversion, but portable resume still checks the exact build. See the [migration table](design-decisions.md#adr-141--classify-source-changes-independently-of-resume-compatibility).
 
+#### Integer snapshot compatibility
+
+Moving from checked signed 64-bit arithmetic to arbitrary precision changes `codeVersion` even for identical source and small saved values. A continuation about to add one to 2⁶³ − 1 would otherwise change from panic to success. Apply §3.4 in both directions. Keep old executions on their original build unless an explicit migration validates the change in future behavior.
+
+Preserve time values as exact signed milliseconds and validate their bounds before restore. Reject incompatible time arithmetic semantics under the same code identity rule. Never recompute committed deadlines.
+
+Version the snapshot format for arbitrary integers and the execution resource profile. JSON numbers compare by [exact mathematical value](relang-equality-proposal.md#6-json-equality) regardless of spelling. Every number within `Json` must preserve its exact mathematical value in snapshots, commands and replies, including fractions. Check that a saved computed `0.1` produces the same JSON number as a provider decimal 0.1 and that inserting a restored infinity still panics. Verify that a JSON field containing `1.00000000000000001` fails an optional record cast to an integer field both before and after fresh-process restoration. Every integer must round-trip exactly, including suspended operands, captured values, pending commands, replies and terminal results. Define one canonical encoding per value within each format. A compact signed 64-bit encoding may coexist with a disjoint large-value encoding. Reject malformed, noncanonical or unsupported values before execution or dispatch. Never substitute zero, truncate or decode through `Float`.
+
+A format reader alone cannot authorize a semantics upgrade. Validate the entire candidate state, profile and identities before atomically switching to a migrated copy. Preserve the original on refusal or interrupted migration. After cutover resume only the committed successor, including its delivery history. On rollback retain compatible readers and workers for every live version. Never replay a stale predecessor to undo a migration.
+
+Verify restoration in a fresh process with a suspended operand of 2⁶⁴ − 1 and a pending command. Resume with one, obtain 2⁶⁴ under a sufficient profile and check that recovery creates no duplicate intent. Repeat with a 64-bit magnitude budget and verify the host diagnostic (§9.3). Test old and new readers in both directions, including small-only state, unknown encodings and a crash on either side of migration cutover.
+
 ### 3.5 Execution lifecycle and host operations
 
 The host addresses executions by ID. The following operations describe behavior independently of transport.
@@ -71,7 +83,9 @@ The host addresses executions by ID. The following operations describe behavior 
 | `cancel(executionId)` | Request best-effort cancellation. Repetition has no additional effect. |
 | `resume(executionId)` | Apply §§3.3–3.4. A pending wait remains pending. A terminal execution stays closed, including after a panic. |
 
-`Running` can become `Suspended(reason)` on a wait or uncertain outcome. Resume workflow code only when its wait condition is met and no `OutcomeUnknown` remains (§9.2). Accepted execution cancellation commits `Canceled`, even while suspended.
+`Running` can become `Suspended(reason)` on a wait, uncertain outcome, resource breach or invalid deployment policy. A suspended execution can also acquire another blocker. Persist and expose all blockers through `describe`, even when there are no wait IDs. Resume workflow code only when all host blockers have cleared, any wait condition is met and no `OutcomeUnknown` remains (§9.2). Accepted execution cancellation commits `Canceled`, even while suspended.
+
+A blocked transition retains its last committed continuation or, before the first checkpoint, the durable start record and arguments. Commit the suspension reason and diagnostic independently of the rejected transition. A manual `resume` returns the unchanged suspension and diagnostic while blocked. `Suspended(ResourceLimit)` requires an explicit compatible profile migration (§9.3). `Suspended(InvalidPolicy)` permits revalidation on manual resume after configuration repair. Neither retries automatically. Accepted cancellation can close either suspension.
 
 The terminal states are `Completed(value)`, `Failed(failure)`, `Canceled` and `Panicked(panicId)`. Serialize competing terminal transitions and commit exactly one immutable outcome together with any cancellation requests it requires (§6.7). Do not wait for outstanding external work to settle. Continue reconciling its evidence without running closed workflow code. No workflow code creates new work after closure. Closing an execution never invokes a registered compensation.
 
@@ -87,8 +101,10 @@ The following strict operations panic on invalid runtime input.
 
 | Operation | Panics on |
 |---|---|
-| Signed integer arithmetic | Overflow (§4.1) |
 | Integer `/` and `%` | A zero divisor |
+| Inserting a `Float` into `Json` (§4.3) | Infinity or NaN |
+| Strict time arithmetic (§4.1) | Division of a duration by zero or a result outside the destination range |
+| Creating a relative timer | An absolute deadline outside the `Timestamp` range |
 | List index or slice | A position or slice outside the list |
 | A partial `as` cast | A value the supported conversion rejects (§4.7) |
 | Postfix `!` | `none` |
@@ -103,15 +119,23 @@ Reject statically invalid programs before execution, including provable violatio
 
 ### 4.1 Values and literals
 
-Core data types are `Int` (signed 64-bit), `Float` (binary64), `Bool`, `String`, `Bytes`, `Duration`, `Timestamp`, `Json`, `Unit`, `None` and `Failure`. The lone `Unit` value is `unit`. The lone `None` value is `none`. Duration suffixes `ms`, `s`, `m` (also `min`) and `h` denote milliseconds, seconds, minutes and hours. `Int.parse(s)` returns `Int?`, with `none` for invalid or out-of-range input.
+Core data types are `Int` (arbitrary-precision integer), `Float` (binary64), `Bool`, `String`, `Bytes`, `Duration`, `Timestamp`, `Json`, `Unit`, `None` and `Failure`. The lone `Unit` value is `unit`. The lone `None` value is `none`. Duration suffixes `ms`, `s`, `m` (also `min`) and `h` denote milliseconds, seconds, minutes and hours. `Int.parse(s)` returns `Int?`, with `none` for invalid text within the execution budget.
 
 A numeric literal with a decimal point or exponent has type `Float` (`42.0`, `42e0`). An integer literal has type `Int` (`42`). Neither the expected type nor the value changes this choice. There is no implicit conversion between `Int` and `Float` in either direction, including for constants. Check initializers, reassignments, fields, collection elements and return values against their declared or inferred types. A union can admit either numeric type while preserving the original alternative (§4.7).
 
+Both `Duration` and `Timestamp` use signed 64-bit milliseconds, inclusive from −2⁶³ through 2⁶³ − 1. Timestamps count from the Unix epoch in UTC. Scale a duration literal exactly before checking its range at compile time. Include a directly applied unary minus in this literal check so `-9223372036854775808ms` is valid. Reject an oversized literal even inside a safe expression. Negating an existing duration remains an operation.
+
+[Time arithmetic](relang-operators-proposal.md#25-duration-arithmetic) has separate signatures. Add or subtract durations, negate a duration, or multiply or divide a duration by an `Int` to obtain a `Duration`. Adding or subtracting a duration from a timestamp produces a `Timestamp`. Subtracting timestamps produces a `Duration`. Compute the mathematical result before checking the destination bounds. Division truncates toward zero to whole milliseconds. Never narrow a factor first, wrap or saturate.
+
+A zero divisor or an unrepresentable result panics at the strict operator (§3.6), only if evaluated, even after constant folding. The corresponding `+?`, `-?` (binary or unary), `*?` or `/?` accepts optional operands of its declared types and returns the optional result type. Evaluate once in source order even after absence. Only absence or that operation's own domain error yields `none`. Operand panics and host resource limits retain their effects. Internal arithmetic scratch values do not count as language `Int` results.
+
 Binary numeric `+`, `-`, `*` and `/` require two `Int` operands or two `Float` operands and return that type. Use an explicit conversion (§4.7) to change the calculation. For example, `7 / 2` yields `3`, `7.0 / 2.0` yields `3.5` and `7 / 2.0` is a compile error.
 
-Check `Int` addition, subtraction, multiplication, unary negation and division for overflow. Integer division truncates toward zero. A nonzero remainder has the dividend's sign. Overflow or a zero divisor for integer `/` or `%` panics (§3.6). In particular, −2⁶³ divided by −1 overflows, while its remainder is zero. Accept the literal spelling `-9223372036854775808` as the minimum signed integer. Reject out-of-range literals at compile time. Floating-point operations follow IEEE 754 binary64, including infinities and NaN. Remainder requires two integers.
+Integer literals and arithmetic are exact at any magnitude. Integer division truncates toward zero. A nonzero remainder has the dividend's sign. A zero divisor for integer `/` or `%` panics (§3.6). For example, −2⁶³ divided by −1 yields 2⁶³ and the remainder is zero. Floating-point operations follow IEEE 754 binary64, including infinities and NaN. Remainder requires two integers.
 
-The safe forms `+?`, `-?`, `*?`, `/?`, `%?` and unary `-?` accept operands of type `T` or `T?` for a single numeric type `T` and return `T?`. For `%?`, `T` must be `Int`. A mixed numeric pair is a compile error. A well-typed safe operation yields `none` if an operand is absent or the strict operator would panic on the evaluated operands. Evaluate every operand once from left to right, even after an absent one. The marker covers that single operator. A panic or early return inside an operand keeps its ordinary effect. On floats the result follows IEEE 754, so only an absent operand yields `none`.
+Compare integers by mathematical value, including map keys and nested values. Check indexes, counts, time conversions and external field ranges before narrowing. A huge index follows the usual bounds rules. No conversion may silently wrap. [Integer resource limits](#integer-resource-limits) apply independently of operator validity.
+
+For numeric operands the safe forms `+?`, `-?`, `*?`, `/?`, `%?` and unary `-?` accept operands of type `T` or `T?` for a single numeric type `T` and return `T?`. For `%?`, `T` must be `Int`. A mixed numeric pair is a compile error. A well-typed safe operation yields `none` if an operand is absent or the strict operator would panic on the evaluated operands. Evaluate every operand once from left to right, even after an absent one. The marker covers that single operator. A panic or early return inside an operand keeps its ordinary effect. On floats the result follows IEEE 754, so only an absent operand yields `none`.
 
 ### 4.2 Optionals
 
@@ -128,6 +152,8 @@ Lists `[T]` have a common element type and preserve order. For handles with diff
 Indexing and slicing are navigation steps. For a list of type `[T]` or `[T]?`, `xs?[i]` returns `T?` and `xs?[a..b]` returns `[T]?`. Both accept `Int` or `Int?` selectors. An absent receiver, an absent supplied index or bound, or an out-of-range access yields `none`. Omitted bounds keep their usual defaults. The same rules apply to inclusive and open-ended slices. Optionality applies to one step at a time, as in `matrix?[i]?[j]`.
 
 `Map<K, V>` uses `String` or `Int` keys. A map context, including an optional map field, selects a map literal. Keys must be literals of the declared key type and unique by decoded value. Reject duplicate map keys at compile time, including different spellings of the same integer. Without a map context an object literal with string keys denotes `Json`. Integer keys require a map context. Use an annotation for ambiguous contexts.
+
+When constructing `Json`, evaluate each numeric expression at its ReLang type first. Insert an `Int` exactly. For a finite nonzero `Float`, use the decimal value with the fewest significant digits that rounds back to the same binary64 under nearest, ties to even. Among candidates choose the closest to the exact binary value, breaking a tie with an even last significant digit. Both signed zeros become JSON zero. Thus a computed `1.0 / 10.0` and the literal `0.1` both produce the exact JSON number 0.1. A nonfinite value panics at insertion before any enclosing action is created. Apply these rules recursively to arrays and objects. Existing `Json` numbers, including those received from a provider, retain their exact value without this conversion.
 
 Object literal keys, including JSON keys, cannot contain interpolation. `"\$x"` denotes the literal key `$x`. Use `m.put(x, v)` for a computed key. Values may still use ordinary interpolated strings.
 
@@ -188,9 +214,9 @@ For handles, `==` and `!=` compare logical identity. Aliases, collection extract
 
 | Operation | Result |
 |---|---|
-| Identity or `Int as Float` | Target type. Conversion to `Float` can round. |
-| `Float as Int` | `Int`. Require a finite integral value in the signed 64-bit range. |
-| `Json as R` for a decodable record | `R`. Decode by field name into strings, Booleans, numbers, Json, lists, optional fields and nested decodable records. Apply the integral and range checks to integer fields. Ignore extra fields. Missing or null optional fields become `none`. Reject missing required fields and incompatible values. |
+| Identity or `Int as Float` | Target type. Round to nearest binary64, ties to even. Overflow yields the corresponding signed infinity. |
+| `Float as Int` | `Int`. Require a finite integral value and return the exact integer represented by the binary64 input. |
+| `Json as R` for a decodable record | `R`. Decode by field name into strings, Booleans, numbers, Json, lists, optional fields and nested decodable records. For integer fields require an integral mathematical JSON number, without intermediate binary64 rounding. For a `Float` field, round the exact JSON number once to nearest binary64, ties to even. Exact zero becomes positive zero. Preserve the sign of a nonzero number on underflow to zero. Overflow yields signed infinity, so `1e400` succeeds as positive infinity even under `as?`. Ignore extra fields. Missing or null optional fields become `none`. Reject missing required fields and incompatible values. |
 | Unsupported pair | Compile error for both cast spellings. |
 
 Reject unsupported conversion targets such as records containing handles at compile time. For a supported pair, `as` panics when the value cannot be converted. `as?` returns an optional with `none` on a mismatch and also accepts an optional operand. A strict mismatch diagnostic includes the failing field path, expected type and observed kind when known. Omit raw payloads. An optional mismatch supplies no diagnostic value. Use an application decoder returning typed issues for recoverable validation details. A general decoder API is deferred. There is no other cast form. See [operators](relang-operators-proposal.md) for examples.
@@ -372,7 +398,7 @@ The operators accept handles only. For dynamic batches, create a list of handles
 
 ### 6.5 Timers and deadlines
 
-`timer(Duration)` and `timer(Timestamp)` return `*Timestamp`. Determine `fireAt` once at creation and persist that absolute UTC deadline with the command batch. Resolve at or after the deadline with the firing timestamp. An overdue pending timer is eligible immediately after commit or recovery. A resolved timer keeps its result.
+`timer(Duration)` and `timer(Timestamp)` return `*Timestamp`. For relative timers, check the creation timestamp plus the duration as strict time arithmetic. Overflow panics before creating the handle or queuing any command. Deployment-supplied deadlines follow §9.3. A representable past deadline follows the usual overdue rules. Determine `fireAt` once at creation and persist that absolute UTC deadline with the command batch. Resolve at or after the deadline with the firing timestamp. An overdue pending timer is eligible immediately after commit or recovery. A resolved timer keeps its result.
 
 Use `task or timer(d)` for a deadline. Match success, `Timestamp` and `Failure` separately. A failed task cannot win. A later timer success can still win, and a failure of both branches yields `OrFailed`. See [timer examples](relang-timers-proposal.md). There is no `timeout` primitive.
 
@@ -643,6 +669,27 @@ Remove each ID only after recording the verified result or a safe transition bac
 
 The language defines observable ordering, cancellation, recovery and dispatch limits. Deployments choose providers, quotas, worker placement and retry policy within these constraints. The group limit in §6.10 applies independently of provider policy. The runtime resolves a per-action override before a family default and captures the effective policy at creation for inclusion in the command batch. Expose the family, operation, total attempt limit, delays, deadline and conditions permitting repetition through runtime diagnostics. Without explicit configuration use one attempt and no automatic repetition. A caller-supplied key alone does not establish provider deduplication. Require the guarantee to cover the same operation, key, payload and scope throughout the full delivery window, including delayed arrivals. No retry syntax is part of the language.
 
+A deadline supplied by the program as an action argument follows the family's input validation rules. For example, an unrepresentable `GrpcOptions.deadline` resolves locally as `ActionFailed` with `InvalidRequest` and no RPC. Only deployment policy errors use `InvalidPolicy`.
+
+Validate deployment-supplied relative action and child deadline policies before committing the operation. Reject invalid deployment settings at configuration time when possible. If the exact creation timestamp plus the configured duration falls outside the timestamp range, suspend the owner with `InvalidPolicy` (§3.5) and a host diagnostic identifying the policy. Commit no handle, intent or dispatch from that transition. After repair, revalidate uncommitted policy on manual resume. Never rewrite a deadline already committed. No language panic or timeout occurs for a configuration error.
+
+#### Integer resource limits
+
+Each deployment publishes finite limits for integer magnitude in bits, numeric input length in UTF-8 bytes and total encoded snapshot bytes. Pin the effective values and their accounting rules at admission. Persist them or an immutable reference with the execution. Validate the compiled module against the profile before start. Use the same limits for constant folding, execution and recovery. A worker unable to honor it must refuse before running code or dispatching work. Changing a default affects new roots only. A spawned child inherits the parent's pinned profile. Capture it with the spawn intent and use it at admission, including delayed creation and retries. Validate transferable arguments before committing the intent. A worker lacking that profile must retain the intent for compatible placement without starting a different execution. Test a 100-bit argument after the deployment default drops from 128 to 64 bits.
+
+Count the bits in the absolute value, with zero taking zero bits. A limit of B admits both signs through `2^B - 1` inclusive. Count the entire supplied numeric token or parse string before discarding separators or leading zeros. Bound decoding, exponent expansion, arithmetic workspace and serialization before allocating unbounded buffers. Apply the magnitude check to each language value, including intermediate results. Bound parsing work for compact exponents without charging their expanded digits as input bytes. An implementation estimate alone cannot reject an in-budget result. For example, with B = 64, `18446744073709551615` fits, but adding one exceeds the budget even if the next operation subtracts one.
+
+| Point of enforcement | Required outcome |
+|---|---|
+| Source literal or incoming start or signal argument | Reject before admission with a located or field-specific resource diagnostic. Defer quota checks on folded arithmetic until evaluation, respecting skipped branches. |
+| Action reply or child outcome exceeding the receiving profile | Retain the correlated input or a durable reference outside the snapshot budget before acknowledgment. Block the open owner with `Suspended(ResourceLimit)` even when its wait is pending. Keep the handle unresolved and prevent redispatch. |
+| Evaluation, including `Int.parse`, casts and safe operators, or snapshot construction | Suspend with `ResourceLimit`. Preserve the last committed state and pending input, publish no new commands and report a durable host diagnostic. Block automatic retries under the same profile. |
+| Restore | Check sizes before materialization. Preserve incompatible state and report the unmet requirement under §3.4. |
+
+Deduplicate the retained event by operation and delivery identity. Keep its original queue position. After compatible migration consume it once under normal resolution rules. Continue recording independent reconciliation evidence. For an already closed owner retain oversized evidence and the diagnostic without reopening the execution or redispatching the operation. Acknowledgment requires durable retention even for closed owners.
+
+Report the limit kind, configured bound and available source location or field path without the raw value. Reserve space outside the snapshot budget for the diagnostic. A quota breach produces no language value, `Failure` or panic. In particular `none` cannot hide it. Recovery after a deterministic breach requires explicit migration to a sufficient profile or host intervention to end the execution. A transient worker shortage does not change the pinned limits.
+
 ### 9.4 Runtime diagnostics
 
 Show execution identity, `codeVersion`, state, suspension reason, committed coordination decisions and outstanding operations separately. Include relevant operation IDs, cancellation requests and effective outcomes, saved policy and attempt history, and available cause or panic references. A timer can win while an uncertain charge still blocks resumption. A completed parent can still have a pending notification. Omit raw payloads by default.
@@ -733,7 +780,7 @@ Warn at an explicit or implicit failure return, including `catch return`, when a
 
 Identify the affected arguments, parameter names and shared types. Suggest labels without reordering expressions. Include labels for any following positional arguments so the suggested call remains valid. For example, given `Point` in §4.5, `Point(1, 2)` warns, while `Point(1)`, `Point(1, y: 2)` and `Point(y: 2, x: 1)` are silent. Leave the mapping for review ([ADR 12.1](design-decisions.md#adr-121--use-positional-and-named-arguments-for-construction)).
 
-For a numeric mismatch, report both types. Explain possible rounding or failed range and integrality checks where relevant. Leave the choice of conversion to the author ([ADR 10.2](design-decisions.md#adr-102--require-explicit-numeric-conversions)).
+For a numeric mismatch, report both types. Explain possible rounding or failed finiteness or integrality checks where relevant. Leave the choice of conversion to the author ([ADR 10.2](design-decisions.md#adr-102--require-explicit-numeric-conversions)).
 
 Limit automatic edits to proven behavior-preserving changes. Never silently insert a wait, propagation, fallback, forced unwrap, cancellation, compensation or wildcard arm. See the [diagnostic examples](design-decisions.md#adr-152--show-inferred-behavior-and-limit-automatic-edits).
 

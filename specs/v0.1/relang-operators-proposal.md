@@ -58,20 +58,22 @@ Use two values of the same numeric type. The result has that type. A mixed pair 
 
 #### Integer boundaries
 
-Integer operations have success type `Int`. Check the exact result of each addition, subtraction, multiplication, division and unary negation against the signed 64-bit range. Division truncates toward zero. A nonzero remainder has the dividend's sign. Compute the remainder even when the corresponding quotient would overflow.
+Integer operations produce exact arbitrary-precision integers. Division truncates toward zero. A nonzero remainder has the dividend's sign.
 
-An out-of-range result, integer division by zero or integer remainder by zero [panics](relang-spec-v0.1-canonique.md#36-panic) and terminates the execution. If a panicked child resolves a pending spawn handle, the parent observes `FunctionPanicked`.
+Integer division or remainder by zero [panics](relang-spec-v0.1-canonique.md#36-panic) and terminates the execution. If a panicked child resolves a pending spawn handle, the parent observes `FunctionPanicked`.
 
-For the following cases, `min` is −2⁶³ and `max` is 2⁶³ − 1. Each row describes an independent evaluation.
+Here `lo` is −2⁶³ and `hi` is 2⁶³ − 1. Assume sufficient [resources](relang-spec-v0.1-canonique.md#integer-resource-limits) for each independent evaluation.
 
 | Expression | Result |
 |---|---|
 | `-7 / 3` | `-2` |
 | `-7 % 3` | `-1` |
 | `7 % -3` | `1` |
-| `min % -1` | `0` |
-| `min / -1` or `-min` | Panic |
-| `max + 1`, `min - 1` or `max * 2` | Panic |
+| `lo % -1` | `0` |
+| `lo / -1` or `-lo` | `9223372036854775808` |
+| `hi + 1` or `hi +? 1` | `9223372036854775808` |
+| `lo - 1` | `-9223372036854775809` |
+| `hi * 2` | `18446744073709551614` |
 | `1 / 0` or `1 % 0` | Panic |
 
 ```relang program
@@ -86,12 +88,12 @@ The child panics before returning an integer. The await expression in `inspectDi
 
 ### 2.3 Safe Arithmetic
 
-Each arithmetic operator has a safe form that returns an optional.
+Each arithmetic operator has a safe form that returns an optional. This table covers numeric operands. For time operands see [duration arithmetic](#25-duration-arithmetic) and [timestamp arithmetic](#26-timestamp-arithmetic).
 
 | Operator | Yields `none` when |
 |---|---|
-| `+?` `-?` `*?` and unary `-?` | An operand is absent or the integer result overflows |
-| `/?` | An operand is absent, the integer divisor is zero or the quotient overflows |
+| `+?` `-?` `*?` and unary `-?` | An operand is absent |
+| `/?` | An operand is absent or the integer divisor is zero |
 | `%?` | An operand is absent or the divisor is zero |
 
 ```relang statements
@@ -101,7 +103,7 @@ let delta = -? balance
 let fallback = total ?? 0
 ```
 
-Each operand may have type `T` or `T?` for the same numeric `T`. The result is `T?`. For `%?`, `T` must be `Int`. With `n: Int?`, `n +? 1` is valid and `n +? 1.0` is a compile error even when `n` holds `none`. To obtain a `Float?`, write `(n as? Float) +? 1.0`.
+For numeric operations each operand may have type `T` or `T?` for the same numeric `T`. The result is `T?`. For `%?`, `T` must be `Int`. With `n: Int?`, `n +? 1` is valid and `n +? 1.0` is a compile error even when `n` holds `none`. To obtain a `Float?`, write `(n as? Float) +? 1.0`.
 
 Evaluate each operand once from left to right, even if an earlier one is absent. In `amount /? readCount()`, `readCount()` runs when `amount` is `none`. The marker covers only that operator, so a panic inside `readCount()` still terminates the execution. Floating-point operands follow IEEE 754, so `1.0 /? 0.0` is positive infinity.
 
@@ -113,12 +115,15 @@ Evaluate each operand once from left to right, even if an earlier one is absent.
 
 ### 2.5 Duration Arithmetic
 
+Let `d` be a duration and `n` an arbitrary-precision integer. All rows return a duration. Check the exact result against the [millisecond bounds](relang-primitives-proposal.md#4-time-primitives). Division discards fractional milliseconds toward zero.
+
 | Operator | Description | Example |
 |----------|-------------|---------|
+| `-d` | Negate | `-1s` → `-1000ms` |
 | `+` | Add durations | `1h + 30m` → `90m` |
 | `-` | Subtract durations | `1h - 15m` → `45m` |
-| `*` | Scale duration | `5s * 3` → `15s` |
-| `/` | Divide duration | `1m / 2` → `30s` |
+| `d * n` | Scale duration | `5s * 3` → `15s` |
+| `d / n` | Divide duration | `1m / 2` → `30s` |
 
 ### 2.6 Timestamp Arithmetic
 
@@ -127,6 +132,22 @@ Evaluate each operand once from left to right, even if an earlier one is absent.
 | `t + d` | Add duration to timestamp | `Timestamp` |
 | `t - d` | Subtract duration from timestamp | `Timestamp` |
 | `t1 - t2` | Difference between timestamps | `Duration` |
+
+For both tables, strict overflow and division by zero panic. Marking the operator with `?` yields `none` for these cases or absent operands, following §2.3 evaluation order. The result is optional even on success. For example, `t +? d` returns `Timestamp?` and `t1 -? t2` returns `Duration?`.
+
+Let `minD` and `maxD` denote the duration endpoints and `first` and `last` the timestamp endpoints. Assume sufficient execution resources.
+
+| Strict expression | Result | Safe expression | Result |
+|---|---|---|---|
+| `maxD + 1ms` | Panic | `maxD +? 1ms` | `none` |
+| `-minD` | Panic | `-?minD` | `none` |
+| `minD / -1` | Panic | `minD /? -1` | `none` |
+| `1ms / 0` | Panic | `1ms /? 0` | `none` |
+| `last + 1ms` | Panic | `last +? 1ms` | `none` |
+| `first - 1ms` | Panic | `first -? 1ms` | `none` |
+| `last - first` | Panic | `last -? first` | `none` |
+
+With `n = 18446744073709551616`, `0ms * n` and `1ms / n` yield zero milliseconds. `1ms * n` panics and `1ms *? n` yields `none`.
 
 ---
 
@@ -277,9 +298,9 @@ The compiler chooses a conversion from the static source and target types. The e
 | `Json` to a supported record | Checked | `T`, or panic |
 | Any other pair | Unsupported | Compile error |
 
-A `Float` converts to `Int` only if it is finite, integral and in the range from −2⁶³ inclusive to 2⁶³ exclusive. Fractions are rejected even when truncation would produce an in-range integer.
+Convert an `Int` to the nearest binary64 value, ties to even, with signed infinity on overflow. A `Float` converts to `Int` exactly when finite and integral. Convert the stored binary value directly, even beyond 64 bits.
 
-To decode a record, use a JSON object with fields compatible with the declaration. Match keys by field name and ignore extra keys. Decode strings, Booleans and numbers into the corresponding `String`, `Bool`, `Int` or `Float` fields, applying the integral and range checks for `Int`. Preserve `Json` fields as JSON values. Apply the same rules recursively to nested records and lists. An omitted or null optional field becomes `none`. A missing required field or a mismatched value fails the conversion. A target that cannot be decoded by these rules, such as a record containing a handle, is rejected at compile time.
+To decode a record, use a JSON object with fields compatible with the declaration. Match keys by field name and ignore extra keys. Decode strings, Booleans and numbers into the corresponding `String`, `Bool`, `Int` or `Float` fields, requiring the exact JSON number to be integral for `Int` (both `1e3` and `1000.0` qualify, while `1.00000000000000001` fails). For a `Float` field, round the exact JSON number once to nearest binary64, ties to even. Exact zero becomes positive zero. Preserve the sign of a nonzero number on underflow to zero. Overflow yields signed infinity, so `1e400` succeeds as positive infinity even under `as?`. Preserve `Json` fields as JSON values. Apply the same rules recursively to nested records and lists. An omitted or null optional field becomes `none`. A missing required field or a mismatched value fails the conversion. A target that cannot be decoded by these rules, such as a record containing a handle, is rejected at compile time.
 
 For a checked conversion, `as` returns `T` and panics on bad input. `as?` returns `T?`, with `none` on bad input, and accepts an optional operand. It does not report why the value was rejected. An unsupported pair is a compile error with either form.
 

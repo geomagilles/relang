@@ -12,7 +12,7 @@ The core value types are `Int`, `Float`, `Bool`, `String`, `Bytes`, `Duration`, 
 
 ### 2.1 `Int`
 
-An `Int` is a signed 64-bit integer. Integer literals outside the range `-9223372036854775808` through `9223372036854775807` are compile errors. The minimum spelling is valid even though its positive magnitude exceeds the maximum.
+An `Int` is an arbitrary-precision integer. Literals have no fixed width. Arithmetic preserves the exact result subject to [execution resource limits](relang-spec-v0.1-canonique.md#integer-resource-limits).
 
 ```relang statements
 let a: Int = 42
@@ -20,14 +20,14 @@ let b: Int = -17
 let c: Int = 1_000_000
 ```
 
-Arithmetic supports `+`, `-`, `*`, `/` and `%`. Integer division truncates toward zero. A nonzero remainder has the sign of the dividend. Overflow, including negation of the minimum value, and division or remainder by zero panic. The [safe forms](relang-operators-proposal.md#23-safe-arithmetic) such as `/?` return `none` instead. See [integer boundaries](relang-operators-proposal.md#integer-boundaries).
+Arithmetic supports `+`, `-`, `*`, `/` and `%`. Integer division truncates toward zero. A nonzero remainder has the dividend's sign. Division and remainder by zero panic. Their [safe forms](relang-operators-proposal.md#23-safe-arithmetic) return `none` instead.
 
-`Int.parse(s)` returns `Int?`. Invalid text and integers outside the signed 64-bit range produce `none`, allowing the caller to handle bad input as ordinary data.
+`Int.parse(s)` returns the exact integer for valid integer text and `none` for invalid text within the resource profile.
 
 ```relang statements
 let count: Int? = Int.parse("42")               // 42
 let invalid: Int? = Int.parse("forty-two")      // none
-let tooLarge: Int? = Int.parse("9223372036854775808")  // none
+let large: Int? = Int.parse("18446744073709551615")  // 18446744073709551615
 ```
 
 ### 2.2 `Float`
@@ -44,9 +44,9 @@ let z: Float = 1.0e6
 
 The literal spelling determines the type. `42` is an `Int`, while `42.0` and `42e0` are `Float` values. This holds even when a binding, return type or parameter expects a different type. Arithmetic and comparison require matching numeric types. The remainder operator `%` requires two integers.
 
-Convert an `Int` explicitly with `as Float`. The result can round. For example, `9007199254740993 as Float` yields `9007199254740992.0`. See [ADR 10.2](design-decisions.md#adr-102--require-explicit-numeric-conversions).
+Convert an `Int` explicitly with `as Float`. Round to nearest binary64, ties to even, with signed infinity on overflow. For example, `9007199254740993 as Float` yields `9007199254740992.0`. See [ADR 10.2](design-decisions.md#adr-102--require-explicit-numeric-conversions).
 
-The reverse conversion `x as Int` on a `Float` returns `Int` and panics unless the value is finite, integral and in the signed 64-bit range. `x as? Int` returns `none` when any check fails. For example, `42.0 as? Int` yields 42 and `42.5 as? Int` yields `none`. See [type conversion](relang-operators-proposal.md#81-type-conversion-as).
+The reverse conversion `x as Int` on a `Float` returns `Int` and panics unless the value is finite and integral. `x as? Int` returns `none` when any check fails. For example, `42.0 as? Int` yields 42 and `42.5 as? Int` yields `none`. See [type conversion](relang-operators-proposal.md#81-type-conversion-as).
 
 ## 3. Scalars
 
@@ -73,6 +73,8 @@ let payload: Bytes = b"\x01\x02\x03"
 ```
 
 ## 4. Time primitives
+
+Both types store whole milliseconds from −9223372036854775808 through 9223372036854775807 inclusive. A duration is a signed interval. A timestamp is an offset from the UTC Unix epoch. Check duration literals after unit scaling at compile time. For example, `9223372036854775807ms` fits while `9223372036854776s` exceeds the upper bound. [Time arithmetic](relang-operators-proposal.md#25-duration-arithmetic) checks the result at evaluation, with panic for strict overflow and `none` for safe overflow.
 
 ### 4.1 `Duration`
 
@@ -101,6 +103,8 @@ let arr: Json = [1, 2, 3]
 ```
 
 An object literal with string keys defaults to `Json`. In a context expecting a [map](relang-collections-proposal.md#9-maps), the same syntax constructs a typed map. An array literal in a `Json` context represents a JSON array. In a list context it constructs a homogeneous list.
+
+[JSON construction](relang-spec-v0.1-canonique.md#43-collections) preserves integers exactly. A finite `Float` contributes its shortest round-tripping decimal value, with either zero becoming JSON zero. Infinity and NaN panic at insertion. A JSON number received directly keeps its exact mathematical value.
 
 ## 6. `Unit` and optional values
 

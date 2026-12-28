@@ -16,7 +16,7 @@ your conclusions. Assess the writing of the ADRs separately.
 
 ## Review in three passes
 
-The current record spans about 33,800 words and 73 ADRs. Work through every
+The current record spans about 34,500 words and 74 ADRs. Work through every
 batch below before delivering one consolidated review. Do not pause for approval
 between batches or turn each batch into a separate report.
 
@@ -24,7 +24,7 @@ between batches or turn each batch into a separate report.
 
 Read the introduction, both indexes, revision notes, integration status and checklist.
 Build a coverage table from the actual ADR headings and status lines. The
-current baseline has 73 user-validated records, including the deferrals in
+current baseline has 74 user-validated records, including the deferrals in
 3c.3 and 11.2. The integration checklist identifies three unresolved
 interactions. Adapt the table if the file has changed.
 
@@ -43,7 +43,7 @@ Revisit dependencies as needed. The last column refers to the scenarios below.
 | Batch | Primary ADRs | Count | Focus | Scenarios |
 |---|---|---:|---|---|
 | A | 1, 2, 3a, 3b–3b.4, 3c.1, 3c.3–3c.5 | 12 | Bindings, suspension, failure boundaries and finality | 2, 6 |
-| B | 3c.2–3c.2.6, 10.5, 12.2 | 9 | Optional operations, conversions and parsing | 1 |
+| B | 3c.2–3c.2.6, 10.5–10.6, 12.2 | 10 | Optional operations, numeric precision, conversions and parsing | 1 |
 | C | 4.1–4.3, 4.7–4.8, 4.10–4.13, 7.1–7.2, 10.3–10.4 | 13 | Selection, identity, ordering and inferred types | 3, 4 |
 | D | 4.4–4.6, 5.1–5.2, 6.1–6.2, 7.3, 13.2–13.3 | 10 | Ownership, explicit cancellation, causes and delivery | 3, 5, 6 |
 | E | 8.1–8.5, 13.1 | 6 | Mapping, action dispatch, commitment, selection and runtime quotas | 4, 7 |

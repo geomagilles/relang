@@ -575,7 +575,7 @@ An execution has its own lifecycle, distinct from the state of any one
 | Execution state | Transition |
 |---|---|
 | `Running` | Start or resume runnable work. An unresolved wait can suspend it. |
-| `Suspended(reason)` | Resume workflow code only after the wait is satisfied and every blocking `OutcomeUnknown` has cleared (§2.2). |
+| `Suspended(reason)` | Resume only after any wait is satisfied, uncertainty clears and [resource or policy blockers](relang-spec-v0.1-canonique.md#35-execution-lifecycle-and-host-operations) clear. Preserve the start record if the first transition is blocked. |
 | `Completed(value)` | The entry function returned a success, possibly containing nested failures. |
 | `Failed(failure)` | The entry function returned a failure directly or a failure propagated to the execution boundary. |
 | `Canceled` | A runtime cancellation request took effect before another terminal outcome. |
@@ -602,7 +602,7 @@ transport, authorization and management interfaces are runtime-specific.
 | `signal(executionId, signalId, payload)` | Acknowledge durable acceptance. While the execution record is retained, an identical retry receives the same acknowledgement even after termination. Reject conflicting reuse of the ID and new signals for a terminal execution. |
 | `cancel(executionId)` | Request best-effort cancellation. Repeated requests cannot reopen an execution or replace a terminal result. |
 | `describe(executionId)` | Report identity, code version and committed state. Include suspension reason and outstanding wait IDs while suspended, or the terminal outcome once closed. |
-| `resume(executionId)` | Check compatibility, recover the saved continuation and continue when runnable. A pending wait remains pending. Refuse an incompatible build without changing the execution. |
+| `resume(executionId)` | Check compatibility, recover the saved continuation and continue when runnable. Report unresolved resource or policy diagnostics. A pending wait remains pending. Refuse an incompatible build without changing the execution. |
 
 The runtime rejects unknown targets. See [Signals](relang-signals-proposal.md)
 for delivery, ordering and consumption. A host may request
