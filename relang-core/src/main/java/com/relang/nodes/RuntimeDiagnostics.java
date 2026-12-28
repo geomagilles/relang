@@ -4,10 +4,16 @@ import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.relang.diagnostics.DiagnosticCode;
 import com.relang.diagnostics.DiagnosticCodes;
 
+import java.util.Objects;
+import java.util.regex.Pattern;
+
 /**
  * Centralized builders for runtime diagnostics.
  */
 public final class RuntimeDiagnostics {
+    private static final Pattern TYPE_IDENTIFIER = Pattern.compile("[a-zA-Z_][a-zA-Z0-9_]*");
+    private static final int TYPE_PREVIEW_DEPTH = 3;
+    private static final int TYPE_PREVIEW_LIST_SIZE = 16;
 
     private RuntimeDiagnostics() {
         // Utility class
@@ -38,6 +44,14 @@ public final class RuntimeDiagnostics {
                 "await requires an Awaitable value, got " + typeName(value) + ".",
                 "Wrap a value with `resolved(...)` or use an existing Awaitable."
         );
+    }
+
+    public static Spec invalidTypedBinding(String expected, Object value) {
+        var actual = bindingTypeName(value, TYPE_PREVIEW_DEPTH);
+        if (expected.equals(actual)) actual += " with incompatible contents";
+        return new Spec(DiagnosticCodes.RUNTIME_INVALID_OPERATION,
+                "A typed binding requires " + expected + ", got " + actual + ".",
+                "Supply a value with one of the declared types.");
     }
 
     public static Spec invalidTraversalReceiver(Object value) {
@@ -127,19 +141,56 @@ public final class RuntimeDiagnostics {
 
     @TruffleBoundary
     private static String typeName(Object value) {
-        if (value == null || value instanceof ReLangNone) {
-            return "None";
-        }
+        var name = commonTypeName(value);
+        return name != null ? name : value.getClass().getSimpleName();
+    }
+
+    private static String commonTypeName(Object value) {
         return switch (value) {
+            case null -> "None";
+            case ReLangNone ignored -> "None";
             case Long ignored -> "Int";
             case Double ignored -> "Float";
             case Boolean ignored -> "Bool";
             case String ignored -> "String";
             case ReLangRecord ignored -> "Record";
             case ReLangProduct ignored -> "Product";
+            case ReLangFailure ignored -> "Failure";
             case AwaitableHandle ignored -> "Awaitable";
-            default -> value.getClass().getSimpleName();
+            default -> null;
         };
+    }
+
+    @TruffleBoundary
+    private static String bindingTypeName(Object value, int depth) {
+        return switch (value) {
+            case null -> "Unknown";
+            case ReLangBytes ignored -> "Bytes";
+            case ReLangDuration ignored -> "Duration";
+            case ReLangTimestamp ignored -> "Timestamp";
+            case ReLangJson ignored -> "Json";
+            case ReLangUnit ignored -> "Unit";
+            case ReLangRecord record -> {
+                // Host replies can supply their own record tags. Show only a short language identifier.
+                var name = record.getTypeName();
+                yield name != null && name.length() <= 80 && TYPE_IDENTIFIER.matcher(name).matches()
+                        ? "record " + name : "Record";
+            }
+            case ReLangList list -> listTypeName(list, depth);
+            default -> Objects.requireNonNullElse(commonTypeName(value), "Unknown");
+        };
+    }
+
+    private static String listTypeName(ReLangList list, int depth) {
+        var elements = list.elements();
+        if (elements.isEmpty()) return "List (empty)";
+        // Inspect every element before naming its common type. Keep diagnostic work bounded.
+        if (depth == 0 || elements.size() > TYPE_PREVIEW_LIST_SIZE) return "List";
+        var elementType = bindingTypeName(elements.getFirst(), depth - 1);
+        for (int i = 1; i < elements.size(); i++) {
+            if (!elementType.equals(bindingTypeName(elements.get(i), depth - 1))) return "List (mixed element types)";
+        }
+        return "[" + elementType + "]";
     }
 
     public record Spec(DiagnosticCode code, String message, String help) {}

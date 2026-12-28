@@ -145,6 +145,27 @@ class ReLangLspSessionTest {
             assertTrue(diagnostics(24).isEmpty());
             assertTrue(actions(current).isEmpty());
 
+            var call = Files.readString(Path.of("../conformance/diagnostics/positional-types/program.re"));
+            change(25, call);
+            var warnings = diagnostics(25);
+            assertEquals(1, warnings.size(), warnings.toString());
+            var warning = warnings.getFirst();
+            assertEquals("RL2023", warning.get("code").getAsString());
+            assertEquals(2, warning.get("severity").getAsInt());
+            assertEquals(range(1, 0, 21), warning.get("range"));
+            var positions = warning.getAsJsonArray("relatedInformation");
+            assertEquals(2, positions.size());
+            assertEquals(range(1, 5, 1), positions.get(0).getAsJsonObject().getAsJsonObject("location").get("range"));
+            assertEquals(range(1, 13, 1), positions.get(1).getAsJsonObject().getAsJsonObject("location").get("range"));
+            assertTrue(warning.get("message").getAsString().contains("b: 2, more: true"));
+            assertTrue(actions(warning).isEmpty());
+            change(26, call.replace("2, true", "b: 2, more: true"));
+            assertTrue(diagnostics(26).isEmpty());
+            change(27, call.replace("2, true", "false, true"));
+            var errors = diagnostics(27);
+            assertEquals(1, errors.size());
+            assertEquals("RL2001", errors.getFirst().get("code").getAsString());
+
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());

@@ -199,7 +199,7 @@ public class NativeInterpreterTest {
         var program = tempDir.resolve("approval.re");
         Files.writeString(program, """
                 signal Approval { amount: Int }
-                fn approve(n: Int): Int {
+                fn approve(n: Int): Int | Failure {
                     let t = timer(at: now());
                     let approval = receive<Approval>();
                     let answer = (await approval)!;

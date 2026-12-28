@@ -26,6 +26,7 @@ import com.relang.nodes.ReLangRecord;
 import com.relang.nodes.ReLangTypeError;
 import com.relang.nodes.ReLangUnit;
 import com.relang.nodes.RuntimeDiagnostics;
+import com.relang.nodes.ValueTypeCheck;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -265,6 +266,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
         @Specialization
         static Object run(BytecodePlan.BinaryOperator operator, Object left, Object right) {
             var op = operator.kind();
+            if (op == BinaryKind.CHECK_BINDING) return checkBinding(operator.location(), left, (String) right);
             if (op == BinaryKind.ELEMENT) return ((ReLangList) left).elements().get(Math.toIntExact((long) right));
             if (op == BinaryKind.AND || op == BinaryKind.OR) {
                 if (left instanceof AwaitableHandle a) {
@@ -292,6 +294,13 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                 return (op == BinaryKind.EQ) == left.equals(right);
             }
             throw ReLangTypeError.at(operator.location(), RuntimeDiagnostics.invalidBinaryOperands(op.symbol, left, right));
+        }
+
+        @TruffleBoundary
+        private static Object checkBinding(SourceSection location, Object value, String description) {
+            var expected = ModuleFile.decodeBindingType(description);
+            if (new ValueTypeCheck(expected.declarations(), true).accepts(expected.type(), value)) return value;
+            throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidTypedBinding(expected.type().displayName(), value));
         }
 
         private static boolean comparable(Object left, Object right) {

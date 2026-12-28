@@ -74,9 +74,9 @@ public class LetTypeAnnotationTest {
         }
 
         @Test
-        @DisplayName("let with Int-to-Float widening")
-        void testLetIntToFloatWidening() {
-            assertEval("let x: Float = 42; x;", 42.0);
+        @DisplayName("let with an explicit Int-to-Float conversion")
+        void testLetIntToFloatConversion() {
+            assertEval("let x: Float = (40 + 2) as Float; x;", 42.0);
         }
 
         @Test
@@ -112,6 +112,14 @@ public class LetTypeAnnotationTest {
         @DisplayName("Float value assigned to Int variable (no implicit narrowing)")
         void testFloatToInt() {
             assertTypeError("let x: Int = 3.14; x;", "Cannot assign");
+        }
+
+        @Test
+        void numericSlotsRequireTheDeclaredType() {
+            assertTypeError("let x: Float = 40 + 2; x;", "Cannot assign");
+            assertTypeError("let x: Float = 1.0; x = 1; x;", "Float");
+            assertTypeError("let xs: [Float] = [1.0, 2]; xs;", "Float");
+            assertTypeError("type Box { n: Float } Box { n: 1 };", "Float");
         }
     }
 

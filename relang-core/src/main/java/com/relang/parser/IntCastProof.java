@@ -8,8 +8,10 @@ import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * An Int annotation alone is insufficient until implicit returns and dynamic inputs are checked.
@@ -20,6 +22,11 @@ final class IntCastProof {
     private final Map<ExprIdContext, SourceRange> reads = new IdentityHashMap<>();
     private final Map<SourceRange, Set<ExprContext>> writes = new HashMap<>();
     private final Map<SourceRange, ExprContext> collections = new HashMap<>();
+    private final Map<String, List<ExprContext>> returns = new HashMap<>();
+
+    void returns(String function, List<ExprContext> results) {
+        returns.put(function, List.copyOf(results));
+    }
 
     void elements(SourceRange item, ExprContext receiver) {
         collections.put(item, receiver);
@@ -39,7 +46,8 @@ final class IntCastProof {
         Input from(ExprContext origin) { return new Input(origin, field, elements); }
     }
 
-    boolean proven(ExprContext operand, Map<ParserRuleContext, ReLangType> types) {
+    boolean proven(ExprContext operand, Map<ParserRuleContext, ReLangType> types,
+                   Function<ParserRuleContext, List<ExprContext>> branchResults) {
         var pending = new ArrayDeque<Input>();
         var seen = new HashSet<Input>();
         pending.push(new Input(operand));
@@ -62,6 +70,11 @@ final class IntCastProof {
                     for (var write : writes.getOrDefault(declaration, Set.of())) pending.push(input.from(write));
                 }
                 case ExprNegateContext negate when scalar -> pending.push(new Input(negate.expr()));
+                case ExprCallContext call when scalar -> {
+                    var results = returns.get(call.ID().getText());
+                    if (results == null || results.isEmpty()) return false;
+                    for (var result : results) pending.push(new Input(result));
+                }
                 case ExprBinaryContext binary when scalar -> {
                     pending.push(new Input(binary.left));
                     pending.push(new Input(binary.right));
@@ -76,8 +89,7 @@ final class IntCastProof {
                     for (var item : list.expr()) pending.push(new Input(item));
                 }
                 default -> {
-                    // In particular a function's declared result may not match its implicit return.
-                    var branches = ReLangTypeChecker.branchResults(expr);
+                    var branches = branchResults.apply(expr);
                     if (branches.isEmpty()) return false;
                     for (var branch : branches) pending.push(input.from(branch));
                 }

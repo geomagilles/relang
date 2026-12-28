@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 2026-12-28 — 005 Typed functions and ordered defaults
+
+- Bind positional and named arguments to required slots, including a required slot after a default.
+- Evaluate supplied arguments in source order and omitted defaults in declaration order. Preserve progress across suspension.
+- Check declared function results and exact numeric tags at typed destinations. Use a Float literal or an explicit conversion for a Float slot.
+- Warn once per resolved call with repeated positional parameter types and suggest labels in source order.
+- See [verification](versions/005-function-contracts/verification.md) for host evidence and checkpoint compatibility.
+
 ### 2026-12-28 — 004 Located diagnostics across hosts
 
 - Locate static and runtime diagnostics at the relevant expression. Include type information, related locations and numeric guidance.
