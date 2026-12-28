@@ -59,6 +59,10 @@ For a reservation or settlement without a receipt use its stored Completion
 (status from success or failure, plus canonical value). If the attempt cannot
 be identified for repeatable work, retain late evidence without inferring a
 contradiction. Never use a rejected conversion as the reference value.
+Under proof, compare attempts with their own fencing evidence. A verified
+success from a fenced attempt contradicts its fenced entry regardless of a
+later attempt's result. Apply the same dispute rules to that pair. A verified
+no-effect failure from that attempt is consistent with the fence.
 
 A provider disagreement is operation evidence, separate from a corrupt local
 reservation. Retain each conflicting verified delivery under its own ledger
@@ -67,7 +71,7 @@ and conflicting ordinals through describe. Apply these rules under the lock.
 
 - Once reserved or settled, keep that decision and reject only the competing
   delivery with reason RECEIPT_CONFLICT. Never replace the durable result.
-- Before any reservation, mark both conflicting inputs rejected with that
+- Before any reservation, mark all conflicting receipt inputs rejected with that
   reason, clear correctable and keep the operation outstanding for §9.2
   reconciliation. Do not select by arrival order, retry, time out or infer a
   successful cancellation. Record OutcomeUnknown for a live owner. Require
@@ -78,6 +82,28 @@ and conflicting ordinals through describe. Apply these rules under the lock.
   workflow reentry and no new owner fault. Unrelated surviving work after
   Completed remains eligible. The conflict is visible via the rejection reason
   even after the operation is reconciled.
+
+A disputed operation has RECEIPT_CONFLICT inputs and no prior reservation,
+settlement or covering reconciliation. Until resolved this rule overrides the
+ordinary resolution, fencing and closed-owner paths. Retain redeliveries as
+evidence without clearing uncertainty. A standalone fence never settles a
+dispute. Only a reconciliation entry can authorize the final outcome. Its body
+is deterministic Protobuf Reconciliation with repeated uint64 evidence = 1
+(sorted unique ledger sequences of all disputed receipts and fences), Completion
+outcome = 2 and bytes provider_proof = 3. Require a final success or failure for
+the same operation. The pinned adapter must verify an explicit provider verdict
+binding the execution, operation, every disputed artifact digest and the canonical
+outcome, covering every attempt with a possible effect. A normal receipt is
+insufficient. Without such proof keep the dispute outstanding and permit owner
+cancellation. Provider-specific verification belongs to increment 038.
+
+Under the lock recheck coverage and revision, validate the outcome and enforce
+quotas. Atomically append reconciliation and either reserve its ordered reply
+for a live owner or append a terminal entry for a closed owner. Use delivery ID
+`reconciliation/<sequence>`, canonical Completion bytes and a resolution entry
+for the live input. Clear only the associated uncertainty. Preserve the verdict
+and proof as external evidence on quota refusal without committing resolution.
+Revalidate on migration. Never settle twice or reopen a settled dispute.
 
 Isolate the bounded value bytes before decoding. A malformed or noncanonical
 LocalValue within that boundary also yields invalid_reply. Preserve those exact
@@ -314,7 +340,7 @@ Input    {ordinal:count, kind:"signal"|"match"|"reply"|"child"|"tick"|"resume"|"
           acceptedAt:millis, ledgerThrough:count, operationId:string?,
           deliveryId:string, body:Ref, state:"pending"|"buffered"|"consumed"|"rejected",
           rejection:string?, correctable:string?, original:Ref?, receipt:count?}
-Entry    {sequence:count, operationId:string, kind:"attempt"|"cancel"|"evidence"|"receipt"|"resolution"|"fenced"|"terminal",
+Entry    {sequence:count, operationId:string, kind:"attempt"|"cancel"|"evidence"|"receipt"|"reconciliation"|"resolution"|"fenced"|"terminal",
           body:Ref}
 Blocker  {id:string, reason:"ResourceLimit"|"OutcomeUnknown"|"InvalidPolicy",
           operationId:string?, deliveryId:string?, diagnostic:Diagnostic?, policy:PolicyError?}
@@ -765,6 +791,10 @@ Before accepting the implementation, attach passing results by revision for thes
   including one without a receipt. Test re-signed equal values, differing success
   values and legitimate distinct repeatable attempts. Restart after Completed
   and send and settle an unrelated action. Verify describe in each case.
+  Test success from a fenced attempt before and after a later settlement.
+  For live and closed owners refuse a redelivery and a partial verdict, restart,
+  then accept one verified verdict covering every conflicting receipt and fence.
+  Replay it and verify exactly one outcome.
 - Supersede a non-head invalid reply with a verified result, then separately
   a fenced no_effect and cancellation. Restart and drain past the retired input.
   Replay a tick and then a reply one day later. Check original firing time and
