@@ -249,6 +249,12 @@ includes `verifyFast` and all three targeted suites. CI runs `verifyAll` when th
 change range is unavailable. To request a run on any branch, select **Actions →
 CI → Run workflow** and choose the branch. Enable **Include native verification**
 to run `verifyRelease`. Tags also run `verifyRelease`.
+
+When qualifying a change to the native interpreter, Native Image configuration,
+shared library or external runner, enable **Include native verification** for the
+candidate revision or run `$native` locally. The standard checks compile the native
+interpreter test sources and the Java step library sources.
+
 Every language increment requires standard full verification under the
 [Definition of Done](AGENTS.md#definition-of-done).
 

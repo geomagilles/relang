@@ -16,7 +16,15 @@ dependencies {
 }
 
 sourceSets {
-    nativeInterpreterTest
+    test {
+        java.exclude '**/NativeInterpreterTest.java'
+    }
+    nativeInterpreterTest {
+        // Keep the source and fixtures at the paths used by the recovery documentation.
+        java.setSrcDirs(['src/test/java'])
+        java.include '**/NativeInterpreterTest.java'
+        resources.setSrcDirs(['src/test/resources'])
+    }
 }
 
 configurations {

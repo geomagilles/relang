@@ -78,7 +78,8 @@ def plugin = [':relang-intellij:test', ':relang-intellij:buildPlugin']
 def site = [':relang-docs:buildDocs']
 
 def fast = [':relang-core:test', ':relang-core:installDist', ':conformanceJvm'] + examples + grammar + client
-def additional = [':relang-compiler:test', ':relang-compiler:installDist', ':relang-native:stepClasses'] + host + plugin + site
+def additional = [':relang-compiler:test', ':relang-compiler:installDist',
+                  ':relang-native:stepClasses', ':relang-native:nativeInterpreterTestClasses'] + host + plugin + site
 def nativeChecks = [':relang-core:compileBytecodePoc', ':relang-core:nativeBytecodeTest',
                     ':relang-compiler:compiledProgramTest', ':relang-compiler:nativeCompile',
                     ':relang-compiler:nativeCompilerTest', ':relang-native:nativeCompile',

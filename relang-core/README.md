@@ -251,10 +251,11 @@ and compiler build throughout the execution. The [execution tests](src/test/java
 also show how to restore a string result and keep records and products across waits.
 
 ```bash
-./gradlew :relang-core:test :relang-native:test
+# JVM checkpoint and recovery tests
+./gradlew :relang-core:test
 
-# Also test the standalone runner, including mixed JVM and native restarts
-./gradlew :relang-core:nativeBytecodeTest
+# On demand, check native interpreter recovery and mixed JVM and native restarts
+./gradlew :relang-native:nativeInterpreterTest :relang-core:nativeBytecodeTest
 ```
 
 For Native Image tests, use the [matching GraalVM JDK](../README.md#prerequisites).

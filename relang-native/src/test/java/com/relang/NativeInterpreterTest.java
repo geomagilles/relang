@@ -39,7 +39,7 @@ public class NativeInterpreterTest {
         assertTrue(Files.exists(nativeBinary), "Native binary not found at: " + nativeBinary);
         assertTrue(Files.isExecutable(nativeBinary), "Native binary is not executable: " + nativeBinary);
 
-        samplesDir = Path.of("src/nativeInterpreterTest/resources/samples");
+        samplesDir = Path.of("src/test/resources/samples");
         assertTrue(Files.isDirectory(samplesDir), "Samples directory not found: " + samplesDir);
     }
 
