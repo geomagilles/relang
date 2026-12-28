@@ -60,10 +60,18 @@ def response_kind(state, commands, diagnostic):
     raise ValueError("invalid step response")
 
 
+def fenced_result(canceled, overdue, remaining):
+    if canceled:
+        return "ActionCanceled"
+    if overdue:
+        return "ActionTimedOut"
+    return "retry" if remaining else "ActionFailed"
+
+
 def disposition(result):
     if result == "EventRefused":
         return "rejected"
-    if result == "PROGRAM_FAILED":
+    if result in ("PROGRAM_FAILED", "INTEGRITY_FAULT"):
         return "quarantined"
     return "pending"
 
@@ -109,7 +117,13 @@ class Examples(unittest.TestCase):
     def test_recovery_records(self):
         self.assertEqual(disposition("INVALID_REQUEST"), "pending")
         self.assertEqual(disposition("EventRefused"), "rejected")
-        self.assertEqual(disposition("PROGRAM_FAILED"), "quarantined")
+        for fault in ("PROGRAM_FAILED", "INTEGRITY_FAULT"):
+            self.assertEqual(disposition(fault), "quarantined")
+        self.assertEqual(fenced_result(True, True, 0), "ActionCanceled")
+        self.assertEqual(fenced_result(True, False, 1), "ActionCanceled")
+        self.assertEqual(fenced_result(False, True, 0), "ActionTimedOut")
+        self.assertEqual(fenced_result(False, False, 0), "ActionFailed")
+        self.assertEqual(fenced_result(False, False, 1), "retry")
         ledger = ["uncertain"]
         old_tick = dict(ledgerThrough=len(ledger))
         ledger.append("safe")

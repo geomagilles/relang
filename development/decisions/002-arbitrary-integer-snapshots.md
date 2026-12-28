@@ -131,12 +131,13 @@ Manifest {format:"ReLang-host/1", executionId:string, codeVersion:string,
           generation:count, revision:count, codec:"json"|"protobuf"|"step",
           profile:IntegerProfile, start:Ref, checkpoint:Ref?, lifecycle:string,
           cursor:count, inputs:[Input], ledger:[Entry], blockers:[Blocker],
-          archived:[Blocker], runner:Runner?, outbox:[Command]}
+          archived:[Blocker], runner:Runner?, outbox:[Command], fault:Fault?}
+Fault    {code:"PROGRAM_FAILED"|"INTEGRITY_FAULT", inputOrdinal:count?}
 Runner   {format:"ReLang-runner/2", moduleSha256:string, original:Runtime, last:Runtime}
 Runtime  {abi:count, version:string, librarySha256:string}
 Command  {ordinal:count, operationId:string, body:Ref, acknowledgedAt:millis?}
 Ref      {size:count, sha256:string}
-Input    {ordinal:count, kind:"signal"|"match"|"reply"|"child"|"tick"|"resume",
+Input    {ordinal:count, kind:"signal"|"match"|"reply"|"child"|"tick"|"resume"|"no_effect",
           acceptedAt:millis, ledgerThrough:count, operationId:string?,
           deliveryId:string, body:Ref, state:"pending"|"buffered"|"consumed"|"rejected",
           rejection:string?}
@@ -221,10 +222,25 @@ integrity fault. Stop with the input retained, never silently discard the reserv
 
 For verified proof of no effect and fencing of all prior attempts, append a ledger
 entry of kind `fenced` with the proof bytes and clear the corresponding uncertainty
-atomically. If already overdue append a fresh tick in that commit with the next
-ordinal and the post-proof ledger position. Do not retry. Resolve under §9.2,
-respecting cancellation and exhausted attempts. Otherwise permit redispatch only
-when every §9.2 condition holds.
+atomically. For a live pending operation choose the first applicable outcome at
+that commit, in this order.
+
+1. Recorded cancellation selects ActionCanceled even if overdue.
+2. An elapsed deadline selects ActionTimedOut even if attempts are exhausted.
+3. No remaining attempts selects ActionFailed (the corresponding terminal family
+   failure for other providers).
+4. Otherwise return to dispatch subject to every §9.2 safeguard.
+
+For cases 1–3 append exactly one pending no_effect input in that same commit.
+Store the operation ID, next ordinal, proof acceptance time, post-proof ledger
+position and delivery ID `fenced/<sequence>` in a host-only namespace keyed by
+the fenced entry sequence. The body is deterministic Protobuf NoEffect with
+string operation_id = 1, string failure_variant = 2 and int64 resolved_at = 3
+(the proof acceptance time). Add NoEffect as StepRequest event field 9. Both
+engines construct the selected family failure with the original operation and
+execution IDs and saved time. Reserve this result until ordered consumption.
+Never retry or append a competing timeout tick for this decision. Deduplicate
+proofs by fenced attempt set. A closed owner records evidence only.
 
 Use acceptedAt for ordering evidence and tick resolution only. For each new evaluation
 attempt sample the executing machine's UTC clock for now() and creation of new work.
@@ -321,10 +337,14 @@ preserve the input. For deterministic PROGRAM_FAILED (−4), persist the attempt
 input or start reference and error code in an external fault record, stop automatic
 replay and require operator intervention. This is a quarantined runtime fault,
 outside language outcomes. A language panic must use the separately reviewed
-terminal format. Model the fault as nullable Manifest field `fault` containing
-`{code:"PROGRAM_FAILED", inputOrdinal:count?}` with null ordinal for start.
-Do not advance the cursor past the fault or dispatch further work. Keep cancellation
-and evidence retention available.
+terminal format. Set fault to PROGRAM_FAILED for −4 or INTEGRITY_FAULT
+for a contradiction of a pending reserved outcome. Use null ordinal for a start
+fault. Atomically set lifecycle to Suspended and retain the prior continuation.
+Expose the code, ordinal and all blockers on describe and manual resume.
+While fault is set process no pending input, start or dispatch, even after restart
+or profile migration. Keep allocating ordinals for incoming evidence and commit it
+before acknowledgment. Operators may inspect or cancel. Only cancellation ends
+quarantine in this proposal. It commits Canceled and preserves the fault for audit.
 
 For InvalidPolicy use exclusive StepResponse field 4 (PolicyError message with
 string fields 1–4 in manifest order, location optional). Return its framed length
@@ -423,9 +443,12 @@ Before accepting the implementation, attach passing results by revision for thes
   Resume a pending wait and reject a conflicting reply. After each restart a valid
   reply for pending work must progress. Refuse an invalid result for an uncertain
   charge, skip its timeout, then validate a corrected delivery. Repeat with a fenced
-  no-effect proof after the deadline and expect a fresh tick and one timeout.
+  no-effect proof after the deadline and expect one timeout. Crash after fencing
+  for cancellation alone, elapsed deadline, exhausted attempts without a deadline,
+  and cancellation plus expiry. Verify one ordered result with the priority above.
   Corrupt a checkpoint and verify a valid reply stays pending. Inject PROGRAM_FAILED
-  and verify durable quarantine without automatic replay.
+  and INTEGRITY_FAULT separately, deliver a later result, restart and verify durable
+  retention, visible quarantine, no replay and successful cancellation.
 - Buffer at t = 100, register a receive at 5000 and exhaust S during matching.
   Append a tick, restart a day later and migrate. Finish the match once before the
   tick. Verify new relative deadlines start at retry and committed deadlines stay fixed.
