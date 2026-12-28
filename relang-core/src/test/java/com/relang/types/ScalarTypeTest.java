@@ -149,6 +149,27 @@ class ScalarTypeTest {
     private static final String CHOICE = "match k { 0 -> none, 1 -> A { n: 1 }, _ -> C { m: 2 } }";
 
     @Test
+    void acceptsFamilyListsInEitherOrder() {
+        check(FAMILY + "let s: S = A { n: 1 }; let xs: [S] = [s, C { m: 2 }]");
+        check(FAMILY + "let s: S = A { n: 1 }; let xs: [S] = [C { m: 2 }, s]");
+        check(FAMILY + "let xs: [S] = [A { n: 1 }, C { m: 2 }]");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "let s: S = none",
+            "let xs: [S] = [A { n: 1 }, Other { n: 2 }]",
+            "let s: S = Other { n: 1 }",
+            "let s: S = A { n: 1 }; let a: A = s",
+            "fn choose(b: Bool): S = if b { A { n: 1 } } else { Other { n: 2 } }"
+    })
+    void rejectsInvalidFamilyAssignments(String code) {
+        var source = FAMILY + "type Other { n: Int }\n" + code;
+        var error = assertThrows(ReLangTypeCheckException.class, () -> check(source)).getErrors().getFirst();
+        assertEquals("RL2001", error.code(), error::message);
+    }
+
+    @Test
     void acceptsOptionalSealedChoicesAcrossSlots() {
         check(FAMILY + "fn f(k: Int): S? = " + CHOICE + "; f(2)");
         check(FAMILY + "fn f(k: Int): S? { " + CHOICE + " } f(2)");

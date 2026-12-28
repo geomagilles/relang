@@ -67,6 +67,16 @@ class FunctionContractTest {
     }
 
     @Test
+    void unreachableReturnsDoNotConstrainInferredResults() {
+        var body = "{ if true { return 1 } else { return false } }";
+        assertDoesNotThrow(() -> check("fn f() " + body + " let n: Int = f()"));
+        assertDoesNotThrow(() -> check("fn f() { return 1; return false } let n: Int = f()"));
+        assertEquals("RL2001", rejection("fn f(): Int " + body).getFirst().code());
+        assertEquals("RL2002", rejection("fn f() " + body.replace("false", "missing")).getFirst().code());
+        assertEquals("RL2001", rejection("fn f() " + body + " let n: Bool = f()").getFirst().code());
+    }
+
+    @Test
     void deadBranchTailsDoNotSupplyValues() {
         var error = rejection("fn f(flag: Bool): Float { if flag { return 1.0; true } else { 2 } } f(true)").getFirst();
         assertEquals("Int", error.toDiagnostic().actual());

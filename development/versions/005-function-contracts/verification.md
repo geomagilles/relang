@@ -554,3 +554,28 @@ rules for static conversions and overload selection.
 and reference edits, including the Writerside build and 43 examples with
 zero skips. Only documentation and this record changed, so the previous
 standard and native evidence covers the other suites.
+
+## 2026-12-28 — Required families and unreachable returns
+
+The archived launcher accepted block and conditional returns of concrete
+variants to a sealed family, while `b640a9b` rejected them. The updated
+checker also accepts direct returns, unlike the archive. Family membership
+now applies to required and optional slots. Independent review caught the
+list check bypassing family membership. Tests cover both element orders,
+siblings, unrelated records, absence and invalid downcasts.
+
+The archive also accepted unreachable returns of another type in inferred
+functions. The current build again returned `1` for both a literal branch
+and a return after another return. Explicit annotations and incompatible
+callers still produced `RL2001`, and an undefined name produced `RL2002`.
+
+On the combined changes above `b640a9b`, `./gradlew --continue verifyAll verifyNative`
+passed in 9m24s. Reports covered 1,643 standard and 45 native JUnit tests
+without skips, including the up-to-date IntelliJ suite. Both VS Code phases,
+43 documentation examples, Writerside, 109 JVM and 109 native conformance
+cases, standalone compilation and runner recovery passed. The 589 delivery
+inputs excluding development records and specifications had digest
+`b7eaa14c719d87a81692ed4e04b40d025c48255ba0d2a76d1078362391292a0f`
+before and after verification, using committed instructions for the separate
+local workflow edits. Matching runtimes recovered twice and returned `223`.
+Cross-build loads failed with `RL3006` without modifying saved state.

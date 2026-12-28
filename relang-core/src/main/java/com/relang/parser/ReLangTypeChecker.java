@@ -87,6 +87,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private final Map<String, SourceRange> outOfScopeDeclarations = new HashMap<>();
     private Scope currentScope = new Scope(null);
     private ReLangType currentFunctionReturnType = null;
+    private boolean currentReturnInferred;
     private List<ReLangParser.ExprContext> currentResults;
     private boolean insideLoop = false;
     private boolean inPredicate;
@@ -895,6 +896,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var savedReturn = currentFunctionReturnType;
         currentScope = new Scope(null);
         currentFunctionReturnType = sig.returnType();
+        currentReturnInferred = inferredBodies.containsKey(name);
         currentResults = new ArrayList<>();
         // A default can use earlier parameters and suspend before later parameters are initialized.
         for (int i = 0; i < sig.params().size(); i++) {
@@ -923,6 +925,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
         }
         intInputs.returns(name, currentResults);
+        currentReturnInferred = false;
         currentResults = null;
         currentScope = savedScope;
         currentFunctionReturnType = savedReturn;
@@ -1309,9 +1312,24 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             else if (hasUnknownValue(element) || hasUnknownValue(type) || element.containsAbsence() || type.containsAbsence()
                     || isNumericValue(element) && isNumericValue(type)) {
                 element = unifyTypes(element, type);
-            } else if (!type.isAssignableTo(element)) addError(item, TypeDiagnostics.declaredAssignmentMismatch(element, type));
+            } else if (!fitsSlot(type, element)) {
+                if (shareSealedFamily(element, type)) {
+                    element = unifyTypes(element, type);
+                } else {
+                    addError(item, TypeDiagnostics.declaredAssignmentMismatch(element, type));
+                }
+            }
         }
         return new ReLangType.ListType(element == null ? ReLangType.UnknownType.INSTANCE : element);
+    }
+
+    private boolean shareSealedFamily(ReLangType left, ReLangType right) {
+        var first = left instanceof ReLangType.UnionType union ? union.alternatives().getFirst() : left;
+        if (!(first instanceof ReLangType.UserType(var name))) return false;
+        var info = userTypes.get(name);
+        if (info == null || info.sealedParent() == null) return false;
+        var family = new ReLangType.UserType(info.sealedParent());
+        return fitsSlot(left, family) && fitsSlot(right, family);
     }
 
     @Override
@@ -2154,7 +2172,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private ReLangType visitUnreachable(ParseTree tree) {
         var previousReturns = inferredReturnFromStatements;
         var previousCount = currentResults == null ? 0 : currentResults.size();
+        // Only a declared contract constrains exits excluded from inference.
+        var savedReturn = currentFunctionReturnType;
+        if (currentReturnInferred) currentFunctionReturnType = null;
         var type = visit(tree);
+        currentFunctionReturnType = savedReturn;
         inferredReturnFromStatements = previousReturns;
         if (currentResults != null) currentResults.subList(previousCount, currentResults.size()).clear();
         return type;
