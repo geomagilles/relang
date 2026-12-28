@@ -27,6 +27,6 @@
 
 This scope supersedes the [historical recovery check for 020](../../audits/roadmap-v0.1/1a2bbc0/dependencies.md#before-and-after-each-increment). An absent list skips both bounds, so neither can suspend. Test recovery with a present list by suspending in `hi()` after `lo()` returns `none`.
 
-**Open map coverage gap.** [021](../021-map-json/README.md) still targets `2f7998c` and omits `m?[k]`. Before starting 021, update its pin to `f46a818`, add 020 as a prerequisite for `?[` and cover optional map lookup under §4.3. An absent map skips the key expression. On a present map, test absent and missing keys and resume inside the key expression without repeating effects. List tests in 020 cannot establish map coverage.
+[021](../021-map-json/README.md#optional-map-lookup) extends `?[` to maps and tests skipped keys, missing entries and suspension during lookup.
 
 Do not change range-loop bounds. Confirm edge and empty-slice semantics with the pinned guides before adding optimizations.
