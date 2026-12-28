@@ -39,10 +39,13 @@ Send new orders to the new build. Keep the original build, source and bindings
 available for existing orders until they finish. The worker has no automatic
 patch selection. If resume fails, check the diagnostic before retrying.
 
-- `[RL3006] Incompatible compiled module` indicates a `codeVersion` mismatch.
-  Check the runtime build and host bindings.
-- `[RL3006] Source code has changed since suspension` means the worker needs
-  the original source.
+- `[RL3006] IncompatibleCode: compiled build changed` means the worker needs
+  the original runtime build.
+- `[RL3006] IncompatibleCode: host bindings changed` means the worker needs
+  the original binding version.
+- `[RL3006] IncompatibleCode: Source code has changed since suspension` means
+  the worker needs the original source and imports. For modules, restore the
+  same entry and exact `--args` JSON, including whitespace.
 
 After a crash, check the operation history before sending a payment request.
 The worker records its intent before dispatch, so a missing reply can mean

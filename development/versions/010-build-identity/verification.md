@@ -59,3 +59,29 @@ The historical matrix was not run and provides no current qualification.
 The runtime guide now directs publishers to `ready(id)` before sending.
 `./gradlew --continue :relang-docs:build` passed in 41s on input SHA-256
 `98f126dfeb853acb7a8cfc3bf0f0da763bc01586cf41cc295db79225ef59cda3`.
+
+## 2026-12-28 — Review of 0f6d910 and local qualification
+
+The review summary identified a stale worker diagnostic. Matched all three
+`[RL3006] IncompatibleCode` prefixes against ResumableState and SnapshotException.
+ModuleLaunch also hashes the selected entry and raw argument JSON.
+The correction was made during the host checks before the documentation
+tests and staging. Compared the staged Writerside topic with the final source
+byte for byte. The only changed suite input was that topic.
+
+`./gradlew --continue verifyAll verifyNative` passed in 9m28s.
+Final input SHA-256 excluding specifications and development records was
+`2c5505cebd5e4f90f12d5b66c8e0d6703c4602ce7b20280af38a4a0f745aa93f`.
+
+- 1,812 standard JUnit tests. Gradle reused current core, LSP, compiler and
+  IntelliJ results and ran the 68 documentation tests. Both VS Code host modes,
+  packaging, grammar, examples and Writerside passed.
+- 47 native JUnit tests ran across compiled programs, bytecode and interpreter.
+  JVM and native launchers passed 146 cases each. Native runner tests recovered
+  the imported call once after refusals without premature sends.
+- No JUnit skips, errors or failures. IntelliJ's conditional Kotlin configuration
+  and searchable options tasks were skipped. Release qualification and historical
+  reader comparisons are outside scope.
+
+First-load compiler identity remains open. Any change to compiled artifacts
+requires renewed verification before completion.
