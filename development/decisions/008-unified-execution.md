@@ -53,7 +53,7 @@ transition(program, previousState, event, context)
   -> Applied(nextState, orderedNewCommands)
    | Rejected(diagnostic)
    | EvidenceCommitted(nextState, diagnostic)
-   | Blocked(nextState, diagnostic, retryInput)
+   | Blocked(nextState, diagnostic, Retain(event) | ResumeFromStart)
 describe(state) -> redacted status
 ```
 
@@ -94,22 +94,40 @@ terminal outcome. A duplicate with the same identity and value is a no-op.
 Reject conflicting reuse, invalid arguments and unknown targets without advancing
 guest state. Rejected leaves state and input untouched.
 
-- EvidenceCommitted consumes the input and atomically saves the verified
+- EvidenceCommitted requires an authoritative verdict. A managed receipt
+  must match the recorded operation and attempt, or prove a fenced no-effect
+  outcome or expiry under decision 005. A compiled reply needs trusted
+  provenance, correlation and validation against the pinned binding result
+  type before it can count as verified. Structural validation alone is
+  insufficient. The current raw compiled API carries no such proof.
+  EvidenceCommitted consumes the input and atomically saves the verified
   verdict, resolution and prior continuation with zero new commands. Discard
   speculative guest work. Report the guest error only after the commit succeeds.
   A crash before commit retries the original input. After commit, never deliver
   the receipt again. This preserves decision 005. A local guest error without
   verified evidence leaves the previous revision retryable.
-- Blocked commits only the suspension reason and diagnostic over the last
+- A guest error on an unverified custom reply returns Rejected. Keep the
+  original head reply and clock for [correctNext](005-event-commit.md#reference-store).
+  Preserve the replay, identity and replacement checks for −2, −4 and −6.
+  No later reply can overtake it. A successful correction consumes the
+  replacement and commits its state and commands together.
+- Blocked with Retain commits only the suspension reason and diagnostic over the last
   good state, retaining the exact input unconsumed for explicit retry. Emit
   no commands and suppress automatic retries. Keep revalidation and cancellation
   accessible. A valid initially blocked Start is Applied. The 013 resource
   limit case uses Blocked for a breach during evaluation.
+- On a breach during initial evaluation, Blocked with ResumeFromStart
+  consumes Start and saves the validated start record, execution ID,
+  creation time, entry, arguments, bindings, blocker and diagnostic together.
+  Discard partial evaluation and commands. The root can be described and
+  canceled. Reject a second Start. Once all blockers clear under a compatible
+  profile, Resume evaluates the saved record without replacing its identity.
+  Invalid arguments rejected before admission create no root.
 
 The logical result is independent of the wire response. In 061 characterize
 the raw compiled PROGRAM_FAILED path, which returns no state and leaves the
 reply queued by the host. Require an evidence-only projection for verified
-replies at the shared engine boundary in 062. Never acknowledge a reply on
+replies at the shared engine boundary in 062 only when proof is available. Never acknowledge a reply on
 a raw error. Review any necessary transport or persistence change first.
 A defined
 terminal guest outcome commits as Applied. Panic persistence belongs to 013.

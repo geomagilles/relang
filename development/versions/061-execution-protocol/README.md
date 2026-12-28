@@ -21,7 +21,9 @@ Use the [queued programs and both reply orders](../../../conformance/events/queu
 - Defer Start under two blockers. Round-trip entry, arguments, creation time and ID. Clearing one blocker emits nothing. A redacted description exposes neither argument nor reply payload.
 
 - Confirm a request whose awakened guest fails. Check EvidenceCommitted with the receipt, original continuation, consumed input, diagnostic and zero commands. Restart and verify no second send. For the raw compiled API, check PROGRAM_FAILED, unchanged prior state and retained host reply. Test the logical evidence-only result independently of that transport limitation.
-- Model a blocked transition. Assert only the blocker and diagnostic commit, the input remains queued and no command escapes. Actual integer budget enforcement belongs to 013.
+- Replay the CheckJournal retry case. A structurally valid but unverified `"wrong"` reply fails with −4. Keep it first, correct it with `correctNext` at the original clock and commit once before the second reply.
+- Model a resource breach while evaluating Start. Consume Start, persist its validated record with ResourceLimit and diagnostic, and emit nothing. Reopen, describe, reject duplicate Start and test cancellation. In a separate trace clear the blocker under a compatible profile and Resume from the saved identity, arguments and creation time.
+- Model a blocked transition on a subsequent event. Assert only the blocker and diagnostic commit, the input remains queued and no command escapes. Actual integer budget enforcement belongs to 013.
 
 Keep the language surface at 012. Portable timers and signals remain in 040 and 041.
 Use current-build recovery and reject invalid state before effects. No legacy upgrades.
