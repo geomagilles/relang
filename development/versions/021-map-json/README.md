@@ -42,6 +42,6 @@ let fallback = missingMap?["done"] ?? 0  // 0
 
 ## Compatibility and limits
 
-Preserve ordinary map lookup and the meaning of `m[k]?.field`. Optional access can skip key effects. Bind the receiver and then the key before lookup when both must run. No snapshot format change is expected. Keep exact-build resume checks.
+021 introduces both strict `m[k]` and optional `m?[k]` lookup. In `m[k]?.field`, the lookup stays strict and only member access is optional. Optional access can skip key effects. Bind the receiver and then the key before lookup when both must run. No snapshot format change is expected. Keep exact-build resume checks.
 
 Keep the existing Json conversion path during migration. Do not infer a map from brace syntax alone.
