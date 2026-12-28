@@ -198,6 +198,68 @@ class FunctionContractTest {
     }
 
     @Test
+    void partialOmissionContributesOnlyTheDefaultsActuallyUsed() {
+        var seed = "fn seed(): Int | Failure = Failure(\"ouch\")\n";
+        var foo = "fn foo(a: Int = seed()!, b: Int = 0) = a + b\n";
+        var caller = "fn bridge() = foo(a: 7)\nfn supplied(): Int = bridge()\n";
+        for (var declarations : List.of(seed + foo + caller, caller + foo + seed)) {
+            var supplied = check(declarations + "supplied()");
+            assertEquals("Failure | Int", supplied.functions().get("foo").returnType().displayName());
+            assertEquals("Int", supplied.functions().get("bridge").returnType().displayName());
+            assertEquals("RL2001", rejection(declarations + "fn omitted(): Int = foo(b: 2)").getFirst().code());
+            try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
+                assertEquals(7, context.eval("relang", declarations + "supplied()").asInt());
+                assertTrue(context.eval("relang", declarations + "foo(b: 2)").toString().contains("ouch"));
+            }
+        }
+    }
+
+    @Test
+    void interpolationInAnOmittedDefaultContributesItsEarlyReturn() {
+        var declarations = """
+                fn render(s: String = "${if true { return true } else { return false }}") = 3
+                fn supplied(): Int = render("present")
+                """;
+        assertEquals("Bool | Int", check(declarations + "render()").functions().get("render").returnType().displayName());
+        assertEquals("RL2001", rejection(declarations + "fn omitted(): Int = render()").getFirst().code());
+    }
+
+    @Test
+    void recursiveDefaultsPropagateKnownFailureAcrossDeclarationOrders() {
+        var seed = "fn seed(): Int | Failure = Failure(\"ouch\")\n";
+        var left = "fn left(flag: Bool, v: Int = if flag { right(false)! } else { seed()! }) = v\n";
+        var right = "fn right(flag: Bool, v: Int = if flag { left(false)! } else { 42 }) = v\n";
+        var helpers = """
+                fn startLeft() = left(true)
+                fn startRight() = right(true)
+                fn receiveRight(): Int | Failure = startRight()
+                """;
+        try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
+            for (var pair : List.of(left + right, right + left)) {
+                var declarations = seed + pair + helpers;
+                var checked = check(declarations + "receiveRight()");
+                assertEquals("Failure | Int", checked.functions().get("startRight").returnType().displayName());
+                assertEquals("RL2001", rejection(declarations + "fn required(): Int = startRight()").getFirst().code());
+                assertTrue(context.eval("relang", declarations + "receiveRight()").toString().contains("ouch"));
+                assertEquals(42, context.eval("relang", declarations + "startLeft()").asInt());
+            }
+        }
+    }
+
+    @Test
+    void recursiveDefaultsWithoutFailureKeepTheirIntResult() {
+        var left = "fn left(flag: Bool, v: Int = if flag { right(false)! } else { 7 }) = v\n";
+        var right = "fn right(flag: Bool, v: Int = if flag { left(false)! } else { 42 }) = v\n";
+        try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
+            for (var pair : List.of(left + right, right + left)) {
+                var code = pair + "fn receiveRight(): Int = right(true)\nreceiveRight()";
+                assertEquals("Int", check(code).functions().get("right").returnType().displayName());
+                assertEquals(7, context.eval("relang", code).asInt());
+            }
+        }
+    }
+
+    @Test
     void anIndirectDefaultDependencyDoesNotBlockBodyInference() {
         var caller = "fn a() = b(1)\n";
         try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {

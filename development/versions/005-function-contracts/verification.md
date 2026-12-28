@@ -158,3 +158,57 @@ spawning, target failure syntax, provider-specific action signatures and
 release publication belong to subsequent scope. Hosted CI and maintainer
 review of the [compatibility RFC](../../decisions/001-typed-function-and-signal-compatibility.md)
 are recorded at the delivery pull request.
+
+## 2026-12-28 — Hosted review on PR #42
+
+The [first hosted run](https://github.com/geomagilles/relang/actions/runs/52197916512)
+on `89c5d92` failed in the unpacked Linux VS Code host. The extension test
+runner reported internal cancellation before Electron exited with code 1.
+The same 1.151.1 build showed the failure on
+[merged 004](https://github.com/geomagilles/relang/actions/runs/52190953345)
+and completed both phases on the
+[target base](https://github.com/geomagilles/relang/actions/runs/52193268445).
+The next review-fix head reruns the same hosted check.
+
+The three automated review findings reproduced on the published JVM artifact.
+Calls included Failure from a supplied default when another default was
+omitted. A string whose first interpolation exits the function gained an
+unreachable String result. A typed terminal binding supplied an Unknown block
+result after the binding checked its value. The follow-up tracks exits per
+omitted parameter, preserves termination through interpolation, and uses the
+checked destination type for a terminal dynamic binding or assignment.
+
+The first follow-up passed `verifyAll` and all 98 JVM conformance cases.
+Independent re-review also reproduced an order dependency in mutually
+propagating defaults on both the published head and that candidate. An
+in-progress exit summary could be cached before another default discovered
+Failure. The planned native run was interrupted before testing because the
+candidate needed this follow-up correction.
+
+## 2026-12-28 — Review follow-up verification
+
+The stabilized follow-up above `89c5d92d19b6468e877558a5901b55d784385905`
+used 565 implementation and test inputs with digest
+`6742e5a39934f91f943df15ba14535378b90ec39110fd6e40808cebfc5357faa`
+and runtime identity
+`df9fbaaf6a7a3a789f8e1a34586aab4c8a3f9f973050579e532a164515b2b01f`.
+`./gradlew --continue verifyAll` passed in 2m16s with all 1,628 standard
+JUnit executions and 98 JVM conformance cases. The compatibility exchange
+passed again on the rebuilt JVM launcher.
+
+Independent review verified both declaration orders for nested and mutually
+dependent defaults with and without Failure. A supplied parameter bypassed
+its default, and an omitted fallible parameter contributed its Failure exit.
+The interpolation recheck distinguished expressions that always return from
+expressions that can finish constructing a String. The terminal-binding
+recheck preserved a known Int assigned to an optional binding and verified
+runtime rejection of a wrong dynamic value. A valid retry from serialized
+step state preserved the Long tag and emitted exactly one dependent command.
+
+`./gradlew --continue verifyNative` passed in 6m47s on the same input digest.
+All 98 native conformance cases, 10 compiled-program tests, 15 native
+bytecode tests and 20 native interpreter tests passed. The native compiler
+passed its executable and diagnostic controls. The runner matched JVM and
+native event transitions in both queued orders, recovered through five
+sparse-default checkpoints and passed archive-only recovery. All 1,673
+standard and native JUnit executions passed without skips.

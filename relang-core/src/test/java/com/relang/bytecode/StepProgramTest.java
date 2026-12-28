@@ -317,6 +317,7 @@ class StepProgramTest {
             "fn read(): Int = await dispatch(\"echo\", 7); let value = read();",
             "fn read(): Int { return await dispatch(\"echo\", 7); } let value = read();",
             "fn read(): Int { await dispatch(\"echo\", 7); } let value = read();",
+            "fn read(): Int { let n: Int = await dispatch(\"echo\", 7); } let value = read();",
             "type Box { data: Int } let value = Box { data: await dispatch(\"echo\", 7) };",
             "let value: [Int] = [await dispatch(\"echo\", 7)];",
             "let value: Int & Bool = (await dispatch(\"echo\", 7)) & true;",
