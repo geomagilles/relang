@@ -1,4 +1,5 @@
 """RFC 003 examples. Trusted, tiny fixtures only. No production decoder or store."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -170,6 +171,22 @@ class Examples(unittest.TestCase):
             command = json.loads(json.dumps(restored))["outbox"][0]
             self.assertEqual(command["body"], "arg")
             self.assertIsNone(command["acknowledgedAt"])
+
+    def test_action_schema(self):
+        rfc = Path(__file__).with_name("003-arbitrary-integer-snapshots.md").read_text()
+        action = rfc.split("Action   {", 1)[1].split("}", 1)[0]
+        for field in ("intent:Ref", "resultContract:Ref", "deadline:millis?"):
+            self.assertIn(field, action)
+        blobs = {"intent": b"dispatch fixture", "resultContract": b"ReLang-dispatch-result/1"}
+        refs = {key: hashlib.sha256(value).hexdigest() for key, value in blobs.items()}
+
+        def valid(record):
+            return all(record.get(key) == digest for key, digest in refs.items())
+
+        self.assertTrue(valid(json.loads(json.dumps(refs))))
+        for key in refs:
+            self.assertFalse(valid({k: v for k, v in refs.items() if k != key}))
+            self.assertFalse(valid({**refs, key: "0" * 64}))
 
     def test_wire(self):
         for n, expected in [(LIMIT, "008000000000000000"),

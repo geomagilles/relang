@@ -134,7 +134,7 @@ Manifest {format:"ReLang-host/1", executionId:string, codeVersion:string,
           archived:[Blocker], runner:Runner?, outbox:[Command], fault:Fault?,
           actions:[Action]}
 Action   {operationId:string, actionType:string, actionName:string?, timeout:millis?,
-          createdAt:millis, deadline:millis?, policy:Policy}
+          createdAt:millis, deadline:millis?, policy:Policy, intent:Ref, resultContract:Ref}
 Policy   {attemptLimit:count, delays:[millis], repeat:"proof"|"deduplicated"|"repeatable",
           guarantee:Ref?}
 Fault    {code:"PROGRAM_FAILED"|"INTEGRITY_FAULT", inputOrdinal:count?}
@@ -240,7 +240,7 @@ For cases 1–3 append exactly one pending no_effect input in that same commit.
 Store the operation ID, next ordinal, proof acceptance time, post-proof ledger
 position and delivery ID `fenced/<sequence>` in a host-only namespace keyed by
 the fenced entry sequence. The body is deterministic Protobuf NoEffect with
-string operation_id = 1 and LocalValue failure = 2 (typed failure field 15).
+string operation_id = 1 and LocalValue failure = 2 (typed failure field 15, with the untyped exhaustion exception below).
 Add NoEffect as StepRequest event field 9. The host supplies the complete
 [declared failure](../../specs/v0.1/relang-failures-proposal.md), including
 FailureMeta with original identities and decision time. Both engines validate
@@ -257,11 +257,14 @@ to the exact provider agreement bytes authorizing the corresponding §9.3 condit
 for this action and delivery window. Require null for proof. Refuse an unsupported
 agreement before dispatch. Preserve all independent §9.2 restrictions.
 
-The engine owns live action deadlines. Supply resolved timeout settings for all
-linked action bindings in repeated StepRequest field 11, message ActionTimeout
-with string binding_id = 1 (qualified binding name) and optional int64 timeout_millis
-= 2. Require one entry per binding, with absence of the duration meaning no deadline.
-Reject incomplete or duplicate tables before execution. Use them only for new work.
+For 013 the untyped dispatch helper uses the evaluated action string verbatim
+as Dispatch.action, OperationProto.name and actionName. Both engines and the
+host use the fixed actionType `dispatch`. No compiled action registry is required.
+The engine owns live action deadlines. Supply configured overrides in repeated
+StepRequest field 11, message ActionTimeout with string binding_id = 1 (exact
+runtime action name) and optional int64 timeout_millis = 2. Match by string
+equality without normalization. Missing name or absent duration means no deadline.
+Reject duplicate keys before execution. Use them only for new work.
 For a new action use now_millis as createdAt. Check the duration and exact sum
 before creating a REQUEST handle. Return PolicyError on invalid settings or overflow,
 discarding the whole candidate. Store the absolute value in OperationProto.deadline
@@ -272,7 +275,14 @@ optional int64 deadline_millis = 7 on Dispatch, both absent for no deadline.
 The host checks these against the request, committed Action and checkpoint where
 present before publication. Tick resolves eligible due REQUEST handles, including
 unsent ones, using the saved fields to produce the complete ActionTimedOut.
-A live timeout retires the corresponding outbox work atomically with the step.
+Add repeated Completion settled_actions = 7 to successful StepResponse only.
+Return every newly resolved external action, including each tick timeout in
+resolution order even if its handle is discarded or the same step closes the owner.
+Check unique, known pending IDs and valid outcomes. The worker collects the same
+list before discarding unreachable handles. Commit one terminal ledger entry per
+settlement atomically with the step, before applying closure rules. That entry
+retires the corresponding outbox work permanently, independently of acknowledgment.
+Use the terminal ledger for publication, closure and describe even after restart.
 Apply the same creation and validation rules to worker actions.
 
 Commit the exact absolute deadline with the intent, alongside createdAt and
@@ -286,8 +296,8 @@ manifest. Use the qualified binding and captured policy at intent creation.
 Record the effective cancellation reason code in the cancel entry body as UTF-8.
 Use actionType and nullable actionName from the descriptor, canceledAt from the
 decision time and the recorded reason for ActionCanceled, the original timeout
-duration for ActionTimedOut and the binding's typed ActionError from verified
-attempt evidence for ActionFailed. Require a reviewed family mapping and complete
+duration for ActionTimedOut and (for future typed bindings) the binding's typed ActionError from verified
+attempt evidence for ActionFailed. For typed providers require a reviewed family mapping and complete
 error evidence before enabling a binding. Never fabricate missing fields.
 Spawn profile capture is covered here. Child dispatch and pre-admission exhaustion
 are deferred to 042. Require a reviewed mapping there before enabling it, including
@@ -319,10 +329,18 @@ cancellation request. Exclude terminal entries from outstanding work on describe
 
 For all four closures use deterministic Protobuf Completion as terminal entry
 body, with the original operation ID and a complete typed success or failure.
-Store intent as the immutable Dispatch bytes and resultContract as the exact
-compiled result binding descriptor (including reachable types and failure variants)
-from the archived module and bindings. Require matching descriptor bytes and
-qualified binding identity at admission of each action. A closed owner uses the
+Store intent as deterministic Dispatch bytes. Worker requests build the same
+message from handle ID, request name, argument and saved deadline fields, even
+with an empty worker outbox. For 013 resultContract references exactly the ASCII
+bytes `ReLang-dispatch-result/1` without a newline. This admits any self-contained
+LocalValue accepted by the untyped completion API, recursively excluding handle
+references, with identical wire, integrity and resource checks at any lifecycle.
+Check both references and their digests on creation and recovery. Typed action
+families, provider-specific ActionError mappings and compiled result descriptors
+require a separately reviewed extension in 037. Until then use the existing
+dispatch failure_message for a verified provider failure, preserving its supplied
+text. For exhausted untyped attempts use failure_message field 12 with the fixed
+local diagnostic `Dispatch attempts exhausted` when the proof supplies no message. Do not invent a typed ActionError. A closed owner uses the
 retained binding validator against this descriptor and intent, independently of
 StepState. Do not call validate_only on terminal state. Verify correlation,
 evidence, transferability, type and resource limits before accepting a late result.
@@ -500,7 +518,7 @@ On 2026-12-28 at baseline `6d438f1`, the following command passed 132 tests
 ```
 
 Run `python3 -B development/decisions/003_snapshot_examples.py` from the root.
-The six [executable examples](003_snapshot_examples.py) passed. They check payload
+The seven [executable examples](003_snapshot_examples.py) passed. They check payload
 vectors, overlapping blockers, spawn inheritance, event order, outbox retention, step response alternatives, a model of bidirectional refusal and fresh processes reading the two sides
 of a file replacement for JSON and Protobuf operands. They simulate crash boundaries
 with a fixed delivery record. They do not exercise production v2 codecs, dispatch,
@@ -549,7 +567,10 @@ Before accepting the implementation, attach passing results by revision for thes
   after each commit and verify one recorded outcome and no send. Fence after
   Canceled and check terminal ActionCanceled, reason owner and no outstanding action.
   Restart a live step with an unpublished action, fire its deadline and resume on
-  one typed ActionTimedOut. Check overflow yields PolicyError and no handle.
+  one typed ActionTimedOut. Close as Failed and Completed separately, restart and
+  verify the timeout remains the sole ledger outcome. Check overflow yields
+  PolicyError and no handle. Round-trip both Action references, refuse a missing
+  field or mismatched digest, and check dynamic names with and without overrides.
   For each closure, confirm success after closure and separately close with a
   reserved success. Restart and expect one terminal result, no send, no outstanding
   operation and an unchanged owner outcome.
