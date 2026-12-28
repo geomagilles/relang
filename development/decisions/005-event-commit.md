@@ -60,9 +60,13 @@ the same atomic replacement as the new continuation and entire outbox. The
 exclusive file lock fences competing processes. A prepared commit rechecks
 writer and revision. A crash before replacement leaves the same first event
 to retry. After replacement the next event sees all resulting commands.
-A mistyped reply can fail only when evaluated. For a rejected first event,
-`correctNext` checks the original value and operation ID, repeats the refusal
-and commits a corrected reply at the same clock before all later events.
+A custom reply can pass structural checks and still fail when an awakened
+continuation consumes it. For the first queued event, `correctNext` checks
+the original value and operation ID. It retries the original event and permits
+replacement only after a deterministic rejection for an invalid request (−2),
+guest error (−4) or size limit (−6). The correction must itself commit at
+the original clock before any later event. A successful replay, a different
+operation ID or an internal error never authorizes replacement.
 An internal runtime failure leaves the original queued event untouched.
 The default echo binding checks the entire successful reply against its
 argument before admission. A host supplying custom bindings must validate
@@ -76,9 +80,11 @@ the new host. Keep older executions on their original host. Failed owners
 continue to suppress new sends.
 
 An absent publication entry means unsent. Commit SENDING before invoking
-a real sender, then SENT until acknowledgement. Retry an uncertain send with
-the same operation ID. The receiver must deduplicate it. ACKNOWLEDGED removes
-the outbox entry. LOCAL records replayable evaluation with no external send.
+a real sender, then SENT until acknowledgement. On restart acknowledge
+SENT entries and any SENDING entry with a verified committed reply. A queued
+reply prevents resending while awaiting consumption. Retry a still eligible
+uncertain send with the same operation ID. The receiver must deduplicate it.
+ACKNOWLEDGED removes the outbox entry. LOCAL records replayable evaluation with no external send.
 Recheck eligibility for each invocation. Successful closure permits surviving
 work. A failed result suppresses further sends. The prototype has no external
 cancellation transport.
