@@ -109,7 +109,7 @@ class LauncherProcessTest {
         var checkpoint = temp.resolve("new.pb");
         var store = new CheckpointStore(checkpoint, "protobuf");
         var bundle = ModuleBundle.load(temp, file, Map.of());
-        var args = "[\"-checked\"]";
+        var args = "[ \"-checked\" ]";
         var id = DurableWorker.start(store, bundle, "orders.main", args, DurableWorker.HostBlocker.InvalidPolicy);
         var options = new String[]{"--state-in", checkpoint.toString(), "--args", args};
         assertFalse(launch(75, file, options).contains("Result:"));

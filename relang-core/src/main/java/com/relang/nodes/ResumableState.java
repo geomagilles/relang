@@ -87,8 +87,8 @@ public class ResumableState implements Serializable {
                 .setLifecycle(lifecycle).setContinuationHash(continuationHash()).build();
     }
 
-    void start(String sourceDigest, String entry, String arguments, AwaitableTable table) {
-        capture(sourceDigest, DEFAULT_BINDINGS, null, table, null);
+    void start(String sourceDigest, String entry, String arguments, String bindings, AwaitableTable table) {
+        capture(sourceDigest, bindings, null, table, null);
         header = header.toBuilder().setLifecycle("RUNNING")
                 .setStartEntry(entry).setStartArguments(arguments).build();
     }

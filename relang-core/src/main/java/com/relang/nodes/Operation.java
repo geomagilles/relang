@@ -57,6 +57,11 @@ public final class Operation implements Serializable {
         return attempt;
     }
 
+    void withdrawUnsent(Attempt attempt) {
+        if (!uncertain() || !attempts.getLast().equals(attempt)) throw new IllegalStateException("Stale attempt");
+        attempts.removeLast();
+    }
+
     void reconcile(String id, Outcome outcome, String evidence) {
         if (!uncertain() || !attempts.getLast().id().equals(id) || evidence.isBlank()) {
             throw new IllegalStateException("Missing evidence or stale attempt");

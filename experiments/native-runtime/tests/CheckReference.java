@@ -311,6 +311,15 @@ public record CheckReference(Path store, String library) {
                 && info.causeIds().equals(com.relang.nodes.ExecutionDescription.causes(failure))
                 && info.causeIds().size() == 2, failed);
 
+        var held = start("held", "await dispatch(\"echo\", 7);").getCommands(0);
+        try (var host = new WorkflowRunner(store)) {
+            host.setBlockers("held", List.of("InvalidPolicy"));
+            check(host.publish("held", held.getOperationId(), c -> check(c.equals(held), c)), held);
+            host.enqueue("held", echo(held), 12);
+            check(ReferenceRunner.next(host, "held", null, 13).getState().hasCheckpoint(), "premature resume");
+            host.setBlockers("held", List.of());
+            check(host.processNext("held").response().getState().getResult().getLongValue() == 7, held);
+        }
         var pending = start("stop", "await dispatch(\"echo\", 42);");
         cli("stop", "cancel");
         try (var host = new WorkflowRunner(store)) {

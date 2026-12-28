@@ -131,6 +131,24 @@ class WorkerLifecycleTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void namedRootPinsHostBindingsAndUsesSuppliedClock(String format) throws Exception {
+        var store = new CheckpointStore(dir.resolve("state"), format);
+        var bundle = new ModuleBundle("app", Map.of("app", "fn main(): Timestamp = self.createdAt"));
+        var time = new AtomicLong(100);
+        var id = DurableWorker.start(store, bundle, "app.main", "[]", "provider-v1", time::get);
+        var before = store.read().revision();
+        time.set(900);
+        assertThrows(SnapshotException.class, () -> DurableWorker.open(store, bundle, "provider-v2", time::get));
+        assertThrows(SnapshotException.class, () -> DurableWorker.open(store, bundle));
+        assertEquals(before, store.read().revision());
+        var host = DurableWorker.open(store, bundle, "provider-v1", time::get);
+        assertEquals(100, host.describe(id).createdAt());
+        var result = host.resume(id).state();
+        assertEquals(new ReLangTimestamp(100), result.terminalResult());
+        assertEquals(900, result.header().getCapturedAt());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void closedOwnerReleasesLocalTimers(String format) throws Exception {
         var store = new CheckpointStore(dir.resolve("state"), format);
         var source = org.graalvm.polyglot.Source.create("relang", "timer(10s); 42");

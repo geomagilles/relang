@@ -13,6 +13,8 @@ array and host blockers (SnapshotHeader fields 13–15). Bind recovery to the
 same checked module closure. A root has no parent.
 For named worker starts, the private recovery hash still includes arguments.
 The code identifier in the public description excludes argument data.
+Keep the original validated JSON text so the same CLI invocation can resume it.
+Named workers accept the host clock and binding version at creation and recovery.
 
 Use `ReLang-runner/4` with step snapshot format 3. Keep the module envelope
 `ReLang-step/6` and library ABI 1. In [step.proto](../../relang-core/src/main/proto/step.proto)
@@ -28,7 +30,11 @@ with closure. Retain the immutable outcome while reconciling late replies.
 
 Serialize decisions under the existing writer and revision guards. Persist a
 blocked start before exposing its ID. Revalidation only clears the relevant
-blocker. A canceled or failed owner fences sends. On success retain eligible
+blocker. Host blockers suspend the continuation. They leave previously committed
+eligible external sends and deadlines active. The worker records their outcomes
+and the reference runner queues replies until the continuation can proceed.
+A provisional intent withdrawn by its own sender before invocation consumes
+no attempt budget. A canceled or failed owner fences sends. On success retain eligible
 work independently of the continuation. Describe operation IDs, decisions
 and outstanding work without command arguments, results or failure payloads.
 

@@ -59,3 +59,26 @@ target. The input digest matched before and after the successful run.
 
 Full standard and native verification, including both packaged editors,
 Writerside and standalone lifecycle traces, remain pending.
+
+## 2026-12-28 — Review corrections
+
+Review of `07c7227` exposed exhaustion of a one-send budget after an unrelated
+signal or policy revision, loss of launch whitespace on CLI resume (RL3006)
+and missing binding and clock overloads. Reproduced those gaps. The original
+host also refused a committed dispatch during policy suspension. Per §§3.5
+and 9.2, keep committed external work eligible while guest code is blocked.
+CheckReference verifies publication and queued delivery across that boundary.
+
+DurableWorkerTest uses a one-attempt budget with both codecs. Withdraw an
+unsent intent only when its originating sender can prove it never called the
+provider. The first combined run caught a timer that stayed ready after
+the last uncertainty cleared. Recheck that decision in the same transaction.
+WorkerLifecycleTest checks version refusal and the host clock. The launcher
+uses the original spaced JSON after restart. Independent review repeated.
+
+Reran `./gradlew --continue verifyFast :relang-compiler:test :relang-native:runnerTest`
+in 3m55s on `07c7227` plus these fixes. All 1,901 JUnit tests passed with no
+skips (1,767 core, 18 compiler, 47 LSP and 69 docs), all 148 JVM cases passed
+and native events matched byte for byte. Implementation digest before and
+after the run was `467a93359eb30bf3d07a619860943bb55c590097b6f4b6a1e744cef455f2f46d`.
+Full standard and native checks remain pending.

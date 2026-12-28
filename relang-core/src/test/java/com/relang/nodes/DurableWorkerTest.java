@@ -33,6 +33,8 @@ class DurableWorkerTest {
     private Consumer<DurableWorker.Boundary> fault = ignored -> {};
     private static final String REQUEST = "let h = request(\"pay\", 6 * 7, 2, 10s); await h;";
 
+    private static final String SINGLE_ATTEMPT = "let h = request(\"pay\", 42, 1, 10s); await h;";
+
     private DurableWorker worker(String code, String format) {
         return new DurableWorker(new CheckpointStore(dir.resolve("state"), format), Source.create("relang", code),
                 "provider-v1", time::get, event -> fault.accept(event));
@@ -684,7 +686,7 @@ class DurableWorkerTest {
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void policyChangeBeforeInvocationLeavesNoUnknownEffect(String format) throws Exception {
-        var host = worker(REQUEST, format);
+        var host = worker(SINGLE_ATTEMPT, format);
         var waiting = host.run(null);
         var execution = waiting.revision().executionId();
         var id = waiting.state().getAwaitedHandleId();
@@ -694,18 +696,18 @@ class DurableWorkerTest {
         };
         assertThrows(SnapshotException.class, () -> host.dispatch(id, req -> fail("sent under invalid policy")));
         fault = ignored -> {};
-        var restarted = worker(REQUEST, format);
+        var restarted = worker(SINGLE_ATTEMPT, format);
         var blocked = restarted.describe(execution);
         assertFalse(blocked.blockers().contains("OutcomeUnknown"));
         assertTrue(blocked.blockers().contains("InvalidPolicy"));
-        assertEquals("INVALIDATED", blocked.outstanding().getFirst().attempts().getFirst().outcome());
+        assertTrue(blocked.outstanding().getFirst().attempts().isEmpty());
         restarted.revalidatePolicy(execution);
         assertEquals(42L, restarted.dispatch(id, DurableWorker.Request::argument).state().terminalResult());
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void policyRepairDuringInvalidationRetiresOnlyUnsentAttempt(String format) throws Exception {
-        var host = worker(REQUEST, format);
+        var host = worker(SINGLE_ATTEMPT, format);
         var waiting = host.run(null);
         var execution = waiting.revision().executionId();
         var id = waiting.state().getAwaitedHandleId();
@@ -722,6 +724,58 @@ class DurableWorkerTest {
         assertEquals(List.of("Wait"), host.describe(execution).blockers());
         fault = ignored -> {};
         assertEquals(42L, host.dispatch(id, DurableWorker.Request::argument).state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void unrelatedSignalBeforeSendCannotExhaustTheOnlyAttempt(String format) throws Exception {
+        var code = "signal Go { n: Int }\n" + SINGLE_ATTEMPT;
+        var host = worker(code, format);
+        var id = host.run(null).state().getAwaitedHandleId();
+        fault = event -> {
+            if (event == BEFORE_DISPATCH) assertDoesNotThrow(() ->
+                    host.signal("A", "Go", new ReLangRecord("Go", Map.of("n", 1L))));
+        };
+        assertThrows(SnapshotException.class, () -> host.dispatch(id, req -> fail("stale send")));
+        fault = ignored -> {};
+        var restarted = worker(code, format);
+        assertFalse(restarted.load().state().closed());
+        var completed = restarted.dispatch(id, req -> {
+            assertEquals(id, req.operationId());
+            return req.argument();
+        });
+        assertEquals(42L, completed.state().terminalResult());
+        assertEquals(1, completed.state().getAwaitableTable().signals().size());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void hostSuspensionAllowsCommittedSendButDefersContinuation(String format) throws Exception {
+        var host = worker(SINGLE_ATTEMPT, format);
+        var waiting = host.run(null);
+        var execution = waiting.revision().executionId();
+        host.suspend(execution, DurableWorker.HostBlocker.InvalidPolicy);
+        var blocked = host.dispatch(waiting.state().getAwaitedHandleId(), DurableWorker.Request::argument);
+        assertFalse(blocked.state().closed());
+        assertEquals(List.of("InvalidPolicy"), host.describe(execution).blockers());
+        assertEquals(blocked.revision(), host.resume(execution).revision());
+        host.revalidatePolicy(execution);
+        assertEquals(42L, host.resume(execution).state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void withdrawingTheLastUnsentIntentRechecksACommittedTimer(String format) throws Exception {
+        var host = worker("request(\"pay\", 42, 1, 10s); await timer(1s); 7", format);
+        var waiting = host.run(null);
+        var id = waiting.state().getAwaitableTable().getAll().keySet().iterator().next();
+        fault = event -> {
+            if (event == BEFORE_DISPATCH) {
+                time.set(2000);
+                assertDoesNotThrow(() -> host.fireTimer(waiting.state().getAwaitedHandleId()));
+            }
+        };
+        assertThrows(SnapshotException.class, () -> host.dispatch(id, req -> fail("stale send")));
+        assertEquals(7L, host.load().state().terminalResult());
+        fault = ignored -> {};
+        assertEquals(7L, host.dispatch(id, DurableWorker.Request::argument).state().terminalResult());
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})

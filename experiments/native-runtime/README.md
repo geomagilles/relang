@@ -60,7 +60,9 @@ Use `cancel` to close a running or suspended owner and fence sends. A late
 reply can still settle work. Use `resume` for a ready start or explicit `checkpoint`.
 A pending wait or host blocker stays suspended. The Java API accepts initial
 blockers in `create`. Call `setBlockers` to replace them after policy review.
-A resource limit cannot be cleared in this step host. When no handler is available, `next` returns the
+A resource limit cannot be cleared in this step host. Host blockers pause guest
+steps and local handlers. Use `publish` to deliver already committed eligible
+external commands and `enqueue` to keep replies until the host can process them. When no handler is available, `next` returns the
 unchanged response. Selecting an unavailable operation while waiting fails without advancing.
 After successful completion, `next` can still deliver a surviving command. A late reply
 updates operation evidence while the result stays fixed. A failed result blocks new sends. Only use trusted libraries and local stores. This host provides no external

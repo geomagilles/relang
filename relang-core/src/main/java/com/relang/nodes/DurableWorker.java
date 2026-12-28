@@ -1,6 +1,5 @@
 package com.relang.nodes;
 
-import com.google.gson.JsonParser;
 import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
 import org.graalvm.polyglot.Context;
@@ -56,23 +55,35 @@ public final class DurableWorker {
     /** Admit a named root before the first workflow transition. */
     public static String start(CheckpointStore store, ModuleBundle bundle, String entry, String argsJson,
                                HostBlocker... blockers) throws IOException {
-        // Validate the original text first, including duplicate fields and inactive signature alternatives.
-        ModuleLaunch.prepare(bundle, entry, argsJson);
-        var arguments = JsonParser.parseString(argsJson).toString();
-        var launch = ModuleLaunch.resumeSource(bundle, entry, arguments);
+        return start(store, bundle, entry, argsJson, ResumableState.DEFAULT_BINDINGS, System::currentTimeMillis, blockers);
+    }
+
+    public static String start(CheckpointStore store, ModuleBundle bundle, String entry, String argsJson,
+                               String bindings, LongSupplier clock, HostBlocker... blockers) throws IOException {
+        if (bindings.isBlank()) throw new IllegalArgumentException("Binding version required");
+        // Preserve the exact validated launch envelope used by the CLI and compiled hosts.
+        var launch = ModuleLaunch.prepare(bundle, entry, argsJson);
+        var table = new AwaitableTable();
+        table.manage(Objects.requireNonNull(clock));
+        table.createdAt(table.now());
         var root = new ResumableState();
-        root.start(ResumableState.computeSourceHash(launch.getCharacters().toString()), entry, arguments, new AwaitableTable());
+        root.start(ResumableState.computeSourceHash(launch.getCharacters().toString()), entry, argsJson, bindings, table);
         root.hostBlockers(Arrays.stream(blockers).map(Enum::name).distinct().toList());
         return store.commit(null, root).executionId();
     }
 
     /** Rebind only to the same module closure. The caller cannot replace the entry or its arguments. */
     public static DurableWorker open(CheckpointStore store, ModuleBundle bundle) throws IOException {
+        return open(store, bundle, ResumableState.DEFAULT_BINDINGS, System::currentTimeMillis);
+    }
+
+    public static DurableWorker open(CheckpointStore store, ModuleBundle bundle, String bindings,
+                                     LongSupplier clock) throws IOException {
         var current = store.read();
         var header = current.state().header();
         if (!header.hasStartEntry()) throw new IllegalArgumentException("Expected a named root");
         var launch = ModuleLaunch.resumeSource(bundle, header.getStartEntry(), header.getStartArguments());
-        var worker = new DurableWorker(store, launch);
+        var worker = new DurableWorker(store, launch, bindings, Objects.requireNonNull(clock), ignored -> {});
         worker.verify(current);
         return worker;
     }
@@ -269,7 +280,6 @@ public final class DurableWorker {
 
     public Loaded dispatch(String id, Provider provider) throws IOException {
         var loaded = load();
-        if (loaded.state().hostBlocked()) throw new IllegalStateException("Execution suspended by host");
         var handle = pending(loaded, id);
         var op = handle.operation();
         if (!loaded.state().closed() && loaded.state().getAwaitableTable().blocked()) {
@@ -306,6 +316,11 @@ public final class DurableWorker {
             if (handle == null || !handle.operation().uncertain()
                     || !handle.operation().attempts().getLast().equals(attempt)) return current;
             try {
+                if (!handle.cancellationRequested() && time < handle.operation().deadline()) {
+                    // A provisional intent that never reached the provider consumes no physical attempt.
+                    handle.operation().withdrawUnsent(attempt);
+                    return reconciled(current);
+                }
                 return invalidate(current, id, proof, time);
             } catch (SnapshotException conflict) {
                 var latest = load();

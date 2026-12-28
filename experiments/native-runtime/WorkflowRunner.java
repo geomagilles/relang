@@ -234,7 +234,9 @@ public final class WorkflowRunner implements AutoCloseable {
     boolean locallyEligible(String id, String key) throws Throwable {
         var admitted = admit(id);
         var candidate = delivery(admitted, operation(admitted.response(), key));
-        return candidate.eligible() && candidate.publication() == Publication.UNSENT
+        // A replayable local handler commits its result in the guest transition itself.
+        return admitted.response().getState().getBlockersCount() == 0
+                && candidate.eligible() && candidate.publication() == Publication.UNSENT
                 && admitted.saved().journal().getInboxCount() == 0;
     }
 
@@ -252,8 +254,7 @@ public final class WorkflowRunner implements AutoCloseable {
         var key = op.getCommand().getOperationId();
         var status = journal.getPublicationOrDefault(key, Publication.UNSENT);
         var resolved = !op.getReplyDigest().isEmpty();
-        var state = admitted.response().getState();
-        var eligible = state.getBlockersCount() == 0 && !op.getCancellationRequested()
+        var eligible = !op.getCancellationRequested()
                 && !resolved && (status == Publication.UNSENT || status == Publication.SENDING)
                 && journal.getInboxList().stream().noneMatch(q -> q.getCompletion().getOperationId().equals(key));
         var command = resolved && status != Publication.ACKNOWLEDGED && status != Publication.LOCAL

@@ -224,6 +224,10 @@ work after success. Failure and cancellation prevent further sends.
 Use `DurableWorker.start(store, bundle, entry, argsJson)` to validate and persist
 a named root before execution. Pass optional initial host blockers after the arguments.
 On restart, use `DurableWorker.open(store, bundle)` with the same module closure.
+For custom hosts, pass the binding version and clock after `argsJson` on start
+(before any blockers) and after `bundle` on open. Keep the original argument text
+for CLI recovery. A suspension blocks guest code. Committed external work stays
+eligible and deadlines continue to run.
 Call `describe(id)` for a redacted view, `resume(id)` to run a ready continuation,
 or `cancel(id)` to close an active execution. The guest reads `self.id` (String),
 `self.createdAt` (UTC Timestamp) and `self.parentId` (String?, absent for roots).
