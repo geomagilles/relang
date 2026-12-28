@@ -8,6 +8,7 @@
 - [004 — Matching-build recovery](004-matching-build.md) (accepted 2026-12-28)
 - [005 — Atomic event commits](005-event-commit.md) (accepted 2026-12-28)
 - [006 — Execution lifecycle](006-execution-lifecycle.md) (accepted 2026-12-28)
+- [008 — Unified execution and a separate relang-runner](008-unified-execution.md) (accepted 2026-12-28, increments 061–063)
 
 Use a numbered `NNN-slug.md` for a consequential implementation decision. Record the date, status,
 affected increments, constraints, alternatives, decision, consequences and verification or rollback
@@ -19,7 +20,6 @@ An implementation decision does not change the target language.
 ## Snapshot and runtime compatibility RFCs
 
 - [007 — RFC 003 — Exact integer snapshots and resource limits](007-arbitrary-integer-snapshots.md) (accepted 2026-12-28)
-- [008 — Unified execution and a separate relang-runner](008-unified-execution.md) (accepted 2026-12-28, increments 061–063)
 
 Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the
