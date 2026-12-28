@@ -262,3 +262,60 @@ Gradle executed 55 tasks and reused 40 outputs.
 The 1,673 JUnit executions passed without skips. The Gradle Kotlin
 configuration guard and IntelliJ searchable-option tasks retained their
 existing skip conditions.
+
+## 2026-12-28 — Loop branch and assigned-list review follow-up
+
+Hosted Verification passed on `62608a8`. The next review reproduced two
+regressions against that head and the archived `specs` baseline. An `if` or
+`match` branch that broke or continued contributed Unit to the expression
+type. A list inferred from `[]` lost its eligibility for checked typed use
+after assignment. The review also reproduced Java class names in typed
+binding diagnostics.
+
+- Valid `break` and `continue` statements end their branch without a value.
+  The owning loop can still complete when it breaks or exhausts its range.
+  Independent rechecks covered both exits in `if` and `match`, a typed call,
+  a Boolean operand, nested `while` headers and range bounds, and a wrong
+  type on a completing branch.
+- Reassignment preserves deferred validation for an inferred empty-list
+  binding. The same check applies after fresh-process restoration. An inferred
+  return retains that eligibility when a different path returns `[]`,
+  including a path from an omitted default. A mutated unknown list cannot
+  select a runtime overload through the contextual-empty exception.
+- Typed-binding errors identify ReLang type names and short declared record
+  names. A bounded list preview identifies homogeneous or mixed element
+  types. A record named `Int` remains distinguishable from the primitive.
+  Other runtime diagnostics retain their previous wording.
+
+The optional report about an always-exiting failure propagation in a typed
+initializer also reproduced on the baseline. This follow-up preserves its
+existing rejection. Accepting an expression whose every path exits in an
+operand position is outside this regression fix.
+
+The rebuilt JVM runtime
+`781c961542aa1c336b1ef917fcd1b6413a157bd4f6e47e226c5a1ec6f2fc77e6`
+passed the archived checkpoint exchange. Matching builds recovered twice and
+returned `223`. Cross-build loads failed with `RL3006` without changing the
+saved input or writing output. The archived implicit Float source completed
+with `42` on the matching build. The candidate rejected that source and
+its old checkpoint as expected.
+
+The first frozen candidate passed the expanded JVM and native conformance
+suites. The new overload assertion used a package-private String type
+constant, which blocked the core JUnit build. The assertion now uses the
+public type constructor and passed an isolated run on the rebuilt JVM.
+
+`./gradlew --continue :relang-core:installDist verifyAll verifyNative` passed
+in 5m25s on the same macOS host. The 574 implementation and test inputs had
+digest `48432ecc85353c12f0502392c9fed179e7b5806d4419591f88677e44506c31f3`
+before and after verification. Gradle executed 22 tasks and reused 73 outputs.
+
+| Boundary | Result |
+| --- | --- |
+| Standard | 1,630 JUnit tests, 102 JVM conformance cases, both VS Code phases, IntelliJ packaging, 40 executable examples and 181 Writerside inspections passed. |
+| Native | 102 conformance cases, 10 compiled-program tests, 15 native bytecode tests and 20 native interpreter tests passed. The native compiler passed standalone execution and diagnostic controls. |
+| Reference runner | JVM and native transitions matched byte for byte in both queued event orders. Restart and archive-only recovery passed. |
+
+All 1,675 JUnit executions passed without skips. The Gradle Kotlin
+configuration guard and IntelliJ searchable-option tasks retained their
+existing skip conditions.

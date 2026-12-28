@@ -510,7 +510,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     // ---- Pass 1.5: Return type inference ----
 
-    private enum ReturnProvenance { STATIC, LEGACY_HANDLE, CONTEXTUAL_EMPTY }
+    private enum ReturnProvenance { STATIC, DEFERRED_CHECK, CONTEXTUAL_EMPTY }
 
     private record InferredResult(ReLangType type, ReturnProvenance provenance) {
         private static final InferredResult NO_EXIT = new InferredResult(null, ReturnProvenance.STATIC);
@@ -635,17 +635,21 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             if (exit.type() == null) continue;
             exits = exits == null ? exit.type() : unifyTypes(exits, exit.type());
             if (hasUnknownValue(exit.type())) {
-                provenance = provenance == null || provenance == exit.provenance()
-                        ? exit.provenance() : ReturnProvenance.STATIC;
+                provenance = joinReturnProvenance(provenance, exit.provenance());
             }
         }
         if (exits == null) return body;
         var combined = unifyTypes(exits, body.type());
-        if (provenance == null || provenance == ReturnProvenance.LEGACY_HANDLE
-                && !(combined instanceof ReLangType.AwaitableType)) {
+        if (provenance == null || provenance == ReturnProvenance.DEFERRED_CHECK && !supportsDeferredReturnCheck(combined)) {
             provenance = ReturnProvenance.STATIC;
         }
         return new InferredResult(combined, provenance);
+    }
+
+    private static ReturnProvenance joinReturnProvenance(ReturnProvenance body, ReturnProvenance exit) {
+        if (body == null || body == exit) return exit;
+        return body == ReturnProvenance.STATIC || exit == ReturnProvenance.STATIC
+                ? ReturnProvenance.STATIC : ReturnProvenance.DEFERRED_CHECK;
     }
 
     private InferredResult inferDefaultExit(String name, int index) {
@@ -732,10 +736,15 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var unknown = results.stream().filter(value -> hasUnknownValue(types.get(value))).toList();
         if (unknown.isEmpty()) return ReturnProvenance.STATIC;
         if (unknown.stream().allMatch(contextualEmptyValues::contains)) return ReturnProvenance.CONTEXTUAL_EMPTY;
-        if (result instanceof ReLangType.AwaitableType && unknown.stream().allMatch(legacyDynamicValues::contains)) {
-            return ReturnProvenance.LEGACY_HANDLE;
+        if (supportsDeferredReturnCheck(result) && unknown.stream().allMatch(value ->
+                contextualEmptyValues.contains(value) || legacyDynamicValues.contains(value))) {
+            return ReturnProvenance.DEFERRED_CHECK;
         }
         return ReturnProvenance.STATIC;
+    }
+
+    private static boolean supportsDeferredReturnCheck(ReLangType type) {
+        return type instanceof ReLangType.AwaitableType || type instanceof ReLangType.ListType;
     }
 
     // ---- Pass 2: Function body checking ----
@@ -805,7 +814,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 || contextualEmptyValues.contains(value));
     }
 
-    /** Dynamic values from legacy runtime primitives retain deferred validation only along their value path. */
+    /** Values with deferred validation retain it only along their value path. */
     private void inheritLegacyDynamic(ParserRuleContext node, ReLangType type, List<? extends ParserRuleContext> inputs) {
         if (!hasUnknownValue(type)) return;
         var unknown = inputs.stream().filter(input -> hasUnknownValue(types.get(input))).toList();
@@ -1409,7 +1418,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             shapes.put(ctx, Shape.primitive());
         }
         if (hasUnknownValue(result)) {
-            if (signature.declarationRange() == null || inferred != null && inferred.provenance() == ReturnProvenance.LEGACY_HANDLE) {
+            if (signature.declarationRange() == null || inferred != null && inferred.provenance() == ReturnProvenance.DEFERRED_CHECK) {
                 legacyDynamicValues.add(ctx);
             }
             if (inferred != null && inferred.provenance() == ReturnProvenance.CONTEXTUAL_EMPTY) contextualEmptyValues.add(ctx);
@@ -1730,8 +1739,13 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                         declarationNote("Variable declared here", declarationRange));
             }
             if (hasUnknownValue(existingType) && hasUnknownValue(rhsType)
-                    && !legacyDynamicValues.contains(assign.expr())) legacyDynamicBindings.remove(declarationRange);
-            if (!contextualEmptyValues.contains(assign.expr())) contextualEmptyBindings.remove(declarationRange);
+                    && !legacyDynamicValues.contains(assign.expr()) && !contextualEmptyValues.contains(assign.expr())) {
+                legacyDynamicBindings.remove(declarationRange);
+            }
+            if (!contextualEmptyValues.contains(assign.expr()) && contextualEmptyBindings.remove(declarationRange)) {
+                // The list keeps its inferred element type. A typed use must validate its current contents.
+                legacyDynamicBindings.add(declarationRange);
+            }
         }
         var resultType = existingType != null && hasUnknownValue(rhsType) && !hasUnknownValue(existingType)
                 ? existingType : rhsType;
@@ -1897,6 +1911,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     public ReLangType visitStatementBreak(ReLangParser.StatementBreakContext ctx) {
         if (!insideLoop) {
             addError(ctx, TypeDiagnostics.breakOutsideLoop());
+        } else {
+            nonCompleting.add(ctx);
         }
         return ReLangType.UnitType.INSTANCE;
     }
@@ -1905,6 +1921,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     public ReLangType visitStatementContinue(ReLangParser.StatementContinueContext ctx) {
         if (!insideLoop) {
             addError(ctx, TypeDiagnostics.continueOutsideLoop());
+        } else {
+            nonCompleting.add(ctx);
         }
         return ReLangType.UnitType.INSTANCE;
     }

@@ -319,6 +319,14 @@ class FunctionContractTest {
         var unknown = assertThrows(ReLangTypeCheckException.class, () -> ReLangTypeChecker.parseAndCheck(
                 source("probe(flag: await pending())"), builtins));
         assertEquals("RL2024", unknown.getErrors().getFirst().code());
+
+        var floatList = runtime("value", new ReLangType.ListType(new ReLangType.FloatType()));
+        var listOverloads = List.of(floatList, runtime("value", new ReLangType.StringType()));
+        assertEquals(floatList, ReLangTypeChecker.parseAndCheck(source("probe([])"), listOverloads)
+                .callSignatures().values().iterator().next());
+        var reassignedList = assertThrows(ReLangTypeCheckException.class, () -> ReLangTypeChecker.parseAndCheck(
+                source("let values = []; values = [1]; probe(values)"), listOverloads));
+        assertEquals("RL2024", reassignedList.getErrors().getFirst().code());
     }
 
     @Test

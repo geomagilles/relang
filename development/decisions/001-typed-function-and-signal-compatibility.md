@@ -26,6 +26,12 @@ protocol can record an early reply before execution reaches a typed use. A
 stored early reply remains immutable and is checked when consumed. Hosts that
 submit early replies own validation against their action contract.
 
+A binding inferred from an empty list keeps its unknown element type through
+reassignment. An annotated binding, argument, field or return checks the
+current list at runtime. Add an annotation to the original binding when the
+element type should be checked on every assignment or used for overload
+selection.
+
 Lower a declared default with one omission flag. Store arguments in parameter
 order and flags in default declaration order, after the arguments. Earlier
 builds could only emit defaults in contiguous suffixes. The slot and flag order
