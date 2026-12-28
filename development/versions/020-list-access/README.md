@@ -25,4 +25,8 @@
 
 [PR #47](https://github.com/geomagilles/relang/pull/47) supersedes the earlier draft spellings `items[i]?` and `items[a..b]?`. Reject the trailing `?` in both. Preserve `[T]?` in type syntax. To retain eager effects when migrating examples, bind the receiver first, then each selector in order before access. No snapshot format change is expected. Keep exact-build resume checks.
 
-Map lookup belongs to [021](../021-map-json/README.md). Do not change range-loop bounds. Confirm edge and empty-slice semantics with the pinned guides before adding optimizations.
+This scope supersedes the [historical recovery check for 020](../../audits/roadmap-v0.1/1a2bbc0/dependencies.md#before-and-after-each-increment). An absent list skips both bounds, so neither can suspend. Test recovery with a present list by suspending in `hi()` after `lo()` returns `none`.
+
+**Open map coverage gap.** [021](../021-map-json/README.md) still targets `2f7998c` and omits `m?[k]`. Before starting 021, update its pin to `f46a818`, add 020 as a prerequisite for `?[` and cover optional map lookup under §4.3. An absent map skips the key expression. On a present map, test absent and missing keys and resume inside the key expression without repeating effects. List tests in 020 cannot establish map coverage.
+
+Do not change range-loop bounds. Confirm edge and empty-slice semantics with the pinned guides before adding optimizations.
