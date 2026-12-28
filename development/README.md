@@ -2,7 +2,7 @@
 
 | Question | Current answer |
 | --- | --- |
-| What is the target? | [ReLang v0.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/README.md) at `2f7998c`. See the [planning basis](ROADMAP.md#planning-basis). |
+| What is the target? | [ReLang v0.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/README.md) at `2f7998c`. See the [planning basis](ROADMAP.md#planning-basis). [020](versions/020-list-access/README.md) uses `f46a818` for optional list navigation. |
 | What has been delivered? | Through [007 — Lines, blocks and loop control](versions/007-statement-boundaries/README.md), **Done** |
 | What is active? | No active implementation |
 | What comes next? | [008 — Run a named module function](versions/008-module-entry/README.md) |
