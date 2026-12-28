@@ -21,6 +21,7 @@ public final class RecoveryProcess {
             let receipt = pay(40);
             let approval = receive<Approval>();
             let vote = (await approval)!;
+            checkpoint;
             receipt + vote.amount;
             """;
 
@@ -85,8 +86,11 @@ public final class RecoveryProcess {
                 }
                 if (snapshot.state().getAwaitedHandleId() != null
                         && table.get(snapshot.state().getAwaitedHandleId()).isPending()) {
-                    snapshot = request.isPending() ? worker.dispatch(id, provider) : worker.signal("approval", "Approval",
-                            new ReLangRecord("Approval", java.util.Map.of("amount", 1L)));
+                    if (request.isPending()) snapshot = worker.dispatch(id, provider);
+                    else if (table.signals().isEmpty()) {
+                        snapshot = worker.signal("approval", "Approval",
+                                new ReLangRecord("Approval", java.util.Map.of("amount", 1L)));
+                    } else snapshot = worker.run(snapshot);
                     continue;
                 }
             }

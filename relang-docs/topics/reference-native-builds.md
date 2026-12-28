@@ -35,6 +35,21 @@ time and supply arguments to the resulting executable.
 
 Both forms can use [worker snapshots](reference-state-format.md).
 
+## One-event programs
+
+Use `relangc --step` to embed the checked step module. The resulting executable
+requires [a binary event request](reference-cli.md#one-event-per-process) on
+each invocation. With a start request in `request.pb`, run the following
+commands from the repository root.
+
+```bash
+relangc --step conformance/events/queued/program.re -o ./orders-step
+./orders-step --step request.pb > response.pb
+```
+
+The program emits one binary response and exits. A new process can handle
+the next event without access to the original source tree.
+
 ## Shared library
 
 ```bash

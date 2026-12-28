@@ -10,11 +10,12 @@ public final class LaunchOptions {
         String entry = null;
         String arguments = null;
         boolean inspect = false;
-        int inspectPort = 4711;
+        Integer inspectPort = null;
         String filePath = null;
         String stateIn = null;
         String stateOut = null;
-        String stateFormat = "json";
+        String stateFormat = null;
+        String stepRequest = null;
 
         for (int i = 0; i < args.length; i++) {
             if (embedded && switch (args[i]) {
@@ -31,6 +32,10 @@ public final class LaunchOptions {
                     } catch (NumberFormatException e) {
                         throw new IllegalArgumentException("Invalid port for --inspect.port: " + port);
                     }
+                }
+                case "--step" -> {
+                    if (stepRequest != null) throw new IllegalArgumentException("Expected one --step request");
+                    stepRequest = value(args, i++);
                 }
                 case "--state-in" -> stateIn = value(args, i++);
                 case "--state-out" -> stateOut = value(args, i++);
@@ -49,10 +54,16 @@ public final class LaunchOptions {
             }
         }
         if (!embedded && filePath == null && args.length != 0) throw new IllegalArgumentException("Missing input file");
+        if (stepRequest != null && (stateIn != null || stateOut != null || stateFormat != null
+                || arguments != null || inspect || inspectPort != null)) {
+            throw new IllegalArgumentException("--step cannot be combined with state, arguments or inspector options");
+        }
+        if (stateFormat == null) stateFormat = "json";
         if (!stateFormat.equals("json") && !stateFormat.equals("protobuf")) {
             throw new IllegalArgumentException("Invalid state format: " + stateFormat);
         }
-        return new FileRunner.Config(filePath, inspect, inspectPort, stateIn, stateOut, stateFormat, root, entry, arguments);
+        return new FileRunner.Config(filePath, inspect, inspectPort == null ? 4711 : inspectPort,
+                stateIn, stateOut, stateFormat, root, entry, arguments, stepRequest);
     }
 
     public static String value(String[] args, int index) {

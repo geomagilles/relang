@@ -29,9 +29,10 @@ public final class BytecodeRunner {
         var worker = new DurableWorker(store, org.graalvm.polyglot.Source.create("relang", source));
         var loaded = start ? null : worker.load();
         if (!start) {
-            worker.resolve(loaded.state().getAwaitedHandleId(), Long.parseLong(args[1]));
-            // The probe compares explicit waits only. Reopen outside the managed worker session.
+            // The probe must resume its instrumented function in this same transaction.
             loaded = store.read();
+            var state = loaded.state();
+            state.getAwaitableTable().get(state.getAwaitedHandleId()).resolve(Long.parseLong(args[1]));
         }
         var state = start ? new ResumableState() : loaded.state();
         var program = probe(source, state, value -> {

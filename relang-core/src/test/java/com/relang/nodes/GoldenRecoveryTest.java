@@ -1,5 +1,6 @@
 package com.relang.nodes;
 
+import com.relang.conformance.EventScenario;
 import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
@@ -28,9 +29,9 @@ class GoldenRecoveryTest {
                 .filter(row -> !row.startsWith("#")).map(row -> row.split("\\s+")).toList();
         assertEquals(Stream.concat(Stream.of("NONE"), Arrays.stream(DurableWorker.Boundary.values()).map(Enum::name))
                 .sorted().toList(), rows.stream().map(row -> row[0]).sorted().toList());
-        return rows.stream().map(row -> DynamicTest.dynamicTest(row[0], () -> {
-            var dir = Files.createDirectory(temp.resolve(row[0]));
-            var format = rows.indexOf(row) % 2 == 0 ? "protobuf" : "json";
+        return rows.stream().flatMap(row -> Stream.of("protobuf", "json").map(format ->
+                DynamicTest.dynamicTest(row[0] + " " + format, () -> {
+            var dir = Files.createDirectory(temp.resolve(row[0] + "-" + format));
             if (!row[0].equals("NONE")) run(RecoveryProcess.class, dir, format, row[0], 86);
             run(RecoveryProcess.class, dir, format, "NONE", 0);
             var state = new CheckpointStore(dir.resolve("state"), format).read().state();
@@ -41,7 +42,96 @@ class GoldenRecoveryTest {
                             .filter(h -> h.operation().kind() == Operation.Kind.REQUEST)
                             .mapToInt(h -> Math.toIntExact(h.observations())).sum());
             assertEquals(Arrays.stream(row).skip(1).map(Integer::parseInt).toList(), trace);
-        }));
+        })));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void replaysEveryQueuedEchoOrder(String format) throws Exception {
+        for (var scenario : EventScenario.discover(Path.of("../conformance/events"))) {
+            for (int order = 0; order < scenario.orders().size(); order++) {
+                var dir = Files.createDirectory(temp.resolve(scenario.id() + "-" + order));
+                Files.copy(scenario.directory().resolve("worker.re"), dir.resolve("worker.re"));
+                run(EchoProcess.class, dir, format, "start", 0);
+                var store = new CheckpointStore(dir.resolve("state"), format);
+                var initial = store.read();
+                assertEquals(1, initial.revision().version());
+                var trace = scenario.trace(order, initial.revision().executionId());
+                var sent = new java.util.ArrayList<String>();
+                var created = new java.util.ArrayList<String>();
+                for (var step : trace) {
+                    var request = step.request();
+                    if (request.hasCompletion()) {
+                        var id = request.getCompletion().getOperationId();
+                        run(EchoProcess.class, dir, format, id, 0);
+                        sent.add(id);
+                        assertEquals(sent, Files.readAllLines(dir.resolve("sends")));
+                        assertEquals(sent, Files.readAllLines(dir.resolve("effects")));
+                        assertEquals(sent, Files.readAllLines(dir.resolve("acks")));
+                    }
+                    var loaded = store.read();
+                    var state = loaded.state();
+                    var handles = List.copyOf(state.getAwaitableTable().getAll().values());
+                    for (var command : step.response().getCommandsList()) created.add(command.getOperationId());
+                    assertEquals(created, handles.stream().map(AwaitableHandle::getId).toList());
+                    assertEquals(step.pending().stream().map(command -> command.getOperationId()).toList(),
+                            handles.stream().filter(AwaitableHandle::isPending).map(AwaitableHandle::getId).toList());
+                    assertEquals(step.pending().stream().map(command -> command.getArgument().getLongValue()).toList(),
+                            handles.stream().filter(AwaitableHandle::isPending).map(h -> h.operation().argument()).toList());
+                    for (int i = 0; i < handles.size(); i++) {
+                        var handle = handles.get(i);
+                        assertEquals(i + 1, handle.sequence());
+                        assertEquals(sent.indexOf(handle.getId()) + 1, handle.resolutionOrder());
+                        assertEquals(handle.isPending() ? 0 : 1, handle.operation().attempts().size());
+                        if (handle.isResolved()) assertEquals(handle.operation().argument(), handle.getResult());
+                    }
+                    var expected = step.response().getState();
+                    assertEquals(expected.hasResult(), state.closed());
+                    if (state.closed()) {
+                        assertEquals(expected.getResult().getLongValue(), state.terminalResult());
+                        assertTrue(handles.stream().allMatch(h -> h.observations() == 1));
+                    } else {
+                        assertEquals(expected.getCheckpoint().getAwaitedHandleId(), state.getAwaitedHandleId());
+                    }
+                }
+            }
+        }
+    }
+
+    /** Reopen in a fresh VM before each delivery, with a durable independent provider trace. */
+    static class EchoProcess {
+        public static void main(String[] args) throws Exception {
+            var dir = Path.of(args[0]);
+            var worker = new DurableWorker(new CheckpointStore(dir.resolve("state"), args[1]),
+                    Source.create("relang", Files.readString(dir.resolve("worker.re"))), "echo(Int):Int", () -> 0,
+                    ignored -> {});
+            if (args[2].equals("start")) {
+                worker.run(null);
+                return;
+            }
+            worker.dispatch(args[2], new DurableWorker.Provider() {
+                @Override public Object send(DurableWorker.Request request) throws IOException {
+                    assertEquals("echo", request.name());
+                    assertEquals(args[2], request.operationId());
+                    var committed = worker.load().state().getAwaitableTable().get(args[2]);
+                    assertTrue(committed.operation().uncertain());
+                    assertEquals(committed.operation().attempts().getLast().id(), request.attemptId());
+                    append("sends", request.operationId());
+                    var result = assertInstanceOf(Long.class, request.argument());
+                    append("effects", request.operationId());
+                    return result;
+                }
+
+                @Override public void acknowledge(String id) throws IOException {
+                    assertTrue(worker.load().state().getAwaitableTable().get(id).isResolved());
+                    append("acks", id);
+                }
+
+                private void append(String file, String id) throws IOException {
+                    Files.writeString(dir.resolve(file), id + "\n", java.nio.file.StandardOpenOption.CREATE,
+                            java.nio.file.StandardOpenOption.APPEND);
+                }
+            });
+        }
     }
 
     private static DurableWorker interpolationWorker(Path dir, String format) throws IOException {

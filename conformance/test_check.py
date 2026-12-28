@@ -11,6 +11,16 @@ from check import cases, matches_diagnostic, run, valid
 class DiagnosticTest(unittest.TestCase):
     source = Path("program.re")
 
+    def test_file_discovery_excludes_event_fixtures_and_their_java_adapter(self):
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "events" / "queued").mkdir(parents=True)
+            (root / "src" / "com").mkdir(parents=True)
+            self.assertEqual(list(cases(root)), [])
+            (root / "other" / "missing").mkdir(parents=True)
+            with self.assertRaises(ValueError):
+                list(cases(root))
+
     def test_code_and_location_must_belong_to_one_error(self):
         stderr = """error[RL2001]: Wrong type
  --> program.re:1:1

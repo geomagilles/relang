@@ -110,6 +110,13 @@ node relang-core/src/test/js/inspect.mjs
 
 ## Event-driven execution
 
+For one event per process, run
+`relang-core --step request.pb conformance/events/queued/program.re > response.pb`
+from the repository root with a binary `StepRequest`. An accepted transition
+returns exit code 0 and a binary `StepResponse`, even at suspension.
+Commit state and commands together before dispatch. Preserve the previous
+state on rejection. See [launcher options](../relang-docs/topics/reference-cli.md#one-event-per-process).
+
 Use [StepProgram](src/main/java/com/relang/bytecode/StepProgram.java) to run checked bytecode under an external runner.
 The normal CLI and polyglot backends keep their existing behavior. The step compiler adds
 `dispatch(action, argument)` and the benchmark helper `bodySize(bytes)`.
@@ -173,7 +180,7 @@ The [tests](src/test/java/com/relang/bytecode/StepProgramTest.java) show both re
 - A dispatch creates its command immediately. A step can return commands alongside a final result. `pending()` dispatches the action `pending` with a unit argument. `resolved(value)` stays local.
 - Arguments, replies and terminal results use [LocalValue](src/main/proto/resumable_state.proto). Use products or records for structured data and `failure_message` for an action failure. These values must contain no awaitable references. The step compiler rejects a program whose result or action argument has an awaitable type. A final declaration such as `let h = dispatch("load", 1)` yields `unit` and retains the command. Ending with a separate read of `h` would expose the handle as the result and fail compilation.
 - Persist the entire `StepState` and enqueue new commands in one transaction, for example with an outbox. Serialize updates per execution or retry a failed compare-and-set against the latest state. Run workers only after commit. Use operation IDs as idempotency keys.
-- Retrying an identical request reproduces its commands. An identical completion for a retained handle has no effect, a conflicting completion is rejected, and a terminal execution stays closed. Completed handles that are unreachable from saved frames are pruned. The host must deduplicate late events for pruned IDs, which the core rejects as unknown.
+- Retrying an identical request reproduces its commands. The ordered operation table keeps command arguments, creation ordinals, timestamps, reply digests and resolution order after a handle leaves the live frames. Command history counts toward the state size limit. An identical completion has no effect. Foreign IDs and conflicting replies are rejected. A late reply for pending work can update its evidence after closure without changing the terminal result.
 - A rejected step throws [StepException](src/main/java/com/relang/bytecode/StepException.java) and returns no new state, so the previous state stays usable. `PROGRAM_FAILED` means the guest program raised an error and the same request fails again. The other kinds describe a request the host can correct.
 - A `StepState` is limited to 16 MiB and a `StepRequest` to 32 MiB, so an accepted state always has room for a reply of nearly 16 MiB. A step whose next state would exceed the limit fails with `TOO_LARGE`. The host can complete the operation with a smaller value or a failure instead.
 - Suspended calls use the default `relang.MaxContinuationDepth`.
@@ -219,9 +226,10 @@ relang program.re --state-format protobuf --state-in run.pb --state-out run.pb
 ```
 
 [DurableWorker](src/main/java/com/relang/nodes/DurableWorker.java) owns the durable
-protocol. It commits handle creation, status observations and terminal results. The
-host supplies the provider, timer ticks and signals. This example starts a fresh execution
-and delivers a controlled response.
+protocol. A start or an event that wakes a wait runs to the next blocked await,
+explicit checkpoint or terminal result. One revision commits that outcome with
+the event and the entire batch of new intents. Creating handles and reading status
+stay inside the same transaction. This example delivers a controlled response.
 
 ```java
 var source = Source.create("relang", "let h = request(\"quote\", 21, 1, 5s); await h;");
@@ -229,8 +237,7 @@ var store = new CheckpointStore(Path.of("quote.pb"), "protobuf");
 var worker = new DurableWorker(store, source);
 var waiting = worker.run(null);
 var id = waiting.state().getAwaitedHandleId();
-worker.dispatch(id, request -> (long) request.argument() * 2);
-var done = worker.run(worker.load());
+var done = worker.dispatch(id, request -> (long) request.argument() * 2);
 System.out.println(done.state().terminalResult()); // 42
 ```
 
@@ -241,10 +248,19 @@ Only `invalidate` with evidence of no previous effect and a provider fence again
 delayed sends can permit another attempt. The worker preserves an already committed
 race winner during reconciliation. Check `cancellationRequested()` on pending
 siblings before scheduling external work. A late response can still be recorded.
+A completed owner retains outstanding requests. Dispatching eligible work leaves
+the recorded result intact. A failed or canceled owner prevents new sends.
+
 Use `signal` with a stable delivery ID and a
 record matching its `signal` declaration. Supply a `Double` for a `Float` field
 and a `Long` for an `Int` field. The worker rejects the wrong numeric type before
-queuing the signal. Use `fireTimers()` to advance due timers.
+queuing the signal. Queueing and matching are separate transactions. A receive
+registers before it can consume a signal. At a pending wait, `run(worker.load())`
+matches one eligible signal or fires one due timer or request deadline.
+Use `fireTimer(id)` for a specific firing or `fireTimers()` for the first due
+operation in registration order. Even at equal clock readings, the first
+committed firing determines a race. A single event that decides two branches
+breaks their tie by source position.
 
 [Recovery tests](src/test/java/com/relang/nodes/DurableWorkerTest.java) show both
 storage formats, failure propagation, signal deduplication and interrupted traversals.

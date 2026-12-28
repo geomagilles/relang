@@ -75,6 +75,7 @@ Usage: relangc [options] <input.re | input.relang>
 Options:
   -o, --output <file>   Output executable name (default: input name without its suffix)
   --root <dir>          Source root for modules (default: file parent)
+  --step                Embed a checked step module for one event per invocation
   --entry <name>        Qualified function (default: <module>.main)
   -v, --verbose         Verbose output (shows build progress)
   -h, --help            Show help
@@ -84,6 +85,14 @@ Examples:
   relangc program.re -o myapp       Compile to ./myapp
   relangc -v program.re             Compile with verbose output
 ```
+
+## Compiling a step program
+
+Use `relangc --step conformance/events/queued/program.re -o ./orders-step`
+to embed a compiled step module. Invoke `./orders-step --step request.pb > response.pb`
+for each event. The [binary protocol](../relang-docs/topics/reference-cli.md#one-event-per-process)
+returns a complete transition with exit code 0, including on suspension.
+Worker state options apply only to ordinary builds.
 
 ## Running Compiled Programs
 
@@ -125,7 +134,7 @@ Compiled executables support the interpreter's state options.
 
 ## How It Works
 
-The compiler works by:
+The ordinary build proceeds in four stages.
 
 1. **Parsing** - Validates the source syntax using the ReLang parser
 2. **Embedding** - Creates a JAR with the source as a resource
@@ -165,7 +174,7 @@ source.re
 
 ### EmbeddedRunner
 
-The `EmbeddedRunner` class is compiled into every output executable. At runtime it:
+The `EmbeddedRunner` class loads the step module directly for a step build. For an ordinary build it follows these steps.
 
 1. Loads the embedded source from resources
 2. Creates a Truffle context

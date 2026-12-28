@@ -1,5 +1,9 @@
 package com.relang.launcher;
 
+import com.relang.bytecode.StepException;
+import com.relang.bytecode.StepProgram;
+import com.relang.diagnostics.CliDiagnosticRenderer;
+import com.relang.nodes.ReLangTypeError;
 import com.relang.nodes.CheckpointStore;
 import com.relang.nodes.DurableWorker;
 import com.relang.nodes.SuspendedResult;
@@ -33,10 +37,11 @@ public final class FileRunner {
             String stateFormat,
             String root,
             String entry,
-            String arguments
+            String arguments,
+            String stepRequest
     ) {
         public Config(String filePath, boolean inspect, int inspectPort, String stateIn, String stateOut, String stateFormat) {
-            this(filePath, inspect, inspectPort, stateIn, stateOut, stateFormat, null, null, null);
+            this(filePath, inspect, inspectPort, stateIn, stateOut, stateFormat, null, null, null, null);
         }
 
         public Config(String filePath) {
@@ -79,6 +84,10 @@ public final class FileRunner {
 
         try {
             var target = LaunchTarget.resolve(file.toPath(), config.root(), config.entry());
+            if (config.stepRequest() != null) {
+                return executeStep(config.stepRequest(), target.compileStep(file.toPath()),
+                        target.bundle() == null ? config.filePath() : null);
+            }
             var source = target.bundle() == null
                     ? LaunchTarget.prepareScript(Source.newBuilder("relang", file).build(), config.arguments())
                     : target.prepareModule(config);
@@ -88,6 +97,28 @@ public final class FileRunner {
             return ExitCodes.ERROR;
         } catch (RuntimeException e) {
             return report(e);
+        }
+    }
+
+    /** One raw transaction. The caller owns persistence and dispatch, including on suspension. */
+    public static int executeStep(String request, byte[] module, String scriptName) throws IOException {
+        try (var input = Files.newInputStream(Path.of(request))) {
+            var bytes = input.readNBytes(StepProgram.MAX_REQUEST_BYTES + 1);
+            var response = StepProgram.load(module).step(bytes);
+            System.out.write(response);
+            if (System.out.checkError()) throw new IOException("Cannot write step response");
+            return ExitCodes.OK;
+        } catch (StepException failure) {
+            // The portable script always uses module.re. Only the launcher knows its original name.
+            if (scriptName != null && failure.getCause() instanceof ReLangTypeError error && error.getLocation() != null) {
+                var section = error.getLocation().getSourceSection();
+                if (section != null && section.isAvailable()) {
+                    System.err.println(CliDiagnosticRenderer.renderUtf16(error.getDiagnostic(), scriptName,
+                            section.getSource().getCharacters().toString()));
+                    return ExitCodes.ERROR;
+                }
+            }
+            throw failure;
         }
     }
 

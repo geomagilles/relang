@@ -62,7 +62,7 @@ def valid(expected, *, module=False):
 
 def cases(root):
     for directory in sorted(root.glob("*/*")):
-        if not directory.is_dir() or directory.parent.name == "events":
+        if not directory.is_dir() or directory.parent.name in {"events", "src"}:
             continue
         script = directory / "program.re"
         modules = [p for p in directory.rglob("*.relang") if p.is_file()]

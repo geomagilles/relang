@@ -1,4 +1,10 @@
 import com.relang.RuntimeIdentity;
+import com.relang.bytecode.StepException;
+import com.relang.bytecode.StepProgram;
+import com.relang.proto.RunnerProtos.Journal;
+import com.relang.proto.RunnerProtos.Publication;
+import com.relang.proto.RunnerProtos.QueuedReply;
+import com.relang.proto.StepProtos.StepOperation;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Continue;
@@ -7,20 +13,21 @@ import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
 
 import java.io.IOException;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * One platform thread and one writer per store. A default is needed only for new executions.
  * No native handle or deployment path is persisted.
  */
 public final class WorkflowRunner implements AutoCloseable {
-    private static final int SNAPSHOT_FORMAT = 1;
+    private static final int SNAPSHOT_FORMAT = 2;
     private static final String DEFAULT_BINDINGS = "echo(T):T@1;fail(String):Failure@1;external(String,T):T@1";
 
     /** The caller supplies the complete canonical signature and version manifest for its handlers. */
@@ -43,9 +50,11 @@ public final class WorkflowRunner implements AutoCloseable {
     private final Thread owner = Thread.currentThread();
     private final WorkflowStore store;
     private final String bindings;
-    private final FileChannel lease;
+    private final WorkflowStore.Lease lease;
     private final Map<String, Loaded> runtimes = new HashMap<>();
     private RuntimeId defaultRuntime;
+    private final String writer = UUID.randomUUID().toString();
+    private boolean publishing;
     private boolean closed;
 
     public WorkflowRunner(Path directory) throws IOException {
@@ -82,14 +91,16 @@ public final class WorkflowRunner implements AutoCloseable {
 
     public Execution start(String id, Path module, long nowMillis, Collection<LocalValue> arguments) throws Throwable {
         checkOpen();
+        var inputs = List.copyOf(arguments);
+        checkOpen();
         store.requireNew(id);
         if (defaultRuntime == null) throw new IllegalStateException("No default runtime for new executions");
         var pin = store.select(defaultRuntime);
         var moduleId = store.installModule(module);
         var program = program(pin, moduleId);
         var response = step(program, moduleId, id, StepRequest.newBuilder().setStart(id)
-                .addAllArguments(arguments).setNowMillis(nowMillis).build());
-        return save(id, pin, pin, moduleId, response);
+                .addAllArguments(inputs).setNowMillis(nowMillis).build());
+        return save(id, pin, pin, moduleId, response, Journal.newBuilder());
     }
 
     public Execution complete(String id, Completion completion, long nowMillis) throws Throwable {
@@ -105,21 +116,204 @@ public final class WorkflowRunner implements AutoCloseable {
         return advance(id, StepRequest.newBuilder().setResume(Continue.getDefaultInstance()).setNowMillis(nowMillis), false);
     }
 
-    /**
-     * Forget commands after durably publishing them. Until then each response repeats them, so a crash
-     * or a redelivered event cannot lose one. Publish by operation ID, since a command can appear twice.
-     */
-    public Execution acknowledge(String id, Collection<Dispatch> published) throws Throwable {
+    /** Accept without evaluating. A replacement writer always sees the oldest reply first. */
+    public void enqueue(String id, Completion completion, long nowMillis) throws Throwable {
         var admitted = admit(id);
         var saved = admitted.saved();
         var previous = admitted.response();
-        var ids = published.stream().map(Dispatch::getOperationId).collect(Collectors.toSet());
-        var remaining = previous.getCommandsList().stream().filter(c -> !ids.contains(c.getOperationId())).toList();
+        var operation = operation(previous, completion.getOperationId());
+        validateInput(previous, completion, nowMillis);
+        checkBinding(operation, completion);
+        if (!operation.getReplyDigest().isEmpty()) {
+            if (!operation.getReplyDigest().equals(StepProgram.replyDigest(completion.getValue()))) {
+                throw new IllegalArgumentException("Conflicting completion");
+            }
+            return;
+        }
+        for (var pending : saved.journal().getInboxList()) {
+            if (pending.getCompletion().getOperationId().equals(completion.getOperationId())) {
+                if (pending.getCompletion().equals(completion)) return;
+                throw new IllegalArgumentException("Conflicting queued completion");
+            }
+        }
+        var journal = saved.journal().toBuilder().addInbox(QueuedReply.newBuilder()
+                .setCompletion(completion).setNowMillis(nowMillis));
+        save(id, saved.startedWith(), saved.runtime(), saved.moduleId(), previous, journal);
+    }
+
+    // A reply to a later wait may be stored before its destination type is evaluated.
+    private void checkBinding(StepOperation operation, Completion completion) {
+        var command = operation.getCommand();
+        var value = completion.getValue();
+        if (DEFAULT_BINDINGS.equals(bindings) && command.getAction().equals("echo")
+                && !value.hasFailure() && !value.hasFailureMessage()
+                && !value.equals(command.getArgument())) {
+            throw new IllegalArgumentException("Invalid echo reply for " + command.getOperationId());
+        }
+    }
+
+    private static void validateInput(StepResponse previous, Completion completion, long nowMillis) {
+        var request = StepRequest.newBuilder().setState(previous.getState()).setCompletion(completion)
+                .setNowMillis(nowMillis).build();
+        if (request.getSerializedSize() > StepProgram.MAX_REQUEST_BYTES) {
+            throw new IllegalArgumentException("Oversized queued completion");
+        }
+        StepProgram.validateCompletion(completion);
+    }
+
+    /** Replace a permanently rejected head only by committing its correction at the original clock. */
+    public Execution correctNext(String id, Completion rejected, Completion replacement) throws Throwable {
+        var admitted = admit(id);
+        var inbox = admitted.saved().journal().getInboxList();
+        if (inbox.isEmpty() || !inbox.getFirst().getCompletion().equals(rejected)
+                || !rejected.getOperationId().equals(replacement.getOperationId())) {
+            throw new IllegalArgumentException("Correction does not match the first queued reply");
+        }
+        var now = inbox.getFirst().getNowMillis();
+        validateInput(admitted.response(), replacement, now);
+        var event = StepRequest.newBuilder().setNowMillis(now).setCompletion(rejected);
+        try {
+            prepare(id, admitted, event, false, true);
+            throw new IllegalStateException("A valid reply cannot be replaced");
+        } catch (Runner.Rejection error) {
+            if (error.code != -2 && error.code != -4 && error.code != -6) throw error;
+        }
+        return prepare(id, admitted, event.setCompletion(replacement), false, true).commit();
+    }
+
+    /** Consume at most one accepted reply, keeping the original event clock across retries. */
+    public Execution processNext(String id) throws Throwable {
+        return prepareNext(id).commit();
+    }
+
+    /** Preparation is private to the writer. Only commit exposes the response and its commands. */
+    @FunctionalInterface
+    interface PendingCommit {
+        Execution commit() throws IOException;
+    }
+
+    PendingCommit prepareNext(String id) throws Throwable {
+        var admitted = admit(id);
+        var saved = admitted.saved();
+        if (saved.journal().getInboxCount() == 0) {
+            return () -> new Execution(saved.startedWith(), saved.runtime(), admitted.response());
+        }
+        var event = saved.journal().getInbox(0);
+        return prepare(id, admitted, StepRequest.newBuilder().setCompletion(event.getCompletion())
+                .setNowMillis(event.getNowMillis()), false, true);
+    }
+
+    boolean hasQueuedReply(String id) throws IOException {
+        checkOpen();
+        return store.read(id).journal().getInboxCount() != 0;
+    }
+
+    boolean locallyEligible(String id, String key) throws Throwable {
+        var admitted = admit(id);
+        var candidate = delivery(admitted, operation(admitted.response(), key));
+        return candidate.eligible() && candidate.publication() == Publication.UNSENT
+                && admitted.saved().journal().getInboxCount() == 0;
+    }
+
+    public record Delivery(Dispatch command, Publication publication, boolean eligible, boolean resolved) {}
+
+    /** A recorded send stays pending until acknowledged. A crash during send requires idempotent retry. */
+    public List<Delivery> deliveries(String id) throws Throwable {
+        var admitted = admit(id);
+        return admitted.response().getState().getOperationsList().stream()
+                .map(op -> delivery(admitted, op)).toList();
+    }
+
+    private static Delivery delivery(Admission admitted, StepOperation op) {
+        var journal = admitted.saved().journal();
+        var key = op.getCommand().getOperationId();
+        var status = journal.getPublicationOrDefault(key, Publication.UNSENT);
+        var resolved = !op.getReplyDigest().isEmpty();
+        var state = admitted.response().getState();
+        var failed = state.hasResult() && (state.getResult().hasFailure() || state.getResult().hasFailureMessage());
+        var eligible = !failed && !resolved && (status == Publication.UNSENT || status == Publication.SENDING)
+                && journal.getInboxList().stream().noneMatch(q -> q.getCompletion().getOperationId().equals(key));
+        return new Delivery(op.getCommand(), status, eligible, resolved);
+    }
+
+    /** The receiver must deduplicate by operation ID if the process dies inside publish. */
+    public boolean publish(String id, String key, Consumer<Dispatch> publish) throws Throwable {
+        var admitted = admit(id);
+        var delivery = delivery(admitted, operation(admitted.response(), key));
+        if (!delivery.eligible()) return false;
+        var saved = admitted.saved();
+        var journal = saved.journal().toBuilder().putPublication(key, Publication.SENDING);
+        save(id, saved.startedWith(), saved.runtime(), saved.moduleId(), admitted.response(), journal);
+        publishing = true;
+        try {
+            publish.accept(delivery.command());
+        } finally {
+            publishing = false;
+        }
+        save(id, saved.startedWith(), saved.runtime(), saved.moduleId(), admitted.response(),
+                journal.putPublication(key, Publication.SENT));
+        return true;
+    }
+
+    /** Forget only matching commands after durable publication, even on redelivery. */
+    public Execution acknowledge(String id, Collection<Dispatch> published) throws Throwable {
+        checkOpen();
+        var confirmed = java.util.Set.copyOf(published);
+        var admitted = admit(id);
+        var saved = admitted.saved();
+        var previous = admitted.response();
+        var journal = saved.journal().toBuilder();
+        var remaining = previous.getCommandsList().stream().filter(c -> !confirmed.contains(c)).toList();
         if (remaining.size() == previous.getCommandsCount()) {
             return new Execution(saved.startedWith(), saved.runtime(), previous);
         }
+        for (var command : previous.getCommandsList()) {
+            if (confirmed.contains(command)) journal.putPublication(command.getOperationId(), Publication.ACKNOWLEDGED);
+        }
         return save(id, saved.startedWith(), saved.runtime(), saved.moduleId(),
-                previous.toBuilder().clearCommands().addAllCommands(remaining).build());
+                previous.toBuilder().clearCommands().addAllCommands(remaining).build(), journal);
+    }
+
+    private static StepOperation operation(StepResponse response, String key) {
+        return response.getState().getOperationsList().stream()
+                .filter(op -> op.getCommand().getOperationId().equals(key)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Foreign operation ID"));
+    }
+
+    private void checkJournal(Journal journal, StepResponse response) throws IOException {
+        var keys = new java.util.HashSet<String>();
+        var outstanding = new java.util.ArrayList<Dispatch>();
+        for (var op : response.getState().getOperationsList()) {
+            var key = op.getCommand().getOperationId();
+            keys.add(key);
+            var publication = journal.getPublicationOrDefault(key, Publication.UNSENT);
+            if (publication == Publication.UNRECOGNIZED ||
+                    publication == Publication.LOCAL && op.getReplyDigest().isEmpty()) {
+                throw new IOException("Invalid publication status");
+            }
+            if (publication != Publication.ACKNOWLEDGED && publication != Publication.LOCAL) {
+                outstanding.add(op.getCommand());
+            }
+        }
+        if (journal.getRevision() <= 0 || journal.getWriter().isBlank()
+                || !journal.getUnknownFields().asMap().isEmpty()
+                || !keys.containsAll(journal.getPublicationMap().keySet())
+                || !outstanding.equals(response.getCommandsList())) {
+            throw new IOException("Invalid committed command batch");
+        }
+        for (var queued : journal.getInboxList()) {
+            var reply = queued.getCompletion();
+            try {
+                StepProgram.validateCompletion(reply);
+                checkBinding(operation(response, reply.getOperationId()), reply);
+            } catch (StepException invalid) {
+                throw new IOException("Invalid inbox value", invalid);
+            }
+            if (!keys.remove(reply.getOperationId()) || !queued.getUnknownFields().asMap().isEmpty()
+                    || !operation(response, reply.getOperationId()).getReplyDigest().isEmpty()) {
+                throw new IOException("Invalid inbox");
+            }
+        }
     }
 
     /** Inspect stored status only. Use ready() before publishing commands. */
@@ -160,6 +354,7 @@ public final class WorkflowRunner implements AutoCloseable {
             if (!last.equals(pin)) verifiedRuntime(last);
             var program = program(pin, saved.moduleId());
             program.runner().validate(program.handle(), previous.getState().toByteArray());
+            checkJournal(saved.journal(), previous);
             return new Admission(saved, previous, pin, program);
         } catch (WorkflowStore.UnsupportedSnapshotFormat | WorkflowStore.UnknownExecution diagnostic) {
             throw diagnostic;
@@ -175,25 +370,51 @@ public final class WorkflowRunner implements AutoCloseable {
 
     private Execution advance(String id, StepRequest.Builder event, boolean local) throws Throwable {
         var admitted = admit(id);
+        if (admitted.saved().journal().getInboxCount() != 0) {
+            throw new IllegalStateException("Process the oldest queued reply first");
+        }
+        return prepare(id, admitted, event, local, false).commit();
+    }
+
+    private PendingCommit prepare(String id, Admission admitted, StepRequest.Builder event,
+                              boolean local, boolean queued) throws Throwable {
         var saved = admitted.saved();
-        var origin = saved.startedWith();
-        var last = saved.runtime();
         var previous = admitted.response();
-        if (previous.getState().hasResult()) return new Execution(origin, last, previous);
-        var pin = admitted.pin();
+        if (event.hasCompletion()) {
+            var reply = event.getCompletion();
+            checkBinding(operation(previous, reply.getOperationId()), reply);
+        }
         var next = step(admitted.program(), saved.moduleId(), id, event.setState(previous.getState()).build());
-        // A redelivered reply changes nothing. Keep the record and its unacknowledged commands.
-        if (next.getState().equals(previous.getState())) return new Execution(origin, last, previous);
+        if (next.getState().equals(previous.getState())) {
+            return () -> new Execution(saved.startedWith(), saved.runtime(), previous);
+        }
+        var journal = saved.journal().toBuilder();
+        if (queued) journal.removeInbox(0);
+        if (local) journal.putPublication(event.getCompletion().getOperationId(), Publication.LOCAL);
         var outstanding = local ? previous.getCommandsList().stream()
                 .filter(c -> !c.getOperationId().equals(event.getCompletion().getOperationId())).toList()
                 : previous.getCommandsList();
-        return save(id, origin, pin, saved.moduleId(), next.toBuilder().clearCommands()
-                .addAllCommands(outstanding).addAllCommands(next.getCommandsList()).build());
+        var batch = next.toBuilder().clearCommands().addAllCommands(outstanding)
+                .addAllCommands(next.getCommandsList()).build();
+        return () -> {
+            checkOpen();
+            var current = store.read(id).journal();
+            if (current.getRevision() != saved.journal().getRevision() ||
+                    !current.getWriter().equals(saved.journal().getWriter())) {
+                throw new IllegalStateException("Stale workflow revision");
+            }
+            return save(id, saved.startedWith(), admitted.pin(), saved.moduleId(), batch, journal);
+        };
     }
 
-    private Execution save(String id, RuntimeId origin, RuntimeId pin, String moduleId, StepResponse response)
-            throws IOException {
-        store.save(id, new WorkflowStore.Saved(origin, pin, moduleId, Identity.of(moduleId, bindings), response.toByteArray()));
+    private Execution save(String id, RuntimeId origin, RuntimeId pin, String moduleId, StepResponse response,
+                           Journal.Builder journal) throws IOException {
+        checkOpen();
+        journal.setResponse(response.toByteString()).setWriter(writer)
+                .setRevision(Math.incrementExact(journal.getRevision()));
+        var committed = journal.build();
+        checkJournal(committed, response);
+        store.save(id, new WorkflowStore.Saved(origin, pin, moduleId, Identity.of(moduleId, bindings), committed));
         return new Execution(origin, pin, response);
     }
 
@@ -247,7 +468,8 @@ public final class WorkflowRunner implements AutoCloseable {
 
     private void checkOpen() {
         if (owner != Thread.currentThread()) throw new IllegalStateException("Wrong runner thread");
-        if (closed) throw new IllegalStateException("Runner closed");
+        if (closed || !lease.isOpen()) throw new IllegalStateException("Runner closed");
+        if (publishing) throw new IllegalStateException("Cannot reenter a publishing runner");
     }
 
     @Override

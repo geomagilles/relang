@@ -1,6 +1,9 @@
 package com.relang;
 
+import com.relang.conformance.EventScenario;
+import com.relang.launcher.LaunchOptions;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
+import com.relang.proto.StepProtos.StepRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -16,6 +19,49 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LauncherProcessTest {
     @TempDir Path temp;
+
+    @Test
+    void replaysEventsAcrossLauncherRestarts() throws Exception {
+        for (var scenario : EventScenario.discover(Path.of("../conformance/events"))) {
+            scenario.checkProcess(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-cp", System.getProperty("relang.test.classpath"), ReLangLauncher.class.getName(),
+                    scenario.directory().resolve("program.re").toString()), temp);
+        }
+    }
+
+    @Test
+    void reportsStepRuntimeErrorsAtTheOriginalScriptLocation() throws Exception {
+        var file = Files.copy(Path.of("../conformance/diagnostics/divide-zero/program.re"), temp.resolve("custom.re"));
+        var request = Files.write(temp.resolve("request.pb"), StepRequest.newBuilder().setStart("test").build().toByteArray());
+        var error = launch(1, file, "--step", request.toString());
+        assertTrue(error.contains("error[RL3001]"), error);
+        assertTrue(error.contains(" --> " + file + ":2:13"), error);
+    }
+
+    @Test
+    void rejectsUndiscoveredAndMalformedEventFixtures() throws Exception {
+        assertThrows(IllegalArgumentException.class, () -> EventScenario.discover(temp));
+        var event = Files.createDirectory(temp.resolve("broken"));
+        Files.writeString(event.resolve("program.re"), "1");
+        assertThrows(java.io.IOException.class, () -> EventScenario.discover(temp));
+        var fixture = Files.readString(Path.of("../conformance/events/queued/scenario.json"));
+        for (var invalid : List.of(fixture.replace("deliver", "ignored"), fixture.replace("[7, 5]", "[7, 7]"),
+                fixture.replace("[5, 700]", "[700, 5]"), fixture.replace("705", "null"))) {
+            assertNotEquals(fixture, invalid);
+            Files.writeString(event.resolve("scenario.json"), invalid);
+            assertThrows(IllegalArgumentException.class, () -> EventScenario.discover(temp), invalid);
+        }
+    }
+
+    @Test
+    void rejectsMixedStepAndWorkerInputs() {
+        assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(
+                new String[]{"--inspect.port", "0", "--step", "request.pb", "program.re"}, false));
+        for (var option : List.of("--state-in", "--state-out", "--state-format", "--args", "--step")) {
+            var args = new String[]{"--step", "request.pb", option, "protobuf"};
+            assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(args, true), option);
+        }
+    }
 
     @Test
     void launchesWithInspectorAndResumesWithoutIt() throws Exception {
@@ -63,7 +109,8 @@ class LauncherProcessTest {
             command.add("-Dpolyglot.inspect.Suspend=false");
         }
         command.addAll(List.of("-cp", System.getProperty("relang.test.classpath"),
-                ReLangLauncher.class.getName(), file.toString(), "--state-format", "protobuf"));
+                ReLangLauncher.class.getName(), file.toString()));
+        if (!arguments.contains("--step")) command.addAll(List.of("--state-format", "protobuf"));
         command.addAll(arguments);
         var log = temp.resolve("launcher.log");
         var process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();

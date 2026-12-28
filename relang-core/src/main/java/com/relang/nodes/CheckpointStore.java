@@ -50,11 +50,14 @@ public final class CheckpointStore {
 
     // Reject obsolete input before entering guest code. The locked check in commit
     // remains necessary if another worker advances while this one is running.
-    void checkCurrent(Loaded previous) throws IOException {
-        var current = Files.notExists(file) ? null : read().revision();
-        if (!java.util.Objects.equals(current, previous == null ? null : previous.revision())) {
+    Loaded checkCurrent(Loaded previous) throws IOException {
+        var current = Files.notExists(file) ? null : read();
+        if (!java.util.Objects.equals(current == null ? null : current.revision(),
+                previous == null ? null : previous.revision())) {
             throw new SnapshotException(previous == null ? null : previous.state().header(), "Stale checkpoint writer");
         }
+        // Evaluate against a detached copy. A failed transaction leaves the caller's input retryable.
+        return current;
     }
 
     public Revision commit(Revision expected, ResumableState next) throws IOException {

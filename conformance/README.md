@@ -13,7 +13,7 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 
 ## File launchers
 
-[check.py](check.py) runs each case outside the events directory against one executable.
+[check.py](check.py) runs each file case against one executable. It excludes the event fixtures and their Java adapter in `src/`.
 Provide either `program.re` or a tree of `.relang` files. The case directory is the
 source root. Put the entry file directly in it. Imports may use sibling files
 and subdirectories. When several files sit at the root, specify `entry` to select
@@ -69,7 +69,19 @@ left operand. The [empty list](control/list-empty) skips the body.
 
 ## Command host
 
-`events/queued` uses `scenario.json` and [CheckReference](../experiments/native-runtime/tests/CheckReference.java).
+[EventScenario](src/com/relang/conformance/EventScenario.java) discovers every directory
+under `events/`. Each has a `scenario.json`, a step `program.re` and a matching
+`worker.re` with typed local requests. Empty discovery, malformed scenarios,
+unknown actions and missing reply orders fail verification.
+
+The JVM launcher, native interpreter and compiled program each submit one
+binary `StepRequest` per process. Every `StepResponse` must match the JVM API
+including state, command order, operation IDs and result. The next process
+receives the previous response's state. The worker and
+[CheckReference](../experiments/native-runtime/tests/CheckReference.java)
+use the same schedules. See [queued](events/queued) for both orders of the
+two initial replies and the final result 705.
+
 The initial array identifies commands by unique echo arguments. Each order starts afresh. Each step
 selects a single reply by argument, uses its operation ID and compares the outstanding commands
 in order. The final step also checks the result. A new process reloads the committed state at each

@@ -198,7 +198,6 @@ public final class BytecodeProgram {
         for (var caller : callers) saveFrame(caller, state);
         callers.clear();
         var reason = saveFrame((ContinuationResult) pending, state);
-        state.automatic(reason == DurableRoot.Manual.COMMIT);
         state.setAwaitedHandleId(reason instanceof DurableRoot.Waiting wait ? wait.handle().getId() : null);
         // StepState carries the module identity and StepProgram saves only reachable handles.
         if (actions == null) state.capture(sourceHash, bindings, state.header(), handles, null);

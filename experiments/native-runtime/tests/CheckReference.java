@@ -9,14 +9,13 @@ import com.relang.nodes.ReLangDuration;
 import com.relang.parser.ReLangTypeCheckException;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
-import com.relang.proto.StepProtos.StepRequest;
+import com.relang.conformance.EventScenario;
 import com.relang.proto.StepProtos.StepResponse;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -25,9 +24,6 @@ public record CheckReference(Path store, String library) {
     private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
 
     record Expected(String result, int suspensions, List<JsonElement> warnings) {}
-    record Scenario(List<Long> initial, List<List<Event>> orders) {}
-    record Event(long deliver, List<Long> pending, Long result) {}
-
     private static void check(boolean ok, Object detail) {
         if (!ok) throw new AssertionError(detail);
     }
@@ -38,23 +34,6 @@ public record CheckReference(Path store, String library) {
         var value = JSON.fromJson(text, type);
         check(value != null && JSON.toJsonTree(value).equals(JSON.fromJson(text, JsonElement.class)), file);
         return value;
-    }
-
-    private static Scenario scenario(Path file) throws Exception {
-        var scenario = read(file, Scenario.class);
-        var orders = scenario.orders();
-        check(scenario.initial().size() == 2 && orders.size() == 2, file);
-        for (var events : orders) {
-            check(events.size() == 3, file);
-            for (int i = 0; i < events.size(); i++) {
-                var event = events.get(i);
-                boolean terminal = i == events.size() - 1;
-                check(event.pending().isEmpty() == terminal && (event.result() != null) == terminal, event);
-            }
-        }
-        var firstReplies = Set.of(orders.getFirst().getFirst().deliver(), orders.getLast().getFirst().deliver());
-        check(firstReplies.equals(Set.copyOf(scenario.initial())), file);
-        return scenario;
     }
 
     private StepResponse cli(String id, String... args) throws Exception {
@@ -83,29 +62,16 @@ public record CheckReference(Path store, String library) {
         check(values.equals(expected), response);
     }
 
-    private void queued(Path directory) throws Exception {
-        var scenario = scenario(directory.resolve("scenario.json"));
-        int order = 0;
-        for (var events : scenario.orders()) {
-            var id = "queued-" + order++;
-            var current = cli(id, "start", directory.resolve("program.re").toString(), library);
-            var program = StepProgram.load(new WorkflowStore(store).verifiedModule(current.getState().getModuleId()));
-            var jvm = program.step(StepRequest.newBuilder().setStart(id).build());
-            check(current.equals(jvm), current);
-            pending(current, scenario.initial());
-            for (var event : events) {
-                var command = current.getCommandsList().stream()
-                        .filter(c -> c.getArgument().getLongValue() == event.deliver()).findFirst().orElseThrow();
-                var reply = Completion.newBuilder().setOperationId(command.getOperationId()).setValue(command.getArgument());
-                jvm = program.step(StepRequest.newBuilder().setState(jvm.getState()).setCompletion(reply).build());
-                current = cli(id, "next", command.getOperationId());
-                check(jvm.getState().equals(current.getState()), current);
-                pending(current, event.pending());
-                check(current.getState().hasResult() == (event.result() != null), current);
-                if (event.result() != null) {
-                    var expected = LocalValue.newBuilder().setLongValue(event.result()).build();
-                    check(current.getState().getResult().equals(expected), current);
-                }
+    private void queued(EventScenario scenario) throws Exception {
+        for (int order = 0; order < scenario.orders().size(); order++) {
+            var id = scenario.id() + "-" + order;
+            StepResponse current = null;
+            for (var transition : scenario.trace(order, id)) {
+                current = transition.request().hasStart()
+                        ? cli(id, "start", scenario.directory().resolve("program.re").toString(), library)
+                        : cli(id, "next", transition.request().getCompletion().getOperationId());
+                check(current.getState().equals(transition.response().getState()), current);
+                check(current.getCommandsList().equals(transition.pending()), current);
             }
             check(cli(id, "status").equals(current), current);
         }
@@ -121,8 +87,8 @@ public record CheckReference(Path store, String library) {
             try {
                 host.completeLocal(id, wrong, 0);
                 throw new AssertionError("Wrong echo reply reached the next command");
-            } catch (Runner.Rejection expected) {
-                check(expected.code == -4 && expected.getMessage().contains("Int | Failure, got Float"), expected);
+            } catch (IllegalArgumentException expected) {
+                check(expected.getMessage().contains("Invalid echo reply"), expected);
                 check(before.equals(host.read(id).response()), "Rejected reply changed the committed state or outbox");
             }
         }
@@ -238,7 +204,18 @@ public record CheckReference(Path store, String library) {
         start("late", "let a = dispatch(\"echo\", 1); let b = dispatch(\"echo\", 2); await a;");
         var done = next("late");
         check(done.getState().getResult().getLongValue() == 1 && done.getCommandsCount() == 1, done);
-        check(next("late").equals(done), "late delivery");
+        var late = next("late");
+        check(late.getState().getResult().equals(done.getState().getResult()) && late.getCommandsCount() == 0, late);
+        check(next("late").equals(late), "late delivery repeated");
+        start("failed-owner", "let a = dispatch(\"fail\", \"offline\"); let b = dispatch(\"echo\", 2); await a;");
+        var failed = next("failed-owner");
+        check(failed.getState().getResult().hasFailureMessage() && failed.getCommandsCount() == 1, failed);
+        check(next("failed-owner").equals(failed), "Delivered after failed closure");
+        try (var host = new WorkflowRunner(store)) {
+            check(!host.publish("failed-owner", failed.getCommands(0).getOperationId(), command -> {
+                throw new AssertionError("Sent after failed closure");
+            }), failed);
+        }
         start("sequence", "let x = await dispatch(\"echo\", 2); await dispatch(\"echo\", x + 3);");
         pending(next("sequence"), List.of(5L));
         check(next("sequence").getState().getResult().getLongValue() == 5, "sequence");
@@ -292,7 +269,7 @@ public record CheckReference(Path store, String library) {
         var host = new CheckReference(Files.createTempDirectory(Path.of("build"), "reference-"),
                 Path.of(args[0], System.mapLibraryName("relang")).toString());
         var queued = Path.of("../../conformance/events/queued");
-        host.queued(queued);
+        for (var scenario : EventScenario.discover(queued.getParent())) host.queued(scenario);
         host.rejectsWrongEchoReply(queued);
         host.locatedDiagnostics();
         host.boundaries();

@@ -28,6 +28,10 @@ ls -la relang-native/build/native/nativeCompile/relang
 Build time depends on hardware. Run `./gradlew :relang-native:nativeInterpreterTest`
 for interpreter tests or `./gradlew verifyNative` for the whole native suite.
 
+Run `relang --step request.pb program.re > response.pb` with a binary
+`StepRequest` for [one event per process](../relang-docs/topics/reference-cli.md#one-event-per-process).
+The interpreter returns the same state and command batch as the JVM step API.
+
 ## Shared library
 
 To embed the [event-driven core](../relang-core/README.md#event-driven-execution) in a runner, set

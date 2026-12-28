@@ -13,7 +13,7 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Generic runner for compiled ReLang executables.
- * The source code is embedded as a resource and executed at runtime.
+ * Loads embedded source or a compiled step module from the executable resource.
  */
 public class EmbeddedRunner {
 
@@ -39,6 +39,12 @@ public class EmbeddedRunner {
         var resource = EmbeddedRunner.class.getResourceAsStream("/embedded_source.re");
         if (resource == null) throw new IOException("Embedded source not found");
         try (var data = new DataInputStream(resource)) {
+            if (data.readBoolean()) {
+                if (config.stepRequest() == null) throw new IOException("This program requires --step <request.pb>");
+                var name = data.readUTF();
+                return FileRunner.executeStep(config.stepRequest(), data.readAllBytes(), name.isEmpty() ? null : name);
+            }
+            if (config.stepRequest() != null) throw new IOException("Recompile with relangc --step");
             var entry = data.readBoolean() ? data.readUTF() : null;
             // Keep the exact script text or bundle, including line endings, for resume checks.
             var text = new String(data.readAllBytes(), StandardCharsets.UTF_8);
@@ -57,14 +63,15 @@ public class EmbeddedRunner {
         System.out.println();
         System.out.println("Options:");
         System.out.println("  --args <json>         Module arguments as a JSON array (default: [])");
+        System.out.println("  --step <file>         Submit one protobuf StepRequest to a step program");
         System.out.println("  --state-in <file>     Load execution state before running");
         System.out.println("  --state-out <file>    Save state when checkpoint is hit");
         System.out.println("  --state-format <fmt>  State format: json (default) | protobuf");
         System.out.println("  --help, -h            Show this help");
         System.out.println();
         System.out.println("Exit codes:");
-        System.out.println("  0   Program completed successfully");
+        System.out.println("  0   Program completed or --step returned a response (including a wait)");
         System.out.println("  1   Runtime or parse error");
-        System.out.println("  75  Suspended at checkpoint (state saved)");
+        System.out.println("  75  Suspended at checkpoint outside --step mode (state saved)");
     }
 }

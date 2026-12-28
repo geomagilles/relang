@@ -17,6 +17,19 @@ message StepState {
     ResumableStateProto checkpoint = 4;
     LocalValue result = 5;
   }
+  // All external intents, in creation order, including after the owner closes.
+  repeated StepOperation operations = 6;
+  // Includes local resolved() handles, even when they leave the live graph.
+  int64 resolution_count = 7;
+}
+
+message StepOperation {
+  Dispatch command = 1;
+  int64 ordinal = 2; // zero-based ID allocation within this execution
+  int64 created_at = 3; // UTC milliseconds
+  bytes reply_digest = 4; // empty if pending, else SHA-256 of the LocalValue
+  int64 resolution_order = 5; // zero if pending, else one-based
+  bool failed = 6;
 }
 
 message Completion {

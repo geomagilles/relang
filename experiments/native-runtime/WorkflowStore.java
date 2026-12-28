@@ -1,3 +1,4 @@
+import com.relang.proto.RunnerProtos.Journal;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -5,7 +6,6 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,14 +21,18 @@ import static java.nio.file.StandardOpenOption.WRITE;
 
 /** Single-writer local store. The runtime identities are stored separately from the ReLang response. */
 final class WorkflowStore {
-    private static final String FORMAT = "ReLang-runner/2";
+    private static final String FORMAT = "ReLang-runner/3";
     private final String semantics;
     private final Path runtimes;
     private final Path modules;
     private final Path executions;
 
     record Saved(WorkflowRunner.RuntimeId startedWith, WorkflowRunner.RuntimeId runtime,
-                 String moduleId, WorkflowRunner.Identity identity, byte[] response) {}
+                 String moduleId, WorkflowRunner.Identity identity, Journal journal) {
+        byte[] response() {
+            return journal.getResponse().toByteArray();
+        }
+    }
 
     WorkflowStore(Path directory) throws IOException {
         this(directory, com.relang.RuntimeIdentity.VERSION);
@@ -42,18 +46,37 @@ final class WorkflowStore {
         executions = Files.createDirectories(directory.resolve("executions"));
     }
 
-    // The OS releases the lock on channel close or process exit, including an abrupt restart.
-    FileChannel claim() throws IOException {
-        var channel = FileChannel.open(executions.resolve(".lock"), CREATE, WRITE);
+    // On POSIX, closing another descriptor for this file can release the process lock.
+    // Reject a second local claimant before opening a channel, including via directory aliases.
+    private static final java.util.Set<Path> CLAIMED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    record Lease(Path key, FileChannel channel) implements AutoCloseable {
+        boolean isOpen() { return channel.isOpen(); }
+
+        @Override public void close() throws IOException {
+            try {
+                channel.close();
+            } finally {
+                CLAIMED.remove(key);
+            }
+        }
+    }
+
+    Lease claim() throws IOException {
+        var key = executions.toRealPath().resolve(".lock");
+        if (!CLAIMED.add(key)) throw new IOException("Workflow store already in use");
         try {
-            if (channel.tryLock() == null) throw new IOException("Workflow store already in use");
-            return channel;
-        } catch (OverlappingFileLockException e) {
-            channel.close();
-            throw new IOException("Workflow store already in use", e);
-        } catch (IOException e) {
-            channel.close();
-            throw e;
+            var channel = FileChannel.open(key, CREATE, WRITE);
+            try {
+                if (channel.tryLock() == null) throw new IOException("Workflow store already in use");
+                return new Lease(key, channel);
+            } catch (IOException | RuntimeException failure) {
+                channel.close();
+                throw failure;
+            }
+        } catch (IOException | RuntimeException failure) {
+            CLAIMED.remove(key);
+            throw failure;
         }
     }
 
@@ -202,7 +225,7 @@ final class WorkflowStore {
             }
             var response = in.readAllBytes();
             if (!digest(response).equals(checksum)) throw new IOException("Corrupt state or outbox");
-            return new Saved(origin, runtime, moduleId, identity, response);
+            return new Saved(origin, runtime, moduleId, identity, Journal.parseFrom(response));
         }
     }
 
@@ -219,9 +242,10 @@ final class WorkflowStore {
             out.writeUTF(identity.semantics());
             out.writeUTF(identity.bindings());
             out.writeUTF(identity.codeVersion());
-            out.writeUTF(digest(saved.response()));
-            out.writeInt(saved.response().length);
-            out.write(saved.response());
+            var journal = saved.journal().toByteArray();
+            out.writeUTF(digest(journal));
+            out.writeInt(journal.length);
+            out.write(journal);
         }
         replace(execution(id), bytes.toByteArray());
     }

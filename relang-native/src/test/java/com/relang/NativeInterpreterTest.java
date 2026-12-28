@@ -1,5 +1,6 @@
 package com.relang;
 
+import com.relang.conformance.EventScenario;
 import com.relang.nodes.CheckpointStore;
 import com.relang.nodes.DurableWorker;
 import com.relang.nodes.ReLangRecord;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
@@ -41,6 +43,13 @@ public class NativeInterpreterTest {
 
         samplesDir = Path.of("src/test/resources/samples");
         assertTrue(Files.isDirectory(samplesDir), "Samples directory not found: " + samplesDir);
+    }
+
+    @Test
+    void replaysEventsAcrossInterpreterRestarts(@TempDir Path work) throws Exception {
+        for (var scenario : EventScenario.discover(Path.of("../conformance/events"))) {
+            scenario.checkProcess(List.of(nativeBinary.toString(), scenario.directory().resolve("program.re").toString()), work);
+        }
     }
 
     @Test
@@ -225,7 +234,7 @@ public class NativeInterpreterTest {
         var table = checkpoint.state().getAwaitableTable();
         assertEquals(2, table.getAll().size());
         assertEquals(waiting, table.signals().getFirst().consumedBy());
-        var completed = host.run(checkpoint);
+        var completed = host.run(host.fireTimers());
         assertEquals(42L, completed.state().terminalResult());
         var replay = runRelang(program, "--state-in", file.toString(), "--state-out", file.toString());
         assertEquals(EX_OK, replay.exitCode(), replay.stderr());
