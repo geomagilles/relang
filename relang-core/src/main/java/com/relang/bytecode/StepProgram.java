@@ -59,7 +59,13 @@ public final class StepProgram {
 
     /** Bind the public entry and its checked signature into the immutable module digest. */
     public static byte[] compileModule(String module, String source, String entry) throws IOException {
-        return compile(java.util.Objects.requireNonNull(module), source, entry, ignored -> {});
+        return compileModule(module, source, entry, ignored -> {});
+    }
+
+    /** Report module warnings to the build host, as for script compilation. */
+    public static byte[] compileModule(String module, String source, String entry,
+                                       Consumer<ReLangDiagnostic> warnings) throws IOException {
+        return compile(java.util.Objects.requireNonNull(module), source, entry, warnings);
     }
 
     private static byte[] compile(String module, String source, String entry, Consumer<ReLangDiagnostic> warnings)

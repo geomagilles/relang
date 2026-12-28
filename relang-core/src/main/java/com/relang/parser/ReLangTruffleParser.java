@@ -64,6 +64,21 @@ public final class ReLangTruffleParser {
                         return;
                     }
                 }
+                // The shared source rule includes declarations and statements from both file kinds.
+                if (recognizer == parser && sourceSnippet != null
+                        && parser.getContext() instanceof ReLangParser.SourceContext tree
+                        && parser.isExpectedToken(Token.EOF)) {
+                    var expected = "'fn', a statement or end of file";
+                    if (lexer.module) {
+                        expected = "'private', 'const', 'sealed', 'type', 'signal', 'fn' or end of file";
+                    } else if (tree.function(0) == null && tree.command(0) == null) {
+                        expected = "'sealed', 'type', 'signal', 'fn', a statement or end of file";
+                    }
+                    errors.add(new SyntaxError(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, line, charPositionInLine,
+                            "Unexpected token '" + sourceSnippet + "'; expected " + expected + ".", sourceSnippet,
+                            "Check the previous token and delimiters near this position."));
+                    return;
+                }
                 var translated = SyntaxDiagnosticTranslator.translate(msg, sourceSnippet);
                 if (e instanceof LexerNoViableAltException failure) {
                     int start = failure.getStartIndex();

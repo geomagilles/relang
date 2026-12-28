@@ -6,12 +6,10 @@ import com.relang.diagnostics.DiagnosticCodes;
 import com.relang.diagnostics.ReLangDiagnostic;
 import com.relang.diagnostics.SourceRange;
 import com.relang.module.ModuleLaunch;
-import com.relang.parser.CheckedSource;
-import com.relang.parser.ModuleSource;
 import com.relang.parser.ReLangParser;
 import com.relang.parser.ReLangSyntaxException;
-import com.relang.parser.ReLangTypeCheckException;
 import com.relang.parser.ReLangTruffleParser;
+import com.relang.parser.ReLangTypeCheckException;
 import com.relang.parser.ReLangTypeChecker;
 import com.relang.parser.TypeError;
 
@@ -29,18 +27,35 @@ final class ReLangDiagnosticsEngine {
         // Utility class
     }
 
-    private static CheckedSource check(String uri, String text, Path root) {
-        if (uri != null && uri.endsWith(".relang")) {
-            var file = uri.startsWith("file:") ? Path.of(URI.create(uri)) : Path.of(uri).toAbsolutePath();
-            return ModuleSource.check(ModuleLaunch.name(root == null ? file.getParent() : root, file), text, List.of());
+    private static String moduleName(Path file, Path root) {
+        if (root != null && !root.equals(file.getParent())) {
+            try {
+                return ModuleLaunch.name(root, file);
+            } catch (IllegalArgumentException ignored) {
+                // A workspace can contain several source roots or open an external file.
+            }
         }
+        return ModuleLaunch.name(file.getParent(), file);
+    }
+
+    private static Source source(String uri, String text, Path root, List<ReLangDiagnostic> diagnostics) {
         var name = uri == null || uri.isBlank() ? "<memory>" : uri;
-        return ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", text, name).build());
+        if (name.endsWith(".relang")) {
+            try {
+                var file = uri.startsWith("file:") ? Path.of(URI.create(uri)) : Path.of(uri).toAbsolutePath();
+                name = moduleName(file, root).replace('.', '/') + ".relang";
+            } catch (IllegalArgumentException invalidName) {
+                // Keep parsing the document in module mode even if the filename is invalid.
+                diagnostics.add(ReLangDiagnostic.error(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                        invalidName.getMessage(), SourceRange.point(1, 0)));
+            }
+        }
+        return Source.newBuilder("relang", text, name).build();
     }
 
     static JsonObject bindingHover(String uri, String text, Path root, int line, int column) {
         try {
-            var checked = check(uri, text, root);
+            var checked = ReLangTypeChecker.parseAndCheck(source(uri, text, root, new ArrayList<>()));
             var lines = text.split("\\r?\\n", -1);
             for (var entry : checked.types().entrySet()) {
                 var binding = entry.getKey();
@@ -78,21 +93,14 @@ final class ReLangDiagnosticsEngine {
             return List.of();
         }
 
+        var diagnostics = new ArrayList<ReLangDiagnostic>();
         try {
-            if (uri != null && uri.endsWith(".relang")) return check(uri, sourceText, root).warnings();
-            var name = uri == null || uri.isBlank() ? "<memory>" : uri;
-            var tree = ReLangTruffleParser.parseAntlr(Source.newBuilder("relang", sourceText, name).build());
+            var tree = ReLangTruffleParser.parseAntlr(source(uri, sourceText, root, diagnostics));
             var checker = new ReLangTypeChecker();
-            var diagnostics = new ArrayList<>(checker.check(tree).stream().map(TypeError::toDiagnostic).toList());
+            diagnostics.addAll(checker.check(tree).stream().map(TypeError::toDiagnostic).toList());
             diagnostics.addAll(checker.getWarnings());
-            return List.copyOf(diagnostics);
-        } catch (IllegalArgumentException invalidName) {
-            return List.of(ReLangDiagnostic.error(DiagnosticCodes.TYPE_INVALID_DECLARATION,
-                    invalidName.getMessage(), SourceRange.point(1, 0)));
-        } catch (ReLangTypeCheckException typeException) {
-            return typeException.getDiagnostics();
         } catch (ReLangSyntaxException syntaxException) {
-            return syntaxException.getDiagnostics();
+            diagnostics.addAll(syntaxException.getDiagnostics());
         } catch (Exception e) {
             var message = "Internal diagnostic failure: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
             var diagnostic = ReLangDiagnostic.error(
@@ -100,7 +108,8 @@ final class ReLangDiagnosticsEngine {
                     message,
                     SourceRange.point(1, 0)
             ).withHelp("Please report this issue with the failing source snippet.");
-            return List.of(diagnostic);
+            diagnostics.add(diagnostic);
         }
+        return List.copyOf(diagnostics);
     }
 }

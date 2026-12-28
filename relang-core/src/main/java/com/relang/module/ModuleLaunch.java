@@ -52,8 +52,10 @@ public final class ModuleLaunch {
         return module;
     }
 
-    public static void validate(String module, String source, String entry) {
-        EntryContract.select(ModuleSource.check(module, source, List.of()), module, entry);
+    public static CheckedSource validate(String module, String source, String entry) {
+        var checked = ModuleSource.check(module, source, List.of());
+        EntryContract.select(checked, module, entry);
+        return checked;
     }
 
     // Include the launch identity in the exact characters hashed by FileRunner and DurableWorker.

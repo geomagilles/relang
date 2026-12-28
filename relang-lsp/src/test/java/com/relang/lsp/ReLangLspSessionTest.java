@@ -199,7 +199,7 @@ class ReLangLspSessionTest {
         send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", module)));
         assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
 
-        var bad = "file:///invalid-folder/orders.relang";
+        var bad = "file:///shop/invalid-file.relang";
         send("textDocument/didOpen", null, Map.of("textDocument", Map.of("uri", bad, "version", 1, "text", source)));
         assertEquals("RL2020", diagnostics(bad, 1).getFirst().get("code").getAsString());
         send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", bad)));

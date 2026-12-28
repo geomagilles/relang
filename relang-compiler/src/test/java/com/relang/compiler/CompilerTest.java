@@ -179,6 +179,22 @@ public class CompilerTest {
     }
 
     @Test
+    void reportsModuleWarningsBeforeNativeImage() throws Exception {
+        Files.writeString(logs.resolve("orders.relang"), """
+                fn total(a: Int, b: Int): Int {
+                  var x = 1
+                  a + b + x
+                }
+                fn main(): Int = total(1, 2)
+                """);
+        var result = runCompiler("orders.relang");
+        var error = result.stderr();
+        assertTrue(error.contains("native-image not found"), error);
+        assertTrue(error.contains("warning[RL2027]") && error.contains("orders.relang:2:"), error);
+        assertTrue(error.contains("warning[RL2023]") && error.contains("orders.relang:5:"), error);
+    }
+
+    @Test
     void validatesTargetWithoutRequiringLaunchArguments() throws Exception {
         var file = Files.writeString(logs.resolve("orders.relang"), "fn total(n: Int): Int = n");
         var valid = runCompiler("--root", logs.toString(), "--entry", "orders.total", file.toString());

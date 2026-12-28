@@ -52,3 +52,28 @@ specifications was identical before and after the run:
   results satisfy the local checks. The canonical update to contract 10
   remains with the maintainer. The 020 and 021 planning merges do not
   change 008 inputs. No release qualification was requested.
+
+### 2026-12-28 — PR #54 follow-up
+
+The candidate includes the review fixes over integration commit `4d1c399`.
+The updated numeric plans at `6d438f1` preserve the 008 pin. The verification
+input digest (same exclusions as above) was
+`ca48307afcec98f515a6ee8a7be32195173232d2935e1de2e5b90c8fab82eac6`.
+
+- Reproduced module signal admission failures in both checkpoint codecs.
+  DurableWorkerTest now rejects a wrong payload without advancing the revision
+  and resumes a typed constant and private signal module to 42 after restart.
+- Red then green regressions cover compiler and step warnings, script keyword
+  suggestions, workspace root fallback, independent filename and source errors,
+  and a versioned quick fix on a sibling symlink. Independent rechecks cleared.
+- `./gradlew --continue verifyAll verifyNative` completed native qualification,
+  including all 47 native JUnit tests, 138 native cases and runner recovery.
+  The combined invocation failed only in the unpacked VS Code host (exit 1
+  without an assertion). Both host phases passed with a temporary error logger.
+  The exact cause remains unknown. With unchanged inputs,
+  `./gradlew --continue verifyAll` passed in 1m58s including both host phases,
+  packaging, Writerside and 138 JVM cases.
+- Standard reports cover 1,628 core, 15 compiler, 43 LSP, 13 IntelliJ and 66
+  documentation tests. Gradle reused current LSP and IntelliJ test outputs
+  during the combined run and current outputs on retry. No JUnit skips,
+  failures or errors. Release qualification remains out of scope.

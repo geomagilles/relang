@@ -1,5 +1,6 @@
 package com.relang.bytecode;
 
+import com.relang.diagnostics.ReLangDiagnostic;
 import com.relang.module.ModuleLaunch;
 import com.relang.nodes.StateValueCodec;
 import com.relang.proto.ResumableStateProtos.LocalValue;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -35,6 +37,17 @@ class NamedEntryTest {
     private static void rejected(StepProgram program, StepRequest request) {
         var problem = assertThrows(StepException.class, () -> program.step(request));
         assertEquals(StepException.Kind.INVALID_REQUEST, problem.kind());
+    }
+
+    @Test
+    void reportsModuleWarningsToTheBuildHostWithoutChangingTheArtifact() throws Exception {
+        var source = "fn main(): Int { var x = 1; x }";
+        var warnings = new ArrayList<ReLangDiagnostic>();
+        var bytes = StepProgram.compileModule("shop.orders", source, "shop.orders.main", warnings::add);
+        assertEquals(1, warnings.size());
+        assertEquals("RL2027", warnings.getFirst().code().value());
+        assertEquals(source.indexOf("x"), warnings.getFirst().primaryRange().startColumn());
+        assertArrayEquals(compile(source, "main"), bytes);
     }
 
     @Test

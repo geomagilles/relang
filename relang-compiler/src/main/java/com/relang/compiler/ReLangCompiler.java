@@ -1,5 +1,6 @@
 package com.relang.compiler;
 
+import com.relang.diagnostics.CliDiagnosticRenderer;
 import com.relang.launcher.LaunchOptions;
 import com.relang.launcher.LaunchTarget;
 import com.relang.module.ModuleLaunch;
@@ -105,7 +106,8 @@ public class ReLangCompiler {
         if (target.module() == null) {
             validateSource(sourceCode, inputFile);
         } else {
-            ModuleLaunch.validate(target.module(), sourceCode, target.entry());
+            var checked = ModuleLaunch.validate(target.module(), sourceCode, target.entry());
+            CliDiagnosticRenderer.printWarnings(checked, System.err);
         }
 
         // Find native-image command

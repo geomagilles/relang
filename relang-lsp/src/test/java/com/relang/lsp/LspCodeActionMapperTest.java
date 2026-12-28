@@ -6,9 +6,13 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.relang.lsp.LspCodeActionMapper.Document;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -17,6 +21,26 @@ import static org.junit.jupiter.api.Assertions.*;
 class LspCodeActionMapperTest {
     private static final String URI = "file:///test.re";
     private static final String SOURCE = "let n = 1;;";
+
+    @Test
+    void rechecksModuleEditsAgainstTheWorkspaceRoot(@TempDir Path root) throws IOException {
+        var source = "fn main(): Int { var x = 1; x }";
+        var target = Files.createDirectory(root.resolve("generated")).resolve("orders.relang");
+        Files.writeString(target, source);
+        var link = Files.createDirectory(root.resolve("shop")).resolve("orders.relang");
+        Files.createSymbolicLink(link, target);
+        var document = new Document(link.toUri().toString(), source, new JsonPrimitive(7), root);
+        var warning = document.diagnostics().get(0).getAsJsonObject();
+        assertEquals("RL2027", warning.get("code").getAsString());
+        var params = request(warning);
+        params.getAsJsonObject("textDocument").addProperty("uri", document.uri());
+        var actions = LspCodeActionMapper.toCodeActions(document, params);
+        assertEquals(1, actions.size());
+        var change = actions.get(0).getAsJsonObject().getAsJsonObject("edit")
+                .getAsJsonArray("documentChanges").get(0).getAsJsonObject();
+        assertEquals(new Gson().toJsonTree(Map.of("uri", document.uri(), "version", 7)), change.get("textDocument"));
+        assertEquals("let", change.getAsJsonArray("edits").get(0).getAsJsonObject().get("newText").getAsString());
+    }
 
     @Test
     void removesDuplicateSemicolonWithWarningsButRejectsRemainingErrors() {

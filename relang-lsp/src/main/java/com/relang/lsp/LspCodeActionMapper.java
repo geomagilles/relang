@@ -86,7 +86,7 @@ final class LspCodeActionMapper {
             if (!supplied.contains(current) || !overlaps(range, current.getAsJsonObject("range"))) continue;
             // Several writes can point at one declaration. Check its edit only once per request.
             if (diagnostic.fixes().size() == 1 && !seen.add(diagnostic.fixes().getFirst())) continue;
-            var fix = LspQuickFixSuggester.suggest(document.uri(), document.text(), diagnostic);
+            var fix = LspQuickFixSuggester.suggest(document, diagnostic);
             if (fix == null) continue;
 
             var identifier = Map.of("uri", document.uri(), "version", document.version());

@@ -143,6 +143,29 @@ class ModuleSourceTest {
     }
 
     @Test
+    void topLevelExpectationsRespectSourceKindAndScriptDeclarationOrder() {
+        for (var prefix : List.of("", "type Order {}", "fn f(): Int = 1", "let x = 1")) {
+            var source = Source.newBuilder("relang", prefix + "\n  }", "orders.re").build();
+            var error = assertThrows(ReLangSyntaxException.class,
+                    () -> ReLangTruffleParser.parseAntlr(source)).getErrors().getFirst();
+            assertEquals("RL1001", error.code());
+            assertEquals(2, error.line());
+            var message = error.message();
+            assertTrue(message.contains("'fn'"), message);
+            assertFalse(message.contains("'private'"), message);
+            assertFalse(message.contains("'const'"), message);
+            for (var keyword : List.of("'sealed'", "'type'", "'signal'")) {
+                assertEquals(prefix.isEmpty() || prefix.startsWith("type"), message.contains(keyword), message);
+            }
+        }
+        var module = assertThrows(ReLangSyntaxException.class,
+                () -> check("fn f(): Int = 1\n  }")).getErrors().getFirst().message();
+        for (var keyword : List.of("'private'", "'const'", "'type'")) {
+            assertTrue(module.contains(keyword), module);
+        }
+    }
+
+    @Test
     void everyDottedSegmentMustBeAnIdentifier() {
         ModuleSource.validateName("shop_2._east.try");
         for (var module : List.of("", ".", "a.", ".a", "a..b", "a-b", "a/b", "a\\b", "a.3b", "a. b",
