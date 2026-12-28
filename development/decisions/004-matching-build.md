@@ -1,6 +1,6 @@
 # 004 — Matching-build recovery
 
-**2026-12-28 · Conditional maintainer approval for runner/2 and step/6, verification pending · [010](../versions/010-build-identity/README.md)**
+**2026-12-28 · Accepted for runner/2 and step/6 after verification · [010](../versions/010-build-identity/README.md)**
 
 [§3.4 at 2f7998c](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#34-code-and-snapshot-compatibility)
 requires a binding between saved state, language semantics, compiled modules

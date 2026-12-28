@@ -97,3 +97,23 @@ For this SHA-256, concatenate each sorted Git path in UTF-8, a zero byte and
 the raw SHA-256 of its content (link target for symlinks). Include tracked
 and nonignored untracked files except specs/ and development/.
 Full verification of this format remains pending.
+
+## 2026-12-28 — Final qualification of step/6
+
+Tested `4fe0795` with the native README and embedding guide clarification
+requested by review. Final input digest per the procedure above was
+`ed4b4b07492461924a2d2817cc8acff4a9612485523499a601793aac3b43e663`.
+The two documents changed during host checks before the documentation
+tests. The staged Writerside topic matched the final guide byte for byte.
+Independent review confirmed the load error and recovery advice.
+
+`./gradlew --continue verifyAll verifyNative` passed in 9m39s on the same
+macOS arm64 toolchain. All 1,813 standard and 47 native JUnit tests passed
+without skips. Gradle reused current core, LSP and IntelliJ tests. The
+conditional Kotlin configuration and searchable options tasks were skipped.
+Both VS Code modes, packaging, documentation build, grammar checks, 146 cases
+per launcher, standalone compilation, native bytecode, interpreter and
+runner recovery passed. The native host refused a changed fingerprint and
+completed the restored imported call once. No historical qualification
+or release build was requested. RFC 004 conditions are met for 010.
+Canonical contract 10 updates remain separate.
