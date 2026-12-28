@@ -28,6 +28,13 @@ the widened domain of source Int. Add these fields to the baseline schema.
 // LocalValue, inside the existing oneof
 bytes big_integer_value = 17;
 
+// OperationProto
+IntegerProfile spawn_profile = 9;
+
+// Dispatch
+IntegerProfile spawn_profile = 4;
+bool is_spawn = 5;
+
 // SnapshotHeader
 IntegerProfile integer_profile = 13;
 
@@ -39,7 +46,7 @@ message IntegerProfile {
 }
 ```
 
-All four fields are mandatory by validation. Use accounting version 1 and positive
+All four IntegerProfile fields are mandatory by validation. Use accounting version 1 and positive
 finite counts. JSON uses `header.integerProfile` with `accountingVersion` equal to 1
 and `magnitudeBits`, `numericInputBytes`, `snapshotBytes` as unsigned decimal strings
 without leading zeros. Cover the profile and all values with the existing deterministic
@@ -103,14 +110,72 @@ An oversized literal still fails compilation. An evaluated `(2⁶⁴ − 1) + 1 
 B = 64 at the addition even if folded. A safe operator cannot turn exhaustion into absence.
 
 Capture the parent's profile and validate arguments before committing a spawn intent.
+Require `spawn_profile` (JSON `spawnProfile`) exactly when OperationProto.kind is
+`spawn` or the corresponding Dispatch has `is_spawn` set (JSON `isSpawn`). Require
+agreement between the two copies and retain the original in every outbox and retry.
 Use that profile on delayed admission and every retry. A worker unable to honor it
 retains the intent for compatible placement. A default change affects new roots only.
+
+## Host manifest v1
+
+Use a separate UTF-8 JSON object per execution. The following closed records specify
+keys and types. All keys are required, `?` allows null, brackets denote ordered lists.
+Reject duplicate keys, unknown versions and inconsistent references before dispatch.
+Use the profile JSON defined above. Counts and sequence numbers are canonical unsigned
+decimal uint64 strings. Ref addresses immutable bytes by lowercase SHA-256 hex.
+Validate byte count and digest before use. Store the manifest itself as an immutable
+blob and atomically replace a pointer containing its Ref.
+
+```text
+Manifest {format:"ReLang-host/1", executionId:string, codeVersion:string,
+          generation:count, revision:count, codec:"json"|"protobuf"|"step",
+          profile:IntegerProfile, start:Ref, checkpoint:Ref?, lifecycle:string,
+          cursor:count, inputs:[Input], ledger:[Entry], blockers:[Blocker],
+          archived:[Blocker]}
+Ref      {size:count, sha256:string}
+Input    {ordinal:count, kind:"signal"|"reply"|"child", operationId:string?,
+          deliveryId:string, body:Ref, consumed:bool}
+Entry    {sequence:count, operationId:string, kind:"attempt"|"cancel"|"evidence"|"resolution",
+          body:Ref}
+Blocker  {id:string, reason:"ResourceLimit"|"OutcomeUnknown"|"InvalidPolicy",
+          operationId:string?, deliveryId:string?, diagnostic:Diagnostic?}
+Diagnostic {kind:"bits"|"input"|"snapshot", bound:count, location:string?,
+            disposition:"reject"|"retain"|"suspend"}
+```
+
+Use the §3.5 lifecycle names, including Suspended. A null checkpoint selects the
+durable start. The cursor is the next input ordinal. Keep original order and mark
+consumption individually. Require operation IDs on replies and child outcomes.
+Store original transport bytes for inputs and start, keyed to the execution build.
+Ledger entries are append-only in sequence order. Use deterministic AttemptProto
+for attempts and empty bytes for cancellation requests. Evidence holds original
+provider bytes and resolutions reference an input by ASCII ordinal. Persist evidence
+before recording a verified resolution. Refuse counter overflow without wrapping.
+
+In v2 the manifest owns mutable host state outside S. Require empty snapshot signals
+and attempts and unset cancellation flags. Embedded revision and lifecycle describe
+the checkpoint at commit only. Use the latest manifest revision for concurrency and
+its lifecycle for closure, even when the last checkpoint predates cancellation.
+On recovery join the ledger and inbox with the immutable checkpoint before scheduling.
+Signal enqueue, attempt recording before send, reconciliation, and cancellation with
+its required requests commit new manifests without rewriting a full checkpoint.
+Enforce N and B before signal admission. Charge any resulting workflow snapshot
+against S when evaluated. Provision and bound external storage separately.
+
+Expose all active blockers via `describe`, keyed by stable distinct IDs. Require a
+diagnostic for each resource blocker, with its original bound and available field
+path or source span. Link retained inputs by operation and delivery ID. Revalidate
+each independently. Clear resource blockers only through sufficient explicit migration,
+uncertainty only under §9.2 and invalid policy through manual revalidation. Resume
+only after all clear and the wait is satisfied. On closure archive diagnostics as
+entries in the archived list, including late diagnostics for closed owners
+(which never act as live blockers).
 
 ## Durable refusal and recovery
 
 Reserve host storage outside S. Under the execution lock, fence writes by execution ID,
 generation and expected revision. Commit an immutable start or checkpoint reference,
-profile, codec, inbox cursor, delivery ledger reference and optional block reason in one
+profile, codec, inbox cursor, delivery ledger reference and all blockers in one
 versioned host manifest. Identify immutable blobs by length and digest. Flush referenced
 data first, then fsync a temporary manifest, atomically replace the live pointer and
 fsync its directory before acknowledgment or dispatch. Recover only the selected generation.
@@ -124,11 +189,15 @@ and stop processing until storage recovers.
   IDs. Commit retention and the block together before acknowledgment, even for a pending
   wait. Leave the handle unresolved. Preserve independent reconciliation evidence.
   For a closed owner retain evidence and diagnostic without reopening it.
-- On evaluation or encoding exhaustion discard candidate changes and unsent commands.
+- On evaluation or encoding exhaustion discard candidate changes and only
+  those commands created by the rejected transition.
   Publish `Suspended(ResourceLimit)` against the last committed checkpoint or start,
   preserving pending input. Record kind, limit and available source location or field path
   without raw data. This is a host diagnostic outside Failure and panic. No automatic
-  retry, consumption or redispatch while blocked. Allow host cancellation to close the owner.
+  workflow retry or input consumption while blocked. Never redispatch an operation
+  with a retained outcome. Previously committed independent intents remain eligible
+  under §§6.7 and 9.1–9.2, including dispatch ordering, reconciliation and cancellation
+  restrictions. Allow host cancellation to close the owner.
 - Refuse unsupported profiles, incompatible builds, corrupt state or insufficient worker
   capacity before execution or dispatch. Preserve evidence and report the unmet requirement.
   A transient shortage permits placement elsewhere under the same profile.
@@ -141,7 +210,20 @@ Require an exact handshake before decoding. Frame each new StepRequest and StepR
 with ASCII `RLS2`, a four-byte unsigned big-endian payload length and exactly that many
 Protobuf bytes. Require IntegerProfile on StepRequest field 6 and StepState field 6,
 including terminal state. Match stored, requested and returned profiles. Count the
-eight framing bytes in S. Retain module digest and runtime provenance checks.
+eight framing bytes in S for successful snapshots.
+
+Add `ResourceDiagnostic resource_limit = 3` to StepResponse. A successful response
+requires state and forbids this field. A quota response requires this field alone,
+without state or commands. Reject any other combination. Encode Diagnostic as four
+Protobuf fields in the listed order (string kind = 1, uint64 bound = 2, optional
+string location = 3, string disposition = 4). ABI 2 returns the positive framed
+length for either response. Reserve a separate diagnostic buffer outside S and
+support retrieval of a buffered response without repeating evaluation. Map the
+same alternatives to the JVM step API. The runner rejects unadmitted starts or
+signals on `reject`, retains oversized correlated outcomes on `retain` and commits
+an evaluation or serialization block on `suspend`, keeping any triggering input.
+Never map these to ABI 1 failure codes. Validate the bound against the request profile.
+Refuse profiles exceeding the supported transport capacity before admission. Retain module digest and runtime provenance checks.
 
 | Stored line | Legacy route | Exact route |
 |---|---|---|
@@ -181,8 +263,8 @@ On 2026-12-28 at baseline `6d438f1`, the following command passed 132 tests
 ```
 
 Run `python3 -B development/decisions/002_snapshot_examples.py` from the root.
-The three [executable examples](002_snapshot_examples.py) passed. They check payload
-vectors, a model of bidirectional refusal and fresh processes reading the two sides
+The five [executable examples](002_snapshot_examples.py) passed. They check payload
+vectors, overlapping blockers, spawn inheritance, step response alternatives, a model of bidirectional refusal and fresh processes reading the two sides
 of a file replacement for JSON and Protobuf operands. They simulate crash boundaries
 with a fixed delivery record. They do not exercise production v2 codecs, dispatch,
 power loss or real migration.
@@ -199,7 +281,14 @@ Before accepting the implementation, attach passing results by revision for thes
   compact exponents, skipped folds, safe casts and exhaustion before first checkpoint.
   Retry invalid starts and signals, cancel blocked owners, inject failed retention and
   duplicate oversized outcomes before and after closure. Delay a 100-bit spawn through
-  a default reduction from 128 to 64 bits.
+  a default reduction from 128 to 64 bits. Migrate a parent from 64 to 128 after
+  committing a spawn and verify delayed child admission still uses 64.
+- At exactly S, commit attempt evidence, enqueue a signal, reconcile and cancel without
+  growing the checkpoint. With A and B committed, block on A's oversized reply and
+  dispatch eligible B once. Retain B's oversized input alongside A's magnitude breach
+  and an independent unknown outcome. Raise only the magnitude limit and verify the
+  other two blockers survive restart. Exercise all three diagnostic dispositions and
+  mixed invalid responses through the runner and JVM step API.
 - Restore both time endpoints, refuse invalid stored times and verify strict overflow.
   Check computed 0.1 against provider decimal 0.1, insertion of restored infinity and
   optional record cast failure for `1.00000000000000001` into an Int before and after restart.

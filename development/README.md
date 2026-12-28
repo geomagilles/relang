@@ -7,7 +7,7 @@
 | What is active? | No active implementation |
 | What comes next? | [008 — Run a named module function](versions/008-module-entry/README.md) |
 | How far does the plan go? | [60 increments after 000](ROADMAP.md#reading-the-sequence), through [060 — v0.1 readiness](versions/060-v01-readiness/README.md). |
-| Which decisions are pending? | [056–058](ROADMAP.md#decisions-needed-for-full-compensation) need rules for overlapping registrations, winning selections and late child effects. They block full readiness. |
+| Which decisions are pending? | 013 needs [RFC 002](decisions/002-arbitrary-integer-snapshots.md) and a separate panic record decision. [056–058](ROADMAP.md#decisions-needed-for-full-compensation) need rules for overlapping registrations, winning selections and late child effects. They block full readiness. |
 | Last full verification | [2026-12-28, local macOS arm64](versions/007-statement-boundaries/verification.md) |
 | Current functional compliance | [20 behavior families](COMPLIANCE.md). All required local suites passed. Direct evidence varies by host. |
 | Target coverage | [Partial](COMPLIANCE.md#target-coverage). The register maps 74 validated decisions and 16 governance IDs. The audit assigns 67 decision cases and 55 recovery traces. Overall denominator unknown. |

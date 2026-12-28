@@ -52,7 +52,42 @@ def recover():
     print(result if abs(result).bit_length() <= state["bits"] else "ResourceLimit")
 
 
+def response_kind(state, commands, diagnostic):
+    if state is not None and diagnostic is None:
+        return "commit"
+    if state is None and not commands and diagnostic in ("retain", "reject", "suspend"):
+        return diagnostic
+    raise ValueError("invalid step response")
+
+
 class Examples(unittest.TestCase):
+    def test_step(self):
+        self.assertEqual(response_kind("checkpoint", ["A", "B"], None), "commit")
+        for disposition in ["retain", "reject", "suspend"]:
+            self.assertEqual(response_kind(None, [], disposition), disposition)
+            self.assertRaises(ValueError, response_kind, None, ["B"], disposition)
+            self.assertRaises(ValueError, response_kind, "state", [], disposition)
+        self.assertRaises(ValueError, response_kind, None, [], None)
+
+    def test_host_only_updates(self):
+        checkpoint = b"full"
+        budget = len(checkpoint)
+        host = dict(profile=dict(bits=64, input=20), blockers=[], ledger=[])
+        spawn = dict(spawnProfile=host["profile"].copy())
+        host["ledger"].append("send A")
+        host["blockers"].append(("A", "bits", 65))
+        host["ledger"].append("send B")
+        host["blockers"].extend([("B", "input", 21), ("C", "unknown", None)])
+        host["profile"]["bits"] = 128
+        restored = json.loads(json.dumps(host))
+        remaining = [op for op, kind, needed in restored["blockers"]
+                     if kind == "unknown" or restored["profile"][kind] < needed]
+        self.assertEqual(remaining, ["B", "C"])
+        self.assertEqual(spawn["spawnProfile"]["bits"], 64)
+        self.assertEqual(restored["ledger"], ["send A", "send B"])
+        restored["lifecycle"] = "Canceled"
+        self.assertEqual(len(checkpoint), budget)
+
     def test_wire(self):
         for n, expected in [(LIMIT, "008000000000000000"),
                             (-LIMIT - 1, "ff7fffffffffffffff"),
