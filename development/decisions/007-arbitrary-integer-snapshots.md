@@ -1,27 +1,151 @@
-# RFC 003 — Preserve exact integers and execution limits across recovery
+# RFC 007 — Preserve exact integers and execution limits across recovery
 
 **Accepted · 2026-12-28 · [Increment 013](../versions/013-integer-panic/README.md)**
 
 The [language at 3195b86](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#integer-snapshot-compatibility)
 §§3.4–3.5, 4.1, 4.3, 4.7 and [§9.3](../../specs/v0.1/relang-spec-v0.1-canonique.md#integer-resource-limits)
 and [ADR 10.6](../../specs/v0.1/design-decisions.md#adr-106--separate-integer-precision-from-time-bounds)
-govern this decision. The maintainer accepted RFC 003 in PR #55.
+govern this decision. The maintainer accepted the integer design in [PR #55](https://github.com/geomagilles/relang/pull/55).
 Under [policy 05](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md), require maintainer
 review before merging any implementation. Baseline for the contract amendments below
 is `6d438f1f8908b72c299d20b7d3f4650908c9481f`.
 
-## Applicability after increment 012
+## Recovery amendment for 013
 
-This RFC is recorded as decision 007. Decision 003 already covers linked module
-bundles. The field numbers and format tags below refer to the reviewed baseline.
-They are **not available for direct implementation** on `specs` at `eaa43c6`.
-Decision 006 already uses worker version 2, SnapshotHeader fields 13–15,
-StepState field 6 and StepRequest fields 7–10. The current line uses step
-snapshot format 3, module tag /6 and runner tag /4. Earlier lines already used
-module /5 and runner /2. Preserve these identities and lifecycle fields.
-Before changing persistence in 013, review a wire allocation amendment against
-decisions 003–006 with fresh identifiers and compatibility evidence. Acceptance
-of this RFC does not authorize reassignment of existing fields or tags.
+**Accepted · 2026-12-28.** The maintainer approved this amendment in [PR #61](https://github.com/geomagilles/relang/pull/61).
+The [original RFC](https://github.com/geomagilles/relang/blob/69f30069c516d03e096167366b08b62ff0ff6fd6/development/decisions/007-arbitrary-integer-snapshots.md)
+used a baseline from before increment 012. Keep existing executions on their original contracts.
+
+[003](003-linked-module-bundles.md) retains the module bundle identity.
+Preserve [004](004-matching-build.md) build checks. [005](005-event-commit.md)
+already owns StepState.operations (6) and resolution_count (7).
+[006](006-execution-lifecycle.md) uses worker version 2, SnapshotHeader 13–15,
+StepState 8–11 and StepRequest 7–10. Preserve these fields and their numbers.
+Against `69f3006`, use worker 3, step snapshot 4, module /7, runner /5
+and ABI 2. Never reinterpret legacy bytes under the new line.
+
+| Decision | Retained in 013 | Superseded on the new line |
+|---|---|---|
+| 005, queued replies | Oldest event, original acceptance timestamp, atomic consumption and outbox, fenced writer | Evaluate new work at current UTC, including on correction. Generic −2, −4 and −6 no longer authorize correction. Require a proven invalid reply. |
+| 006, blockers | Engine enforces every active blocker. Ordinary updates cannot clear ResourceLimit. | Explicit validated migration may clear only the breaches it resolves. |
+| 006, cancellation | One durable closure with required cancellations and surviving evidence | A separate control record replaces in-place flag growth in the charged checkpoint. |
+
+### Scope of 013
+
+013 covers exact values, resource limits and recovery of the existing worker
+and step runner. Preserve delivery history and existing uncertainty across
+restart and migration. Neither a quota increase nor a reply correction settles
+an uncertain operation or authorizes another send. Only new provider receipt
+formats, adapters, disputes and verdict protocols are deferred to
+[038](../versions/038-reconciliation/plan.md#questions-deferred-from-013).
+
+Worker 3 must preserve [confirm and invalidate](../../relang-core/src/main/java/com/relang/nodes/DurableWorker.java)
+in both codecs. Before accepting a worker verdict under the writer lock,
+match execution, operation and the latest uncertain attempt ID. Reject blank
+evidence, a stale attempt or an already resolved attempt without changing state.
+Require Entry.attemptId on worker attempt entries (matching AttemptProto.id)
+and all evidence, resolution, fenced and terminal entries for that attempt.
+Use null for entries unrelated to an attempt. Recheck it at
+commit. Never count an evidence or verdict entry as another attempt.
+
+- `confirm` records the receipt as UTF-8 evidence and the checked value through
+  the ordered reply and resolution path below. Retain oversized replies under
+  the resource rules. For a closed owner record the terminal outcome without
+  reopening the owner. Never lose a verified verdict if resumed guest code fails.
+- `invalidate` requires both proof of no effect and fencing of delayed sends.
+  Record the proof as UTF-8 in the fenced entry. Apply the existing NoEffect
+  rules below in order of cancellation, expiry and exhaustion. Only an eligible
+  operation with remaining budget can retry, under a fresh attempt ID.
+
+Preserve 006's withdrawal of unsent attempts. After recording an attempt,
+recheck the revision and deadline immediately before the provider call. If
+the revision changed, abandon that send. Only the original sender, while
+it knows it never invoked the provider, may retire that provisional attempt.
+Under the latest writer guard require the same operation and latest uncertain
+attempt ID. Recheck on revision conflict. If already canceled or expired use
+the existing invalidation path with local proof of non-invocation, cancellation
+first. Otherwise append a `withdrawn` entry with that operation ID, attempt ID
+and UTF-8 reason. Atomically clear only that attempt's uncertainty and recheck
+the saved wait. Keep earlier evidence and independent blockers.
+
+When replaying the ledger exclude withdrawn attempts from the physical attempt
+budget and delay schedule. A later eligible send gets a fresh ID. Reject stale
+confirmations against the retired ID. A crash before the withdrawal commits
+leaves the attempt uncertain. A successor cannot infer non-invocation from the
+revision change, a missing reply or a restart.
+
+### Correcting an invalid reply
+
+Keep `correctNext` for a demonstrably invalid, uncommitted reply at the head
+of the runner queue. For 013 the host must already know the expected value
+independently of the submitted reply, as for an echo of the retained argument.
+The expected value must follow from the pinned local binding and retained
+argument alone. A replacement must match that value exactly. Keep normal echo
+validation before enqueue. The correction example models a queued local binding
+that detects the invalid encoding only at consumption. Without such a check, refuse
+correction. Never replace a valid value because guest code fails on it.
+
+Under the writer lock check revision, operation ID, delivery ID and original
+bytes. Exclude closed owners, blockers, faults, reserved or settled operations
+and any send whose outcome requires reconciliation. Filter duplicates before
+decoding their value. Validate the frame, checkpoint and correlation first.
+Only a malformed, noncanonical or non-transferable value isolated inside a
+valid completion can yield exclusive StepResponse string field 8
+`invalid_reply` (stable reason code). Generic errors, quota breaches and
+language panics never qualify. The host checks eligibility under the lock.
+Without an independently known local result, apply the existing rejected
+input rules and retain evidence. For an eligible reply keep the head pending
+in Input.correctable, stop automatic replay and expose the reason to the host.
+
+Before correction reproduce the rejection without executing guest code.
+Validate the replacement, then commit its consumption, continuation and
+commands together at the original ordinal. Preserve acceptedAt and retain
+the original body in Input.original. Clear correctable. Both fields are null
+by default. A failed correction preserves the original and publishes no
+commands. When an operation settles, retire any pending invalid duplicates
+for that operation in the same commit. Preserve evidence and keep unrelated
+events in order. If uncertainty exists, retain the input for reconciliation
+under §9.2 instead of offering correction.
+
+### Engine enforcement and cancellation
+
+For the new line the engine's durable state comprises the immutable checkpoint
+or start plus the selected manifest. The manifest owns current lifecycle,
+blockers and cancellation decisions. Embedded fields describe the last checkpoint.
+Pass the engine a mandatory projection of the selected generation and revision,
+including active blocker IDs, closure and canceled operation IDs, before any
+transition. For step snapshot 4 add required StepRequest field 16 (Control)
+with uint64 generation (1), uint64 revision (2), repeated string blocker_ids
+(3), string lifecycle (4), repeated string canceled_operation_ids (5) and
+optional string fault_code (6). Sort ID lists uniquely. The host builds Control
+from the locked manifest, including on deferred start.
+For pre-admission validation send start with validate_only = true (14), no
+StepState and no defer_start. Return only validated = true (StepResponse 6)
+on success, or a request error or rejection diagnostic. Use generation and revision zero, Running,
+empty lists and no fault under the start lock. Execute no guest code. Refusal
+creates no root. After successful validation commit the same validated start bytes as the durable
+start record under the lock. Execute only from that record with validate_only
+cleared. Reject any changed start arguments. Persist the admitted start with positive generation and revision
+before evaluation. On step snapshot 4 reject legacy StepRequest fields 7, 8
+and 10. Host cancellation and blocker updates go through manifest transactions.
+Keep their original numbers reserved for legacy readers. The engine rejects guest
+entry on any blocker, fault or closed lifecycle. No raw checkpoint-only resume.
+Both worker and runner validate the projection against the locked
+manifest. Stale, missing or inconsistent control state fails closed.
+Bind the loaded checkpoint to the manifest Ref. After validation, overlay the
+current blockers and cancellation flags in memory for scheduling. Never feed an
+old embedded blocker back into the authoritative manifest after migration.
+Reject caller-supplied overrides.
+Continue to permit control operations and independent reconciliation.
+
+Ordinary set_blockers and manual resume cannot remove ResourceLimit. Only the
+migration transaction below can install a successor projection with fewer
+resource blockers. Revalidate every retained input and never clear unrelated
+blockers. Cancellation commits Canceled, archives blockers and records all
+required cancellation requests in the same manifest revision outside S. Reserve
+control storage before admission. Do not require a replacement StepState or
+snapshot even when S is full. A crash selects either the complete previous
+revision or the complete closure. Old cancellation flags can never reopen work.
 
 ## Why gate even small snapshots?
 
@@ -34,7 +158,7 @@ continuation and execution identity checks independent of format admission.
 
 ## Proposed amendment to [08](../../specs/v0.1/contracts/08-snapshot-v1.md)
 
-Use worker `snapshotVersion = 2`. Preserve existing numbers and meanings except for
+Use worker `snapshotVersion = 3`. Preserve existing numbers and meanings except for
 the widened domain of source Int. Add these fields to the baseline schema.
 
 ```proto
@@ -49,7 +173,7 @@ IntegerProfile spawn_profile = 4;
 bool is_spawn = 5;
 
 // SnapshotHeader
-IntegerProfile integer_profile = 13;
+IntegerProfile integer_profile = 16;
 
 message IntegerProfile {
   uint32 accounting_version = 1;
@@ -153,15 +277,16 @@ Policy   {attemptLimit:count, delays:[millis], repeat:"proof"|"deduplicated"|"re
           guarantee:Ref?}
 Fault    {code:"PROGRAM_FAILED"|"INTEGRITY_FAULT"|"TRANSPORT_LIMIT", inputOrdinal:count?,
           transportBound:count?}
-Runner   {format:"ReLang-runner/2", moduleSha256:string, original:Runtime, last:Runtime}
+Runner   {format:"ReLang-runner/5", snapshotFormat:count, moduleSha256:string,
+          original:Runtime, last:Runtime}
 Runtime  {abi:count, version:string, librarySha256:string}
 Command  {ordinal:count, operationId:string, body:Ref, acknowledgedAt:millis?}
 Ref      {size:count, sha256:string}
 Input    {ordinal:count, kind:"signal"|"match"|"reply"|"child"|"tick"|"resume"|"no_effect",
           acceptedAt:millis, ledgerThrough:count, operationId:string?,
           deliveryId:string, body:Ref, state:"pending"|"buffered"|"consumed"|"rejected",
-          rejection:string?}
-Entry    {sequence:count, operationId:string, kind:"attempt"|"cancel"|"evidence"|"resolution"|"fenced"|"terminal",
+          rejection:string?, correctable:string?, original:Ref?}
+Entry    {sequence:count, operationId:string, attemptId:string?, kind:"attempt"|"withdrawn"|"cancel"|"evidence"|"resolution"|"fenced"|"terminal",
           body:Ref}
 Blocker  {id:string, reason:"ResourceLimit"|"OutcomeUnknown"|"InvalidPolicy",
           operationId:string?, deliveryId:string?, diagnostic:Diagnostic?, policy:PolicyError?}
@@ -171,7 +296,9 @@ Diagnostic {kind:"bits"|"input"|"snapshot", bound:count, location:string?,
 ```
 
 For step executions require Runner inside the manifest from admission onward and
-forbid it elsewhere. This nested record replaces the standalone runner v1 file.
+forbid it elsewhere. Require snapshotFormat equal to "4". Report
+UnsupportedSnapshotFormat for a missing or unknown format before decoding
+state, executing guest code or dispatching, independently of module identity. This nested record replaces the standalone runner /4 file.
 Use lowercase hex digests of the complete module and library. Pin the original ABI,
 version and library identity before the first call. Initialize last to original and
 update it atomically on each committed runtime result. Select and verify archived
@@ -215,8 +342,10 @@ On exhaustion retain both unchanged. Recheck after each commit and on recovery,
 deferring new matches while a ready continuation awaits reconciliation. No later
 input may pass an interrupted match. Close delivery on owner closure.
 
-After successful frame, module and checkpoint validation, only an explicit
-EventRefused response can reject an engine input. Commit rejected with its reason, preserving the checkpoint, evidence and outbox.
+After successful frame, module and checkpoint validation, an explicit
+EventRefused response rejects an engine input. The invalid_reply alternative
+above keeps only an eligible local reply pending. For EventRefused commit rejected with its
+reason, preserving the checkpoint, evidence and outbox.
 Only rejected entries have a rejection string. Skip them on restart and allow the
 next valid input. Keep corrupt state, framing errors, incompatible workers and
 transient failures outside that path. They never authorize skipping pending work.
@@ -226,8 +355,8 @@ are host scheduling decisions made before engine entry.
 Validate correlated results against the outstanding operation, signature and
 self-contained value rules independently of running workflow code. For live uncertain
 operations use a validation-only call even while blocked. Add StepRequest bool
-validate_only = 8 for completions and exclusive StepResponse bool validated = 6
-(true only, no state or commands). This call may also return EventRefused or a
+validate_only = 14 for completions and pre-admission starts and exclusive StepResponse bool validated = 6
+(true only, no state or commands). For completions this call may also return invalid_reply, EventRefused or a
 retention diagnostic. For live owners only a positive validation with verified provider evidence
 permits committing a resolution entry referencing the pending input and clearing
 that operation's uncertainty. Fence the commit against the validated revision.
@@ -237,7 +366,7 @@ exclusion list. Apply earlier ticks against their original exclusions. A rejecte
 unverified result for an unresolved send leaves or creates OutcomeUnknown. Keep
 the evidence, accept a corrected result under the same operation ID with a fresh
 delivery ID and repeat validation. Never reopen an already settled operation.
-A refusal contradicting a reserved result for a still-pending operation is an
+An engine refusal of the reserved input itself for a still-pending operation is an
 integrity fault. Stop with the input retained, never silently discard the reservation.
 
 For verified proof of no effect and fencing of all prior attempts, append a ledger
@@ -256,7 +385,7 @@ Store the operation ID, next ordinal, proof acceptance time, post-proof ledger
 position and delivery ID `fenced/<sequence>` in a host-only namespace keyed by
 the fenced entry sequence. The body is deterministic Protobuf NoEffect with
 string operation_id = 1 and LocalValue failure = 2 (typed failure field 15, with the untyped exhaustion exception below).
-Add NoEffect as StepRequest event field 9. The host supplies the complete
+Add NoEffect as StepRequest event field 15. The host supplies the complete
 [declared failure](../../specs/v0.1/relang-failures-proposal.md), including
 FailureMeta with original identities and decision time. Both engines validate
 and preserve every field. Reserve the outcome until ordered consumption.
@@ -396,10 +525,12 @@ same form, marking its input consumed by the host before processing unreserved
 work. Apply the closed validator to queued unvalidated results as well as later
 arrivals. Retain the original immutable workflow outcome throughout.
 
-Use acceptedAt for ordering evidence and tick resolution only. For each new evaluation
-attempt sample the executing machine's UTC clock for now() and creation of new work.
-After a day-long migration a new relative deadline starts at retry, even for an old
-reply. Never change captured values, firing times or already committed deadlines.
+Keep acceptedAt for ordering evidence, tick firing and decisions about existing
+deadlines. Never replace it on retry or correction. For every evaluation attempt,
+including a corrected or retried reply, sample the executing machine's current
+UTC clock for now_millis, now() and creation of new work. Preserve captured
+values and all committed deadlines. This supersedes 005's reuse of the original
+event time for evaluation on the new line only.
 Ledger entries are append-only in sequence order. Use deterministic AttemptProto
 for attempts and the recorded reason code for cancellation requests. Evidence holds original
 provider bytes and resolutions reference an input by ASCII ordinal. Persist evidence
@@ -416,7 +547,7 @@ attempts, outcomes and cancellation before sending under §9.2. A missing acknow
 alone never licenses a resend. Worker snapshots keep embedded intents, with an empty
 manifest outbox. Both routes use the external ledger.
 
-In v2 the manifest owns mutable host state outside S. Require empty snapshot signals
+In worker 3 and step 4 the manifest owns mutable host state outside S. Require empty snapshot signals
 and attempts and unset cancellation flags. Embedded revision and lifecycle describe
 the checkpoint at commit only. Use the latest manifest revision for concurrency and
 its lifecycle for closure, even when the last checkpoint predates cancellation.
@@ -474,11 +605,11 @@ and stop processing until storage recovers.
 Preserve the named entry descriptor and StepRequest arguments field 6 introduced by
 decision 002 at `ae58cb35e50a150d1babee338efbf8c5e3292ae1`. Its module tag /4
 belongs to the legacy line. A step checkpoint may lack a worker header. Isolate the exact line with a new module
-tag `ReLang-step/5/truffle-25.6.5.1`, runner tag `ReLang-runner/2` and native ABI 2.
+tag `ReLang-step/7/truffle-25.6.5.1`, runner tag `ReLang-runner/5` and native ABI 2.
 Require an exact handshake before decoding. Frame each new StepRequest and StepResponse
 with ASCII `RLS2`, a four-byte unsigned big-endian payload length and exactly that many
-Protobuf bytes. Require IntegerProfile on StepRequest field 10 and StepState field 6,
-including terminal state. Add Tick as StepRequest event field 7,
+Protobuf bytes. Require IntegerProfile on StepRequest field 12 and StepState field 12,
+including terminal state. Add Tick as StepRequest event field 13,
 with int64 fired_at = 1 and repeated string excluded_operation_ids = 2 derived from
 the saved ledger prefix, sorted by ID without duplicates. Use now_millis for evaluation
 time independently. Signal matching applies to worker ingress. The current step
@@ -489,13 +620,14 @@ eight framing bytes in S for successful snapshots.
 ABI 2 and the JVM expose EventRefused as exclusive StepResponse string field 5
 (`event_refused`, values `INVALID_EVENT` or `REJECTED_COMPLETION`). Never translate
 a generic ABI 1 code into this result. Negative transport or validation errors
-preserve the input. For deterministic PROGRAM_FAILED (−4), persist the attempted
+preserve the input. For a deterministic runtime PROGRAM_FAILED (−4) after excluding invalid replies and language panics, persist the attempted
 input or start reference and error code in an external fault record, stop automatic
 replay and require operator intervention. This is a quarantined runtime fault,
 outside language outcomes. A language panic must use the separately reviewed
 terminal format. Set fault to PROGRAM_FAILED for −4 or INTEGRITY_FAULT
-for a contradiction of a pending reserved outcome, or TRANSPORT_LIMIT for −8. Use null ordinal for a start
-fault. Atomically set lifecycle to Suspended and retain the prior continuation.
+for local corruption of a pending reserved outcome (never merely conflicting
+provider evidence), or TRANSPORT_LIMIT for −8. Use null ordinal for a start
+fault. For live owners atomically set lifecycle to Suspended and retain the prior continuation.
 Expose the code, ordinal and all blockers on describe and manual resume.
 While fault is set process no pending input, start or dispatch, even after restart
 or profile migration. Keep allocating ordinals for incoming evidence and commit it
@@ -506,7 +638,7 @@ For InvalidPolicy use exclusive StepResponse field 4 (PolicyError message with
 string fields 1–4 in manifest order, location optional). Return its framed length
 and store the policy blocker with no state change or commands.
 
-Add `ResourceDiagnostic resource_limit = 3` to StepResponse. A successful response
+Add `ResourceDiagnostic resource_limit = 3` to StepResponse. An ordinary execution response
 requires state and forbids this field. A quota response requires this field alone,
 without state or commands. Reject any other combination. Encode Diagnostic as four
 Protobuf fields in the listed order (string kind = 1, uint64 bound = 2, optional
@@ -561,13 +693,27 @@ On 2026-12-28 at baseline `6d438f1`, the following command passed 132 tests
 ```
 
 Run `python3 -B development/decisions/007_snapshot_examples.py` from the root.
-The seven [executable examples](007_snapshot_examples.py) passed. They check payload
-vectors, overlapping blockers, spawn inheritance, event order, outbox retention, step response alternatives, a model of bidirectional refusal and fresh processes reading the two sides
+The nine [executable examples](007_snapshot_examples.py) passed. They check payload
+vectors, correction eligibility, cancellation at S, overlapping blockers, spawn inheritance, event order, outbox retention, step response alternatives, a model of bidirectional refusal and fresh processes reading the two sides
 of a file replacement for JSON and Protobuf operands. They simulate crash boundaries
-with a fixed delivery record. They do not exercise production v2 codecs, dispatch,
+with a fixed delivery record. They do not exercise production codecs, dispatch,
 power loss or real migration.
 
-Before accepting the implementation, attach passing results by revision for these cases.
+Before accepting 013, attach passing results for integer compatibility, quotas
+and recovery on supported routes. Cases requiring later capabilities belong to
+their owning increments. In particular, keep provider reconciliation scenarios marked below
+for 038.
+
+- Inject a noncanonical queued reply in a local echo fixture. Crash before and after
+  correction. Verify exact replacement, unchanged ordinal and acceptance time,
+  one consumption and one outbox batch. Reject a stale head, changed value,
+  unknown outcome, quota breach, valid replay or panic. Retire duplicates.
+- Verify current UTC for new work after retry and preserve committed deadlines.
+  Reject an unsupported step format before decoding. Validate a start without
+  guest execution or commands.
+- Attempt direct blocker removal, then migrate with a second blocker remaining.
+  Restart both engines before and after cancellation at exactly S. Check unchanged
+  checkpoint bytes, no resumed guest code and one durable cancellation per intent.
 
 - Run old and new binaries in both directions, including small-only snapshots, mismatched
   modules, missing profiles, unknown tags, duplicate alternatives and checksum corruption.
@@ -578,14 +724,25 @@ Before accepting the implementation, attach passing results by revision for thes
 - Test B, N and S at the bound and one beyond, including separators, leading zeros,
   compact exponents, skipped folds, safe casts and exhaustion before first checkpoint.
   Retry invalid starts and signals, cancel blocked owners, inject failed retention and
-  duplicate oversized outcomes before and after closure. Delay a 100-bit spawn through
+  duplicate oversized outcomes before and after closure.
+- **042 only.** Delay a 100-bit spawn through
   a default reduction from 128 to 64 bits. Migrate a parent from 64 to 128 after
   committing a spawn and verify delayed child admission still uses 64.
+- In both worker codecs restart immediately before and after each verdict commit.
+  Confirm a lost reply on a live and a canceled owner. Fence an attempt and
+  retry once. Refuse late confirmation and invalidation of the old attempt while
+  the new one is pending. Exercise cancellation, expiry and exhaustion separately
+  after fencing. Verify one outcome, original evidence and no extra send.
+- In both worker codecs allow one attempt and commit a signal between the
+  intent commit and the send. Have the original sender withdraw, restart and
+  verify the signal survives and exactly one fresh send succeeds. Crash before
+  withdrawal separately and require reconciliation. Race withdrawal with
+  cancellation and expiry and verify no send and the existing terminal outcome.
 - At exactly S, commit attempt evidence, enqueue a signal, reconcile and cancel without
   growing the checkpoint. With A and B committed, block on A's oversized reply and
   dispatch eligible B once. Retain B's oversized input alongside A's magnitude breach
   and an independent unknown outcome. Raise only the magnitude limit and verify the
-  other two blockers survive restart. Exercise all three diagnostic dispositions and
+  other two blockers survive restart. Use a pre-existing unknown outcome fixture. Exercise all three diagnostic dispositions and
   mixed invalid responses through the runner and JVM step API.
 - Block a step start before any checkpoint. Restart, reject a substituted library or
   module, migrate from 64 to 128 and retry the original event under the new bound.
@@ -594,7 +751,7 @@ Before accepting the implementation, attach passing results by revision for thes
   migrate. Preserve the original timer winner and deadline decisions. Commit A and B,
   then a response exactly at S after A resolves with B unpublished. Crash before
   publication and after acknowledgment. Verify B's original payload and one publication.
-- Queue an uncertain charge's deadline tick while blocked, then verify success before
+- **038 only.** Queue an uncertain charge's deadline tick while blocked, then verify success before
   migration. Replay through the recorded ledger prefix. Expect success without timeout.
   Resume a pending wait and reject a conflicting reply. After each restart a valid
   reply for pending work must progress. Refuse an invalid result for an uncertain
@@ -609,7 +766,7 @@ Before accepting the implementation, attach passing results by revision for thes
   first attempt and separately expire an unsent action after Completed. Crash just
   after each commit and verify one recorded outcome and no send. Fence after
   Canceled and check terminal ActionCanceled, reason owner and no outstanding action.
-  Restart a live step with an unpublished action, fire its deadline and resume on
+- Restart a live step with an unpublished action, fire its deadline and resume on
   one typed ActionTimedOut. Close as Failed and Completed separately, restart and
   verify the timeout remains the sole ledger outcome. Check overflow yields
   PolicyError and no handle. Round-trip both Action references, refuse a missing
@@ -621,10 +778,10 @@ Before accepting the implementation, attach passing results by revision for thes
   verify no evaluation or dispatch and cancel successfully. Compare worker request timeout,
   cancellation and HostError fields before and after closure. Check invalid program
   arguments and deadline overflow separately from invalid deployment policy.
-  For each closure, confirm success after closure and separately close with a
+- **038 only.** For each closure, confirm success after closure and separately close with a
   reserved success. Restart and expect one terminal result, no send, no outstanding
   operation and an unchanged owner outcome.
-  Corrupt a checkpoint and verify a valid reply stays pending. Inject PROGRAM_FAILED
+- Corrupt a checkpoint and verify a valid reply stays pending. Inject PROGRAM_FAILED
   and INTEGRITY_FAULT separately, deliver a later result, restart and verify durable
   retention, visible quarantine, no replay and successful cancellation.
 - Buffer at t = 100, register a receive at 5000 and exhaust S during matching.
@@ -636,8 +793,7 @@ Before accepting the implementation, attach passing results by revision for thes
 
 ## Open decisions
 
-Confirm field and tag availability after increments 010–012 and qualify the host manifest
-and ABI with maintainers. Define any new persisted terminal panic representation separately
+Qualify the manifest and ABI with maintainers. Define any new persisted terminal panic representation separately
 before use. Contracts 08 and 10 still describe the earlier line. A separate maintainer
-specification PR must reconcile them with the accepted design. This proposal changes
+specification PR must reconcile them with the accepted design. This decision changes
 neither the runtime nor increment status.

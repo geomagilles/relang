@@ -1,5 +1,6 @@
 # 042 — Spawn an isolated named child
 
+- [ ] Run the 042 scenario in the [RFC 007 acceptance gate](../../decisions/007-arbitrary-integer-snapshots.md#evidence-and-acceptance-gate). Migrate the parent after committing the spawn intent and verify delayed admission and retries keep the original child profile.
 - [ ] Start from [DurableContinuationTest](../../../relang-core/src/test/java/com/relang/bytecode/DurableContinuationTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
 - [ ] Drop the default from 128 to 64 bits after committing a 100-bit argument. Check compatible placement, retries, deduplication and one child. Test a migrated child returning an oversized result.
 - [ ] Commit creation intent with evaluated arguments. Fault around creation and completion delivery. Prove inline failure identity differs from wrapping at the child boundary.
