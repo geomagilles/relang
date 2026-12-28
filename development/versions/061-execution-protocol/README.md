@@ -1,0 +1,24 @@
+# 061 — Unified execution protocol
+
+[Roadmap](../../ROADMAP.md) · [Plan](plan.md) · [Evidence](verification.md) · [RFC 008](../../decisions/008-unified-execution.md)
+
+**v0.1 specification** `3195b864788809ef6384afd13fcf26a0c424f2ac`
+
+[§9.1](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) · [§3.2](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#32-execution-state) · [§3.4](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#34-code-and-snapshot-compatibility) · [§3.5](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#35-execution-lifecycle-and-host-operations) · [§9.4](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#94-runtime-diagnostics)
+
+**Requires** 012
+
+**Inventory** [WORK, STEP, HOST, SAVE](../../LANGUAGE.md)
+
+Define typed events, commands and outcomes for the worker and compiled step API. Publish executable contract fixtures. Keep existing execution paths and wire formats in place.
+
+## Acceptance
+
+Use the [queued programs and both reply orders](../../../conformance/events/queued/scenario.json).
+
+- Map `dispatch("echo", 7)` and `request("echo", 7, 1, 10s)` to one action intent each. Compare action and value while retaining the distinct effective policies.
+- Reject a completion for an unknown operation and a second Start on a live root. Preserve the prior state and issue no commands.
+- Defer Start under two blockers. Round-trip entry, arguments, creation time and ID. Clearing one blocker emits nothing. A redacted description exposes neither argument nor reply payload.
+
+Keep the language surface at 012. Portable timers and signals remain in 040 and 041.
+Use current-build recovery and reject invalid state before effects. No legacy upgrades.

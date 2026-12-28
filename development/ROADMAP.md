@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-**Next** [013 — Exact integers and terminal panic](versions/013-integer-panic/README.md).
+**Next** [061 — Unified execution protocol](versions/061-execution-protocol/README.md).
 Verified through [012](versions/012-execution-lifecycle/verification.md). No feature is active.
 Use the [current language](LANGUAGE.md) for what runs today and the
 [target register](COMPLIANCE.md#target-coverage) for the gaps behind this sequence.
@@ -13,7 +13,7 @@ The target includes PR #33 and three decisions since the [first audit](audits/ro
 Use explicit numeric conversions (10.2), keep record patterns outside v0.1 (11.2) and
 use ordinary calls for construction (12.1). The numeric rule supersedes the older promotion
 examples in [S2](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/Plan/S2-types-primitives-optionnels.md) and [ticket RL-S2-102](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/Plan/Tickets/tickets.csv). The [new audit](audits/roadmap-v0.1/1a2bbc0/README.md) records the changes.
-For 012–015, 019–024, 026, 029, 037, 040–043, 048, 050 and 059–060, use [the revised numeric, navigation, absence and recovery rules](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#41-values-and-literals) at `3195b864788809ef6384afd13fcf26a0c424f2ac` from [PR #45](https://github.com/geomagilles/relang/pull/45). Other pins and delivered evidence remain unchanged.
+For 012–015, 019–024, 026, 029, 037, 040–043, 048, 050 and 059–063, use [the revised numeric, navigation, absence and recovery rules](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#41-values-and-literals) at `3195b864788809ef6384afd13fcf26a0c424f2ac` from [PR #45](https://github.com/geomagilles/relang/pull/45). Other pins and delivered evidence remain unchanged.
 
 No uncommitted design input is assumed. The [000 scope](versions/000-baseline/README.md) keeps its original pin.
 
@@ -66,13 +66,24 @@ Run a named entry, resolve its imports and recover the same execution after a cr
 | 011 | [Commit one event and its whole command batch](versions/011-event-commit/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 010 | Done | [Plan](versions/011-event-commit/plan.md) | [Record](versions/011-event-commit/verification.md) |
 | 012 | [Execution identity and host lifecycle](versions/012-execution-lifecycle/README.md) | [§3.5](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#35-execution-lifecycle-and-host-operations) | 011 | Done | [Plan](versions/012-execution-lifecycle/plan.md) | [Record](versions/012-execution-lifecycle/verification.md) |
 
+### Unified execution
+
+[Accepted RFC 008](decisions/008-unified-execution.md) puts the transition rules in relang-core
+and host services in relang-runner before 013 introduces new failure and resource semantics.
+
+| ID | Increment | Source | Requires | Status | Plan | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 061 | [Unified execution protocol](versions/061-execution-protocol/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 012 | Not started | [Plan](versions/061-execution-protocol/plan.md) | [Record](versions/061-execution-protocol/verification.md) |
+| 062 | [Deterministic transition engine](versions/062-transition-engine/README.md) | [§3.3](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#33-resume) | 061 | Not started | [Plan](versions/062-transition-engine/plan.md) | [Record](versions/062-transition-engine/verification.md) |
+| 063 | [Separate relang-runner module](versions/063-runner-module/README.md) | [§9.2](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#92-recovery-by-operation) | 062 | Not started | [Plan](versions/063-runner-module/plan.md) | [Record](versions/063-runner-module/verification.md) |
+
 ### Values, data and transfer
 
 Make local errors predictable, then build typed data that can cross process boundaries without leaking handles.
 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| 013 | [Exact integers and terminal panic](versions/013-integer-panic/README.md) | [§3.6](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#36-panic) | 012 | Not started | [Plan](versions/013-integer-panic/plan.md) | [Record](versions/013-integer-panic/verification.md) |
+| 013 | [Exact integers and terminal panic](versions/013-integer-panic/README.md) | [§3.6](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#36-panic) | 063 | Not started | [Plan](versions/013-integer-panic/plan.md) | [Record](versions/013-integer-panic/verification.md) |
 | 014 | [Parse integers and guard individual operators](versions/014-safe-arithmetic/README.md) | [§4.1](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#41-values-and-literals) | 013 | Not started | [Plan](versions/014-safe-arithmetic/plan.md) | [Record](versions/014-safe-arithmetic/verification.md) |
 | 015 | [Aliases, unions and ordered products](versions/015-type-algebra/README.md) | [§4.4](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#44-products-and-unions) | 007 | Not started | [Plan](versions/015-type-algebra/plan.md) | [Record](versions/015-type-algebra/verification.md) |
 | 023 | [Strict and optional numeric casts](versions/023-numeric-casts/README.md) | [§4.7](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions) | 013, 015 | Not started | [Plan](versions/023-numeric-casts/plan.md) | [Record](versions/023-numeric-casts/verification.md) |
@@ -235,6 +246,7 @@ These checks belong in the increment that introduces the behavior.
 | 001–007 | Compare stored values and exact printed results. Assert no unexpected commands for pure inputs. Supply values through the external ABI and run feature-specific compiled samples. Check installed editor behavior and tokenization. |
 | 008–010 | Run named entry points from a relocated executable, preserve all source bytes, then restore a suspended import. Check code and format before executing any outbox handler. |
 | 011–013 | Commit one event with the resumed computation. Keep a durable outbox independent of the closed owner. Drive native and compiled steps with a deterministic event source. |
+| 061–063 | Compare event traces across hosts, inject failures at commit and publication, and verify core runs without runner classes. |
 | 014–025 | Exercise suspended casts, constructor arguments and defaults. Compare numeric alternatives and named fields after restoration. Reject mixed operations before any dispatch. |
 | 026–036 | Exercise the live failure producers and new encodings. Drive action withdrawals through the external runner in 033, managed receive withdrawals through DurableWorker, and external composite waits from 034. |
 | 037–043 | Provide linked actions, timer events in 040 before lost-response tests in 038, then typed signal events in 041 and child creation and reports in 042. Repeat managed tests through the external runner at each extension. |
