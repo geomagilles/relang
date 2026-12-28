@@ -1,6 +1,6 @@
 # 001 — Typed function and signal compatibility
 
-**2026-12-28 · Proposed · [Increment 005](../versions/005-function-contracts/README.md)**
+**2026-12-28 · Accepted by the maintainer · [Increment 005](../versions/005-function-contracts/README.md)**
 
 The [pinned specification](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#51-named-functions)
 requires explicit conversions at typed boundaries and preserves supplied
@@ -9,7 +9,7 @@ Float slots and rejects required parameters following a default. In the worker,
 accepting a Long for a Float signal field can leave an integer value in a saved
 record and change arithmetic after restoration.
 
-## Proposed contract
+## Accepted contract
 
 Check numeric types before accepting source and at managed signal admission.
 Admit the existing integer tag for an Int field and the existing binary64 tag
@@ -65,5 +65,4 @@ back, and direct new executions back to the previous build.
   that a converted Float survives a later suspension. Reject a Float reply at
   a resumed `Int | Failure` binding, then resubmit a valid result from the prior state.
 
-Link passing results from the [verification record](../versions/005-function-contracts/verification.md)
-before requesting acceptance.
+The [verification record](../versions/005-function-contracts/verification.md) documents passing recovery, compatibility and rollback checks.
