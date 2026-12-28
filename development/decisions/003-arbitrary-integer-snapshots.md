@@ -209,11 +209,11 @@ In particular, INVALID_REQUEST never permits dropping a reply. Stale signal matc
 are host scheduling decisions made before engine entry.
 
 Validate correlated results against the outstanding operation, signature and
-self-contained value rules independently of running workflow code. For uncertain
+self-contained value rules independently of running workflow code. For live uncertain
 operations use a validation-only call even while blocked. Add StepRequest bool
 validate_only = 8 for completions and exclusive StepResponse bool validated = 6
 (true only, no state or commands). This call may also return EventRefused or a
-retention diagnostic. Only a positive validation with verified provider evidence
+retention diagnostic. For live owners only a positive validation with verified provider evidence
 permits committing a resolution entry referencing the pending input and clearing
 that operation's uncertainty. Fence the commit against the validated revision.
 At that point reserve the outcome for the operation. Prevent timeout, repeat sends
@@ -257,6 +257,24 @@ to the exact provider agreement bytes authorizing the corresponding §9.3 condit
 for this action and delivery window. Require null for proof. Refuse an unsupported
 agreement before dispatch. Preserve all independent §9.2 restrictions.
 
+The engine owns live action deadlines. Supply resolved timeout settings for all
+linked action bindings in repeated StepRequest field 11, message ActionTimeout
+with string binding_id = 1 (qualified binding name) and optional int64 timeout_millis
+= 2. Require one entry per binding, with absence of the duration meaning no deadline.
+Reject incomplete or duplicate tables before execution. Use them only for new work.
+For a new action use now_millis as createdAt. Check the duration and exact sum
+before creating a REQUEST handle. Return PolicyError on invalid settings or overflow,
+discarding the whole candidate. Store the absolute value in OperationProto.deadline
+and add optional int64 timeout_millis = 10 to OperationProto. Presence distinguishes
+a real deadline, including zero, from no deadline. Preserve action binding identity
+in OperationProto.name. Return matching optional int64 timeout_millis = 6 and
+optional int64 deadline_millis = 7 on Dispatch, both absent for no deadline.
+The host checks these against the request, committed Action and checkpoint where
+present before publication. Tick resolves eligible due REQUEST handles, including
+unsent ones, using the saved fields to produce the complete ActionTimedOut.
+A live timeout retires the corresponding outbox work atomically with the step.
+Apply the same creation and validation rules to worker actions.
+
 Commit the exact absolute deadline with the intent, alongside createdAt and
 the original timeout. Both deadline and timeout are null together when absent.
 Validate the checked sum at creation under §9.3. Never derive the deadline from a
@@ -290,9 +308,7 @@ a committed outcome.
 For Completed owners keep surviving actions and spawns eligible under §9.2,
 including retry under case 4 with the original budget and admission order.
 For cases 1–3 on a Completed owner, replace the pending input with a terminal
-ledger entry whose body is the same NoEffect bytes. If closure wins after
-reservation, transfer the reserved result to that ledger atomically and retire
-its input by marking it consumed by the host. Never run closed code.
+ledger entry carrying the selected failure as a Completion. Never run closed code.
 Failed, Canceled and Panicked owners permit no fresh attempts. Record the effective
 cancellation at closure (reason `owner` if closure caused it). For each unreserved
 pending action with no possible outstanding effect, atomically record a terminal
@@ -300,6 +316,24 @@ ActionCanceled entry with that reason. When uncertainty remains, retain evidence
 and defer this decision until fencing proves no effect, then commit that same
 terminal entry with the proof. A verified actual outcome prevails over a mere
 cancellation request. Exclude terminal entries from outstanding work on describe.
+
+For all four closures use deterministic Protobuf Completion as terminal entry
+body, with the original operation ID and a complete typed success or failure.
+Store intent as the immutable Dispatch bytes and resultContract as the exact
+compiled result binding descriptor (including reachable types and failure variants)
+from the archived module and bindings. Require matching descriptor bytes and
+qualified binding identity at admission of each action. A closed owner uses the
+retained binding validator against this descriptor and intent, independently of
+StepState. Do not call validate_only on terminal state. Verify correlation,
+evidence, transferability, type and resource limits before accepting a late result.
+On success atomically record the terminal entry, consume its input, clear that
+uncertainty and retire publication. Preserve rejected or oversized evidence and
+diagnostics without reopening the owner. Never schedule another send for an
+operation with a retained outcome. Deduplicate terminal entries by operation ID.
+In the closure transaction transfer every reserved success or failure to this
+same form, marking its input consumed by the host before processing unreserved
+work. Apply the closed validator to queued unvalidated results as well as later
+arrivals. Retain the original immutable workflow outcome throughout.
 
 Use acceptedAt for ordering evidence and tick resolution only. For each new evaluation
 attempt sample the executing machine's UTC clock for now() and creation of new work.
@@ -514,6 +548,11 @@ Before accepting the implementation, attach passing results by revision for thes
   first attempt and separately expire an unsent action after Completed. Crash just
   after each commit and verify one recorded outcome and no send. Fence after
   Canceled and check terminal ActionCanceled, reason owner and no outstanding action.
+  Restart a live step with an unpublished action, fire its deadline and resume on
+  one typed ActionTimedOut. Check overflow yields PolicyError and no handle.
+  For each closure, confirm success after closure and separately close with a
+  reserved success. Restart and expect one terminal result, no send, no outstanding
+  operation and an unchanged owner outcome.
   Corrupt a checkpoint and verify a valid reply stays pending. Inject PROGRAM_FAILED
   and INTEGRITY_FAULT separately, deliver a later result, restart and verify durable
   retention, visible quarantine, no replay and successful cancellation.

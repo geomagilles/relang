@@ -123,6 +123,12 @@ class Examples(unittest.TestCase):
             self.assertEqual(disposition(fault), "quarantined")
         self.assertEqual(fenced_result(False, False, 1, "Completed"), "retry")
         self.assertEqual(fenced_result(False, False, 1, "Canceled"), "ActionCanceled")
+        for owner in ("Completed", "Canceled", "Failed", "Panicked"):
+            terminal = {}
+            for arrival in ["reserved", "late"]:
+                terminal.setdefault("op", dict(owner=owner, value=LEFT, arrival=arrival))
+            self.assertEqual(len(terminal), 1)
+            self.assertEqual(terminal["op"]["value"], LEFT)
         action = json.loads(json.dumps(dict(deadline=100, attemptLimit=2)))
         for now, expected in [(99, "retry"), (100, "ActionTimedOut"), (101, "ActionTimedOut")]:
             self.assertEqual(fenced_result(False, now >= action["deadline"],
