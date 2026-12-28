@@ -144,6 +144,46 @@ breach traces model a future policy decision without enforcing numeric limits. O
 the current schemas. Describe regenerates generic text. Persisting a specific
 diagnostic needs a reviewed allocation before 013.
 
+### Event time and delivery identities
+
+The logical `Envelope` binds execution ID, event ID, first emission time in
+UTC milliseconds and the typed input. `StepProtocol.step` passes that timestamp
+as `now_millis`. Reuse it for the same event, even after restart or correction.
+Root creation, receipt, timer firing and emission can occur at different times.
+A relative timer uses checked addition to the emission time. An absolute
+deadline stays fixed. TimerFired carries the observed firing time separately.
+
+Call `ExecutionProtocol.commands(envelope, result)` on the complete logical
+result before routing. Each command keeps its zero-based position in the batch
+for that execution and event. Its operation ID identifies the target through
+retries and cancellation. A new cancellation has its own command key.
+
+The runner reserves each execution ID permanently within its namespace.
+Event IDs span all producers and event kinds within an execution. Persist
+the identity and first emission time before evaluation. Keep the namespace
+on failover and include it in provider keys when local IDs can overlap.
+The [runner identity fixtures](src/test/java/com/relang/execution/RunnerIdentityTest.java)
+model these requirements in memory.
+
+Use the envelope overloads of `ManagedProtocol.project` and
+`ManagedProtocol.guestError` to check execution ownership. Projection also
+rejects new handles created at a different time from the supplied event.
+The adapter checks observable snapshot data after the worker call. It cannot
+recover an omitted event timestamp or verify every guest clock read.
+
+| Boundary | Current representation and limit |
+| --- | --- |
+| Step | StepState.created_at holds creation time. The request has one clock. The reference Journal reuses the accepted reply clock for retry and correctNext. It lacks a distinct first-emission timestamp, general source IDs and per-command keys. |
+| Worker | SnapshotHeader holds creation and capture times. OperationProto carries absolute deadlines. The observed firing time is in the timer result or timeout metadata. The worker samples the supplied clock during execution. There is no durable general event envelope yet. |
+| Recovery | Logical fixtures model source deduplication and keyed publication. Neither existing codec retains general input consumption records, original command keys or consumer receipts. See the [063 journal amendment](../development/decisions/008-unified-execution.md#managed-journal-amendment-for-063). |
+
+Core detects intermediate resource and deadline errors. The encoder detects
+size exhaustion. The runner must record ResourceLimit for exhaustion and
+InvalidPolicy for invalid deployment settings, and revalidate each independently.
+Unknown provider outcomes require runner reconciliation. Core preserves winners
+while guest execution is blocked. Budget and deployment enforcement beyond
+current support are modeled in fixtures.
+
 The [queued examples](../conformance/events/queued/scenario.json) issue 7 and 5.
 Only the reply to 7 issues 700. Both reply orders finish with 705. See
 [the protocol tests](src/test/java/com/relang/execution/ExecutionProtocolTest.java)
@@ -222,7 +262,7 @@ The [tests](src/test/java/com/relang/bytecode/StepProgramTest.java) show both re
 - Each step runs until an unresolved await, an explicit `checkpoint` or completion. Send `resume` for a checkpoint without an awaited ID. Supply the host clock in milliseconds for `now()` and handle creation.
 - A dispatch creates its command immediately. A step can return commands alongside a final result. `pending()` dispatches the action `pending` with a unit argument. `resolved(value)` stays local.
 - Arguments, replies and terminal results use [LocalValue](src/main/proto/resumable_state.proto). Use products or records for structured data and `failure_message` for an action failure. These values must contain no awaitable references. The step compiler rejects a program whose result or action argument has an awaitable type. A final declaration such as `let h = dispatch("load", 1)` yields `unit` and retains the command. Ending with a separate read of `h` would expose the handle as the result and fail compilation.
-- Persist the entire `StepState` and enqueue new commands in one transaction, for example with an outbox. Serialize updates per execution or retry a failed compare-and-set against the latest state. Run workers only after commit. Use operation IDs as idempotency keys.
+- Persist the entire `StepState` and enqueue new commands in one transaction, for example with an outbox. Serialize updates per execution or retry a failed compare-and-set against the latest state. Run workers only after commit. The raw step API exposes operation IDs for dispatch retries. Hosts using the [logical protocol](#event-time-and-delivery-identities) retain the original command key for each send and correlate replies by operation ID.
 - Retrying an identical request reproduces its commands. The ordered operation table keeps pending arguments, creation ordinals and timestamps. On resolution it replaces the argument with its digest and records the reply digest and resolution order. The host retains any unacknowledged command in its outbox. Command history counts toward the state size limit. An identical completion has no effect. Foreign IDs and conflicting replies are rejected. A late reply for pending work can update its evidence after closure without changing the terminal result.
 - A rejected step throws [StepException](src/main/java/com/relang/bytecode/StepException.java) and returns no new state, so the previous state stays usable. `PROGRAM_FAILED` means the guest program raised an error and the same request fails again. The other kinds describe a request the host can correct.
 - A `StepState` is limited to 16 MiB and a `StepRequest` to 32 MiB, so an accepted state always has room for a reply of nearly 16 MiB. Live positions reserve space for both host blockers. A step whose next state would exceed the limit fails with `TOO_LARGE`. A smaller reply or failure may help if the payload caused the overflow. If retained operation metadata alone exhausts the limit, no smaller reply can recover the execution. Bound the number of operations per run.

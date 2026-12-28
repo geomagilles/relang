@@ -26,5 +26,14 @@ Use the [queued programs and both reply orders](../../../conformance/events/queu
 - Model a resource breach while evaluating Start. Consume Start, persist its validated record with ResourceLimit and diagnostic, and emit nothing. Reopen, describe, reject duplicate Start and test cancellation. In a separate trace clear the blocker under a compatible profile and Resume from the saved identity, arguments and creation time.
 - Model a blocked transition on a subsequent event. Assert only the blocker and diagnostic commit, the input remains queued and no command escapes. Actual integer budget enforcement belongs to 013.
 
+## Time, blockers and delivery keys
+
+Use the [expanded traces](plan.md#event-time-and-runner-responsibilities).
+A one-hour timer emitted at 14:00 UTC stays due at 15:00 after a 16:00
+restart. Distinguish firing from delivery. Reuse an incoming identity on
+replay and number outgoing commands before routing. Two identical payments
+in one event must have distinct keys. Compare real adapter behavior with
+the documented journal and policy models.
+
 Keep the language surface at 012. Portable timers and signals remain in 040 and 041.
 Use current-build recovery and reject invalid state before effects. No legacy upgrades.

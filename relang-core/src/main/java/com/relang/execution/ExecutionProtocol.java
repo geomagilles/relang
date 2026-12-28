@@ -3,12 +3,52 @@ package com.relang.execution;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 
 import java.util.List;
+import java.util.stream.IntStream;
 
 import static java.util.Objects.requireNonNull;
 
 /** One logical input and the effect of committing its result. Wire codecs belong to the adapters. */
 public final class ExecutionProtocol {
     private ExecutionProtocol() {}
+
+    /** Timestamp is the first emission time, including on replay and correction. */
+    public record Envelope(String executionId, String eventId, long timestamp, Event event) {
+        public Envelope {
+            checkIds(executionId, eventId);
+            if (requireNonNull(event) instanceof Start start && !executionId.equals(start.executionId())) {
+                throw new IllegalArgumentException("Start belongs to another execution");
+            }
+        }
+    }
+
+    private static void checkIds(String executionId, String eventId) {
+        if (executionId.isBlank() || eventId.isBlank()) throw new IllegalArgumentException("Missing execution or event ID");
+    }
+
+    /** Stable across physical attempts. The command's operation ID identifies its target. */
+    public record CommandId(String executionId, String eventId, int commandIndex) {
+        public CommandId {
+            checkIds(executionId, eventId);
+            if (commandIndex < 0) throw new IllegalArgumentException("Negative command index");
+        }
+    }
+
+    public record Issued(CommandId id, Command command) {
+        public Issued { requireNonNull(id); requireNonNull(command); }
+    }
+
+    /** Number the complete batch once, before routing or filtering for individual consumers. */
+    public static List<Issued> commands(Envelope input, Result<?> result) {
+        requireNonNull(input);
+        List<Command> batch = switch (result) {
+            case Applied<?> applied -> applied.commands();
+            case EvidenceCommitted<?> committed -> committed.cleanup();
+            case Blocked<?> ignored -> List.of();
+            case Rejected<?> ignored -> List.of();
+        };
+        return IntStream.range(0, batch.size()).mapToObj(index -> new Issued(
+                new CommandId(input.executionId(), input.eventId(), index), batch.get(index))).toList();
+    }
 
     public sealed interface Event {}
     /** Entry selection is pinned by the program. Only Start accepts arguments. */
@@ -28,7 +68,7 @@ public final class ExecutionProtocol {
     public record Completion(String operationId, LocalValue value) implements Event {
         public Completion { requireNonNull(operationId); requireNonNull(value); }
     }
-    public record TimerFired(String operationId) implements Event {
+    public record TimerFired(String operationId, long firedAt) implements Event {
         public TimerFired { requireNonNull(operationId); }
     }
     public record SignalAccepted(String id, String type, LocalValue value) implements Event {

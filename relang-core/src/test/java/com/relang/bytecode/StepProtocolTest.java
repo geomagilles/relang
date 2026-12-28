@@ -160,7 +160,7 @@ class StepProtocolTest {
     void compiledEventsNeverSilentlyDiscardUnsupportedData() throws IOException {
         var program = StepProgram.load(StepProgram.compile("await pending();"));
         var saved = apply(program, null, START, 0).state();
-        for (var unsupported : List.<Event>of(new TimerFired("op"), new SignalAccepted("id", "Ok", number(1)),
+        for (var unsupported : List.<Event>of(new TimerFired("op", 1), new SignalAccepted("id", "Ok", number(1)),
                 new SignalMatched("op", "id"), new Confirmed("op", "a", number(1), "receipt"),
                 new Invalidated("op", "a", "proof", true, true), new Withdrawn("op", "a"))) {
             assertFalse(supports(unsupported));

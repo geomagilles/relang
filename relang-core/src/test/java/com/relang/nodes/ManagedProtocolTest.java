@@ -177,7 +177,7 @@ class ManagedProtocolTest {
                 project(queued, new SignalMatched(first, "A"), matched));
         assertInstanceOf(Rejected.class, project(queued, new SignalMatched(second, "A"), matched));
         assertInstanceOf(Rejected.class, project(queued, ingress, matched));
-        assertInstanceOf(Rejected.class, project(queued, new TimerFired(timer), matched));
+        assertInstanceOf(Rejected.class, project(queued, new TimerFired(timer, time.get()), matched));
         assertInstanceOf(Rejected.class, project(queued, new Resume(), matched));
         var canceled = snapshot(host.cancel());
         assertEquals(new Applied<>(canceled, List.of(new Release(timer), new RequestCancellation(request),
@@ -193,14 +193,15 @@ class ManagedProtocolTest {
         var timer = waiting.getAwaitedHandleId();
         var early = snapshot(host.fireTimer(timer));
         assertEquals(waiting, early);
-        assertInstanceOf(Rejected.class, project(waiting, new TimerFired(timer), early));
+        assertInstanceOf(Rejected.class, project(waiting, new TimerFired(timer, time.get()), early));
         time.set(1100);
         var fired = snapshot(host.fireTimer(timer));
         var request = fired.getAwaitablesMap().values().stream()
                 .filter(h -> h.getOperation().getKind().equals("REQUEST")).findFirst().orElseThrow().getId();
         assertEquals(new Applied<>(fired, List.of(new Dispatch(request, "send", toProto(7L), new Managed("v1", 2, 11100)))),
-                project(waiting, new TimerFired(timer), fired));
-        assertInstanceOf(Rejected.class, project(waiting, new TimerFired(request), fired));
+                project(waiting, new TimerFired(timer, time.get()), fired));
+        assertInstanceOf(Rejected.class, project(waiting, new TimerFired(request, time.get()), fired));
+        assertInstanceOf(Rejected.class, project(waiting, new TimerFired(timer, 1101), fired));
         var intent = interrupted(host, request);
         var proof = new DurableWorker.Invalidation(attempt(intent, request), "fenced", true, true);
         var invalidated = snapshot(host.invalidate(request, proof));
@@ -220,7 +221,7 @@ class ManagedProtocolTest {
             var host = worker(code, new CheckpointStore(temp.resolve(verdict), format));
             var root = snapshot(host.run(null));
             var id = root.getAwaitedHandleId();
-            var timer = new TimerFired(id);
+            var timer = new TimerFired(id, 1100);
             if (verdict.equals("timeout")) {
                 time.set(1100);
                 var expired = snapshot(host.fireTimer(id));
@@ -289,8 +290,13 @@ class ManagedProtocolTest {
             assertEquals(intent.getAwaitablesMap().keySet(), saved.getAwaitablesMap().keySet());
             assertTrue(saved.getAwaitablesOrThrow(loser).getCancellationRequested());
             Command cleanup = sibling.startsWith("request") ? new RequestCancellation(loser) : new Release(loser);
-            assertEquals(new EvidenceCommitted<>(saved, error.getMessage(), List.of(cleanup)),
-                    ManagedProtocol.guestError(intent, event, saved, error.getMessage()));
+            var input = new Envelope(saved.getHeader().getExecutionId(), "receipt", time.get(), event);
+            var projected = ManagedProtocol.guestError(intent, input, saved, error.getMessage());
+            assertEquals(new EvidenceCommitted<>(saved, error.getMessage(), List.of(cleanup)), projected);
+            assertEquals(List.of(new Issued(new CommandId(input.executionId(), "receipt", 0), cleanup)),
+                    com.relang.execution.ExecutionProtocol.commands(input, projected));
+            var foreign = new Envelope("other", "receipt", time.get(), event);
+            assertInstanceOf(Rejected.class, ManagedProtocol.guestError(intent, foreign, saved, error.getMessage()));
             var canceled = snapshot(reopened.cancel());
             assertEquals(new Applied<>(canceled, List.of()), project(saved, new Cancel(), canceled));
         }

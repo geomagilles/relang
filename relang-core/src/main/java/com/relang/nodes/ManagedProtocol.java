@@ -26,6 +26,20 @@ public final class ManagedProtocol {
         return new Start(header.getExecutionId(), arguments, header.getHostBlockersList(), header.hasStartEntry());
     }
 
+    /** Check ownership and the observable creation times before assigning command keys. */
+    public static Result<ResumableStateProto> project(ResumableStateProto before, Envelope input, ResumableStateProto after) {
+        if (!after.getHeader().getExecutionId().equals(input.executionId())) {
+            return new Rejected<>("Event belongs to another execution");
+        }
+        for (var handle : after.getAwaitablesMap().values()) {
+            if (before != null && before.containsAwaitables(handle.getId())) continue;
+            if (handle.getCreatedAt() != input.timestamp()) {
+                return new Rejected<>("New handle creation time differs from event emission time");
+            }
+        }
+        return project(before, input.event(), after);
+    }
+
     /** Compare states on either side of one event, excluding the separate provider send. */
     public static Result<ResumableStateProto> project(ResumableStateProto before, Event event, ResumableStateProto after) {
         if (before == null) {
@@ -36,6 +50,14 @@ public final class ManagedProtocol {
             return new Rejected<>("Event does not match the worker transition");
         }
         return new Applied<>(after, commands(before, after));
+    }
+
+    public static Result<ResumableStateProto> guestError(ResumableStateProto before, Envelope input,
+                                                       ResumableStateProto after, String diagnostic) {
+        if (!after.getHeader().getExecutionId().equals(input.executionId())) {
+            return new Rejected<>("Event belongs to another execution");
+        }
+        return guestError(before, input.event(), after, diagnostic);
     }
 
     /** Consume input on guest error only for a verified verdict or sender proof of non-invocation. */
@@ -90,9 +112,11 @@ public final class ManagedProtocol {
                 var h = handles.get(e.operationId());
                 if (!pendingOrDuplicate(before, h, unchanged)) yield false;
                 var op = h.getOperation();
+                if (e.firedAt() < op.getDeadline()) yield false;
                 yield switch (Operation.Kind.valueOf(op.getKind())) {
-                    case TIMER -> h.getResult().hasTimestampMillis() && h.getResult().getTimestampMillis() >= op.getDeadline();
+                    case TIMER -> h.getResult().hasTimestampMillis() && h.getResult().getTimestampMillis() == e.firedAt();
                     case REQUEST -> h.getResult().getFailure().getTypeName().equals("ActionTimedOut")
+                            && failureTime(h) == e.firedAt()
                             && op.getAttemptsList().stream().allMatch(a -> a.getOutcome().equals("INVALIDATED"))
                             && prior.get(h.getId()).getOperation().getAttemptsList().equals(op.getAttemptsList());
                     default -> false;
@@ -126,6 +150,12 @@ public final class ManagedProtocol {
                 || next == null || next.hasResult()) return false;
         var operation = old.getOperation();
         return operation.toBuilder().removeAttempts(operation.getAttemptsCount() - 1).build().equals(next.getOperation());
+    }
+
+    private static long failureTime(AwaitableHandleProto handle) {
+        var failure = (ReLangFailure) StateValueCodec.fromProto(handle.getResult(), null);
+        var meta = (ReLangRecord) failure.detail().getField("meta");
+        return ((ReLangTimestamp) meta.getField("failedAt")).toEpochMillis();
     }
 
     private static boolean pendingOrDuplicate(ResumableStateProto before, AwaitableHandleProto handle, boolean unchanged) {

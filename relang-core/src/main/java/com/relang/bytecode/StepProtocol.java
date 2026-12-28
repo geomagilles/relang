@@ -63,6 +63,14 @@ public final class StepProtocol {
         return request.build();
     }
 
+    /** The runner retains the envelope. The existing wire request carries just its observation time. */
+    public static Result<StepState> step(StepProgram program, StepState previous, Envelope input) {
+        if (previous != null && !previous.getExecutionId().equals(input.executionId())) {
+            return new Rejected<>("Event belongs to another execution");
+        }
+        return step(program, previous, input.event(), input.timestamp());
+    }
+
     /** Raw completions carry no verified receipt. On rejection the host retains the event and previous state. */
     public static Result<StepState> step(StepProgram program, StepState previous, Event event, long nowMillis) {
         try {

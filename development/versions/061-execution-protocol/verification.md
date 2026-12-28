@@ -84,3 +84,40 @@ with JDK 21 and GraalVM Community 25.6.5.1. Both passed including 148 JVM
 cases, native transition parity and journal recovery. Input digest
 `6db1a92cd4f41440e05fafcfae7e6b5d3926b038b3d67ba5d1759d0357d7e49d`.
 Full verification remains pending.
+
+## 2026-12-29 — Decision 008 protocol checks
+
+Local macOS arm64, JDK 21, base `5e13349` plus the working changes.
+The specification matches the 061 pin. No numbered roadmap audit case is
+assigned exclusively to 061. The focused run used `./gradlew --continue
+:relang-core:test` with class filters for ExecutionProtocolTest, StepProtocolTest,
+ManagedProtocolTest, CommandIdentityTest, EventTimeTest, ProtocolBlockerTest,
+StepProgramTest and WorkerLifecycleTest. A missing Gradle binary report
+interrupted the first run. Subsequent runs used `-I /private/tmp/relang-061-reports.gradle`
+to isolate binary, HTML and XML outputs under `/private/tmp/relang-061-results`.
+All 121 focused tests passed after the fix. RunnerIdentityTest ran in the full suite.
+
+| Case | Expected and observed on JVM |
+| --- | --- |
+| EventTimeTest | Replaying a 14:00 event at 16:00 kept its 15:00 timer. Before the fix both JSON and Protobuf projections accepted an envelope retimed to 16:00. Both now reject it and a foreign execution. Early firing, delayed delivery, overflow and late action diagnostics passed. |
+| ManagedProtocolTest | The envelope identifies the execution even on guest failure. Only committed sibling cleanup received command keys. A foreign envelope could neither consume the evidence nor issue cleanup. |
+| ProtocolBlockerTest | A timer won while delivery was uncertain. Restart preserved the winner, cancellation remained available and a ready continuation advanced only after the final repair. Numeric and encoding limits are 013 models. |
+| CommandIdentityTest and RunnerIdentityTest | Competing starts yielded one claim. Separate executions could reuse an event ID and independent namespaces could share a provider. Ordered commands retained distinct keys across replay and partial acknowledgment. Claim, inbox, outbox and provider storage are in-memory fixtures. |
+
+The [mapping](../../../relang-core/README.md#event-time-and-delivery-identities)
+records current transport limitations. First emission time differs from the
+pinned machine clock wording as recorded in [008](../../decisions/008-unified-execution.md#time-decision-for-061063).
+The common engine belongs to 062 and the managed journal to 063. No changes
+to syntax, guest diagnostics, snapshot fields, ABI or provider guarantees.
+
+### Integrated checks on the expanded candidate
+
+Concurrent builds interfered with class and report outputs. After isolated
+reruns, a serialized `./gradlew --continue verifyFast --stacktrace` passed
+with 1,818 core tests including 123 protocol and lifecycle tests and 44
+GoldenRecoveryTest cases. No failures or skips. On GraalVM Community
+25.6.5.1, `./gradlew --continue :relang-native:runnerTest` passed again.
+Both structure audits and their 28 supporting regression tests passed.
+Candidate digest excluding development records and specs
+`5c1ea9d3566054145b2b6ef7fadcfb3095018c064bdd43c6708fa64bab589ee0`.
+Full verification and review of the expanded scope remain pending.
