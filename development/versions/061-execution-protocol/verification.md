@@ -67,3 +67,11 @@ and `./gradlew --continue :relang-native:runnerTest` (including CheckReference
 description after restart and CheckJournal). All passed on 329b733 plus the
 review fixes. Input digest `b2353e5e46b314ef99d0f03c25153887d695fddbb24219ee9adc045c0ea8043b`.
 Both independent reviews cleared the fixes. Full verification remains pending.
+
+## 2026-12-28 — Clarifications after 66a2b98
+
+Clarified sibling cleanup, non-invocation evidence and stale withdrawals
+in the RFC, acceptance criteria and core README. No implementation or test
+inputs changed for the native suite. Repeated `./gradlew --continue verifyFast`,
+skill and roadmap audits and 28 Python tests. All passed. Full verification
+remains pending on the reviewed candidate.

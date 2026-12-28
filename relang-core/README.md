@@ -132,9 +132,11 @@ StepResponse still lists created commands. Check their cancellation flags
 before publication.
 
 Commit an Applied batch together. Keep a Rejected reply available for correction.
-Only a verified verdict can yield EvidenceCommitted after guest failure. Report
-the error after saving that verdict and its sibling releases or cancellation
-requests. The existing worker rejects a repeated confirmation as stale, even
+A verified verdict or sender proof of non-invocation can yield
+EvidenceCommitted after guest failure. For Withdrawn, save the attempt
+removal without storing a verdict. Reject a repeated withdrawal as stale
+because its identity is gone. Report the guest error after saving the change
+and any sibling releases or cancellation requests. The existing worker rejects a repeated confirmation as stale, even
 when identical. The adapter models the unchanged duplicate as a logical no-op.
 061 leaves that worker API discrepancy for 062. A Blocked result distinguishes a retained
 event from a consumed Start whose saved record can be resumed. The resource

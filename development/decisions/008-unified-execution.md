@@ -91,18 +91,23 @@ event and requires no host round trip.
 
 Preserve entry arguments until initial execution, partial operands and continuation,
 aliases, ordered operations, resolutions, deduplication evidence, blockers and
-terminal outcome. A duplicate with the same identity and value is a no-op.
+terminal outcome. A duplicate with the same retained identity and value is a no-op.
+Withdrawn removes its attempt identity. Reject a repeated withdrawal as
+stale because the sender can no longer identify a provisional attempt.
 Reject conflicting reuse, invalid arguments and unknown targets without advancing
 guest state. Rejected leaves state and input untouched.
 
-- EvidenceCommitted requires an authoritative verdict. A managed receipt
+- EvidenceCommitted requires an authoritative verdict or the sender's
+  proof of non-invocation. If the guest fails after Withdrawn, commit
+  removal of the attempt and retain the prior continuation. No attempt
+  verdict remains in this case. A managed receipt
   must match the recorded operation and attempt, or prove a fenced no-effect
   outcome or expiry under decision 005. A compiled reply needs trusted
   provenance, correlation and validation against the pinned binding result
   type before it can count as verified. Structural validation alone is
   insufficient. The current raw compiled API carries no such proof.
   EvidenceCommitted consumes the input and atomically saves the verified
-  verdict, resolution and prior continuation with zero new work. The cleanup
+  change, any resolution and the prior continuation with zero new work. The cleanup
   list carries only RequestCancellation and Release for existing siblings
   withdrawn by the verdict itself. Commit those withdrawals with the evidence
   so a host can perform them even if the guest never runs again. Discard
