@@ -211,7 +211,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 types.put(node, type);
             }
             if (hasNonCompletingOperand(node)) nonCompleting.add(node);
-            if (!(node instanceof ReLangParser.ExprCallContext || node instanceof ReLangParser.ExprIfElseContext
+            if (!(node instanceof ReLangParser.ExprCallContext || node instanceof ReLangParser.ExprTraversalContext
+                    || node instanceof ReLangParser.ExprIfElseContext
                     || node instanceof ReLangParser.StatementIfContext || node instanceof ReLangParser.StatementIfNoParensContext
                     || node instanceof ReLangParser.ExprMatchSubjectContext || node instanceof ReLangParser.ExprMatchSubjectlessContext)) {
                 inheritLegacyDynamic(node, type, node.getRuleContexts(ReLangParser.ExprContext.class));
@@ -221,10 +222,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     private boolean hasNonCompletingOperand(ParserRuleContext node) {
-        // The right operand of Boolean short-circuiting is not guaranteed to run.
+        // The right operand always runs for eager coordination or a Boolean that requires it.
         return switch (node) {
-            case ReLangParser.ExprAndContext and -> nonCompleting.contains(and.left);
-            case ReLangParser.ExprOrContext or -> nonCompleting.contains(or.left);
+            case ReLangParser.ExprAndContext and -> nonCompleting.contains(and.left)
+                    || (types.get(and) instanceof ReLangType.AwaitableType || isLiteralTrue(and.left))
+                    && nonCompleting.contains(and.right);
+            case ReLangParser.ExprOrContext or -> nonCompleting.contains(or.left)
+                    || (types.get(or) instanceof ReLangType.AwaitableType
+                    || withoutParens(or.left) instanceof ReLangParser.ExprFalseContext) && nonCompleting.contains(or.right);
             case ReLangParser.ExprTraversalContext traversal -> nonCompleting.contains(traversal.receiver);
             case ReLangParser.ExprCallContext call -> callArguments(call).stream()
                     .map(arg -> arg.getRuleContext(ReLangParser.ExprContext.class, 0))
@@ -744,7 +749,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     private static boolean supportsDeferredReturnCheck(ReLangType type) {
-        return type instanceof ReLangType.AwaitableType || type instanceof ReLangType.ListType;
+        return type instanceof ReLangType.AwaitableType || type instanceof ReLangType.ListType
+                || type instanceof ReLangType.OptionalType;
     }
 
     // ---- Pass 2: Function body checking ----
@@ -809,7 +815,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     private boolean fitsCheckedSlot(ParserRuleContext value, ReLangType actual, ReLangType target) {
-        return invalid.contains(value) || fitsSlot(actual, target)
+        return invalid.contains(value) || nonCompleting.contains(value) || fitsSlot(actual, target)
                 && (!hasUnknownValue(actual) || hasUnknownValue(target) || legacyDynamicValues.contains(value)
                 || contextualEmptyValues.contains(value));
     }
@@ -1010,7 +1016,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
         if (invalid.contains(ctx.expr()) && (operand instanceof ReLangType.UnknownType
                 || operand instanceof ReLangType.IntType)) return ReLangType.UnknownType.INSTANCE;
-        if (inferring.isEmpty()) castOperands.add(ctx.expr());
+        if (inferring.isEmpty() && !nonCompleting.contains(ctx.expr())) castOperands.add(ctx.expr());
         return ReLangType.FloatType.INSTANCE;
     }
 
@@ -1019,7 +1025,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var operand = visit(ctx.expr());
         if (operand instanceof ReLangType.UnknownType) return ReLangType.UnknownType.INSTANCE;
         if (isNumericValue(operand)) return operand;
-        addError(ctx, TypeDiagnostics.invalidNegationOperand(operand));
+        if (!nonCompleting.contains(ctx.expr())) addError(ctx, TypeDiagnostics.invalidNegationOperand(operand));
         return ReLangType.UnknownType.INSTANCE;
     }
 
@@ -1027,7 +1033,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     public ReLangType visitExprNot(ReLangParser.ExprNotContext ctx) {
         var operand = visit(ctx.expr());
         if (operand instanceof ReLangType.UnknownType) return ReLangType.UnknownType.INSTANCE;
-        if (!(operand instanceof ReLangType.BoolType)) {
+        if (!nonCompleting.contains(ctx.expr()) && !(operand instanceof ReLangType.BoolType)) {
             addError(ctx, TypeDiagnostics.invalidNotOperand(operand));
         }
         return ReLangType.BoolType.INSTANCE;
@@ -1038,10 +1044,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     @Override
     public ReLangType visitExprBinary(ReLangParser.ExprBinaryContext ctx) {
         var leftType = visit(ctx.left);
+        if (nonCompleting.contains(ctx.left)) {
+            visitUnreachable(ctx.right);
+            return ReLangType.UnknownType.INSTANCE;
+        }
         var rightType = visit(ctx.right);
 
-        // UnknownType propagation
-        if (leftType instanceof ReLangType.UnknownType || rightType instanceof ReLangType.UnknownType) {
+        if (nonCompleting.contains(ctx.right) || leftType instanceof ReLangType.UnknownType
+                || rightType instanceof ReLangType.UnknownType) {
             return ReLangType.UnknownType.INSTANCE;
         }
 
@@ -1121,42 +1131,36 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     @Override
     public ReLangType visitExprAnd(ReLangParser.ExprAndContext ctx) {
-        var left = visit(ctx.left);
-        var right = visit(ctx.right);
-        var a = awaitableShape(left);
-        var b = awaitableShape(right);
-        if (a != null && b != null) {
-            return coordinate(ctx, "and", ctx.left, ctx.right, a, b);
-        }
-        if (left instanceof ReLangType.UnknownType || right instanceof ReLangType.UnknownType) {
-            return ReLangType.UnknownType.INSTANCE;
-        }
-        if (!(left instanceof ReLangType.BoolType)) {
-            addError(ctx, TypeDiagnostics.logicalOperandMustBeBool("and", left));
-        }
-        if (!(right instanceof ReLangType.BoolType)) {
-            addError(ctx, TypeDiagnostics.logicalOperandMustBeBool("and", right));
-        }
-        return ReLangType.BoolType.INSTANCE;
+        return visitLogical(ctx, ctx.left, ctx.right, "and");
     }
 
     @Override
     public ReLangType visitExprOr(ReLangParser.ExprOrContext ctx) {
-        var left = visit(ctx.left);
-        var right = visit(ctx.right);
+        return visitLogical(ctx, ctx.left, ctx.right, "or");
+    }
+
+    private ReLangType visitLogical(ReLangParser.ExprContext ctx, ReLangParser.ExprContext leftExpr,
+                                    ReLangParser.ExprContext rightExpr, String operator) {
+        var left = visit(leftExpr);
+        if (nonCompleting.contains(leftExpr)) {
+            visitUnreachable(rightExpr);
+            return ReLangType.UnknownType.INSTANCE;
+        }
+        var right = visit(rightExpr);
         var a = awaitableShape(left);
         var b = awaitableShape(right);
+        if (a != null && nonCompleting.contains(rightExpr)) return a;
         if (a != null && b != null) {
-            return coordinate(ctx, "or", ctx.left, ctx.right, a, b);
+            return coordinate(ctx, operator, leftExpr, rightExpr, a, b);
         }
         if (left instanceof ReLangType.UnknownType || right instanceof ReLangType.UnknownType) {
             return ReLangType.UnknownType.INSTANCE;
         }
         if (!(left instanceof ReLangType.BoolType)) {
-            addError(ctx, TypeDiagnostics.logicalOperandMustBeBool("or", left));
+            addError(ctx, TypeDiagnostics.logicalOperandMustBeBool(operator, left));
         }
-        if (!(right instanceof ReLangType.BoolType)) {
-            addError(ctx, TypeDiagnostics.logicalOperandMustBeBool("or", right));
+        if (!nonCompleting.contains(rightExpr) && !(right instanceof ReLangType.BoolType)) {
+            addError(ctx, TypeDiagnostics.logicalOperandMustBeBool(operator, right));
         }
         return ReLangType.BoolType.INSTANCE;
     }
@@ -1169,14 +1173,22 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
         ReLangType element = null;
         for (var item : ctx.expr()) {
+            if (nonCompleting.contains(ctx)) {
+                visitUnreachable(item);
+                continue;
+            }
             var type = visit(item);
+            if (nonCompleting.contains(item)) {
+                nonCompleting.add(ctx);
+                continue;
+            }
             if (element == null) element = type;
             else if (hasUnknownValue(element) || hasUnknownValue(type) || element.containsAbsence() || type.containsAbsence()
                     || isNumericValue(element) && isNumericValue(type)) {
                 element = unifyTypes(element, type);
             } else if (!type.isAssignableTo(element)) addError(item, TypeDiagnostics.declaredAssignmentMismatch(element, type));
         }
-        return new ReLangType.ListType(element);
+        return new ReLangType.ListType(element == null ? ReLangType.UnknownType.INSTANCE : element);
     }
 
     @Override
@@ -1198,11 +1210,24 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var declaration = sourceRangeFromToken(ctx.item == null ? ctx.method : ctx.item, name);
         currentScope.defineParameter(name, list.element(), declaration);
         if (invalid.contains(ctx.receiver)) unresolvedBindings.add(declaration);
+        var unverifiedElement = hasUnknownValue(list.element());
+        var contextual = unverifiedElement && contextualEmptyValues.contains(ctx.receiver);
+        var contextualItem = contextual && !(list.element() instanceof ReLangType.UnknownType);
+        var deferred = unverifiedElement && (legacyDynamicValues.contains(ctx.receiver) || contextual);
+        if (contextualItem) {
+            contextualEmptyBindings.add(declaration);
+        } else if (deferred) {
+            // Typed uses can validate an actual element, while overloads still require a static type.
+            legacyDynamicBindings.add(declaration);
+        }
         intInputs.elements(declaration, ctx.receiver);
         checkBoolCondition(visit(ctx.predicate), ctx.predicate, method);
         currentScope = outer;
         inPredicate = previous;
-        return method.equals("find") ? new ReLangType.OptionalType(list.element()) : ReLangType.BoolType.INSTANCE;
+        if (!method.equals("find")) return ReLangType.BoolType.INSTANCE;
+        if (contextualItem) contextualEmptyValues.add(ctx);
+        else if (deferred) legacyDynamicValues.add(ctx);
+        return new ReLangType.OptionalType(list.element());
     }
 
     private static ReLangType.AwaitableType awaitableShape(ReLangType type) {
@@ -1563,6 +1588,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     public ReLangType visitExprAwait(ReLangParser.ExprAwaitContext ctx) {
         var inner = visit(ctx.expr());
         if (inPredicate) addError(ctx, TypeDiagnostics.awaitInPredicate());
+        if (nonCompleting.contains(ctx.expr())) return ReLangType.UnknownType.INSTANCE;
         if (inner instanceof ReLangType.AwaitableType awaitable) {
             if (awaitable.inner() instanceof ReLangType.UnknownType) return awaitable.inner();
             return new ReLangType.UnionType(List.of(awaitable.inner(), ReLangType.FailureType.INSTANCE));
@@ -1588,6 +1614,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     @Override
     public ReLangType visitExprFieldAccess(ReLangParser.ExprFieldAccessContext ctx) {
         var receiverType = visit(ctx.expr());
+        if (nonCompleting.contains(ctx.expr())) return ReLangType.UnknownType.INSTANCE;
         var fieldName = ctx.ID().getText();
 
         if (receiverType instanceof ReLangType.AwaitableType) {
@@ -1657,7 +1684,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                         TypeDiagnostics.unknownFieldInConstruction(fieldName, typeName),
                         declarationNote("Type declared here", typeInfo.declarationRange())
                 );
-            } else if (!nonCompleting.contains(initializer) && !fitsCheckedSlot(initializer, exprType, expectedType)) {
+            } else if (!fitsCheckedSlot(initializer, exprType, expectedType)) {
                 addMismatch(initializer, expectedType,
                         (expected, actual) -> TypeDiagnostics.fieldTypeMismatch(fieldName, expected, actual),
                         declarationNote("Type declared here", typeInfo.declarationRange())
@@ -1809,6 +1836,12 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (node instanceof ReLangParser.ExprConstructContext construct) {
             return containsBreakInSequence(construct.fieldInit().stream().map(ReLangParser.FieldInitContext::expr).toList());
         }
+        if (node instanceof ReLangParser.ExprMatchSubjectContext match) {
+            return containsMatchBreak(match.expr(), match.matchArm());
+        }
+        if (node instanceof ReLangParser.ExprMatchSubjectlessContext match) {
+            return containsMatchBreak(null, match.matchArm());
+        }
         if (node instanceof ParserRuleContext branch && (node instanceof ReLangParser.StatementIfContext
                 || node instanceof ReLangParser.StatementIfNoParensContext || node instanceof ReLangParser.ExprIfElseContext)) {
             var condition = branch.getRuleContext(ReLangParser.ExprContext.class, 0);
@@ -1838,6 +1871,24 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         for (var node : sequence) {
             if (containsBreak(node)) return true;
             if (nonCompleting.contains(node)) return false;
+        }
+        return false;
+    }
+
+    private boolean containsMatchBreak(ReLangParser.ExprContext subject, List<ReLangParser.MatchArmContext> arms) {
+        if (subject != null) {
+            if (containsBreak(subject)) return true;
+            if (nonCompleting.contains(subject)) return false;
+        }
+        for (var arm : arms) {
+            var pattern = arm.matchPattern();
+            if (pattern instanceof ReLangParser.PatternExprContext expression) {
+                if (containsBreak(expression.expr())) return true;
+                if (nonCompleting.contains(expression.expr())) return false;
+            }
+            var choice = matchChoice(pattern, subject == null);
+            if (choice != MatchChoice.NEVER && containsBreak(arm.matchBody())) return true;
+            if (choice == MatchChoice.ALWAYS) return false;
         }
         return false;
     }
@@ -1988,15 +2039,29 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private ReLangType visitBranches(ParserRuleContext owner, ReLangParser.ExprContext condition,
                                      List<ReLangParser.BlockContext> branches) {
         var results = new ArrayList<ReLangType>();
-        for (var branch : branches) {
-            var type = visitBlock(branch);
-            if (!nonCompleting.contains(branch)) results.add(type);
+        var unreachableHints = new ArrayList<ReLangType>();
+        var resultBranches = new ArrayList<ReLangParser.BlockContext>();
+        var test = withoutParens(condition);
+        for (int i = 0; i < branches.size(); i++) {
+            var branch = branches.get(i);
+            if (nonCompleting.contains(condition) || test instanceof ReLangParser.ExprTrueContext && i != 0
+                    || test instanceof ReLangParser.ExprFalseContext && i == 0) {
+                var hint = visitUnreachable(branch);
+                if (!nonCompleting.contains(branch)) unreachableHints.add(hint);
+                nonCompleting.add(branch);
+            } else {
+                var type = visitBlock(branch);
+                if (!nonCompleting.contains(branch)) {
+                    results.add(type);
+                    resultBranches.add(branch);
+                }
+            }
         }
-        if (branches.size() == 1 && !isLiteralTrue(condition)) {
+        if (branches.size() == 1 && !(test instanceof ReLangParser.ExprTrueContext) && !nonCompleting.contains(condition)) {
             results.add(ReLangType.UnitType.INSTANCE);
         }
-        var type = joinResults(owner, results);
-        inheritLegacyDynamic(owner, type, branches);
+        var type = joinResults(owner, results, unreachableHints);
+        inheritLegacyDynamic(owner, type, resultBranches);
         return type;
     }
 
@@ -2004,57 +2069,73 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     @Override
     public ReLangType visitExprMatchSubject(ReLangParser.ExprMatchSubjectContext ctx) {
-        var subjectType = visit(ctx.expr());
-
-        var results = new ArrayList<ReLangType>();
-        for (var arm : ctx.matchArm()) {
-            // Check pattern type vs subject type
-            var patternCtx = arm.matchPattern();
-            if (patternCtx instanceof ReLangParser.PatternExprContext pec) {
-                var patType = visit(pec.expr());
-                if (!(subjectType instanceof ReLangType.UnknownType) && !(patType instanceof ReLangType.UnknownType)) {
-                    if (!patType.isAssignableTo(subjectType) && !subjectType.isAssignableTo(patType)) {
-                        // Only error on clearly incompatible types, but be lenient
-                    }
-                }
-            }
-            // Visit arm body
-            var type = visitMatchBody(arm.matchBody());
-            if (!nonCompleting.contains(arm.matchBody())) results.add(type);
-        }
-        return joinMatchResults(ctx, ctx.matchArm(), results);
+        visit(ctx.expr());
+        return visitMatch(ctx, ctx.expr(), ctx.matchArm());
     }
 
     @Override
     public ReLangType visitExprMatchSubjectless(ReLangParser.ExprMatchSubjectlessContext ctx) {
-        var results = new ArrayList<ReLangType>();
-        for (var arm : ctx.matchArm()) {
-            var patternCtx = arm.matchPattern();
-            if (patternCtx instanceof ReLangParser.PatternExprContext pec) {
-                var patType = visit(pec.expr());
-                // In subjectless match, non-wildcard patterns should evaluate to Bool
-                if (!(patType instanceof ReLangType.UnknownType) && !(patType instanceof ReLangType.BoolType)) {
-                    addError(pec, TypeDiagnostics.invalidSubjectlessMatchPattern(patType));
-                }
-            }
-            // Wildcard and none patterns are always ok
-            var type = visitMatchBody(arm.matchBody());
-            if (!nonCompleting.contains(arm.matchBody())) results.add(type);
-        }
-        return joinMatchResults(ctx, ctx.matchArm(), results);
+        return visitMatch(ctx, null, ctx.matchArm());
     }
 
-    private ReLangType joinMatchResults(ParserRuleContext owner, List<ReLangParser.MatchArmContext> arms,
-                                        List<ReLangType> results) {
-        var type = joinResults(owner, results);
-        inheritLegacyDynamic(owner, type, arms.stream().map(ReLangParser.MatchArmContext::matchBody).toList());
+    private enum MatchChoice { ALWAYS, NEVER, CONDITIONAL }
+
+    private static MatchChoice matchChoice(ReLangParser.MatchPatternContext pattern, boolean subjectless) {
+        return switch (pattern) {
+            case ReLangParser.PatternWildcardContext ignored -> MatchChoice.ALWAYS;
+            case ReLangParser.PatternNoneContext ignored when subjectless -> MatchChoice.ALWAYS;
+            case ReLangParser.PatternExprContext expression when subjectless -> switch (withoutParens(expression.expr())) {
+                case ReLangParser.ExprTrueContext ignored -> MatchChoice.ALWAYS;
+                case ReLangParser.ExprFalseContext ignored -> MatchChoice.NEVER;
+                default -> MatchChoice.CONDITIONAL;
+            };
+            default -> MatchChoice.CONDITIONAL;
+        };
+    }
+
+    private ReLangType visitMatch(ParserRuleContext owner, ReLangParser.ExprContext subject,
+                                  List<ReLangParser.MatchArmContext> arms) {
+        var results = new ArrayList<ReLangType>();
+        var unreachableHints = new ArrayList<ReLangType>();
+        var resultBodies = new ArrayList<ReLangParser.MatchBodyContext>();
+        var canReach = subject == null || !nonCompleting.contains(subject);
+        for (var arm : arms) {
+            var pattern = arm.matchPattern();
+            if (pattern instanceof ReLangParser.PatternExprContext expression) {
+                var test = expression.expr();
+                var type = canReach ? visit(test) : visitUnreachable(test);
+                if (subject == null && !nonCompleting.contains(test)
+                        && !(type instanceof ReLangType.UnknownType) && !(type instanceof ReLangType.BoolType)) {
+                    addError(pattern, TypeDiagnostics.invalidSubjectlessMatchPattern(type));
+                }
+                if (nonCompleting.contains(test)) canReach = false;
+            }
+            var choice = matchChoice(pattern, subject == null);
+            var body = arm.matchBody();
+            if (canReach && choice != MatchChoice.NEVER) {
+                var type = visit(body);
+                if (!nonCompleting.contains(body)) {
+                    results.add(type);
+                    resultBodies.add(body);
+                }
+            } else {
+                var hint = visitUnreachable(body);
+                if (!nonCompleting.contains(body)) unreachableHints.add(hint);
+                nonCompleting.add(body);
+            }
+            if (choice == MatchChoice.ALWAYS) canReach = false;
+        }
+        var type = joinResults(owner, results, unreachableHints);
+        inheritLegacyDynamic(owner, type, resultBodies);
         return type;
     }
 
-    private ReLangType joinResults(ParserRuleContext owner, List<ReLangType> results) {
+    private ReLangType joinResults(ParserRuleContext owner, List<ReLangType> results,
+                                   List<ReLangType> unreachableHints) {
         if (results.isEmpty()) {
             nonCompleting.add(owner);
-            return ReLangType.UnitType.INSTANCE;
+            // Keep operand typing metadata for the compiler without treating dead branches as results.
+            return unreachableHints.stream().reduce(this::unifyTypes).orElse(ReLangType.UnitType.INSTANCE);
         }
         return results.stream().reduce(this::unifyTypes).orElseThrow();
     }
@@ -2111,14 +2192,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     private void checkBoolCondition(ReLangType condType, org.antlr.v4.runtime.ParserRuleContext ctx, String keyword) {
-        if (condType instanceof ReLangType.UnknownType) return;
+        if (nonCompleting.contains(ctx) || condType instanceof ReLangType.UnknownType) return;
         if (!(condType instanceof ReLangType.BoolType)) {
             addError(ctx, TypeDiagnostics.invalidCondition(keyword, condType));
         }
     }
 
     private void checkIntBound(ReLangType boundType, org.antlr.v4.runtime.ParserRuleContext ctx, String label) {
-        if (boundType instanceof ReLangType.UnknownType) return;
+        if (nonCompleting.contains(ctx) || boundType instanceof ReLangType.UnknownType) return;
         if (!(boundType instanceof ReLangType.IntType)) {
             addError(ctx, TypeDiagnostics.invalidRangeBound(label, boundType));
         }

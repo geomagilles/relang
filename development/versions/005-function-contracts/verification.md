@@ -380,3 +380,80 @@ documentation examples and 181 Writerside inspections passed. The combined
 standard and native total was 1,678 JUnit tests without skips. The Gradle
 Kotlin configuration guard and IntelliJ searchable-option tasks retained
 their existing skip conditions.
+
+## 2026-12-28 — Traversal items and match guard review
+
+[Hosted Verification](https://github.com/geomagilles/relang/actions/runs/52210478434)
+passed on `f54e8e2`. The unpacked phase retried one canceled `RL2023`
+quick-fix request, and both VS Code phases completed.
+
+The next review reproduced two more strict-checking regressions. The archived
+baseline accepted a typed call from `any` on a reassigned empty list and an
+optional typed result from an inferred function using `find`. The PR head
+reported `RL2001` for the unknown item or optional result. It also rejected
+a function whose first match guard always returned before the match could
+produce a value. The same issue reproduced in a subject match pattern and
+in a loop whose apparent break was in an unreachable arm.
+
+Traversal item bindings inherit the receiver's applicable validation
+provenance. A `find` result uses the receiver's element provenance, including
+when a predicate is dynamic and an inferred function returns the optional
+result. Independent checks verified typed calls on pristine, reassigned,
+nested and legacy host lists. A restored Float was rejected before the
+predicate helper could checkpoint. An inferred `find` returning a Float
+also failed after restore at an `Int?` binding. Host overloads still require
+statically admissible argument types.
+
+Match result inference now follows pattern evaluation and reachable arms.
+An earlier arm may still produce a value when a later guard always exits.
+Unreachable arms contribute neither a value nor a loop exit. Direct probes
+verified subjectless `none`, subjectful `none`, literal `if` branches,
+Boolean operators whose right operand must run, and eager awaitable
+coordination. A return in a statically skipped logical right operand can
+still affect inferred returns, as observed on both the archived baseline and
+the candidate.
+
+The first aggregate reproduced `RL2006` in the existing
+`interpolation-break` and `terminal-blocks` cases. The new literal-branch
+analysis excluded the only syntactic Boolean result from a right operand
+whose reachable branch transferred control to the loop. Verification was
+interrupted before native compilation to preserve those operands and rerun
+the affected suites.
+
+A terminal operand no longer counts as a Unit value in the Boolean check.
+An otherwise terminal branch expression can retain a type for lowering
+without contributing a value to return inference. Independent review found
+further examples where the archived build allowed the exit and the working
+checker still validated that type as a real value. Typed destinations,
+arithmetic, negation, `not`, `await`, casts and range bounds now check
+types on paths that produce a value. If a logical left operand exits, the
+right operand supplies no value. Awaitable operators still evaluate their
+right operand when the left is a handle and the right always exits. List
+items and field receivers follow the same rule. The terminal-operand fixture
+covers 13 cases. The formerly rejected typed initializer that always
+propagates a `Failure` now returns that `Failure` directly. Runtime
+overloads still require a unique static match before lowering.
+
+`./gradlew --continue :relang-core:installDist verifyAll` passed in 2m31s
+with the final 585-input digest
+`40b88966a1ea1f926290015d38450f9c7308499627042b369ebba68b162627b7`.
+It passed all 107 JVM conformance cases, 1,633 standard JUnit tests,
+both VS Code phases, IntelliJ packaging, 40 executable documentation
+examples and 181 Writerside inspections.
+
+The rebuilt JVM runtime
+`341beebf7662c2a3d5e330b1a4622333188d90a130b1aec0288ba350d435adf1`
+passed the archived checkpoint exchange. Matching builds recovered twice and
+returned `223`. Cross-build loads failed with `RL3006` without changing the
+saved input or writing output. The archived implicit Float source completed
+with `42` using its matching build. All function conformance cases also
+passed against the rebuilt JVM launcher.
+
+`./gradlew --continue verifyNative` passed in 7m11s with the same 585-input
+digest after standard verification. All 107 native conformance cases passed,
+along with 10 compiled-program, 15 bytecode and 20 interpreter JUnit tests,
+standalone compiler controls and reference-runner recovery. JVM and native
+transitions matched in both queued event orders. Across both aggregates,
+1,678 JUnit tests passed without skips. The Gradle Kotlin configuration
+guard and IntelliJ searchable-option tasks retained their existing skip
+conditions.
