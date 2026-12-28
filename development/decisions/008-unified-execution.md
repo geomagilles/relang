@@ -51,7 +51,9 @@ LSP                     ──────────────────�
 The runner assigns each event a UTC timestamp in milliseconds when it first
 emits the event to core. Persist the timestamp with the event identity and
 payload before evaluation. External receipt (`acceptedAt`) may precede emission.
-Keep receipt order and root creation time independently. Core has no clock.
+Preserve receipt order separately. Set root `self.createdAt` to the first
+emission timestamp of Start, even for a blocked or deferred start. Keep
+that value for the entire execution. Core has no clock.
 Every `now()` in the transition, including in awakened code, equals
 `event.timestamp`. Context has no independent evaluation time.
 

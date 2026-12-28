@@ -168,3 +168,38 @@ fail and an equal duplicate produces no commands.
 or skips. Input digest
 `1f2ed8bc7b56d0e81929d998dac770531828e0f5f3b8749ec3188e9708be195e`.
 Native parity, full verification and hosted review are pending on this revision.
+
+## 2026-12-29 — Adapter verification before integrating #64
+
+Tested `63e8fea26cd10b581f46441faa0fdb6cad3a2556` on macOS arm64 with JDK 21.
+`./gradlew --continue :relang-native:runnerTest` passed on GraalVM Community
+25.6.5.1, including byte-identical JVM and native transitions and journal
+recovery. After clarifying Start emission in the core README and RFC 008,
+ran `./gradlew --continue verifyAll` with the same source, artifacts and
+toolchain. The core README is the only change outside development records.
+The 726-file digest was stable before and after the full run
+(`bcb47fd219dc049ff2ebee93d1da00a6cc4a1829ff02bce1b2a3881458798bec`).
+
+Passed in 2m 18s with 29 executed tasks and 49 up-to-date. The XML reports
+show 1,822 core, 18 compiler, 47 LSP, 15 IntelliJ and 69 documentation tests
+with no failures, errors or skips. All 148 JVM conformance cases passed.
+VS Code unpacked and installed, IntelliJ packaging and host tests, and
+Writerside passed with the same four conditional Gradle skips listed above.
+The earlier scope limits still apply. The snapshot projection checks
+observable times. One clock throughout evaluation belongs to 062.
+
+## 2026-12-29 — Final integration after #64
+
+Merged target `1733230` into the candidate at `3bd8960` and retained
+the two Start documentation edits described above. The grammar and
+conformance inputs changed. On the same host and toolchains, repeated
+`./gradlew --continue verifyFast verifyAll :relang-native:runnerTest`.
+All passed in 5m 45s with 48 tasks executed and 36 up-to-date.
+The 731-file digest before and after the run was
+`19ac4ffc84e2b21c721227479599e19545faae49952522744351735b4d298f1d`.
+
+JUnit XML reported 1,824 core, 18 compiler, 48 LSP, 15 IntelliJ and 71
+documentation tests, zero skips or failures. All 150 JVM cases passed.
+Both VS Code hosts, IntelliJ packaging, Writerside, byte-identical native
+transitions and journal recovery passed. The same four conditional Gradle
+tasks were skipped. Scope and limitations above are unchanged.

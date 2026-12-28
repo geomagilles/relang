@@ -149,7 +149,9 @@ diagnostic needs a reviewed allocation before 013.
 The logical `Envelope` binds execution ID, event ID, first emission time in
 UTC milliseconds and the typed input. `StepProtocol.step` passes that timestamp
 as `now_millis`. Reuse it for the same event, even after restart or correction.
-Root creation, receipt, timer firing and emission can occur at different times.
+Set `self.createdAt` to the first emission time of Start, including for a
+deferred root. A request received at 13:30 and emitted at 14:00 creates
+the root at 14:00. Later events preserve that value.
 A relative timer uses checked addition to the emission time. An absolute
 deadline stays fixed. TimerFired carries the observed firing time separately.
 
@@ -166,8 +168,9 @@ The [runner identity fixtures](src/test/java/com/relang/execution/RunnerIdentity
 model these requirements in memory.
 
 Use the envelope overloads of `ManagedProtocol.project` and
-`ManagedProtocol.guestError` to check execution ownership. Projection also
-rejects new handles created at a different time from the supplied event.
+`ManagedProtocol.guestError` to check execution ownership. Projection rejects a
+root created at a different time from Start emission and new handles
+created at a different time from their event.
 The adapter checks observable snapshot data after the worker call. It cannot
 recover an omitted event timestamp or verify every guest clock read.
 
