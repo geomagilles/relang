@@ -2,11 +2,12 @@
 
 | Question | Current answer |
 | --- | --- |
-| What is the target? | [ReLang v0.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/README.md) at `2f7998c`. The numeric, navigation, absence and recovery updates for 012–015, 019–024, 026, 029, 037, 040–043, 048, 050 and 059–060 target `3195b86`. See the [planning basis](ROADMAP.md#planning-basis). |
+| What is the target? | [ReLang v0.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/README.md) at `2f7998c`. The numeric, navigation, absence and recovery updates for 012–015, 019–024, 026, 029, 037, 040–043, 048, 050 and 059–063 target `3195b86`. See the [planning basis](ROADMAP.md#planning-basis). |
 | What has been delivered? | Through [012 — Execution identity and host lifecycle](versions/012-execution-lifecycle/README.md), **Done** |
 | What is active? | No active implementation |
-| What comes next? | [013 — Exact integers and terminal panic](versions/013-integer-panic/README.md) |
-| How far does the plan go? | [60 increments after 000](ROADMAP.md#reading-the-sequence), through [060 — v0.1 readiness](versions/060-v01-readiness/README.md). |
+| Which execution decision applies? | [RFC 008](decisions/008-unified-execution.md) is accepted for 061–063. Review any new wire allocations separately. |
+| What comes next? | [061 — Unified execution protocol](versions/061-execution-protocol/README.md) |
+| How far does the plan go? | [63 increments after 000](ROADMAP.md#reading-the-sequence), through [060 — v0.1 readiness](versions/060-v01-readiness/README.md). |
 | Which decisions are pending? | [056–058](ROADMAP.md#decisions-needed-for-full-compensation) need rules for overlapping registrations, winning selections and late child effects. They block full readiness. |
 | Last full verification | [2026-12-28, local macOS arm64](versions/012-execution-lifecycle/verification.md) |
 | Current functional compliance | [20 behavior families](COMPLIANCE.md). All required local suites passed. Direct evidence varies by host. |

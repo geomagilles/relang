@@ -1,5 +1,7 @@
 # 013 — Exact integers and terminal panic
 
+After [063](../063-runner-module/README.md), check all allocations against its final format inventory and [RFC 008](../../decisions/008-unified-execution.md). Apply resource checks and panic closure in the shared engine. Verify that the runner retains blocked inputs and fences publication on terminal panic.
+
 - [ ] Start from [IntPrimitiveTest](../../../relang-core/src/test/java/com/relang/primitives/IntPrimitiveTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
 - [ ] Reject oversized start and signal arguments before admission with the failing field path. Create no root on a failed start. A rejected signal leaves execution state unchanged and its ID available for valid retry. Exercise the admission check here and the durable ingress in 041.
 - [x] Obtain maintainer approval for [RFC 003](../../decisions/007-arbitrary-integer-snapshots.md) before changing persistence.

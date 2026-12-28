@@ -8,6 +8,7 @@
 - [004 — Matching-build recovery](004-matching-build.md) (accepted 2026-12-28)
 - [005 — Atomic event commits](005-event-commit.md) (accepted 2026-12-28)
 - [006 — Execution lifecycle](006-execution-lifecycle.md) (accepted 2026-12-28)
+- [008 — Unified execution and a separate relang-runner](008-unified-execution.md) (accepted 2026-12-28, increments 061–063)
 
 Use a numbered `NNN-slug.md` for a consequential implementation decision. Record the date, status,
 affected increments, constraints, alternatives, decision, consequences and verification or rollback
