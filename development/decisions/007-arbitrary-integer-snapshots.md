@@ -50,18 +50,35 @@ input itself or a pending unreserved operation to the engine. The engine
 independently checks operation identity and settlement in StepState. It cannot
 see host reservations. Only a pending unreserved operation can yield invalid_reply.
 
-Verified provider evidence takes precedence over ordinary duplicate handling.
-Compare authenticated receipts independently of the submitted LocalValue.
-If two verified final outcomes for the same operation contradict each other,
-retain both receipt entries and report INTEGRITY_FAULT with the operation ID
-through describe, whether before reservation, during reservation or after
-settlement. Preserve the existing reservation or settlement. Quarantine a live
-owner. For a closed owner record the fault for audit without changing lifecycle
-or running code. Give each conflicting receipt its own rejected input record and
-ledger sequence even when a delivery ID is reused. Link them via Input.receipt.
-Keep the first fault if already set. Report every conflict by scanning receipt
-pairs by operation ID, independently of the single fault slot. An unverified conflicting delivery follows the ordinary
-duplicate rule above.
+For verified deliveries compare final status and the deterministic Protobuf
+LocalValue produced by the pinned adapter. Ignore delivery ID, signature and
+transport timestamps after authentication. Compare within one attempt, or
+across attempts covered by the same deduplication guarantee. Distinct attempts
+allowed by repeatable may legitimately differ. Keep the durable outcome.
+For a reservation or settlement without a receipt use its stored Completion
+(status from success or failure, plus canonical value). If the attempt cannot
+be identified for repeatable work, retain late evidence without inferring a
+contradiction. Never use a rejected conversion as the reference value.
+
+A provider disagreement is operation evidence, separate from a corrupt local
+reservation. Retain each conflicting verified delivery under its own ledger
+sequence and input ordinal even on delivery ID reuse. Expose the operation ID
+and conflicting ordinals through describe. Apply these rules under the lock.
+
+- Once reserved or settled, keep that decision and reject only the competing
+  delivery with reason RECEIPT_CONFLICT. Never replace the durable result.
+- Before any reservation, mark both conflicting inputs rejected with that
+  reason, clear correctable and keep the operation outstanding for §9.2
+  reconciliation. Do not select by arrival order, retry, time out or infer a
+  successful cancellation. Record OutcomeUnknown for a live owner. Require
+  authoritative reconciliation covering both receipts before reserving a result.
+  An ordinary redelivery cannot resolve the dispute.
+- After any closure retain the evidence and any outstanding dispute in the
+  ledger. Cancellation records a request only for a disputed operation. No
+  workflow reentry and no new owner fault. Unrelated surviving work after
+  Completed remains eligible. The conflict is visible via the rejection reason
+  even after the operation is reconciled.
+
 Isolate the bounded value bytes before decoding. A malformed or noncanonical
 LocalValue within that boundary also yields invalid_reply. Preserve those exact
 bytes for validator replay. An ambiguous boundary or invalid outer request stays
@@ -113,8 +130,7 @@ invalid replies for that operation anywhere in the queue, including on a verifie
 verdict, no_effect, timeout or effective cancellation. Mark them rejected, copy
 correctable into rejection, clear correctable and keep the evidence. Do the same
 when fencing invalidates the attempt before a safe retry. These host dispositions
-do not execute guest code. A contradiction of verified final evidence is an
-integrity fault. On owner closure move any pending receipt to closed-owner
+do not execute guest code. Apply the receipt conflict rules above before retiring disputed inputs. On owner closure move any pending receipt to closed-owner
 validation and never invoke correctNext on a closed owner. Use the same verified
 conversion and generic validator to settle the receipt without guest entry.
 The receipt takes precedence over an owner cancellation request.
@@ -378,7 +394,7 @@ exclusion list. Apply earlier ticks against their original exclusions. A rejecte
 unverified result for an unresolved send leaves or creates OutcomeUnknown. Keep
 the evidence, accept a corrected result under the same operation ID with a fresh
 delivery ID and repeat validation. Never reopen an already settled operation.
-A refusal contradicting a reserved result for a still-pending operation is an
+An engine refusal of the reserved input itself for a still-pending operation is an
 integrity fault. Stop with the input retained, never silently discard the reservation.
 
 For verified proof of no effect and fencing of all prior attempts, append a ledger
@@ -658,7 +674,8 @@ input or start reference and error code in an external fault record, stop automa
 replay and require operator intervention. This is a quarantined runtime fault,
 outside language outcomes. A language panic must use the separately reviewed
 terminal format. Set fault to PROGRAM_FAILED for −4 or INTEGRITY_FAULT
-for a contradiction of a pending reserved outcome, or TRANSPORT_LIMIT for −8. Use null ordinal for a start
+for local corruption of a pending reserved outcome (never merely conflicting
+provider evidence), or TRANSPORT_LIMIT for −8. Use null ordinal for a start
 fault. For live owners atomically set lifecycle to Suspended and retain the prior continuation.
 Expose the code, ordinal and all blockers on describe and manual resume.
 While fault is set process no pending input, start or dispatch, even after restart
@@ -743,7 +760,11 @@ Before accepting the implementation, attach passing results by revision for thes
   evidence and process a valid unrelated reply after restart. Confirm the host
   filters competing deliveries before engine entry. Inject contradictory verified
   receipts before and after reservation, after settlement and after closure.
-  Keep both receipts and the original outcome. Verify describe after restart.
+  Keep both receipts. Before reservation expect both rejected and the operation
+  outstanding through cancellation. Otherwise preserve the durable outcome,
+  including one without a receipt. Test re-signed equal values, differing success
+  values and legitimate distinct repeatable attempts. Restart after Completed
+  and send and settle an unrelated action. Verify describe in each case.
 - Supersede a non-head invalid reply with a verified result, then separately
   a fenced no_effect and cancellation. Restart and drain past the retired input.
   Replay a tick and then a reply one day later. Check original firing time and
