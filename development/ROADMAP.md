@@ -1,7 +1,7 @@
 # Implementation roadmap
 
-**Next** [009 — Imports, visibility and re-exports](versions/009-module-graph/README.md).
-Verified through [008](versions/008-module-entry/verification.md). No feature is active.
+**Next** [010 — Resume the matching build](versions/010-build-identity/README.md).
+Verified through [009](versions/009-module-graph/verification.md). No feature is active.
 Use the [current language](LANGUAGE.md) for what runs today and the
 [target register](COMPLIANCE.md#target-coverage) for the gaps behind this sequence.
 
