@@ -51,8 +51,14 @@ final class SnapshotCodec {
     }
 
     static SnapshotHeader header(JsonObject obj) {
+        // Gson's getAsInt truncates fractional and overflowing numbers before the checksum check.
+        var version = obj.get("snapshotVersion");
+        if (version == null || !version.isJsonPrimitive() || !version.getAsJsonPrimitive().isNumber()
+                || !"1".equals(version.getAsString())) {
+            throw new SnapshotException(null, "Unsupported snapshot version");
+        }
         var h = SnapshotHeader.newBuilder()
-                .setSnapshotVersion(obj.get("snapshotVersion").getAsInt())
+                .setSnapshotVersion(1)
                 .setBackend(obj.get("backend").getAsString())
                 .setFrameLayout(obj.get("frameLayout").getAsString())
                 .setCodeVersion(obj.get("codeVersion").getAsString())

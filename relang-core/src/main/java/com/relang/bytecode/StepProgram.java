@@ -17,6 +17,7 @@ import com.relang.parser.ReLangTypeChecker;
 import com.relang.parser.ReLangTypeChecker.FunctionSignature;
 import com.relang.parser.ReLangTypeChecker.ParamSignature;
 import com.relang.proto.ResumableStateProtos.LocalValue;
+import com.relang.proto.ResumableStateProtos.OperationProto;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Dispatch;
@@ -43,6 +44,8 @@ public final class StepProgram {
     public static final int MAX_STATE_BYTES = 16 * 1024 * 1024;
     public static final int MAX_REQUEST_BYTES = 2 * MAX_STATE_BYTES;
 
+    // Dispatch, pending and resolved handles all use local operations in the step protocol.
+    private static final OperationProto LOCAL = OperationProto.newBuilder().setKind("LOCAL").build();
     private final ModuleFile module;
 
     private StepProgram(ModuleFile module) {
@@ -122,6 +125,20 @@ public final class StepProgram {
         }
     }
 
+    /** Check a saved position without supplying an event, entering guest code or creating commands. */
+    public void validate(byte[] bytes) {
+        checkStateSize(bytes.length);
+        try {
+            validate(StepState.parseFrom(bytes));
+        } catch (InvalidProtocolBufferException e) {
+            throw new StepException(INVALID_REQUEST, "Malformed step state", e);
+        }
+    }
+
+    public void validate(StepState saved) {
+        restore(saved);
+    }
+
     /** Throws {@link StepException} without a new state when the request cannot be applied. */
     public StepResponse step(StepRequest request) {
         checkRequestSize(request.getSerializedSize());
@@ -135,21 +152,14 @@ public final class StepProgram {
         var arguments = start && module.entry() != null ? entryArguments(request) : List.<Object>of();
         var previous = request.getState();
         var execution = start ? request.getStart() : previous.getExecutionId();
-        if (execution.isBlank() || previous.getNextOperation() < 0) {
-            throw new StepException(INVALID_REQUEST, "Invalid execution or operation counter");
-        }
-        if (!start && !id().equals(previous.getModuleId())) {
-            throw new StepException(WRONG_MODULE, "State belongs to a different module");
-        }
+        if (execution.isBlank()) throw new StepException(INVALID_REQUEST, "Missing execution ID");
+        var restored = start ? prepare(ResumableState.fromProto(ResumableStateProto.getDefaultInstance())) : restore(previous);
         if (previous.hasResult()) return StepResponse.newBuilder().setState(previous).build();
-        if (!start && !previous.hasCheckpoint()) throw new StepException(INVALID_REQUEST, "Missing checkpoint");
-
-        var state = restore(previous);
+        var state = restored.state();
         var handles = state.getAwaitableTable();
         handles.beginStep(execution, request.getNowMillis(), previous.getNextOperation());
-        var actions = new Actions(handles);
-        var run = new BytecodeProgram(module, actions);
-        if (!start) validate(run, state);
+        var actions = restored.actions();
+        var run = restored.run();
         var next = StepState.newBuilder().setExecutionId(execution).setModuleId(id());
         if (request.hasCompletion()) {
             var reply = request.getCompletion();
@@ -202,29 +212,88 @@ public final class StepProgram {
         return e.getMessage() == null ? e.toString() : e.getMessage();
     }
 
-    private static ResumableState restore(StepState previous) {
+    private record Prepared(ResumableState state, Actions actions, BytecodeProgram run) {}
+
+    private Prepared prepare(ResumableState state) {
+        var actions = new Actions(state.getAwaitableTable());
+        return new Prepared(state, actions, new BytecodeProgram(module, actions));
+    }
+
+    // Only the step protocol can restore this state. Managed worker envelopes use a separate reader.
+    private Prepared restore(StepState saved) {
+        checkStateSize(saved.getSerializedSize());
+        if (!id().equals(saved.getModuleId())) {
+            throw new StepException(WRONG_MODULE, "State belongs to a different module");
+        }
+        if (saved.getExecutionId().isBlank() || saved.getNextOperation() < 0 || !saved.getUnknownFields().asMap().isEmpty()) {
+            throw new StepException(INVALID_REQUEST, "Invalid step state header");
+        }
         try {
-            return ResumableState.fromProto(previous.getCheckpoint());
+            if (saved.hasResult()) {
+                var value = external(saved.getResult(), INVALID_REQUEST);
+                if (!StateValueCodec.toProto(StateValueCodec.fromProto(value, null)).equals(value)) {
+                    throw new IllegalArgumentException("Invalid terminal result");
+                }
+                return null; // A closed execution has no continuation to prepare.
+            }
+            if (!saved.hasCheckpoint()) throw new IllegalArgumentException("Missing checkpoint");
+            var checkpoint = saved.getCheckpoint();
+            checkHandles(checkpoint, saved.getNextOperation());
+            var state = ResumableState.fromProto(checkpoint);
+            // Reject unknown fields and lossy or ambiguous values anywhere in the wire graph.
+            if (!state.toProto().equals(checkpoint)) throw new IllegalArgumentException("Unsupported checkpoint data");
+            var restored = prepare(state);
+            restored.run().validateStack(state);
+            return restored;
+        } catch (StepException e) {
+            throw e;
         } catch (RuntimeException e) {
             throw new StepException(INVALID_REQUEST, describe(e), e);
         }
     }
 
-    // Check the saved frames before running guest code, whose errors have a different kind.
-    private static void validate(BytecodeProgram run, ResumableState state) {
-        try {
-            run.validateStack(state);
-        } catch (RuntimeException e) {
-            throw new StepException(INVALID_REQUEST, describe(e), e);
+    private static void checkHandles(ResumableStateProto checkpoint, long next) {
+        if (checkpoint.hasHeader() || checkpoint.hasSourceHash() || checkpoint.hasTerminalResult()
+                || checkpoint.getSignalsCount() != 0 || !checkpoint.getChecksum().isEmpty()) {
+            throw new IllegalArgumentException("Unexpected worker state in step checkpoint");
+        }
+        var handles = checkpoint.getAwaitablesMap();
+        if (checkpoint.hasAwaitedHandleId()) {
+            var awaited = handles.get(checkpoint.getAwaitedHandleId());
+            if (awaited == null || !awaited.getStatus().equals("PENDING")) {
+                throw new IllegalArgumentException("Missing pending wait");
+            }
+        }
+        var sequences = new HashSet<Long>();
+        var resolutions = new HashSet<Long>();
+        // Each pending operation still needs a distinct resolution order.
+        var maxOrder = next - handles.values().stream().filter(h -> h.getStatus().equals("PENDING")).count();
+        for (var handle : handles.values()) {
+            var pending = handle.getStatus().equals("PENDING");
+            var failed = handle.getResult().hasFailure() || handle.getResult().hasFailureMessage();
+            if (handle.getId().isBlank() || !handle.getOperation().equals(LOCAL)
+                    || handle.getSequence() <= 0 || handle.getSequence() > next || !sequences.add(handle.getSequence())
+                    || handle.getCancellationRequested() || handle.getObservations() < 0
+                    || pending && (handle.getObservations() != 0 || handle.getResolutionOrder() != 0)
+                    || !pending && (handle.getResolutionOrder() <= 0 || handle.getResolutionOrder() > maxOrder
+                            || !resolutions.add(handle.getResolutionOrder()))
+                    || pending == handle.hasResult() || pending == handle.hasResolvedAt()
+                    || handle.getStatus().equals("FAILED") != failed) {
+                throw new IllegalArgumentException("Invalid step handle");
+            }
+        }
+    }
+
+    private static void checkStateSize(int size) {
+        if (size > MAX_STATE_BYTES) {
+            throw new StepException(TOO_LARGE, "Workflow state exceeds " + MAX_STATE_BYTES + " bytes");
         }
     }
 
     private static StepResponse response(StepState.Builder next, Actions actions) {
         var state = next.setNextOperation(actions.handles.nextOperation()).build();
         // Fail while the host still holds a state that it can submit again.
-        if (state.getSerializedSize() > MAX_STATE_BYTES) {
-            throw new StepException(TOO_LARGE, "Workflow state exceeds " + MAX_STATE_BYTES + " bytes");
-        }
+        checkStateSize(state.getSerializedSize());
         return StepResponse.newBuilder().setState(state).addAllCommands(actions.commands).build();
     }
 

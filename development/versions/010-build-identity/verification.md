@@ -1,3 +1,35 @@
 # 010 — Verification
 
-Not run. Record the date, implementation revision, environment, commands, results, skips and artifacts for the [plan](plan.md).
+## 2026-12-28 — Review candidate
+
+Base `bbf392e` on macOS arm64 with GraalVM Community 25.6.5.1 and the Gradle wrapper.
+The [pinned scope](README.md) applies. Later numeric and absence plans do not affect matching-build recovery.
+[RFC 004](../../decisions/004-matching-build.md) has conditional approval for the runner format.
+The canonical runtime contract remains a separate maintainer update.
+
+- On 009 a warm runner resumed to 42 after removal of its compiled module.
+  The reference host also called the handler with missing code. CheckIdentity
+  compares bytes and invocation counts across refusal and restoration.
+- Focused StepProgramTest failures reproduced bad live slots, duplicate resolution
+  orders and overflow with a pending handle. CheckVersions reproduced a mislabeled
+  runtime accepted during patch selection.
+- DurableWorkerTest reproduced fractional JSON version acceptance and a future
+  protobuf version being masked by an unknown handle status. All 74 worker tests
+  passed after checking versions first. ModuleLauncherTest and compiler tests
+  exercised source selection and embedded execution.
+- Independent reviews covered the loaders, worker, saved state, native dispatch,
+  regression coverage and documentation. No syntax, editor protocol, tokenization
+  or diagnostic range changes are required for host admission.
+
+The initial combined run compiled the new pending-handle regression before
+the bound fix and reported that single failure. On input SHA-256
+`6c5849fcb91f2bc6e7795f7973e655334ff0ede6dee8bb2f4df03e858d25e7af`
+(sorted paths and content digests excluding development records and specifications),
+`./gradlew --continue verifyFast :relang-native:runnerTest :relang-compiler:test`
+passed in 2m52s. All 146 JVM cases, 1,667 core, 68 documentation, 46 LSP
+and 17 compiler tests passed with no JUnit skips. The native runner checked
+fresh JVM recovery and mismatched pins. Relabeled libraries test routing only.
+
+The runner pins language identity at start. Verifying the compiler identity
+of an externally supplied module at first load remains a separate decision.
+Full verification, packaging, editor hosts and final native checks remain pending.

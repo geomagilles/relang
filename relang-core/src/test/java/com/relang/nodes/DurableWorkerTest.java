@@ -495,6 +495,61 @@ class DurableWorkerTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void refusesMismatchedImportedBuildBeforeSendingAndRestoresExactlyOnce(String format) throws Exception {
+        var root = "import charge from billing\nfn main(): Int = charge()";
+        var billing = "fn charge(): Int { return await request(\"pay\", 42, 1, 10s); }";
+        var source = ModuleLaunch.prepare(new ModuleBundle("orders", Map.of(
+                "orders", root, "billing", billing)), "orders.main", "[]");
+        var changed = ModuleLaunch.prepare(new ModuleBundle("orders", Map.of(
+                "orders", root, "billing", billing.replace("42", "41"))), "orders.main", "[]");
+        var path = dir.resolve("state");
+        var store = new CheckpointStore(path, format);
+        var signature = "pay(Int):Int";
+        var initial = new DurableWorker(store, source, signature, time::get, ignored -> {}).run(null);
+        var id = initial.state().getAwaitedHandleId();
+        var bytes = Files.readAllBytes(path);
+        var calls = new AtomicInteger();
+        DurableWorker.Provider provider = request -> {
+            calls.incrementAndGet();
+            return request.argument();
+        };
+        for (var mismatch : List.of(
+                new DurableWorker(store, changed, signature, time::get, ignored -> {}),
+                new DurableWorker(store, source, "pay(Float):Int", time::get, ignored -> {}))) {
+            var error = assertThrows(RuntimeException.class, () -> mismatch.dispatch(id, provider));
+            assertTrue(error.getMessage().contains("IncompatibleCode"), error::getMessage);
+            assertArrayEquals(bytes, Files.readAllBytes(path));
+            assertEquals(0, calls.get());
+        }
+        var original = new DurableWorker(store, source, signature, time::get, ignored -> {});
+        original.dispatch(id, provider);
+        var done = original.run(original.load());
+        assertEquals(42L, done.state().terminalResult());
+        var terminal = Files.readAllBytes(path);
+        var restored = new DurableWorker(store, source, signature, time::get, ignored -> {});
+        assertEquals(done.revision(), restored.run(restored.load()).revision());
+        assertThrows(IllegalStateException.class, () -> restored.dispatch(id, provider));
+        assertEquals(1, calls.get());
+        assertArrayEquals(terminal, Files.readAllBytes(path));
+    }
+
+    @Test
+    void refusesFractionalOrOverflowingJsonFormatBeforeDispatch() throws Exception {
+        var worker = worker(REQUEST, "json");
+        var id = worker.run(null).state().getAwaitedHandleId();
+        var path = dir.resolve("state");
+        var root = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+        for (Number version : List.<Number>of(1.5, 4294967297L)) {
+            root.getAsJsonObject("header").addProperty("snapshotVersion", version);
+            var invalid = root.toString();
+            Files.writeString(path, invalid);
+            var error = assertThrows(SnapshotException.class, () -> worker.dispatch(id, request -> fail("Sent before verification")));
+            assertTrue(error.getMessage().contains("Unsupported snapshot version"));
+            assertEquals(invalid, Files.readString(path));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void rejectsLegacyFutureWrongBindingsAndDamagedStateBeforeDispatch(String format) throws Exception {
         var host = worker(REQUEST, format);
         var initial = host.run(null);
@@ -514,16 +569,27 @@ class DurableWorkerTest {
                 header.toBuilder().setBackend("ast").build(),
                 header.toBuilder().setBackend("ast").setFrameLayout("statement-path-v1").build())) {
             var changed = state.toProto().toBuilder().setHeader(incompatible).clearChecksum();
+            boolean future = incompatible.getSnapshotVersion() > header.getSnapshotVersion();
+            if (future) {
+                var handle = changed.getAwaitablesOrThrow(id).toBuilder().setStatus("PAUSED").build();
+                changed.putAwaitables(id, handle);
+            }
             changed.setChecksum(SnapshotCodec.checksum(changed.build()));
             if (format.equals("protobuf")) Files.write(path, changed.build().toByteArray());
             else {
                 var root = JsonParser.parseString(state.toJson()).getAsJsonObject();
                 root.add("header", SnapshotCodec.header(incompatible));
+                if (future) root.getAsJsonObject("awaitables").getAsJsonObject(id).addProperty("status", "PAUSED");
                 root.addProperty("checksum", java.util.HexFormat.of().formatHex(changed.getChecksum().toByteArray()));
                 Files.writeString(path, root.toString());
             }
             var invalid = Files.readAllBytes(path);
-            assertThrows(SnapshotException.class, () -> host.dispatch(id, req -> calls.incrementAndGet()));
+            var error = assertThrows(SnapshotException.class, () -> host.dispatch(id, req -> calls.incrementAndGet()));
+            if (!header.getCodeVersion().equals(incompatible.getCodeVersion())) {
+                assertTrue(error.getMessage().contains("IncompatibleCode"), error::getMessage);
+            } else if (header.getSnapshotVersion() != incompatible.getSnapshotVersion()) {
+                assertTrue(error.getMessage().contains("Unsupported snapshot version"), error::getMessage);
+            }
             assertArrayEquals(invalid, Files.readAllBytes(path));
         }
         if (format.equals("json")) Files.writeString(path, "{\"frames\":[]}");

@@ -18,8 +18,9 @@ public final class Runner implements AutoCloseable {
     private final Arena arena;
     private final SymbolLookup library;
     private final MemorySegment thread;
-    private final MethodHandle close, load, unload, step, lastError;
+    private final MethodHandle close, load, unload, step, validate, lastError;
     private final String version;
+    private final String semantics;
     final long libraryNanos;
     final long isolateNanos;
     private Benchmark benchmark;
@@ -55,7 +56,9 @@ public final class Runner implements AutoCloseable {
             try {
                 int supported = (int) abi.invokeExact(thread);
                 if (supported != ABI) throw new IllegalArgumentException("Unsupported runtime ABI " + supported);
-                version = readVersion();
+                version = readVersion("relang_runtime_version");
+                semantics = readVersion("relang_runtime_semantics");
+                validate = bind("relang_validate", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, JAVA_INT));
                 load = bind("relang_load", FunctionDescriptor.of(JAVA_LONG, ADDRESS, ADDRESS, JAVA_INT));
                 unload = bind("relang_unload", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG));
                 step = bind("relang_step", FunctionDescriptor.of(JAVA_INT,
@@ -71,8 +74,8 @@ public final class Runner implements AutoCloseable {
         }
     }
 
-    private String readVersion() throws Throwable {
-        var query = bind("relang_runtime_version", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT));
+    private String readVersion(String symbol) throws Throwable {
+        var query = bind(symbol, FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT));
         int size = (int) query.invokeExact(thread, NULL, 0);
         if (size <= 0 || size > 4096) throw new IllegalArgumentException("Invalid runtime version length");
         var data = arena.allocate(size);
@@ -84,6 +87,18 @@ public final class Runner implements AutoCloseable {
 
     String version() {
         return version;
+    }
+
+    String semantics() {
+        return semantics;
+    }
+
+    void validate(long handle, byte[] state) throws Throwable {
+        try (var buffer = Arena.ofConfined()) {
+            var input = state.length == 0 ? NULL : buffer.allocateFrom(JAVA_BYTE, state);
+            int code = (int) validate.invokeExact(thread, handle, input, state.length);
+            if (code != 0) throw new Rejection(code, "Step state rejected (" + code + "): " + lastError());
+        }
     }
 
     private void tearDown() throws Throwable {

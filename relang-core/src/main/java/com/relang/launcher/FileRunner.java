@@ -81,7 +81,7 @@ public final class FileRunner {
             var target = LaunchTarget.resolve(file.toPath(), config.root(), config.entry());
             var source = target.bundle() == null
                     ? LaunchTarget.prepareScript(Source.newBuilder("relang", file).build(), config.arguments())
-                    : target.prepareModule(config.arguments());
+                    : target.prepareModule(config);
             return execute(source, builder, config.stateIn(), config.stateOut(), config.stateFormat());
         } catch (IOException e) {
             System.err.println("Error reading file: " + e.getMessage());

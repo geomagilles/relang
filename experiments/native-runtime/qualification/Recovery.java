@@ -41,7 +41,12 @@ public final class Recovery {
             } catch (NoSuchFileException e) {
                 check(expected == Refusal.MISSING_ARTIFACT);
             } catch (IOException e) {
-                check(expected == Refusal.HISTORY && "Incompatible runtime history".equals(e.getMessage()));
+                check(e.getMessage().startsWith("IncompatibleCode:"));
+                switch (expected) {
+                    case MISSING_ARTIFACT -> check(e.getCause() instanceof NoSuchFileException);
+                    case HISTORY -> check(e.getMessage().contains("Incompatible runtime history"));
+                    case FORMAT -> check(e.getMessage().contains("Incompatible module format"));
+                }
             }
             check(Arrays.equals(before, Files.readAllBytes(record)));
         }
@@ -63,7 +68,7 @@ public final class Recovery {
             for (var bad : new WorkflowRunner.RuntimeId[]{
                     new WorkflowRunner.RuntimeId(99, patch.version(), patch.sha256()),
                     new WorkflowRunner.RuntimeId(1, RuntimeVersion.parse("0.2.0"), patch.sha256())}) {
-                store.save(ID, new WorkflowStore.Saved(saved.startedWith(), bad, saved.moduleId(), saved.response()));
+                store.save(ID, new WorkflowStore.Saved(saved.startedWith(), bad, saved.moduleId(), saved.identity(), saved.response()));
                 reject(root, Refusal.HISTORY);
             }
         } finally {

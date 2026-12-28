@@ -72,7 +72,7 @@ with `--enable-native-access=ALL-UNNAMED`. For example, start a workflow with a 
 try (var runner = new WorkflowRunner(store)) {
     runner.setDefaultRuntime(library010);
     var started = runner.start("order-123", module, 1000);
-    var commands = started.response().getCommandsList();
+    var commands = runner.ready("order-123").response().getCommandsList();
     // Publish the commands through the host, then acknowledge them.
     runner.acknowledge("order-123", commands);
     runner.installRuntime(library011);
@@ -94,13 +94,17 @@ try (var runner = new WorkflowRunner(store)) {
   arbitrary library into the directory does not install it.
 - Starts and resumes select the highest installed [patch](../../relang-native/README.md#runtime-versions)
   with the same runtime generation, language compatibility family (`a.b`) and ABI.
+  Before use, the selected library must report the exact expected language identity
+  and accept the module and snapshot.
   Several compatible ReLang releases can share a family. Reinstalling an older patch cannot downgrade an execution.
   Two distinct binaries with the same version keep separate digests. A workflow stays on its exact
   binary until a strictly newer patch is available. The first registered digest for a patch
   stays the automatic upgrade target for older workflows. A same-label rebuild can be selected
   explicitly for new starts. Use a higher qualified patch to change the upgrade target.
 - `complete` supplies an action result. `resume` advances an explicit checkpoint. `read` returns the last
-  saved response without executing code. Resumes require no default and never consult the original
+  saved response for inspection. Use `ready(id)` before invoking a handler. It checks
+  the archived artifacts, binding manifest and continuation even for cached modules.
+  Resumes require no default and never consult the original
   deployment paths. The selected runtime must accept the original bytecode and checkpoint. Missing
   or corrupt selected artifacts and rejected steps leave the previous record intact.
 - Each response lists every command that has not been acknowledged, including those of earlier steps.
@@ -128,8 +132,14 @@ separate from [worker snapshots](../../relang-core/README.md#durable-execution).
   rejects earlier module formats before reading the instructions. Recompile source for new runs.
 - [StepState](../../relang-core/src/main/proto/step.proto) binds the execution ID, operation counter
   and continuation or terminal result to the module digest. Keep the original module for each execution.
-- `ReLang-runner/1` stores the execution ID, original and last-used runtime identities, module digest
-  and serialized response. Each runtime identity includes the ABI, runtime version and library digest.
+- [`ReLang-runner/2`](../../development/decisions/004-matching-build.md) stores
+  the execution ID, original and last-used runtime identities, module digest,
+  snapshot format, language identity, action signatures, code version and
+  checksummed response. Supply a stable versioned action manifest with
+  `new WorkflowRunner(store, bindings)` when using custom handlers. A changed
+  manifest requires a new execution. Recovery reports `IncompatibleCode` for
+  missing artifacts and incompatible bindings, and `UnsupportedSnapshotFormat`
+  for unknown envelope or snapshot versions. Each runtime identity includes the ABI, runtime version and library digest.
   The catalog records the highest installed patch for each ABI and language family within a generation.
 
 Use a fresh store for this prototype. Keep an earlier store and its matching binaries together if you

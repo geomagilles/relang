@@ -1,9 +1,11 @@
 # 010 — Resume the matching build
 
-- [ ] Start from [CheckVersions](../../../experiments/native-runtime/tests/CheckVersions.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
-- [ ] Bind compiled modules, linked action signatures and language semantics to codeVersion. Test old, future and corrupt state, rollback and binding retention in both loaders.
-- [ ] Validate archived artifacts, binding versions, code semantics and snapshot support **before** ReferenceRunner invokes any outbox handler. Change only a signature or semantic version with identical module bytes, then remove the matching binary. Require zero calls and unchanged state in every refusal case.
-- [ ] Publish a typed persisted schema and language mapping with compatibility fixtures. Separate module identity, snapshot format, runner envelope and library ABI. Allow current patch promotion only under proven equivalent semantics and supported state. Exercise old and new readers independently.
-- [ ] Use archived writer bytes and binaries with known provenance against the candidate, including the reverse reader direction. Treat the current relabeled runtime fixtures as version-routing checks only. Verify refusal or explicit supported decoding, preserved evidence and rollback.
-- [ ] Run `./gradlew :relang-native:runnerTest` and the new focused tests.
+- [x] Reproduce the missing-module gap on a warm cache and the premature send in the reference host. Use an imported call as the suspended frame.
+- [x] Bind the exact compiled bundle, versioned host action signatures and language identity in [RFC 004](../../decisions/004-matching-build.md). Distinguish the saved format, library ABI, deployment pins and code identity.
+- [x] Check the original and selected libraries, bundle, action contract, state and outbox before effects. Refuse mismatches without changing the saved bytes. Restore the original and complete once.
+- [x] Verify worker JSON and protobuf version refusal before handle decoding and provider dispatch. Reject invalid frames and impossible resolution orders in the step host.
+- [x] Run the focused suites and native runner tests including patch selection, process replacement and recovery.
 - [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+
+The pre-release policy excludes historical binaries, cross-release migration and reverse-reader qualification.
+Use relabeled current libraries only for routing tests. Exercise unsupported version tokens, corrupt bytes and restoration with the current reader.

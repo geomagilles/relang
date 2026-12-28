@@ -195,8 +195,16 @@ use an ahead-of-time build of the interpreter without a runtime guest compiler.
 The [version 1 snapshot](../specs/v0.1/contracts/08-snapshot-v1.md) supports
 JSON and [Protobuf](src/main/proto/resumable_state.proto). Both carry the same header,
 continuation, typed values, operation history, signals and terminal result. Use the same
-source, compiler build and host binding version across restarts. Earlier snapshots
-require the original build.
+source, compiler build and host binding version across restarts. The worker's
+`codeVersion` binds the generated runtime identity, the source digest and the
+host's binding version. For a named entry, the digest covers every imported file,
+the public selector and the supplied arguments. Change the binding version when
+an action signature or its semantics change.
+
+A build mismatch reports `[RL3006] IncompatibleCode` before invoking providers.
+An unsupported snapshot format is a separate host error. Both leave the input
+untouched. Restore the matching build and bindings to continue. Resuming a closed
+execution returns its recorded outcome without dispatching again.
 
 Use a new local file for each execution. Resume with the same input and output path to
 commit further progress. The CLI returns 75 at a manual checkpoint or pending wait.

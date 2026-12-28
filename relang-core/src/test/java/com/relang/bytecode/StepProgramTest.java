@@ -49,6 +49,113 @@ class StepProgramTest {
     }
 
     @Test
+    void refusesInvalidPersistedStateBeforeReturningTerminalOrProcessingAReply() throws IOException {
+        var program = program("await dispatch(\"load\", 1)");
+        var waiting = program.step(START).getState();
+        var id = waiting.getCheckpoint().getAwaitedHandleId();
+        var done = program.step(reply(waiting, id, number(42))).getState();
+        var unknown = com.google.protobuf.UnknownFieldSet.newBuilder().mergeVarintField(50, 1).build();
+        var missing = waiting.toBuilder();
+        missing.getCheckpointBuilder().clearAwaitables();
+        var foreign = waiting.toBuilder();
+        foreign.getCheckpointBuilder().setAwaitedHandleId("foreign");
+        for (var invalid : List.of(
+                done.toBuilder().setResult(LocalValue.getDefaultInstance()).build(),
+                done.toBuilder().setResult(number(1).toBuilder().setUnknownFields(unknown)).build(),
+                waiting.toBuilder().setUnknownFields(unknown).build(),
+                waiting.toBuilder().setNextOperation(0).build(),
+                missing.build(), foreign.build())) {
+            assertRejected(INVALID_REQUEST, program, reply(invalid, id, number(42)));
+            assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(invalid)).kind());
+            assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(invalid.toByteArray())).kind());
+        }
+        assertEquals(done, program.step(reply(done, id, number(0))).getState());
+    }
+
+    @Test
+    void preflightDoesNotExecuteTheContinuationOrModifyTheState() throws IOException {
+        var bytes = StepProgram.compile("checkpoint; dispatch(\"echo\", 42); 7");
+        var program = StepProgram.load(bytes);
+        var first = program.step(START);
+        assertEquals(0, first.getCommandsCount());
+        var saved = first.getState();
+        var original = saved.toByteArray();
+        var reloaded = StepProgram.load(bytes);
+        reloaded.validate(saved);
+        reloaded.validate(original);
+        assertArrayEquals(original, saved.toByteArray());
+        var other = program("checkpoint; 1");
+        assertEquals(WRONG_MODULE, assertThrows(StepException.class, () -> other.validate(original)).kind());
+        assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(new byte[]{1})).kind());
+        assertEquals(TOO_LARGE, assertThrows(StepException.class,
+                () -> program.validate(new byte[StepProgram.MAX_STATE_BYTES + 1])).kind());
+        var next = reloaded.step(StepRequest.newBuilder().setState(saved).setResume(Continue.getDefaultInstance()).build());
+        assertEquals(1, next.getCommandsCount());
+        assertEquals(number(7), next.getState().getResult());
+        reloaded.validate(next.getState().toByteArray());
+        assertArrayEquals(original, saved.toByteArray());
+    }
+
+    @Test
+    void preflightRefusesAlteredHandlesAndWorkerHeaders() throws IOException {
+        var program = program("await pending()");
+        var saved = program.step(START).getState();
+        var checkpoint = saved.getCheckpoint();
+        var id = checkpoint.getAwaitedHandleId();
+        var handle = checkpoint.getAwaitablesOrThrow(id);
+        var unknown = com.google.protobuf.UnknownFieldSet.newBuilder().mergeVarintField(50, 1).build();
+        for (var bad : List.of(handle.toBuilder().setId("foreign"), handle.toBuilder().setSequence(0),
+                handle.toBuilder().setObservations(1), handle.toBuilder().setResult(number(1)),
+                handle.toBuilder().setStatus("RESOLVED"), handle.toBuilder().setCancellationRequested(true),
+                handle.toBuilder().clearOperation(), handle.toBuilder().setUnknownFields(unknown))) {
+            var state = saved.toBuilder().setCheckpoint(checkpoint.toBuilder().putAwaitables(id, bad.build())).build();
+            assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(state)).kind());
+        }
+        var invalid = saved.toBuilder();
+        invalid.getCheckpointBuilder().getHeaderBuilder().setSnapshotVersion(99);
+        assertThrows(StepException.class, () -> program.validate(invalid.build()));
+        program.validate(saved);
+    }
+
+    @Test
+    void preflightRejectsImpossibleResolutionOrders() throws IOException {
+        var program = program("""
+                let a = resolved(1)
+                let b = resolved(2)
+                let c = await dispatch("load", 3)
+                (await a) + (await b)
+                """);
+        var saved = program.step(START).getState();
+        var checkpoint = saved.getCheckpoint();
+        var resolved = checkpoint.getAwaitablesMap().values().stream()
+                .filter(handle -> handle.getResolutionOrder() > 0).toList();
+        assertEquals(2, resolved.size());
+        var first = resolved.getFirst();
+        for (long order : new long[]{Long.MAX_VALUE, saved.getNextOperation(), resolved.getLast().getResolutionOrder()}) {
+            var bad = first.toBuilder().setResolutionOrder(order).build();
+            var state = saved.toBuilder()
+                    .setNextOperation(order == Long.MAX_VALUE ? Long.MAX_VALUE : saved.getNextOperation())
+                    .setCheckpoint(checkpoint.toBuilder().putAwaitables(first.getId(), bad)).build();
+            assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(state)).kind());
+            assertRejected(INVALID_REQUEST, program, reply(state, checkpoint.getAwaitedHandleId(), number(3)));
+        }
+        program.validate(saved);
+    }
+
+    @Test
+    void preflightRequiresTheExactSlotNames() throws IOException {
+        var program = program("let x = 42; checkpoint; x");
+        var saved = program.step(START).getState();
+        var invalid = saved.toBuilder();
+        var frame = invalid.getCheckpointBuilder().getFramesBuilder(0);
+        var key = frame.getLocalsMap().keySet().iterator().next();
+        var value = frame.getLocalsOrThrow(key);
+        frame.removeLocals(key).putLocals("foreign", value);
+        assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(invalid.build())).kind());
+        program.validate(saved);
+    }
+
+    @Test
     void reportsGuestErrorsSeparatelyFromHostMistakes() throws IOException {
         var program = program("let n = await dispatch(\"load\", 1); 10 / n;");
         var start = program.step(START);
