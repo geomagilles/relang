@@ -125,7 +125,7 @@ public class ReLangResumabilityTest {
     @Test
     void testMultipleCheckpoints() {
         String src = """
-                let x = 1;
+                var x = 1;
                 checkpoint;
                 x = x + 10;
                 checkpoint;
@@ -304,7 +304,7 @@ public class ReLangResumabilityTest {
     @Test
     void testJsonStructureWithBooleans() {
         String src = """
-                let x = 1;
+                var x = 1;
                 let flag = 1 < 2;
                 checkpoint;
                 if (flag) { x = x + 100; }
@@ -436,7 +436,7 @@ public class ReLangResumabilityTest {
     @Test
     void testJsonExecutionPathStructure() {
         String src = """
-                let x = 1;
+                var x = 1;
                 x = x + 1;
                 x = x + 1;
                 checkpoint;

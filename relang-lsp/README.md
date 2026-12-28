@@ -36,13 +36,26 @@ Connecting an external LSP client there requires separate setup.
   The server checks the current URI, version, text and requested range. Closing
   and reopening the file invalidates earlier diagnostics, even at the same version.
 - For `let n = 1;;`, the server can remove the duplicate final semicolon if
-  the resulting document passes analysis. The edit uses versioned
+  the resulting document has no errors. Warnings such as `RL2027` on
+  `var n = 1;;` still allow the edit. The edit uses versioned
   `documentChanges`. Clients must check the version before applying the edit.
-- Completion, hover, definitions and document symbols are unavailable.
+- For `let n = 1; n = 2;`, `RL2026` flags the write. The server can offer
+  a versioned edit that replaces the declaration keyword with `var` if
+  the corrected document passes analysis. Parameters and loop variables
+  stay immutable. Several writes to the same binding need just one edit.
+- A `var` with no later assignment produces warning `RL2027`. Quick Fix can
+  replace its declaration keyword with `let`. Other warnings do not prevent
+  either binding correction. The corrected document must have no errors.
+- Hover over a local declaration name in a valid document to see its
+  binding kind and type, for example `var count: Int`.
+- Completion, definitions and document symbols are unavailable.
 
 ## Testing the LSP
 
-Run `./gradlew :relang-lsp:test`. The TCP test initializes a session, sends a
+Run `./gradlew :relang-lsp:test`. The TCP test checks list loops, the range of an orphan `break` after an emoji,
+and the inferred `Unit` result of a function ending in a declaration. It also checks
+that moving a return value back onto the `return` line clears a result type error.
+The test initializes a session, sends a
 valid document, incomplete edits, the [shared type error](../conformance/diagnostics/type/program.re)
 and a non-ASCII example. It checks the UTF-16 range of `none` in a required Int
 binding and verifies that replacing the document with [valid scalar expressions](../relang-textmate/test/scalars.re)

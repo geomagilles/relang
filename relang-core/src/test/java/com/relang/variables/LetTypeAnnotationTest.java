@@ -74,9 +74,9 @@ public class LetTypeAnnotationTest {
         }
 
         @Test
-        @DisplayName("let with Int-to-Float widening")
-        void testLetIntToFloatWidening() {
-            assertEval("let x: Float = 42; x;", 42.0);
+        @DisplayName("let with an explicit Int-to-Float conversion")
+        void testLetIntToFloatConversion() {
+            assertEval("let x: Float = (40 + 2) as Float; x;", 42.0);
         }
 
         @Test
@@ -113,17 +113,25 @@ public class LetTypeAnnotationTest {
         void testFloatToInt() {
             assertTypeError("let x: Int = 3.14; x;", "Cannot assign");
         }
+
+        @Test
+        void numericSlotsRequireTheDeclaredType() {
+            assertTypeError("let x: Float = 40 + 2; x;", "Cannot assign");
+            assertTypeError("var x: Float = 1.0; x = 1; x;", "Float");
+            assertTypeError("let xs: [Float] = [1.0, 2]; xs;", "Float");
+            assertTypeError("type Box { n: Float } Box { n: 1 };", "Float");
+        }
     }
 
     @Nested
-    @DisplayName("Annotated let with reassignment")
+    @DisplayName("Annotated var with reassignment")
     class AnnotatedReassignment {
 
         @Test
         @DisplayName("optional type allows reassignment to none then back to value")
         void testOptionalReassignment() {
             var src = """
-                let email: String? = "alice@test.com";
+                var email: String? = "alice@test.com";
                 email = none;
                 email;
             """;
@@ -135,7 +143,7 @@ public class LetTypeAnnotationTest {
         @DisplayName("optional type allows reassignment from none to value")
         void testOptionalReassignFromNone() {
             var src = """
-                let email: String? = none;
+                var email: String? = none;
                 email = "bob@test.com";
                 email;
             """;

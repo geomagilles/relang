@@ -64,10 +64,13 @@ match status {
 
 ## 3. Optionals
 
-`T?` means `T | none`. The value `none` represents absence. Source code uses no `Some` or `None` constructors.
+`T?` means `T | None`. The built-in type `None` has exactly one value, `none`. A present value needs no wrapper. Use the literal `none` for absence. There is no `None()` constructor.
 
 ```relang statements
-let email: String? = none
+let missing: None = none
+let email: String? = missing
+let address: String | None = email
+let result: Unit? = unit  // present, distinct from none
 ```
 
 `(T?)?` has the same alternatives as `T?`. Use parentheses for nested optionals because `??` is the default-value operator. The handle prefix binds more tightly than the optional suffix. Thus `*T?` means `(*T)?`, an optional handle. Write `*(T?)` for a handle that may resolve to an absent value.
@@ -93,8 +96,8 @@ In type position `!T` is shorthand for `T | Failure`. Expand aliases, fallible t
 |---|---|
 | `A \| A` | `A` |
 | `B \| (A \| B)` | `A \| B` |
-| `T? \| Failure` | `T \| none \| Failure` |
-| `!User?` | `User \| none \| Failure` |
+| `T? \| Failure` | `T \| None \| Failure` |
+| `!User?` | `User \| None \| Failure` |
 | `!*User` | `*User \| Failure` |
 | `*!User` | `*(User \| Failure)` |
 | `[!User]` | `[User \| Failure]` |
@@ -168,7 +171,7 @@ Check a type recursively, including every field, tuple component, list element, 
 
 | Type | In a checkpoint | Across an execution or external-effect boundary |
 |---|---|---|
-| Core data, including `Json`, `Unit` and `Failure` | Captured by value | Transferable, subject to the receiving signature |
+| Core data, including `Json`, `Unit`, `None` and `Failure` | Captured by value | Transferable, subject to the receiving signature |
 | Data composed entirely of transferable values | Captured recursively | Transferable |
 | `*T`, `Awaitable<T, S>` or a composite containing a handle | Store execution-local references into the awaitable table | Reject at compile time |
 | Closures, function values or live host objects | Ineligible | Ineligible |

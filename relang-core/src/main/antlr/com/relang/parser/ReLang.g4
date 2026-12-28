@@ -4,6 +4,21 @@ grammar ReLang;
 package com.relang.parser;
 }
 
+@parser::members {
+    private boolean sameLine(int left, int right) {
+        return _input.LT(left).getLine() == _input.LT(right).getLine();
+    }
+
+    private boolean binarySign() {
+        return !"-".equals(_input.LT(1).getText()) || sameLine(-1, 1);
+    }
+
+    // A same-line if must supply a value. Do not recover it as a new statement after a bare return.
+    private boolean bareReturn() {
+        return !"if".equals(_input.LT(1).getText()) || !sameLine(-1, 1);
+    }
+}
+
 // Parser Rules
 source
     : typeDecl* (function | command)* EOF
@@ -49,19 +64,20 @@ command
     ;
 
 statement
-    : 'let' ID (':' typeRef)? '=' expr ';'?                    # StatementLet
+    : ('let' | 'var') ID (':' typeRef)? '=' expr ';'?          # StatementLet
     | assignment ';'?                                            # StatementAssignment
+    | expr ';'?                                                  # StatementExpr
     | 'if' '(' expr ')' block ('else' block)?                   # StatementIf
     | 'if' expr block ('else' block)?                            # StatementIfNoParens
     | 'while' '(' expr ')' block                                # StatementWhile
     | 'while' expr block                                         # StatementWhileNoParens
     | 'for' ID 'in' expr '..' expr block                        # StatementForRange
     | 'for' ID 'in' expr '..=' expr block                       # StatementForRangeInclusive
-    | 'return' expr ';'?                                         # StatementReturn
+    | 'for' ID 'in' expr block                                  # StatementForList
+    | 'return' ({sameLine(-1, 1)}? expr | {bareReturn()}?) ';'?  # StatementReturn
     | 'break' ';'?                                               # StatementBreak
     | 'continue' ';'?                                            # StatementContinue
     | 'checkpoint' ';'?                                          # StatementCheckpoint
-    | expr ';'?                                                  # StatementExpr
     ;
 
 block
@@ -78,13 +94,13 @@ expr
     | '-' expr                                                   # ExprNegate
     | receiver=expr '.' method=ID '{' (item=ID '->')? predicate=expr '}'   # ExprTraversal
     | '[' (expr (',' expr)* ','?)? ']'                           # ExprList
-    | expr '.' ID '(' ')'                                      # ExprHandleMethod
+    | expr {sameLine(2, 3)}? '.' ID '(' ')'                       # ExprHandleMethod
     | expr '!'                                                  # ExprPropagate
     | 'receive' '<' ID '>' '(' ')'                              # ExprReceive
     | expr '.' ID                                                # ExprFieldAccess
     | expr 'as' typeRefAtom                                     # ExprCast
     | left=expr op=('*'|'/'|'%') right=expr                     # ExprBinary
-    | left=expr op=('+'|'-') right=expr                          # ExprBinary
+    | left=expr {binarySign()}? op=('+'|'-') right=expr          # ExprBinary
     | left=expr op=('<'|'<='|'>'|'>='|'=='|'!=') right=expr     # ExprBinary
     | left=expr 'and' right=expr                                 # ExprAnd
     | left=expr 'or' right=expr                                  # ExprOr
@@ -92,7 +108,7 @@ expr
     | 'if' expr block 'else' block                               # ExprIfElse
     | 'match' expr '{' matchArm (',' matchArm)* ','? '}'         # ExprMatchSubject
     | 'match' '{' matchArm (',' matchArm)* ','? '}'              # ExprMatchSubjectless
-    | ID '(' callArguments? ')'                                   # ExprCall
+    | {sameLine(1, 2)}? ID '(' callArguments? ')'                  # ExprCall
     | ID '{' fieldInit (',' fieldInit)* ','? '}'                 # ExprConstruct
     | ID                                                          # ExprId
     | INT                                                         # ExprInt

@@ -58,7 +58,7 @@ final class LspDiagnosticMapper {
         return lsp;
     }
 
-    private static JsonObject toRange(SourceRange range) {
+    static JsonObject toRange(SourceRange range) {
         var lspRange = new JsonObject();
         lspRange.add("start", toPosition(range.startLine(), range.startColumn()));
         lspRange.add("end", toPosition(range.endLine(), range.endColumn()));

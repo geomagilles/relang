@@ -296,7 +296,7 @@ local default for failure as well, see 3b.2. If the caller requires a user,
 
 | Type | Expanded type | Meaning |
 |---|---|---|
-| `!T?` | `T? \| Failure` | The alternatives are `T`, `none` and `Failure`. |
+| `!T?` | `T? \| Failure` | The alternatives are `T`, `None` and `Failure`. |
 | `!*T` | `*T \| Failure` | Obtaining the handle can fail. |
 | `*!T` | `*(T \| Failure)` | The handle's declared result type includes failure. |
 | `[!T]` | `[T \| Failure]` | Each element can be a failure. |
@@ -3951,6 +3951,8 @@ of a particular keyword or from the worker currently running the code.
 
 | Change | Migration check |
 |---|---|
+| The formerly available type name `None` now denotes built-in absence (§4.2) | Rename conflicting types, aliases, variants, signal payload types, imports and their references. For example, change `type None { reason: String }` and `x: None` to `type Missing { reason: String }` and `x: Missing`. Test rejection of the old declaration and of `import Missing as None from records`, and acceptance of the renamed type and `ShellOutputMode.None`. This typing change leaves the snapshot format unchanged. |
+| The previous draft allowed `none!` and specified a panic. Unwrapping a value of type `None` alone now fails at compile time (§6.2) | Check that the compiler rejects `none!` and `missing!` for `let missing: None = none`. Remove invalid unwraps or supply a fallback. For the increment 029 panic regression, declare `let absent: String? = none` and verify that `absent!` panics. For the legacy `StepProgramTest` fixture that used `none!` to generate failure values, use two failed actions with distinct origins (increment 026). Verify that replay preserves each failure’s identity and the two identities differ. No snapshot format change. |
 | A reassigned `let` becomes immutable | Find writes and change only bindings that require `var`. |
 | Brace construction and field shorthand become calls (12.1) | Convert `Point { y, x: n }` to `Point(y: y, x: n)` in source order. Use `Marker()` for `Marker {}`. Migrate signal payloads too. Keep declarations, bindings, object literals and lambdas unchanged. |
 | The old collection method suspended and returned handles | Use `wait tasks.earliest(n)` for a success threshold. Handle `none` on impossibility. Use `await tasks` for positional outcomes including failures. |

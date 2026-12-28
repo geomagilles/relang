@@ -12,6 +12,8 @@ import com.relang.bytecode.BytecodePlan.Site;
 import com.relang.bytecode.BytecodePlan.Slot;
 import com.relang.nodes.StateValueCodec;
 import com.relang.parser.ReLangType;
+import com.relang.parser.ReLangTypeChecker.DeclarationKind;
+import com.relang.parser.ReLangTypeChecker.UserTypeInfo;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 
 import java.io.ByteArrayInputStream;
@@ -21,10 +23,12 @@ import java.io.DataInputStream;
 import java.io.DataOutput;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
@@ -34,6 +38,76 @@ import java.util.TreeMap;
 /** Trusted compiler output. Truffle serializes instructions, ReLang serializes constants and resume layouts. */
 record ModuleFile(String id, BytecodeCompiler.Program program) {
     private static final String VERSION = "ReLang-step/3/truffle-25.6.5.1";
+
+    record BindingType(ReLangType type, Map<String, UserTypeInfo> declarations) {}
+
+    // Keep the type description in an existing String constant. Its type references use
+    // the same encoding as saved slot types, independent of the source parser at runtime.
+    static String encodeBindingType(ReLangType type, Map<String, UserTypeInfo> declarations) {
+        var records = new TreeMap<String, UserTypeInfo>();
+        collectRecords(type, declarations, records);
+        var bytes = new ByteArrayOutputStream();
+        try (var out = new DataOutputStream(bytes)) {
+            writeType(out, type);
+            out.writeInt(records.size());
+            for (var record : records.values()) {
+                out.writeUTF(record.name());
+                out.writeUTF(record.kind().name());
+                out.writeUTF(record.sealedParent() == null ? "" : record.sealedParent());
+                var fields = new TreeMap<>(record.fields());
+                out.writeInt(fields.size());
+                for (var field : fields.entrySet()) {
+                    out.writeUTF(field.getKey());
+                    writeType(out, field.getValue());
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return Base64.getEncoder().encodeToString(bytes.toByteArray());
+    }
+
+    static BindingType decodeBindingType(String value) {
+        try (var in = reader(Base64.getDecoder().decode(value))) {
+            var type = readType(in);
+            var declarations = new HashMap<String, UserTypeInfo>();
+            for (int i = readCount(in); i > 0; i--) {
+                var name = in.readUTF();
+                var kind = DeclarationKind.valueOf(in.readUTF());
+                var parent = in.readUTF();
+                var fields = new HashMap<String, ReLangType>();
+                for (int j = readCount(in); j > 0; j--) fields.put(in.readUTF(), readType(in));
+                declarations.put(name, new UserTypeInfo(name, kind, parent, Map.copyOf(fields), null));
+            }
+            return new BindingType(type, Map.copyOf(declarations));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static void collectRecords(ReLangType type, Map<String, UserTypeInfo> all,
+                                       Map<String, UserTypeInfo> records) {
+        switch (type) {
+            case ReLangType.UserType nominal -> {
+                var declaration = all.get(nominal.name());
+                if (declaration == null || records.putIfAbsent(nominal.name(), declaration) != null) return;
+                declaration.fields().values().forEach(field -> collectRecords(field, all, records));
+                if (declaration.kind() == DeclarationKind.SEALED) {
+                    for (var variant : all.values()) {
+                        if (nominal.name().equals(variant.sealedParent())) {
+                            collectRecords(new ReLangType.UserType(variant.name()), all, records);
+                        }
+                    }
+                }
+            }
+            case ReLangType.OptionalType optional -> collectRecords(optional.inner(), all, records);
+            case ReLangType.AwaitableType awaitable -> collectRecords(awaitable.inner(), all, records);
+            case ReLangType.ListType list -> collectRecords(list.element(), all, records);
+            case ReLangType.ProductType product -> product.components().forEach(t -> collectRecords(t, all, records));
+            case ReLangType.UnionType union -> union.alternatives().forEach(t -> collectRecords(t, all, records));
+            default -> {}
+        }
+    }
 
     static byte[] encode(String source, BytecodeCompiler.Program program) throws IOException {
         var bytes = new ByteArrayOutputStream();

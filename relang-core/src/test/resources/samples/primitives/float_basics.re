@@ -21,3 +21,4 @@ let ne = 3.14 != 2.0;
 // In functions
 fn half(x: Float): Float = x / 2.0;
 let h = half(10.0);          // 5.0
+h

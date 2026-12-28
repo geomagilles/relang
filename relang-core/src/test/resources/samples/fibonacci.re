@@ -7,8 +7,8 @@ fn fib(n: Int): Int =
 // Iterative version
 fn fibonacci(n: Int): Int {
     if n < 2 { return n; }
-    let a = 0;
-    let b = 1;
+    var a = 0;
+    var b = 1;
     for i in 2..=n {
         let temp = a + b;
         a = b;
@@ -18,3 +18,4 @@ fn fibonacci(n: Int): Int {
 }
 
 let result = fibonacci(10);
+result

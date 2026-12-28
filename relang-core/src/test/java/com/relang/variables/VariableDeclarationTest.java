@@ -188,11 +188,11 @@ public class VariableDeclarationTest {
         @Test
         @DisplayName("none variable cannot be reassigned to a different type")
         void testNoneCannotReassignDifferentType() {
-            // let email = none defines email as NoneType;
+            // var email = none defines email as NoneType;
             // reassigning to String is a type error
             var ex = org.junit.jupiter.api.Assertions.assertThrows(
                     org.graalvm.polyglot.PolyglotException.class,
-                    () -> context.eval("relang", "let email = none; email = \"alice@example.com\"; email;"));
+                    () -> context.eval("relang", "var email = none; email = \"alice@example.com\"; email;"));
             org.junit.jupiter.api.Assertions.assertTrue(
                     ex.getMessage().contains("Cannot assign") || ex.getMessage().contains("TypeError"));
         }

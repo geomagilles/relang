@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### 2026-12-28 — 007 Lines, blocks and loop control
+
+- Start calls and return values on the same line as the preceding name or keyword.
+  A leading minus starts a new expression. A trailing minus continues subtraction.
+- End a block with an expression to produce a value. A final statement yields Unit.
+- Iterate lists in order with fresh immutable bindings. Preserve the list, position and pending operands across suspension.
+- Keep `break` and `continue` inside the current collection predicate. Targeting a loop outside `find`, `any` or `all` produces RL2017.
+- Convert proven integers with `as Float` through field chains, fields of loop or traversal items and lists returned by calls.
+- See [verification](versions/007-statement-boundaries/verification.md) for editor, worker and native results.
+
+### 2026-12-28 — 006 Immutable let and mutable var
+
+- Declare a mutable local with the reserved keyword `var`. Keep `let`, parameters and iteration variables immutable.
+- Warn when a mutable local has no assignments. Resolve nested writes to the nearest binding.
+- Show a local declaration's type on hover and offer checked edits from `let` to `var` for reassignment and from `var` to `let` for unwritten locals.
+- See [verification](versions/006-visible-mutation/verification.md) for editor and recovery evidence.
+
+### 2026-12-28 — 005 Typed functions and ordered defaults
+
+- Bind positional and named arguments to required slots, including a required slot after a default.
+- Evaluate supplied arguments in source order and omitted defaults in declaration order. Preserve progress across suspension.
+- Check declared function results and exact numeric tags at typed destinations. Use a Float literal or an explicit conversion for a Float slot.
+- Warn once per resolved call with repeated positional parameter types and suggest labels in source order.
+- See [verification](versions/005-function-contracts/verification.md) for host evidence and checkpoint compatibility.
+
 ### 2026-12-28 — 004 Located diagnostics across hosts
 
 - Locate static and runtime diagnostics at the relevant expression. Include type information, related locations and numeric guidance.

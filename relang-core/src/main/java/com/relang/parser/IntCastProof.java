@@ -8,8 +8,10 @@ import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * An Int annotation alone is insufficient until implicit returns and dynamic inputs are checked.
@@ -20,6 +22,11 @@ final class IntCastProof {
     private final Map<ExprIdContext, SourceRange> reads = new IdentityHashMap<>();
     private final Map<SourceRange, Set<ExprContext>> writes = new HashMap<>();
     private final Map<SourceRange, ExprContext> collections = new HashMap<>();
+    private final Map<String, List<ExprContext>> returns = new HashMap<>();
+
+    void returns(String function, List<ExprContext> results) {
+        returns.put(function, List.copyOf(results));
+    }
 
     void elements(SourceRange item, ExprContext receiver) {
         collections.put(item, receiver);
@@ -33,13 +40,25 @@ final class IntCastProof {
         if (declaration != null) writes.computeIfAbsent(declaration, ignored -> new HashSet<>()).add(value);
     }
 
-    // A projected read asks about a field or each element, not the container itself.
-    private record Input(ExprContext expr, ExprFieldAccessContext field, boolean elements) {
-        Input(ExprContext expr) { this(expr, null, false); }
-        Input from(ExprContext origin) { return new Input(origin, field, elements); }
+    // Trace projections back to their source, consuming them in order at constructors and lists.
+    // A field access selects a record field and a loop or predicate binding selects each element.
+    private record Projection(ExprContext site, Projection next) {
+        boolean contains(ExprContext expression) {
+            for (var step = this; step != null; step = step.next) {
+                if (step.site == expression) return true;
+            }
+            return false;
+        }
     }
 
-    boolean proven(ExprContext operand, Map<ParserRuleContext, ReLangType> types) {
+    private record Input(ExprContext expr, Projection projection) {
+        Input(ExprContext expr) { this(expr, null); }
+        Input from(ExprContext origin) { return new Input(origin, projection); }
+        Input project(ExprContext origin) { return new Input(origin, new Projection(expr, projection)); }
+    }
+
+    boolean proven(ExprContext operand, Map<ParserRuleContext, ReLangType> types,
+                   Function<ParserRuleContext, List<ExprContext>> branchResults) {
         var pending = new ArrayDeque<Input>();
         var seen = new HashSet<Input>();
         pending.push(new Input(operand));
@@ -47,7 +66,10 @@ final class IntCastProof {
             var input = pending.pop();
             if (!seen.add(input)) continue;
             var expr = input.expr();
-            boolean scalar = input.field() == null && !input.elements();
+            var projection = input.projection();
+            boolean scalar = projection == null;
+            // A recursive call can keep adding the same projection without ever consuming it.
+            if (!scalar && projection.contains(expr)) return false;
             if (scalar && !(types.get(expr) instanceof ReLangType.IntType)) return false;
             switch (expr) {
                 case ExprIntContext ignored when scalar -> {}
@@ -56,28 +78,33 @@ final class IntCastProof {
                     if (declaration == null) return false;
                     var receiver = collections.get(declaration);
                     if (receiver != null) {
-                        if (!scalar) return false;
-                        pending.push(new Input(receiver, null, true));
+                        pending.push(input.project(receiver));
                     }
                     for (var write : writes.getOrDefault(declaration, Set.of())) pending.push(input.from(write));
                 }
                 case ExprNegateContext negate when scalar -> pending.push(new Input(negate.expr()));
+                case ExprCallContext call -> {
+                    var results = returns.get(call.ID().getText());
+                    if (results == null || results.isEmpty()) return false;
+                    for (var result : results) pending.push(input.from(result));
+                }
                 case ExprBinaryContext binary when scalar -> {
                     pending.push(new Input(binary.left));
                     pending.push(new Input(binary.right));
                 }
-                case ExprFieldAccessContext field when scalar -> pending.push(new Input(field.expr(), field, false));
-                case ExprConstructContext record when input.field() != null -> {
+                case ExprFieldAccessContext field -> pending.push(input.project(field.expr()));
+                case ExprConstructContext record when !scalar && projection.site() instanceof ExprFieldAccessContext access -> {
                     for (var field : record.fieldInit()) {
-                        if (field.ID().getText().equals(input.field().ID().getText())) pending.push(new Input(field.expr()));
+                        if (field.ID().getText().equals(access.ID().getText())) {
+                            pending.push(new Input(field.expr(), projection.next()));
+                        }
                     }
                 }
-                case ExprListContext list when input.elements() -> {
-                    for (var item : list.expr()) pending.push(new Input(item));
+                case ExprListContext list when !scalar && projection.site() instanceof ExprIdContext -> {
+                    for (var item : list.expr()) pending.push(new Input(item, projection.next()));
                 }
                 default -> {
-                    // In particular a function's declared result may not match its implicit return.
-                    var branches = ReLangTypeChecker.branchResults(expr);
+                    var branches = branchResults.apply(expr);
                     if (branches.isEmpty()) return false;
                     for (var branch : branches) pending.push(input.from(branch));
                 }

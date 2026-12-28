@@ -39,16 +39,10 @@ public sealed interface ReLangType
         if (this.equals(target)) return true;
         if (this instanceof ListType a && target instanceof ListType b) return a.element().isAssignableTo(b.element(), variantOf);
         if (this instanceof UnknownType || target instanceof UnknownType) return true;
-        if (this instanceof UnionType union && containsAbsence()) {
+        if (this instanceof UnionType union) {
             return union.alternatives().stream().allMatch(t -> t.isAssignableTo(target, variantOf));
         }
-        // Implicit widening: Int is assignable to Float
-        if (this instanceof IntType && target instanceof FloatType) return true;
         if (target instanceof OptionalType opt) {
-            // Preserve the concrete alternatives for explicit unions. Resolve family
-            // membership only when checking against an optional nominal slot.
-            if (unwrapOptional() instanceof UserType(var variant) && opt.inner() instanceof UserType(var family)
-                    && variantOf.test(variant, family)) return true;
             return this instanceof NoneType || unwrapOptional().isAssignableTo(opt.inner(), variantOf);
         }
         // T is assignable to T | U (union contains T)
@@ -56,10 +50,10 @@ public sealed interface ReLangType
             if (this instanceof OptionalType opt) {
                 return opt.inner().isAssignableTo(target, variantOf) && NoneType.INSTANCE.isAssignableTo(target, variantOf);
             }
-            if (this instanceof UserType(var variant) && union.alternatives().contains(NoneType.INSTANCE)
-                    && union.alternatives().stream().anyMatch(t -> t instanceof UserType(var family)
-                            && variantOf.test(variant, family))) return true;
             return union.alternatives().stream().anyMatch(t -> this.isAssignableTo(t, variantOf));
+        }
+        if (this instanceof UserType(var variant) && target instanceof UserType(var family)) {
+            return variantOf.test(variant, family);
         }
         // Product A & B is assignable to Product A & B if components match pairwise
         if (this instanceof ProductType thisProd && target instanceof ProductType targetProd) {

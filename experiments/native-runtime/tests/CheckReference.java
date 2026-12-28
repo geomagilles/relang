@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.Strictness;
 import com.google.protobuf.TextFormat;
 import com.relang.bytecode.StepProgram;
+import com.relang.diagnostics.ReLangDiagnostic;
 import com.relang.nodes.ReLangDuration;
 import com.relang.parser.ReLangTypeCheckException;
 import com.relang.proto.ResumableStateProtos.LocalValue;
@@ -17,12 +18,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 /** Run the public CLI in a new JVM after each commit and compare its state to the JVM step API. */
 public record CheckReference(Path store, String library) {
     private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
 
-    record Expected(String result, int suspensions) {}
+    record Expected(String result, int suspensions, List<JsonElement> warnings) {}
     record Scenario(List<Long> initial, List<List<Event>> orders) {}
     record Event(long deliver, List<Long> pending, Long result) {}
 
@@ -109,11 +111,36 @@ public record CheckReference(Path store, String library) {
         }
     }
 
+    private void rejectsWrongEchoReply(Path directory) throws Throwable {
+        var id = "queued-wrong-reply";
+        var before = cli(id, "start", directory.resolve("program.re").toString(), library);
+        var action = before.getCommands(0);
+        var wrong = Completion.newBuilder().setOperationId(action.getOperationId())
+                .setValue(LocalValue.newBuilder().setDoubleValue(7.5)).build();
+        try (var host = new WorkflowRunner(store)) {
+            try {
+                host.completeLocal(id, wrong, 0);
+                throw new AssertionError("Wrong echo reply reached the next command");
+            } catch (Runner.Rejection expected) {
+                check(expected.code == -4 && expected.getMessage().contains("Int | Failure, got Float"), expected);
+                check(before.equals(host.read(id).response()), "Rejected reply changed the committed state or outbox");
+            }
+        }
+        pending(cli(id, "next", action.getOperationId()), List.of(5L, 700L));
+    }
+
     private void fixture(String name, LocalValue.ValueCase type) throws Exception {
         var directory = Path.of("../../conformance", name);
         var expected = read(directory.resolve("expected.json"), Expected.class);
+        var source = directory.resolve("program.re");
+        if (expected.warnings() != null) {
+            check(expected.warnings().isEmpty(), expected);
+            var warnings = new ArrayList<ReLangDiagnostic>();
+            StepProgram.compile(Files.readString(source), warnings::add);
+            check(warnings.isEmpty(), warnings);
+        }
         var id = name.replace('/', '-');
-        var current = cli(id, "start", directory.resolve("program.re").toString(), library);
+        var current = cli(id, "start", source.toString(), library);
         check(expected.suspensions() >= 0, expected);
         for (int i = 0; i < expected.suspensions(); i++) {
             check(current.getState().hasCheckpoint() && current.getCommandsCount() == 0, current);
@@ -128,6 +155,10 @@ public record CheckReference(Path store, String library) {
                 yield Double.toString(result.getDoubleValue());
             }
             case STRING_VALUE -> result.getStringValue();
+            case PRODUCT_VALUE -> result.getProductValue().getComponentsList().stream().map(component -> {
+                check(component.hasDoubleValue(), component);
+                return Double.toString(component.getDoubleValue());
+            }).collect(Collectors.joining(" & ", "(", ")"));
             case DURATION_MILLIS -> {
                 check(result.getDurationMillis() == 600_000L, current);
                 yield new ReLangDuration(result.getDurationMillis()).toString();
@@ -219,11 +250,16 @@ public record CheckReference(Path store, String library) {
     public static void main(String[] args) throws Throwable {
         var host = new CheckReference(Files.createTempDirectory(Path.of("build"), "reference-"),
                 Path.of(args[0], System.mapLibraryName("relang")).toString());
-        host.queued(Path.of("../../conformance/events/queued"));
+        var queued = Path.of("../../conformance/events/queued");
+        host.queued(queued);
+        host.rejectsWrongEchoReply(queued);
         host.locatedDiagnostics();
         host.boundaries();
         host.fixture("durability/nested", LocalValue.ValueCase.LONG_VALUE);
         host.fixture("durability/int-to-float", LocalValue.ValueCase.STRING_VALUE);
+        host.fixture("durability/function-float", LocalValue.ValueCase.PRODUCT_VALUE);
+        host.fixture("durability/list-loop", LocalValue.ValueCase.LONG_VALUE);
+        host.fixture("functions/sparse-default-recovery", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("primitives/int-to-float", LocalValue.ValueCase.DOUBLE_VALUE);
         host.fixture("primitives/minimum", LocalValue.ValueCase.LONG_VALUE);
         host.fixture("primitives/minutes-separated", LocalValue.ValueCase.DURATION_MILLIS);

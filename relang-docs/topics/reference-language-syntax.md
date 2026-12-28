@@ -16,8 +16,156 @@ scale(x: 21)
 // Result: 42
 ```
 
-Functions can have an expression body or a block with `return`. Calls can supply
-positional or named arguments. Use `let` for a binding and `=` to update it.
+## Lines and block results
+
+Start a call's opening parenthesis on the same line as the function name.
+A leading dot can continue a chain on the next line. The parser reads
+the longest expression allowed by these rules.
+
+A minus at the start of a new line begins a separate expression.
+In this script the last expression negates `2`.
+
+```relang
+7
+-2
+// Result: -2
+```
+
+For subtraction across lines, put the minus after the left operand.
+This rule also applies inside parentheses, lists, call arguments, record
+fields and collection predicates.
+A leading minus starts another expression, so the following grouping
+produces a syntax error.
+
+```relang
+let difference = (7
+    -2);
+difference
+// Error: RL1001
+```
+
+Move the minus to the end of the first line.
+
+```relang
+(7 -
+    2)
+// Result: 5
+```
+
+A block or script that reaches its end yields its final expression.
+An empty block or one ending in a declaration, assignment, loop or
+`if` without `else` yields `unit`. Use both branches when an `if`
+must supply a value. End a block with a read of a local to yield its value.
+
+```relang
+fn amount(): Int {
+    let n = 7;
+    n
+}
+amount()
+// Result: 7
+```
+
+```relang
+fn amount(): Int { let n = 7 }
+amount()
+// Error: RL2001
+```
+
+Start a return value on the same line as `return`. A bare `return` exits
+the function with `unit`. The next line is a separate statement.
+
+```relang
+fn stop(): Unit {
+    return
+    7
+}
+stop()
+// Result: unit
+```
+
+## Local bindings
+
+Declare a name with `let` to keep its value fixed or with `var` to allow
+reassignment. The keyword `var` cannot be used as an identifier.
+Both declarations require an initializer. An assignment
+must match the declared or inferred type. For example, a `Float` variable
+accepts `2.0` or `2 as Float`. Assigning `2` produces `RL2001`.
+
+```relang
+var price: Float = 1.5;
+price = 2 as Float;
+price
+// Result: 2.0
+```
+
+An assignment updates the nearest binding of that name. A declaration
+in an inner block shadows the outer binding for the rest of the block.
+Here the inner `count` starts with the outer value. Only the copy changes.
+
+```relang
+let count = 10;
+let updated = if true {
+    var count = count;
+    count = count + 1;
+    count
+} else { 0 };
+"$count, $updated"
+// Result: 10, 11
+```
+
+Reassigning a `let` or a `for` iteration variable produces `RL2026`.
+Function parameters are also immutable. Assigning to one produces
+`RL2012`. To accumulate a result, declare a `var` outside the loop as in
+[operators and control flow](#operators-and-control-flow).
+
+```relang
+let count = 1;
+count = 2;
+// Error: RL2026
+```
+
+If no assignment targets a `var` after its declaration, the compiler
+warns with `RL2027` and execution can continue. Replace `var` with `let`
+in that case. An assignment in a conditional branch counts even when
+that branch does not run. A write to a shadowing variable counts only
+for that inner variable.
+
+## Functions and arguments
+
+Declare the type of each parameter. A function can use an expression body or a
+block. An explicit result type applies to both an explicit `return` and the
+result of a block that reaches its end. Omit the result type to infer it for a
+nonrecursive function. Function names are unique.
+
+A result annotation must include `Failure` when the function can propagate one
+through the current postfix `!` operator. For example, use `Int | Failure` when
+an integer result shares the return path with a propagated failure.
+
+Supply positional arguments first, then named arguments in any order. Each
+parameter can receive one argument. Only a declared default allows omission,
+including for parameters with optional types. An earlier parameter can have a
+default even when a later one is required.
+
+```relang
+fn add(base: Int = 1, amount: Int, extra: Int = base): Int = base + amount + extra;
+add(amount: 2)
+// Result: 4
+```
+
+The function evaluates supplied arguments once in the order written, then
+evaluates omitted defaults in parameter order. A default can read earlier
+parameters. This order also applies when an argument or default suspends.
+
+Two positional arguments with the same declared parameter type produce a
+warning. Name the later argument to clarify which parameter it supplies. If
+more positional arguments follow, name them too.
+
+```relang
+fn pick(left: Int, caption: String, right: Int): Int = left;
+pick(1, "example", right: 2)
+// Result: 1
+```
 
 ## Values and type notation
 
@@ -98,13 +246,45 @@ let rounded = original as Float;
 // Result: 9007199254740993 and 9007199254740992.0
 ```
 
-This build only supports converting a proven `Int` to `Float`. An unsupported
-target or an operand whose type the checker cannot establish produces `RL2022`.
-This includes direct casts of unverified function results. The checker can
-follow a field from a record literal or a traversal item from a list of integers.
-It cannot yet prove a chain of field reads or a field of a traversal item.
-Some mixed arithmetic
-such as `5.0 / 2` still works in this interpreter.
+Use a `Float` literal or an explicit conversion for an initializer, assignment,
+argument, default, return, field or list element expected to hold a `Float`.
+For example, replace `let count: Float = 2` with `let count: Float = 2.0`.
+Mixed arithmetic such as `5.0 / 2` continues to work.
+
+This build requires static proof that the operand of `as Float` is an `Int`.
+An unsupported target or an operand without that proof produces `RL2022`.
+The checker can trace an integer through a chain of record fields.
+
+```relang
+type Item { quantity: Int }
+type Order { item: Item }
+let order = Order { item: Item { quantity: 3 } };
+order.item.quantity as Float
+// Result: 3.0
+```
+
+It can also trace the fields of list items in a `for` loop or a
+`find`, `any` or `all` predicate, including when a function supplies
+the list. It still needs static proof that the field holds an integer.
+
+```relang
+type Item { quantity: Int }
+fn items(): [Item] = [Item { quantity: 3 }]
+items().any { item -> item.quantity as Float > 2.5 }
+// Result: true
+```
+
+An `Int` annotation checks a dynamic reply at runtime. The conversion checker
+can still reject `n as Float` when the reply reaches `n` through a binding,
+parameter or function result. For a reply checked as `Int`, use mixed
+arithmetic to produce a `Float`. The same binary64 rounding limits apply.
+
+```relang
+let n: Int = await resolved(1);
+let f: Float = n * 1.0;
+f
+// Result: 1.0
+```
 
 ## Optional values
 
@@ -259,12 +439,52 @@ Use `if` and `else` to select a branch. Loops support `while`, `for`,
 `break` and `continue`. A range excludes the upper bound with `..` and includes it with `..=`.
 
 ```relang
-let total = 0;
+var total = 0;
 for i in 1..=4 {
     total = total + i;
 }
 total
 // Result: 10
+```
+
+A list loop evaluates its input once and visits each position in order.
+Each iteration gets a fresh immutable binding. A typed empty list skips the body.
+For example, declare `let xs: [Int] = [];` before using `for n in xs { n }`.
+If a nested list is empty, annotate the outer binding with the full
+nested type. The loop below visits both rows, including the empty one.
+
+```relang
+let rows: [[Int]] = [[1], []];
+var count = 0;
+for row in rows { count = count + 1 }
+count
+// Result: 2
+```
+
+Use `continue` to skip the rest of the current iteration or `break` to
+leave the innermost loop. Both produce `RL2017` outside a loop or
+when used inside a `find`, `any` or `all` predicate to reach an outer
+loop. This example attempts to break out of the loop from inside `any`.
+
+```relang
+for n in [1, 2] {
+    [1].any { if it == n { break; true } else { false } }
+}
+// Error: RL2017
+```
+
+Instead, test the result in the loop body with
+`if [1].any { it == n } { break }`.
+
+```relang
+var sum = 0;
+for n in [2, 0, 2, -1, 5] {
+    if n == 0 { continue }
+    if n < 0 { break }
+    sum = sum + n;
+}
+sum
+// Result: 4
 ```
 
 A `match` can compare a subject with expressions or `none`, or evaluate conditions
@@ -287,3 +507,18 @@ match count { 1 -> "single", _ -> "multiple" }
   with a timer. The core has no `retry` statement.
 - `checkpoint;` explicitly suspends in this implementation. See [checkpoint recovery](howto-suspend-resume.md).
 - `dispatch` belongs to the [step compiler](reference-native-builds.md).
+
+### Choosing a timer argument
+
+The checker selects `timer(Duration)` or `timer(Timestamp)` before execution.
+An untyped reply can produce `RL2024` even with the argument label `d:`.
+Bind a delay to a `Duration` or an absolute deadline to a `Timestamp` first.
+If two branches produce different timer argument types, call `timer` inside
+each branch so each call has one argument type.
+
+```relang
+let delay: Duration = await resolved(1ms);
+timer(delay);
+1
+// Result: 1
+```

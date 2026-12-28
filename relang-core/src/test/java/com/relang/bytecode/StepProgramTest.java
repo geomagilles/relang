@@ -9,8 +9,13 @@ import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
 import com.relang.proto.StepProtos.StepState;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 
@@ -89,13 +94,13 @@ class StepProgramTest {
     void rejectsAwaitablesInResultsAndActionArguments() {
         for (var source : List.of(
                 "dispatch(\"log\", 1);",
-                "let h = dispatch(\"log\", 1);",
+                "let h = dispatch(\"log\", 1); h;",
                 "1 & dispatch(\"log\", 1);",
                 "[dispatch(\"log\", 1)];",
                 "if (true) { dispatch(\"log\", 1); } else { 2; }",
                 "while (true) { return dispatch(\"log\", 1); } 3;",
                 "fn send() { return dispatch(\"log\", 1); } send();",
-                "type Job { reply: *Any } Job { reply: dispatch(\"log\", 1) };",
+                "type Job { reply: *Int } Job { reply: await resolved(dispatch(\"log\", 1)) };",
                 "let a = dispatch(\"a\", 1); dispatch(\"b\", a); 2;",
                 "let a = dispatch(\"a\", 1); for i in 0..2 { dispatch(\"b\", 1 & a); } 2;")) {
             var error = assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile(source), source);
@@ -105,6 +110,14 @@ class StepProgramTest {
                 () -> StepProgram.compile("let a = 1;\n  dispatch(\"log\", a);")).getErrors().getFirst();
         assertEquals(2, error.line());
         assertEquals(2, error.column());
+    }
+
+    @Test
+    void finalBindingKeepsItsCommandAndReturnsUnit() throws IOException {
+        var done = program("let h = dispatch(\"log\", 1);").step(START);
+        assertTrue(done.getState().getResult().getUnitValue());
+        assertEquals(1, done.getCommandsCount());
+        assertEquals(number(1), done.getCommands(0).getArgument());
     }
 
     @Test
@@ -209,6 +222,227 @@ class StepProgramTest {
                 .getState().getResult());
     }
 
+    @ParameterizedTest
+    @CsvSource({"mutable-slots, 2, 12", "list-loop, 4, 113"})
+    void restoresLocalsAndLoopStateWithoutCommands(String fixture, int checkpoints, long expected) throws IOException {
+        var source = Files.readString(Path.of("../conformance/durability", fixture, "program.re"));
+        var bytes = StepProgram.compile(source);
+        var response = StepProgram.load(bytes).step(START);
+        for (int i = 0; i < checkpoints; i++) {
+            assertTrue(response.getState().hasCheckpoint());
+            assertEquals(0, response.getCommandsCount());
+            var resume = StepRequest.newBuilder().setState(response.getState())
+                    .setResume(Continue.getDefaultInstance()).build();
+            response = StepResponse.parseFrom(StepProgram.load(bytes).step(resume.toByteArray()));
+        }
+        assertEquals(0, response.getCommandsCount());
+        assertEquals(number(expected), response.getState().getResult());
+    }
+
+    @Test
+    void duplicateItemsProduceIndependentCommandsAcrossRestarts() throws IOException {
+        var bytes = StepProgram.compile("""
+                var total = 0;
+                for x in [7, 7] {
+                    total = total + await dispatch("load", x);
+                }
+                total
+                """);
+        var first = StepProgram.load(bytes).step(START);
+        assertEquals(1, first.getCommandsCount());
+        var a = first.getCommands(0);
+        assertEquals(number(7), a.getArgument());
+        var next = StepProgram.load(bytes).step(reply(first.getState(), a.getOperationId(), number(40)));
+        assertEquals(1, next.getCommandsCount());
+        var b = next.getCommands(0);
+        assertEquals(number(7), b.getArgument());
+        assertNotEquals(a.getOperationId(), b.getOperationId());
+        var done = StepProgram.load(bytes).step(reply(next.getState(), b.getOperationId(), number(2)));
+        assertEquals(0, done.getCommandsCount());
+        assertEquals(number(42), done.getState().getResult());
+    }
+
+    @Test
+    void suspendedAssignmentKeepsTheOldValueUntilItsReply() throws IOException {
+        var bytes = StepProgram.compile("""
+                var total: Int = 2;
+                total = total + await dispatch("load", total);
+                total;
+                """);
+        var first = StepProgram.load(bytes).step(START);
+        assertEquals(1, first.getCommandsCount());
+        var command = first.getCommands(0);
+        assertEquals(number(2), command.getArgument());
+        var request = reply(first.getState(), command.getOperationId(), number(40));
+        var done = StepResponse.parseFrom(StepProgram.load(bytes).step(request.toByteArray()));
+        assertEquals(0, done.getCommandsCount());
+        assertEquals(number(42), done.getState().getResult());
+    }
+
+    @Test
+    void resumesASuspendedFloatArgumentWithBothWireTagsIntact() throws IOException {
+        var source = Files.readString(Path.of("../conformance/durability/function-float/program.re"));
+        var bytes = StepProgram.compile(source);
+        var first = StepProgram.load(bytes).step(START);
+        assertTrue(first.getState().hasCheckpoint());
+        assertEquals(0, first.getCommandsCount());
+
+        var resume = StepRequest.newBuilder().setState(first.getState()).setResume(Continue.getDefaultInstance()).build();
+        var done = StepResponse.parseFrom(StepProgram.load(bytes).step(resume.toByteArray()));
+        assertEquals(0, done.getCommandsCount());
+        var components = done.getState().getResult().getProductValue().getComponentsList();
+        assertEquals(List.of(7.0, 2.0, 3.5).stream()
+                .map(value -> LocalValue.newBuilder().setDoubleValue(value).build()).toList(), components);
+    }
+
+    @Test
+    void rejectsWrongEchoArgumentBeforeCompilingAModule() throws IOException {
+        var source = Files.readString(Path.of("../conformance/events/queued/program.re"));
+        var echo = assertThrows(ReLangTypeCheckException.class,
+                () -> StepProgram.compile(source.replace("echo(7)", "echo(7.0)"))).getErrors().getFirst();
+        assertEquals("RL2001", echo.code());
+        assertEquals("7.0", echo.sourceSnippet());
+    }
+
+    @Test
+    void rejectsWrongEchoReplyBeforeIssuingTheNextCommand() throws IOException {
+        var source = Files.readString(Path.of("../conformance/events/queued/program.re"));
+        var bytes = StepProgram.compile(source);
+        var program = StepProgram.load(bytes);
+        var first = program.step(START);
+        var a = first.getCommands(0);
+        var wrong = LocalValue.newBuilder().setDoubleValue(7.5).build();
+        var error = assertRejected(PROGRAM_FAILED, program, reply(first.getState(), a.getOperationId(), wrong));
+        assertTrue(error.getMessage().contains("Int | Failure, got Float"), error::getMessage);
+        assertTrue(error.getMessage().contains("module.re:5:33"), error::getMessage);
+
+        var recovered = StepProgram.load(bytes).step(reply(first.getState(), a.getOperationId(), a.getArgument()));
+        assertEquals(1, recovered.getCommandsCount());
+        assertEquals(number(700), recovered.getCommands(0).getArgument());
+        assertEquals(first.getCommands(1).getOperationId(), recovered.getState().getCheckpoint().getAwaitedHandleId());
+    }
+
+    @Test
+    void checksADynamicArgumentBeforeCallingAFunctionWithAFloatParameter() throws IOException {
+        var program = program("fn f(value: Float): Float = value; f(await pending());");
+        var first = program.step(START);
+        var id = first.getCommands(0).getOperationId();
+        var wrong = assertRejected(PROGRAM_FAILED, program, reply(first.getState(), id, number(7)));
+        assertTrue(wrong.getMessage().contains("Float, got Int"), wrong::getMessage);
+
+        var right = LocalValue.newBuilder().setDoubleValue(7.5).build();
+        var done = program.step(reply(first.getState(), id, right));
+        assertEquals(0, done.getCommandsCount());
+        assertEquals(right, done.getState().getResult());
+    }
+
+    @Test
+    void acceptsNoneWithoutAcceptingIntInAnOptionalFloatBinding() throws IOException {
+        var program = program("let amount: Float? = await pending(); amount;");
+        var first = program.step(START);
+        var id = first.getCommands(0).getOperationId();
+        assertRejected(PROGRAM_FAILED, program, reply(first.getState(), id, number(7)));
+
+        var none = LocalValue.newBuilder().setNoneValue(true).build();
+        assertEquals(none, program.step(reply(first.getState(), id, none)).getState().getResult());
+    }
+
+    @Test
+    void acceptsATypedHandleFromTheStepHostAndChecksItsAwaitedValue() throws IOException {
+        var program = program("let h: *Float = await resolved(dispatch(\"echo\", 1)); await h;");
+        var first = program.step(START);
+        var id = first.getCommands(0).getOperationId();
+        var wrong = assertRejected(PROGRAM_FAILED, program, reply(first.getState(), id, number(7)));
+        assertTrue(wrong.getMessage().contains("Float | Failure, got Int"), wrong::getMessage);
+
+        var value = LocalValue.newBuilder().setDoubleValue(7.5).build();
+        assertEquals(value, program.step(reply(first.getState(), id, value)).getState().getResult());
+    }
+
+    @Test
+    void checksDataFromATypedHandleAfterRestoringItsEarlyReply() throws IOException {
+        var bytes = StepProgram.compile("let h: *Float = await resolved(dispatch(\"echo\", 1)); checkpoint; h.data();");
+        var program = StepProgram.load(bytes);
+        var first = program.step(START);
+        var id = first.getCommands(0).getOperationId();
+        var resume = StepRequest.newBuilder().setResume(Continue.getDefaultInstance());
+        var pending = program.step(resume.setState(first.getState()).build());
+        assertTrue(pending.getState().getResult().getNoneValue());
+
+        var malformed = program.step(reply(first.getState(), id, number(7))).getState();
+        var error = assertRejected(PROGRAM_FAILED, StepProgram.load(bytes), resume.setState(malformed).build());
+        assertTrue(error.getMessage().contains("Float?, got Int"), error::getMessage);
+
+        var value = LocalValue.newBuilder().setDoubleValue(7.5).build();
+        var accepted = program.step(reply(first.getState(), id, value)).getState();
+        assertEquals(value, StepProgram.load(bytes).step(resume.setState(accepted).build()).getState().getResult());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "fn read(): Int = await dispatch(\"echo\", 7); let value = read();",
+            "fn read(): Int { return await dispatch(\"echo\", 7); } let value = read();",
+            "fn read(): Int { await dispatch(\"echo\", 7); } let value = read();",
+            "fn read(): Int { let n: Int = await dispatch(\"echo\", 7); n } let value = read();",
+            "type Box { data: Int } let value = Box { data: await dispatch(\"echo\", 7) };",
+            "let value: [Int] = [await dispatch(\"echo\", 7)];",
+            "let value: Int & Bool = (await dispatch(\"echo\", 7)) & true;",
+            "let value: Int | String = await dispatch(\"echo\", 7);",
+            "let value: Float | Bool = await dispatch(\"echo\", 7);"
+    })
+    void checksDynamicReturnsRecordFieldsAndCompoundSlots(String binding) throws IOException {
+        var program = program(binding + " dispatch(\"next\", value); unit;");
+        var before = program.step(START);
+        var id = before.getCommands(0).getOperationId();
+        var wrong = LocalValue.newBuilder().setStringValue("wrong").build();
+        if (binding.contains("Int | String")) wrong = LocalValue.newBuilder().setDoubleValue(7.5).build();
+        if (binding.contains("Float | Bool")) wrong = number(7);
+        var rejected = assertRejected(PROGRAM_FAILED, program, reply(before.getState(), id, wrong));
+        assertTrue(rejected.getMessage().contains("A typed binding requires"), rejected::getMessage);
+
+        var valid = binding.contains("Float | Bool") ? LocalValue.newBuilder().setDoubleValue(7.5).build() : number(7);
+        var after = program.step(reply(before.getState(), id, valid));
+        assertEquals(1, after.getCommandsCount());
+        assertEquals("next", after.getCommands(0).getAction());
+    }
+
+    @Test
+    void checksDynamicFailurePropagatedFromAFunction() throws IOException {
+        var failure = LocalValue.newBuilder().setFailureMessage("unavailable").build();
+        var source = "fn read(): %s { (await dispatch(\"echo\", 7))!; 42; } read();";
+        var required = program(source.formatted("Int"));
+        var first = required.step(START);
+        var id = first.getCommands(0).getOperationId();
+        var error = assertRejected(PROGRAM_FAILED, required, reply(first.getState(), id, failure));
+        assertTrue(error.getMessage().contains("Int, got Failure"), error::getMessage);
+        assertEquals(number(42), required.step(reply(first.getState(), id, number(7))).getState().getResult());
+
+        var fallible = program(source.formatted("Int | Failure"));
+        var initial = fallible.step(START);
+        var allowed = fallible.step(reply(initial.getState(), initial.getCommands(0).getOperationId(), failure));
+        assertEquals(failure, allowed.getState().getResult());
+    }
+
+    @Test
+    void exitsOnFailedEchoReplyBeforeWaitingForTheThirdCommand() throws IOException {
+        var source = Files.readString(Path.of("../conformance/events/queued/program.re"));
+        var bytes = StepProgram.compile(source);
+        var program = StepProgram.load(bytes);
+        var first = program.step(START);
+        assertEquals(2, first.getCommandsCount());
+        var a = first.getCommands(0);
+        var b = first.getCommands(1);
+        var second = program.step(reply(first.getState(), a.getOperationId(), a.getArgument()));
+        assertEquals(1, second.getCommandsCount());
+        assertEquals(number(700), second.getCommands(0).getArgument());
+        assertEquals(b.getOperationId(), second.getState().getCheckpoint().getAwaitedHandleId());
+
+        var failure = LocalValue.newBuilder().setFailureMessage("unavailable").build();
+        var done = StepProgram.load(bytes).step(reply(second.getState(), b.getOperationId(), failure));
+        assertEquals(failure, done.getState().getResult());
+        assertEquals(0, done.getCommandsCount());
+    }
+
     @Test
     void earlyCompletionDoesNotConsumeManualCheckpoint() throws IOException {
         var program = program("""
@@ -305,7 +539,7 @@ class StepProgramTest {
     @Test
     void failedActionsStayReadableInAnnotatedBindings() throws IOException {
         var program = program("""
-                let n: Int = await dispatch("A", 1);
+                let n: Int | Failure = await dispatch("A", 1);
                 let m = await dispatch("B", 2);
                 3;
                 """);
@@ -329,7 +563,7 @@ class StepProgramTest {
     @Test
     void repeatedEventsRetainOnlyTheLiveOperation() throws IOException {
         var program = program("""
-                let n = 0;
+                var n = 0;
                 while (n < 1001) { n = n + await dispatch("next", n); }
                 n;
                 """);

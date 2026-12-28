@@ -107,7 +107,7 @@ public class CheckGraph {
             """, new long[]{7, 9}, new int[]{2, 2}, 16);
         // A handle stops being a root when its declaring block ends.
         run("""
-            let t = 0;
+            var t = 0;
             if (t == 0) { let h = pending(); t = await h; }
             t + await pending();
             """, new long[]{3, 7}, new int[]{1, 1}, 10);
@@ -117,7 +117,7 @@ public class CheckGraph {
         Arrays.fill(replies, 1L);
         Arrays.fill(counts, 1);
         run("""
-            let total = 0;
+            var total = 0;
             while (total < 1001) { total = total + await pending(); }
             total;
             """, replies, counts, 1001);

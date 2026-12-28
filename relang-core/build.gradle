@@ -44,6 +44,10 @@ sourceSets.test.antlr.srcDirs = [rootProject.file('specs/v0.1')]
 tasks.withType(Test).configureEach {
     inputs.files(rootProject.fileTree('specs/v0.1') { include '*.md' })
     inputs.file(rootProject.file('conformance/durability/interpolation/program.re'))
+    inputs.file(rootProject.file('conformance/durability/function-float/program.re'))
+    inputs.file(rootProject.file('conformance/durability/list-loop/program.re'))
+    inputs.file(rootProject.file('conformance/durability/mutable-slots/program.re'))
+    inputs.file(rootProject.file('conformance/events/queued/program.re'))
     // The durability tests launch a standalone process for each checkpoint.
     doFirst {
         systemProperty 'relang.test.classpath', classpath.asPath

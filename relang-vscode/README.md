@@ -9,6 +9,14 @@ Review the guidance before choosing values or numeric conversions. For
 `let n = 1;;`, Quick Fix can remove the duplicate final semicolon after
 the server checks the corrected program.
 
+If you reassign a local declared with `let`, review the `RL2026`
+diagnostic. When you intend to change the value, Quick Fix can replace
+`let` with `var` at its declaration. Hover over the declaration name to
+check its type. One edit covers every write to the same binding.
+A `var` that is never reassigned produces warning `RL2027`. Use Quick Fix
+to change it to `let`. The server checks the corrected program for errors
+before offering either edit.
+
 ## Installing the extension
 
 Use Node.js 24 and npm. From the repository root, run
@@ -33,7 +41,7 @@ Changing either setting restarts or stops the client.
 **ReLang: Show Version** displays the extension version.
 
 Try `let n: Int = "oops";` and replace the string with `42`.
-The type error should disappear. The server currently offers no completion, hover or navigation.
+The type error should disappear. Hover is available on local declaration names in valid documents. Completion and navigation remain unavailable.
 
 ## Verification
 

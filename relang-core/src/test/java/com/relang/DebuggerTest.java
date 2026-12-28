@@ -98,7 +98,7 @@ class DebuggerTest {
     @Test
     void showsTheUpdatedLoopVariableAfterRestoringCompactedLocals() throws Exception {
         var source = Source.newBuilder("relang", """
-                let n = 0;
+                var n = 0;
                 while n < 2 {
                     n = n + 1;
                     let x = n * 10 + 1;

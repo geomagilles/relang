@@ -199,7 +199,7 @@ public class NativeInterpreterTest {
         var program = tempDir.resolve("approval.re");
         Files.writeString(program, """
                 signal Approval { amount: Int }
-                fn approve(n: Int): Int {
+                fn approve(n: Int): Int | Failure {
                     let t = timer(at: now());
                     let approval = receive<Approval>();
                     let answer = (await approval)!;
@@ -257,7 +257,7 @@ public class NativeInterpreterTest {
     void testInlineProgram(@TempDir Path tempDir) throws Exception {
         // Create a temporary program file
         var program = tempDir.resolve("inline.re");
-        Files.writeString(program, "let x = 42;");
+        Files.writeString(program, "let x = 42; x");
 
         var result = runRelang(program);
 
@@ -273,6 +273,7 @@ public class NativeInterpreterTest {
                 let b = a * 2;
                 let c = b - 3;
                 let result = c / 3;
+                result
                 """);
 
         var result = runRelang(program);
@@ -286,13 +287,14 @@ public class NativeInterpreterTest {
     void testWhileLoop(@TempDir Path tempDir) throws Exception {
         var program = tempDir.resolve("loop.re");
         Files.writeString(program, """
-                let sum = 0;
-                let i = 1;
+                var sum = 0;
+                var i = 1;
                 while (i < 6) {
                     sum = sum + i;
                     i = i + 1;
                 }
                 let result = sum;
+                result
                 """);
 
         var result = runRelang(program);
@@ -307,12 +309,13 @@ public class NativeInterpreterTest {
         var program = tempDir.resolve("conditional.re");
         Files.writeString(program, """
                 let x = 10;
-                let result = 0;
+                var result = 0;
                 if (x < 5) {
                     result = 1;
                 } else {
                     result = 2;
                 }
+                result
                 """);
 
         var result = runRelang(program);
@@ -329,6 +332,7 @@ public class NativeInterpreterTest {
                     return n * 2;
                 }
                 let result = double(21);
+                result
                 """);
 
         var result = runRelang(program);
@@ -349,6 +353,7 @@ public class NativeInterpreterTest {
                     }
                 }
                 let result = factorial(5);
+                result
                 """);
 
         var result = runRelang(program);

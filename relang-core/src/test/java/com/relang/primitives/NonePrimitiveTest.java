@@ -173,7 +173,7 @@ public class NonePrimitiveTest {
         @DisplayName("none passed through variable reassignment")
         void testNoneReassign() {
             var src = """
-                let x: Int? = 42;
+                var x: Int? = 42;
                 x = none;
                 x;
             """;

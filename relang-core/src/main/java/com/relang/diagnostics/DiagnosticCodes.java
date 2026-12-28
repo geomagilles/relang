@@ -39,6 +39,11 @@ public final class DiagnosticCodes {
     public static final DiagnosticCode TYPE_INVALID_DECLARATION = new DiagnosticCode("RL2020", DiagnosticCategory.TYPE, "Invalid declaration");
     public static final DiagnosticCode TYPE_LITERAL_OUT_OF_RANGE = new DiagnosticCode("RL2021", DiagnosticCategory.TYPE, "Literal out of range");
     public static final DiagnosticCode TYPE_INVALID_CAST = new DiagnosticCode("RL2022", DiagnosticCategory.TYPE, "Invalid conversion");
+    public static final DiagnosticCode TYPE_REPEATED_POSITIONAL_TYPES = new DiagnosticCode("RL2023", DiagnosticCategory.TYPE, "Repeated positional parameter types");
+    public static final DiagnosticCode TYPE_NO_MATCHING_SIGNATURE = new DiagnosticCode("RL2024", DiagnosticCategory.TYPE, "No matching function signature");
+    public static final DiagnosticCode TYPE_AMBIGUOUS_CALL = new DiagnosticCode("RL2025", DiagnosticCategory.TYPE, "Ambiguous function call");
+    public static final DiagnosticCode TYPE_IMMUTABLE_BINDING = new DiagnosticCode("RL2026", DiagnosticCategory.TYPE, "Immutable binding reassignment");
+    public static final DiagnosticCode TYPE_NEVER_REASSIGNED = new DiagnosticCode("RL2027", DiagnosticCategory.TYPE, "Mutable binding never reassigned");
 
     // RL3xxx: runtime diagnostics
     public static final DiagnosticCode RUNTIME_GENERIC = new DiagnosticCode("RL3000", DiagnosticCategory.RUNTIME, "Runtime error");
@@ -79,6 +84,11 @@ public final class DiagnosticCodes {
             TYPE_INVALID_DECLARATION,
             TYPE_LITERAL_OUT_OF_RANGE,
             TYPE_INVALID_CAST,
+            TYPE_REPEATED_POSITIONAL_TYPES,
+            TYPE_NO_MATCHING_SIGNATURE,
+            TYPE_AMBIGUOUS_CALL,
+            TYPE_IMMUTABLE_BINDING,
+            TYPE_NEVER_REASSIGNED,
             RUNTIME_GENERIC,
             RUNTIME_INVALID_OPERATION,
             RUNTIME_UNKNOWN_FUNCTION,

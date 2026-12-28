@@ -2,6 +2,7 @@ package com.relang.lsp;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.relang.diagnostics.CliDiagnosticRenderer;
@@ -43,6 +44,7 @@ class ReLangLspSessionTest {
             var caps = receive().getAsJsonObject("result").getAsJsonObject("capabilities");
             assertEquals(1, caps.getAsJsonObject("textDocumentSync").get("change").getAsInt());
             assertTrue(caps.get("codeActionProvider").getAsBoolean());
+            assertTrue(caps.get("hoverProvider").getAsBoolean());
             send("initialized", null, Map.of());
             send("textDocument/didOpen", null, Map.of("textDocument",
                     Map.of("uri", URI, "version", 1, "languageId", "relang", "text", "let n = 1")));
@@ -145,6 +147,30 @@ class ReLangLspSessionTest {
             assertTrue(diagnostics(24).isEmpty());
             assertTrue(actions(current).isEmpty());
 
+            var call = Files.readString(Path.of("../conformance/diagnostics/positional-types/program.re"));
+            change(25, call);
+            var warnings = diagnostics(25);
+            assertEquals(1, warnings.size(), warnings.toString());
+            var warning = warnings.getFirst();
+            assertEquals("RL2023", warning.get("code").getAsString());
+            assertEquals(2, warning.get("severity").getAsInt());
+            assertEquals(range(1, 0, 21), warning.get("range"));
+            var positions = warning.getAsJsonArray("relatedInformation");
+            assertEquals(2, positions.size());
+            assertEquals(range(1, 5, 1), positions.get(0).getAsJsonObject().getAsJsonObject("location").get("range"));
+            assertEquals(range(1, 13, 1), positions.get(1).getAsJsonObject().getAsJsonObject("location").get("range"));
+            assertTrue(warning.get("message").getAsString().contains("b: 2, more: true"));
+            assertTrue(actions(warning).isEmpty());
+            change(26, call.replace("2, true", "b: 2, more: true"));
+            assertTrue(diagnostics(26).isEmpty());
+            change(27, call.replace("2, true", "false, true"));
+            var errors = diagnostics(27);
+            assertEquals(1, errors.size());
+            assertEquals("RL2001", errors.getFirst().get("code").getAsString());
+
+            checkBindings(prefix);
+            checkStatements(prefix);
+
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -153,6 +179,89 @@ class ReLangLspSessionTest {
             send("exit", null, Map.of());
             server.get(5, TimeUnit.SECONDS);
         }
+    }
+
+    private void checkBindings(String prefix) throws IOException {
+        var source = prefix + Files.readString(Path.of("../relang-textmate/test/bindings.re")).strip();
+        var keyword = source.indexOf("var");
+        var name = source.indexOf("count");
+        var write = source.indexOf("count", name + 1);
+        change(28, "var count = ");
+        assertTrue(diagnostics(28).getFirst().get("code").getAsString().startsWith("RL1"));
+        assertTrue(hover(4).isJsonNull());
+
+        change(29, source.replace("var", "let"));
+        var immutable = diagnostics(29).getFirst();
+        assertEquals("RL2026", immutable.get("code").getAsString());
+        assertEquals(range(0, write, 5), immutable.get("range"));
+        var related = immutable.getAsJsonArray("relatedInformation").get(0).getAsJsonObject();
+        assertEquals(range(0, name, 5), related.getAsJsonObject("location").get("range"));
+        var actions = actions(immutable);
+        assertEquals(1, actions.size());
+        var action = actions.get(0).getAsJsonObject();
+        assertEquals("Change 'let' to 'var'", action.get("title").getAsString());
+        var changes = action.getAsJsonObject("edit").getAsJsonArray("documentChanges");
+        assertEquals(1, changes.size());
+        var change = changes.get(0).getAsJsonObject();
+        assertEquals(GSON.toJsonTree(Map.of("uri", URI, "version", 29)), change.get("textDocument"));
+        var edits = change.getAsJsonArray("edits");
+        assertEquals(1, edits.size());
+        assertEquals(GSON.toJsonTree(Map.of("range", range(0, keyword, 3), "newText", "var")), edits.get(0));
+
+        change(30, source);
+        assertTrue(diagnostics(30).isEmpty());
+        assertTrue(actions(immutable).isEmpty());
+        var count = hover(name + 1).getAsJsonObject();
+        assertEquals(range(0, name, 5), count.get("range"));
+        assertEquals("var count: Int", count.getAsJsonObject("contents").get("value").getAsString());
+        assertEquals("let step: Int", hover(source.indexOf("step")).getAsJsonObject()
+                .getAsJsonObject("contents").get("value").getAsString());
+        assertTrue(hover(name + 5).isJsonNull());
+
+        change(31, source.substring(0, write));
+        var warning = diagnostics(31).getFirst();
+        assertEquals("RL2027", warning.get("code").getAsString());
+        assertEquals(2, warning.get("severity").getAsInt());
+        assertEquals(range(0, name, 5), warning.get("range"));
+        var warningActions = actions(warning);
+        assertEquals(1, warningActions.size());
+        var warningAction = warningActions.get(0).getAsJsonObject();
+        assertEquals("Change 'var' to 'let'", warningAction.get("title").getAsString());
+        var correction = warningAction.getAsJsonObject("edit").getAsJsonArray("documentChanges").get(0).getAsJsonObject();
+        assertEquals(GSON.toJsonTree(Map.of("uri", URI, "version", 31)), correction.get("textDocument"));
+        assertEquals(GSON.toJsonTree(java.util.List.of(Map.of("range", range(0, keyword, 3), "newText", "let"))),
+                correction.get("edits"));
+        change(32, source.substring(0, write).replace("var", "let"));
+        assertTrue(diagnostics(32).isEmpty());
+        assertTrue(actions(warning).isEmpty());
+    }
+
+    private void checkStatements(String prefix) throws IOException {
+        var source = Files.readString(Path.of("../relang-textmate/test/statements.re")).strip();
+        change(33, "for item in [1, 2] {");
+        assertTrue(diagnostics(33).getFirst().get("code").getAsString().startsWith("RL1"));
+        change(34, prefix + "break");
+        assertError(34, "RL2017", prefix.length(), 5);
+        change(35, source);
+        assertTrue(diagnostics(35).isEmpty());
+        assertEquals("let answer: Int", hover(source.indexOf("answer")).getAsJsonObject()
+                .getAsJsonObject("contents").get("value").getAsString());
+
+        change(36, "fn stop(): Int { return\r\n7 } stop()");
+        assertEquals("RL2001", diagnostics(36).getFirst().get("code").getAsString());
+        change(37, "fn stop(): Int { return 7 } stop()");
+        assertTrue(diagnostics(37).isEmpty());
+        var declaration = "fn stop() { let x = 7 } let result = stop(); result";
+        change(38, declaration);
+        assertTrue(diagnostics(38).isEmpty());
+        assertEquals("let result: Unit", hover(declaration.indexOf("result")).getAsJsonObject()
+                .getAsJsonObject("contents").get("value").getAsString());
+    }
+
+    private JsonElement hover(int column) throws IOException {
+        send("textDocument/hover", 4, Map.of("textDocument", Map.of("uri", URI),
+                "position", Map.of("line", 0, "character", column)));
+        return receive().get("result");
     }
 
     private JsonArray actions(JsonObject diagnostic) throws IOException {

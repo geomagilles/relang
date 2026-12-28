@@ -1,7 +1,7 @@
 # Implementation roadmap
 
-**Next** [005 — Typed functions and ordered defaults](versions/005-function-contracts/README.md).
-Verified through [004](versions/004-diagnostic-locations/verification.md). No feature is active.
+**Next** [008 — Run a named module function](versions/008-module-entry/README.md).
+Verified through [007](versions/007-statement-boundaries/verification.md). No feature is active.
 Use the [current language](LANGUAGE.md) for what runs today and the
 [target register](COMPLIANCE.md#target-coverage) for the gaps behind this sequence.
 
@@ -55,9 +55,9 @@ Run a named entry, resolve its imports and recover the same execution after a cr
 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| 005 | [Typed functions and ordered defaults](versions/005-function-contracts/README.md) | [§5.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#51-named-functions) | 002, 004 | Not started | [Plan](versions/005-function-contracts/plan.md) | [Record](versions/005-function-contracts/verification.md) |
-| 006 | [Immutable let and mutable var](versions/006-visible-mutation/README.md) | [§5.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#51-named-functions) | 005 | Not started | [Plan](versions/006-visible-mutation/plan.md) | [Record](versions/006-visible-mutation/verification.md) |
-| 007 | [Lines, blocks and loop control](versions/007-statement-boundaries/README.md) | [§10.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#101-statement-and-brace-boundaries) | 006 | Not started | [Plan](versions/007-statement-boundaries/plan.md) | [Record](versions/007-statement-boundaries/verification.md) |
+| 005 | [Typed functions and ordered defaults](versions/005-function-contracts/README.md) | [§5.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#51-named-functions) | 002, 004 | Done | [Plan](versions/005-function-contracts/plan.md) | [Record](versions/005-function-contracts/verification.md) |
+| 006 | [Immutable let and mutable var](versions/006-visible-mutation/README.md) | [§5.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#51-named-functions) | 005 | Done | [Plan](versions/006-visible-mutation/plan.md) | [Record](versions/006-visible-mutation/verification.md) |
+| 007 | [Lines, blocks and loop control](versions/007-statement-boundaries/README.md) | [§10.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#101-statement-and-brace-boundaries) | 006 | Done | [Plan](versions/007-statement-boundaries/plan.md) | [Record](versions/007-statement-boundaries/verification.md) |
 | 008 | [Run a named module function](versions/008-module-entry/README.md) | [§5.3](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#53-modules) | 001, 003, 007 | Not started | [Plan](versions/008-module-entry/plan.md) | [Record](versions/008-module-entry/verification.md) |
 | 009 | [Imports, visibility and re-exports](versions/009-module-graph/README.md) | [§5.3](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#53-modules) | 008 | Not started | [Plan](versions/009-module-graph/plan.md) | [Record](versions/009-module-graph/verification.md) |
 | 010 | [Resume the matching build](versions/010-build-identity/README.md) | [§3.4](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#34-code-and-snapshot-compatibility) | 009 | Not started | [Plan](versions/010-build-identity/plan.md) | [Record](versions/010-build-identity/verification.md) |
