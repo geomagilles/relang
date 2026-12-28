@@ -173,7 +173,7 @@ class Examples(unittest.TestCase):
             self.assertIsNone(command["acknowledgedAt"])
 
     def test_action_schema(self):
-        rfc = Path(__file__).with_name("003-arbitrary-integer-snapshots.md").read_text()
+        rfc = Path(__file__).with_name("007-arbitrary-integer-snapshots.md").read_text()
         action = rfc.split("Action   {", 1)[1].split("}", 1)[0]
         for field in ("intent:Ref", "resultContract:Ref", "deadline:millis?", "bindingId:string"):
             self.assertIn(field, action)

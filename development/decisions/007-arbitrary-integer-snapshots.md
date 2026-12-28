@@ -1,14 +1,27 @@
 # RFC 003 — Preserve exact integers and execution limits across recovery
 
-**Proposed · 2026-12-28 · [Increment 013](../versions/013-integer-panic/README.md)**
+**Accepted · 2026-12-28 · [Increment 013](../versions/013-integer-panic/README.md)**
 
 The [language at 3195b86](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#integer-snapshot-compatibility)
 §§3.4–3.5, 4.1, 4.3, 4.7 and [§9.3](../../specs/v0.1/relang-spec-v0.1-canonique.md#integer-resource-limits)
 and [ADR 10.6](../../specs/v0.1/design-decisions.md#adr-106--separate-integer-precision-from-time-bounds)
-govern this proposal. ADR approval leaves the wire design open.
+govern this decision. The maintainer accepted RFC 003 in PR #55.
 Under [policy 05](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md), require maintainer
 review before merging any implementation. Baseline for the contract amendments below
 is `6d438f1f8908b72c299d20b7d3f4650908c9481f`.
+
+## Applicability after increment 012
+
+This RFC is recorded as decision 007. Decision 003 already covers linked module
+bundles. The field numbers and format tags below refer to the reviewed baseline.
+They are **not available for direct implementation** on `specs` at `eaa43c6`.
+Decision 006 already uses worker version 2, SnapshotHeader fields 13–15,
+StepState field 6 and StepRequest fields 7–10. The current line uses step
+snapshot format 3, module tag /6 and runner tag /4. Earlier lines already used
+module /5 and runner /2. Preserve these identities and lifecycle fields.
+Before changing persistence in 013, review a wire allocation amendment against
+decisions 003–006 with fresh identifiers and compatibility evidence. Acceptance
+of this RFC does not authorize reassignment of existing fields or tags.
 
 ## Why gate even small snapshots?
 
@@ -547,8 +560,8 @@ On 2026-12-28 at baseline `6d438f1`, the following command passed 132 tests
 ./gradlew :relang-core:test --tests '*DurableWorkerTest' --tests '*GoldenRecoveryTest' --tests '*StepProgramTest'
 ```
 
-Run `python3 -B development/decisions/003_snapshot_examples.py` from the root.
-The seven [executable examples](003_snapshot_examples.py) passed. They check payload
+Run `python3 -B development/decisions/007_snapshot_examples.py` from the root.
+The seven [executable examples](007_snapshot_examples.py) passed. They check payload
 vectors, overlapping blockers, spawn inheritance, event order, outbox retention, step response alternatives, a model of bidirectional refusal and fresh processes reading the two sides
 of a file replacement for JSON and Protobuf operands. They simulate crash boundaries
 with a fixed delivery record. They do not exercise production v2 codecs, dispatch,

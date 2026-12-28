@@ -13,7 +13,7 @@ An implementation decision does not change the target language.
 
 ## Snapshot and runtime compatibility RFCs
 
-- [RFC 003 — Exact integer snapshots and resource limits](003-arbitrary-integer-snapshots.md) (proposed 2026-12-28)
+- [007 — RFC 003 — Exact integer snapshots and resource limits](007-arbitrary-integer-snapshots.md) (accepted 2026-12-28)
 
 Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the
