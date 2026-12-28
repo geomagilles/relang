@@ -206,7 +206,7 @@ import HttpClient from http-client
 
 These are available without import:
 - Primitive types (`Int`, `Float`, `Bool`, `String`, etc.)
-- Core types (`Failure`, `Unit`) and value `none`
+- Core types (`Failure`, `Unit`, `None`) and value `none`
 - Built-in functions (`print`, `assert`)
 
 ---

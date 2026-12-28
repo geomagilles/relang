@@ -6,7 +6,7 @@
 
 ## 1. Overview
 
-The core value types are `Int`, `Float`, `Bool`, `String`, `Bytes`, `Duration`, `Timestamp`, `Json`, `Unit` and `Failure`. Their values are immutable and can be saved in snapshots. The [type system](relang-types-proposal.md) expresses absence with `T?` and `none`.
+The core value types are `Int`, `Float`, `Bool`, `String`, `Bytes`, `Duration`, `Timestamp`, `Json`, `Unit`, `None` and `Failure`. Their values are immutable and can be saved in snapshots. The [type system](relang-types-proposal.md) expresses absence with `T?` and `none`.
 
 ## 2. Numeric types
 
@@ -116,7 +116,7 @@ fn log(msg: String): Unit {
 
 ### 6.2 Absence
 
-Use `T?` and `none` in source code. The language exposes no `Some` or `None` constructors.
+The singleton value `none` has type `None` and represents absence. Write `T?` for `T | None`. Neither `Some` nor `None` is a constructor.
 
 ```relang statements
 let email: String? = none
