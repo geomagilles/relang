@@ -662,3 +662,21 @@ and returned `223`. Cross-build loads failed with `RL3006` without modifying
 saved state. Before and after verification the SHA-256 digest of tracked
 paths and content hashes outside development records and specifications was
 `f9e889f618ee019c99348c24164f430de5bf6dea4dee06b017657555e09dd007`.
+
+### 2026-12-28 — Contextual lists with a terminating first element
+
+On `b189696`, `listsThatExitBeforeProducingAnElementAcceptContextualTypes`
+failed with `RL2001` for a typed predicate parameter. The archived launcher
+returned `1` on all five probes, as did the corrected candidate. All 32
+FunctionContractTest cases passed, including a control rejecting a concrete
+Boolean where the predicate expects an integer. Independent review cleared
+the change. All 14 function fixtures passed. Matching runtimes restored twice
+and returned `223`. Cross-build loads failed safely with `RL3006`.
+
+On the checker and test changes above `b189696`, the command
+`./gradlew --continue verifyAll verifyNative` passed in 9m04s with 1,660
+standard and 45 native JUnit tests, no skips, 110 cases on each launcher,
+both VS Code phases, the up-to-date IntelliJ suite, Writerside, standalone
+compilation and runner recovery. The tracked input digest defined above was
+`278bdb7ed7580ec188e6afae75f5a18764aba6fd1e7d094b4e9cebb62813b804`
+before and after verification.

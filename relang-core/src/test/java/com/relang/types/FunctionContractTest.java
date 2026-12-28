@@ -106,6 +106,20 @@ class FunctionContractTest {
     }
 
     @Test
+    void listsThatExitBeforeProducingAnElementAcceptContextualTypes() {
+        var prefix = "fn h(x: Int): Bool = x == 1; fn f() { ";
+        var first = "(if true { return 1 } else { 0 })";
+        var suffix = "; 1 } f()";
+        for (var method : List.of("any", "all", "find")) {
+            for (var items : List.of(first, first + ", 2", "2, " + first)) {
+                assertDoesNotThrow(() -> check(prefix + "[" + items + "]." + method + " { h(it) }" + suffix));
+            }
+        }
+        assertDoesNotThrow(() -> check(prefix + "let xs = [" + first + "]; let y: [Int] = xs" + suffix));
+        assertEquals("RL2001", rejection(prefix + "[true, " + first + "].any { h(it) }" + suffix).getFirst().code());
+    }
+
+    @Test
     void aReturningDefaultSkipsLaterDefaultsOnlyWhenOmitted() {
         var foo = "fn foo(a: Int = if true { return 1 } else { 2 }, b: Int = seed()!) = a\n";
         var seed = "fn seed(): Int | Failure = Failure(\"o\")\n";

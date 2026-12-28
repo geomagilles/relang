@@ -1307,10 +1307,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     @Override
     public ReLangType visitExprList(ReLangParser.ExprListContext ctx) {
-        if (ctx.expr().isEmpty()) {
-            contextualEmptyValues.add(ctx);
-            return new ReLangType.ListType(ReLangType.UnknownType.INSTANCE);
-        }
         ReLangType element = null;
         for (var item : ctx.expr()) {
             if (nonCompleting.contains(ctx)) {
@@ -1334,7 +1330,12 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 }
             }
         }
-        return new ReLangType.ListType(element == null ? ReLangType.UnknownType.INSTANCE : element);
+        // An empty literal and a list that exits on its first item both lack an element type.
+        if (element == null) {
+            contextualEmptyValues.add(ctx);
+            element = ReLangType.UnknownType.INSTANCE;
+        }
+        return new ReLangType.ListType(element);
     }
 
     // Compare list elements by family without losing concrete types in the inferred result.
