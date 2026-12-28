@@ -53,6 +53,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private final Map<ReLangParser.CallArgContext, Integer> argumentIndices = new IdentityHashMap<>();
     private final Map<ReLangParser.ExprCallContext, FunctionSignature> callSignatures = new IdentityHashMap<>();
     private final Map<ParserRuleContext, ReLangType> types = new IdentityHashMap<>();
+    private final Map<ParserRuleContext, ReLangType> inferredBindingTypes = new IdentityHashMap<>();
+    private final Map<SourceRange, Integer> firstBindingWrites = new HashMap<>();
+    private final Set<ReLangParser.ExprIdContext> repeatedReads = new HashSet<>();
+    private final Map<SourceRange, ReLangType> initialReadTypes = new HashMap<>();
     private IntCastProof intInputs = new IntCastProof();
     private CharStream source;
     private final List<ReLangParser.ExprContext> castOperands = new ArrayList<>();
@@ -181,6 +185,116 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     private record DiagnosticKey(String code, int line, int column) {}
 
+    /** Discover which locals need a reassignment domain before checking their reads, including loop back edges. */
+    private final class BindingWrites extends ReLangBaseVisitor<Void> {
+        private final Map<SourceRange, Integer> declarationRepeatDepths = new HashMap<>();
+        private Scope scope = new Scope(null);
+        private int repeatDepth;
+
+        private Void withScope(Scope parent, Runnable body) {
+            var saved = scope;
+            scope = new Scope(parent);
+            body.run();
+            scope = saved;
+            return null;
+        }
+
+        private void declare(Token token, String name) {
+            var declaration = sourceRangeFromToken(token, name);
+            declarationRepeatDepths.put(declaration, repeatDepth);
+            scope.define(name, ReLangType.UnknownType.INSTANCE, declaration);
+        }
+
+        private Void withRepeatedEvaluation(Runnable body) {
+            repeatDepth++;
+            body.run();
+            repeatDepth--;
+            return null;
+        }
+
+        @Override public Void visitFunctionBlock(ReLangParser.FunctionBlockContext ctx) {
+            return withScope(null, () -> super.visitFunctionBlock(ctx));
+        }
+
+        @Override public Void visitFunctionExpr(ReLangParser.FunctionExprContext ctx) {
+            return withScope(null, () -> super.visitFunctionExpr(ctx));
+        }
+
+        @Override public Void visitBlock(ReLangParser.BlockContext ctx) {
+            return withScope(scope, () -> super.visitBlock(ctx));
+        }
+
+        @Override public Void visitTypedParam(ReLangParser.TypedParamContext ctx) {
+            super.visitTypedParam(ctx);
+            declare(ctx.ID().getSymbol(), ctx.ID().getText());
+            return null;
+        }
+
+        @Override public Void visitStatementLet(ReLangParser.StatementLetContext ctx) {
+            visit(ctx.expr());
+            declare(ctx.ID().getSymbol(), ctx.ID().getText());
+            return null;
+        }
+
+        @Override public Void visitAssignment(ReLangParser.AssignmentContext ctx) {
+            var declaration = scope.lookupDeclaration(ctx.ID().getText());
+            if (declaration != null) {
+                // The old value remains visible until the right-hand side finishes.
+                firstBindingWrites.merge(declaration, ctx.expr().stop.getStopIndex() + 1, Integer::min);
+            }
+            return super.visitAssignment(ctx);
+        }
+
+        @Override public Void visitExprId(ReLangParser.ExprIdContext ctx) {
+            var declaration = scope.lookupDeclaration(ctx.ID().getText());
+            if (declaration != null && repeatDepth > declarationRepeatDepths.get(declaration)) repeatedReads.add(ctx);
+            return null;
+        }
+
+        @Override public Void visitStatementWhile(ReLangParser.StatementWhileContext ctx) {
+            return withRepeatedEvaluation(() -> super.visitStatementWhile(ctx));
+        }
+
+        @Override public Void visitStatementWhileNoParens(ReLangParser.StatementWhileNoParensContext ctx) {
+            return withRepeatedEvaluation(() -> super.visitStatementWhileNoParens(ctx));
+        }
+
+        @Override public Void visitStatementForRange(ReLangParser.StatementForRangeContext ctx) {
+            return visitRange(ctx.expr(), ctx.ID().getSymbol(), ctx.block());
+        }
+
+        @Override public Void visitStatementForRangeInclusive(ReLangParser.StatementForRangeInclusiveContext ctx) {
+            return visitRange(ctx.expr(), ctx.ID().getSymbol(), ctx.block());
+        }
+
+        private Void visitRange(List<ReLangParser.ExprContext> bounds, Token name, ReLangParser.BlockContext body) {
+            bounds.forEach(this::visit);
+            return withScope(scope, () -> withRepeatedEvaluation(() -> {
+                declare(name, name.getText());
+                visit(body);
+            }));
+        }
+
+        @Override public Void visitExprTraversal(ReLangParser.ExprTraversalContext ctx) {
+            visit(ctx.receiver);
+            return withScope(scope, () -> withRepeatedEvaluation(() -> {
+                declare(ctx.item == null ? ctx.method : ctx.item, ctx.item == null ? "it" : ctx.item.getText());
+                visit(ctx.predicate);
+            }));
+        }
+
+        @Override public Void visitExprString(ReLangParser.ExprStringContext ctx) {
+            try {
+                for (var part : templates.computeIfAbsent(ctx, Literals::string)) {
+                    if (part instanceof Literals.Embedded embedded) visit(embedded.expression());
+                }
+            } catch (Literals.InterpolationError ignored) {
+                // The checker reports malformed interpolation in its ordinary pass.
+            }
+            return null;
+        }
+    }
+
     public record FunctionSignature(
             String name,
             List<ParamSignature> params,
@@ -270,6 +384,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         warningCalls.clear();
         invalid.clear();
         nonCompleting.clear();
+        inferredBindingTypes.clear();
+        firstBindingWrites.clear();
+        repeatedReads.clear();
+        initialReadTypes.clear();
         legacyDynamicValues.clear();
         legacyDynamicBindings.clear();
         contextualEmptyValues.clear();
@@ -281,6 +399,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         previousDefaultExits = Map.of();
         unresolvedBindings.clear();
         outOfScopeDeclarations.clear();
+        new BindingWrites().visit(tree);
 
         // Pass 0: collect user type declarations
         collectTypes(tree);
@@ -296,6 +415,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
         // Pass 2: check function bodies
         nonCompleting.clear();
+        inferredBindingTypes.clear();
+        initialReadTypes.clear();
         legacyDynamicValues.clear();
         legacyDynamicBindings.clear();
         contextualEmptyValues.clear();
@@ -573,6 +694,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         unresolvedBindings.clear();
         outOfScopeDeclarations.clear();
         types.clear();
+        inferredBindingTypes.clear();
+        initialReadTypes.clear();
         shapes.clear();
         inferredShapes.clear();
         inspected.clear();
@@ -1371,6 +1494,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         intInputs.read(ctx, declaration);
         var shape = inferredShapes.get(declaration);
         if (shape != null) shapes.put(ctx, shape);
+        var initial = initialReadTypes.get(declaration);
+        if (initial != null && !repeatedReads.contains(ctx)
+                && ctx.start.getStartIndex() < firstBindingWrites.get(declaration)) {
+            return initial;
+        }
         return type;
     }
 
@@ -1724,9 +1852,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             currentScope.define(varName, declaredType, sourceRangeFromToken(ctx.ID().getSymbol(), varName));
             if (hasUnknownValue(rhsType) && !hasUnknownValue(declaredType)) resultType = declaredType;
         } else {
-            types.put(ctx, rhsType);
             var range = sourceRangeFromToken(ctx.ID().getSymbol(), varName);
-            currentScope.define(varName, rhsType, range);
+            var bindingType = firstBindingWrites.containsKey(range) && !nonCompleting.contains(ctx.expr())
+                    ? inferredBindingType(ctx.expr(), rhsType) : rhsType;
+            types.put(ctx, bindingType);
+            currentScope.define(varName, bindingType, range);
+            if (!bindingType.equals(rhsType) && !(rhsType instanceof ReLangType.ListType) && !hasUnknownValue(rhsType)) {
+                initialReadTypes.put(range, rhsType);
+            }
             var shape = shapes.get(ctx.expr());
             if (shape != null) inferredShapes.put(range, shape.alias(range));
         }
@@ -2041,26 +2174,29 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var results = new ArrayList<ReLangType>();
         var unreachableHints = new ArrayList<ReLangType>();
         var resultBranches = new ArrayList<ReLangParser.BlockContext>();
+        ReLangType bindingAlternatives = null;
         var test = withoutParens(condition);
         for (int i = 0; i < branches.size(); i++) {
             var branch = branches.get(i);
-            if (nonCompleting.contains(condition) || test instanceof ReLangParser.ExprTrueContext && i != 0
-                    || test instanceof ReLangParser.ExprFalseContext && i == 0) {
-                var hint = visitUnreachable(branch);
-                if (!nonCompleting.contains(branch)) unreachableHints.add(hint);
-                nonCompleting.add(branch);
-            } else {
-                var type = visitBlock(branch);
-                if (!nonCompleting.contains(branch)) {
+            var reachable = !nonCompleting.contains(condition) && !(test instanceof ReLangParser.ExprTrueContext && i != 0)
+                    && !(test instanceof ReLangParser.ExprFalseContext && i == 0);
+            var type = reachable ? visitBlock(branch) : visitUnreachable(branch);
+            if (!nonCompleting.contains(branch)) {
+                bindingAlternatives = addBindingAlternative(bindingAlternatives, inferredBindingType(branch, type));
+                if (reachable) {
                     results.add(type);
                     resultBranches.add(branch);
+                } else {
+                    unreachableHints.add(type);
                 }
             }
+            if (!reachable) nonCompleting.add(branch);
         }
         if (branches.size() == 1 && !(test instanceof ReLangParser.ExprTrueContext) && !nonCompleting.contains(condition)) {
             results.add(ReLangType.UnitType.INSTANCE);
         }
         var type = joinResults(owner, results, unreachableHints);
+        rememberInferredBindingType(owner, type, bindingAlternatives);
         inheritLegacyDynamic(owner, type, resultBranches);
         return type;
     }
@@ -2098,6 +2234,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var results = new ArrayList<ReLangType>();
         var unreachableHints = new ArrayList<ReLangType>();
         var resultBodies = new ArrayList<ReLangParser.MatchBodyContext>();
+        ReLangType bindingAlternatives = null;
         var canReach = subject == null || !nonCompleting.contains(subject);
         for (var arm : arms) {
             var pattern = arm.matchPattern();
@@ -2112,22 +2249,63 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
             var choice = matchChoice(pattern, subject == null);
             var body = arm.matchBody();
-            if (canReach && choice != MatchChoice.NEVER) {
-                var type = visit(body);
-                if (!nonCompleting.contains(body)) {
+            var reachable = canReach && choice != MatchChoice.NEVER;
+            var type = reachable ? visit(body) : visitUnreachable(body);
+            if (!nonCompleting.contains(body)) {
+                bindingAlternatives = addBindingAlternative(bindingAlternatives, inferredBindingType(body, type));
+                if (reachable) {
                     results.add(type);
                     resultBodies.add(body);
+                } else {
+                    unreachableHints.add(type);
                 }
-            } else {
-                var hint = visitUnreachable(body);
-                if (!nonCompleting.contains(body)) unreachableHints.add(hint);
-                nonCompleting.add(body);
             }
+            if (!reachable) nonCompleting.add(body);
             if (choice == MatchChoice.ALWAYS) canReach = false;
         }
         var type = joinResults(owner, results, unreachableHints);
+        rememberInferredBindingType(owner, type, bindingAlternatives);
         inheritLegacyDynamic(owner, type, resultBodies);
         return type;
+    }
+
+    private void rememberInferredBindingType(ParserRuleContext owner, ReLangType type, ReLangType alternatives) {
+        if (alternatives == null || nonCompleting.contains(owner)) return;
+        var bindingType = unifyTypes(type, alternatives);
+        if (!bindingType.equals(type)) inferredBindingTypes.put(owner, bindingType);
+    }
+
+    private ReLangType addBindingAlternative(ReLangType inferred, ReLangType alternative) {
+        if (alternative instanceof ReLangType.UnionType union) {
+            for (var option : union.alternatives()) inferred = addBindingAlternative(inferred, option);
+            return inferred;
+        }
+        // A skipped opaque value cannot establish a trusted dynamic assignment slot.
+        if (hasUnknownValue(alternative)) return inferred;
+        return inferred == null ? alternative : unifyTypes(inferred, alternative);
+    }
+
+    private ReLangType inferredBindingType(ParserRuleContext source, ReLangType actual) {
+        return switch (source) {
+            case ReLangParser.ExprParenContext group -> inferredBindingType(group.expr(), actual);
+            case ReLangParser.BlockContext block when !block.statement().isEmpty() ->
+                    inferredBindingType(block.statement().getLast(), actual);
+            case ReLangParser.StatementExprContext statement -> inferredBindingType(statement.expr(), actual);
+            case ReLangParser.StatementLetContext let when let.typeRef() == null -> inferredBindingType(let.expr(), actual);
+            case ReLangParser.MatchBodyContext body ->
+                    inferredBindingType(body.block() == null ? body.expr() : body.block(), actual);
+            case ReLangParser.ExprListContext list when actual instanceof ReLangType.ListType type -> {
+                var element = type.element();
+                for (var item : list.expr()) {
+                    if (nonCompleting.contains(item)) break;
+                    var itemType = types.get(item);
+                    var alternative = inferredBindingType(item, itemType);
+                    if (!alternative.equals(itemType)) element = addBindingAlternative(element, alternative);
+                }
+                yield element.equals(type.element()) ? actual : new ReLangType.ListType(element);
+            }
+            default -> inferredBindingTypes.getOrDefault(source, actual);
+        };
     }
 
     private ReLangType joinResults(ParserRuleContext owner, List<ReLangType> results,

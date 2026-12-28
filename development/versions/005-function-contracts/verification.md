@@ -457,3 +457,51 @@ transitions matched in both queued event orders. Across both aggregates,
 1,678 JUnit tests passed without skips. The Gradle Kotlin configuration
 guard and IntelliJ searchable-option tasks retained their existing skip
 conditions.
+
+## 2026-12-28 — Inferred mutable binding review
+
+[Hosted Verification](https://github.com/geomagilles/relang/actions/runs/52260897490)
+passed on `e19b244`. The follow-up review showed that reachability analysis
+also narrowed unannotated mutable bindings initialized from a literal `if`
+or `match`, ruling out later assignments the archived baseline accepted.
+That also reproduced with a conditional nested inside a list initializer.
+
+[PR #43](https://github.com/geomagilles/relang/pull/43) proposes a separate
+retry for the same VS Code operation. It targets `specs` and overlaps the
+verified host test changes in this PR. It was open at this check. If it
+lands first, reconcile the harness against the new target and rerun hosted
+verification before relying on the result.
+
+An unannotated binding that is reassigned keeps the types of producing arms
+for assignment. Expression checks still use reachable values. Unchanged
+bindings retain precision, as do reads before a first write when execution
+order establishes it. Independent checks covered writes in interpolations,
+shadowing, reads in an assignment's own right operand, and locals
+reinitialized by a loop. Writes from deeper repeated scopes keep those
+reads conservative. A skipped opaque value does not supply an unrestricted
+assignment type.
+
+`./gradlew --continue :relang-core:installDist verifyAll` passed in 2m23s.
+It passed all 108 JVM conformance cases, 1,633 standard JUnit tests, both
+VS Code phases, IntelliJ packaging, 40 executable examples and 181 Writerside
+inspections. The reconstructed 587-input digest for the delivery commit was
+`3e7285012d08c8a95091b24acd7b8e064dfbc8d5bbf1039ca01c13649d668a1a`.
+The working checkout digest was
+`777a702828aeb316b87335da315086db7148fa3cf999365ff7e53981b31ab82c`.
+Only the separate, unstaged workflow instructions differed between these
+input sets. Gradle did not consume those instruction files.
+
+The rebuilt JVM runtime
+`8ecc6ebb9ec51f96efd96e6249c424c1a66bc1d8e3a76c4773074a120142177c`
+passed the archived checkpoint exchange. Matching builds recovered twice and
+returned `223`. Cross-build loads failed with `RL3006` without changing the
+saved input or writing output. The archived implicit Float source completed
+with `42` using its matching build. All function conformance cases also
+passed against the rebuilt JVM launcher.
+
+`./gradlew --continue verifyNative` passed in 7m13s with the same tested
+inputs. All 108 native conformance cases, 10 compiled-program tests, 15
+bytecode tests and 20 native interpreter tests passed. Standalone compiler
+controls, matching JVM and native transitions in both queued event orders,
+and fresh-process reference-runner recovery also passed. All 1,678 JUnit
+executions across standard and native verification passed without skips.
