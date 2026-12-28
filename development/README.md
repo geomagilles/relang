@@ -2,7 +2,7 @@
 
 | Question | Current answer |
 | --- | --- |
-| What is the target? | [ReLang v0.1](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/README.md) at `1a2bbc0`. See the [planning basis](ROADMAP.md#planning-basis). |
+| What is the target? | [ReLang v0.1](https://github.com/geomagilles/relang/blob/56b2ac976c90ac122bc8fc2cb0a5acc82556a6a5/specs/v0.1/README.md) at `56b2ac9`. See the [planning basis](ROADMAP.md#planning-basis). |
 | What has been delivered? | Through [004 — Located diagnostics across hosts](versions/004-diagnostic-locations/README.md), **Done** |
 | What is active? | No active increment |
 | What comes next? | [005 — Typed functions and ordered defaults](versions/005-function-contracts/README.md) |
