@@ -75,3 +75,12 @@ in the RFC, acceptance criteria and core README. No implementation or test
 inputs changed for the native suite. Repeated `./gradlew --continue verifyFast`,
 skill and roadmap audits and 28 Python tests. All passed. Full verification
 remains pending on the reviewed candidate.
+
+## 2026-12-28 — API comments after 6b39130
+
+Updated two Javadocs for sender-proven withdrawal. Core source bytes affect
+RuntimeIdentity, so repeated `./gradlew --continue verifyFast :relang-native:runnerTest`
+with JDK 21 and GraalVM Community 25.6.5.1. Both passed including 148 JVM
+cases, native transition parity and journal recovery. Input digest
+`6db1a92cd4f41440e05fafcfae7e6b5d3926b038b3d67ba5d1759d0357d7e49d`.
+Full verification remains pending.

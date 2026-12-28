@@ -38,7 +38,7 @@ public final class ManagedProtocol {
         return new Applied<>(after, commands(before, after));
     }
 
-    /** A guest exception can follow a committed provider verdict. Only that verdict consumes input. */
+    /** Consume input on guest error only for a verified verdict or sender proof of non-invocation. */
     public static Result<ResumableStateProto> guestError(ResumableStateProto before, Event event,
                                                        ResumableStateProto after, String diagnostic) {
         if (before != null && sameExecution(before, after)

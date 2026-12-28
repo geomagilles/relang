@@ -96,7 +96,7 @@ public final class ExecutionProtocol {
         public Rejected { requireNonNull(diagnostic); }
         public boolean consumesInput() { return false; }
     }
-    /** Report the guest error after saving the verified verdict with the previous continuation. */
+    /** Retain the previous continuation and commit a verified verdict or sender-proven withdrawal before reporting the guest error. */
     public record EvidenceCommitted<S>(S state, String diagnostic, List<Command> cleanup) implements Result<S> {
         public EvidenceCommitted(S state, String diagnostic) { this(state, diagnostic, List.of()); }
         public EvidenceCommitted {
