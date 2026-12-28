@@ -169,6 +169,7 @@ class ReLangLspSessionTest {
             assertEquals("RL2001", errors.getFirst().get("code").getAsString());
 
             checkBindings(prefix);
+            checkStatements(prefix);
 
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
@@ -233,6 +234,28 @@ class ReLangLspSessionTest {
         change(32, source.substring(0, write).replace("var", "let"));
         assertTrue(diagnostics(32).isEmpty());
         assertTrue(actions(warning).isEmpty());
+    }
+
+    private void checkStatements(String prefix) throws IOException {
+        var source = Files.readString(Path.of("../relang-textmate/test/statements.re")).strip();
+        change(33, "for item in [1, 2] {");
+        assertTrue(diagnostics(33).getFirst().get("code").getAsString().startsWith("RL1"));
+        change(34, prefix + "break");
+        assertError(34, "RL2017", prefix.length(), 5);
+        change(35, source);
+        assertTrue(diagnostics(35).isEmpty());
+        assertEquals("let answer: Int", hover(source.indexOf("answer")).getAsJsonObject()
+                .getAsJsonObject("contents").get("value").getAsString());
+
+        change(36, "fn stop(): Int { return\r\n7 } stop()");
+        assertEquals("RL2001", diagnostics(36).getFirst().get("code").getAsString());
+        change(37, "fn stop(): Int { return 7 } stop()");
+        assertTrue(diagnostics(37).isEmpty());
+        var declaration = "fn stop() { let x = 7 } let result = stop(); result";
+        change(38, declaration);
+        assertTrue(diagnostics(38).isEmpty());
+        assertEquals("let result: Unit", hover(declaration.indexOf("result")).getAsJsonObject()
+                .getAsJsonObject("contents").get("value").getAsString());
     }
 
     private JsonElement hover(int column) throws IOException {

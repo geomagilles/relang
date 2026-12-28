@@ -24,6 +24,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 
 import static com.relang.bytecode.BytecodePlan.Operator.*;
 import static com.relang.parser.ReLangType.BoolType;
@@ -69,8 +70,7 @@ final class BytecodeLowering {
             functions.add(function.function(name, declaration));
         }
         var commands = checked.tree().command().stream().map(CommandContext::statement).toList();
-        if (commands.isEmpty()) entry.body.add(new Return(entry.constant(0L, IntType.INSTANCE)));
-        else entry.functionBody(commands, checked.tree());
+        entry.functionBody(commands, checked.tree());
         functions.add(entry.finish(BytecodePlan.ENTRY, 0, checked.source().createSection(0, checked.source().getLength())));
         return new BytecodePlan(List.copyOf(functions));
     }
@@ -132,7 +132,7 @@ final class BytecodeLowering {
     }
 
     private void statements(List<StatementContext> statements, Slot result) {
-        if (statements.isEmpty() && result != null) body.add(new Constant(result, ReLangUnit.SINGLETON));
+        if (statements.isEmpty()) unitResult(result);
         for (var statement : statements) {
             statement(statement);
             var target = statement == statements.getLast() ? result : null;
@@ -141,20 +141,25 @@ final class BytecodeLowering {
                     var value = expression(s.expr());
                     var binding = declare(s.ID().getText(), checked.typeOf(s));
                     storeBinding(binding, value, s.expr());
-                    copyResult(target, binding);
+                    unitResult(target);
                 }
                 case StatementAssignmentContext s -> {
                     var binding = variables.get(s.assignment().ID().getText());
                     var expr = s.assignment().expr();
                     storeBinding(binding, expression(expr), expr);
-                    copyResult(target, binding);
+                    unitResult(target);
                 }
-                case StatementReturnContext s -> body.add(new Return(checkValue(returnType, expression(s.expr()), s.expr())));
+                case StatementReturnContext s -> body.add(new Return(s.expr() == null
+                        ? constant(ReLangUnit.SINGLETON, UNIT) : checkValue(returnType, expression(s.expr()), s.expr())));
                 case StatementExprContext s -> copyResult(target, expression(s.expr()));
                 case StatementWhileContext s -> loop(s.expr(), s.block(), target);
                 case StatementWhileNoParensContext s -> loop(s.expr(), s.block(), target);
                 case StatementForRangeContext s -> range(s, s.ID().getText(), s.expr(), s.block(), false, target);
                 case StatementForRangeInclusiveContext s -> range(s, s.ID().getText(), s.expr(), s.block(), true, target);
+                case StatementForListContext s -> {
+                    iterateList(s, s.expr(), s.ID().getText(), (item, labels) -> loopBody(s.block(), labels));
+                    unitResult(target);
+                }
                 case StatementIfContext s -> branch(s.expr(), s.block(), target);
                 case StatementIfNoParensContext s -> branch(s.expr(), s.block(), target);
                 case StatementBreakContext ignored -> body.add(new Jump(loop.exit()));
@@ -200,6 +205,10 @@ final class BytecodeLowering {
                 value, constant(descriptor, STRING_TYPE)));
     }
 
+    private void unitResult(Slot result) {
+        if (result != null) body.add(new Constant(result, ReLangUnit.SINGLETON));
+    }
+
     private void copyResult(Slot target, Slot value) {
         if (target != null) body.add(new Copy(target, value));
     }
@@ -217,12 +226,12 @@ final class BytecodeLowering {
         var otherwise = label();
         var end = label();
         body.add(new BranchUnless(test(condition, CONDITION), otherwise, span(condition)));
-        block(blocks.getFirst(), result);
+        block(blocks.getFirst(), blocks.size() == 2 ? result : null);
         body.add(new Jump(end));
         body.add(otherwise);
         if (blocks.size() == 2) block(blocks.getLast(), result);
-        else if (result != null) body.add(new Constant(result, ReLangUnit.SINGLETON));
         body.add(end);
+        if (blocks.size() == 1) unitResult(result);
     }
 
     private void loop(ExprContext condition, BlockContext block, Slot result) {
@@ -234,7 +243,7 @@ final class BytecodeLowering {
         body.add(advance);
         finishLoop(startIndex, exit);
         body.add(exit);
-        if (result != null) body.add(new Constant(result, ReLangUnit.SINGLETON));
+        unitResult(result);
     }
 
     private void finishLoop(int startIndex, Label exit) {
@@ -281,7 +290,7 @@ final class BytecodeLowering {
         body.add(new Binary(counter, "+", counter, constant(1L, IntType.INSTANCE)));
         finishLoop(startIndex, exit);
         body.add(exit);
-        if (result != null) body.add(new Constant(result, ReLangUnit.SINGLETON));
+        unitResult(result);
         if (outer == null) variables.remove(name);
         else variables.put(name, outer);
         locals.removeLast();
@@ -375,40 +384,50 @@ final class BytecodeLowering {
     }
 
     private void traverse(ExprTraversalContext traversal, Slot result) {
-        int base = operands.size();
-        var input = retain(traversal.receiver);
-        var cursor = constant(0L, IntType.INSTANCE);
-        var limit = temporary(IntType.INSTANCE);
-        body.add(new Unary(limit, SIZE, input, location(traversal.receiver)));
-        operands.add(cursor);
-        operands.add(limit);
         var name = traversal.item == null ? "it" : traversal.item.getText();
-        var outer = variables.get(name);
-        var item = declare(name, ((ReLangType.ListType) input.type()).element());
-        int startIndex = body.size();
-        var exhausted = label();
-        var advance = label();
-        var end = label();
-        var test = temporary(BoolType.INSTANCE);
-        body.add(new Binary(test, "<", cursor, limit));
-        body.add(new BranchUnless(test, exhausted, span(traversal)));
-        body.add(new Binary(item, "element", input, cursor));
-        var predicate = test(traversal.predicate, CONDITION);
         var method = traversal.method.getText();
-        if (method.equals("all")) {
-            body.add(new Unary(test, NOT, predicate, location(traversal)));
-            predicate = test;
-        }
-        body.add(new BranchUnless(predicate, advance, span(traversal)));
-        if (method.equals("find")) body.add(new Copy(result, item));
-        else body.add(new Constant(result, method.equals("any")));
-        body.add(new Jump(end));
-        body.add(advance);
-        body.add(new Binary(cursor, "+", cursor, constant(1L, IntType.INSTANCE)));
-        finishLoop(startIndex, exhausted);
-        body.add(exhausted);
+        var end = label();
+        iterateList(traversal, traversal.receiver, name, (item, labels) -> {
+            var predicate = test(traversal.predicate, CONDITION);
+            if (method.equals("all")) {
+                var inverted = temporary(BoolType.INSTANCE);
+                body.add(new Unary(inverted, NOT, predicate, location(traversal)));
+                predicate = inverted;
+            }
+            body.add(new BranchUnless(predicate, labels.advance(), span(traversal)));
+            if (method.equals("find")) body.add(new Copy(result, item));
+            else body.add(new Constant(result, method.equals("any")));
+            body.add(new Jump(end));
+        });
         body.add(new Constant(result, method.equals("find") ? ReLangNone.SINGLETON : method.equals("all")));
         body.add(end);
+    }
+
+    private void iterateList(ParserRuleContext owner, ExprContext receiver, String name, BiConsumer<Slot, Loop> emitBody) {
+        int base = operands.size();
+        // Keep the original list and cursor live even if the body replaces the source binding.
+        var input = retain(receiver);
+        var cursor = constant(0L, IntType.INSTANCE);
+        var limit = temporary(IntType.INSTANCE);
+        body.add(new Unary(limit, SIZE, input, location(receiver)));
+        operands.add(cursor);
+        operands.add(limit);
+        var outer = variables.get(name);
+        var element = checked.typeOf(receiver) instanceof ReLangType.ListType list
+                ? list.element() : new ReLangType.UnknownType();
+        var item = declare(name, element);
+        int startIndex = body.size();
+        var exit = label();
+        var advance = label();
+        var test = temporary(BoolType.INSTANCE);
+        body.add(new Binary(test, "<", cursor, limit));
+        body.add(new BranchUnless(test, exit, span(owner)));
+        body.add(new Binary(item, "element", input, cursor));
+        emitBody.accept(item, new Loop(exit, advance));
+        body.add(advance);
+        body.add(new Binary(cursor, "+", cursor, constant(1L, IntType.INSTANCE)));
+        finishLoop(startIndex, exit);
+        body.add(exit);
         if (outer == null) variables.remove(name);
         else variables.put(name, outer);
         locals.removeLast();

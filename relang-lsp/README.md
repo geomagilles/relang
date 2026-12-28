@@ -52,7 +52,10 @@ Connecting an external LSP client there requires separate setup.
 
 ## Testing the LSP
 
-Run `./gradlew :relang-lsp:test`. The TCP test initializes a session, sends a
+Run `./gradlew :relang-lsp:test`. The TCP test checks list loops, the range of an orphan `break` after an emoji,
+and the inferred `Unit` result of a function ending in a declaration. It also checks
+that moving a return value back onto the `return` line clears a result type error.
+The test initializes a session, sends a
 valid document, incomplete edits, the [shared type error](../conformance/diagnostics/type/program.re)
 and a non-ASCII example. It checks the UTF-16 range of `none` in a required Int
 binding and verifies that replacing the document with [valid scalar expressions](../relang-textmate/test/scalars.re)

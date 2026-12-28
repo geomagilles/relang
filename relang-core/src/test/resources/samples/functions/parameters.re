@@ -29,3 +29,4 @@ fn make(a: Int, b: Int = 10, c: Int = 100): Int {
 let r6 = make(1);                 // 111
 let r7 = make(1, 20);             // 121
 let r8 = make(1, 2, 3);           // 6
+r8

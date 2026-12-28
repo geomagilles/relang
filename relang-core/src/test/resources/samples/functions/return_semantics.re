@@ -40,3 +40,4 @@ let r2 = max(10, 20);       // 20
 let r3 = describe(1);       // "one"
 let r4 = abs(-(5));          // 5
 let r5 = findFirst(42);     // 42
+r5

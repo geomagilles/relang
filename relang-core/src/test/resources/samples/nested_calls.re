@@ -13,3 +13,4 @@ fn complex_calculation(n: Int): Int {
 }
 
 let result = complex_calculation(5);
+result

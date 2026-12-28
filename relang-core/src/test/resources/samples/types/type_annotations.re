@@ -24,3 +24,4 @@ let r1 = add(3, 4);          // 7
 let r2 = findOrNone(5);      // 5
 let r3 = double(21);         // 42
 let r4 = square(6);          // 36
+r4

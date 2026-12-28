@@ -55,11 +55,11 @@ class BytecodeBackendTest {
     }
 
     @Test
-    void resumesWithDeclarationAndAssignmentBlockResults() {
+    void resumesWithExplicitReadsAfterDeclarationsAndAssignments() {
         var source = Source.create("relang", """
-                let value = if true { let n = 1; } else { let n = 2; };
+                let value = if true { let n = 1; n } else { let n = 2; n };
                 var x = 0;
-                let other = if true { x = 3; } else { x = 4; };
+                let other = if true { x = 3; x } else { x = 4; x };
                 checkpoint;
                 value + other;
                 """);
