@@ -691,3 +691,9 @@ at the binding with `RL3001`. All 45 documentation tests passed with
 `./gradlew :relang-docs:checkExamples :relang-docs:test`. The only changes
 since `deae08e` are the root README and development records. The remaining
 standard and native suite inputs are unchanged.
+
+The follow-up to `c5b8cf3` covers untyped Failure fields and mixed lists
+in the same migration guidance. The three annotated probes returned
+`true`, `q` and `true` on both launchers. The combined README example
+passed with all 46 tests under `:relang-docs:checkExamples :relang-docs:test`.
+Only the README and this evidence changed.

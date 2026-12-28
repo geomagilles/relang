@@ -63,9 +63,10 @@ now fails with `RL2001`. Even after `let n: Int = await resolved(1)`,
 `n as Float` can fail with `RL2022`. Use `let f: Float = n * 1.0` in this
 build. See [converting an integer to Float](relang-docs/topics/reference-language-syntax.md#converting-an-integer-to-float).
 
-If a helper returns an untyped reply, a typed caller can report `RL2001`
+An untyped value can come from a host reply or a `Failure` field such as
+`message`. If a helper returns one, a typed caller can report `RL2001`
 because the inferred result is `Unknown`. Declare the helper's result type
-so the runtime checks the reply before returning it to the caller.
+so the runtime checks the value before returning it to the caller.
 
 ```relang
 fn read(): Int = await resolved(1)
@@ -74,7 +75,7 @@ n
 // Result: 1
 ```
 
-When an `if` or `match` combines a known value with an untyped reply,
+When an `if`, a `match` or a list combines known and untyped values,
 the inferred type can include `Unknown`. Arithmetic may then fail with
 `RL2006`, or a condition with `RL2013`. Declare the expected type on the
 binding or helper result before using it. For a condition, use `Bool`.
@@ -86,6 +87,20 @@ let cached = 1 == 2;
 let x: Int = if cached { 1 } else { await resolved(2) };
 x + 1
 // Result: 3
+```
+
+For a failure message, annotate the helper or the binding that selects
+between the message and a default. For a list, declare its element type
+before using a predicate that needs a specific type.
+
+```relang
+fn describe(f: Failure): String = f.message
+let f = Failure("q");
+let ok = 1 == 2;
+let text: String = if ok { "ok" } else { f.message };
+let xs: [Int] = [1, await resolved(2)];
+text == describe(f) and xs.any { it > 1 }
+// Result: true
 ```
 
 If `timer` reports `RL2024` for a reply, give the argument a static type.
