@@ -97,7 +97,7 @@ to the execution in the store and forbid implicit transcoding.
 |---|---|
 | B | Bit length of the absolute value of each language Int, zero for zero. Check both signs and each evaluated intermediate, including parse and cast results. |
 | N | UTF-8 bytes of each whole numeric token or supplied parse string before stripping signs, separators or zeros. Count exponent spelling once. Persisted Int bytes and profile fields are internal encodings, never new parse inputs. |
-| S | Entire uncompressed encoded snapshot in the pinned codec, including framing within the snapshot, header, checksum and embedded commands. For the step store count the single StepResponse produced by this transition including its new commands. Exclude external delivery logs and host control records. |
+| S | Entire uncompressed encoded snapshot in the pinned codec, including framing within the snapshot, header, checksum and embedded commands. For the step store count the canonical StepResponse containing only state and new commands, including its eight-byte frame. Exclude external delivery logs and host control records. |
 
 Use deterministic writers, compact UTF-8 JSON with fixed field order, sorted map keys
 and deterministic escaping, or deterministic Protobuf. Preflight or stream into a capped
@@ -134,7 +134,8 @@ Manifest {format:"ReLang-host/1", executionId:string, codeVersion:string,
           archived:[Blocker], runner:Runner?, outbox:[Command], fault:Fault?,
           actions:[Action]}
 Action   {operationId:string, actionType:string, actionName:string?, timeout:millis?,
-          createdAt:millis, deadline:millis?, policy:Policy, intent:Ref, resultContract:Ref}
+          createdAt:millis, deadline:millis?, policy:Policy, intent:Ref, resultContract:Ref,
+          bindingId:string}
 Policy   {attemptLimit:count, delays:[millis], repeat:"proof"|"deduplicated"|"repeatable",
           guarantee:Ref?}
 Fault    {code:"PROGRAM_FAILED"|"INTEGRITY_FAULT", inputOrdinal:count?}
@@ -248,7 +249,7 @@ and preserve every field. Reserve the outcome until ordered consumption.
 Never retry or append a competing timeout tick. Deduplicate by fenced attempt set.
 
 Persist Policy inline in the same UTF-8 JSON. Require a positive total attempt
-limit and exactly one nonnegative delay before each subsequent attempt, indexed
+limit and either an empty list for all-zero delays or exactly one nonnegative delay before each subsequent attempt, indexed
 by attempt number starting with attempt two. Anchor delays to the preceding
 attempt's persisted started_at. Never reset a budget on restart or closure.
 Default to one attempt, empty delays and proof. Proof requires verified absence
@@ -283,7 +284,29 @@ list before discarding unreachable handles. Commit one terminal ledger entry per
 settlement atomically with the step, before applying closure rules. That entry
 retires the corresponding outbox work permanently, independently of acknowledgment.
 Use the terminal ledger for publication, closure and describe even after restart.
-Apply the same creation and validation rules to worker actions.
+Remove field 7 including all its tags and lengths before computing S and storing
+the checkpoint. Recompute the frame length. Keep settlements in the external ledger
+in the same atomic commit. Cap the entire transport response independently at
+2³¹ − 1 bytes including framing (positive ABI length). Preflight this bound with
+checked arithmetic. On transport overflow return ABI 2 code −8 (JVM TransportLimit)
+without committing any candidate. Retain the input and state, report an unsupported
+transport requirement and stop automatic retries until a capable transport is
+available. Never charge delivery evidence to S or report this as a language failure.
+Apply the same exclusion to worker ledger entries.
+
+Worker `request(name, argument, attempts, timeout)` uses actionType `host` and
+the evaluated name as actionName. Use its evaluated attempt count and Duration,
+independent of step overrides. Require a nonblank name, 1 through 2147483647
+attempts (the existing OperationProto int32 domain) and positive timeout.
+Validate the exact count before narrowing. Check language quotas first. Invalid
+program arguments or signed millisecond overflow at creation panic at the call
+before committing a handle. Only deployment errors use InvalidPolicy. Preserve
+the worker's zero retry delays and proof requirement. Encode all-zero delays
+as an empty list for any attempt limit, avoiding allocation proportional to a
+large count. Preserve typed ActionTimedOut and ActionCanceled with host identity
+and typed ActionFailed with HostError(reason = "Retry budget exhausted") on
+exhaustion, including after closure. The untyped exhaustion exception applies
+only to step dispatch.
 
 Commit the exact absolute deadline with the intent, alongside createdAt and
 the original timeout. Both deadline and timeout are null together when absent.
@@ -331,8 +354,12 @@ For all four closures use deterministic Protobuf Completion as terminal entry
 body, with the original operation ID and a complete typed success or failure.
 Store intent as deterministic Dispatch bytes. Worker requests build the same
 message from handle ID, request name, argument and saved deadline fields, even
-with an empty worker outbox. For 013 resultContract references exactly the ASCII
-bytes `ReLang-dispatch-result/1` without a newline. This admits any self-contained
+with an empty worker outbox. Bind each Action to its route and exact operation
+name using bindingId equal to actionType followed by "/" and the unmodified
+actionName. Reject a mismatch with the retained intent or archived route. Require
+both intent and resultContract as independent size and digest references. For
+013 resultContract references exactly the ASCII bytes `ReLang-dispatch-result/1`
+(step) or `ReLang-request-result/1` (worker) without a newline. This admits any self-contained
 LocalValue accepted by the untyped completion API, recursively excluding handle
 references, with identical wire, integrity and resource checks at any lifecycle.
 Check both references and their digests on creation and recovery. Typed action
@@ -571,6 +598,10 @@ Before accepting the implementation, attach passing results by revision for thes
   verify the timeout remains the sole ledger outcome. Check overflow yields
   PolicyError and no handle. Round-trip both Action references, refuse a missing
   field or mismatched digest, and check dynamic names with and without overrides.
+  At exactly S accept a reply and a tick settling multiple discarded handles.
+  Verify transport overflow retains the input. Compare worker request timeout,
+  cancellation and HostError fields before and after closure. Check invalid program
+  arguments and deadline overflow separately from invalid deployment policy.
   For each closure, confirm success after closure and separately close with a
   reserved success. Restart and expect one terminal result, no send, no outstanding
   operation and an unchanged owner outcome.

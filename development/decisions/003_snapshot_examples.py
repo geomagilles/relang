@@ -175,18 +175,22 @@ class Examples(unittest.TestCase):
     def test_action_schema(self):
         rfc = Path(__file__).with_name("003-arbitrary-integer-snapshots.md").read_text()
         action = rfc.split("Action   {", 1)[1].split("}", 1)[0]
-        for field in ("intent:Ref", "resultContract:Ref", "deadline:millis?"):
+        for field in ("intent:Ref", "resultContract:Ref", "deadline:millis?", "bindingId:string"):
             self.assertIn(field, action)
         blobs = {"intent": b"dispatch fixture", "resultContract": b"ReLang-dispatch-result/1"}
-        refs = {key: hashlib.sha256(value).hexdigest() for key, value in blobs.items()}
+        def ref(value):
+            return dict(size=str(len(value)), sha256=hashlib.sha256(value).hexdigest())
 
         def valid(record):
-            return all(record.get(key) == digest for key, digest in refs.items())
+            return (record.get("bindingId") == "dispatch/pay"
+                    and all(record.get(key) == ref(value) for key, value in blobs.items()))
 
+        refs = {key: ref(value) for key, value in blobs.items()}
+        refs["bindingId"] = "dispatch/pay"
         self.assertTrue(valid(json.loads(json.dumps(refs))))
         for key in refs:
             self.assertFalse(valid({k: v for k, v in refs.items() if k != key}))
-            self.assertFalse(valid({**refs, key: "0" * 64}))
+            self.assertFalse(valid({**refs, key: ref(b"corrupt")}))
 
     def test_wire(self):
         for n, expected in [(LIMIT, "008000000000000000"),
