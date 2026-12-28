@@ -1,8 +1,12 @@
 # 020 — List construction, indexing and slices
 
 - [ ] Start from [collections/find](../../../conformance/collections/find/program.re). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
-- [ ] Save the receiver and evaluated bounds, including an absent one. Distinguish strict `xs[i]?.name` from `(xs[i]?)?.name` and reject untyped empty lists.
+- [ ] Extend the list and field access paths in `ReLang.g4` and `ReLangTruffleParser`. Parse `?[` as one same-line token. Test `items?[i]?.name`, `items[i]?.name`, `items?[i] ?? 0` and chained slices. Reject `items? [i]`, a line break before `?[` and the old suffixes at the offending marker.
+- [ ] In `ReLangTypeChecker` and `ReLangTypeCheckerTest`, cover optional receivers and selectors, normalized result types, strict access diagnostics and untyped empty lists. Check every selector statically, including those skipped at runtime.
 - [ ] Reject an Int element under a Float element annotation and vice versa. Preserve numeric alternatives under an explicit union element type across index and slice restoration.
 - [ ] Migrate the accepted 000 literal `[1,]` to `[1]`. Reject the old spelling without dropping field-declaration commas.
-- [ ] Run `./gradlew conformanceJvm conformanceNative` and the new focused tests.
-- [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+- [ ] In `BytecodeLowering` branch on the saved receiver before evaluating selectors. Emit the branch in `BytecodeCompiler`. In `DurableRoot` distinguish invalid bounds from a panic during selector evaluation. Compare absent, empty and populated lists and count calls in source order.
+- [ ] Test `BytecodeProgram` restoration through the step API and worker. An absent receiver produces no selector command or suspension. For a present list suspend inside the index and each bound in separate cases. Save the receiver, earlier bounds (including `none`) and selector continuation. When `lo()` returns `none` and `hi()` suspends, commit one request, restart in a fresh process and deliver one correlated reply. Expect `none` with no duplicate calls or commands. Compare uninterrupted execution and reject incompatible builds before effects.
+- [ ] Check LSP diagnostics and ranges, TextMate and packaged editor handling of `?[` alongside `?.` and `??`. Update collection examples and migration guidance.
+- [ ] Run the focused tests, `./gradlew conformanceJvm` and `./gradlew --continue verifyFast`. On request and before release, compare native results with `./gradlew conformanceNative` and record native recovery separately.
+- [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and run `./gradlew --continue verifyAll`. Record the revision, results and remaining gaps in [verification](verification.md).
