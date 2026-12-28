@@ -3997,7 +3997,7 @@ the same semantics. A missing build calls for restoring the original artifact.
 Keep this operational issue outside the workflow failure model.
 Restoring a compatible worker leaves terminal executions closed.
 
-**Verification.** Follow the [snapshot change policy](Plan/Governance/05-snapshot-rfc-policy.md)
+**Verification.** Follow the [snapshot change policy](contracts/05-snapshot-rfc-policy.md)
 for changes to persisted fields and invariants. Test older and newer readers,
 crashes at the transition and safe refusal. In particular, account for changed
 failure variants, resolution order, predicate captures, ordered acceptances, direct winner
@@ -4020,7 +4020,7 @@ developer which rule the change violated.
 **Decision.** Build a structured diagnostic once, with a stable code, severity,
 primary range, plain-language explanation, relevant expected and actual types
 or effects, and ordered related locations. CLI and LSP render the same
-information. Follow the [diagnostics plan](Plan/S11-diagnostics-devexp.md)
+information. Follow the [diagnostics plan](conformance/S11-diagnostics-devexp.md)
 and existing code families. Point at the smallest expression the author can
 act on. Suppress follow-on errors caused solely by the first unresolved type.
 
@@ -4223,7 +4223,7 @@ and conformance testing.
 | 13.3 | §7.1, §9.1, [failure invariants](relang-failures-proposal.md#24-invariants-normative) | None |
 | 14.1 | §3.4, migration table in 14.1 | None |
 | 14.2 | §3.2–3.4, §9.1–9.2 | General state migration is deferred. |
-| 15.1 | §10.3, [diagnostics plan](Plan/S11-diagnostics-devexp.md) | None |
+| 15.1 | §10.3, [diagnostics plan](conformance/S11-diagnostics-devexp.md) | None |
 | 15.2 | §5.2, §6.9–6.10, §10.3 | None |
 | 15.3 | §3.5, §9.3–9.4 | None |
 

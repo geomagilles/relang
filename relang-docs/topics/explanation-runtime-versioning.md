@@ -121,4 +121,4 @@ higher corrective patch.
 - [How to Suspend and Resume Execution](howto-suspend-resume.md)
 - [State Format Reference](reference-state-format.md)
 - [Native runner recovery tests and compatibility matrix](https://github.com/geomagilles/relang/blob/specs/experiments/native-runtime/qualification/README.md#recovery-matrix)
-- [Proposed runtime compatibility contract (RFC 10)](https://github.com/geomagilles/relang/blob/specs/specs/v0.1/Plan/Governance/10-runtime-compatibility.md)
+- [Proposed runtime compatibility contract (RFC 10)](https://github.com/geomagilles/relang/blob/specs/specs/v0.1/contracts/10-runtime-compatibility.md)

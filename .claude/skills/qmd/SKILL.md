@@ -10,7 +10,7 @@ allowed-tools: Bash(qmd:*), mcp__qmd__*
 
 # QMD - ReLang Knowledge Search
 
-QMD is a local, on-device search engine for markdown content. It indexes the ReLang specs, proposals, documentation, governance docs, and sprint plans for fast retrieval.
+QMD is a local, on-device search engine for markdown content. It indexes the ReLang specs, proposals, documentation, contracts, conformance records, and the development roadmap for fast retrieval.
 
 ## QMD Status
 
@@ -23,7 +23,7 @@ Check indexed roots and freshness for this worktree. Scope with `-c <collection>
 - User needs to find a specific proposal or design decision
 - User wants to look up how a feature is specified before implementing it
 - User asks "how is X specified" or "find the proposal for Y"
-- User needs to cross-reference specs, governance, or sprint plans
+- User needs to cross-reference specifications, conformance records, or the development roadmap
 - User needs semantic search across ReLang documentation (conceptual similarity)
 
 ## Search Commands
@@ -128,10 +128,10 @@ qmd get "#abc123" --full
 ## Example: Cross-Referencing Specs and Plans
 
 ```bash
-# Find all mentions of a feature across specs and plans
+# Find all mentions of a feature across specifications and the roadmap
 qmd query "actions HTTP binding" --min-score 0.3 --json
 
-# Get all relevant governance and sprint docs
+# Find contracts and conformance records
 qmd query "conformance testing" --all --files --min-score 0.4
 ```
 
@@ -141,8 +141,8 @@ qmd query "conformance testing" --all --files --min-score 0.4
 # Search for rationale behind a language choice
 qmd vsearch "why optional types instead of null"
 
-# Find sprint plan for a feature area
-qmd search "sprint types primitives"
+# Find roadmap entries for a feature area
+qmd search "typed functions ordered defaults"
 ```
 
 ## MCP Server Integration

@@ -1,7 +1,7 @@
 # ADR 09 — Use the Truffle Bytecode DSL as ReLang's only interpreter
 
 **Status** — Selected for the implementation. Production rollout remains subject
-to [RFC 08](08-snapshot-v1.md), provider validation and operating measurements.
+to [RFC 08](../../specs/v0.1/contracts/08-snapshot-v1.md), provider validation and operating measurements.
 
 ## Decision
 
@@ -21,7 +21,7 @@ processes. In the AST implementation every control-flow construct had to record
 and replay a path through its nodes. The bytecode compiler instead describes
 the live operands and lexical slots once per site. The same description drives
 capture and restoration. The heap driver can preserve 3,002 frames without
-depending on that many host stack frames. The [restart suite](../../../../relang-core/src/test/java/com/relang/bytecode/DurableContinuationTest.java)
+depending on that many host stack frames. The [restart suite](../../relang-core/src/test/java/com/relang/bytecode/DurableContinuationTest.java)
 compares each suspension and effect with an uninterrupted continuation.
 
 Keeping two implementations would require every new construct, error location
@@ -36,9 +36,9 @@ caller chain before resumption.
 - Before removal, both implementations passed 1,162 core tests and 19 native
   interpreter tests each. The 14 recovery tests include 11 scenarios with 36
   resumes per mode across separate JVMs, native processes and mixed runs.
-  The [crash tests](03-golden-resume-tests.md) cover 16 failure boundaries with
+  The [crash tests](../../specs/v0.1/conformance/03-golden-resume-tests.md) cover 16 failure boundaries with
   a controlled provider. Real providers must still reconcile uncertain sends.
-- The [qualification report](../../../../benchmarks/qualification.md) records
+- The [qualification report](../../benchmarks/qualification.md) records
   warmed JVM throughput, file restore latency and snapshot sizes. Bytecode reached
   Tier 2 on every workload and improved throughput in all seven comparable cases.
   The AST could not compile the 48-handle program. The while restore p95 missed
@@ -92,4 +92,4 @@ native targets. The new launchers rejected all four Protobuf checkpoints with
 `RL3006` and left each file byte-for-byte unchanged. The four original launchers
 resumed the same files to the expected result of 42.
 
-The [migration plan](../bytecode-dsl-migration.md) lists the continuing checks.
+The [migration plan](../history/bytecode-dsl-migration.md) lists the continuing checks.

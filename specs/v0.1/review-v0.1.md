@@ -20,11 +20,11 @@ The [original report at commit 36bab24](https://github.com/geomagilles/relang/bl
 
 ### F1 — Failure API drift
 
-**Addressed.** [The failure declarations](relang-failures-proposal.md#2-core-types) define the variants in one place. The action guides match the failure directly and read `ActionFailed.actionError`. `FunctionFailed.cause` carries a single child failure. Composite failures use `meta.sourceId` and typed `awaitables()`. Compare the [HTTP example](action-http.md#error-handling) with the [updated runtime plan](Plan/Governance/01-runtime-contract.md).
+**Addressed.** [The failure declarations](relang-failures-proposal.md#2-core-types) define the variants in one place. The action guides match the failure directly and read `ActionFailed.actionError`. `FunctionFailed.cause` carries a single child failure. Composite failures use `meta.sourceId` and typed `awaitables()`. Compare the [HTTP example](action-http.md#error-handling) with the [updated runtime plan](contracts/01-runtime-contract.md).
 
 ### F2 — Recovery around external effects
 
-**Addressed.** [Core §9](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules) commits intent and continuation before dispatch. A negative lookup can miss a request still in transit. Before unprotected redispatch, require durable proof that no earlier attempt applied or can still apply, including sends from a stale worker. Otherwise require guaranteed deduplication or explicit repeatability within the saved policy, or suspend. The [recovery scenarios](Plan/Governance/03-golden-resume-tests.md#scenarios-and-checks) distinguish delayed delivery from provider invalidation.
+**Addressed.** [Core §9](relang-spec-v0.1-canonique.md#9-checkpoint-and-delivery-rules) commits intent and continuation before dispatch. A negative lookup can miss a request still in transit. Before unprotected redispatch, require durable proof that no earlier attempt applied or can still apply, including sends from a stale worker. Otherwise require guaranteed deduplication or explicit repeatability within the saved policy, or suspend. The [recovery scenarios](conformance/03-golden-resume-tests.md#scenarios-and-checks) distinguish delayed delivery from provider invalidation.
 
 ### F3 — Grammar completeness
 
@@ -189,6 +189,6 @@ The [original report at commit 36bab24](https://github.com/geomagilles/relang/bl
 The written resolutions close the documentation findings. They do not establish runtime conformance.
 
 1. Run the [marked example checks](README.md#checking-the-examples). Verify type errors separately as the implementation catches up.
-2. Follow the [recovery test plan](Plan/Governance/03-golden-resume-tests.md). In particular, crash before dispatch, after provider acceptance and after durable resolution. Count physical attempts, provider effects and observed outcomes separately.
+2. Follow the [recovery test plan](conformance/03-golden-resume-tests.md). In particular, crash before dispatch, after provider acceptance and after durable resolution. Count physical attempts, provider effects and observed outcomes separately.
 3. Restore a suspended approval under the original build and try a different version without migration. Check refusal, snapshot preservation and successful recovery on the original build.
 4. Measure snapshot size, write latency and restore latency over 10,000 iterations with a 1 MB local. Vary live state independently of history length before making performance claims.

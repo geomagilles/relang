@@ -165,7 +165,7 @@ A suspended program exits with code 75. Supply `--state-out` to save state.
 
 ReLang uses one Truffle Bytecode DSL interpreter. See [debugging a program](relang-core/README.md#debugging-a-program)
 and the [benchmarks](benchmarks/README.md) for startup, warmed execution, snapshot size
-and restore latency. The [architecture decision](specs/v0.1/Plan/Governance/09-interpreter.md)
+and restore latency. The [architecture decision](development/decisions/09-interpreter.md)
 explains how to finish workflows started on a previous build.
 
 ## Architecture

@@ -6,7 +6,7 @@ description: Establish or repair end-to-end functional consistency for the curre
 # Establish the functional baseline
 
 Run only on explicit request. Follow AGENTS.md, including the specification fingerprint check.
-Keep all of `specs/` strictly read-only, including Plan, tickets and governance. Use only
+Keep all of `specs/` strictly read-only, including contracts and conformance records. Use only
 `development/` for implementation tracking. Never use a specification plan as a progress tracker.
 
 Read `development/README.md`, `development/ROADMAP.md` and `development/versions/000-baseline/`.

@@ -80,7 +80,7 @@ The [language design decisions](design-decisions.md) explain the choices integra
 
 The [canonical specification](relang-spec-v0.1-canonique.md), its [ANTLR source grammar](ReLangV01.g4) and the [failure model](relang-failures-proposal.md) are normative. The guides below illustrate their use. If a guide disagrees with a normative rule, follow the normative rule. The draft describes intended behavior, and the current interpreter implements a subset.
 
-The [implementation plan](Plan/README.md) tracks work separately. For numeric typing, [ADR 10.2](design-decisions.md#adr-102--require-explicit-numeric-conversions) supersedes the older promotion examples in [S2](Plan/S2-types-primitives-optionnels.md) and ticket RL-S2-102. The compiler must reject `42 == 42.0`.
+The [implementation plan](../../development/ROADMAP.md) tracks work separately. For numeric typing, [ADR 10.2](design-decisions.md#adr-102--require-explicit-numeric-conversions) supersedes the older promotion examples in [S2](https://github.com/geomagilles/relang/blob/1a2bbc080c3632f7fdbcffba4f2a6963f3687b5a/specs/v0.1/Plan/S2-types-primitives-optionnels.md) and ticket RL-S2-102. The compiler must reject `42 == 42.0`.
 
 | Topic | Informative guides |
 |---|---|

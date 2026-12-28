@@ -2,7 +2,7 @@
 
 2026-12-26 · ReLang runtime
 
-[Coverage](conformance-matrix-v0.1.csv) includes source-ordered branch inspection,
+[Coverage](../../specs/v0.1/conformance/conformance-matrix-v0.1.csv) includes source-ordered branch inspection,
 failed joins, timer races, late successes, committed reads, signal buffering,
 typed failure propagation and provider reconciliation.
 
@@ -26,4 +26,4 @@ Keep the following differences open for the language and integration work.
   verifies the protocol, not an external system's guarantees.
 
 The S6 recommendation to keep bytecode opt-in was superseded by
-[ADR 09](09-interpreter.md). RFC review and production qualification remain open.
+[ADR 09](../decisions/09-interpreter.md). RFC review and production qualification remain open.

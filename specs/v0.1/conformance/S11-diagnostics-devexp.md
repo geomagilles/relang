@@ -208,6 +208,6 @@ Safeguards:
 
 Before closing S11, all are mandatory:
 
-- Diagnostic quality checklist review: `Governance/06-diagnostic-quality-playbook.md`.
+- Diagnostic quality checklist review: `../../../development/decisions/06-diagnostic-quality-playbook.md`.
 - Conformance matrix update for changed language behavior.
 - Spec delta review for grammar/type rule updates.

@@ -19,7 +19,7 @@ or ambiguous names without creating files. Do not start baseline, tests, plannin
   constructs and `development/COMPLIANCE.md` for component evidence and target coverage. State unknown
   values explicitly. Give a coverage ratio only for a defined denominator and matching target revision.
 - Flag conflicts between dashboard, roadmap and evidence with file links. Report the specification
-  pin and any known drift. Keep `specs/` read-only. Never infer progress from its plans or tickets.
+  pin and any known drift. Keep `specs/` read-only. Never infer progress from contracts or conformance records.
 
 Return a short summary with links to the relevant plan, evidence and next action. When 000 has
 not started, say that current functionality is unassessed. Do not report zero support.

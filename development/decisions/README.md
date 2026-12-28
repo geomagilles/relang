@@ -1,6 +1,6 @@
 # Implementation decisions
 
-No implementation decisions are recorded yet.
+[ADR 09](09-interpreter.md) records the interpreter choice and rollback procedure.
 
 Use a numbered `NNN-slug.md` for a consequential implementation decision. Record the date, status,
 affected increments, constraints, alternatives, decision, consequences and verification or rollback
@@ -11,9 +11,9 @@ An implementation decision does not change the target language.
 
 ## Snapshot and runtime compatibility RFCs
 
-Draft new RFCs and proposed amendments to governance documents 08 and 10 here as numbered decisions.
+Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the
-[snapshot policy](../../specs/v0.1/Plan/Governance/05-snapshot-rfc-policy.md). Describe the exact
+[snapshot policy](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md). Describe the exact
 schema or invariant change, migration, fallback or explicit rejection, rollout and rollback.
 Include concrete passing backward, forward and crash recovery tests and link the reviewed RFC in
 the implementation PR. A draft cannot satisfy the policy's pre-merge review requirement.
@@ -21,3 +21,9 @@ the implementation PR. A draft cannot satisfy the policy's pre-merge review requ
 Maintainers update canonical governance files in a separate specification PR on explicit request.
 Link that work when a runtime tag or contract changes. Keep implementation-facing READMEs accurate
 for the delivered revision and flag discrepancies while the canonical update is pending.
+
+## Earlier implementation guidance
+
+- [Snapshot RFC policy](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md)
+- [Diagnostic quality](06-diagnostic-quality-playbook.md) and [parser diagnostics](07-parser-diagnostic-flow.md)
+- [Interpreter decision](09-interpreter.md) and [migration evidence](../history/bytecode-dsl-migration.md)

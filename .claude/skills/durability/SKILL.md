@@ -5,10 +5,10 @@ description: Investigate or test ReLang checkpoint, snapshot and resume correctn
 
 # Verify execution continuity
 
-Keep `specs/` read-only. For new snapshot RFCs or amendments to governance documents 08 and 10,
+Keep `specs/` read-only. For new snapshot RFCs or amendments to contracts 08 and 10,
 follow [the review and evidence requirements](../../../development/decisions/README.md).
 
-Trace the affected expression through `BytecodeLowering`, `BytecodePlan`, `BytecodeCompiler` and `BytecodeProgram`. Identify the resume site, live slots in each `FrameState` and awaitables in `ResumableState`. Consult `specs/v0.1/Plan/Governance/05-snapshot-rfc-policy.md` before changing persisted invariants.
+Trace the affected expression through `BytecodeLowering`, `BytecodePlan`, `BytecodeCompiler` and `BytecodeProgram`. Identify the resume site, live slots in each `FrameState` and awaitables in `ResumableState`. Consult `specs/v0.1/contracts/05-snapshot-rfc-policy.md` before changing persisted invariants.
 
 Distinguish event-driven `StepState` with its exact module and compatible runtime from managed worker checkpoints. Check `StepProgramTest` for the former and `GoldenRecoveryTest` and `DurableWorkerTest` for the latter.
 

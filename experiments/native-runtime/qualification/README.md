@@ -54,4 +54,4 @@ This covers a process crash, simulated completions and local files. It does not 
 power loss, provider delivery, a real second ABI or language family, arbitrary newer
 compiler output on older readers, other architectures, or cross-build worker snapshots.
 Keep the [existing routing tests](../tests/CheckVersions.java) for equal-version builds,
-redelivery and artifact corruption. See the [proposed contract](../../../specs/v0.1/Plan/Governance/10-runtime-compatibility.md).
+redelivery and artifact corruption. See the [proposed contract](../../../specs/v0.1/contracts/10-runtime-compatibility.md).

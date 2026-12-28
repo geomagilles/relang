@@ -181,5 +181,5 @@ stays in a function frame across waits. The [immediate consumer](examples/consum
 Follow the [independent release builds and recovery matrix](qualification/README.md)
 to test a patch before catalog admission. The [unified measurements](UNIFIED.md) cover
 startup, module loading, body lifetime and 1,000 sequential events through the public
-step ABI. The [compatibility RFC](../../specs/v0.1/Plan/Governance/10-runtime-compatibility.md)
+step ABI. The [compatibility RFC](../../specs/v0.1/contracts/10-runtime-compatibility.md)
 defines the proposed release gate and rollback procedure.
