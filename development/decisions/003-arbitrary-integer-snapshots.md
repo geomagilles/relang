@@ -134,7 +134,9 @@ Manifest {format:"ReLang-host/1", executionId:string, codeVersion:string,
           archived:[Blocker], runner:Runner?, outbox:[Command], fault:Fault?,
           actions:[Action]}
 Action   {operationId:string, actionType:string, actionName:string?, timeout:millis?,
-          policy:Ref}
+          createdAt:millis, deadline:millis?, policy:Policy}
+Policy   {attemptLimit:count, delays:[millis], repeat:"proof"|"deduplicated"|"repeatable",
+          guarantee:Ref?}
 Fault    {code:"PROGRAM_FAILED"|"INTEGRITY_FAULT", inputOrdinal:count?}
 Runner   {format:"ReLang-runner/2", moduleSha256:string, original:Runtime, last:Runtime}
 Runtime  {abi:count, version:string, librarySha256:string}
@@ -245,6 +247,22 @@ FailureMeta with original identities and decision time. Both engines validate
 and preserve every field. Reserve the outcome until ordered consumption.
 Never retry or append a competing timeout tick. Deduplicate by fenced attempt set.
 
+Persist Policy inline in the same UTF-8 JSON. Require a positive total attempt
+limit and exactly one nonnegative delay before each subsequent attempt, indexed
+by attempt number starting with attempt two. Anchor delays to the preceding
+attempt's persisted started_at. Never reset a budget on restart or closure.
+Default to one attempt, empty delays and proof. Proof requires verified absence
+of effect and fencing. Deduplicated and repeatable require an immutable reference
+to the exact provider agreement bytes authorizing the corresponding §9.3 condition
+for this action and delivery window. Require null for proof. Refuse an unsupported
+agreement before dispatch. Preserve all independent §9.2 restrictions.
+
+Commit the exact absolute deadline with the intent, alongside createdAt and
+the original timeout. Both deadline and timeout are null together when absent.
+Validate the checked sum at creation under §9.3. Never derive the deadline from a
+send, restart, proof or replay time. Use the persisted deadline for all comparisons,
+including surviving work after the checkpoint no longer contains its handle.
+
 Keep a mandatory immutable descriptor for each committed external action in the
 manifest. Use the qualified binding and captured policy at intent creation.
 Record the effective cancellation reason code in the cancel entry body as UTF-8.
@@ -258,18 +276,30 @@ are deferred to 042. Require a reviewed mapping there before enabling it, includ
 FunctionCanceled and FunctionTimedOut and the case where no child exists to supply
 a FunctionFailed cause.
 
-Recheck eligibility under the lock before each send. If cancellation commits
-after case 4 but before the next attempt, apply the same decision atomically
-with the cancellation using delivery ID `cancel/<sequence>` from the cancel entry.
-Exactly one reservation can win. Respect already recorded deadlines and outcomes.
+Recheck eligibility under the lock before each send. Apply the decision whenever
+an unresolved action has no uncertain attempt or reserved result, including before
+its first attempt and after case 4. A cancellation preventing dispatch commits
+case 1 atomically with the cancel entry. For a live owner use the same no_effect
+input with delivery ID `cancel/<sequence>` from that entry. A live deadline uses
+the ordered tick. A Completed owner's scheduler checks deadlines at expiry,
+recovery and before sending and commits case 2 directly as a terminal entry when
+due, even for an unpublished action. Serialize these decisions by revision.
+Exactly one reservation can win. Respect earlier ordered events and never replace
+a committed outcome.
 
 For Completed owners keep surviving actions and spawns eligible under §9.2,
 including retry under case 4 with the original budget and admission order.
 For cases 1–3 on a Completed owner, replace the pending input with a terminal
 ledger entry whose body is the same NoEffect bytes. If closure wins after
 reservation, transfer the reserved result to that ledger atomically and retire
-its input. Never run closed code. Failed, Canceled and Panicked owners retain
-evidence without fresh attempts.
+its input by marking it consumed by the host. Never run closed code.
+Failed, Canceled and Panicked owners permit no fresh attempts. Record the effective
+cancellation at closure (reason `owner` if closure caused it). For each unreserved
+pending action with no possible outstanding effect, atomically record a terminal
+ActionCanceled entry with that reason. When uncertainty remains, retain evidence
+and defer this decision until fencing proves no effect, then commit that same
+terminal entry with the proof. A verified actual outcome prevails over a mere
+cancellation request. Exclude terminal entries from outstanding work on describe.
 
 Use acceptedAt for ordering evidence and tick resolution only. For each new evaluation
 attempt sample the executing machine's UTC clock for now() and creation of new work.
@@ -479,7 +509,11 @@ Before accepting the implementation, attach passing results by revision for thes
   and cancellation plus expiry. Verify one ordered result with the priority above.
   Compare every declared failure field in both engines. Cancel after a safe return
   to dispatch and verify one cancellation and no send. Fence after Completed with
-  budget left and verify one retry after restart. Repeat after Canceled with no send.
+  budget left after restart just before the deadline and verify one retry.
+  Repeat just after expiry and expect only a terminal timeout. Cancel before the
+  first attempt and separately expire an unsent action after Completed. Crash just
+  after each commit and verify one recorded outcome and no send. Fence after
+  Canceled and check terminal ActionCanceled, reason owner and no outstanding action.
   Corrupt a checkpoint and verify a valid reply stays pending. Inject PROGRAM_FAILED
   and INTEGRITY_FAULT separately, deliver a later result, restart and verify durable
   retention, visible quarantine, no replay and successful cancellation.

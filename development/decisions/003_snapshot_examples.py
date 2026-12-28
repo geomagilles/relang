@@ -62,7 +62,7 @@ def response_kind(state, commands, diagnostic):
 
 def fenced_result(canceled, overdue, remaining, owner="Running"):
     if owner in ("Failed", "Canceled", "Panicked"):
-        return "evidence"
+        return "ActionCanceled"
     if canceled:
         return "ActionCanceled"
     if overdue:
@@ -122,7 +122,12 @@ class Examples(unittest.TestCase):
         for fault in ("PROGRAM_FAILED", "INTEGRITY_FAULT"):
             self.assertEqual(disposition(fault), "quarantined")
         self.assertEqual(fenced_result(False, False, 1, "Completed"), "retry")
-        self.assertEqual(fenced_result(False, False, 1, "Canceled"), "evidence")
+        self.assertEqual(fenced_result(False, False, 1, "Canceled"), "ActionCanceled")
+        action = json.loads(json.dumps(dict(deadline=100, attemptLimit=2)))
+        for now, expected in [(99, "retry"), (100, "ActionTimedOut"), (101, "ActionTimedOut")]:
+            self.assertEqual(fenced_result(False, now >= action["deadline"],
+                                           action["attemptLimit"] - 1, "Completed"), expected)
+        self.assertEqual(fenced_result(True, False, 2), "ActionCanceled")
         self.assertEqual(fenced_result(True, True, 0), "ActionCanceled")
         self.assertEqual(fenced_result(True, False, 1), "ActionCanceled")
         self.assertEqual(fenced_result(False, True, 0), "ActionTimedOut")
