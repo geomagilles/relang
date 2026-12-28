@@ -3,6 +3,7 @@
 [ADR 09](09-interpreter.md) records the interpreter choice and rollback procedure.
 
 - [001 — Typed function and signal compatibility](001-typed-function-and-signal-compatibility.md) (accepted 2026-12-28)
+- [RFC 002 — Exact integer snapshots and resource limits](002-arbitrary-integer-snapshots.md) (proposed 2026-12-28)
 
 Use a numbered `NNN-slug.md` for a consequential implementation decision. Record the date, status,
 affected increments, constraints, alternatives, decision, consequences and verification or rollback
