@@ -93,6 +93,34 @@ class FunctionContractTest {
     }
 
     @Test
+    void terminatingReceiversSkipPredicateExitsButKeepDiagnostics() {
+        var seed = "fn seed(): Int | Failure = Failure(\"o\"); ";
+        var caller = " 1 } fn g(): Int = f()";
+        for (var method : List.of("any", "all", "find")) {
+            var skipped = seed + "fn f() { [(if true { return 1 } else { 0 })]." + method;
+            assertDoesNotThrow(() -> check(skipped + " { seed()! == it };" + caller));
+            assertEquals("RL2002", rejection(skipped + " { missing };" + caller).getFirst().code());
+            assertEquals("RL2001", rejection(seed + "fn f() { [1]." + method + " { seed()! == it };" + caller)
+                    .getFirst().code());
+        }
+    }
+
+    @Test
+    void aReturningDefaultSkipsLaterDefaultsOnlyWhenOmitted() {
+        var foo = "fn foo(a: Int = if true { return 1 } else { 2 }, b: Int = seed()!) = a\n";
+        var seed = "fn seed(): Int | Failure = Failure(\"o\")\n";
+        var caller = "fn g(): Int = foo()\n";
+        for (var source : List.of(seed + foo + caller, caller + foo + seed)) {
+            assertDoesNotThrow(() -> check(source + "g()"));
+            assertEquals("RL2001", rejection(source + "fn h(): Int = foo(a: 2)").getFirst().code());
+            try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
+                assertEquals(1, context.eval("relang", source + "g()").asInt());
+                assertTrue(context.eval("relang", source + "foo(a: 2)").toString().contains("Failure"));
+            }
+        }
+    }
+
+    @Test
     void rangeBoundsStopInferenceInEvaluationOrder() {
         var prefix = "fn seed(): Int | Failure = Failure(\"o\"); fn f() { for i in ";
         var terminal = "(if true { return 1 } else { 0 })";

@@ -636,7 +636,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     private enum ReturnProvenance { STATIC, DEFERRED_CHECK, CONTEXTUAL_EMPTY }
 
-    private record InferredResult(ReLangType type, ReturnProvenance provenance) {
+    private record InferredResult(ReLangType type, ReturnProvenance provenance, boolean terminalDefault) {
+        private InferredResult(ReLangType type, ReturnProvenance provenance) {
+            this(type, provenance, false);
+        }
+
         private static final InferredResult NO_EXIT = new InferredResult(null, ReturnProvenance.STATIC);
     }
 
@@ -708,7 +712,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         for (var entry : previous.entrySet()) {
             var left = entry.getValue();
             var right = current.get(entry.getKey());
-            if (right == null || left.provenance() != right.provenance()) return false;
+            if (right == null || left.provenance() != right.provenance() || left.terminalDefault() != right.terminalDefault()) return false;
             if (left.type() == null || right.type() == null) {
                 if (left.type() != right.type()) return false;
             } else if (!normalizedType(left.type()).equals(normalizedType(right.type()))) {
@@ -747,15 +751,17 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         for (int i = 0; i < signature.params().size(); i++) {
             if (signature.params().get(i).hasDefault()) defaults.add(i);
         }
-        var inferred = resultWithDefaults(name, body, defaults);
+        var inferred = resultWithDefaults(name, body, defaults, false);
         if (!inferred.type().equals(signature.returnType())) {
             functionSignatures.put(name, signature.withReturnType(inferred.type()));
         }
     }
 
-    private InferredResult resultWithDefaults(String name, InferredResult body, List<Integer> omitted) {
+    private InferredResult resultWithDefaults(String name, InferredResult body, List<Integer> omitted,
+                                               boolean specificCall) {
         ReLangType exits = null;
-        var provenance = hasUnknownValue(body.type()) ? body.provenance() : null;
+        ReturnProvenance provenance = null;
+        var reachesBody = true;
         for (var index : omitted) {
             var exit = inferDefaultExit(name, index);
             if (exit.type() == null) continue;
@@ -763,9 +769,17 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             if (hasUnknownValue(exit.type())) {
                 provenance = joinReturnProvenance(provenance, exit.provenance());
             }
+            // The declaration must cover callers that supply this parameter and reach later defaults.
+            if (specificCall && exit.terminalDefault()) {
+                reachesBody = false;
+                break;
+            }
         }
         if (exits == null) return body;
-        var combined = unifyTypes(exits, body.type());
+        if (reachesBody && hasUnknownValue(body.type())) {
+            provenance = joinReturnProvenance(provenance, body.provenance());
+        }
+        var combined = reachesBody ? unifyTypes(exits, body.type()) : exits;
         if (provenance == null || provenance == ReturnProvenance.DEFERRED_CHECK && !supportsDeferredReturnCheck(combined)) {
             provenance = ReturnProvenance.STATIC;
         }
@@ -796,6 +810,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             visit(value);
             return null;
         }) : InferredResult.NO_EXIT;
+        if (nonCompleting.contains(value)) exit = new InferredResult(exit.type(), exit.provenance(), true);
         inferredDefaultExits.put(value, exit);
         inferringDefaultExits.remove(value);
         return exit;
@@ -1372,7 +1387,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             legacyDynamicBindings.add(declaration);
         }
         intInputs.elements(declaration, ctx.receiver);
-        checkBoolCondition(visit(ctx.predicate), ctx.predicate, method);
+        var predicate = nonCompleting.contains(ctx.receiver) ? visitUnreachable(ctx.predicate) : visit(ctx.predicate);
+        checkBoolCondition(predicate, ctx.predicate, method);
         currentScope = outer;
         inPredicate = previous;
         if (!method.equals("find")) return ReLangType.BoolType.INSTANCE;
@@ -1582,7 +1598,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         signature = binding.signature();
         var body = inferredBodies.get(name);
         var inferred = body != null && binding.problems().isEmpty()
-                ? resultWithDefaults(name, body, binding.omittedDefaults()) : body;
+                ? resultWithDefaults(name, body, binding.omittedDefaults(), true) : body;
         var result = inferred == null ? signature.returnType() : inferred.type();
         for (var problem : binding.problems()) addError(problem.source(), problem.diagnostic(), problem.notes());
         for (var argument : binding.arguments()) {

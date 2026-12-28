@@ -12,8 +12,13 @@
 - [x] Run `verifyNative` to qualify the native interpreter, compiled programs, step ABI and reference runner on the candidate. Confirm the pre-change recovery policy and numeric tags in [the compatibility RFC](../../decisions/001-typed-function-and-signal-compatibility.md).
 - [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) with `./gradlew --continue verifyAll` and record results in [verification](verification.md).
 
-The fetched delivery base is `b5d5261c57f64c2e65267e9f63fae6d324fbf163`.
-Its `specs/` tree matches the pinned specification. Lowering keeps positional
+The original delivery base `b5d5261` matched the specification tree at
+the original pin `1a2bbc0`. The current pin `2f7998c` preserves the canonical
+text and grammar across the layout change. Integration with `f46a818`
+also brought in the later optional navigation rules. These leave argument
+and default evaluation order unchanged for 005.
+
+Lowering keeps positional
 value slots followed by omission flags in declaration order. Check that callers
 and callees agree when required slots follow an omitted value. Exercise supplied
 expressions, earlier defaults, later supplied values and recursive defaults

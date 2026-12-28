@@ -637,3 +637,28 @@ builds restored twice and returned `223`. Cross-build loads failed with
 `RL3006` without modifying saved state. The same 591 delivery inputs as
 defined above yielded `ad82302df4ff0c9dfa2e726dff86f6e1c39cf283554ca11acaf2b92ca3f8928c`
 before and after verification.
+
+### 2026-12-28 — Integrated specification layout and call reachability
+
+`c7619c0` integrated `f46a818` with `2bdf331`. GitHub Verification passed
+on that merge in run 52283902889. The original pin `1a2bbc0` and delivery
+base `b5d5261` share a specification tree. The new pin `2f7998c` preserves
+the canonical text and grammar while reorganizing files. The later optional
+navigation changes at `f46a818` and the target's singleton None rules at
+`9268952` leave the order of supplied arguments and defaults unchanged.
+This run makes no claim of implementing the later optional type rules.
+
+On `c7619c0` both new FunctionContractTest cases failed with `RL2001`.
+With the checker changes, all 31 cases passed. The three predicate examples
+and the omitted-default example returned `1` on both the archived launcher
+and the candidate. Supplying the first argument still exposed the second
+default's failure. Independent review found no blocker.
+
+On this integrated candidate, `./gradlew --continue verifyAll verifyNative`
+passed in 9m37s with 1,659 standard and 45 native JUnit tests, no skips,
+110 cases on each launcher, both VS Code phases, IntelliJ, Writerside,
+standalone compilation and runner recovery. Matching builds restored twice
+and returned `223`. Cross-build loads failed with `RL3006` without modifying
+saved state. Before and after verification the SHA-256 digest of tracked
+paths and content hashes outside development records and specifications was
+`f9e889f618ee019c99348c24164f430de5bf6dea4dee06b017657555e09dd007`.
