@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 2026-12-28 — 010 Resume the matching build
+
+- Reject mismatched compiler identities before loading step modules. Verify
+  the saved format, libraries, module and action signatures before delivery.
+- Keep rejected records intact. Restore the original build and bindings to
+  resume. New starts require matching compiler output. See [RFC 004](decisions/004-matching-build.md)
+  and [verification](versions/010-build-identity/verification.md).
+
 ### 2026-12-28 — 009 Imports, visibility and re-exports
 
 - Resolve aliases, namespaces and re-exports across source-root-relative files.

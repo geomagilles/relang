@@ -24,10 +24,15 @@ public final class ReferenceRunner {
     }
 
     static StepResponse next(WorkflowRunner host, String id, String operation, long now) throws Throwable {
-        var previous = host.read(id).response();
+        return next(host, id, operation, now, ReferenceRunner::execute);
+    }
+
+    static StepResponse next(WorkflowRunner host, String id, String operation, long now,
+                             java.util.function.Function<Dispatch, Optional<Completion>> handler) throws Throwable {
+        var previous = host.ready(id).response();
         if (previous.getState().hasResult()) return previous;
         // Recreate the queue from the committed outbox after every restart.
-        var ready = previous.getCommandsList().stream().map(ReferenceRunner::execute)
+        var ready = previous.getCommandsList().stream().map(handler)
                 .flatMap(Optional::stream).toList();
         var selected = ready.stream().filter(reply -> operation == null || operation.equals(reply.getOperationId()))
                 .findFirst();

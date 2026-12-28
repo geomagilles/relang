@@ -49,12 +49,14 @@ Resolve all symbols against the same library as its isolate, including the Graal
 |---|---|
 | `relang_abi_version(thread)` | Returns 1 for the current C calling convention and step protocol. Check this before calling the runtime. |
 | `relang_runtime_version(thread, output, capacity)` | Returns the length of the UTF-8 runtime version and writes the bytes when the buffer fits, without a trailing NUL. |
-| `relang_load(thread, bytes, length)` | Load trusted `.rbc` bytes. Returns a positive isolate-local handle or −1 on error. |
+| `relang_runtime_semantics(thread, output, capacity)` | Reads the library's compiler and language build identity using the same UTF-8 buffer convention as `relang_runtime_version`. |
+| `relang_validate(thread, handle, input, length)` | Check a serialized `StepState` against the loaded module. Returns 0 on success or a negative code below. No event, commands or replacement state. |
+| `relang_load(thread, bytes, length)` | Load trusted `.rbc` bytes from the same compiler build as the library. Returns a positive isolate-local handle or −1 on error. A build mismatch sets `relang_last_error` to `IncompatibleCode: compiled build changed`. |
 | `relang_step(thread, handle, input, length, output, capacity)` | Pass a [StepRequest](../relang-core/src/main/proto/step.proto) and receive a StepResponse. Returns the response length or one of the negative codes below. |
-| `relang_last_error(thread, output, capacity)` | Returns the length of the UTF-8 message for the last `relang_load` or `relang_step` and writes it when the buffer fits, without a trailing NUL. The length is 0 after a success. |
+| `relang_last_error(thread, output, capacity)` | Returns the length of the UTF-8 message for the last `relang_load`, `relang_validate` or `relang_step` and writes it when the buffer fits, without a trailing NUL. The length is 0 after a success. |
 | `relang_unload(thread, handle)` | Release the module. Returns 0 on success or −1 for an unknown handle. |
 
-| `relang_step` code | Meaning | What the host can do |
+| Step or validation code | Meaning | What the host can do |
 |---|---|---|
 | −1 | Unknown module handle | Load the module again |
 | −2 | Malformed request, or an event that does not fit the state | Correct the request |
@@ -64,7 +66,18 @@ Resolve all symbols against the same library as its isolate, including the Graal
 | −6 | The request or the next state exceeds its size limit | Send a smaller reply or a failure |
 | −7 | Internal error, such as exhausted memory | Retry in a fresh isolate |
 
-A rejected step returns no state. Keep the previous one.
+A change under `relang-core/src/main` can change the compiler identity even
+when the runtime version and module format stay the same. For new executions,
+recompile with the library's matching compiler. For suspended executions,
+restore the original library and module together.
+
+A rejected step returns no state. Keep the previous one. Resolve both validation and
+semantics symbols when loading the library. These additions preserve the ABI 1
+calling convention. A runtime missing either symbol cannot qualify a restore.
+Before sending any saved command, check its execution's build and binding identity
+and call `relang_validate`. The JVM equivalent is `StepProgram.validate(state)`.
+Validation checks the module, saved position, handle table, stack and terminal
+values without resuming the program. It can return −1, −2, −3, −6 or −7.
 
 The caller owns both buffers. A null or short output buffer returns the required length without writing.
 Retry with the same input and sufficient capacity. Each module and each `StepState` is limited to 16 MiB, and each request to 32 MiB.
@@ -86,7 +99,7 @@ native ABI and module format each have their own version.
 |---|---|
 | `a` | A new runtime generation, for example when the runtime can no longer read the previous snapshot or module format |
 | `b` | A new ReLang language compatibility family, when a language change breaks compatibility with the preceding family |
-| `c` | An internal fix that can load the same modules and resume earlier checkpoints on the same `a.b` line under the existing language contract |
+| `c` | An internal fix that retains the same language identity and can load the same modules and resume earlier checkpoints on the same `a.b` line under the existing language contract |
 
 For example, if ReLang language releases `0.1` through `0.8` share execution semantics, a single family
 `b = 1` could cover all eight. A compatible language release keeps the same family. If ReLang `0.9`
@@ -97,8 +110,9 @@ The current runtime is `0.1.0`. Keep `a = 0` until the decision to enter product
 number when starting a new language family. During this experimental period, keep incompatible runtime
 format experiments out of the installed patch catalog.
 
-The [prototype runner](../experiments/native-runtime/README.md#resume-across-runtime-upgrades) automatically
-applies the highest installed patch within the original line. Publishing a patch therefore commits to
+The [prototype runner](../experiments/native-runtime/README.md#resume-across-runtime-upgrades) checks the
+selected patch's embedded semantics against the original build before recovery.
+The saved format and linked host bindings must also match. Publishing a patch therefore commits to
 compatibility with suspended workflows, including how they interpret saved values and dispatch actions.
 The original module digest stays fixed.
 

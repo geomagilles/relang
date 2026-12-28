@@ -44,7 +44,7 @@ public class EmbeddedRunner {
             var text = new String(data.readAllBytes(), StandardCharsets.UTF_8);
             var source = entry == null
                     ? LaunchTarget.prepareScript(Source.newBuilder("relang", text, "embedded.re").buildLiteral(), config.arguments())
-                    : new LaunchTarget(ModuleBundle.decode(text), entry).prepareModule(config.arguments());
+                    : new LaunchTarget(ModuleBundle.decode(text), entry).prepareModule(config);
             var builder = Context.newBuilder("relang").allowAllAccess(true).option("engine.WarnInterpreterOnly", "false");
             return FileRunner.execute(source, builder, config.stateIn(), config.stateOut(), config.stateFormat());
         }

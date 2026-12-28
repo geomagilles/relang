@@ -2,6 +2,8 @@ package com.relang;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -52,7 +54,7 @@ class ModuleLauncherTest {
         var bytes = Files.readAllBytes(state);
         Files.writeString(items, original.replace("41", "40"));
         var rejected = launch(1, orders, "--state-in", state.toString(), "--state-out", copy.toString());
-        assertTrue(rejected.contains("[RL3006]"), rejected);
+        assertTrue(rejected.contains("[RL3006] IncompatibleCode"), rejected);
         assertFalse(Files.exists(copy));
         var inPlace = launch(1, orders, "--state-in", state.toString(), "--state-out", state.toString());
         assertTrue(inPlace.contains("[RL3006]"), inPlace);
@@ -60,6 +62,24 @@ class ModuleLauncherTest {
         Files.writeString(items, original);
         Files.writeString(root.resolve("unrelated.relang"), "invalid but not imported");
         assertResult(42, launch(0, orders, "--state-in", state.toString()));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void checksOriginalBuildBeforeLinkingChangedSignatures(String format) throws Exception {
+        var main = Files.writeString(root.resolve("main.relang"), "import read from lib\nfn main(): Int = read(42)");
+        var lib = Files.writeString(root.resolve("lib.relang"), "fn read(x: Int): Int { checkpoint; x }");
+        var original = Files.readString(lib);
+        var state = root.resolve("state");
+        var copy = root.resolve("copy");
+        launch(75, main, "--state-format", format, "--state-out", state.toString());
+        var bytes = Files.readAllBytes(state);
+        Files.writeString(lib, "fn read(x: Float): Int = 0");
+        var error = launch(1, main, "--state-format", format, "--state-in", state.toString(), "--state-out", copy.toString());
+        assertTrue(error.contains("[RL3006] IncompatibleCode"), error);
+        assertFalse(Files.exists(copy));
+        assertArrayEquals(bytes, Files.readAllBytes(state));
+        Files.writeString(lib, original);
+        assertResult(42, launch(0, main, "--state-format", format, "--state-in", state.toString(), "--state-out", state.toString()));
     }
 
     @Test

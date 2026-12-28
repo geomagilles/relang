@@ -21,15 +21,22 @@ import static java.nio.file.StandardOpenOption.WRITE;
 
 /** Single-writer local store. The runtime identities are stored separately from the ReLang response. */
 final class WorkflowStore {
-    private static final String FORMAT = "ReLang-runner/1";
+    private static final String FORMAT = "ReLang-runner/2";
+    private final String semantics;
     private final Path runtimes;
     private final Path modules;
     private final Path executions;
 
     record Saved(WorkflowRunner.RuntimeId startedWith, WorkflowRunner.RuntimeId runtime,
-                 String moduleId, byte[] response) {}
+                 String moduleId, WorkflowRunner.Identity identity, byte[] response) {}
 
     WorkflowStore(Path directory) throws IOException {
+        this(directory, com.relang.RuntimeIdentity.VERSION);
+    }
+
+    WorkflowStore(Path directory, String semantics) throws IOException {
+        if (!semantics.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("Invalid language identity");
+        this.semantics = semantics;
         runtimes = Files.createDirectories(directory.resolve("runtimes"));
         modules = Files.createDirectories(directory.resolve("modules"));
         executions = Files.createDirectories(directory.resolve("executions"));
@@ -50,7 +57,13 @@ final class WorkflowStore {
         }
     }
 
-    private static String digest(byte[] bytes) {
+    static final class UnsupportedSnapshotFormat extends IOException {
+        UnsupportedSnapshotFormat(String format) {
+            super("UnsupportedSnapshotFormat: " + format);
+        }
+    }
+
+    static String digest(byte[] bytes) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
         } catch (NoSuchAlgorithmException e) {
@@ -106,10 +119,11 @@ final class WorkflowStore {
         return bytes;
     }
 
-    // One atomic high-water mark per ABI and a.b line. Reinstalling an older build cannot lower it.
+    // One atomic high-water mark per ABI, language identity and a.b line. Reinstalling an older build cannot lower it.
     private Path catalog(WorkflowRunner.RuntimeId id) {
         var version = id.version();
-        return runtimes.resolve("abi-" + id.abi() + "-" + version.runtimeGeneration() + "." + version.languageFamily() + ".latest");
+        return runtimes.resolve("abi-" + id.abi() + "-" + version.runtimeGeneration() + "." + version.languageFamily()
+                + "-" + semantics + ".latest");
     }
 
     private WorkflowRunner.RuntimeId latest(WorkflowRunner.RuntimeId baseline) throws IOException {
@@ -160,19 +174,35 @@ final class WorkflowStore {
         if (!Files.notExists(execution(id))) throw new IllegalStateException("Execution already exists: " + id);
     }
 
+    static final class UnknownExecution extends IOException {
+        UnknownExecution(String id, IOException cause) {
+            super("Unknown execution: " + id, cause);
+        }
+    }
+
     Saved read(String id) throws IOException {
-        try (var in = new DataInputStream(new ByteArrayInputStream(Files.readAllBytes(execution(id))))) {
-            if (!FORMAT.equals(in.readUTF()) || !id.equals(in.readUTF())) {
-                throw new IOException("Invalid execution header");
-            }
+        byte[] bytes;
+        try {
+            bytes = Files.readAllBytes(execution(id));
+        } catch (java.nio.file.NoSuchFileException missing) {
+            throw new UnknownExecution(id, missing);
+        }
+        try (var in = new DataInputStream(new ByteArrayInputStream(bytes))) {
+            var format = in.readUTF();
+            if (!FORMAT.equals(format)) throw new UnsupportedSnapshotFormat(format);
+            if (!id.equals(in.readUTF())) throw new IOException("IncompatibleCode: execution ID mismatch");
             var origin = readRuntime(in);
             var runtime = readRuntime(in);
             var moduleId = in.readUTF();
+            var identity = new WorkflowRunner.Identity(in.readInt(), in.readUTF(), in.readUTF(), in.readUTF());
+            var checksum = in.readUTF();
             // The input is an in-memory stream. Never resolve a path supplied by a workflow.
             if (!moduleId.matches("[0-9a-f]{64}") || in.readInt() != in.available()) {
                 throw new IOException("Invalid pinned execution");
             }
-            return new Saved(origin, runtime, moduleId, in.readAllBytes());
+            var response = in.readAllBytes();
+            if (!digest(response).equals(checksum)) throw new IOException("Corrupt state or outbox");
+            return new Saved(origin, runtime, moduleId, identity, response);
         }
     }
 
@@ -184,6 +214,12 @@ final class WorkflowStore {
             writeRuntime(out, saved.startedWith());
             writeRuntime(out, saved.runtime());
             out.writeUTF(saved.moduleId());
+            var identity = saved.identity();
+            out.writeInt(identity.snapshotFormat());
+            out.writeUTF(identity.semantics());
+            out.writeUTF(identity.bindings());
+            out.writeUTF(identity.codeVersion());
+            out.writeUTF(digest(saved.response()));
             out.writeInt(saved.response().length);
             out.write(saved.response());
         }

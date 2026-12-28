@@ -77,6 +77,12 @@ public final class ModuleLaunch {
     public static Source prepare(ModuleBundle bundle, String entry, String argsJson) {
         var linked = ModuleLinker.link(bundle.module(), bundle.sources(), List.of());
         EntryContract.select(linked, bundle.module(), entry).bind(arguments(argsJson));
+        return resumeSource(bundle, entry, argsJson);
+    }
+
+    /** Compare the exact envelope with saved state before linking a possibly different build.
+     * Execution still links and checks the entry and arguments in decode. */
+    public static Source resumeSource(ModuleBundle bundle, String entry, String argsJson) {
         var name = ModuleBundle.path(bundle.module());
         var data = Base64.getUrlEncoder().encodeToString(argsJson.getBytes(StandardCharsets.UTF_8));
         var text = bundle.encode() + "\n// " + entry + " " + data;

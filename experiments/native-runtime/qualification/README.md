@@ -1,4 +1,11 @@
-# Qualify a native step runtime
+# Historical native step runtime qualification
+
+This experiment uses the runner/1 record and archived libraries without the
+current validation exports. To reproduce it, use the complete
+[experiment revision](https://github.com/geomagilles/relang/tree/30c1e4a321d9951ae5061a2be7617f8e2e50fa74/experiments/native-runtime),
+including its Java host and scripts. All references to the current runner
+below refer to that revision. For current recovery checks, run
+`./gradlew :relang-native:runnerTest` at the repository root.
 
 Run from `experiments/native-runtime` with the full Git history, JDK 21 available to Gradle,
 GraalVM Community 25.6.5.1 with Native Image, Clang and Python 3. Use a fresh checkout

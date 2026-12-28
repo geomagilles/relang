@@ -1,11 +1,13 @@
 package com.relang.runtime;
 
+import com.relang.RuntimeIdentity;
 import com.relang.bytecode.StepException;
 import com.relang.bytecode.StepProgram;
 import org.graalvm.nativeimage.IsolateThread;
 import org.graalvm.nativeimage.c.function.CEntryPoint;
 import org.graalvm.nativeimage.c.type.CCharPointer;
 import org.graalvm.nativeimage.c.type.CTypeConversion;
+import org.graalvm.word.WordFactory;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -16,6 +18,7 @@ public final class StepLibrary {
     // Frozen by --initialize-at-build-time. The version labels a build, the runner pins its digest.
     private static final byte[] VERSION = System.getProperty("relang.runtime.version")
             .getBytes(StandardCharsets.UTF_8);
+    private static final byte[] SEMANTICS = RuntimeIdentity.VERSION.getBytes(StandardCharsets.UTF_8);
     private static final Map<Long, StepProgram> loaded = new HashMap<>();
     private static long next = 1;
     private static final byte[] NO_ERROR = new byte[0];
@@ -36,7 +39,13 @@ public final class StepLibrary {
         return write(VERSION, output, capacity);
     }
 
-    /** UTF-8 message of the last load or step, empty after a success. The caller owns the buffer. */
+    /** The build identity belongs to this library, independent of any host-side compiler. */
+    @CEntryPoint(name = "relang_runtime_semantics")
+    public static int runtimeSemantics(IsolateThread thread, CCharPointer output, int capacity) {
+        return write(SEMANTICS, output, capacity);
+    }
+
+    /** UTF-8 message of the last load, validation or step, empty after a success. */
     @CEntryPoint(name = "relang_last_error")
     public static int lastError(IsolateThread thread, CCharPointer output, int capacity) {
         return write(lastError, output, capacity);
@@ -103,6 +112,17 @@ public final class StepLibrary {
     @CEntryPoint(name = "relang_step")
     public static int step(IsolateThread thread, long handle, CCharPointer input, int length,
                            CCharPointer output, int capacity) {
+        return process(handle, input, length, output, capacity, false);
+    }
+
+    /** Validate a saved StepState without requiring an event or executing guest code. */
+    @CEntryPoint(name = "relang_validate")
+    public static int validate(IsolateThread thread, long handle, CCharPointer input, int length) {
+        return process(handle, input, length, WordFactory.nullPointer(), 0, true);
+    }
+
+    private static int process(long handle, CCharPointer input, int length, CCharPointer output, int capacity,
+                               boolean validateOnly) {
         lastError = NO_ERROR;
         try {
             var module = lookup(handle);
@@ -110,15 +130,22 @@ public final class StepLibrary {
                 failed(new IllegalArgumentException("Unknown module handle"));
                 return -1;
             }
-            if (length > StepProgram.MAX_REQUEST_BYTES) {
-                failed(new IllegalArgumentException("Step request exceeds " + StepProgram.MAX_REQUEST_BYTES + " bytes"));
+            int limit = validateOnly ? StepProgram.MAX_STATE_BYTES : StepProgram.MAX_REQUEST_BYTES;
+            var kind = validateOnly ? "step state" : "step request";
+            if (length > limit) {
+                failed(new IllegalArgumentException("Oversized " + kind + ", limit " + limit + " bytes"));
                 return code(StepException.Kind.TOO_LARGE);
             }
             if (length <= 0 || input.isNull()) {
-                failed(new IllegalArgumentException("Missing step request"));
+                failed(new IllegalArgumentException("Missing " + kind));
                 return code(StepException.Kind.INVALID_REQUEST);
             }
-            return write(module.step(copy(input, length)), output, capacity);
+            var bytes = copy(input, length);
+            if (validateOnly) {
+                module.validate(bytes);
+                return 0;
+            }
+            return write(module.step(bytes), output, capacity);
         } catch (StepException problem) {
             failed(problem);
             return code(problem.kind());

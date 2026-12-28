@@ -1,4 +1,5 @@
 import com.google.protobuf.ByteString;
+import com.relang.RuntimeIdentity;
 import com.relang.bytecode.StepProgram;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
@@ -21,7 +22,12 @@ public class CheckEvents {
         var input = request.toByteArray();
         var output = runner.step(handle, input);
         check(Arrays.equals(program.step(input), output));
-        return StepResponse.parseFrom(output);
+        var response = StepResponse.parseFrom(output);
+        var state = response.getState().toByteArray();
+        runner.validate(handle, state);
+        program.validate(state);
+        check(Arrays.equals(response.getState().toByteArray(), state));
+        return response;
     }
 
     private static StepRequest complete(StepState state, String id, LocalValue value) {
@@ -38,13 +44,39 @@ public class CheckEvents {
         }
     }
 
+    private static void rejectedState(Runner runner, long handle, byte[] state, int code) throws Throwable {
+        var before = state.clone();
+        try {
+            runner.validate(handle, state);
+            throw new AssertionError("Invalid state passed native validation");
+        } catch (Runner.Rejection expected) {
+            check(expected.code == code && !expected.getMessage().endsWith(": "));
+            check(Arrays.equals(before, state));
+        }
+    }
+
     private static void exercise(Runner runner, Path directory) throws Throwable {
+        check(runner.semantics().equals(RuntimeIdentity.VERSION));
         var path = directory.resolve("events.rbc");
         var program = StepProgram.load(Files.readAllBytes(path));
+        var foreign = Files.readAllBytes(path);
+        var offset = java.nio.ByteBuffer.wrap(foreign).getShort() + 2 * Short.BYTES;
+        foreign[offset] = (byte) (foreign[offset] == '0' ? '1' : '0');
+        try {
+            runner.load(foreign);
+            throw new AssertionError("Loaded a module with a different compiler identity");
+        } catch (Runner.Rejection expected) {
+            check(expected.code == -1 && expected.getMessage().contains("IncompatibleCode: compiled build changed"));
+        }
         var handle = runner.load(path.toString());
         var start = StepRequest.newBuilder().setStart("order-123").setNowMillis(1).build();
         var first = step(runner, handle, program, start);
         check(first.getCommandsCount() == 2);
+        rejectedState(runner, handle, new byte[0], -2);
+        rejectedState(runner, handle, new byte[]{1}, -2);
+        var corrupt = first.getState().toBuilder();
+        corrupt.getCheckpointBuilder().clearFrames();
+        rejectedState(runner, handle, corrupt.build().toByteArray(), -2);
         var a = first.getCommands(0);
         var b = first.getCommands(1);
         check(a.getAction().equals("http.get") && a.getArgument().getStringValue().equals("/items"));
@@ -65,8 +97,10 @@ public class CheckEvents {
         var javaState = program.step(complete(first.getState(), b.getOperationId(), prices)).getState();
         var next = complete(javaState, a.getOperationId(), items);
         rejected(runner, handle, next, -1);
+        rejectedState(runner, handle, javaState.toByteArray(), -1);
         var wrong = runner.load(directory.resolve("quote.rbc").toString());
         rejected(runner, wrong, next, -3);
+        rejectedState(runner, wrong, javaState.toByteArray(), -3);
         runner.unload(wrong);
         handle = runner.load(path.toString());
         var store = step(runner, handle, program, next);
@@ -77,6 +111,8 @@ public class CheckEvents {
         var failure = LocalValue.newBuilder().setFailureMessage("store failed").build();
         var done = step(runner, handle, program, complete(store.getState(), store.getCommands(0).getOperationId(), failure));
         check(done.getState().getResult().equals(failure) && done.getCommandsCount() == 0);
+        rejectedState(runner, handle, done.getState().toBuilder()
+                .setResult(LocalValue.getDefaultInstance()).build().toByteArray(), -2);
         runner.unload(handle);
     }
 

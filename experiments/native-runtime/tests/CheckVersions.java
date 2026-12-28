@@ -1,12 +1,13 @@
 import com.relang.bytecode.StepProgram;
+import com.relang.module.ModuleBundle;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
 
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
@@ -49,7 +50,10 @@ public class CheckVersions {
             runner.setDefaultRuntime(oldLib);
             var first = runner.start("A", deployment, 1);
             var manual = root.resolve("manual.rbc");
-            Files.write(manual, StepProgram.compile("checkpoint; 42;"));
+            var bundle = new ModuleBundle("orders", Map.of(
+                    "orders", "import load from shop.items\nfn main(): Int = load()",
+                    "shop.items", "fn load(): Int { checkpoint; 42 }"));
+            Files.write(manual, StepProgram.compileModule(bundle, "orders.main"));
             runner.start("manual", manual, 1);
             Files.delete(manual);
             // The first handle stays reachable, so the core accepts its reply again.
@@ -80,7 +84,11 @@ public class CheckVersions {
             check(first.runtime().version().toString().equals(oldVersion));
             check(second.runtime().version().toString().equals(newVersion));
             check(!first.runtime().sha256().equals(second.runtime().sha256()));
+            var store = new WorkflowStore(root);
+            var identity = store.read("A").identity();
+            check(identity.equals(store.read("B").identity()));
             var next = complete(runner, "A", 4, 3);
+            check(identity.equals(store.read("A").identity()));
             var expectedRuntime = oldVersion.equals(newVersion) ? first.runtime() : second.runtime();
             check(next.runtime().equals(expectedRuntime) && next.equals(runner.read("A")));
             check(next.startedWith().equals(first.runtime()));
@@ -98,13 +106,13 @@ public class CheckVersions {
         }
     }
 
-    private static void reject(WorkflowRunner runner, Class<? extends IOException> error) throws Throwable {
+    private static void reject(WorkflowRunner runner) throws Throwable {
         var before = runner.read("A");
         try {
             runner.complete("A", reply(before, 2), 5);
             throw new AssertionError("Resumed without the pinned artifacts");
         } catch (IOException expected) {
-            check(error.isInstance(expected));
+            check(expected.getMessage().contains("IncompatibleCode"));
             check(before.equals(runner.read("A")));
         }
     }
@@ -117,9 +125,9 @@ public class CheckVersions {
             var library = store.verifiedLibrary(pin.sha256());
             var backup = Files.move(library, root.resolve("backup"));
             try {
-                reject(runner, NoSuchFileException.class);
+                reject(runner);
                 Files.writeString(library, "replaced");
-                reject(runner, IOException.class);
+                reject(runner);
             } finally {
                 Files.move(backup, library, REPLACE_EXISTING);
             }
@@ -127,8 +135,17 @@ public class CheckVersions {
                 for (var wrong : new WorkflowRunner.RuntimeId[]{
                         new WorkflowRunner.RuntimeId(99, pin.version(), pin.sha256()),
                         new WorkflowRunner.RuntimeId(pin.abi(), RuntimeVersion.parse("0.999.999"), pin.sha256())}) {
-                    store.save("A", new WorkflowStore.Saved(saved.startedWith(), wrong, saved.moduleId(), saved.response()));
-                    reject(runner, IOException.class);
+                    store.save("A", new WorkflowStore.Saved(saved.startedWith(), wrong, saved.moduleId(),
+                            saved.identity(), saved.response()));
+                    reject(runner);
+                }
+                if (pin.version().newerPatchThan(saved.startedWith().version())) {
+                    var mislabeled = new WorkflowRunner.RuntimeId(pin.abi(), saved.startedWith().version(), pin.sha256());
+                    for (var current : new WorkflowRunner.RuntimeId[]{mislabeled, pin}) {
+                        store.save("A", new WorkflowStore.Saved(mislabeled, current, saved.moduleId(),
+                                saved.identity(), saved.response()));
+                        reject(runner);
+                    }
                 }
             } finally {
                 store.save("A", saved);
@@ -137,7 +154,7 @@ public class CheckVersions {
             var bytes = Files.readAllBytes(module);
             try {
                 Files.writeString(module, "replaced");
-                reject(runner, IOException.class);
+                reject(runner);
             } finally {
                 Files.write(module, bytes);
             }
@@ -184,6 +201,8 @@ public class CheckVersions {
             runner.setDefaultRuntime(newLib);
             var c = runner.start("C", modules.resolve("quote-v2.rbc"), 6);
             check(c.runtime().equals(b.runtime()));
+            var store = new WorkflowStore(root);
+            check(!store.read("B").identity().codeVersion().equals(store.read("C").identity().codeVersion()));
             var next = complete(runner, "B", 10, 7);
             check(next.runtime().equals(b.runtime()));
             done(complete(runner, "A", 2, 8), a.runtime(), 14);
@@ -201,7 +220,10 @@ public class CheckVersions {
             done(a, a.runtime(), 14);
             var manual = runner.read("manual");
             check(manual.runtime().equals(a.startedWith()));
+            var store = new WorkflowStore(root);
+            var identity = store.read("manual").identity();
             var resumed = runner.resume("manual", 13);
+            check(identity.equals(store.read("manual").identity()));
             check(resumed.startedWith().equals(manual.runtime()));
             done(resumed, a.runtime(), 42);
             System.out.printf("Archive-only recovery across JVMs, no default: %s -> %s%n",

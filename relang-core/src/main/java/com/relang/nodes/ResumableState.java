@@ -104,13 +104,13 @@ public class ResumableState implements Serializable {
     /** Check the identity of the compiled program before interpreting its saved site IDs. */
     public void verifyModule(String expectedSourceHash, String bindings) {
         if (!expectedSourceHash.equals(sourceHash)) {
-            throw new StateCodeMismatchException("[RL3006] Source code has changed since suspension. Use the original source.");
+            throw new StateCodeMismatchException("[RL3006] IncompatibleCode: Source code has changed since suspension. Use the original source.");
         }
         require(header != null, "Legacy snapshot");
         require(header.getBackend().equals(BACKEND) && header.getFrameLayout().equals(FRAME_LAYOUT),
                 "Incompatible checkpoint layout");
-        require(header.getCodeVersion().equals(codeVersion(sourceHash, bindings)), "Incompatible compiled module");
-        require(header.getBindingVersion().equals(bindings), "Incompatible host bindings");
+        require(header.getBindingVersion().equals(bindings), "IncompatibleCode: host bindings changed");
+        require(header.getCodeVersion().equals(codeVersion(sourceHash, bindings)), "IncompatibleCode: compiled build changed");
     }
 
     private void require(boolean valid, String reason) {
@@ -121,8 +121,12 @@ public class ResumableState implements Serializable {
         require(StateValueCodec.findUnsupported(value, awaitableTable) == null, "Unsupported value or foreign handle");
     }
 
-    public void validate() {
+    private void requireSupportedVersion() {
         require(header != null && header.getSnapshotVersion() == 1, "Unsupported snapshot version");
+    }
+
+    public void validate() {
+        requireSupportedVersion();
         require(header.getStateVersion() > 0 && !header.getExecutionId().isBlank() && sourceHash != null
                 && header.getExecutionId().equals(awaitableTable.executionId()), "Invalid execution identity");
         require(header.getContinuationHash().equals(continuationHash()), "Corrupt continuation");
@@ -310,7 +314,10 @@ public class ResumableState implements Serializable {
 
     public static ResumableState fromProto(ResumableStateProto proto) {
         var state = new ResumableState();
-        if (proto.hasHeader()) state.header = proto.getHeader();
+        if (proto.hasHeader()) {
+            state.header = proto.getHeader();
+            state.requireSupportedVersion();
+        }
         if (proto.hasSourceHash()) state.sourceHash = proto.getSourceHash();
         if (proto.hasAwaitedHandleId()) state.awaitedHandleId = proto.getAwaitedHandleId();
         var table = new AwaitableTable();

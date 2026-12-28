@@ -46,8 +46,15 @@ This API runs a compiled `.rbc` module. Use `StepProgram.compile` on the JVM to
 compile a script, or `StepProgram.compileModule(module, source, entry)` to select
 a named function in a single file. For a module with imports, call
 `ModuleBundle.load(root, file, Map.of())` and pass the result to
-`StepProgram.compileModule(bundle, entry)`. Load the resulting bytecode once per isolate with `relang_load` and call `relang_step`
+`StepProgram.compileModule(bundle, entry)`. Use the same compiler build as the library.
+Load the bytecode once per isolate with `relang_load`, then call `relang_step`
 with a serialized `StepRequest` for each transition.
+
+If the compiler identity differs, `relang_load` returns −1 and `relang_last_error`
+reports `IncompatibleCode: compiled build changed`. Even a core fix can change
+this identity while the runtime version stays the same. For new starts, recompile
+with the matching compiler. For suspended executions, restore the original
+library and compiled module together.
 
 | Input | Runner responsibility |
 | --- | --- |

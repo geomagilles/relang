@@ -25,8 +25,10 @@ public record LaunchTarget(ModuleBundle bundle, String entry) {
         return new LaunchTarget(null, null);
     }
 
-    public Source prepareModule(String arguments) {
-        return ModuleLaunch.prepare(bundle, entry, arguments == null ? "[]" : arguments);
+    public Source prepareModule(FileRunner.Config config) {
+        var arguments = config.arguments() == null ? "[]" : config.arguments();
+        return config.stateIn() == null ? ModuleLaunch.prepare(bundle, entry, arguments)
+                : ModuleLaunch.resumeSource(bundle, entry, arguments);
     }
 
     public static Source prepareScript(Source source, String arguments) {

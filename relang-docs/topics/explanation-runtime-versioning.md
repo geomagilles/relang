@@ -6,7 +6,7 @@ runtime finish the order? Start by identifying what saved the execution.
 | How you run the program | Where to look | What can resume it |
 |---|---|---|
 | The `relang` command (JVM or native), an executable built by `relangc`, or a host using `DurableWorker` | A JSON or Protobuf checkpoint file, specified with `--state-out` on the command line | A worker with the matching build, source and bindings |
-| The `WorkflowRunner` prototype in `experiments/native-runtime` | A store directory containing `runtimes/`, `modules/` and `executions/` | The last-used shared library or a compatible higher patch, with the original compiled module |
+| The `WorkflowRunner` prototype in `experiments/native-runtime` | A store directory containing `runtimes/`, `modules/` and `executions/` | The last-used shared library or a compatible higher patch, with the original compiled module, language identity and action signatures |
 
 The next section covers the portable ReLang v0.1 rules. The worker and native
 step runner sections describe implementation-defined behavior.
@@ -39,10 +39,13 @@ Send new orders to the new build. Keep the original build, source and bindings
 available for existing orders until they finish. The worker has no automatic
 patch selection. If resume fails, check the diagnostic before retrying.
 
-- `[RL3006] Incompatible compiled module` indicates a `codeVersion` mismatch.
-  Check the runtime build and host bindings.
-- `[RL3006] Source code has changed since suspension` means the worker needs
-  the original source.
+- `[RL3006] IncompatibleCode: compiled build changed` means the worker needs
+  the original runtime build.
+- `[RL3006] IncompatibleCode: host bindings changed` means the worker needs
+  the original binding version.
+- `[RL3006] IncompatibleCode: Source code has changed since suspension` means
+  the worker needs the original source and imports. For modules, restore the
+  same entry and exact `--args` JSON, including whitespace.
 
 After a crash, check the operation history before sending a payment request.
 The worker records its intent before dispatch, so a missing reply can mean
@@ -72,17 +75,20 @@ The native calling interface (ABI), compiled module format and snapshot format
 have separate compatibility checks. Two libraries can both implement ABI 1
 while only one can load your compiled `.rbc` file.
 
-`WorkflowRunner` identifies the program by the SHA-256 digest of the original
-`.rbc` file. It does not compare the worker's `codeVersion`. The store archives
+`WorkflowRunner` derives its own `codeVersion` from the SHA-256 digest of
+the original `.rbc` file, the language identity and the host's action signatures.
+Change the binding manifest whenever a signature changes. The store archives
 modules and libraries by digest and records the original and last-used runtime
-for each execution. Its catalog records the highest registered patch for each
-combination of generation, language family and ABI.
+for each execution. Its catalog tracks the highest registered patch separately
+for each generation, language family, ABI and exact language identity.
+A host with a different language identity can register a patch in the same store
+without changing which library the original host selects.
 
 On resume, the runner selects that patch if it is newer than the last-used
 version. Otherwise it keeps the exact last-used binary.
 
 Suppose the order started on `0.1.0` and the operator makes `0.2.0` the default
-for new orders. Assume the libraries share the same ABI.
+for new orders. Assume the libraries share the same ABI and language identity.
 
 | Change | What happens to the waiting order |
 |---|---|
@@ -93,14 +99,16 @@ for new orders. Assume the libraries share the same ABI.
 
 ## Operating a native step runner rollout
 
-1. **Test the exact library** against archived modules and suspended executions
-   from every supported release in a separate store. Registering a higher patch
-   makes it immediately eligible for older workflows on its line.
+1. **Test the exact library** in a separate store with a suspended execution,
+   its original module and its binding manifest. Registering a higher patch
+   makes it immediately eligible for workflows with the same language identity
+   on its line.
 2. **Before installation**, stop the runner and back up the catalog files
    (`runtimes/*.latest`). Record which files exist. Registration replaces the
    entry for the affected line, and the runner keeps no catalog history.
-3. **After a restart**, reopen the original store and read the last committed
-   record. Reconcile outstanding commands with the delivery system. Use each
+3. **After a restart**, reopen the original store and call `ready(id)` before
+   publishing a pending command. Use `read(id)` only for inspection. Reconcile
+   outstanding commands with the delivery system. Use each
    operation ID to deduplicate publication, then acknowledge durable delivery.
 4. **If artifacts are missing**, preserve the record and restore the exact
    module or library by digest. Recompiling the source can change the meaning
@@ -120,5 +128,5 @@ higher corrective patch.
 
 - [How to Suspend and Resume Execution](howto-suspend-resume.md)
 - [State Format Reference](reference-state-format.md)
-- [Native runner recovery tests and compatibility matrix](https://github.com/geomagilles/relang/blob/specs/experiments/native-runtime/qualification/README.md#recovery-matrix)
+- [Historical runner/1 recovery matrix](https://github.com/geomagilles/relang/blob/specs/experiments/native-runtime/qualification/README.md#recovery-matrix)
 - [Proposed runtime compatibility contract (RFC 10)](https://github.com/geomagilles/relang/blob/specs/specs/v0.1/contracts/10-runtime-compatibility.md)
