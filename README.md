@@ -58,6 +58,16 @@ references, calls, named arguments, record constructors and field reads too.
 Replace repeated separators such as `1__0` with `1_0`.
 
 Use `42.0` or `42 as Float` for a `Float` parameter, binding or return value.
+If an integer comes from a host reply, assigning it directly to a `Float`
+now fails with `RL2001`. Even after `let n: Int = await resolved(1)`,
+`n as Float` can fail with `RL2022`. Use `let f: Float = n * 1.0` in this
+build. See [converting an integer to Float](relang-docs/topics/reference-language-syntax.md#converting-an-integer-to-float).
+
+If `timer` reports `RL2024` for a reply, give the argument a static type.
+For example, use `let d: Duration = await resolved(1ms); timer(d)`.
+The label `d:` alone cannot establish the type. For an absolute deadline,
+declare the value as `Timestamp`.
+
 Review block bodies with a result annotation and make each exit match it.
 See [functions and arguments](relang-docs/topics/reference-language-syntax.md#functions-and-arguments)
 for defaults, call order and warnings on repeated positional types.

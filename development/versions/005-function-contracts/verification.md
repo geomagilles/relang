@@ -535,3 +535,22 @@ compatibility limit. With the README change above `f5c93de`,
 `./gradlew --continue verifyDocs` passed in 40s, including the Writerside
 build and 41 examples with zero skips. The earlier standard and native
 results cover the other suites. Only the README and this record changed.
+
+## 2026-12-28 — Dynamic numeric and timer arguments
+
+Compared seven JVM probes on the archived launcher and `a0c8dbe`. The
+implicit Int assignment to Float now fails with `RL2001`. Both versions
+reject `as Float` on dynamic inputs through bindings, parameters and
+function results with `RL2022`. Multiplying the checked Int by `1.0`
+returned `1.0`, `2.0` and `1.0` respectively.
+
+The three timer calls accepted by the archive now fail with `RL2024`.
+A Duration binding worked for both positional and named arguments. Calling
+timer separately in each branch worked for a Duration or Timestamp choice.
+These examples follow the existing ScalarTypeTest and FunctionContractTest
+rules for static conversions and overload selection.
+
+`./gradlew --continue verifyDocs` passed in 38s with the upgrade notes
+and reference edits, including the Writerside build and 43 examples with
+zero skips. Only documentation and this record changed, so the previous
+standard and native evidence covers the other suites.

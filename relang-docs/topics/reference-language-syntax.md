@@ -138,11 +138,23 @@ argument, default, return, field or list element expected to hold a `Float`.
 For example, replace `let count: Float = 2` with `let count: Float = 2.0`.
 Mixed arithmetic such as `5.0 / 2` continues to work.
 
-This build supports converting a proven `Int` to `Float`, including the result
-of a checked `Int` function. An unsupported target or an operand whose type the
-checker cannot establish produces `RL2022`. The checker can follow a field
+This build requires static proof that the operand of `as Float` is an `Int`.
+An unsupported target or an operand without that proof produces `RL2022`.
+The checker can follow a field
 from a record literal or a traversal item from a list of integers. It cannot yet
 prove a chain of field reads or a field of a traversal item.
+
+An `Int` annotation checks a dynamic reply at runtime. The conversion checker
+can still reject `n as Float` when the reply reaches `n` through a binding,
+parameter or function result. For a reply checked as `Int`, use mixed
+arithmetic to produce a `Float`. The same binary64 rounding limits apply.
+
+```relang
+let n: Int = await resolved(1);
+let f: Float = n * 1.0;
+f
+// Result: 1.0
+```
 
 ## Optional values
 
@@ -325,3 +337,18 @@ match count { 1 -> "single", _ -> "multiple" }
   with a timer. The core has no `retry` statement.
 - `checkpoint;` explicitly suspends in this implementation. See [checkpoint recovery](howto-suspend-resume.md).
 - `dispatch` belongs to the [step compiler](reference-native-builds.md).
+
+### Choosing a timer argument
+
+The checker selects `timer(Duration)` or `timer(Timestamp)` before execution.
+An untyped reply can produce `RL2024` even with the argument label `d:`.
+Bind a delay to a `Duration` or an absolute deadline to a `Timestamp` first.
+If two branches produce different timer argument types, call `timer` inside
+each branch so each call has one argument type.
+
+```relang
+let delay: Duration = await resolved(1ms);
+timer(delay);
+1
+// Result: 1
+```
