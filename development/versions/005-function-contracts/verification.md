@@ -505,3 +505,17 @@ bytecode tests and 20 native interpreter tests passed. Standalone compiler
 controls, matching JVM and native transitions in both queued event orders,
 and fresh-process reference-runner recovery also passed. All 1,678 JUnit
 executions across standard and native verification passed without skips.
+
+## 2026-12-28 — VS Code startup cancellations
+
+Integrated the retry from [PR #43](https://github.com/geomagilles/relang/pull/43)
+on top of `fdb44e3`. The tested `relang-vscode/test/run.cjs` blob was
+`55e74b9aa948130088473a509a8a298065b8123e`. Eight controlled probes
+covered immediate success, three cancellations followed by success, edits
+during cancellation, delay, initial success and retry, an unrelated error
+and persistent cancellation. The last case stopped at 20 seconds with
+100 ms between attempts. Every edit invalidated the request.
+
+`./gradlew --continue verifyAll` passed in 1m42s, including both VS Code
+host phases and 108 JVM conformance cases. The earlier native results apply
+because only the VS Code test harness and this record changed.

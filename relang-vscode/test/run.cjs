@@ -39,21 +39,22 @@ exports.run = async () => {
         const code = diagnostic.code?.value ?? diagnostic.code;
         return inHostStep(`requesting a quick fix for ${code}`, async () => {
             const version = doc.version;
-            const request = () => vscode.commands.executeCommand(
-                'vscode.executeCodeActionProvider', doc.uri, diagnostic.range, 'quickfix');
-            try {
-                return await request();
-            } catch (error) {
-                if (error?.name !== 'Canceled' || error?.message !== 'Canceled' || doc.version !== version) {
-                    throw error;
+            const deadline = Date.now() + 20000;
+            while (true) {
+                try {
+                    const actions = await vscode.commands.executeCommand(
+                        'vscode.executeCodeActionProvider', doc.uri, diagnostic.range, 'quickfix');
+                    assert.equal(doc.version, version, 'Test document changed during the quick-fix request');
+                    return actions;
+                } catch (error) {
+                    // VS Code can cancel several requests as providers register during startup.
+                    if (error?.name !== 'Canceled' || doc.version !== version || Date.now() >= deadline) {
+                        throw error;
+                    }
+                    await delay(100);
+                    if (doc.version !== version || Date.now() >= deadline) throw error;
+                    console.log(`Retrying quick fixes for ${code} after VS Code canceled the request`);
                 }
-                // Allow provider registrations to settle after a workbench cancellation.
-                await delay(100);
-                if (doc.version !== version) throw error;
-                console.log(`Retrying quick fixes for ${code} after VS Code canceled the request`);
-                const actions = await request();
-                assert.equal(doc.version, version, 'Test document changed during the retried quick-fix request');
-                return actions;
             }
         });
     }
