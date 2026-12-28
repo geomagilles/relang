@@ -15,6 +15,8 @@
 - Start two authorized attempts on distinct operations, then lose both provider replies before recording either result. Record a timer winner while `Suspended(OutcomeUnknown)`. Resume once after both IDs resolve, respecting the earlier decision.
 - A key, missing record, deadline or cancellation alone permits no unsafe resend. Test late evidence after closure and a stale writer trying to send.
 
+See the [reconciliation questions deferred from 013](plan.md#questions-deferred-from-013) for provider evidence and recovery cases.
+
 ## Compatibility and limits
 
 While any ID remains uncertain keep workflow code paused, even if the uncertain handle was discarded. Record incoming evidence. When an otherwise ready continuation is blocked, defer **all** signal matching and slot refills until the continuation runs or the owner closes. Preserve acceptance of new signals.

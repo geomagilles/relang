@@ -1,4 +1,4 @@
-"""RFC 003 examples. Trusted, tiny fixtures only. No production decoder or store."""
+"""RFC 007 examples. Trusted, tiny fixtures only. No production decoder or store."""
 import hashlib
 import json
 import os
@@ -89,7 +89,55 @@ def tick_can_expire(event, ledger):
     return not prefix or prefix[-1] == "safe"
 
 
+def correct_echo(head, original, replacement, expected, blockers=()):
+    if (head != original or head["state"] != "pending" or blockers
+            or head["operation"] != replacement["operation"]
+            or expected is None or replacement["value"] != expected):
+        raise ValueError("correction refused")
+    # This fixture knows the expected echo and tests only the large Int variant.
+    try:
+        decode(head["body"])
+    except ValueError:
+        return dict(head, original=head["body"], body=large(expected), state="consumed")
+    raise ValueError("valid reply")
+
+
 class Examples(unittest.TestCase):
+    def test_correct_next(self):
+        head = dict(operation="echo", ordinal=1, acceptedAt=17, state="pending",
+                    body=bytes([0]) + large(LEFT))
+        replacement = dict(operation="echo", value=LEFT)
+        for blockers in (["ResourceLimit"], ["OutcomeUnknown"]):
+            self.assertRaises(ValueError, correct_echo, head, head, replacement, LEFT, blockers)
+        for stale in (dict(head, ordinal=2), dict(head, body=b"other")):
+            self.assertRaises(ValueError, correct_echo, head, stale, replacement, LEFT)
+        for wrong in (dict(replacement, operation="other"), dict(replacement, value=LEFT + 1)):
+            self.assertRaises(ValueError, correct_echo, head, head, wrong, LEFT)
+        self.assertRaises(ValueError, correct_echo, head, head, replacement, None)
+        valid = dict(head, body=large(LEFT))
+        self.assertRaises(ValueError, correct_echo, valid, valid, replacement, LEFT)
+        result = correct_echo(head, head, replacement, LEFT)
+        self.assertEqual(result, dict(head, original=head["body"], body=large(LEFT), state="consumed"))
+        self.assertEqual(head["state"], "pending")
+
+    def test_control_at_capacity(self):
+        checkpoint = b"full"
+        bound = len(checkpoint)
+        control = dict(lifecycle="Suspended", blockers=["ResourceLimit", "OutcomeUnknown"])
+        def can_enter(record):
+            return record["lifecycle"] != "Canceled" and not record["blockers"]
+
+        with tempfile.TemporaryDirectory() as directory:
+            saved = Path(directory) / "checkpoint"
+            saved.write_bytes(checkpoint)
+            manifest = Path(directory) / "control"
+            for revision in [control, dict(control, blockers=["OutcomeUnknown"]),
+                             dict(control, lifecycle="Canceled", blockers=[])]:
+                manifest.write_text(json.dumps(revision))
+                self.assertFalse(can_enter(json.loads(manifest.read_text())))
+                self.assertEqual(saved.stat().st_size, bound)
+                self.assertEqual(saved.read_bytes(), checkpoint)
+
     def test_step(self):
         self.assertEqual(response_kind("checkpoint", ["A", "B"], None), "commit")
         for disposition in ["retain", "reject", "suspend"]:
@@ -213,10 +261,10 @@ class Examples(unittest.TestCase):
             self.assertRaises(ValueError, decode, payload)
 
     def test_small_only(self):
-        for reader in [(1, "legacy"), (2, "exact")]:
+        for reader in [(2, "legacy"), (3, "exact")]:
             admit(reader, *reader)
-            for candidate in [(1, "legacy"), (2, "exact"), (2, "legacy"),
-                              (1, "exact"), (3, "exact")]:
+            for candidate in [(2, "legacy"), (3, "exact"), (3, "legacy"),
+                              (2, "exact"), (4, "exact")]:
                 if candidate != reader:
                     self.assertRaises(ValueError, admit, reader, *candidate)
 
