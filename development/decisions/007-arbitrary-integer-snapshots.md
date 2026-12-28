@@ -40,15 +40,28 @@ validators to 037. On both validation-only and normal delivery the engine checks
 a correlated reply against the same wire and self-contained value rules used
 by the host after closure. For example, a nested handle reference violates
 the contract. First validate the outer frame, checkpoint and operation identity.
-Before checking the value, consult the terminal ledger, operation state and
-any reservation. Only a pending, unreserved operation can yield invalid_reply.
-For unknown or settled operations and for competing deliveries during a reservation,
-return REJECTED_COMPLETION without changing the outcome or blocking the queue.
-Keep evidence, never create OutcomeUnknown and never mark the duplicate correctable.
-An exact duplicate can be acknowledged idempotently. Apply this check at intake
-and again before processing a queued delivery. The reserved input itself proceeds
-through normal consumption. A contradiction in that input remains an integrity
-fault. Distinct malformed deliveries cannot displace a verified receipt.
+At intake and again before processing a queued delivery, the host checks the
+ledger and reservations under the writer lock. Before decoding the reply value,
+reject unknown or settled operations and deliveries competing with a reserved
+input. Record REJECTED_COMPLETION on the duplicate without calling the engine.
+Retain evidence. Never create OutcomeUnknown or mark a duplicate correctable.
+An exact duplicate can be acknowledged idempotently. Pass only the reserved
+input itself or a pending unreserved operation to the engine. The engine
+independently checks operation identity and settlement in StepState. It cannot
+see host reservations. Only a pending unreserved operation can yield invalid_reply.
+
+Verified provider evidence takes precedence over ordinary duplicate handling.
+Compare authenticated receipts independently of the submitted LocalValue.
+If two verified final outcomes for the same operation contradict each other,
+retain both receipt entries and report INTEGRITY_FAULT with the operation ID
+through describe, whether before reservation, during reservation or after
+settlement. Preserve the existing reservation or settlement. Quarantine a live
+owner. For a closed owner record the fault for audit without changing lifecycle
+or running code. Give each conflicting receipt its own rejected input record and
+ledger sequence even when a delivery ID is reused. Link them via Input.receipt.
+Keep the first fault if already set. Report every conflict by scanning receipt
+pairs by operation ID, independently of the single fault slot. An unverified conflicting delivery follows the ordinary
+duplicate rule above.
 Isolate the bounded value bytes before decoding. A malformed or noncanonical
 LocalValue within that boundary also yields invalid_reply. Preserve those exact
 bytes for validator replay. An ambiguous boundary or invalid outer request stays
@@ -646,7 +659,7 @@ replay and require operator intervention. This is a quarantined runtime fault,
 outside language outcomes. A language panic must use the separately reviewed
 terminal format. Set fault to PROGRAM_FAILED for −4 or INTEGRITY_FAULT
 for a contradiction of a pending reserved outcome, or TRANSPORT_LIMIT for −8. Use null ordinal for a start
-fault. Atomically set lifecycle to Suspended and retain the prior continuation.
+fault. For live owners atomically set lifecycle to Suspended and retain the prior continuation.
 Expose the code, ordinal and all blockers on describe and manual resume.
 While fault is set process no pending input, start or dispatch, even after restart
 or profile migration. Keep allocating ordinals for incoming evidence and commit it
@@ -727,7 +740,10 @@ Before accepting the implementation, attach passing results by revision for thes
   ordinal and acceptance timestamp, retained original, one consumption and one outbox batch.
   Refuse a changed head, stale writer, valid replay, panic, quota or generic −4.
   Deliver malformed duplicates during reservation and after correction. Retain
-  evidence and process a valid unrelated reply after restart.
+  evidence and process a valid unrelated reply after restart. Confirm the host
+  filters competing deliveries before engine entry. Inject contradictory verified
+  receipts before and after reservation, after settlement and after closure.
+  Keep both receipts and the original outcome. Verify describe after restart.
 - Supersede a non-head invalid reply with a verified result, then separately
   a fenced no_effect and cancellation. Restart and drain past the retired input.
   Replay a tick and then a reply one day later. Check original firing time and
