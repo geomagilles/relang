@@ -9,26 +9,15 @@ Both here and in `relang-docs/`, `.agents/skills` links to the corresponding `.c
 When working from the root, see [doc-writer](relang-docs/.claude/skills/doc-writer/SKILL.md) for documentation
 and [relang-designer](relang-docs/.claude/skills/relang-designer/SKILL.md) for language design.
 
-Use `$compliance` for a read-only audit and `$baseline` to repair the current language.
-Use `$roadmap` to sequence features, `$feature-plan` to plan one and `$feature` to implement one.
-Use `$deliver next` or `$deliver <ID>` for one planned increment through independent review,
-full verification, commit, push and a pull request. Wait for human review, address feedback
-from all reviewers and repeat until the discussion is clear. Stop before merging.
-Use `$roadmap-audit` to review the sequence, `$roadmap-audit full` for independent reviews and
-`$roadmap-audit fix` to repair planning records and record the audit under `development/audits/`.
-Use `$conformance`, `$durability`, `$runner`, `$native` and `$tooling` for focused work.
-Use `$verify full` for standard repository verification and `$native` for native builds on request.
-Use `$release` to check release readiness, including mandatory native verification.
-Use `$skill-audit` to review the skills themselves.
-Use `$dev-status` for current progress and `$spec-diff` for target changes. Both are read-only.
-Interpret `$status` in chat as shorthand for `$dev-status`. The registered command in Claude Code
-is `/dev-status` to avoid shadowing its built-in `/status`.
+Use `$dev-status` (chat alias `$status`) for progress, `$spec-diff` for target changes and
+`$compliance` for a read-only audit. Use `$roadmap`, `$feature-plan` and `$feature` to sequence,
+plan and implement increments. Use `$deliver` for end-to-end delivery. After opening or updating
+a PR, follow its [review loop](.claude/skills/deliver/SKILL.md#follow-the-pr-through-review).
+Stop before merging.
 
-Cloud execution is optional. Run the same skills in the current session by default.
-Honor an explicit environment request and stop on a mismatch before selecting work or writing files.
-For the [private ReLang environment](.claude/skills/cloud/SKILL.md), use `$cloud status` for
-read-only inspection, `$cloud setup` to create or repair it, `$cloud check` to probe prerequisites
-and `$cloud verify` to run `$verify full` there. None of these starts an increment.
+Use the current session by default. Honor an explicit environment request and stop
+on a mismatch before selecting work or writing files. See [cloud](.claude/skills/cloud/SKILL.md)
+for the private ReLang environment.
 
 ## Specification protection
 
@@ -72,10 +61,12 @@ Keep read-only queries and audits free of record updates.
 ## Definition of Done
 
 Apply this checklist to every language increment, including changes made without a skill.
-Preserve previously supported behavior unless the approved change explicitly replaces it.
+During pre-release development, target the current language. Update repository examples and tests
+in place. Skip legacy support, migration guides and cross-version testing unless explicitly requested
+or required by the active contract. Preserve current-build recovery and safe rejection of invalid state.
 Keep planned v0.1 behavior separate from current guarantees.
 
-- [ ] Record syntax, semantics, examples, failure cases and acceptance criteria. Identify any compatibility or migration impact.
+- [ ] Record syntax, semantics, examples, failure cases and acceptance criteria. Describe the intended behavior change.
 - [ ] Implement grammar, parsing, name resolution, typing, bytecode lowering and emission, execution and diagnostics with accurate source locations.
 - [ ] Add positive, negative, boundary and regression tests. Run shared conformance cases across applicable execution modes.
 - [ ] Verify evaluation order and state across suspension, serialization and fresh-process restoration.
@@ -107,94 +98,14 @@ Always work and write in English, regardless of what language the user communica
 
 ## Java Style
 
-Write idiomatic Java 25 code. Use modern features:
+Use idiomatic Java 25. Prefer pattern matching, switch expressions, records for immutable data,
+sealed hierarchies, text blocks and `var` when the type is clear.
 
-- **Pattern matching**: `if (obj instanceof String s)` instead of casting
-- **Switch expressions**: `var result = switch (x) { case 1 -> "one"; ... };`
-- **Records**: For immutable data carriers
-- **Sealed classes**: For restricted hierarchies
-- **Text blocks**: For multi-line strings with `"""`
-- **`var`**: For local variables when type is obvious
-- **Record patterns**: `if (obj instanceof Point(int x, int y))`
-- **Pattern matching in switch**: `case Integer i when i > 0 ->`
+## Project references
 
-Avoid:
-
-- Explicit type declarations when `var` is clearer
-- Traditional switch statements when expressions work
-- Verbose instanceof + cast patterns
-
-## Modules
-
-| Module            | Description                                                            | README                              |
-|-------------------|------------------------------------------------------------------------|-------------------------------------|
-| `relang-core`     | Truffle language implementation (parser, bytecode, runtime, launcher) | [README](relang-core/README.md)     |
-| `relang-lsp`      | Standalone LSP server launcher                                          | [README](relang-lsp/README.md)      |
-| `relang-native`   | Native interpreter and step library                                    | [README](relang-native/README.md)   |
-| `experiments/native-runtime` | Reference runner for local commands and individual replies | [README](experiments/native-runtime/README.md) |
-| `conformance` | Shared source programs and observable expectations | [README](conformance/README.md) |
-| `relang-compiler` | Compiler (`relangc`) producing standalone native executables           | [README](relang-compiler/README.md) |
-| `relang-textmate` | Shared TextMate grammar for syntax highlighting                        | [README](relang-textmate/README.md) |
-| `relang-vscode`   | VS Code extension (syntax, LSP client)                                 | [README](relang-vscode/README.md)   |
-| `relang-intellij` | IntelliJ plugin (TextMate, delimiter checks and folding)                | [README](relang-intellij/README.md) |
-| `relang-docs`     | Writerside documentation                                               | [README](relang-docs/README.md)     |
-| `specs`           | Relang 0.1 specifications                                              | [README](specs/v0.1/README.md)     |
-| `development`     | Implementation status, plans and verification history                  | [README](development/README.md)    |
-
-## Build Commands
-
-See [verification prerequisites](README.md#verification). Standard verification runs
-`npm ci` in `relang-vscode`. Full verification includes Docker and editor hosts.
-
-```bash
-# Check JVM execution, documentation examples, language server, grammar and extension
-./gradlew verifyFast
-
-# Check all standard Definition of Done suites
-./gradlew --continue verifyAll
-
-# Check native execution and recovery on demand with GraalVM
-./gradlew --continue verifyNative
-
-# Check the release candidate with GraalVM and editor hosts
-./gradlew --continue verifyRelease
-
-# Build the project
-./gradlew build
-
-# Run tests
-./gradlew test
-
-# Run a single test class
-./gradlew test --tests "com.relang.ReLangTest"
-
-# Run a single test method
-./gradlew test --tests "com.relang.ReLangTest.testArithmetic"
-
-# Generate ANTLR parser from grammar
-./gradlew generateGrammarSource
-
-# Build JAR
-./gradlew jar
-
-# Run the launcher
-./gradlew run
-```
-
-## Architecture
-
-ReLang runs on the Truffle Bytecode DSL. Start with
-[Adding a language operation](relang-core/README.md#adding-a-language-operation).
-
-- `ReLang` registers the language as `relang`. `ReLangContext` manages host bindings and the active session.
-- `ReLangTruffleParser` parses the ANTLR grammar and maps source locations.
-  `ReLangTypeChecker.parseAndCheck` produces a `CheckedSource`.
-- `BytecodeLowering` turns checked expressions into a `BytecodePlan` with explicit evaluation order,
-  local slots and suspension sites.
-- `BytecodeCompiler` emits Truffle bytecode and resume points. `DurableRoot` defines the operations.
-- `BytecodeProgram` drives calls and continuations. At suspension it saves each site's live slots
-  and site ID in a `FrameState`. The resulting `ResumableState` includes the awaitable table.
-- To resume, bind the `SuspendedResult` as `resumeState` and evaluate the same source.
-  The driver validates the stack and restores the innermost frame first.
+- [Modules](README.md#project-structure), [architecture](README.md#architecture) and
+  [adding a language operation](relang-core/README.md#adding-a-language-operation)
+- [Build and test commands](README.md#build-commands) and [verification prerequisites](README.md#verification)
+- [Shared conformance cases](conformance/README.md) and [reference runner](experiments/native-runtime/README.md)
 
 Test both uninterrupted execution and recovery after suspension, including partially evaluated operands.

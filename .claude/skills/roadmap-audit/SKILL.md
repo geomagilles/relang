@@ -45,7 +45,8 @@ were self-reviewed or remain open. Give each reviewer a precise responsibility.
    or a gap. Classify guides, governance references and historical tickets separately.
 2. Check both row order and each row's transitive prerequisites in isolation, including
    alternative valid orders, blocked dependencies and the final release closure.
-3. Simulate intermediate syntax, grouping, types, inference and source migrations.
+3. Simulate intermediate syntax, grouping, types, inference and current example coverage.
+   Apply the pre-release rule in AGENTS.md when evaluating older plans.
 4. Trace feasibility through parser, resolver, checker, bytecode, runtime and diagnostics.
 5. Test the design against one event per transaction, recovery, cancellation, stale writers,
    command publication, uncertain delivery and snapshot compatibility.

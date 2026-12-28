@@ -32,4 +32,10 @@ Use the requested scope, defaulting to full for repository-wide verification. In
 
 Inspect task outcomes and test reports for exclusions, skips, disabled tests, empty suites and missing prerequisites. Distinguish reused outputs from fresh runs. Check evidence matches the working revision, including local changes. Continue independent checks after failures.
 
+For a delivery batch, use focused or fast verification while the inputs are changing. Run required
+full suites on the integrated candidate. Before reusing local evidence, check that the suite's source,
+fixtures, build configuration, artifacts, toolchain and environment still match. Record the comparison
+and rerun if it cannot be established. For example, an editor-only test edit can retain applicable
+native results when native inputs match. A previous hosted check cannot qualify a new PR head.
+
 Report scope, environment, commands, results, executed and skipped counts where available, artifact locations and specific blockers. Use the status definitions in the compliance skill without triggering a new audit. Never claim full success from a partial run, a placeholder, or an aggregate exit code alone.
