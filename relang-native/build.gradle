@@ -89,24 +89,52 @@ ext.stepVersion = providers.gradleProperty('relangRuntimeVersion').map { value -
     }
     value
 }
+def configureStepImage = { Exec image, libraryClasspath, runtimeVersion ->
+    image.inputs.property('relangRuntimeVersion', runtimeVersion)
+    image.inputs.files(libraryClasspath).withNormalizer(ClasspathNormalizer)
+    def output = layout.buildDirectory.dir("native/${image.name}")
+    image.outputs.dir(output)
+    image.executable = providers.environmentVariable('GRAALVM_HOME')
+            .map { "${it}/bin/native-image" }.getOrElse('native-image')
+    image.doFirst {
+        def directory = output.get().asFile
+        directory.mkdirs()
+        image.args '--shared', '-Ob', '-J--enable-native-access=ALL-UNNAMED',
+                "-Drelang.runtime.version=${runtimeVersion.get()}",
+                '--initialize-at-build-time=com.relang,org.antlr.v4.runtime,com.google.gson,com.google.protobuf',
+                '-cp', libraryClasspath.asPath, '-o', new File(directory, 'librelang').absolutePath
+    }
+}
+
 tasks.register('stepLibrary', Exec) {
     group = 'build'
     description = 'Build the in-process event-driven ReLang shared library.'
     dependsOn stepClasses
-    inputs.property('relangRuntimeVersion', stepVersion)
-    inputs.files(stepClasspath).withNormalizer(ClasspathNormalizer)
-    def output = layout.buildDirectory.dir('native/stepLibrary')
-    outputs.dir(output)
-    executable = providers.environmentVariable('GRAALVM_HOME')
-            .map { "${it}/bin/native-image" }.getOrElse('native-image')
-    doFirst {
-        def directory = output.get().asFile
-        directory.mkdirs()
-        args '--shared', '-Ob', '-J--enable-native-access=ALL-UNNAMED',
-                "-Drelang.runtime.version=${stepVersion.get()}",
-                '--initialize-at-build-time=com.relang,org.antlr.v4.runtime,com.google.gson,com.google.protobuf',
-                '-cp', stepClasspath.asPath, '-o', new File(directory, 'librelang').absolutePath
+    configureStepImage(delegate, stepClasspath, stepVersion)
+}
+
+// Recompile the actual ABI with a different identity only in the recovery test binary.
+// Keep the production library free of overrides, including build-time system properties.
+def incompatibleSemantics = '0' * 64
+def incompatibleSources = tasks.register('incompatibleStepSources', Sync) {
+    from 'src/step/java'
+    into layout.buildDirectory.dir('generated/incompatibleStep')
+    inputs.property('semantics', incompatibleSemantics)
+    filter { line -> line.replace('RuntimeIdentity.VERSION', '"' + incompatibleSemantics + '"') }
+}
+def incompatibleClasses = tasks.register('compileIncompatibleStep', JavaCompile) {
+    source incompatibleSources
+    classpath = sourceSets.step.compileClasspath
+    destinationDirectory = layout.buildDirectory.dir('classes/java/incompatibleStep')
+}
+tasks.register('incompatibleStepLibrary', Exec) {
+    dependsOn incompatibleClasses
+    def variant = files(incompatibleClasses) + (stepClasspath - sourceSets.step.output.classesDirs)
+    def nextPatch = stepVersion.map { value ->
+        def line = value.substring(0, value.lastIndexOf('.'))
+        line + '.' + (value.substring(line.length() + 1).toBigInteger() + 1)
     }
+    configureStepImage(delegate, variant, nextPatch)
 }
 
 def host = rootProject.file('experiments/native-runtime')
@@ -114,7 +142,7 @@ def graalHome = providers.environmentVariable('GRAALVM_HOME').orElse(providers.e
 tasks.register('runnerBuild', Exec) {
     group = 'build'
     description = 'Build the external Java host and runtime variants for recovery tests.'
-    dependsOn stepLibrary
+    dependsOn stepLibrary, incompatibleStepLibrary
     workingDir host
     commandLine 'sh', './build.sh', 'events'
     environment 'RELANG_PREPARED', '1'

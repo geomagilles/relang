@@ -21,7 +21,11 @@ reference host supplies its own default for echo, fail and external commands.
 
 Keep both runtime pins for deployment routing. Require ABI 1, the runtime's
 reported version and an exact language identity before accepting a patch.
-A newer patch on the same line may resume only when it accepts the same
+Partition the catalog by ABI, generation, family and semantics digest. Each
+`abi-<abi>-<generation>.<family>-<semantics>.latest` file holds one runtime
+record in the encoding below. This lets two hosts retain their own patch
+selection without a catalog rollback. A newer patch on the same line may
+resume only when it accepts the same
 artifact and snapshot. Validate the archived bytes again on warm caches.
 Use `relang_runtime_semantics` to identify the library and `relang_validate`
 to check the serialized state without executing an event. These C exports

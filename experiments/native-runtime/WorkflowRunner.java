@@ -161,11 +161,16 @@ public final class WorkflowRunner implements AutoCloseable {
             var program = program(pin, saved.moduleId());
             program.runner().validate(program.handle(), previous.getState().toByteArray());
             return new Admission(saved, previous, pin, program);
-        } catch (WorkflowStore.UnsupportedSnapshotFormat format) {
-            throw format;
+        } catch (WorkflowStore.UnsupportedSnapshotFormat | WorkflowStore.UnknownExecution diagnostic) {
+            throw diagnostic;
         } catch (IOException | IllegalArgumentException | IllegalStateException failure) {
-            throw new IOException("IncompatibleCode: " + failure.getMessage(), failure);
+            throw admissionFailure(failure);
         }
+    }
+
+    static IOException admissionFailure(Exception failure) {
+        if (failure instanceof Runner.Rejection rejection && rejection.code == -7) throw rejection;
+        return new IOException("IncompatibleCode: " + failure.getMessage(), failure);
     }
 
     private Execution advance(String id, StepRequest.Builder event, boolean local) throws Throwable {

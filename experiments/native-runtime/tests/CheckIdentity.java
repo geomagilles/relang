@@ -124,7 +124,61 @@ final class CheckIdentity {
         }
     }
 
-    void verify() throws Throwable {
+    private void diagnostics(WorkflowRunner host) throws Throwable {
+        try {
+            ReferenceRunner.next(host, "typo", null, 2, this::echo);
+            throw new AssertionError("Accepted unknown target");
+        } catch (IOException expected) {
+            if (!"Unknown execution: typo".equals(expected.getMessage())) throw expected;
+        }
+        var internal = new Runner.Rejection(-7, "Internal runtime error");
+        try {
+            throw WorkflowRunner.admissionFailure(internal);
+        } catch (Runner.Rejection expected) {
+            if (expected != internal) throw expected;
+        }
+    }
+
+    private void otherBuild(WorkflowRunner host, Path library, Path module) throws Throwable {
+        String semantics;
+        RuntimeVersion version;
+        try (var other = new Runner(library)) {
+            semantics = other.semantics();
+            version = RuntimeVersion.parse(other.version());
+        }
+        var pin = saved.runtime();
+        if (semantics.equals(saved.identity().semantics()) || !version.newerPatchThan(pin.version())) {
+            throw new AssertionError("Expected a patch with different semantics");
+        }
+        var alternate = new WorkflowStore(root, semantics);
+        var foreign = new WorkflowRunner.RuntimeId(pin.abi(), version, store.installLibrary(library));
+        try {
+            host.installRuntime(library);
+            throw new AssertionError("Installed incompatible library");
+        } catch (IOException expected) {
+            if (!expected.getMessage().contains(CODE)) throw expected;
+        }
+        if (!store.select(pin).equals(pin) || !alternate.select(pin).equals(pin)) {
+            throw new AssertionError("Failed installation changed the catalog");
+        }
+        // A second host registered its own build while this execution was suspended.
+        alternate.register(foreign);
+        if (!alternate.select(pin).equals(foreign) || !store.select(pin).equals(pin)) {
+            throw new AssertionError("Patch selection crossed language identities");
+        }
+        try {
+            store.save(ID, new WorkflowStore.Saved(foreign, foreign, saved.moduleId(), saved.identity(), saved.response()));
+            refuse(host, CODE, "pinned library with incompatible semantics");
+        } finally {
+            store.save(ID, saved);
+        }
+        host.setDefaultRuntime(store.verifiedLibrary(pin.sha256()));
+        if (!host.start("same-build", module, 2).runtime().equals(pin)) {
+            throw new AssertionError("New start selected the foreign patch");
+        }
+    }
+
+    void verify(String incompatibleLibrary) throws Throwable {
         var original = Files.readAllBytes(record);
         var module = root.resolve("modules").resolve(saved.moduleId() + ".rbc");
         try (var changed = new WorkflowRunner(root, "echo(Int): Float")) {
@@ -149,6 +203,8 @@ final class CheckIdentity {
             // No handler accepts this command yet. A successful preflight primes both caches.
             var ready = ReferenceRunner.next(host, ID, null, 1, ignored -> Optional.empty());
             if (!ready.equals(StepResponse.parseFrom(saved.response()))) throw new AssertionError(ready);
+            diagnostics(host);
+            otherBuild(host, Path.of(incompatibleLibrary), module);
             corruptRecords(host);
             unavailable(host, module, Files.readAllBytes(root.resolve("changed.rbc")));
             unavailable(host, store.verifiedLibrary(saved.runtime().sha256()), new byte[]{1, 2, 3});

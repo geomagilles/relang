@@ -140,7 +140,10 @@ separate from [worker snapshots](../../relang-core/README.md#durable-execution).
   manifest requires a new execution. Recovery reports `IncompatibleCode` for
   missing artifacts and incompatible bindings, and `UnsupportedSnapshotFormat`
   for unknown envelope or snapshot versions. Each runtime identity includes the ABI, runtime version and library digest.
-  The catalog records the highest installed patch for each ABI and language family within a generation.
+  The catalog tracks the highest patch separately for each ABI, generation, language family
+  and exact language identity. Restoring a matching host still works when another host
+  installed a higher patch with different semantics. An unknown execution has its own
+  diagnostic. Internal native errors retain code `-7` for retry in a fresh isolate.
 
 Use a fresh store for this prototype. Keep an earlier store and its matching binaries together if you
 need to return to the previous build. There is no migration of suspended executions between module

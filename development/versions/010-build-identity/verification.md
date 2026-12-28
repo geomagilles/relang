@@ -33,3 +33,18 @@ fresh JVM recovery and mismatched pins. Relabeled libraries test routing only.
 The runner pins language identity at start. Verifying the compiler identity
 of an externally supplied module at first load remains a separate decision.
 Full verification, packaging, editor hosts and final native checks remain pending.
+
+## 2026-12-28 — Review of 0065159
+
+Reproduced selection of another host's higher patch and the incorrect
+`IncompatibleCode` for a missing target. Partitioned the catalog by exact
+semantics. The new native fixture reports a different identity. CheckIdentity
+rejects its installation and its use as a saved pin, keeps both catalogs
+independent and resumes the original once. The unknown execution goes through
+ReferenceRunner. The native -7 case exercises error translation directly
+without exhausting a real isolate.
+
+Independent re-review found no outstanding defect. On input SHA-256
+`69cbf079ae2efd2b524e0a5298921560ca16a5c82ba062243a40bea15d17772b`,
+`./gradlew --continue :relang-native:runnerTest` passed in 1m35s.
+Full local verification and native qualification remain pending.

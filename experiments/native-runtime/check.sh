@@ -11,7 +11,12 @@ modules="$PWD/build/runtime"
 case "${1:-benchmark}" in
     events)
         first="$PWD/../../relang-native/build/native/stepLibrary"
-        "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -cp "$classes:$cp" CheckReference "$first"
+        incompatible="$PWD/../../relang-native/build/native/incompatibleStepLibrary"
+        case "$(uname -s)" in
+            Darwin) library=librelang.dylib ;;
+            *) library=librelang.so ;;
+        esac
+        "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -cp "$classes:$cp" CheckReference "$first" "$incompatible/$library"
         second="$PWD/build/next"
         other=$(cat build/next/runtime-version)
         future="$PWD/build/future"
