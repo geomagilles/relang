@@ -63,6 +63,17 @@ now fails with `RL2001`. Even after `let n: Int = await resolved(1)`,
 `n as Float` can fail with `RL2022`. Use `let f: Float = n * 1.0` in this
 build. See [converting an integer to Float](relang-docs/topics/reference-language-syntax.md#converting-an-integer-to-float).
 
+If a helper returns an untyped reply, a typed caller can report `RL2001`
+because the inferred result is `Unknown`. Declare the helper's result type
+so the runtime checks the reply before returning it to the caller.
+
+```relang
+fn read(): Int = await resolved(1)
+let n: Int = read();
+n
+// Result: 1
+```
+
 If `timer` reports `RL2024` for a reply, give the argument a static type.
 For example, use `let d: Duration = await resolved(1ms); timer(d)`.
 The label `d:` alone cannot establish the type. For an absolute deadline,

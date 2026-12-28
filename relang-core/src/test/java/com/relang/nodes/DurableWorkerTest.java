@@ -462,6 +462,39 @@ class DurableWorkerTest {
         assertEquals(handles.getLast(), race.operation().winner());
     }
 
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void observesFlattenedTimerJoinAfterRestart(String format) throws Exception {
+        var code = """
+                fn pair() = timer(1ms) and timer(2ms)
+                let group = pair() and timer(3ms);
+                let result = await group;
+                [result, group.data()]
+                """;
+        worker(code, format).run(null);
+        var host = worker(code, format);
+        time.set(1003);
+        host.fireTimers();
+        var results = assertInstanceOf(ReLangList.class, host.run(host.load()).state().terminalResult());
+        var joined = assertInstanceOf(ReLangProduct.class, results.elements().getFirst());
+        assertEquals(3, joined.size());
+        assertEquals(joined, results.elements().get(1));
+    }
+
+    @Test
+    void checksTypedSiblingOfFlattenedJoin() throws Exception {
+        var host = worker("""
+                fn pair() = timer(1ms) and timer(2ms)
+                let h: *Int = await resolved(timer(3ms));
+                await (pair() and h)
+                """, "protobuf");
+        host.run(null);
+        time.set(1003);
+        host.fireTimers();
+        var state = host.load();
+        var error = assertThrows(PolyglotException.class, () -> host.run(state));
+        assertTrue(error.getMessage().contains("RL3001"), error::getMessage);
+    }
+
     @Test
     void simultaneousTimersPreferSourcePositionOverCreationOrder() throws Exception {
         var host = worker("let b = timer(1s); let a = timer(1s); await (a or b);", "protobuf");

@@ -3,7 +3,9 @@ package com.relang.nodes;
 import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeChecker.UserTypeInfo;
 
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 import static com.relang.parser.ReLangTypeChecker.DeclarationKind.SEALED;
 
@@ -50,10 +52,38 @@ public record ValueTypeCheck(Map<String, UserTypeInfo> declarations, boolean all
 
     private boolean acceptsProduct(ReLangType.ProductType type, ReLangProduct value) {
         var components = type.components();
+        if (allowHandles && value.size() > components.size()) {
+            return joinOffsets(type, value, Set.of(0)).contains(value.size());
+        }
         if (value.size() != components.size()) return false;
         for (int i = 0; i < components.size(); i++) {
             if (!accepts(components.get(i), value.get(i))) return false;
         }
         return true;
+    }
+
+    // A join returned through a call or branch can lose its operation kind.
+    // Adjacent joins flatten, while a race winner keeps its product intact.
+    // Track possible end offsets so both layouts check every leaf in order.
+    private Set<Integer> joinOffsets(ReLangType.ProductType product, ReLangProduct value, Set<Integer> starts) {
+        var offsets = starts;
+        for (var component : product.components()) {
+            var next = new HashSet<Integer>();
+            for (var offset : offsets) {
+                if (offset < value.size() && accepts(component, value.get(offset))) next.add(offset + 1);
+            }
+            if (component instanceof ReLangType.ProductType nested) {
+                next.addAll(joinOffsets(nested, value, offsets));
+            } else if (component instanceof ReLangType.UnionType union) {
+                for (var alternative : union.alternatives()) {
+                    if (alternative instanceof ReLangType.ProductType nested) {
+                        next.addAll(joinOffsets(nested, value, offsets));
+                    }
+                }
+            }
+            if (next.isEmpty()) return next;
+            offsets = next;
+        }
+        return offsets;
     }
 }

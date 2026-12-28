@@ -346,9 +346,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                     || (types.get(or) instanceof ReLangType.AwaitableType
                     || withoutParens(or.left) instanceof ReLangParser.ExprFalseContext) && nonCompleting.contains(or.right);
             case ReLangParser.ExprTraversalContext traversal -> nonCompleting.contains(traversal.receiver);
-            case ReLangParser.ExprCallContext call -> callArguments(call).stream()
-                    .map(arg -> arg.getRuleContext(ReLangParser.ExprContext.class, 0))
-                    .anyMatch(nonCompleting::contains);
             case ReLangParser.StatementAssignmentContext set -> nonCompleting.contains(set.assignment().expr());
             default -> node.getRuleContexts(ReLangParser.ExprContext.class).stream().anyMatch(nonCompleting::contains);
         };
@@ -1272,7 +1269,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             visitUnreachable(rightExpr);
             return ReLangType.UnknownType.INSTANCE;
         }
-        var right = visit(rightExpr);
+        var skipped = operator.equals("and") ? withoutParens(leftExpr) instanceof ReLangParser.ExprFalseContext
+                : isLiteralTrue(leftExpr);
+        var right = skipped ? visitUnreachable(rightExpr) : visit(rightExpr);
         var a = awaitableShape(left);
         var b = awaitableShape(right);
         if (a != null && nonCompleting.contains(rightExpr)) return a;
@@ -1313,7 +1312,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                     || isNumericValue(element) && isNumericValue(type)) {
                 element = unifyTypes(element, type);
             } else if (!fitsSlot(type, element)) {
-                if (shareSealedFamily(element, type)) {
+                if (familyShape(element).equals(familyShape(type))) {
                     element = unifyTypes(element, type);
                 } else {
                     addError(item, TypeDiagnostics.declaredAssignmentMismatch(element, type));
@@ -1323,13 +1322,24 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return new ReLangType.ListType(element == null ? ReLangType.UnknownType.INSTANCE : element);
     }
 
-    private boolean shareSealedFamily(ReLangType left, ReLangType right) {
-        var first = left instanceof ReLangType.UnionType union ? union.alternatives().getFirst() : left;
-        if (!(first instanceof ReLangType.UserType(var name))) return false;
-        var info = userTypes.get(name);
-        if (info == null || info.sealedParent() == null) return false;
-        var family = new ReLangType.UserType(info.sealedParent());
-        return fitsSlot(left, family) && fitsSlot(right, family);
+    // Compare list elements by family without losing concrete types in the inferred result.
+    private ReLangType familyShape(ReLangType type) {
+        return switch (type) {
+            case ReLangType.UserType(var name) -> {
+                var info = userTypes.get(name);
+                if (info == null || info.sealedParent() == null) yield type;
+                var family = new ReLangType.UserType(info.sealedParent());
+                yield fitsSlot(type, family) ? family : type;
+            }
+            case ReLangType.ListType(var element) -> new ReLangType.ListType(familyShape(element));
+            case ReLangType.ProductType(var parts) ->
+                    new ReLangType.ProductType(parts.stream().map(this::familyShape).toList());
+            case ReLangType.UnionType(var alternatives) -> {
+                var shapes = alternatives.stream().map(this::familyShape).distinct().toList();
+                yield shapes.size() == 1 ? shapes.getFirst() : new ReLangType.UnionType(shapes);
+            }
+            default -> type;
+        };
     }
 
     @Override
@@ -1479,7 +1489,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     @Override
     public ReLangType visitExprProduct(ReLangParser.ExprProductContext ctx) {
         var leftType = visit(ctx.left);
-        var rightType = visit(ctx.right);
+        var rightType = nonCompleting.contains(ctx.left) ? visitUnreachable(ctx.right) : visit(ctx.right);
         // Flatten nested products
         var components = new ArrayList<ReLangType>();
         if (leftType instanceof ReLangType.ProductType lp) {
@@ -1557,7 +1567,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             signature = functionSignatures.get(name);
         }
 
-        for (var argument : callArguments(ctx)) visit(argument.getRuleContext(ReLangParser.ExprContext.class, 0));
+        for (var argument : argumentExpressions(ctx)) {
+            if (nonCompleting.contains(ctx)) {
+                visitUnreachable(argument);
+            } else {
+                visit(argument);
+                if (nonCompleting.contains(argument)) nonCompleting.add(ctx);
+            }
+        }
         var overloads = runtimeOverloads.get(name);
         var binding = overloads == null ? bindCall(ctx, signature) : selectOverload(ctx, overloads);
         if (binding == null) return ReLangType.UnknownType.INSTANCE;
@@ -1622,6 +1639,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     private static List<ReLangParser.CallArgContext> callArguments(ReLangParser.ExprCallContext ctx) {
         return ctx.callArguments() == null ? List.of() : ctx.callArguments().callArg();
+    }
+
+    private static List<ReLangParser.ExprContext> argumentExpressions(ReLangParser.ExprCallContext call) {
+        return callArguments(call).stream().map(arg -> arg.getRuleContext(ReLangParser.ExprContext.class, 0)).toList();
     }
 
     private CallBinding bindCall(ReLangParser.ExprCallContext ctx, FunctionSignature signature) {
@@ -1971,6 +1992,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private boolean containsBreak(ParseTree node) {
         if (node instanceof ReLangParser.StatementBreakContext) return true;
         if (node instanceof ReLangParser.BlockContext block) return containsBreakInSequence(block.statement());
+        if (node instanceof ReLangParser.ExprCallContext call) return containsBreakInSequence(argumentExpressions(call));
         if (node instanceof ReLangParser.ExprAndContext and) {
             return !(withoutParens(and.left) instanceof ReLangParser.ExprFalseContext)
                     && containsBreakInSequence(List.of(and.left, and.right));
@@ -2013,7 +2035,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             return containsBreakInSequence(loop.getRuleContexts(ReLangParser.ExprContext.class));
         }
         for (int i = 0; i < node.getChildCount(); i++) {
-            if (containsBreak(node.getChild(i))) return true;
+            var child = node.getChild(i);
+            if (containsBreak(child)) return true;
+            if (nonCompleting.contains(child)) return false;
         }
         return false;
     }

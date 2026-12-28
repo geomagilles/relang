@@ -67,6 +67,31 @@ class FunctionContractTest {
     }
 
     @Test
+    void onlyEvaluatedBooleanOperandsContributeFailureExits() {
+        var seed = "fn seed(): Bool | Failure = Failure(\"ouch\"); ";
+        for (var operand : List.of("(false) and", "true or")) {
+            assertDoesNotThrow(() -> check(seed + "fn f() { " + operand + " seed()!; 1 } fn g(): Int = f()"));
+            assertEquals("RL2002", rejection("fn f() { " + operand + " missing; 1 }").getFirst().code());
+        }
+        for (var operand : List.of("true and", "false or")) {
+            assertEquals("RL2001", rejection(seed + "fn f() { " + operand + " seed()!; 1 } fn g(): Int = f()")
+                    .getFirst().code());
+        }
+    }
+
+    @Test
+    void breaksAfterAnEarlierReturnDoNotExitTheLoop() {
+        var first = "(if true { return 1 } else { 0 })";
+        var later = "(if true { break; 0 } else { 0 })";
+        var prefix = "fn take(a: Int, b: Int): Int = a; fn f(): Int { while true { ";
+        for (var expression : List.of(first + " & " + later, first + " + " + later,
+                "take(b: " + first + ", a: " + later + ")", "[" + first + ", " + later + "]")) {
+            assertDoesNotThrow(() -> check(prefix + expression + "; } }"));
+            assertEquals("RL2001", rejection(prefix + expression.replace(first, "0") + "; } }").getFirst().code());
+        }
+    }
+
+    @Test
     void unreachableReturnsDoNotConstrainInferredResults() {
         var body = "{ if true { return 1 } else { return false } }";
         assertDoesNotThrow(() -> check("fn f() " + body + " let n: Int = f()"));

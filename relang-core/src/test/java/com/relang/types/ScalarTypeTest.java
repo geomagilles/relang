@@ -153,12 +153,18 @@ class ScalarTypeTest {
         check(FAMILY + "let s: S = A { n: 1 }; let xs: [S] = [s, C { m: 2 }]");
         check(FAMILY + "let s: S = A { n: 1 }; let xs: [S] = [C { m: 2 }, s]");
         check(FAMILY + "let xs: [S] = [A { n: 1 }, C { m: 2 }]");
+        check(FAMILY + "let s: S = A { n: 1 }; let xs: [[S]] = [[s], [C { m: 2 }]]");
+        check(FAMILY + "let s: S = A { n: 1 }; let xs: [[S]] = [[C { m: 2 }], [s]]");
+        check(FAMILY + "let xs: [[S]] = [[A { n: 1 }], [C { m: 2 }]]");
+        check(FAMILY + "let xs: [S & Int] = [A { n: 1 } & 1, C { m: 2 } & 2]");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
             "let s: S = none",
             "let xs: [S] = [A { n: 1 }, Other { n: 2 }]",
+            "let xs: [[S]] = [[A { n: 1 }], [Other { n: 2 }]]",
+            "let xs = [A { n: 1 } & 1, C { m: 2 } & true]",
             "let s: S = Other { n: 1 }",
             "let s: S = A { n: 1 }; let a: A = s",
             "fn choose(b: Bool): S = if b { A { n: 1 } } else { Other { n: 2 } }"

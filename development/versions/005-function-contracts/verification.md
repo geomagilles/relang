@@ -579,3 +579,25 @@ inputs excluding development records and specifications had digest
 before and after verification, using committed instructions for the separate
 local workflow edits. Matching runtimes recovered twice and returned `223`.
 Cross-build loads failed with `RL3006` without modifying saved state.
+
+### 2026-12-28 — Joined handles, reachable operands and nested families
+
+The focused run passed 174 tests. Replacing the candidate checker and runtime
+type check with those from `d0db0a6` reproduced five failures in six JUnit cases.
+Both timer restore codecs failed, as did skipped Boolean propagation, breaks
+after terminal operands and nested family inference. All six passed with the
+fixes. The control rejected a mistyped sibling with `RL3001` on both builds.
+The shared `handles/returned-join` case covers calls, branches, data access
+and a race whose nested result must survive. The README shows how to check
+an inferred await result at the helper boundary.
+
+On the changes above `d0db0a6`, `./gradlew --continue verifyAll verifyNative`
+passed in 9m34s. Reports covered 1,651 standard and 45 native JUnit tests
+without skips, including the up-to-date IntelliJ suite. Both VS Code phases,
+Writerside, 110 cases on each launcher, standalone compilation and runner
+recovery passed. All 14 function fixtures passed. Matching runtimes restored
+twice and returned `223`. Cross-build loads failed with `RL3006` without
+modifying saved state. The 591 delivery inputs had the same digest before
+and after verification, excluding development records and specifications
+and using committed instructions for separate local workflow changes.
+Digest `2c91e121eddb49af07e5c9955aff90ce52e42fc3591b5f7ee69b36818dd69755`.
