@@ -20,6 +20,17 @@ package com.relang.parser;
                         start.getStopIndex() + 1, next.getStartIndex() - 1)).contains("\n");
     }
 
+    static final String MISSING_SEPARATOR = "Expected a newline or ';' between statements.";
+
+    // Check only after prediction has selected a new statement. A call or subtraction
+    // on the same line still belongs to the preceding expression.
+    private void checkSeparator(ParserRuleContext previous) {
+        if (previous != null && getNumberOfSyntaxErrors() == 0 && previous.stop == _input.LT(-1)
+                && !";".equals(previous.stop.getText()) && sameLine(-1, 1)) {
+            notifyErrorListeners(MISSING_SEPARATOR);
+        }
+    }
+
     private boolean binarySign() {
         return !"-".equals(_input.LT(1).getText()) || sameLine(-1, 1);
     }
@@ -32,7 +43,8 @@ package com.relang.parser;
 
 // Parser Rules
 source returns [boolean module]
-    : (typeDecl | function | constant | directive | command)* EOF
+    : (typeDecl | function | constant | directive
+      | {checkSeparator($last.ctx);} last=command)* EOF
     ;
 
 directive
@@ -89,13 +101,13 @@ statement
     : ('let' | 'var') ID (':' typeRef)? '=' expr ';'?          # StatementLet
     | assignment ';'?                                            # StatementAssignment
     | expr ';'?                                                  # StatementExpr
-    | 'if' '(' expr ')' block ('else' block)?                   # StatementIf
-    | 'if' expr block ('else' block)?                            # StatementIfNoParens
-    | 'while' '(' expr ')' block                                # StatementWhile
-    | 'while' expr block                                         # StatementWhileNoParens
-    | 'for' ID 'in' expr '..' expr block                        # StatementForRange
-    | 'for' ID 'in' expr '..=' expr block                       # StatementForRangeInclusive
-    | 'for' ID 'in' expr block                                  # StatementForList
+    | 'if' '(' expr ')' block ('else' block)? ';'?              # StatementIf
+    | 'if' expr block ('else' block)? ';'?                       # StatementIfNoParens
+    | 'while' '(' expr ')' block ';'?                           # StatementWhile
+    | 'while' expr block ';'?                                    # StatementWhileNoParens
+    | 'for' ID 'in' expr '..' expr block ';'?                   # StatementForRange
+    | 'for' ID 'in' expr '..=' expr block ';'?                  # StatementForRangeInclusive
+    | 'for' ID 'in' expr block ';'?                             # StatementForList
     | 'return' ({sameLine(-1, 1)}? expr | {bareReturn()}?) ';'?  # StatementReturn
     | 'break' ';'?                                               # StatementBreak
     | 'continue' ';'?                                            # StatementContinue
@@ -103,7 +115,7 @@ statement
     ;
 
 block
-    : '{' statement* '}'
+    : '{' ({checkSeparator($last.ctx);} last=statement)* '}'
     ;
 
 assignment

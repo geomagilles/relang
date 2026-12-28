@@ -14,7 +14,8 @@
 
 - Replay the ADR 10.6 migration on both sides of ±2⁶³. Replace code relying on machine overflow or parse absence with explicit domain guards.
 - Migrate each 000 example to a declaration-only .relang module, named entry and explicit waits. Run the converted corpus through launchers, runner and packaged IDEs.
-- Reject obsolete propagation, script-only forms, semicolons and manual checkpoint syntax with actionable locations. An old suspended build remains resumable on its archived runtime.
+- Preserve the [statement separator rule](../../proposals/statement-separators.md). Accept `let x = 1; x` and reject `let x = 1 x` in function bodies. The pinned grammar predates this decision. Reconcile the canonical amendment before claiming parity.
+- Reject obsolete propagation, script-only forms and manual checkpoint syntax with actionable locations. An old suspended build remains resumable on its archived runtime.
 
 ## Compatibility and limits
 

@@ -59,7 +59,7 @@ class ModuleSourceTest {
                 fn b() { let N = true; N }
                 fn c() = "$N"
                 fn d() = N as Float
-                fn e() { for N in [true] { N } N }
+                fn e() { for N in [true] { N }; N }
                 """);
         assertEquals(4, checked.constantReads().size());
         assertEquals("Bool", ModuleSource.entry(checked, "b").returnType().displayName());

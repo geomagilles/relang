@@ -26,6 +26,10 @@ final class SyntaxDiagnosticTranslator {
         }
 
         var message = antlrMessage.trim();
+        if (message.equals(ReLangParser.MISSING_SEPARATOR)) {
+            return new Result(DiagnosticCodes.SYNTAX_MISSING_TOKEN, message,
+                    "Move this statement to a new line or insert ';' before it.");
+        }
         var missing = MISSING_PATTERN.matcher(message);
         if (missing.matches()) {
             var expected = normalizeToken(missing.group(1));

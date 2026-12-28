@@ -31,6 +31,27 @@ class StatementBoundaryTypingTest {
     }
 
     @Test
+    void separateConsecutiveStatementsInScriptsAndBlocks() {
+        for (var first : List.of("let x = 1", "x = 2", "foo()", "checkpoint", "return 3",
+                "if true { 1 }", "if false { 1 } else { 2 }", "while false {}", "for n in [1] {}")) {
+            for (var template : List.of("%s", "fn f() { %s }", "while true { %s }")) {
+                var invalid = template.formatted(first + " next()");
+                var failure = assertThrows(ReLangSyntaxException.class,
+                        () -> ReLangTruffleParser.parseAntlr(source(invalid)), invalid);
+                var error = failure.getErrors().getFirst();
+                assertEquals("RL1002", error.code(), invalid);
+                assertEquals(invalid.indexOf("next"), error.column(), invalid);
+                for (var separator : List.of(";", "\n", " // comment\r\n")) {
+                    ReLangTruffleParser.parseAntlr(source(template.formatted(first + separator + "next();")));
+                }
+            }
+        }
+        commands(2, "1 fn f() { 1 } f()");
+        commands(2, "1; -2");
+        commands(1, "1 -2");
+    }
+
+    @Test
     void parseLongestExpressionAcrossLines() {
         commands(2, "3\n-2");
         commands(2, "3 // comment\r\n- 2");
@@ -109,7 +130,7 @@ class StatementBoundaryTypingTest {
 
     @Test
     void bareReturnsContributeUnitAlongsideValueExits() {
-        for (var body : List.of("if b { return } 1", "if b { return 1 } return")) {
+        for (var body : List.of("if b { return }; 1", "if b { return 1 }; return")) {
             var source = "fn f(b: Bool) { " + body + " } ";
             rejects("RL2001", source + "fn g(): Int = f(true)");
             rejects("RL2001", source + "fn g(): Unit = f(false)");
@@ -134,12 +155,12 @@ class StatementBoundaryTypingTest {
 
     @Test
     void listLoopBindsAnImmutableElementAndRestoresTheOuterScope() {
-        assertEquals("Int", inferred("let n = 1; for n in [true] { if n { continue } } n"));
+        assertEquals("Int", inferred("let n = 1; for n in [true] { if n { continue } }; n"));
         assertEquals("Unit", inferred("let xs: [Int] = []; for n in xs { n + 1 }"));
         rejects("RL2026", "for n in [1] { n = 2 }");
         rejects("RL2001", "for n in 3 { n }");
         rejects("RL2001", "for n in [] { n }");
-        rejects("RL2018", "for n in [1] { n } n");
+        rejects("RL2018", "for n in [1] { n }; n");
     }
 
     @Test
@@ -195,7 +216,7 @@ class StatementBoundaryTypingTest {
     void collectionPredicateCannotEscapeIntoOuterLoop() {
         for (var exit : List.of("break", "continue")) {
             rejects("RL2017", "for n in [1] { [1].any { if true { " + exit + " } else { false } } }");
-            assertEquals("Bool", inferred("[1].any { if true { for n in [1] { " + exit + " } true } else { false } }"));
+            assertEquals("Bool", inferred("[1].any { if true { for n in [1] { " + exit + " }; true } else { false } }"));
         }
     }
 }

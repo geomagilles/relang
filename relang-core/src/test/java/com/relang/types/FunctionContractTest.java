@@ -62,7 +62,7 @@ class FunctionContractTest {
         assertDoesNotThrow(() -> check("fn f(b: Bool): Int { if b { return 1 } else { 2 } }"));
         assertDoesNotThrow(() -> check("fn f(b: Bool): Int { if b { return 1 } else { return 2 } }"));
         assertEquals("RL2001", rejection("fn f(b: Bool): Int { if b { return 1 } }").getFirst().code());
-        assertEquals("RL2001", rejection("fn f(b: Bool) { if b { return true } 2 }\nfn g(): Int = f(false)")
+        assertEquals("RL2001", rejection("fn f(b: Bool) { if b { return true }; 2 }\nfn g(): Int = f(false)")
                 .getFirst().code());
         assertEquals("RL2001", rejection("fn f(): Int { let n: Int? = 7; } f()").getFirst().code());
     }
@@ -84,12 +84,12 @@ class FunctionContractTest {
     void onlyReachableWhileBodiesContributeExits() {
         var seed = "fn seed(): Int | Failure = Failure(\"o\"); ";
         var caller = " fn g(): Int = f()";
-        assertDoesNotThrow(() -> check(seed + "fn f() { while false { seed()! } 1 }" + caller));
-        assertDoesNotThrow(() -> check("fn f() { while (false) { return none } 1 }" + caller));
+        assertDoesNotThrow(() -> check(seed + "fn f() { while false { seed()! }; 1 }" + caller));
+        assertDoesNotThrow(() -> check("fn f() { while (false) { return none }; 1 }" + caller));
         assertDoesNotThrow(() -> check(
-                "fn f() { while (if true { return 1 } else { false }) { return none } \"x\" }" + caller));
-        assertEquals("RL2002", rejection("fn f() { while false { missing } 1 }").getFirst().code());
-        assertEquals("RL2001", rejection(seed + "fn f(b: Bool) { while b { seed()! } 1 } fn g(): Int = f(true)")
+                "fn f() { while (if true { return 1 } else { false }) { return none }; \"x\" }" + caller));
+        assertEquals("RL2002", rejection("fn f() { while false { missing }; 1 }").getFirst().code());
+        assertEquals("RL2001", rejection(seed + "fn f(b: Bool) { while b { seed()! }; 1 } fn g(): Int = f(true)")
                 .getFirst().code());
     }
 
@@ -142,12 +142,12 @@ class FunctionContractTest {
         var caller = " } fn g(): Int = f()";
         for (var op : List.of("..", "..=")) {
             for (var bounds : List.of(terminal + op + "5", "0" + op + terminal, terminal + op + "seed()!")) {
-                assertDoesNotThrow(() -> check(prefix + bounds + " { seed()! } 1" + caller));
+                assertDoesNotThrow(() -> check(prefix + bounds + " { seed()! }; 1" + caller));
             }
             assertDoesNotThrow(() -> check(prefix + terminal + op + "seed()! { i }" + caller));
             assertEquals("RL2002", rejection(prefix + terminal + op + "missing { i }" + caller).getFirst().code());
             assertEquals("RL2002", rejection(prefix + terminal + op + "5 { missing }" + caller).getFirst().code());
-            assertEquals("RL2001", rejection(prefix + "0" + op + "5 { seed()! } 1" + caller).getFirst().code());
+            assertEquals("RL2001", rejection(prefix + "0" + op + "5 { seed()! }; 1" + caller).getFirst().code());
         }
     }
 
@@ -187,7 +187,7 @@ class FunctionContractTest {
             for (var source : List.of(
                     "fn f(): Int { if ((true)) { return 42; } } f()",
                     "fn f(): Int { while ((true)) { return 42; } } f()",
-                    "fn f(): Int { while true { while true { break; } return 42; } } f()")) {
+                    "fn f(): Int { while true { while true { break; }; return 42; } } f()")) {
                 assertEquals(42, context.eval("relang", source).asInt(), source);
             }
         }

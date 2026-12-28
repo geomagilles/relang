@@ -20,6 +20,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ReLangDiagnosticsEngineTest {
 
     @Test
+    void missingSeparatorHighlightsTheSecondStatement() {
+        var uri = "file:///repo/example.re";
+        var error = ReLangDiagnosticsEngine.analyze(uri, "let x = 1 x").getFirst();
+        assertEquals("RL1002", error.code().value());
+        assertEquals(10, error.primaryRange().startColumn());
+        assertEquals("Expected a newline or ';' between statements.", error.message());
+        assertTrue(ReLangDiagnosticsEngine.analyze(uri, "let x = 1; x").isEmpty());
+    }
+
+    @Test
     void invalidFilenameDoesNotBlameAValidImport(@TempDir Path root) {
         var uri = root.resolve("bad-name.relang").toUri().toString();
         var errors = ReLangDiagnosticsEngine.analyze(uri, "import price from a.items", root);

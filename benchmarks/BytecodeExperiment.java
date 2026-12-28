@@ -15,7 +15,7 @@ import java.util.stream.IntStream;
 
 /** Isolated compiler experiments. Never load these synthetic checkpoints into the interpreter. */
 public final class BytecodeExperiment {
-    private static final String CALLS = "fn inc(x: Int): Int = x + 1; let n = 0; " +
+    private static final String CALLS = "fn inc(x: Int): Int = x + 1; var n = 0; " +
             "n = inc(n); ".repeat(48) + "checkpoint; n;";
     private static final String LOCALS = IntStream.range(0, 48)
             .mapToObj(i -> "let x" + i + " = " + i + ";\n").collect(Collectors.joining()) + "checkpoint; x47;";
@@ -28,7 +28,7 @@ public final class BytecodeExperiment {
             if (!(op instanceof Checkpoint checkpoint)) return op;
             var site = checkpoint.site();
             var kept = site.saved().stream().filter(slot -> "x47".equals(slot.name())).toList();
-            return new Checkpoint(checkpoint.target(), new Site(site.id(), site.span(), kept), checkpoint.automatic());
+            return new Checkpoint(checkpoint.target(), new Site(site.id(), site.location(), kept));
         }).toList();
         return new BytecodePlan(List.of(new Function(entry.name(), entry.parameterCount(), entry.slots(), body, entry.section())));
     }
@@ -82,7 +82,7 @@ public final class BytecodeExperiment {
     private static void measureDispatch(int samples) {
         int count = 96;
         var code = "fn choose(i: Int): Int { " + IntStream.range(0, count)
-                .mapToObj(i -> "if i == " + i + " { checkpoint; return " + i + "; } ")
+                .mapToObj(i -> "if i == " + i + " { checkpoint; return " + i + "; }; ")
                 .collect(Collectors.joining()) + "return -1; } choose(0);";
         var source = Source.newBuilder("relang", code, "dispatch.re").build();
         var compiled = BytecodeCompiler.compile(null, BytecodeLowering.lower(ReLangTypeChecker.parseAndCheck(source)));

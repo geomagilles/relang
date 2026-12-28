@@ -41,6 +41,7 @@ generateGrammarSource {
 
 // Exercise the draft specification without changing the interpreter's parser.
 sourceSets.test.java.srcDir(rootProject.file('conformance/src'))
+sourceSets.test.java.srcDir(rootProject.file('benchmarks'))
 sourceSets.test.antlr.srcDirs = [rootProject.file('specs/v0.1')]
 tasks.withType(Test).configureEach {
     inputs.files(rootProject.fileTree('specs/v0.1') { include '*.md' })

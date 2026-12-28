@@ -78,7 +78,7 @@ class DebuggerTest {
                 }
                 let n = work(20);
                 n;
-                """.formatted(resumable ? "if (x < 0) { checkpoint; } " : ""),
+                """.formatted(resumable ? "if (x < 0) { checkpoint; }; " : ""),
                 "calls.re").uri(URI.create("file:///calls.re")).buildLiteral();
         var stops = new ArrayList<Stop>();
         try (var context = context();

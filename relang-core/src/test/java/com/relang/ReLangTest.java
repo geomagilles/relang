@@ -57,15 +57,15 @@ public class ReLangTest {
 
     @Test
     void testIf() {
-        assertEval("var x = 0; if (true) { x=10; } else { x=20; } x;", 10);
-        assertEval("var x = 0; if (false) { x=10; } else { x=20; } x;", 20);
-        assertEval("var x = 0; if (1 < 2) { x=100; } x;", 100);
+        assertEval("var x = 0; if (true) { x=10; } else { x=20; }; x;", 10);
+        assertEval("var x = 0; if (false) { x=10; } else { x=20; }; x;", 20);
+        assertEval("var x = 0; if (1 < 2) { x=100; }; x;", 100);
     }
 
     @Test
     void testWhile() {
-        assertEval("var i = 0; while (i < 5) { i = i + 1; } i;", 5);
-        assertEval("var i = 10; var sum = 0; while (0 < i) { sum = sum + i; i = i - 1; } sum;", 55);
+        assertEval("var i = 0; while (i < 5) { i = i + 1; }; i;", 5);
+        assertEval("var i = 10; var sum = 0; while (0 < i) { sum = sum + i; i = i - 1; }; sum;", 55);
     }
 
     @Test
@@ -185,8 +185,8 @@ public class ReLangTest {
 
     @Test
     void testIfWithoutParens() {
-        assertEval("var x = 10; if x > 5 { x = 1; } else { x = 2; } x;", 1);
-        assertEval("var x = 3; if x > 5 { x = 1; } else { x = 2; } x;", 2);
+        assertEval("var x = 10; if x > 5 { x = 1; } else { x = 2; }; x;", 1);
+        assertEval("var x = 3; if x > 5 { x = 1; } else { x = 2; }; x;", 2);
     }
 
     @Test
