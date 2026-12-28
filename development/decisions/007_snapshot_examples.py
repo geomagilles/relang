@@ -89,61 +89,35 @@ def tick_can_expire(event, ledger):
     return not prefix or prefix[-1] == "safe"
 
 
-def retire_invalid(events, operation):
-    return [dict(e, state="rejected", rejection=e["correctable"], correctable=None)
-            if e.get("operation") == operation and e["state"] == "pending" and e.get("correctable")
-            else e for e in events]
-
-
-def correct_next(events, expected, replacement, replay, blockers=()):
-    head = next_event(events)
-    if (head != expected or head["kind"] != "reply" or blockers
+def correct_echo(head, original, replacement, expected, blockers=()):
+    if (head != original or head["state"] != "pending" or blockers
             or head["operation"] != replacement["operation"]
-            or not head.get("receipt") or head["receipt"]["converted"] != replacement["body"]
-            or head.get("reserved") or replay != "invalid_reply"
-            or head.get("correctable") != replay):
+            or expected is None or replacement["value"] != expected):
         raise ValueError("correction refused")
-    committed = dict(head, original=head["body"], body=replacement["body"],
-                     state="consumed", correctable=None)
-    return retire_invalid([committed if event is head else event for event in events],
-                          head["operation"])
+    # This fixture knows the expected echo and tests only the large Int variant.
+    try:
+        decode(head["body"])
+    except ValueError:
+        return dict(head, original=head["body"], body=large(expected), state="consumed")
+    raise ValueError("valid reply")
 
 
 class Examples(unittest.TestCase):
     def test_correct_next(self):
-        head = dict(kind="reply", ordinal=1, operation="pay", delivery="A", body="bad",
-                    state="pending", acceptedAt=17, correctable="invalid_reply",
-                    receipt=dict(attempt="sent-1", converted="ok"))
-        # A compact value encoded in the large variant violates canonicality.
-        malformed = bytes.fromhex("01")
-        self.assertRaises(ValueError, decode, malformed)
-        head["body"] = malformed
-        later = dict(head, ordinal=2, delivery="B")
-        replacement = dict(operation="pay", body="ok")
-        for replay in ("valid", "panic", "PROGRAM_FAILED", "ResourceLimit", "INVALID_REQUEST"):
-            self.assertRaises(ValueError, correct_next, [head], head, replacement, replay)
-        for expected in [later, dict(head, body="different")]:
-            self.assertRaises(ValueError, correct_next, [head, later], expected, replacement, "invalid_reply")
-        self.assertRaises(ValueError, correct_next, [head], head, dict(replacement, operation="other"),
-                          "invalid_reply")
-        self.assertRaises(ValueError, correct_next, [head], head, replacement, "invalid_reply", ["quota"])
-        unknown = dict(head, receipt=None)
-        self.assertRaises(ValueError, correct_next, [unknown], unknown, replacement, "invalid_reply")
-        self.assertRaises(ValueError, correct_next, [head], head, replacement, "invalid_reply", ["OutcomeUnknown"])
-        self.assertRaises(ValueError, correct_next, [head], head, dict(replacement, body="edited"), "invalid_reply")
-        first = dict(head, operation="other", correctable=None)
-        for outcome in ("verified", "no_effect", "canceled"):
-            result = dict(head, ordinal=3, kind=outcome, correctable=None)
-            queue = retire_invalid([first, dict(later, receipt=None), result], "pay")
-            self.assertEqual(queue[1]["state"], "rejected")
-            queue[0] = dict(queue[0], state="consumed")
-            self.assertEqual(next_event(queue), result)
-        unrelated = dict(first, ordinal=3, delivery="C", body="valid", receipt=None)
-        queue = correct_next([later, head, unrelated], head, replacement, "invalid_reply")
-        self.assertEqual(queue[1], dict(head, original=malformed, body="ok", state="consumed", correctable=None))
-        self.assertEqual(queue[0]["state"], "rejected")
-        self.assertIsNone(queue[0]["correctable"])
-        self.assertEqual(next_event(queue), unrelated)
+        head = dict(operation="echo", ordinal=1, acceptedAt=17, state="pending",
+                    body=bytes([0]) + large(LEFT))
+        replacement = dict(operation="echo", value=LEFT)
+        for blockers in (["ResourceLimit"], ["OutcomeUnknown"]):
+            self.assertRaises(ValueError, correct_echo, head, head, replacement, LEFT, blockers)
+        for stale in (dict(head, ordinal=2), dict(head, body=b"other")):
+            self.assertRaises(ValueError, correct_echo, head, stale, replacement, LEFT)
+        for wrong in (dict(replacement, operation="other"), dict(replacement, value=LEFT + 1)):
+            self.assertRaises(ValueError, correct_echo, head, head, wrong, LEFT)
+        self.assertRaises(ValueError, correct_echo, head, head, replacement, None)
+        valid = dict(head, body=large(LEFT))
+        self.assertRaises(ValueError, correct_echo, valid, valid, replacement, LEFT)
+        result = correct_echo(head, head, replacement, LEFT)
+        self.assertEqual(result, dict(head, original=head["body"], body=large(LEFT), state="consumed"))
         self.assertEqual(head["state"], "pending")
 
     def test_control_at_capacity(self):
