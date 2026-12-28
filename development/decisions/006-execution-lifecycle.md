@@ -1,6 +1,6 @@
 # 006 — Execution lifecycle
 
-**2026-12-28 · Approved subject to verification · [012](../versions/012-execution-lifecycle/README.md)**
+**2026-12-28 · Accepted after verification · [012](../versions/012-execution-lifecycle/README.md)**
 
 [§§3.2, 3.5, 6.7 and 9.4 at 3195b86](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#35-execution-lifecycle-and-host-operations)
 require a restartable root even before its first checkpoint. Reconstructing the

@@ -82,3 +82,39 @@ skips (1,767 core, 18 compiler, 47 LSP and 69 docs), all 148 JVM cases passed
 and native events matched byte for byte. Implementation digest before and
 after the run was `467a93359eb30bf3d07a619860943bb55c590097b6f4b6a1e744cef455f2f46d`.
 Full standard and native checks remain pending.
+
+## 2026-12-28 — Final qualification
+
+Tested local implementation `f60031efb0b4cec1ce1915f01b73eb30d2b7f93d`
+on macOS arm64, GraalVM Community 25.6.5.1. It matches PR head
+`356245d0e5dd4d9684703ba41f3ad9905eca20b8` outside the protected
+specification tree. The PR preserves the base specifications. Local Markdown
+differs in four grammar examples. The grammar itself matches. Rechecked
+all 444 examples from the PR directly using `git show` and the compiled
+SpecificationGrammarTest pattern and checkSyntax method. All passed.
+GitHub also ran the standard checks on the PR merge tree. Claude reported no remaining findings and all
+four discussions are resolved. GitHub Verification passed. Maintainer approval
+of [RFC 006](../../decisions/006-execution-lifecycle.md) was conditional on
+passing checks. The command `./gradlew --continue verifyAll verifyNative`
+passed in 10m50s. Input digest before and after the run:
+`467a93359eb30bf3d07a619860943bb55c590097b6f4b6a1e744cef455f2f46d`.
+
+- 1,916 standard JUnit tests passed. Gradle reused the matching 1,767 core,
+  69 documentation, 47 LSP and 18 compiler results and ran 15 IntelliJ
+  tests. Both VS Code host modes, grammar checks, packaging and Writerside
+  passed. See the per-module XML under `build/test-results/test`.
+- 49 native JUnit tests passed (13 compiled programs, 15 bytecode and
+  21 native interpreter). See `build/test-results/compiledProgramTest`,
+  `nativeBytecodeTest` and `nativeInterpreterTest` in the respective modules.
+  Both launchers passed 148 conformance cases each. CompiledStepTest and
+  NativeInterpreterTest checked the event fixtures through fresh processes.
+  The external runner passed the restart, publication and reply checks.
+- No JUnit skips, errors or failures. Gradle skipped the conditional IntelliJ
+  Kotlin configuration and searchable options tasks. The release gate and
+  historical upgrades are outside scope. Only development records change
+  after this qualification.
+
+Resource limits remain blocked pending compatible profile support. External
+sends admitted before cancellation require receiver deduplication and
+reconciliation. Children, panic and the full policy model belong to later
+increments. The specification tree remains unchanged.

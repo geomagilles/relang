@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### 2026-12-28 — 012 Execution identity and host lifecycle
+
+- Read `self.id`, `self.createdAt` and the absent root `self.parentId`.
+  Inspect their types in the language server. Compare timestamps and test
+  optional strings for absence.
+- Persist checked starts before execution. Inspect suspension reasons and
+  pending work without raw payloads. Keep blocked resumes unchanged.
+  Cancel an owner while preserving later evidence and fencing new sends.
+- Use worker snapshot 2, step snapshot 3 and `ReLang-runner/4`.
+  See [RFC 006](decisions/006-execution-lifecycle.md) and
+  [verification](versions/012-execution-lifecycle/verification.md).
+
 ### 2026-12-28 — 011 Commit one event and its whole command batch
 
 - Commit a single reply, signal match or timer firing with the resulting
