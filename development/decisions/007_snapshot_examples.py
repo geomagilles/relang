@@ -89,10 +89,17 @@ def tick_can_expire(event, ledger):
     return not prefix or prefix[-1] == "safe"
 
 
+def retire_invalid(events, operation):
+    return [dict(e, state="rejected", rejection=e["correctable"], correctable=None)
+            if e.get("operation") == operation and e["state"] == "pending" and e.get("correctable")
+            else e for e in events]
+
+
 def correct_next(events, expected, replacement, replay, blockers=()):
     head = next_event(events)
     if (head != expected or head["kind"] != "reply" or blockers
             or head["operation"] != replacement["operation"]
+            or not head.get("receipt") or head["receipt"]["converted"] != replacement["body"]
             or head.get("reserved") or replay != "invalid_reply"
             or head.get("correctable") != replay):
         raise ValueError("correction refused")
@@ -103,7 +110,8 @@ def correct_next(events, expected, replacement, replay, blockers=()):
 class Examples(unittest.TestCase):
     def test_correct_next(self):
         head = dict(kind="reply", ordinal=1, operation="pay", delivery="A", body="bad",
-                    state="pending", acceptedAt=17, correctable="invalid_reply")
+                    state="pending", acceptedAt=17, correctable="invalid_reply",
+                    receipt=dict(attempt="sent-1", converted="ok"))
         later = dict(head, ordinal=2, delivery="B")
         replacement = dict(operation="pay", body="ok")
         for replay in ("valid", "panic", "PROGRAM_FAILED", "ResourceLimit", "INVALID_REQUEST"):
@@ -113,6 +121,17 @@ class Examples(unittest.TestCase):
         self.assertRaises(ValueError, correct_next, [head], head, dict(replacement, operation="other"),
                           "invalid_reply")
         self.assertRaises(ValueError, correct_next, [head], head, replacement, "invalid_reply", ["quota"])
+        unknown = dict(head, receipt=None)
+        self.assertRaises(ValueError, correct_next, [unknown], unknown, replacement, "invalid_reply")
+        self.assertRaises(ValueError, correct_next, [head], head, replacement, "invalid_reply", ["OutcomeUnknown"])
+        self.assertRaises(ValueError, correct_next, [head], head, dict(replacement, body="edited"), "invalid_reply")
+        first = dict(head, operation="other", correctable=None)
+        for outcome in ("verified", "no_effect", "canceled"):
+            result = dict(head, ordinal=3, kind=outcome, correctable=None)
+            queue = retire_invalid([first, dict(later, receipt=None), result], "pay")
+            self.assertEqual(queue[1]["state"], "rejected")
+            queue[0]["state"] = "consumed"
+            self.assertEqual(next_event(queue), result)
         committed = correct_next([later, head], head, replacement, "invalid_reply")
         self.assertEqual(committed, dict(head, original="bad", body="ok", state="consumed", correctable=None))
         self.assertEqual(next_event([committed, later]), later)

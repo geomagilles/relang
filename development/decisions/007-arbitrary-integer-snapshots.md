@@ -27,50 +27,70 @@ and ABI 2. Never reinterpret legacy bytes under the new line.
 
 | Decision | Retained in 013 | Superseded on the new line |
 |---|---|---|
-| 005, queued replies | Oldest event, original clock, atomic consumption and outbox, fenced writer | Generic −2, −4 and −6 no longer authorize correction. Require a proven invalid reply. |
+| 005, queued replies | Oldest event, original acceptance timestamp, atomic consumption and outbox, fenced writer | Evaluate new work at current UTC, including on correction. Generic −2, −4 and −6 no longer authorize correction. Require a proven invalid reply. |
 | 006, blockers | Engine enforces every active blocker. Ordinary updates cannot clear ResourceLimit. | Explicit validated migration may clear only the breaches it resolves. |
 | 006, cancellation | One durable closure with required cancellations and surviving evidence | A separate control record replaces in-place flag growth in the charged checkpoint. |
 
 ### Correcting an invalid reply
 
-Keep `correctNext` for the step runner. Require an open owner, a reply at the head of the entire
-pending queue and an unresolved, unreserved operation. A malformed external
-value or a deterministic guest error qualifies only when a pinned binding
-validator independently proves the reply violates its declared result contract.
-For untyped dispatch a self-contained value satisfies the generic contract.
-A stricter custom validator must be pinned in the binding version at admission
-and available unchanged on recovery. Without it a guest error on a structurally
-valid untyped value cannot qualify.
-A valid reply that
-triggers a language panic commits Panicked under the separate panic RFC.
+Keep `correctNext` for the step runner. Require an open owner, a reply at
+the head of the entire pending queue and an unresolved, unreserved operation.
+In 013 only the generic result contract below applies. Leave stricter binding
+validators to 037. On both validation-only and normal delivery the engine checks
+a decoded, correlated reply against the same self-contained value rules used
+by the host after closure. For example, a nested handle reference violates
+the contract. An invalid frame or corrupt checkpoint never authorizes correction.
+A guest error qualifies only with independent proof of a contract violation.
+Perform that check before guest execution. Never infer invalidity from −4.
+A valid reply triggering a language panic commits Panicked under the panic RFC.
 
-Add exclusive StepResponse string field 8 `invalid_reply` carrying a stable
-reason code without payload. Emit it only after validating identity, state,
-correlation and contract, before committing guest effects. Do not use EventRefused
-for this case. Store the reason in nullable Input.correctable, keep the input
-pending and retain the original bytes. Stop automatic replay and later workflow
-events. Expose the reason and operation through describe. Preserve cancellation
-and independent evidence. A committed, reserved, conflicting or unknown result
-cannot be corrected. Neither a quota breach nor a transport, integrity or runtime
-fault permits replacement.
+Use exclusive StepResponse string field 8 `invalid_reply` with a stable reason
+code and no payload. Store that reason in Input.correctable on the affected
+pending input even behind the head. Input.original stays null until correction
+commits. Both fields default to null. Retain the original bytes and report the
+reason and operation through describe. At the head, stop automatic replay and
+later workflow events. Continue evidence collection, validation and cancellation.
 
-Input.original is null until a correction commits. Input.correctable is null
-except on that pending invalid reply. Under the writer guard compare generation, revision, operation ID, delivery ID
-and exact original bytes. Reproduce the same rejection without effects before
-validating a replacement for the same operation. For a known invalid input
-replay only the rejecting validator. Never retry a guest panic. Use the original acceptedAt
-for both attempts. A successful replay or any other rejection denies correction.
-Respect all host blockers. During OutcomeUnknown allow validation and evidence
-only. A corrected verified provider verdict follows the existing reconciliation
-path under a fresh delivery ID. It supersedes the invalid head atomically,
-marking that head rejected with its original reason and clearing correctable
-without executing workflow code. This is a host rejection, like a stale match.
-Never use correctNext to clear uncertainty. On successful correction
-commit the replacement, consumption at the original ordinal, continuation,
-settlements and commands together. Retain the original in Input.original and
-replace body with the accepted bytes. Clear correctable. A failed correction
-keeps the original pending and publishes nothing. Preserve any required host
-diagnostic. Legacy `correctNext` behavior remains available on the original build.
+Distinguish two cases for a sent action.
+
+- Without verified evidence of completion, invalid_reply atomically creates or
+  preserves OutcomeUnknown. Follow normal reconciliation with a fresh delivery
+  ID. No correction can clear uncertainty or turn an unverifiable result into
+  a success.
+- A host adapter can mistranslate an independently verified provider receipt.
+  Require a durable evidence entry containing the original provider result,
+  matching execution, operation and attempt IDs, delivery identity and final
+  status. Pin the adapter implementation by Action.adapterSha256 (nullable lowercase
+  SHA-256 hex of the complete adapter artifact, null disables correction).
+  Require the exact artifact on restart, including after closure. It must
+  authenticate the receipt and reproduce
+  the correct conversion. Record the evidence sequence as Input.receipt (nullable
+  count, null by default). Only this local conversion error permits correctNext.
+  It creates no uncertainty. Never clear a pre-existing OutcomeUnknown this way.
+  Protect the operation from timeout and repeat sends while the receipt awaits
+  conversion. Include it in tick exclusions. Without a qualified adapter use
+  reconciliation exclusively.
+
+Under the writer guard compare generation, revision, operation ID, delivery ID
+and exact original bytes. Reproduce the same validator rejection without effects.
+Require a replacement equal to the verified conversion for the same operation
+and validate it again. Refuse on any blocker, fault, reservation, successful
+original validation or different error. Atomically consume the corrected reply at
+its original ordinal with the continuation, settlements and commands. Retain
+the old body in Input.original and the new one in body. Clear correctable.
+A failed attempt keeps the original pending and publishes no commands. Preserve
+any required host diagnostic. A committed result cannot be corrected.
+
+When reserving or settling an outcome, atomically retire **all** other pending
+invalid replies for that operation anywhere in the queue, including on a verified
+verdict, no_effect, timeout or effective cancellation. Mark them rejected, copy
+correctable into rejection, clear correctable and keep the evidence. Do the same
+when fencing invalidates the attempt before a safe retry. These host dispositions
+do not execute guest code. A contradiction of verified final evidence is an
+integrity fault. On owner closure move any pending receipt to closed-owner
+validation and never invoke correctNext on a closed owner. Use the same verified
+conversion and generic validator to settle the receipt without guest entry.
+The receipt takes precedence over an owner cancellation request.
 
 ### Engine enforcement and cancellation
 
@@ -83,7 +103,13 @@ transition. For step snapshot 4 add required StepRequest field 16 (Control)
 with uint64 generation (1), uint64 revision (2), repeated string blocker_ids
 (3), string lifecycle (4), repeated string canceled_operation_ids (5) and
 optional string fault_code (6). Sort ID lists uniquely. The host builds Control
-from the locked manifest, including on deferred start. The engine rejects guest
+from the locked manifest, including on deferred start.
+For pre-admission validation only, use generation and revision zero, Running,
+empty lists and no fault under the start lock. Execute no guest code. Refusal
+creates no root. Persist the admitted start with positive generation and revision
+before evaluation. On step snapshot 4 reject legacy StepRequest fields 7, 8
+and 10. Host cancellation and blocker updates go through manifest transactions.
+Keep their original numbers reserved for legacy readers. The engine rejects guest
 entry on any blocker, fault or closed lifecycle. No raw checkpoint-only resume.
 Both worker and runner validate the projection against the locked
 manifest. Stale, missing or inconsistent control state fails closed.
@@ -227,19 +253,20 @@ Manifest {format:"ReLang-host/1", executionId:string, codeVersion:string,
           actions:[Action]}
 Action   {operationId:string, actionType:string, actionName:string, timeout:millis?,
           createdAt:millis, deadline:millis?, policy:Policy, intent:Ref, resultContract:Ref,
-          bindingId:string}
+          bindingId:string, adapterSha256:string?}
 Policy   {attemptLimit:count, delays:[millis], repeat:"proof"|"deduplicated"|"repeatable",
           guarantee:Ref?}
 Fault    {code:"PROGRAM_FAILED"|"INTEGRITY_FAULT"|"TRANSPORT_LIMIT", inputOrdinal:count?,
           transportBound:count?}
-Runner   {format:"ReLang-runner/5", moduleSha256:string, original:Runtime, last:Runtime}
+Runner   {format:"ReLang-runner/5", snapshotFormat:count, moduleSha256:string,
+          original:Runtime, last:Runtime}
 Runtime  {abi:count, version:string, librarySha256:string}
 Command  {ordinal:count, operationId:string, body:Ref, acknowledgedAt:millis?}
 Ref      {size:count, sha256:string}
 Input    {ordinal:count, kind:"signal"|"match"|"reply"|"child"|"tick"|"resume"|"no_effect",
           acceptedAt:millis, ledgerThrough:count, operationId:string?,
           deliveryId:string, body:Ref, state:"pending"|"buffered"|"consumed"|"rejected",
-          rejection:string?, correctable:string?, original:Ref?}
+          rejection:string?, correctable:string?, original:Ref?, receipt:count?}
 Entry    {sequence:count, operationId:string, kind:"attempt"|"cancel"|"evidence"|"resolution"|"fenced"|"terminal",
           body:Ref}
 Blocker  {id:string, reason:"ResourceLimit"|"OutcomeUnknown"|"InvalidPolicy",
@@ -250,7 +277,9 @@ Diagnostic {kind:"bits"|"input"|"snapshot", bound:count, location:string?,
 ```
 
 For step executions require Runner inside the manifest from admission onward and
-forbid it elsewhere. This nested record replaces the standalone runner /4 file.
+forbid it elsewhere. Require snapshotFormat equal to "4". Report
+UnsupportedSnapshotFormat for a missing or unknown format before decoding
+state, executing guest code or dispatching, independently of module identity. This nested record replaces the standalone runner /4 file.
 Use lowercase hex digests of the complete module and library. Pin the original ABI,
 version and library identity before the first call. Initialize last to original and
 update it atomically on each committed runtime result. Select and verify archived
@@ -296,7 +325,8 @@ input may pass an interrupted match. Close delivery on owner closure.
 
 After successful frame, module and checkpoint validation, an explicit
 EventRefused response rejects an engine input. The invalid_reply alternative
-above keeps the head pending. Commit rejected with its reason, preserving the checkpoint, evidence and outbox.
+above keeps the invalid reply pending. For EventRefused commit rejected with its
+reason, preserving the checkpoint, evidence and outbox.
 Only rejected entries have a rejection string. Skip them on restart and allow the
 next valid input. Keep corrupt state, framing errors, incompatible workers and
 transient failures outside that path. They never authorize skipping pending work.
@@ -476,11 +506,12 @@ same form, marking its input consumed by the host before processing unreserved
 work. Apply the closed validator to queued unvalidated results as well as later
 arrivals. Retain the original immutable workflow outcome throughout.
 
-Use acceptedAt for queued reply evaluation and retries, ordering evidence and tick
-resolution. For other events sample the executing machine's UTC clock at each
-evaluation attempt for now() and creation of new work.
-After a day-long migration a new relative deadline starts at retry, except for queued
-replies, whose original event clock may yield an already overdue deadline. Never change captured values, firing times or already committed deadlines.
+Keep acceptedAt for ordering evidence, tick firing and decisions about existing
+deadlines. Never replace it on retry or correction. For every evaluation attempt,
+including a corrected or retried reply, sample the executing machine's current
+UTC clock for now_millis, now() and creation of new work. Preserve captured
+values and all committed deadlines. This supersedes 005's reuse of the original
+event time for evaluation on the new line only.
 Ledger entries are append-only in sequence order. Use deterministic AttemptProto
 for attempts and the recorded reason code for cancellation requests. Evidence holds original
 provider bytes and resolutions reference an input by ASCII ordinal. Persist evidence
@@ -650,10 +681,15 @@ power loss or real migration.
 
 Before accepting the implementation, attach passing results by revision for these cases.
 
-- Prove an invalid external reply, including a guest error independently attributed
-  to a contract violation. Crash before and after correctNext. Verify the same
-  ordinal and clock, retained original, one consumption and one outbox batch.
+- Send an action, retain a verified receipt and inject an invalid conversion.
+  Repeat without evidence and require OutcomeUnknown and reconciliation. Crash before and after correctNext. Verify the same
+  ordinal and acceptance timestamp, retained original, one consumption and one outbox batch.
   Refuse a changed head, stale writer, valid replay, panic, quota or generic −4.
+- Supersede a non-head invalid reply with a verified result, then separately
+  a fenced no_effect and cancellation. Restart and drain past the retired input.
+  Replay a tick and then a reply one day later. Check original firing time and
+  fresh evaluation clocks for both. Refuse unsupported snapshotFormat before
+  decoding. Test pre-admission rejection and conflicting legacy control fields.
 - Attempt direct blocker removal, then migrate with a second blocker remaining.
   Restart both engines before and after cancellation at exactly S. Check unchanged
   checkpoint bytes, no resumed guest code and one durable cancellation per intent.
