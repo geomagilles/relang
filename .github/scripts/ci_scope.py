@@ -39,14 +39,23 @@ def select(event: str, ref: str, base: str, native: bool = False) -> list[str]:
         return ["verifyRelease"]
     if event == "workflow_dispatch":
         return ["verifyRelease" if native else "verifyAll"]
-    if event != "pull_request" and not (event == "push" and ref.startswith("refs/heads/")):
-        return ["verifyAll"]
-    if not re.fullmatch(r"[0-9a-f]{40}", base) or base == "0" * 40:
-        return ["verifyAll"]
-
-    # HEAD is the tested merge on PRs. On pushes, compare the entire batch to its previous tip.
-    # Treat moves as deletion + addition so both affected components are tested.
     try:
+        if event == "pull_request":
+            # The event base can lag the target used to build the tested merge.
+            if not re.fullmatch(r"refs/pull/[0-9]+/merge", ref):
+                return ["verifyAll"]
+            parents = subprocess.check_output(["git", "show", "-s", "--format=%P", "HEAD"]).split()
+            if len(parents) != 2:
+                return ["verifyAll"]
+            base = "HEAD^1"
+        elif event == "push" and ref.startswith("refs/heads/"):
+            # Compare the entire push to the previous branch tip.
+            if not re.fullmatch(r"[0-9a-f]{40}", base) or base == "0" * 40:
+                return ["verifyAll"]
+        else:
+            return ["verifyAll"]
+
+        # Treat moves as deletion + addition so both affected components are tested.
         diff = subprocess.check_output(
             ["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--"]
         )
