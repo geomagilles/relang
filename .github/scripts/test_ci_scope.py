@@ -60,7 +60,8 @@ class ScopeTest(unittest.TestCase):
         for event, ref, base in [
             ("workflow_dispatch", "refs/heads/topic", "a" * 40),
             ("push", "refs/heads/specs", "0" * 40),
-            ("pull_request", "refs/pull/1/merge", ""),
+            ("push", "refs/heads/specs", ""),
+            ("pull_request", "refs/pull/1/head", "a" * 40),
         ]:
             with self.subTest(event=event, ref=ref):
                 self.assertEqual(ci_scope.select(event, ref, base), ["verifyAll"])
@@ -103,10 +104,33 @@ class ScopeTest(unittest.TestCase):
             git("commit", "-qm", "Add documentation")
 
             output = root / "output"
-            for event, ref in [("push", "refs/heads/specs"), ("pull_request", "refs/pull/1/merge")]:
+            def selected(event, ref, previous):
                 output.write_text("")
                 subprocess.run([sys.executable, ci_scope.__file__], cwd=root, check=True, env={
-                    **os.environ, "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref, "BASE_SHA": base,
+                    **os.environ, "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref, "BASE_SHA": previous,
                     "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(root / "summary"),
                 })
-                self.assertEqual(output.read_text(), "tasks=verifyDocs verifyIntelliJ verifyVSCode\n")
+                return output.read_text()
+
+            expected = "tasks=verifyDocs verifyIntelliJ verifyVSCode\n"
+            self.assertEqual(selected("push", "refs/heads/specs", base), expected)
+            merge_ref = "refs/pull/1/merge"
+            self.assertEqual(selected("pull_request", merge_ref, base), "tasks=verifyAll\n")
+
+            # The target gained a runtime change after the PR branched off.
+            topic = git("rev-parse", "HEAD")
+            git("checkout", "-q", "--detach", base)
+            (root / "relang-core").mkdir()
+            (root / "relang-core/runtime.java").write_text("target only")
+            git("add", "relang-core")
+            git("commit", "-qm", "Advance target")
+            target = git("rev-parse", "HEAD")
+            git("merge", "-q", "--no-ff", "-m", "Test merge", topic)
+            for stale_base in [base, ""]:
+                with self.subTest(stale_base=stale_base):
+                    self.assertEqual(selected("pull_request", merge_ref, stale_base), expected)
+
+            # Reverse the parents so the runtime change now belongs to the PR.
+            git("checkout", "-q", "--detach", topic)
+            git("merge", "-q", "--no-ff", "-m", "Runtime PR", target)
+            self.assertEqual(selected("pull_request", merge_ref, target), "tasks=verifyAll\n")

@@ -354,6 +354,10 @@ CI checks pull requests and pushes to the `specs` branch. A new commit cancels
 the previous run for that PR. Pushing a topic branch does not start a second run.
 Every run checks skill links, roadmap structure and Python tests. The run summary
 lists the [Gradle tasks selected from the changed files](.github/scripts/ci_scope.py).
+For pull requests, CI compares the tested merge with its first parent (`HEAD^1`),
+so changes already on the target branch do not expand the checks. Pushes compare
+the entire batch with the previous branch tip. Missing history or an unexpected
+pull request checkout triggers full verification.
 
 | Changes | Additional checks |
 |---|---|
