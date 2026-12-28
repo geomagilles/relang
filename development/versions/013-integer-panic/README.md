@@ -23,4 +23,4 @@
 
 Reject over-budget start and signal arguments before admission. Pin the execution profile (§9.3). With a 64-bit magnitude budget, accept 2⁶⁴ − 1 and reject a literal of 2⁶⁴. Adding one to the former stops the transition with a host diagnostic. Preserve committed state and input, publish no new commands and block automatic retries.
 
-Migrate programs relying on wraparound or overflow panic. Change code identity even for small saved values. Require a reviewed [snapshot RFC](../../decisions/README.md) before changing persisted formats (§3.4). Reject noninteger remainder. No catch, automatic retry, explicit panic primitive or repair.
+Migrate programs relying on wraparound or overflow panic. Change code identity even for small saved values. Follow accepted [RFC 003](../../decisions/007-arbitrary-integer-snapshots.md) for integer persistence. Require a reviewed wire allocation amendment and a separate RFC for terminal panic records before changing persisted formats (§3.4). Reject noninteger remainder. No catch, automatic retry, explicit panic primitive or repair.
