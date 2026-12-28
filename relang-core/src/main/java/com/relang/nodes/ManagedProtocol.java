@@ -31,6 +31,9 @@ public final class ManagedProtocol {
         if (!after.getHeader().getExecutionId().equals(input.executionId())) {
             return new Rejected<>("Event belongs to another execution");
         }
+        if (before == null && after.getHeader().getCreatedAt() != input.timestamp()) {
+            return new Rejected<>("Root creation time differs from Start emission time");
+        }
         for (var handle : after.getAwaitablesMap().values()) {
             if (before != null && before.containsAwaitables(handle.getId())) continue;
             if (handle.getCreatedAt() != input.timestamp()) {
@@ -125,7 +128,7 @@ public final class ManagedProtocol {
             case SignalAccepted e -> (unchanged || after.getSignalsCount() == before.getSignalsCount() + 1
                     && after.getSignalsList().getLast().getId().equals(e.id()))
                     && after.getSignalsList().stream().anyMatch(s ->
-                    s.getId().equals(e.id()) && s.getType().equals(e.type()) && s.getValue().equals(e.value()));
+                    s.getId().equals(e.id()) && s.getType().equals(e.type()) && sameSignalValue(s.getValue(), e.value()));
             case SignalMatched e -> pendingOrDuplicate(before, handles.get(e.operationId()), unchanged)
                     && after.getSignalsList().stream().anyMatch(s ->
                     s.getId().equals(e.signalId()) && s.getConsumedBy().equals(e.operationId()));
@@ -139,6 +142,19 @@ public final class ManagedProtocol {
                     && (unchanged || verdict(prior.get(e.operationId()), e.attemptId(), "UNKNOWN", ""))
                     && verdict(handles.get(e.operationId()), e.attemptId(), "INVALIDATED", e.evidence());
         };
+    }
+
+    private static boolean sameSignalValue(LocalValue saved, LocalValue incoming) {
+        if (saved.equals(incoming)) return true;
+        // Worker equality ignores record field order. Reject lossy decoding, e.g. repeated field names.
+        try {
+            var value = StateValueCodec.fromProto(incoming, null);
+            return value instanceof ReLangRecord && StateValueCodec.toProto(value).equals(incoming)
+                    && value.equals(StateValueCodec.fromProto(saved, null));
+        } catch (IllegalArgumentException | NullPointerException invalid) {
+            // An unset LocalValue decodes to null, which list elements cannot contain.
+            return false;
+        }
     }
 
     // Only the original sender knows that it never invoked the provider. The durable change

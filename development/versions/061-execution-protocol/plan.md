@@ -36,5 +36,5 @@ and persistence separately from the logical contract.
 
 ## Remaining verification
 
-- [x] On demand via `$native`, round-trip compiled requests through the shared library and check unknown events before dispatch. Record native evidence separately. Require `verifyRelease` for release.
-- [x] Follow [every increment](../../ROADMAP.md#every-increment). Syntax and types stay unchanged, so run parser, diagnostics and editor regressions. Update affected examples, API docs, inventory and both compliance tables with evidence. Run `./gradlew verifyAll` before merge and record revision, outcomes, skips and limitations in [verification](verification.md). Update the dashboard, roadmap and changelog only on verified completion.
+- [ ] On demand via `$native`, round-trip compiled requests through the shared library and check unknown events before dispatch. Record native evidence separately. Require `verifyRelease` for release.
+- [ ] Follow [every increment](../../ROADMAP.md#every-increment). Syntax and types stay unchanged, so run parser, diagnostics and editor regressions. Update affected examples, API docs, inventory and both compliance tables with evidence. Run `./gradlew verifyAll` before merge and record revision, outcomes, skips and limitations in [verification](verification.md). Update the dashboard, roadmap and changelog only on verified completion.

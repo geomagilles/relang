@@ -127,7 +127,7 @@ Full verification and review of the expanded scope remain pending.
 The shared macOS arm64 run of `./gradlew --continue verifyAll` with JDK 21
 passed in 4m 23s. The candidate was published during the run as
 `11d0f6b286f81e91ff9ee8436488fbbb4871d691`. The 726 input files match
-the digest above. Later changes concern development records only.
+the digest above. The follow-up through `b0aa73d` changed development records only.
 Checked the build log and module XML under `build/test-results/test`.
 Gradle executed 15 tasks and reused 63 up-to-date results.
 
@@ -152,3 +152,19 @@ and added the crash matrix to 063. The model tests do not qualify a durable
 inbox. Worker clock reads and duplicate confirmation handling remain in 062.
 The §8.1 discrepancy requires separate specification review. No specification
 or wire change is included here.
+
+## 2026-12-29 — Additional adapter review after b0aa73d
+
+The full result above applies to the earlier implementation. Reopened
+061 to address two Codex findings. Ran `./gradlew --continue :relang-core:test
+--tests '*.ManagedProtocolTest'`. Six assertions failed before the fixes
+for script and deferred root timestamps and reordered nested signal fields.
+All 22 cases then passed. A further malformed nested list reproduced a null
+element exception in JSON and protobuf before the adapter rejected it.
+All 22 passed again with isolated core outputs. Conflicting values still
+fail and an equal duplicate produces no commands.
+
+`./gradlew --continue verifyFast` passed with 1,822 core tests, no failures
+or skips. Input digest
+`1f2ed8bc7b56d0e81929d998dac770531828e0f5f3b8749ec3188e9708be195e`.
+Native parity, full verification and hosted review are pending on this revision.

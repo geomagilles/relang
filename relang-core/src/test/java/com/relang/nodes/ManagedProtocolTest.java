@@ -3,6 +3,7 @@ package com.relang.nodes;
 import com.relang.conformance.EventScenario;
 import com.relang.execution.ExecutionProtocol.*;
 import com.relang.module.ModuleBundle;
+import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
@@ -13,6 +14,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
@@ -130,6 +132,7 @@ class ManagedProtocolTest {
         var root = snapshot(store.read());
         var start = new Start(id, List.of(toProto("secret")), List.of("InvalidPolicy", "ResourceLimit"), true);
         assertEquals(new Applied<>(root, List.of()), project(null, start, root));
+        assertInstanceOf(Rejected.class, project(null, new Envelope(id, "start", 200, start), root));
         time.set(200);
         var host = DurableWorker.open(store, bundle, "v1", time::get);
         var blocked = snapshot(host.revalidatePolicy(id));
@@ -143,6 +146,46 @@ class ManagedProtocolTest {
         assertEquals(100, host.describe(id).createdAt());
         assertEquals("app.main", blocked.getHeader().getStartEntry());
         assertEquals(root.getHeader().getStartArguments(), blocked.getHeader().getStartArguments());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void checksCreationTimeEvenWhenScriptCreatesNoHandles(String format) throws Exception {
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var root = snapshot(worker("self.createdAt;", store).run(null));
+        assertEquals(0, root.getAwaitablesCount());
+        var id = root.getHeader().getExecutionId();
+        var start = ManagedProtocol.start(root);
+        assertEquals(new Applied<>(root, List.of()), project(null, new Envelope(id, "start", 100, start), root));
+        assertInstanceOf(Rejected.class, project(null, new Envelope(id, "start", 200, start), root));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void acceptsReorderedNestedFieldsOnDuplicateSignal(String format) throws Exception {
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var host = worker("""
+                type Pair { x: Int, y: Int }
+                signal Go { pair: Pair }
+                await receive<Go>();
+                """, store);
+        host.run(null);
+        var fields = new LinkedHashMap<String, Object>();
+        fields.put("x", 1L);
+        fields.put("y", 2L);
+        var original = new ReLangRecord("Go", Map.of("pair", new ReLangRecord("Pair", fields)));
+        var duplicate = new ReLangRecord("Go", Map.of("pair", new ReLangRecord("Pair", fields.reversed())));
+        assertNotEquals(toProto(original), toProto(duplicate));
+        var queued = snapshot(host.signal("A", "Go", original));
+        var replay = snapshot(host.signal("A", "Go", duplicate));
+        var event = new SignalAccepted("A", "Go", toProto(duplicate));
+        assertEquals(new Applied<>(queued, List.of()), project(queued, event, replay));
+        var malformed = toProto(duplicate).toBuilder();
+        malformed.getRecordValueBuilder().getFieldsBuilder(0).getValueBuilder()
+                .getListValueBuilder().addElements(LocalValue.getDefaultInstance());
+        assertInstanceOf(Rejected.class, project(queued, new SignalAccepted("A", "Go", malformed.build()), replay));
+        fields.put("x", 3L);
+        var conflict = new ReLangRecord("Go", Map.of("pair", new ReLangRecord("Pair", fields)));
+        assertThrows(IllegalArgumentException.class, () -> host.signal("A", "Go", conflict));
+        assertInstanceOf(Rejected.class, project(queued, new SignalAccepted("A", "Go", toProto(conflict)), replay));
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})

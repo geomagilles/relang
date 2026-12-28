@@ -1,7 +1,7 @@
 # Implementation roadmap
 
-**Next** [062 — Deterministic transition engine](versions/062-transition-engine/README.md).
-Verified through [012](versions/012-execution-lifecycle/verification.md). [061](versions/061-execution-protocol/verification.md) also passed. No feature is active.
+**In progress** [061 — Unified execution protocol](versions/061-execution-protocol/README.md).
+Verified through [012](versions/012-execution-lifecycle/verification.md). 061 is in progress.
 Use the [current language](LANGUAGE.md) for what runs today and the
 [target register](COMPLIANCE.md#target-coverage) for the gaps behind this sequence.
 
@@ -73,7 +73,7 @@ and host services in relang-runner before 013 introduces new failure and resourc
 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| 061 | [Unified execution protocol](versions/061-execution-protocol/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 012 | Done | [Plan](versions/061-execution-protocol/plan.md) | [Record](versions/061-execution-protocol/verification.md) |
+| 061 | [Unified execution protocol](versions/061-execution-protocol/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 012 | In progress | [Plan](versions/061-execution-protocol/plan.md) | [Record](versions/061-execution-protocol/verification.md) |
 | 062 | [Deterministic transition engine](versions/062-transition-engine/README.md) | [§3.3](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#33-resume) | 061 | Not started | [Plan](versions/062-transition-engine/plan.md) | [Record](versions/062-transition-engine/verification.md) |
 | 063 | [Separate relang-runner module](versions/063-runner-module/README.md) | [§9.2](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#92-recovery-by-operation) | 062 | Not started | [Plan](versions/063-runner-module/plan.md) | [Record](versions/063-runner-module/verification.md) |
 
