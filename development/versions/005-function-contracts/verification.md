@@ -619,3 +619,21 @@ Matching builds restored twice and returned `223`. Cross-build loads failed
 with `RL3006` without modifying saved state. The same 591 delivery inputs
 as defined above yielded `8c01cd3e19079784d1c3f17f5988871eb0c66c5a95b6d568ec020ee9df54fdd0`
 before and after verification.
+
+### 2026-12-28 — Range bounds that return early
+
+Claude and Codex identified the same issue. On `e0da96d`,
+`rangeBoundsStopInferenceInEvaluationOrder` failed with `RL2001`.
+The base returned `1` for six combinations of an early return in either bound,
+a skipped failure in the upper bound and both range operators. The corrected
+launcher matched all six. All 29 FunctionContractTest cases passed, including
+undefined names in skipped bounds and bodies and reachable failures.
+
+Independent review cleared the shared visitor and test above `e0da96d`.
+`./gradlew --continue verifyAll verifyNative` passed in 9m46s with 1,653
+standard and 45 native JUnit tests, no skips, 110 cases on each launcher,
+both VS Code phases, IntelliJ, Writerside and runner recovery. Matching
+builds restored twice and returned `223`. Cross-build loads failed with
+`RL3006` without modifying saved state. The same 591 delivery inputs as
+defined above yielded `ad82302df4ff0c9dfa2e726dff86f6e1c39cf283554ca11acaf2b92ca3f8928c`
+before and after verification.

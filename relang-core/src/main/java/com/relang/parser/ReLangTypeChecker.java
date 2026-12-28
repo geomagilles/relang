@@ -2085,46 +2085,33 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     @Override
     public ReLangType visitStatementForRange(ReLangParser.StatementForRangeContext ctx) {
-        var startType = visit(ctx.expr(0));
-        var endType = visit(ctx.expr(1));
-        checkIntBound(startType, ctx.expr(0), "for-range start");
-        checkIntBound(endType, ctx.expr(1), "for-range end");
-
-        var loopScope = new Scope(currentScope);
-        loopScope.define(
-                ctx.ID().getText(),
-                ReLangType.IntType.INSTANCE,
-                sourceRangeFromToken(ctx.ID().getSymbol(), ctx.ID().getText())
-        );
-        var savedScope = currentScope;
-        var savedInsideLoop = insideLoop;
-        currentScope = loopScope;
-        insideLoop = true;
-        visitBlock(ctx.block());
-        currentScope = savedScope;
-        insideLoop = savedInsideLoop;
-        registerOutOfScopeDeclarations(loopScope);
-        return ReLangType.UnitType.INSTANCE;
+        return visitRange(ctx, ctx.ID().getSymbol(), ctx.expr(0), ctx.expr(1), ctx.block());
     }
 
     @Override
     public ReLangType visitStatementForRangeInclusive(ReLangParser.StatementForRangeInclusiveContext ctx) {
-        var startType = visit(ctx.expr(0));
-        var endType = visit(ctx.expr(1));
-        checkIntBound(startType, ctx.expr(0), "for-range start");
-        checkIntBound(endType, ctx.expr(1), "for-range end");
+        return visitRange(ctx, ctx.ID().getSymbol(), ctx.expr(0), ctx.expr(1), ctx.block());
+    }
+
+    private ReLangType visitRange(ParserRuleContext owner, Token variable, ReLangParser.ExprContext start,
+                                  ReLangParser.ExprContext end, ReLangParser.BlockContext body) {
+        var startType = visit(start);
+        var endType = nonCompleting.contains(start) ? visitUnreachable(end) : visit(end);
+        checkIntBound(startType, start, "for-range start");
+        checkIntBound(endType, end, "for-range end");
 
         var loopScope = new Scope(currentScope);
-        loopScope.define(
-                ctx.ID().getText(),
-                ReLangType.IntType.INSTANCE,
-                sourceRangeFromToken(ctx.ID().getSymbol(), ctx.ID().getText())
-        );
+        loopScope.define(variable.getText(), ReLangType.IntType.INSTANCE, sourceRangeFromToken(variable, variable.getText()));
         var savedScope = currentScope;
         var savedInsideLoop = insideLoop;
         currentScope = loopScope;
         insideLoop = true;
-        visitBlock(ctx.block());
+        if (nonCompleting.contains(start) || nonCompleting.contains(end)) {
+            nonCompleting.add(owner);
+            visitUnreachable(body);
+        } else {
+            visitBlock(body);
+        }
         currentScope = savedScope;
         insideLoop = savedInsideLoop;
         registerOutOfScopeDeclarations(loopScope);

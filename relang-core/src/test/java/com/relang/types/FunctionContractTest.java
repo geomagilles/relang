@@ -93,6 +93,22 @@ class FunctionContractTest {
     }
 
     @Test
+    void rangeBoundsStopInferenceInEvaluationOrder() {
+        var prefix = "fn seed(): Int | Failure = Failure(\"o\"); fn f() { for i in ";
+        var terminal = "(if true { return 1 } else { 0 })";
+        var caller = " } fn g(): Int = f()";
+        for (var op : List.of("..", "..=")) {
+            for (var bounds : List.of(terminal + op + "5", "0" + op + terminal, terminal + op + "seed()!")) {
+                assertDoesNotThrow(() -> check(prefix + bounds + " { seed()! } 1" + caller));
+            }
+            assertDoesNotThrow(() -> check(prefix + terminal + op + "seed()! { i }" + caller));
+            assertEquals("RL2002", rejection(prefix + terminal + op + "missing { i }" + caller).getFirst().code());
+            assertEquals("RL2002", rejection(prefix + terminal + op + "5 { missing }" + caller).getFirst().code());
+            assertEquals("RL2001", rejection(prefix + "0" + op + "5 { seed()! } 1" + caller).getFirst().code());
+        }
+    }
+
+    @Test
     void breaksAfterAnEarlierReturnDoNotExitTheLoop() {
         var first = "(if true { return 1 } else { 0 })";
         var later = "(if true { break; 0 } else { 0 })";
