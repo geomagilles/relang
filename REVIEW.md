@@ -18,3 +18,10 @@ and missing coverage. The delivery workflow checks final evidence before merge.
 During pre-release development, skip migration guides and cross-version tests
 unless explicitly required by the active contract. Check same-build recovery
 and rejection of incompatible state where relevant.
+
+## Configure Claude review automations
+
+Copy the [opening prompt](development/reviews/open.md) into the PR opening
+automation and the [follow-up prompt](development/reviews/push.md) into the
+automation triggered by new pushes to an open PR. Repeat this step after
+editing either template. Changes here do not update external automation settings.
