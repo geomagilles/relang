@@ -7,8 +7,20 @@ to check coverage across hosts. The target v0.1 specification describes addition
 
 In a `.re` script, declare types before functions and top-level statements. The launcher evaluates
 top-level code in source order. The last expression can supply a result.
-Use `//` for a line comment. Semicolons separate statements and are optional
-where the parser can identify the boundary.
+Use `//` for a line comment. Separate consecutive statements with a newline or `;`.
+On one line, write `let x = 1; x + 2`. This also applies after a control block,
+as in `if ready { run() }; finish()`. A trailing `;` leaves the result unchanged.
+An expression can still span lines, and `else` belongs to the preceding `if`.
+
+```relang
+let x = 1; x + 2;
+// Result: 3
+```
+
+```relang
+let x = 1 x + 2
+// Error: RL1002
+```
 
 ```relang
 fn scale(x: Int, by: Int = 2): Int = x * by;
@@ -265,9 +277,8 @@ underscore between digits, including in the exponent.
 
 In older scripts, replace `1__0` with `1_0` to keep the value ten. The parser
 now reads `1__0` as `1` followed by the identifier `__0`. Likewise, `1e` leaves
-an identifier `e` because the exponent lacks digits. At the top level, each
-identifier can start the next statement. In parentheses, the extra token
-causes a syntax error.
+an identifier `e` because the exponent lacks digits. Without a separator, both forms produce
+`RL1002` at the top level. Inside parentheses the extra token produces `RL1001`.
 
 ```relang
 let e = 7;

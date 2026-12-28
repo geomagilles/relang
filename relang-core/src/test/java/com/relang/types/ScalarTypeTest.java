@@ -72,7 +72,7 @@ class ScalarTypeTest {
             "var n = 1; n = n + 1; n as Float",
             "fn f(n: Int = 3): Float = (n * 2) as Float; f(); f(4)",
             "let x = if true { 1 } else { 2 }; x as Float",
-            "let x = 1; if true { let x = true; x; } x as Float"
+            "let x = 1; if true { let x = true; x; }; x as Float"
     })
     void acceptsOptionalValuesAndVerifiedInputs(String code) {
         check(code);

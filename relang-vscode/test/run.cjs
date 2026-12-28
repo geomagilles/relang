@@ -134,6 +134,10 @@ exports.run = async () => {
     const prefix = 'let smile = "😀"; ';
     await replace(prefix + 'break');
     await expectDiagnostics(/^RL2017$/, new vscode.Range(0, prefix.length, 0, prefix.length + 5));
+    await replace(fixture('diagnostics/statement-separator'));
+    await expectDiagnostics(/^RL1002$/, new vscode.Range(0, 10, 0, 13));
+    await replace('let x = 1; let y = 2');
+    await expectDiagnostics(null);
     await checkScopes('statements.re', {
         'keyword.control': ['for', 'in', 'if', 'continue', 'return', 'return'],
     });

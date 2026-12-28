@@ -29,7 +29,7 @@ class BindingMutabilityTest {
 
     @Test
     void letWriteOffersOnlyTheResolvedDeclarationKeyword() {
-        var program = "let n = 1;\nif true { let   n = 2;\n n = 3; } n";
+        var program = "let n = 1;\nif true { let   n = 2;\n n = 3; }; n";
         var diagnostic = error(program);
         assertEquals("RL2026", diagnostic.code().value());
         assertEquals(new SourceRange(3, 1, 3, 2), diagnostic.primaryRange());
@@ -45,7 +45,7 @@ class BindingMutabilityTest {
     @Test
     void loopVariablesAndParametersHaveNoDeclarationEdit() {
         for (var range : List.of("0..2", "0..=2")) {
-            var diagnostic = error("var i = 3; for i in " + range + " { i = 1; } i");
+            var diagnostic = error("var i = 3; for i in " + range + " { i = 1; }; i");
             assertEquals("RL2026", diagnostic.code().value());
             assertTrue(diagnostic.fixes().isEmpty());
         }
@@ -56,14 +56,14 @@ class BindingMutabilityTest {
 
     @Test
     void writesBelongToTheNearestBinding() {
-        var program = "var x = 1; if true { var x = 2; x = 3; } x";
+        var program = "var x = 1; if true { var x = 2; x = 3; }; x";
         var diagnostics = warnings(program);
         assertEquals(1, diagnostics.size());
         var warning = diagnostics.getFirst();
         assertEquals("RL2027", warning.code().value());
         assertEquals(DiagnosticSeverity.WARNING, warning.severity());
         assertEquals(new SourceRange(1, 4, 1, 5), warning.primaryRange());
-        assertTrue(warnings("var x = 1; if true { x = x + 1; } x").isEmpty());
+        assertTrue(warnings("var x = 1; if true { x = x + 1; }; x").isEmpty());
         assertTrue(warnings("let x = 1; x").isEmpty());
         try (var context = Context.create("relang")) {
             assertEquals(1, context.eval("relang", program).asInt());
@@ -73,7 +73,7 @@ class BindingMutabilityTest {
 
     @Test
     void neverReassignedEditOnlyTouchesTheDeclarationKeyword() {
-        var program = "var n = 1; if true { var  n = 2; n } n = 3; n";
+        var program = "var n = 1; if true { var  n = 2; n }; n = 3; n";
         var diagnostics = warnings(program);
         assertEquals(1, diagnostics.size());
         var warning = diagnostics.getFirst();
