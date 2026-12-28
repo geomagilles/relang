@@ -1,6 +1,5 @@
 package com.relang.compiler;
 
-import com.relang.diagnostics.CliDiagnosticRenderer;
 import com.relang.launcher.LaunchOptions;
 import com.relang.launcher.LaunchTarget;
 import com.relang.module.ModuleLaunch;
@@ -99,15 +98,17 @@ public class ReLangCompiler {
         var output = resolveOutput(requested);
 
         // Read and validate source
-        String sourceCode = Files.readString(inputPath);
+        String sourceCode;
         if (verbose) {
             System.out.println("Validating syntax...");
         }
-        if (target.module() == null) {
+        if (target.bundle() == null) {
+            sourceCode = Files.readString(inputPath);
             validateSource(sourceCode, inputFile);
         } else {
-            var checked = ModuleLaunch.validate(target.module(), sourceCode, target.entry());
-            CliDiagnosticRenderer.printWarnings(checked, System.err);
+            var checked = ModuleLaunch.validate(target.bundle(), target.entry());
+            ModuleLaunch.printWarnings(target.bundle(), checked, System.err);
+            sourceCode = target.bundle().encode();
         }
 
         // Find native-image command
@@ -254,11 +255,8 @@ public class ReLangCompiler {
         try (JarOutputStream jos = new JarOutputStream(new FileOutputStream(jarFile.toFile()), manifest)) {
             jos.putNextEntry(new JarEntry("embedded_source.re"));
             var data = new DataOutputStream(jos);
-            data.writeBoolean(target.module() != null);
-            if (target.module() != null) {
-                data.writeUTF(target.module());
-                data.writeUTF(target.entry());
-            }
+            data.writeBoolean(target.bundle() != null);
+            if (target.bundle() != null) data.writeUTF(target.entry());
             data.write(source.getBytes(StandardCharsets.UTF_8));
             jos.closeEntry();
         }
@@ -317,7 +315,7 @@ public class ReLangCompiler {
         System.out.println();
         System.out.println("Options:");
         System.out.println("  -o, --output <file>   New executable path (default: input name without extension)");
-        System.out.println("  --root <dir>          Module root (default: source directory)");
+        System.out.println("  --root <dir>          Source root for imports (default: source directory)");
         System.out.println("  --entry <name>        Qualified function (default: <module>.main)");
         System.out.println("  -v, --verbose         Verbose output");
         System.out.println("  -h, --help            Show this help");

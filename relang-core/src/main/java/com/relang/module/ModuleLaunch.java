@@ -4,11 +4,14 @@ import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import com.relang.nodes.*;
+import com.relang.parser.ModuleLinker;
 import com.relang.parser.CheckedSource;
 import com.relang.parser.ModuleSource;
 import org.graalvm.polyglot.Source;
 
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintWriter;
 import java.io.StringReader;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -18,12 +21,13 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** A named launch is data. Never splice external arguments into executable expressions. */
 public final class ModuleLaunch {
     private ModuleLaunch() {}
 
-    public record Prepared(CheckedSource checked, String function, List<Object> arguments) {}
+    public record Prepared(ModuleBundle bundle, CheckedSource checked, String function, List<Object> arguments) {}
 
     public static String name(Path root, Path file) {
         var base = root.toAbsolutePath().normalize();
@@ -52,21 +56,30 @@ public final class ModuleLaunch {
         return module;
     }
 
-    public static CheckedSource validate(String module, String source, String entry) {
-        var checked = ModuleSource.check(module, source, List.of());
-        EntryContract.select(checked, module, entry);
-        return checked;
+    public static CheckedSource validate(ModuleBundle bundle, String entry) {
+        var linked = ModuleLinker.link(bundle.module(), bundle.sources(), List.of());
+        EntryContract.select(linked, bundle.module(), entry);
+        return linked.checked();
     }
 
-    // Include the launch identity in the exact characters hashed by FileRunner and DurableWorker.
-    // The final comment keeps user offsets intact. Only the dedicated URI activates named entry.
+    public static void printWarnings(ModuleBundle bundle, CheckedSource checked, OutputStream stream) {
+        if (checked.warnings().isEmpty()) return;
+        var locations = ModuleLinker.locations(bundle.module(), bundle.sources());
+        var err = new PrintWriter(stream, true, StandardCharsets.UTF_8);
+        for (var warning : checked.warnings()) err.println(locations.render(warning));
+    }
+
     public static Source prepare(String module, String source, String entry, String argsJson) {
-        var checked = ModuleSource.check(module, source, List.of());
-        var contract = EntryContract.select(checked, module, entry);
-        contract.bind(arguments(argsJson));
-        var name = module.replace('.', '/') + ".relang";
+        return prepare(new ModuleBundle(module, Map.of(module, source)), entry, argsJson);
+    }
+
+    // Hash the complete launch envelope before admitting any saved execution.
+    public static Source prepare(ModuleBundle bundle, String entry, String argsJson) {
+        var linked = ModuleLinker.link(bundle.module(), bundle.sources(), List.of());
+        EntryContract.select(linked, bundle.module(), entry).bind(arguments(argsJson));
+        var name = ModuleBundle.path(bundle.module());
         var data = Base64.getUrlEncoder().encodeToString(argsJson.getBytes(StandardCharsets.UTF_8));
-        var text = source + "\n// " + entry + " " + data;
+        var text = bundle.encode() + "\n// " + entry + " " + data;
         return Source.newBuilder("relang", text, name).uri(URI.create("relang-entry:/" + name)).buildLiteral();
     }
 
@@ -74,12 +87,12 @@ public final class ModuleLaunch {
         var marker = text.lastIndexOf("\n// ");
         if (marker < 0) throw new IllegalArgumentException("Missing module entry");
         var fields = text.substring(marker + 4).split(" ", 2);
-        if (fields.length != 2 || fields[0].lastIndexOf('.') < 1) throw new IllegalArgumentException("Invalid module entry");
-        var module = fields[0].substring(0, fields[0].lastIndexOf('.'));
-        var checked = ModuleSource.check(module, text, List.of());
-        var contract = EntryContract.select(checked, module, fields[0]);
+        if (fields.length != 2) throw new IllegalArgumentException("Invalid module entry");
+        var bundle = ModuleBundle.decode(text.substring(0, marker));
+        var linked = ModuleLinker.link(bundle.module(), bundle.sources(), List.of());
+        var contract = EntryContract.select(linked, bundle.module(), fields[0]);
         var json = new String(Base64.getUrlDecoder().decode(fields[1]), StandardCharsets.UTF_8);
-        return new Prepared(checked, contract.function(), contract.bind(arguments(json)));
+        return new Prepared(bundle, linked.checked(), contract.function(), contract.bind(arguments(json)));
     }
 
     public static List<Object> arguments(String json) {

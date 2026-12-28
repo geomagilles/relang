@@ -32,6 +32,23 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testModuleImportScopes() {
+        val dir = Path.of(System.getProperty("relang.grammar"), "test/modules")
+        val source = dir.resolve("main.relang").readText().trim()
+        myFixture.configureByText("main.relang", source + "<caret>")
+        for (word in listOf("import", "as", "from")) {
+            assertScope(source.indexOf(word), word, "keyword.control.module")
+        }
+        assertScope(source.indexOf("catalog"), "catalog", "entity.name.namespace")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+        myFixture.type("}")
+        assertFalse(myFixture.doHighlighting(HighlightSeverity.ERROR).isEmpty())
+        myFixture.configureByText("catalog.relang", dir.resolve("catalog.relang").readText())
+        assertScope(0, "export", "keyword.control.module")
+        assertScope("export price from ".length, "shop.items", "entity.name.namespace")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testDurationScopes() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/durations.re").readText().trim()
         myFixture.configureByText("durations.re", source)

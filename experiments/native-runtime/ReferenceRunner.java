@@ -1,4 +1,5 @@
 import com.relang.bytecode.StepProgram;
+import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
 import com.relang.nodes.StateValueCodec;
 import com.relang.proto.ResumableStateProtos.LocalValue;
@@ -47,7 +48,7 @@ public final class ReferenceRunner {
                     var named = file.toString().endsWith(".relang");
                     if (named != (args.length == 8)) throw usage();
                     var bytes = named
-                            ? StepProgram.compileModule(ModuleLaunch.name(Path.of(args[5]), file), Files.readString(file), args[6])
+                            ? StepProgram.compileModule(ModuleBundle.load(Path.of(args[5]), file, java.util.Map.of()), args[6])
                             : StepProgram.compile(Files.readString(file));
                     var values = named ? ModuleLaunch.arguments(args[7]).stream().map(StateValueCodec::toProto).toList()
                             : java.util.List.<LocalValue>of();

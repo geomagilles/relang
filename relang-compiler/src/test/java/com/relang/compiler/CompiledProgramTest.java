@@ -280,14 +280,25 @@ public class CompiledProgramTest {
     void movedModuleRunsAndResumesWithItsOriginalContract() throws Exception {
         var shop = Files.createDirectory(tempDir.resolve("shop"));
         var source = Files.writeString(shop.resolve("orders.relang"), """
-                const N = 3
+                import add from catalog
                 fn main(): Int = 0
-                fn total(n: Int, price: Float): Int { checkpoint; n + N }
+                fn total(n: Int, price: Float): Int = add(n)
+                """);
+        var catalog = Files.writeString(tempDir.resolve("catalog.relang"), "export adjust as add from shop.items");
+        var items = Files.writeString(shop.resolve("items.relang"), """
+                private const N = 3
+                fn adjust(n: Int): Int { checkpoint; n + N }
                 """);
         var bytes = Files.readAllBytes(source);
+        var catalogBytes = Files.readAllBytes(catalog);
+        var itemsBytes = Files.readAllBytes(items);
         var compiled = compile(shop.resolve("orders"), System.getProperty("relang.compiler.launcher"),
                 "--root", "..", "--entry", "shop.orders.total", "orders.relang");
         assertArrayEquals(bytes, Files.readAllBytes(source));
+        assertArrayEquals(catalogBytes, Files.readAllBytes(catalog));
+        assertArrayEquals(itemsBytes, Files.readAllBytes(items));
+        Files.delete(items);
+        Files.delete(catalog);
         var binary = Files.move(compiled, Files.createDirectory(tempDir.resolve("bin")).resolve("total"));
         Files.delete(source);
         var state = tempDir.resolve("orders.pb");

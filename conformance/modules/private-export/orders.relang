@@ -1,0 +1,2 @@
+import price from catalog
+fn main(): Int = price()

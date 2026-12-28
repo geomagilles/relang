@@ -29,7 +29,10 @@ The grammar uses the scope `source.relang` and defines highlighting for:
 |-------|-------|
 | `if`, `else`, `while`, `return`, `for`, `in`, `match`, `await`, `receive`, `break`, `continue` | `keyword.control.relang` |
 | `fn` | `keyword.declaration.function.relang` |
-| `let`, `var` | `keyword.declaration.relang` |
+| `let`, `var`, `private`, `const` | `keyword.declaration.relang` |
+| `import`, `export`, `from`, alias `as` | `keyword.control.module.relang` |
+| Import wildcard `*` | `keyword.operator.wildcard.relang` |
+| Module path in `from shop.items` | `entity.name.namespace.relang` |
 | `type`, `signal`, `sealed` | `keyword.declaration.type.relang` |
 | `checkpoint` | `keyword.other.checkpoint.relang` |
 

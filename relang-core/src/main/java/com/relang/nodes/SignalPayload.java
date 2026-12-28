@@ -1,6 +1,7 @@
 package com.relang.nodes;
 
 import com.oracle.truffle.api.source.Source;
+import com.relang.module.ModuleLaunch;
 import com.relang.parser.ReLangTruffleParser;
 import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeChecker;
@@ -12,8 +13,9 @@ final class SignalPayload {
     private SignalPayload() {}
 
     static void validate(org.graalvm.polyglot.Source source, String name, Object value) {
-        var input = Source.newBuilder("relang", source.getCharacters(), source.getName()).build();
-        var tree = ReLangTruffleParser.parseAntlr(input);
+        var tree = "relang-entry".equals(source.getURI().getScheme())
+                ? ModuleLaunch.decode(source.getCharacters().toString()).checked().tree()
+                : ReLangTruffleParser.parseAntlr(Source.newBuilder("relang", source.getCharacters(), source.getName()).build());
         var declarations = new ReLangTypeChecker().collectTypes(tree);
         var signal = declarations.get(name);
         if (signal == null || signal.kind() != SIGNAL

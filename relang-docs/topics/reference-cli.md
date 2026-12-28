@@ -11,7 +11,7 @@ relang [options] [file.re | file.relang]
 
 | Option | Meaning |
 | --- | --- |
-| `--root DIR` | Resolve a module name relative to this directory. Defaults to the source file's parent. |
+| `--root DIR` | Resolve the entry module and all imports relative to this directory. Defaults to the source file's parent. |
 | `--entry NAME` | Call a qualified module function. Defaults to `<module>.main`. |
 | `--args JSON` | Pass a positional JSON array to the module entry. Defaults to `[]`. |
 | `--state-in PATH` | Read and verify a worker snapshot. Used alone, this leaves the input file unchanged. |
@@ -39,14 +39,40 @@ relang --root src --entry shop.orders.total --args '[2,1.5]' src/shop/orders.rel
 
 Use `42` for `Int` and `42.0` for `Float`. The launcher preserves that distinction.
 JSON strings and booleans supply strings and booleans. Use `null` for `none`, an
-array for a list and an object such as `{"$type":"Item","price":3}` for a record.
-You can omit trailing arguments with defaults. An explicit `null` supplies a value.
+array for a list and a tagged object for a record. You can omit trailing arguments
+with defaults. An explicit `null` supplies a value.
+
+In a single file without imports or re-exports, use the record name as the tag,
+for example `{"$type":"Item","price":3}`. In a linked program, qualify the tag
+with the module that declares the record. This also applies to records in the
+entry module. An import alias does not change the tag.
+
+Save these two files under `src/`. The declaration in `shop/items.relang` gives
+the record its tag `shop.items.Item`.
+
+```relang
+// Module: orders.main [{"$type":"shop.items.Item","price":3}]
+// File: shop/items.relang
+type Item { price: Int }
+
+// File: orders.relang
+import Item from shop.items
+fn main(item: Item): Int = item.price
+// Result: 3
+```
+
+```bash
+relang --root src --args '[{"$type":"shop.items.Item","price":3}]' src/orders.relang
+```
 
 The launcher checks the signature and all supplied arguments before evaluating
 defaults or saving state. A handle anywhere in the entry signature prevents launch,
 even with an empty list for `[*Int]` or an integer for `Int | *Int`. Handles can
 still be used inside functions. When resuming, supply the same module, entry and
-argument text as on the initial launch.
+argument text as on the initial launch. The launcher checks every file reached
+through [imports and re-exports](reference-language-syntax.md#imports-and-re-exports).
+Changing even one imported file prevents resume. Restore its original contents
+and retry with the saved state.
 
 ## File execution status
 

@@ -87,7 +87,11 @@ Examples:
 
 ## Running Compiled Programs
 
-A module executable embeds its entry and accepts `--args` with a positional JSON array.
+The compiler resolves imports and re-exports from `--root`, which defaults to the
+entry file's parent. It checks all reachable modules before invoking Native Image.
+The executable embeds the selected entry and those source files. You can move
+the binary to a different directory and run it without the source tree.
+Pass `--args` with a positional JSON array.
 Supply the same argument text each time you resume. See the [launcher reference](../relang-docs/topics/reference-cli.md).
 Compiled executables support the interpreter's state options.
 

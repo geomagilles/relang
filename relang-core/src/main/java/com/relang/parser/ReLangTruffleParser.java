@@ -36,6 +36,10 @@ public final class ReLangTruffleParser {
     }
 
     public static ReLangParser.SourceContext parseAntlr(Source source) {
+        return parseAntlr(source, null);
+    }
+
+    static ReLangParser.SourceContext parseAntlr(Source source, ModuleLinker.Unit unit) {
         var lexer = new ReLangLexer(CharStreams.fromString(source.getCharacters().toString()));
         lexer.module = source.getName().endsWith(".relang");
         var parser = new ReLangParser(new CommonTokenStream(lexer));
@@ -70,7 +74,7 @@ public final class ReLangTruffleParser {
                         && parser.isExpectedToken(Token.EOF)) {
                     var expected = "'fn', a statement or end of file";
                     if (lexer.module) {
-                        expected = "'private', 'const', 'sealed', 'type', 'signal', 'fn' or end of file";
+                        expected = "'import', 'export', 'private', 'const', 'sealed', 'type', 'signal', 'fn' or end of file";
                     } else if (tree.function(0) == null && tree.command(0) == null) {
                         expected = "'sealed', 'type', 'signal', 'fn', a statement or end of file";
                     }
@@ -117,8 +121,17 @@ public final class ReLangTruffleParser {
         lexer.addErrorListener(errorListener);
         parser.addErrorListener(errorListener);
 
+        if (unit != null) {
+            lexer.setLine(unit.firstLine);
+            parser.setTokenStream(unit.tokens(lexer, -1));
+        }
         var tree = parser.source();
         tree.module = lexer.module;
+        if (errors.isEmpty() && unit == null && !tree.directive().isEmpty()) {
+            var token = tree.directive(0).start;
+            errors.add(new SyntaxError(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, token.getLine(),
+                    token.getCharPositionInLine(), "Imports and exports require a linked module.", token.getText()));
+        }
         if (errors.isEmpty() && tree.module && !tree.command().isEmpty()) {
             var token = tree.command(0).start;
             errors.add(new SyntaxError(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN,

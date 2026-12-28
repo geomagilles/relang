@@ -17,7 +17,8 @@ Build once, then pass the source file to the executable. This command uses
 
 ## Standalone executable
 
-The compiler embeds one source program into the executable.
+The compiler embeds the script or the selected module and all its dependencies.
+A moved executable runs without access to the original source files.
 
 ```bash
 ./gradlew :relang-compiler:run --args="$PWD/hello.re -o $PWD/hello"
@@ -43,7 +44,9 @@ Both forms can use [worker snapshots](reference-state-format.md).
 The library and C headers appear under `relang-native/build/native/stepLibrary/`.
 This API runs a compiled `.rbc` module. Use `StepProgram.compile` on the JVM to
 compile a script, or `StepProgram.compileModule(module, source, entry)` to select
-a named function. Load the resulting bytecode once per isolate with `relang_load` and call `relang_step`
+a named function in a single file. For a module with imports, call
+`ModuleBundle.load(root, file, Map.of())` and pass the result to
+`StepProgram.compileModule(bundle, entry)`. Load the resulting bytecode once per isolate with `relang_load` and call `relang_step`
 with a serialized `StepRequest` for each transition.
 
 | Input | Runner responsibility |

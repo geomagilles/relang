@@ -27,11 +27,20 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     }
     const [constant, entry] = fs.readFileSync(path.join(shared, '../conformance/modules/named/orders.relang'),
         'utf8').trim().split(/\r?\n/);
+    const imported = fs.readFileSync(path.join(shared, 'test/modules/main.relang'), 'utf8').split('\n')[0];
+    expect(imported, 'import', 'keyword.control.module');
+    expect(imported, 'from', 'keyword.control.module');
+    expect(imported, 'as', 'keyword.control.module');
+    expect('export * from shop.items', 'export', 'keyword.control.module');
+    expect('import * as Shop from shop.items', '*', 'keyword.operator.wildcard');
+    expect('import * as Shop from shop.items', 'shop.items', 'entity.name.namespace');
+    expect('// import a from b', '// import a from b', 'comment.line.double-slash');
+    expect('"import a from b"', 'import a from b', 'string.quoted.double');
     expect(constant, 'const', 'keyword.declaration');
     expect(entry, 'total', 'entity.name.function');
     expect('private const N = 1', 'private', 'keyword.declaration');
     expect('let constant = 1', 'constant', 'variable.other');
-    for (const identifier of ['const', 'private']) {
+    for (const identifier of ['const', 'private', 'import', 'export', 'from']) {
         expect('let ' + identifier + ' = 1', identifier, 'variable.other');
         expect('"$' + identifier + '"', identifier, 'variable.other');
         expect('fn ' + identifier + '() = 1', identifier, 'entity.name.function');

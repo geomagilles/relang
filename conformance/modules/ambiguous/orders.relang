@@ -1,0 +1,3 @@
+import * from shop.items
+import * from shop.other
+fn main(): Int = price()

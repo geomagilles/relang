@@ -32,6 +32,37 @@ class ModuleLauncherTest {
     }
 
     @Test
+    void resumeRequiresTheSameTransitiveImportsAndPreservesTheirSources() throws Exception {
+        var orders = Files.writeString(root.resolve("orders.relang"), """
+                import * as Catalog from catalog
+                fn main(): Int = Catalog.cost() + 1
+                """);
+        Files.writeString(root.resolve("catalog.relang"), "export price as cost from shop.items");
+        var items = Files.writeString(Files.createDirectory(root.resolve("shop")).resolve("items.relang"),
+                "fn price(): Int { checkpoint; 41 }");
+        var original = Files.readString(items);
+        var alias = Files.createLink(root.resolve("alias"), items);
+        for (var output : List.of(items, alias)) {
+            launch(1, orders, "--state-out", output.toString());
+            assertEquals(original, Files.readString(items));
+        }
+        var state = root.resolve("state.json");
+        var copy = root.resolve("copy.json");
+        launch(75, orders, "--state-out", state.toString());
+        var bytes = Files.readAllBytes(state);
+        Files.writeString(items, original.replace("41", "40"));
+        var rejected = launch(1, orders, "--state-in", state.toString(), "--state-out", copy.toString());
+        assertTrue(rejected.contains("[RL3006]"), rejected);
+        assertFalse(Files.exists(copy));
+        var inPlace = launch(1, orders, "--state-in", state.toString(), "--state-out", state.toString());
+        assertTrue(inPlace.contains("[RL3006]"), inPlace);
+        assertArrayEquals(bytes, Files.readAllBytes(state));
+        Files.writeString(items, original);
+        Files.writeString(root.resolve("unrelated.relang"), "invalid but not imported");
+        assertResult(42, launch(0, orders, "--state-in", state.toString()));
+    }
+
+    @Test
     void rejectsWrongTagsAndUnsafeSignaturesBeforePublishing() throws Exception {
         var file = Files.writeString(root.resolve("orders.relang"), """
                 fn total(n: Int, price: Float): Int { checkpoint; n }

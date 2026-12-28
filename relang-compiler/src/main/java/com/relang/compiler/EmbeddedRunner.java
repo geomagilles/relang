@@ -3,7 +3,9 @@ package com.relang.compiler;
 import com.relang.launcher.FileRunner;
 import com.relang.launcher.LaunchOptions;
 import com.relang.launcher.LaunchTarget;
+import com.relang.module.ModuleBundle;
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.Source;
 
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -37,11 +39,12 @@ public class EmbeddedRunner {
         var resource = EmbeddedRunner.class.getResourceAsStream("/embedded_source.re");
         if (resource == null) throw new IOException("Embedded source not found");
         try (var data = new DataInputStream(resource)) {
-            var target = data.readBoolean()
-                    ? new LaunchTarget(data.readUTF(), data.readUTF())
-                    : new LaunchTarget(null, null);
-            // The persisted source hash includes line endings and the final newline.
-            var source = target.prepare(new String(data.readAllBytes(), StandardCharsets.UTF_8), config.arguments());
+            var entry = data.readBoolean() ? data.readUTF() : null;
+            // Keep the exact script text or bundle, including line endings, for resume checks.
+            var text = new String(data.readAllBytes(), StandardCharsets.UTF_8);
+            var source = entry == null
+                    ? LaunchTarget.prepareScript(Source.newBuilder("relang", text, "embedded.re").buildLiteral(), config.arguments())
+                    : new LaunchTarget(ModuleBundle.decode(text), entry).prepareModule(config.arguments());
             var builder = Context.newBuilder("relang").allowAllAccess(true).option("engine.WarnInterpreterOnly", "false");
             return FileRunner.execute(source, builder, config.stateIn(), config.stateOut(), config.stateFormat());
         }

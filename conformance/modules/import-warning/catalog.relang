@@ -1,0 +1,1 @@
+fn total(): Int { var v = 42; v }

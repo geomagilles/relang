@@ -109,6 +109,10 @@ public final class Literals {
     }
 
     static List<Part> string(ReLangParser.ExprStringContext ctx) {
+        return string(ctx, null);
+    }
+
+    static List<Part> string(ReLangParser.ExprStringContext ctx, ModuleLinker.Unit unit) {
         var position = new StringPosition(ctx.start);
         var raw = position.raw;
         var inner = raw.substring(1, raw.length() - 1);
@@ -161,7 +165,7 @@ public final class Literals {
                     while (end < inner.length() && identifierPart(inner.charAt(end))) end++;
                     i = end;
                 }
-                segments.add(new Embedded(interpolation(position, inner.substring(start, end), start + 1, braced)));
+                segments.add(new Embedded(interpolation(position, inner.substring(start, end), start + 1, braced, unit)));
             } else {
                 sb.append(c);
                 i++;
@@ -184,7 +188,7 @@ public final class Literals {
     }
 
     private static ReLangParser.ExprContext interpolation(StringPosition position, String text,
-                                                         int start, boolean braced) {
+                                                         int start, boolean braced, ModuleLinker.Unit unit) {
         position.advanceTo(start);
         var lexer = new ReLangLexer(CharStreams.fromString(text));
         var tokens = new CommonTokenStream(lexer);
@@ -210,6 +214,11 @@ public final class Literals {
         lexer.addErrorListener(errors);
         parser.removeErrorListeners();
         parser.addErrorListener(errors);
+        if (unit != null) {
+            lexer.module = true;
+            tokens = unit.tokens(lexer, position.token.getStartIndex() + position.points);
+            parser.setTokenStream(tokens);
+        }
         if (!braced && tokens.LA(1) != ReLangLexer.ID) {
             throw position.error(start, text, TypeDiagnostics.invalidInterpolationExpression(text));
         }
@@ -230,6 +239,7 @@ public final class Literals {
             token.setCharPositionInLine(token.getCharPositionInLine() + column);
             token.setLine(position.token.getLine());
         }
+        if (unit != null) unit.visit(expression);
         return expression;
     }
 }

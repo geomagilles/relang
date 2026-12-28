@@ -1,0 +1,2 @@
+import total from catalog
+fn main(): Int = total()

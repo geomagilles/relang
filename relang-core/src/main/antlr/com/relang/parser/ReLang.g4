@@ -11,7 +11,13 @@ package com.relang.parser;
 
 @parser::members {
     private boolean sameLine(int left, int right) {
-        return _input.LT(left).getLine() == _input.LT(right).getLine();
+        var start = _input.LT(left);
+        var next = _input.LT(right);
+        if (start.getLine() == next.getLine()) return true;
+        // A folded namespace reference may itself span lines. Check the gap after the final member.
+        return start.getType() == ID && start.getText().contains(".")
+                && !start.getInputStream().getText(org.antlr.v4.runtime.misc.Interval.of(
+                        start.getStopIndex() + 1, next.getStartIndex() - 1)).contains("\n");
     }
 
     private boolean binarySign() {
@@ -26,8 +32,15 @@ package com.relang.parser;
 
 // Parser Rules
 source returns [boolean module]
-    : (typeDecl | function | constant | command)* EOF
+    : (typeDecl | function | constant | directive | command)* EOF
     ;
+
+directive
+    : (IMPORT | EXPORT) ('*' ('as' namespace=ID)? | importItem (',' importItem)*) FROM modulePath
+    ;
+
+importItem : name=ID ('as' alias=ID)? ;
+modulePath : ID ('.' ID)* ;
 
 interpolation : expr EOF ;
 
@@ -163,7 +176,10 @@ fieldInit
 // Lexer Rules
 PRIVATE : 'private' {module}? ;
 CONST : 'const' {module}? ;
-MODULE_RESERVED : ('import' | 'export' | 'from' | 'catch' | 'wait' | 'spawn' | 'is' | 'Map' | 'Awaitable') {module}? ;
+IMPORT : 'import' {module}? ;
+EXPORT : 'export' {module}? ;
+FROM : 'from' {module}? ;
+MODULE_RESERVED : ('catch' | 'wait' | 'spawn' | 'is' | 'Map' | 'Awaitable') {module}? ;
 REMOVED_CAST : 'as!' ;
 fragment DIGITS : [0-9] ('_'? [0-9])* ;
 fragment EXP : [eE] [+-]? DIGITS ;

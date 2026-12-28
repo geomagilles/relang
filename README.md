@@ -64,8 +64,11 @@ relang --entry orders.total --args '[4]' orders.relang
 The file's parent is the default source root. With `--root src`, the file
 `src/shop/orders.relang` defines `shop.orders` and the entry becomes
 `shop.orders.total`. Omit `--entry` to call the module's `main` function.
-See the [launcher reference](relang-docs/topics/reference-cli.md) for argument
-types and recovery.
+Imports use that same root. For example, `import price as cost from shop.items`
+loads `src/shop/items.relang` and makes `cost()` available locally.
+See [imports and re-exports](relang-docs/topics/reference-language-syntax.md#imports-and-re-exports)
+for a three-file example and the [launcher reference](relang-docs/topics/reference-cli.md)
+for argument types and recovery.
 
 ### Local bindings
 

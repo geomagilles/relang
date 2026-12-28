@@ -7,6 +7,7 @@
     { "include": "#comments" },
     { "include": "#strings" },
     { "include": "#type-declarations" },
+    { "include": "#module-imports" },
     { "include": "#keywords" },
     { "include": "#type-names" },
     { "include": "#functions" },
@@ -118,6 +119,25 @@
             "2": { "name": "entity.name.type.relang" }
           }
         }
+      ]
+    },
+    "module-imports": {
+      "begin": "\\b(import|export)(?=\\s+(?:[a-zA-Z_]|\\*\\s*(?:from|as)\\b))",
+      "beginCaptures": { "1": { "name": "keyword.control.module.relang" } },
+      "end": "(?=;|$)",
+      "patterns": [
+        { "include": "#comments" },
+        {
+          "match": "\\b(from)\\s+([a-zA-Z_][a-zA-Z0-9_]*(?:\\.[a-zA-Z_][a-zA-Z0-9_]*)*)",
+          "captures": {
+            "1": { "name": "keyword.control.module.relang" },
+            "2": { "name": "entity.name.namespace.relang" }
+          }
+        },
+        { "name": "keyword.control.module.relang", "match": "\\b(as|from)\\b" },
+        { "name": "keyword.operator.wildcard.relang", "match": "\\*" },
+        { "include": "#punctuation" },
+        { "include": "#identifiers" }
       ]
     },
     "keywords": {
