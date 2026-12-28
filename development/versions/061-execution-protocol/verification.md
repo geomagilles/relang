@@ -121,3 +121,34 @@ Both structure audits and their 28 supporting regression tests passed.
 Candidate digest excluding development records and specs
 `5c1ea9d3566054145b2b6ef7fadcfb3095018c064bdd43c6708fa64bab589ee0`.
 Full verification and review of the expanded scope remain pending.
+
+## 2026-12-29 — Integrated verification
+
+The shared macOS arm64 run of `./gradlew --continue verifyAll` with JDK 21
+passed in 4m 23s. The candidate was published during the run as
+`11d0f6b286f81e91ff9ee8436488fbbb4871d691`. The 726 input files match
+the digest above. Later changes concern development records only.
+Checked the build log and module XML under `build/test-results/test`.
+Gradle executed 15 tasks and reused 63 up-to-date results.
+
+| Suite | Passing |
+| --- | ---: |
+| Core | 1818 |
+| Compiler | 18 |
+| Language server | 47 |
+| IntelliJ | 15 |
+| Documentation | 69 |
+| JVM conformance | 148 |
+
+No JUnit skips, errors or failures. Both unpacked and installed VS Code
+host checks, IntelliJ packaging and Writerside passed. Gradle skipped the
+conditional Kotlin configuration error check and three optional searchable
+options tasks. Native runner parity and journal recovery passed separately
+on matching inputs. No full native or release qualification was requested.
+No guest grammar, typing, lowering, diagnostic or editor behavior changed.
+
+Review clarified preparation and recovery for host checkpoint replacements
+and added the crash matrix to 063. The model tests do not qualify a durable
+inbox. Worker clock reads and duplicate confirmation handling remain in 062.
+The §8.1 discrepancy requires separate specification review. No specification
+or wire change is included here.

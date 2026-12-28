@@ -319,24 +319,30 @@ Use the checkpoint lock and revision fence for every journal change.
    execution and event IDs, payload, receipt and first emission times, expected
    revision and previous checkpoint digest. Represent a missing root explicitly.
    Atomically replace and sync the journal before entering core.
-2. On return, recheck the writer, input identity, revision and digest. Persist
-   the intended checkpoint digest, consumption decision, command keys and
-   publication records before atomically replacing the checkpoint. That
-   replacement commits the state, consumption and outbox together. Keep
-   committed deduplication and outstanding publication evidence when retiring
-   the pending entry. Cleanup of obsolete pending data can be deferred.
-3. On reopen, retry only interrupted evaluations whose predecessor revision
-   and digest still match. If the prepared target revision and digest match,
-   finish bookkeeping without rerunning guest code. Fail closed on any other
-   combination, preserving both files. Park rejected and retained inputs
-   without automatic retry. Permit explicit correction of an eligible rejection
-   or retry after revalidation. Host control commits fence the previous
-   prepared result. Atomically rebind a retained entry to the new revision
-   and digest while preserving its original key, payload and timestamp.
-   Cancellation supersedes the pending guest input and keeps any delivery
-   evidence. A canceled execution cannot resume from a leftover journal.
+2. Prepare **every checkpoint replacement** under the same lock, including
+   guest results, policy changes, cancellation, dispatch attempts, publication
+   acknowledgments and late evidence. Recheck writer, input identity, revision
+   and digest. Before replacement, atomically persist and sync the target
+   revision and digest, pending entry action (retain, rebind, consume or
+   supersede), command keys and publication changes alongside the predecessor
+   records. The checkpoint replacement commits state, consumption and outbox
+   together. Only then finalize the journal and allow publication. Keep
+   committed deduplication and outstanding delivery evidence.
+3. Reconcile under lock on open and before further writes. If the checkpoint
+   matches the prepared target revision and digest, finish the journal action
+   idempotently without re-evaluating or repeating a host action. If it still
+   matches the predecessor, discard only the uncommitted preparation. Preserve
+   the previous pending status and retry only interrupted guest evaluations.
+   Fail closed on any other pair, preserving both files. Park rejected and
+   retained inputs until explicit correction or authorized retry. Host changes
+   fence the old result. A rebind updates the predecessor revision and digest
+   while preserving the original key, payload and timestamp. Cancellation
+   supersedes the pending guest input and keeps delivery evidence. A canceled
+   execution cannot resume from a leftover journal.
 4. Inject process termination before and after each durable write. Exercise
-   two competing writers, changed clocks, duplicate and corrected replies,
+   crashes after checkpoint replacement and before journal finalization
+   for policy revalidation, cancellation, dispatch intent and late evidence.
+   Cover two competing writers, changed clocks, duplicate and corrected replies,
    canceled blocked starts, partial publication and malformed records. Verify
    no premature send and identical replay identities. Require the tests and
    a concrete encoding inventory in 063 before declaring the amendment verified.

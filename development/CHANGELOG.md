@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### 2026-12-29 — 061 Unified execution protocol
+
+- Project compiled steps and managed worker snapshots into typed events,
+  ordered commands and four input outcomes. Derive command keys from the
+  final batch and reject foreign envelopes.
+- Verify first-emission deadlines, blocked inputs and delivery retries in
+  [protocol fixtures](versions/061-execution-protocol/verification.md).
+  The shared engine and durable managed inbox remain scheduled for 062 and 063.
+  Guest syntax, checkpoint formats and the native ABI are unchanged.
+
 ### 2026-12-28 — 012 Execution identity and host lifecycle
 
 - Read `self.id`, `self.createdAt` and the absent root `self.parentId`.
