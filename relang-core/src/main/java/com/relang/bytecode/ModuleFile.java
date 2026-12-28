@@ -38,7 +38,7 @@ import java.util.TreeMap;
 
 /** Trusted compiler output. Truffle serializes instructions, ReLang serializes constants and resume layouts. */
 record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract entry) {
-    private static final String VERSION = "ReLang-step/5/truffle-25.6.5.1";
+    private static final String VERSION = "ReLang-step/6/truffle-25.6.5.1";
 
     record BindingType(ReLangType type, Map<String, UserTypeInfo> declarations) {}
 
@@ -114,6 +114,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
         var bytes = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(bytes)) {
             out.writeUTF(VERSION);
+            out.writeUTF(com.relang.RuntimeIdentity.VERSION);
             out.writeBoolean(contract != null);
             if (contract != null) {
                 out.writeUTF(contract.module());
@@ -163,6 +164,9 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
     static ModuleFile decode(byte[] bytes) throws IOException {
         var in = reader(bytes);
         if (!VERSION.equals(in.readUTF())) throw new IOException("Incompatible module format");
+        if (!com.relang.RuntimeIdentity.VERSION.equals(in.readUTF())) {
+            throw new IOException("IncompatibleCode: compiled build changed");
+        }
         EntryContract contract = null;
         var sourceName = "module.re";
         if (in.readBoolean()) {

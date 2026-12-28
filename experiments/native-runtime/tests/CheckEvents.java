@@ -59,6 +59,15 @@ public class CheckEvents {
         check(runner.semantics().equals(RuntimeIdentity.VERSION));
         var path = directory.resolve("events.rbc");
         var program = StepProgram.load(Files.readAllBytes(path));
+        var foreign = Files.readAllBytes(path);
+        var offset = java.nio.ByteBuffer.wrap(foreign).getShort() + 2 * Short.BYTES;
+        foreign[offset] = (byte) (foreign[offset] == '0' ? '1' : '0');
+        try {
+            runner.load(foreign);
+            throw new AssertionError("Loaded a module with a different compiler identity");
+        } catch (Runner.Rejection expected) {
+            check(expected.code == -1 && expected.getMessage().contains("IncompatibleCode: compiled build changed"));
+        }
         var handle = runner.load(path.toString());
         var start = StepRequest.newBuilder().setStart("order-123").setNowMillis(1).build();
         var first = step(runner, handle, program, start);

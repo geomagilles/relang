@@ -1,6 +1,6 @@
 # 004 — Matching-build recovery
 
-**2026-12-28 · Conditional maintainer approval for runner/2, verification pending · [010](../versions/010-build-identity/README.md)**
+**2026-12-28 · Conditional maintainer approval for runner/2 and step/6, verification pending · [010](../versions/010-build-identity/README.md)**
 
 [§3.4 at 2f7998c](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#34-code-and-snapshot-compatibility)
 requires a binding between saved state, language semantics, compiled modules
@@ -30,6 +30,19 @@ artifact and snapshot. Validate the archived bytes again on warm caches.
 Use `relang_runtime_semantics` to identify the library and `relang_validate`
 to check the serialized state without executing an event. These C exports
 extend the library while retaining the existing step entry points.
+
+## Compiled modules
+
+The maintainer approved extending this decision to the compiled artifact.
+Supersede the tag in [003](003-linked-module-bundles.md) with
+`ReLang-step/6/truffle-25.6.5.1`. Immediately after the tag, write the
+compiler's 64-character language identity as a second modified UTF-8 string.
+The remaining fields follow 003. A runner record cannot establish provenance
+at first load because it exists only after start. Both JVM and native loaders
+compare the embedded identity with their own before reading the entry or
+instructions. A mismatch raises `IncompatibleCode` before any effects.
+The module digest includes this header. Restore the original matching
+compiler output and runtime together. Checkpoint fields and ABI 1 stay unchanged.
 
 ## Stored representation
 

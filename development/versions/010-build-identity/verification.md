@@ -85,3 +85,15 @@ Final input SHA-256 excluding specifications and development records was
 
 First-load compiler identity remains open. Any change to compiled artifacts
 requires renewed verification before completion.
+
+## 2026-12-28 — Approved first-load check
+
+The maintainer approved ReLang-step/6. The new StepProgramTest failed on /5.
+Both that test and CheckEvents now change only the compiler fingerprint and
+require rejection before first start. Independent review found no open issue.
+`./gradlew --continue verifyFast :relang-native:runnerTest` passed in 3m12s
+on input `c775f82e63709d912ff997cf9952915b82837342a956056dc28f83b910e231eb`.
+For this SHA-256, concatenate each sorted Git path in UTF-8, a zero byte and
+the raw SHA-256 of its content (link target for symlinks). Include tracked
+and nonignored untracked files except specs/ and development/.
+Full verification of this format remains pending.

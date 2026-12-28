@@ -29,6 +29,20 @@ class StepProgramTest {
         return StepProgram.load(StepProgram.compile(source));
     }
 
+    @Test
+    void checksCompilerIdentityBeforeLoadingInstructions() throws IOException {
+        var bytes = StepProgram.compile("42");
+        try (var header = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes))) {
+            assertEquals("ReLang-step/6/truffle-25.6.5.1", header.readUTF());
+            var offset = bytes.length - header.available() + Short.BYTES;
+            assertEquals(com.relang.RuntimeIdentity.VERSION, header.readUTF());
+            assertEquals(42, StepProgram.load(bytes).step(START).getState().getResult().getLongValue());
+            bytes[offset] = (byte) (bytes[offset] == '0' ? '1' : '0');
+            var mismatch = assertThrows(IOException.class, () -> StepProgram.load(bytes));
+            assertEquals("IncompatibleCode: compiled build changed", mismatch.getMessage());
+        }
+    }
+
     private static StepRequest reply(StepState state, String id, LocalValue value) {
         return StepRequest.newBuilder().setState(state).setNowMillis(456)
                 .setCompletion(Completion.newBuilder().setOperationId(id).setValue(value)).build();

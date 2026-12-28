@@ -132,7 +132,9 @@ The artifact includes the selected function, qualified declarations and exact
 source texts with relative paths. Rebuilding with a changed dependency invalidates
 the checkpoint before dispatch. Restore with the original artifact.
 
-With `ReLang-step/5`, supply
+`ReLang-step/6` stores the compiler's language identity after the format tag.
+A different runtime identity rejects the module before reading any instructions.
+For a matching module, supply
 positional `LocalValue` arguments in `StepRequest.arguments` (field 6) on start only.
 Use a long value for `Int` and a double value for `Float`. The host checks the
 signature and arguments before running defaults or producing commands. Subsequent
