@@ -1,6 +1,9 @@
 # 037 — Typed actions and captured delivery policy
 
 - [ ] Start from [StepProgramTest](../../../relang-core/src/test/java/com/relang/bytecode/StepProgramTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
+- [ ] Distinguish deployment errors from program-supplied deadlines. Use a deterministic binding that rejects zero, negative and unrepresentable caller deadlines as a local family validation failure without any provider attempt.
+- [ ] Repair the policy and resume once. Retain oversized replies before acknowledgment, deduplicate deliveries, migrate and consume once without repeating the action. Test late evidence after closure.
+- [ ] Use a controlled creation time. Reach the maximum timestamp exactly and exceed it by one millisecond. Verify the latter creates no provider attempt or timeout and cannot dispatch after restart.
 - [ ] Link typed signatures. Capture argument values, binding version, policy, budget and deadline at creation. Show family, operation, total attempts, delays, history and retry conditions.
 - [ ] Repeat the 010 pre-dispatch signature mismatch test with the real linked action. Persist policy at creation, change host configuration during restart and prove the original effective budget and binding still apply.
 - [ ] Keep S6-FAMILY open until wrong field types, missing fields and unknown members under a correct family name fail static checks where possible and always fail at ingress, encoding and decoding. Compare legitimate business refusals with malformed provider records.

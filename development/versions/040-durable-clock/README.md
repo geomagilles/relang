@@ -2,9 +2,9 @@
 
 [Roadmap](../../ROADMAP.md) · [Plan](plan.md) · [Evidence](verification.md)
 
-**v0.1 specification** `2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8`
+**v0.1 specification** `3195b864788809ef6384afd13fcf26a0c424f2ac`
 
-[§6.5](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#65-timers-and-deadlines) · [§8.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#81-natural-clock) · [§9.2](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#92-recovery-by-operation)
+[§6.5](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#65-timers-and-deadlines) · [§8.1](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#81-natural-clock) · [§9.2](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#92-recovery-by-operation)
 
 **Requires** 035
 
@@ -12,6 +12,8 @@
 
 ## Acceptance
 
+- At epoch plus 1ms, `timer(9223372036854775807ms)` panics without a handle or command. Reducing the delay by 1ms reaches the maximum timestamp.
+- A relative timer outside the timestamp range panics before handle allocation or enqueue. A representable past deadline remains eligible after commit.
 - `timer(1m)` records one absolute UTC deadline. `timer(timestamp)` fires no earlier than that instant. A restored previous `now()` value stays fixed while a new read can advance.
 - Overdue timers are eligible after commit. A duplicate firing cannot replace the original timestamp. A ready read does not arm a queued timer.
 

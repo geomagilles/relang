@@ -22,7 +22,12 @@ This guide follows the [action contract](relang-actions-proposal.md). Plain text
 ## Error Types
 
 ```relang program
-sealed type GrpcError = ConnectionFailed | Unavailable | DeadlineExceeded | GrpcStatus
+sealed type GrpcError = ConnectionFailed | Unavailable | DeadlineExceeded | GrpcStatus | InvalidRequest
+
+type InvalidRequest : GrpcError {
+    field: String
+    message: String
+}
 
 type ConnectionFailed : GrpcError {
     target: String
@@ -77,6 +82,14 @@ GrpcCode {
 ## Service Definition Pattern
 
 gRPC services are defined via protobuf and generate typed clients.
+
+### Integer fields
+
+Map all Protobuf integer scalars to `Int`. Decode exactly, including `uint64` and `fixed64` through 18446744073709551615. For an N-bit field, require 0 through 2ᴺ − 1 for `uint` and `fixed`, and −2ᴺ⁻¹ through 2ᴺ⁻¹ − 1 for `int`, `sint` and `sfixed`. Validate nested fields, repeated elements and map keys before dispatch. For an integer outside its field range, resolve the action handle locally with `ActionFailed` carrying `InvalidRequest` in `actionError`. Set `field` to the failing path and `message` to the expected type and range. Omit the offending value. For example, 4294967296 in a `uint32` quantity yields the path `quantity` and range 0 through 4294967295. Persist this outcome without sending an RPC, consuming a provider attempt or retrying. Reserve `GrpcStatus` for remote responses. Never reinterpret the sign or round through `Float`. [Execution limits](relang-spec-v0.1-canonique.md#integer-resource-limits) apply independently.
+
+### Caller-supplied deadline
+
+Validate request fields before checking the caller deadline. When `GrpcOptions.deadline` is present, require a strictly positive duration whose exact sum with the creation timestamp fits `Timestamp`. Capture that absolute deadline once. For zero, negative or unrepresentable deadlines, resolve the handle locally as `ActionFailed` with `InvalidRequest`, field `"deadline"` and a message identifying the violated constraint. Persist the outcome without an RPC, provider attempt or retry. This is a request validation error. A valid deadline expiring later in the queue follows runtime timeout rules and prevents a first send after expiry. An absent option leaves the [deployment policy](relang-spec-v0.1-canonique.md#93-policy-visibility) in effect.
 
 ### Protobuf Definition
 

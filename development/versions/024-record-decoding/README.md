@@ -2,9 +2,9 @@
 
 [Roadmap](../../ROADMAP.md) · [Plan](plan.md) · [Evidence](verification.md)
 
-**v0.1 specification** `2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8`
+**v0.1 specification** `3195b864788809ef6384afd13fcf26a0c424f2ac`
 
-[§4.7](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions)
+[§4.7](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions)
 
 **Requires** 021, 023
 
@@ -12,6 +12,7 @@
 
 ## Acceptance
 
+- Decode integer fields from exact JSON numbers. For an `Int` or `Int?` field, the JSON token `1.00000000000000001` makes the whole record cast yield `none` under `as?` and panic under `as`, including after suspension. Only missing or null optional fields become `none` inside a successful record.
 - Decode `({ "id": 7, "extra": 0 }) as User` for a record with Int id and optional name. Ignore extra fields, turn absent or null optional fields into none.
 - Missing required or malformed nested list items panic under `as` and yield none under `as?`. Reject a handle-bearing target even for a safe cast.
 

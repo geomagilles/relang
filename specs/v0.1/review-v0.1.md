@@ -166,7 +166,7 @@ The [original report at commit 36bab24](https://github.com/geomagilles/relang/bl
 
 ### N6 — Integer arithmetic failures
 
-**Addressed.** [Integer boundaries](relang-operators-proposal.md#integer-boundaries) define overflow, division and remainder by zero, and the minimum integer with divisor −1. Exceptional integer operations propagate a fresh `ValueFailed` with operation `"arithmetic"`.
+**Addressed.** [Integer boundaries](relang-operators-proposal.md#integer-boundaries) illustrate exact results across 64-bit boundaries. Integer division and remainder by zero panic, while `/?` and `%?` yield `none`.
 
 ### N7 — Handle member access
 

@@ -162,6 +162,8 @@ absent == stored               // false
 
 ## 6. Json Equality
 
+Compare JSON numbers by exact mathematical value at every nesting depth. Thus `1`, `1.0` and `1e0` are equal, as are `-0` and `0`. The number `1.00000000000000001` differs from `1` even though both round to the same binary64 value. These rules apply before and after recovery.
+
 JSON arrays preserve order. JSON objects compare by keys and values independent of key order.
 
 ```relang statements

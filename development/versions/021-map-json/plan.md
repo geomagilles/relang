@@ -1,6 +1,8 @@
 # 021 — Immutable maps and JSON object literals
 
 - [ ] Start from [NewPrimitiveTypesTest](../../../relang-core/src/test/java/com/relang/primitives/NewPrimitiveTypesTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
+- [ ] Before changing either codec, secure review of the map RFC with backward, forward, crash recovery and rollback results. Round-trip empty maps, arbitrary-precision keys, string keys with the same spelling, stored absence and nested values. Refuse unknown encodings before dispatch and preserve the original snapshot.
+- [ ] Compare literal 0.1 and computed 1.0 / 10.0 in nested JSON with raw provider decimal 0.1. Restore before insertion, including nonfinite inputs. Verify no enclosing command on panic.
 - [ ] Resolve String and Int map contexts including optional fields and empty objects. Preserve ordered value evaluation, escaped dollar keys and nested values through both codecs.
 - [ ] Reject an Int value in a Float-valued map and vice versa. Distinguish typed map construction from Json decoding in 024. Preserve evaluated key order and value types on restore.
 - [ ] Reuse 020's same-line `?[` access in `ReLang.g4` and `ReLangTruffleParser`. In `ReLangTypeChecker` distinguish list indices from map keys, validate optional key types even on skipped paths, normalize `V?` and reject slices on maps. Add source-range cases to `ReLangTypeCheckerTest`.
