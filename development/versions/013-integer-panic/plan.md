@@ -1,7 +1,12 @@
-# 013 — Checked integers and terminal panic
+# 013 — Exact integers and terminal panic
 
 - [ ] Start from [IntPrimitiveTest](../../../relang-core/src/test/java/com/relang/primitives/IntPrimitiveTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
-- [ ] Replace wrapping and leaked host exceptions with checked operations and a located panic record. Crash during terminal commit, retain one panic ID, stop later work and request cancellation.
+- [ ] Reject oversized start and signal arguments before admission with the failing field path. Create no root on a failed start. A rejected signal leaves execution state unchanged and its ID available for valid retry. Exercise the admission check here and the durable ingress in 041.
+- [ ] Round-trip all supported primitive values and absence under the baseline schema. Reject unsupported encodings and preserve the pinned profile.
+- [ ] Test both endpoints and one millisecond beyond for addition and subtraction. Subtract opposite timestamp endpoints, negate the minimum duration and divide it by −1. Check truncation toward zero for negative division. With n = 2⁶⁴, verify zero duration times n and 1ms divided by n yield zero, while 1ms times n panics. Preserve endpoint values across restart and reject invalid stored times.
+- [ ] Replace wrapping with exact integer operations. Remove the special minimum literal case and retain Duration literal diagnostics. Exercise large values in signals, host results and nested state.
+- [ ] Enforce input, magnitude and snapshot budgets including folded and skipped expressions. Test interrupted migration, incompatible readers in both directions and recovery with a different worker default. Resume a suspended 2⁶⁴ − 1 plus one in a fresh process with sufficient and insufficient budgets. Verify exact results or host refusal without duplicate dispatch.
+- [ ] Locate integer zero-divisor panics. Crash during terminal commit, retain one panic ID, stop later work and request cancellation.
 - [ ] Crash before and after the panic commit with queued work. Verify the owner cannot publish unsent intents on recovery. Already uncertain sends retain evidence without reopening the owner.
 - [ ] Replace mixed cases in FloatPrimitiveTest and [primitives/numeric](../../../conformance/primitives/numeric/program.re) with same-type operands plus negative controls for every operator. Migrate `5.0 / 2` to `5.0 / 2.0`. Cast an Int operand before division for a fractional result. Verify no effects on a static mismatch.
 - [ ] Run `./gradlew :relang-core:test --tests '*.IntPrimitiveTest'` and the new focused tests.

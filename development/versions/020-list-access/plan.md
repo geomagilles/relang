@@ -1,6 +1,7 @@
 # 020 — List construction, indexing and slices
 
 - [ ] Start from [collections/find](../../../conformance/collections/find/program.re). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
+- [ ] Use a nonempty list where truncation to index zero would succeed. Test both endpoints separately, negative normalization, inclusive and open slices, suspension between bounds and recovery without repeating effects.
 - [ ] Extend the list and field access paths in `ReLang.g4` and `ReLangTruffleParser`. Parse `?[` as one same-line token. Test `items?[i]?.name`, `items[i]?.name`, `items?[i] ?? 0` and chained slices. Reject `items? [i]`, a line break before `?[` and the old suffixes at the offending marker.
 - [ ] In `ReLangTypeChecker` and `ReLangTypeCheckerTest`, cover optional receivers and selectors, normalized result types, strict access diagnostics and untyped empty lists. Check every selector statically, including those skipped at runtime.
 - [ ] Reject an Int element under a Float element annotation and vice versa. Preserve numeric alternatives under an explicit union element type across index and slice restoration.
