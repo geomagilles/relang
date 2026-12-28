@@ -1,7 +1,7 @@
 # ReLang v0.1 language design decisions
 
-This record tracks changes since draft `5695d27`. The original 73 ADRs are
-**User-validated**, including the deferrals in 3c.3 and 11.2. ADR 10.6 proposes a revision to 3c.2. The
+This record tracks changes since draft `5695d27`. All 74 ADRs are
+**User-validated**, including the deferrals in 3c.3 and 11.2. ADR 10.6 revises 3c.2. The
 [integration status](#integration-status) maps them to the specification.
 The [three remaining questions](#integration-checklist) concern
 compensation and the lifecycle of child executions.
@@ -578,7 +578,7 @@ compensation handler.
 
 **Status — User-validated.**
 
-**Revision.** The integer, time and JSON rules below incorporate proposed ADR 10.6.
+**Revision.** The integer, time and JSON rules below incorporate ADR 10.6.
 
 **Problem.** Should every potentially invalid primitive force the programmer
 to handle an optional result or declare `Failure`?
@@ -3330,7 +3330,7 @@ operation identities (4.9, 6.8).
 
 ## Decisions 10 through 15
 
-The original 17 records in this section are user-validated. ADR 10.6 is proposed.
+All 18 records in this section are user-validated.
 
 | Topic | ADRs |
 |---|---|
@@ -3559,7 +3559,7 @@ explicitly. An optional cast cannot reconstruct details it discarded.
 
 ### ADR 10.6 — Separate integer precision from time bounds
 
-**Status — Proposed.** Revises 3c.2 and the representation assumptions of 10.2.
+**Status — User-validated.** Revises 3c.2 and the representation assumptions of 10.2.
 
 **Decision.** Exact integers preserve every Protobuf `uint64` identifier without a second unsigned type, signed reinterpretation or rounding through binary64. Keep time values in signed milliseconds so scheduling and persisted instants have fixed bounds. Strict time overflow panics and safe operations yield absence. Resource quotas and deployment errors instead suspend the execution with host diagnostics. Treating either as a panic would make a deployment constraint permanently terminate valid code. Returning absence would let a quota change program control flow.
 
@@ -4173,7 +4173,7 @@ cannot change the workflow result or erase evidence required for safe recovery.
 
 ## Integration status
 
-This table maps proposed ADR 10.6 and the original 73 validated records, including the deferrals in
+This table maps all 74 validated records, including the deferrals in
 3c.3 and 11.2, to the [canonical specification](relang-spec-v0.1-canonique.md)
 and related contracts. The last column identifies unresolved interactions
 or intentional deferrals. Runtime support requires separate implementation
