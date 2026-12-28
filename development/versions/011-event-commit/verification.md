@@ -82,3 +82,27 @@ Independent review found no remaining issue in these paths.
 `./gradlew :relang-core:test --tests '*.DurableWorkerTest'` passed all 96
 tests without skips in 6s. Input SHA-256 was
 `cc9c01fcac3e16f1da55b20d9ccd80bc0fe4447d1f11219f5a9dbd7a91d24717`.
+
+## 2026-12-28 — Final qualification
+
+The maintainer approved [RFC 005](../../decisions/005-event-commit.md)
+subject to passing checks. Tested `423793d` on macOS arm64 with GraalVM
+Community 25.6.5.1. The input digest before and after the run was
+`cc9c01fcac3e16f1da55b20d9ccd80bc0fe4447d1f11219f5a9dbd7a91d24717`.
+`./gradlew --continue verifyAll verifyNative` passed in 12m53s.
+
+- All 1,865 standard JUnit cases passed, including 1,719 core, 18 compiler,
+  68 documentation, 46 LSP and 14 IntelliJ tests. Gradle reused the current
+  IntelliJ results. Both VS Code host modes, grammar checks, packaging,
+  documentation examples and Writerside passed.
+- All 49 native JUnit tests passed across compiled programs, interpreter
+  and bytecode. JVM and native launchers passed 146 cases each. Fresh-process
+  traces, the native runner and interrupted journal phases passed.
+- No JUnit skips, failures or errors. IntelliJ's conditional Kotlin
+  configuration and searchable options tasks were skipped. Release builds
+  and historical migrations are outside this pre-release scope.
+
+The operation table retains bounded evidence per operation and can still
+reach the state size limit in long runs. The reference host needs receiver
+deduplication and validated custom replies. Canonical contract updates remain
+separate. No changes to the specification tree.

@@ -1,6 +1,6 @@
 # 005 — Atomic event commits
 
-**2026-12-28 · Proposed · [011](../versions/011-event-commit/README.md)**
+**2026-12-28 · Accepted after verification · [011](../versions/011-event-commit/README.md)**
 
 [§9.1 at 2f7998c](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries)
 requires one consumed event and all work it enables to commit together.

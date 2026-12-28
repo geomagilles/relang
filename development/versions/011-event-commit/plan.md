@@ -12,7 +12,7 @@
 - [x] Migrate simultaneousTimersPreferSourcePositionOverCreationOrder. Replace bulk fireDue processing, including invalidation and request deadlines. At equal UTC readings enqueue B before A, then reverse. Commit one firing and the resulting step, restart, and keep the first recorded winner. Use one shared leaf deciding two branches as the source-position control. Replay externally in 040.
 - [x] Represent events/queued as one expected trace with equivalent typed local echo fixtures. Bind the managed request and step dispatch separately to the same Int contract from 005. Do not execute step-only source in the worker. Compare both reply orders and the 705 result. Project success or handle failure explicitly before arithmetic, including after 027–028.
 - [x] Run `./gradlew :relang-core:test --tests '*.GoldenRecoveryTest'` and the new focused tests.
-- [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+- [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
 
 In 033 contrast the already queued B reply with a separate run where B has never been sent.
 The [RFC](../../decisions/005-event-commit.md) governs transaction boundaries and saved records.
