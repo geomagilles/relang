@@ -40,6 +40,12 @@ public final class RuntimeDiagnostics {
         );
     }
 
+    public static Spec invalidTypedBinding(String expected, Object value) {
+        return new Spec(DiagnosticCodes.RUNTIME_INVALID_OPERATION,
+                "A typed binding requires " + expected + ", got " + typeName(value) + ".",
+                "Supply a value with one of the declared types.");
+    }
+
     public static Spec invalidTraversalReceiver(Object value) {
         return new Spec(DiagnosticCodes.RUNTIME_INVALID_OPERATION,
                 "Traversal requires a List, got " + typeName(value) + ".",
@@ -137,6 +143,7 @@ public final class RuntimeDiagnostics {
             case String ignored -> "String";
             case ReLangRecord ignored -> "Record";
             case ReLangProduct ignored -> "Product";
+            case ReLangFailure ignored -> "Failure";
             case AwaitableHandle ignored -> "Awaitable";
             default -> value.getClass().getSimpleName();
         };

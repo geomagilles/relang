@@ -3,6 +3,8 @@ package com.relang.parser;
 import com.relang.diagnostics.DiagnosticCode;
 import com.relang.diagnostics.DiagnosticCodes;
 
+import java.util.List;
+
 /**
  * Centralized builders for type-checker diagnostics.
  */
@@ -35,11 +37,6 @@ final class TypeDiagnostics {
     static Spec duplicateDeclaration(String kind, String name) {
         return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, kind + " '" + name + "' is already defined",
                 "Choose a unique name for this declaration.");
-    }
-
-    static Spec requiredAfterDefault(String name) {
-        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, "Required parameter '" + name + "' follows a default",
-                "Place all required parameters before parameters with defaults.");
     }
 
     static Spec missingTypeAnnotation(String parameterName) {
@@ -154,12 +151,25 @@ final class TypeDiagnostics {
         );
     }
 
-    static Spec arityAtLeast(String functionName, int required, int actual, String expectedSignature) {
+    static Spec missingArguments(String functionName, int required, int actual, String expectedSignature,
+                                 List<String> missing) {
+        var params = "'" + String.join("', '", missing) + "'";
+        var message = actual < required
+                ? "Function '" + functionName + "' requires at least " + required + " arguments, got " + actual
+                        + ". Missing " + params
+                : "Call to '" + functionName + "' omits " + (missing.size() == 1 ? "required argument " : "required arguments ") + params;
         return new Spec(
                 DiagnosticCodes.TYPE_ARITY_MISMATCH,
-                "Function '" + functionName + "' requires at least " + required + " arguments, got " + actual,
-                "Add the missing arguments to the call. Expected signature: " + expectedSignature
+                message,
+                "Supply " + params + ". Expected signature: " + expectedSignature
         );
+    }
+
+    static Spec overloadResolution(String functionName, List<String> signatures, boolean ambiguous) {
+        var problem = ambiguous ? "Ambiguous call to '" : "No matching signature for '";
+        return new Spec(ambiguous ? DiagnosticCodes.TYPE_AMBIGUOUS_CALL : DiagnosticCodes.TYPE_NO_MATCHING_SIGNATURE,
+                problem + functionName + "'",
+                "Use arguments that match exactly one signature: " + String.join(" or ", signatures) + ".");
     }
 
     static Spec arityAtMost(String functionName, int maximum, int actual, String expectedSignature) {

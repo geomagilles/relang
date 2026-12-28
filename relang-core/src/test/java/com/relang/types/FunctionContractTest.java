@@ -1,0 +1,298 @@
+package com.relang.types;
+
+import com.oracle.truffle.api.source.Source;
+import com.relang.diagnostics.DiagnosticSeverity;
+import com.relang.diagnostics.SourceRange;
+import com.relang.parser.CheckedSource;
+import com.relang.parser.ReLangTruffleParser;
+import com.relang.parser.ReLangType;
+import com.relang.parser.ReLangTypeCheckException;
+import com.relang.parser.ReLangTypeChecker;
+import com.relang.parser.ReLangTypeChecker.FunctionSignature;
+import com.relang.parser.ReLangTypeChecker.ParamSignature;
+import com.relang.parser.TypeError;
+import org.graalvm.polyglot.Context;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class FunctionContractTest {
+    @Test
+    void requiredParametersCanFollowDefaults() {
+        var declaration = "fn f(a: Int = 1, b: Int): Int = a + b\n";
+        assertDoesNotThrow(() -> check(declaration + "f(b: 2)"));
+        var error = rejection(declaration + "f(a: 2)").getFirst();
+        assertEquals("RL2003", error.code());
+        assertTrue(error.message().contains("'b'"));
+    }
+
+    @Test
+    void optionalParametersWithoutDefaultsAreRequired() {
+        assertEquals("RL2003", rejection("fn f(n: Int?): Int? = n\nf()").getFirst().code());
+        assertDoesNotThrow(() -> check("fn f(n: Int?): Int? = n\nf(none)"));
+    }
+
+    @Test
+    void forwardReturnTypesDoNotDependOnDeclarationOrder() {
+        for (var declarations : List.of(
+                "fn f() = g()\nfn g() = 42\n",
+                "fn g() = 42\nfn f() = g()\n")) {
+            assertEquals("RL2001", rejection(declarations + "fn h(): Float = f()").getFirst().code());
+            assertDoesNotThrow(() -> check(declarations + "fn h(): Float = f() as Float"));
+        }
+        for (var declarations : List.of(
+                "fn f() = g()\nfn g() = true\n",
+                "fn g() = true\nfn f() = g()\n")) {
+            assertEquals("RL2001", rejection(declarations + "fn h(): Int = f()").getFirst().code());
+        }
+    }
+
+    @Test
+    void blockFallthroughAndExplicitExitsAreChecked() {
+        var error = rejection("fn f(): Int { true }").getFirst();
+        assertEquals("RL2001", error.code());
+        assertEquals(new SourceRange(1, 14, 1, 18), error.toDiagnostic().primaryRange());
+        assertDoesNotThrow(() -> check("fn f(): Int { let n = 7 }"));
+        assertDoesNotThrow(() -> check("fn f(b: Bool): Int { if b { return 1 } else { 2 } }"));
+        assertDoesNotThrow(() -> check("fn f(b: Bool): Int { if b { return 1 } else { return 2 } }"));
+        assertEquals("RL2001", rejection("fn f(b: Bool): Int { if b { return 1 } }").getFirst().code());
+        assertEquals("RL2001", rejection("fn f(b: Bool) { if b { return true } 2 }\nfn g(): Int = f(false)")
+                .getFirst().code());
+        assertDoesNotThrow(() -> check("fn f(): Int { let n: Int? = 7; } f()"));
+    }
+
+    @Test
+    void deadBranchTailsDoNotSupplyValues() {
+        var error = rejection("fn f(flag: Bool): Float { if flag { return 1.0; true } else { 2 } } f(true)").getFirst();
+        assertEquals("Int", error.toDiagnostic().actual());
+        assertEquals("2", error.sourceSnippet());
+        assertDoesNotThrow(() -> check("fn f(flag: Bool): Int { if flag { return 7; true } else { 8 } } f(true) as Float"));
+    }
+
+    @Test
+    void groupedTrueAndInnerLoopBreaksDoNotInventFallthrough() {
+        try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
+            for (var source : List.of(
+                    "fn f(): Int { if ((true)) { return 42; } } f()",
+                    "fn f(): Int { while ((true)) { return 42; } } f()",
+                    "fn f(): Int { while true { while true { break; } return 42; } } f()")) {
+                assertEquals(42, context.eval("relang", source).asInt(), source);
+            }
+        }
+        assertEquals("RL2001", rejection("fn f(): Int { while ((true)) { break; } }").getFirst().code());
+        assertEquals("RL2001", rejection(
+                "fn f(): Int { while true { while (if true { break; false } else { false }) { } } } f()")
+                .getFirst().code());
+        assertEquals("RL2001", rejection(
+                "fn f(): Int { while true { for i in (if true { break; 1 } else { 1 })..2 { } } } f()")
+                .getFirst().code());
+    }
+
+    @Test
+    void unknownAnnotationsAreRejectedAtTheTypeName() {
+        var error = rejection("fn f(n: Misspelled): Int = 1").getFirst();
+        assertEquals("RL2009", error.code());
+        assertEquals(new SourceRange(1, 8, 1, 18), error.toDiagnostic().primaryRange());
+    }
+
+    @Test
+    void repeatedPositionalTypesSuggestOrderedLabelsWithoutRewritingValues() {
+        var declaration = "fn pick(a: Int, s: String, b: Int, tail: Bool): Int = a\n";
+        var warnings = check(declaration + "pick(1, \"x\", 2, true)").warnings();
+        assertEquals(1, warnings.size());
+        var warning = warnings.getFirst();
+        assertEquals(DiagnosticSeverity.WARNING, warning.severity());
+        assertEquals(List.of(new SourceRange(2, 5, 2, 6), new SourceRange(2, 13, 2, 14)),
+                warning.notes().stream().map(note -> note.range()).toList());
+        assertEquals("Use labels in source order: a: 1, s: \"x\", b: 2, tail: true.", warning.help());
+        assertTrue(warning.fixes().isEmpty());
+        assertTrue(check(declaration + "pick(1, \"x\", b: 2, tail: true)").warnings().isEmpty());
+    }
+
+    @Test
+    void invalidCallsDoNotWarn() {
+        var tree = ReLangTruffleParser.parseAntlr(source(
+                "fn f(a: Int, b: Int, c: Bool): Int = a\nf(1, 2, 3)"));
+        var checker = new ReLangTypeChecker();
+        assertEquals("RL2001", checker.check(tree).getFirst().code());
+        assertTrue(checker.getWarnings().isEmpty());
+    }
+
+    @Test
+    void optionalAlternativesNormalizeWithinUnions() {
+        var code = "fn pick(a: Bool? | Int, b: Bool | Int | None): Unit = unit\npick(1, 1)";
+        var warning = check(code).warnings().getFirst();
+        assertEquals("RL2023", warning.code().value());
+        assertEquals(List.of("Argument 1 binds to 'a' (Bool | Int | None)",
+                "Argument 2 binds to 'b' (Bool | Int | None)"),
+                warning.notes().stream().map(note -> note.message()).toList());
+    }
+
+    @Test
+    void numericAlternativesPreserveTheCurrentMixedOperators() {
+        var declarations = "fn n(b: Bool) = if b { 1 } else { 1.0 }\n";
+        assertDoesNotThrow(() -> check(declarations + "fn f(): Float = n(true) + 2.0\n"
+                + "n(true) + 1; n(false) < 2; n(false) == 1; -n(true)"));
+        assertEquals("RL2001", rejection(declarations + "fn f(): Float = n(true) + 2").getFirst().code());
+        assertEquals("RL2001", rejection(declarations + "fn f(): Int = -n(false)").getFirst().code());
+    }
+
+    @Test
+    void anUnverifiedFunctionResultCannotFillAnOrdinaryTypedSlot() {
+        var declarations = "fn read() = await pending()\nfn accept(n: Int): Int = n\n";
+        for (var body : List.of("fn h(): Int = read()", "accept(read())",
+                "let value = read(); let n: Int = value",
+                "fn h(b: Bool): Int = if b { read() } else { await pending() }")) {
+            assertEquals("RL2001", rejection(declarations + body).getFirst().code());
+        }
+        assertDoesNotThrow(() -> check(declarations + "accept(await pending())"));
+    }
+
+    @Test
+    void aggregateTypingDistinguishesUnverifiedValuesFromContextualEmptyListsAndLegacyInputs() {
+        var declarations = """
+                fn read() = await pending()
+                fn list(n: [Int]): Int = 1
+                fn pair(n: Int & Int): Int = 1
+                fn empty() = []
+                """;
+        for (var code : List.of("list([read()])", "list([read(), 1])", "list([1, read()])", "pair(1 & read())",
+                "list([read(), await pending()])", "let values = [read()]; list(values)")) {
+            assertEquals("RL2001", rejection(declarations + code).getFirst().code(), code);
+        }
+        for (var code : List.of("list([])", "let values = []; list(values)", "list(empty())",
+                "list([await pending(), 1])", "pair(1 & await pending())")) {
+            assertDoesNotThrow(() -> check(declarations + code), code);
+        }
+    }
+
+    @Test
+    void onlyTrustedRuntimeHandlesRetainDeferredValidationThroughAFunction() {
+        var declarations = """
+                fn echo(value: Int) = request("echo", value, 1, 1s)
+                fn listen(value: Int) { let requestHandle = echo(value); return requestHandle; }
+                fn untyped(value: Int) = await listen(value)
+                """;
+        assertDoesNotThrow(() -> check(declarations + "let reply: Int | Failure = await listen(1)"));
+        assertEquals("RL2001", rejection(declarations + "let reply: Int | Failure = untyped(1)").getFirst().code());
+    }
+
+    @Test
+    void defaultFailureContributesToInferenceAndOnlyRunsWhenOmitted() {
+        var seed = "fn seed(): Int | Failure = Failure(\"ouch\")\n";
+        var source = seed + "fn foo(a: Int = seed()!) = a\n";
+        assertEquals("Failure | Int", check(source + "foo()").functions().get("foo").returnType().displayName());
+        assertDoesNotThrow(() -> check(source + "fn supplied(): Int = foo(a: 7)\nsupplied()"));
+        assertEquals("RL2001", rejection(source + "fn omitted(): Int = foo()").getFirst().code());
+        assertEquals("RL2001", rejection(seed + "fn foo(a: Int = seed()!): Int = a").getFirst().code());
+        assertDoesNotThrow(() -> check("fn recursiveDefault(a: Int = recursiveDefault(1)) = a\nrecursiveDefault()"));
+        try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
+            assertTrue(context.eval("relang", source + "foo()").toString().contains("ouch"));
+            assertEquals(7, context.eval("relang", source + "foo(7)").asInt());
+        }
+    }
+
+    @Test
+    void anIndirectDefaultDependencyDoesNotBlockBodyInference() {
+        var caller = "fn a() = b(1)\n";
+        try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
+            for (var defaultValue : List.of("a()", "a()!")) {
+                var callee = "fn b(x: Int = " + defaultValue + ") = x\n";
+                for (var declarations : List.of(caller + callee, callee + caller)) {
+                    assertEquals(1, context.eval("relang", declarations + "a()").asInt());
+                    assertEquals(1, context.eval("relang", declarations + "b()").asInt());
+                }
+            }
+        }
+    }
+
+    @Test
+    void coordinationAcceptsBranchesThatAlwaysProduceHandles() {
+        var declaration = "let a = if false { timer(1s) } else { resolved(2) };\n";
+        try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
+            assertEquals(2, context.eval("relang", declaration + "await (a or resolved(3))").asInt());
+            assertEquals("(2 & 3)", context.eval("relang", declaration + "await (a and resolved(3))").toString());
+        }
+    }
+
+    @Test
+    void realFunctionSlotsRequireExactNumericTypes() {
+        var scale = "fn scale(x: Float): Float = x\n";
+        var count = "fn count(x: Int): Int = x\n";
+        for (var code : List.of(scale + "scale(42)", scale + "scale(x: 42)",
+                "fn scale(x: Float = 42): Float = x", "fn scale(): Float = 42",
+                count + "count(42.0)", count + "count(x: 42.0)",
+                "fn count(x: Int = 42.0): Int = x", "fn count(): Int = 42.0")) {
+            assertEquals("RL2001", rejection(code).getFirst().code(), code);
+        }
+        try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
+            assertEquals(42.0, context.eval("relang", scale + "scale(42 as Float)").asDouble());
+            assertEquals(42.0, context.eval("relang", scale + "scale(x: 42.0)").asDouble());
+        }
+    }
+
+    @Test
+    void runtimeOverloadsResolveByNamesAndExactStaticTypes() {
+        var asInt = runtime("value", new ReLangType.IntType());
+        var asFloat = runtime("value", new ReLangType.FloatType());
+        var booleanLabel = runtime("flag", new ReLangType.BoolType());
+        var builtins = List.of(asFloat, booleanLabel, asInt);
+        assertEquals(asInt, ReLangTypeChecker.parseAndCheck(source("probe(1)"), builtins)
+                .callSignatures().values().iterator().next());
+        assertEquals(asFloat, ReLangTypeChecker.parseAndCheck(source("probe(1 as Float)"), builtins)
+                .callSignatures().values().iterator().next());
+        assertEquals(booleanLabel, ReLangTypeChecker.parseAndCheck(source("probe(flag: true)"), builtins)
+                .callSignatures().values().iterator().next());
+        var mismatch = assertThrows(ReLangTypeCheckException.class, () -> ReLangTypeChecker.parseAndCheck(
+                source("probe(1)"), List.of(asFloat, booleanLabel)));
+        assertEquals("RL2024", mismatch.getErrors().getFirst().code());
+        var ambiguous = assertThrows(ReLangTypeCheckException.class, () -> ReLangTypeChecker.parseAndCheck(
+                source("probe(1)"), List.of(asInt, runtime("other", new ReLangType.IntType()))));
+        assertEquals("RL2025", ambiguous.getErrors().getFirst().code());
+        var unknown = assertThrows(ReLangTypeCheckException.class, () -> ReLangTypeChecker.parseAndCheck(
+                source("probe(flag: await pending())"), builtins));
+        assertEquals("RL2024", unknown.getErrors().getFirst().code());
+    }
+
+    @Test
+    void selectedRuntimeSignatureWarnsOnceForAllRepeatedGroups() {
+        var ints = new ReLangType.IntType();
+        var floats = new ReLangType.FloatType();
+        var bools = new ReLangType.BoolType();
+        var selected = new FunctionSignature("probe", List.of(
+                new ParamSignature("first", ints, null), new ParamSignature("enabled", bools, null),
+                new ParamSignature("last", ints, null), new ParamSignature("visible", bools, null),
+                new ParamSignature("tail", floats, null), new ParamSignature("omitted", ints, null, true)),
+                5, ints, null);
+        var other = runtime("only", floats);
+        var checked = ReLangTypeChecker.parseAndCheck(source("probe(1, true, 2, false, 3.0)"), List.of(other, selected));
+        assertEquals(selected, checked.callSignatures().values().iterator().next());
+        assertEquals(1, checked.warnings().size());
+        var warning = checked.warnings().getFirst();
+        assertEquals(List.of("Argument 1 binds to 'first' (Int)", "Argument 2 binds to 'enabled' (Bool)",
+                "Argument 3 binds to 'last' (Int)", "Argument 4 binds to 'visible' (Bool)"),
+                warning.notes().stream().map(note -> note.message()).toList());
+        assertEquals("Use labels in source order: first: 1, enabled: true, last: 2, visible: false, tail: 3.0.", warning.help());
+    }
+
+    private static FunctionSignature runtime(String label, ReLangType type) {
+        return new FunctionSignature("probe", List.of(new ParamSignature(label, type, null)), 1, type, null);
+    }
+
+    private static CheckedSource check(String code) {
+        return ReLangTypeChecker.parseAndCheck(source(code));
+    }
+
+    private static List<TypeError> rejection(String code) {
+        return assertThrows(ReLangTypeCheckException.class, () -> check(code)).getErrors();
+    }
+
+    private static Source source(String code) {
+        return Source.newBuilder("relang", code, "function-contract.re").build();
+    }
+}

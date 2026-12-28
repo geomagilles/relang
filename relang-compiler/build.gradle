@@ -57,6 +57,9 @@ tasks.register('compiledProgramTest', Test) {
     def nested = rootProject.file('conformance/durability/nested')
     inputs.dir(nested)
     systemProperty 'relang.nested', nested
+    def defaults = rootProject.file('conformance/functions/sparse-default-recovery')
+    inputs.dir(defaults)
+    systemProperty 'relang.defaults', defaults
 }
 
 graalvmNative {

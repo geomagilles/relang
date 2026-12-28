@@ -1,0 +1,15 @@
+{
+  "result": "1",
+  "suspensions": 0,
+  "warnings": [{
+    "diagnostic": "RL2023",
+    "at": "2:1",
+    "width": 21,
+    "message": "Repeated positional parameter types in call to 'pick'",
+    "notes": [
+      { "message": "Argument 1 binds to 'a' (Int)", "at": "2:6" },
+      { "message": "Argument 3 binds to 'b' (Int)", "at": "2:14" }
+    ],
+    "help": "Use labels in source order: a: 1, s: \"x\", b: 2, more: true."
+  }]
+}

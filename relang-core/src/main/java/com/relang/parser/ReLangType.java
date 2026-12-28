@@ -39,11 +39,9 @@ public sealed interface ReLangType
         if (this.equals(target)) return true;
         if (this instanceof ListType a && target instanceof ListType b) return a.element().isAssignableTo(b.element(), variantOf);
         if (this instanceof UnknownType || target instanceof UnknownType) return true;
-        if (this instanceof UnionType union && containsAbsence()) {
+        if (this instanceof UnionType union) {
             return union.alternatives().stream().allMatch(t -> t.isAssignableTo(target, variantOf));
         }
-        // Implicit widening: Int is assignable to Float
-        if (this instanceof IntType && target instanceof FloatType) return true;
         if (target instanceof OptionalType opt) {
             // Preserve the concrete alternatives for explicit unions. Resolve family
             // membership only when checking against an optional nominal slot.

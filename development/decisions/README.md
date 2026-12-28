@@ -1,6 +1,6 @@
 # Implementation decisions
 
-No implementation decisions are recorded yet.
+- [001 — Typed function and signal compatibility](001-typed-function-and-signal-compatibility.md) (proposed)
 
 Use a numbered `NNN-slug.md` for a consequential implementation decision. Record the date, status,
 affected increments, constraints, alternatives, decision, consequences and verification or rollback

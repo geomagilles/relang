@@ -1,3 +1,160 @@
 # 005 — Verification
 
-Not run. Record the date, implementation revision, environment, commands, results, skips and artifacts for the [plan](plan.md).
+## 2026-12-28 — Reproduction and initial tooling checks
+
+Started from `b5d5261c57f64c2e65267e9f63fae6d324fbf163` on macOS arm64 with
+JDK 21, Node 24.22.1 and Python 3.13.9. The base and full specification pin
+contain the same committed `specs/` tree. Candidate changes remain in the
+working tree of the dedicated branch.
+
+- The pre-fix focused `FunctionContractTest` run found five failures in seven
+  cases. It reproduced sparse default rejection, unchecked forward and block
+  results, unknown annotations and a missing positional warning. The
+  optional-required and invalid-call silence controls passed.
+- The base did not reject an integer initializer in the new
+  `LetTypeAnnotationTest` case. The test run also encountered a concurrent
+  Gradle binary report write. Use integrated results for counts after the fix.
+- Sparse binding and recursive recovery cases initially failed with `RL2020`.
+  The new worker fixture initially accepted a Long into a Float signal slot in
+  JSON and Protobuf. The isolated `DurableWorkerTest` suite passed after the
+  ingress fix, before integration with the checker.
+- `./gradlew --continue testVSCode verifyIntelliJ` passed TextMate tokenization
+  and grammar refresh and loaded the packaged IntelliJ plugin. All ten IntelliJ
+  tests passed without skips. This run covered the shared syntax and package,
+  including the new functions fixture. The installed VS Code diagnostic test
+  and full integrated checks are pending.
+
+## 2026-12-28 — First integrated standard run
+
+`./gradlew --continue verifyAll` exercised the working candidate above the same
+base. JVM conformance passed all 91 cases, including exact warning diagnostics
+and five fresh-process suspensions in sparse default binding. All 35 bytecode
+and continuation tests passed. Both VS Code host phases passed, including the
+installed VSIX. LSP passed 33 tests, runnable documentation passed 40 examples,
+IntelliJ passed 10 tests and Writerside passed 181 inspections. There were no
+skips in those suites.
+
+The aggregate failed five of 1,503 core tests. Those controls expected invalid
+function return annotations to be reported at a subsequent conversion. The
+checker now reports the Boolean expression that conflicts with the Int result
+annotation. The updated controls assert that first mismatch. A repeat on the
+reviewed candidate is required.
+
+The base and preliminary candidate JVM launchers each resumed two default
+checkpoints and returned `223` with their matching builds. Each refused the
+other build's checkpoint with `RL3006` without modifying it. The archived base
+also completed the implicit Float script with `42` after recovery. The candidate
+rejects that program on startup with `RL2001` and rejects its old checkpoint
+before writing state. Repeat against the final installed artifact.
+
+## 2026-12-28 — Review corrections and second integration run
+
+Independent review reproduced missed warnings for equivalent optional and union
+types, valid operations on numeric alternatives, and return checking for
+reachable block results and legacy Failure propagation. New CLI controls
+verified typed numeric lists, common record fields, awaitable branches, and
+literal-true blocks that return from the function.
+
+The focused aggregate using GraalVM Community 25.6.5.1 passed all 94 JVM
+conformance cases, the LSP suite and 40 runnable documentation examples. The
+core suite reported nine failures in 1,508 tests. The failing fixtures exposed
+an inferred legacy handle whose reply provenance was lost and prior `Int`
+annotations that excluded a Failure exit. A further review probe delivered a
+malformed Float reply for an Int binding through the step API. The candidate
+accepted the reply and emitted a dependent command. The fixes require an
+integrated rerun, including the native ABI contract and the executable warning
+and recovery cases.
+
+## 2026-12-28 — Passing standard run before follow-up review fixes
+
+`./gradlew --continue verifyAll` passed in 2m31s using GraalVM Community
+25.6.5.1 and the JDK 21 Gradle toolchain. The tested implementation digest was
+`64d764eb48b2e60049b3efb8f49f4f69aee302a0eb9fabaca3fa8881accc501e` for 556
+paths by the [baseline digest method](../000-baseline/verification.md). All
+1,609 JUnit executions passed without skips. The installed and unpacked VS Code
+hosts, 94 JVM conformance cases, and 181 Writerside inspections passed.
+
+The rebuilt runtime `61ed31de50fedb61f3316da29504df82a570878b00c3bcbc8b586a9a7b10e3e3`
+passed the exact-base exchange tests again. Follow-up review confirmed the
+original warning normalization and default-recovery results. It identified
+additional paths for malformed dynamic values through a declared return,
+record field or collection, and a declaration-order dependency in a default
+that only calls a function. Those findings require another run before
+publication. The native aggregate has yet to run on the final candidate.
+
+See the [delivery plan](plan.md) for the remaining checks.
+
+## 2026-12-28 — Corrected candidate and standard verification
+
+The candidate before the native test fixture correction, above `b5d5261c57f64c2e65267e9f63fae6d324fbf163`, has
+implementation digest `c48eeda5c3deddc9ebb9141ae6a70c371d9dd88db0cf77908c76a6c298e4d301`
+for 561 paths and runtime identity
+`40e157ef6cdcb0f0905d45f233abf716916aa67d9bd525cde34936fe019a2c6e`.
+`./gradlew --continue verifyAll` passed in 2m22s with 39 tasks executed and
+39 up to date. The macOS arm64 run used GraalVM Community 25.6.5.1, the JDK 21
+Gradle toolchain, Node 24.22.1 and Python 3.13.9.
+
+| Check | Evidence |
+| --- | --- |
+| Core test suite | 1,530 passed. Includes 20 function contract tests, 34 step tests, 60 worker tests and 18 execution-semantics tests. |
+| JVM conformance | 96 passed, including five sparse-default restarts, grouped terminal blocks, handle coordination, typed propagation and both visible warning outcomes. |
+| Tooling | 33 LSP tests, two TextMate tests and 10 IntelliJ tests passed. Both unpacked and installed VS Code host phases passed. |
+| Documentation and compiler | 40 executable examples and 181 Writerside inspections passed. The JVM compiler passed 10 tests. |
+| Compatibility | Both JVM builds restored their own suffix-default snapshots to `223`. Each rejected the other build's snapshot with `RL3006` without writing output or modifying the input. The older build restored its implicit Float script to `42`. The candidate rejected that source on startup and its checkpoint on restore. The matching loader accepted a module with `CHECK_BINDING`. The older loader rejected that operator before executing the module. |
+
+All 1,623 standard JUnit executions passed with zero skips. The Gradle Kotlin
+configuration guard and IntelliJ searchable-option tasks were skipped as in
+the previous increment. The standard aggregate compiles native test sources.
+
+Independent review rechecks cleared the reproduced blocker cases, including
+declared return and compound type admission, typed handle observation after
+restore, nested loop headers, dependency order for default expressions and
+optional Failure propagation. The step tests confirm a rejected waited-for
+reply leaves the previous state available for a valid retry. A reply already
+committed early remains immutable under the existing generic step protocol.
+See the [compatibility RFC](../../decisions/001-typed-function-and-signal-compatibility.md).
+
+## 2026-12-28 — First native verification run
+
+`./gradlew --continue verifyNative` used the same runtime and initial input
+digest as the passing standard run. It passed 96 native conformance cases, 10
+standalone compiler tests, 15 native bytecode tests, native compiler checks and
+the external runner. The runner preserved commands and state across fresh
+processes and matched the JVM in both queued event orders.
+
+The aggregate failed only the native interpreter fixture
+`sharesSignalAndTimerStateAcrossJvmAndNativeWorkers`. Its function declared
+`Int` while both typed awaits could propagate `Failure`. The fixture now
+declares `Int | Failure` and still checks the successful result `42` in both
+hosts. The expanded case retains the signal and timer transitions and the
+replay assertions.
+
+## 2026-12-28 — Final revision verification
+
+`./gradlew --continue verifyAll verifyNative` passed in 4m17s on the same
+macOS arm64 host. Gradle executed 20 tasks and reused 75 outputs. The final
+561 implementation and test inputs had digest
+`a3a4b6be77ab6eaa6cf0f4335c58c793538d7534d0e26a2700336de5d8ec0` before and
+after verification. The native fixture migration was the only change to
+tested inputs after the preceding standard run.
+
+| Boundary | Result |
+| --- | --- |
+| Standard tests, tooling and docs | 1,623 JUnit tests, both VS Code host phases, IntelliJ packaging, 181 Writerside inspections and 96 JVM conformance cases passed. |
+| Native interpreter | 20 tests and 96 conformance cases passed. The migrated signal fixture exchanged state between JVM and native workers and observed `42` after resume and replay. |
+| Compiled programs and recovery | 10 compiled-program tests and 15 native bytecode tests passed, including sparse defaults across five standalone-process restarts. The native compiler passed execution and diagnostic controls. |
+| Library and reference runner | The runner matched JVM transitions in both queued event orders, preserved state and outbox for an invalid current reply, accepted a valid retry and restored five sparse-default checkpoints. It recovered a Float argument with its Double tag and completed the archive-only runtime checks. |
+
+All 1,668 JUnit executions passed without skips. The applicable Gradle suites
+ran. Native artifacts include `relang-native/build/native/nativeCompile/relang`,
+`relang-native/build/native/stepLibrary/librelang.dylib` and
+`relang-compiler/build/native/nativeCompile/relangc`. The installed JVM artifact
+passed the matching-build and incompatible-build checks above.
+
+The production grammar already parses these function forms. The increment
+changes binding, static checking, lowering and runtime validation. IntelliJ
+evidence covers its declared TextMate, delimiter and folding behavior. Modules,
+spawning, target failure syntax, provider-specific action signatures and
+release publication belong to subsequent scope. Hosted CI and maintainer
+review of the [compatibility RFC](../../decisions/001-typed-function-and-signal-compatibility.md)
+are recorded at the delivery pull request.

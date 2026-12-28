@@ -148,7 +148,7 @@ class ExecutionSemanticsTest {
         assertFailure("await resolved(1.0) % 2;", "RL3001");
         assertFailure("type R { a: Int } let x = await resolved(R { a: 1 });\nx.missing;", "RL3001");
         assertFailure("let h = await resolved(resolved(1));\nh.xyz;", "RL3001");
-        assertFailure("let x: [Int] = await resolved(1);\nx.find { true };", "RL3001");
+        assertFailure("let x: [Int] = await resolved(1);", "RL3001");
         assertFailure("let x = 1;\nwhile (await resolved(x)) { break; }", "RL3005");
         assertFailure("let x = 1;\nmatch { await resolved(x) -> 4, _ -> 2 };", "RL3005");
     }

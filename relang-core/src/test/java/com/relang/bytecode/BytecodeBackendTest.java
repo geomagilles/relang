@@ -17,10 +17,10 @@ class BytecodeBackendTest {
     @Test
     void restoresDynamicValuesCopiedInsideNestedLoops() {
         var source = Source.create("relang", """
-                let result: Int = 0;
+                let result: Int | String = 0;
                 for i in 0..1 {
                     while true {
-                        let value: Int = await resolved("dynamic");
+                        let value: Int | String = await resolved("dynamic");
                         result = value;
                         break;
                     }
@@ -157,7 +157,17 @@ class BytecodeBackendTest {
         assertError("await pending();\nfn unused(): Int { return missing; }", "RL2002", "2:");
         assertError("await pending();\nfn now(): Int { return 1; }", "RL2020", "2:");
         assertError("fn f(x: Int, x: Int) = x;", "RL2020", "1:");
-        assertError("fn f(x: Int = 1, y: Int) = y;", "RL2020", "1:");
+    }
+
+    @Test
+    void distinguishesAnOmittedDefaultFromAnExplicitNone() {
+        var source = """
+                fn f(a: Int? = 7, b: Int, c: Int? = a): String = "$b/$c";
+                "${f(b: 2, a: none)};${f(b: 4)}";
+                """;
+        try (var context = context()) {
+            assertEquals("2/none;4/7", context.eval("relang", source).asString());
+        }
     }
 
     @Test

@@ -67,6 +67,15 @@ exports.run = async () => {
     const numeric = await expectDiagnostics(/^RL2001$/, new vscode.Range(0, 13, 0, 16));
     assert.match(numeric.message, /finite, integral value in the signed 64-bit range/);
     assert.ok(!(await actionsAt(numeric)).some(action => action.edit || action.isPreferred));
+    const positional = fixture('diagnostics/positional-types');
+    await replace(positional);
+    const warning = await expectDiagnostics(/^RL2023$/, new vscode.Range(1, 0, 1, 21));
+    assert.equal(warning.severity, vscode.DiagnosticSeverity.Warning);
+    assert.deepEqual(warning.relatedInformation.map(note => doc.getText(note.location.range)), ['1', '2']);
+    assert.match(warning.message, /b: 2, more: true/);
+    assert.ok(!(await actionsAt(warning)).some(action => action.edit || action.isPreferred));
+    await replace(positional.replace('2, true', 'b: 2, more: true'));
+    await expectDiagnostics(null);
     await replace(fixture('diagnostics/overflow'));
     await expectDiagnostics(/^RL2021$/);
     await replace(fixture('primitives/minimum'));

@@ -57,6 +57,11 @@ Rename any variable, parameter, function, type or field called `as`. Update
 references, calls, named arguments, record constructors and field reads too.
 Replace repeated separators such as `1__0` with `1_0`.
 
+Use `42.0` or `42 as Float` for a `Float` parameter, binding or return value.
+Review block bodies with a result annotation and make each exit match it.
+See [functions and arguments](relang-docs/topics/reference-language-syntax.md#functions-and-arguments)
+for defaults, call order and warnings on repeated positional types.
+
 If a counter starts at zero, replace `let count: Int = none` with
 `let count: Int = 0`. If absence is meaningful, see
 [optional values](relang-docs/topics/reference-language-syntax.md#optional-values)

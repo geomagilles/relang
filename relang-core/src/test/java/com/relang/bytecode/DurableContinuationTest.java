@@ -159,6 +159,19 @@ class DurableContinuationTest {
     }
 
     @Test
+    void evaluatesSuppliedArgumentsBeforeSparseDefaultsAcrossRecursiveRestarts() throws Exception {
+        check("""
+                fn sum(first: Int = effect(2), n: Int, delta: Int = effect(first + 3) + await pending(),
+                       tag: Int, tail: Int = effect(first + delta + tag)): Int {
+                    if n == 0 { return tail; }
+                    return tail + sum(tag: effect(8), n: effect(n - 1));
+                }
+                sum(tag: effect(4), n: effect(1) + await pending());
+                """, List.of(0L, 7L, 8L), List.of(1, 2, 3), 41,
+                List.of(4, 1, 2, 5, 18, 8, 0, 2, 5, 23));
+    }
+
+    @Test
     void skipsShortCircuitedEffectsAndRestoresInterpolationAndProductOperands() throws Exception {
         check("""
                 let skip = true or (effect(99) == await pending());
