@@ -23,7 +23,7 @@ fn skipLaterBreak(): Int {
 }
 
 fn loopControl(): Int {
-    let i = 0;
+    var i = 0;
     while true {
         i = i + 1;
         Box {
@@ -44,7 +44,7 @@ fn nestedLoop(): Int {
 }
 
 fn nestedHeader(): Int {
-    let count = 0;
+    var count = 0;
     while true {
         count = count + 1;
         while Box { primary: if true { break } else { break }, secondary: 0 }.primary > 0 { }

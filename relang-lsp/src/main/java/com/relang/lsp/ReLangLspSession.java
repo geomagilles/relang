@@ -79,6 +79,7 @@ final class ReLangLspSession implements Closeable {
             case "textDocument/didOpen" -> handleDidOpen(message.getAsJsonObject("params"));
             case "textDocument/didChange" -> handleDidChange(message.getAsJsonObject("params"));
             case "textDocument/didClose" -> handleDidClose(message.getAsJsonObject("params"));
+            case "textDocument/hover" -> handleHover(id, message.getAsJsonObject("params"));
             case "textDocument/codeAction" -> handleCodeAction(id, message.getAsJsonObject("params"));
             case "shutdown" -> sendResponse(id, null);
             case "exit" -> close();
@@ -97,6 +98,7 @@ final class ReLangLspSession implements Closeable {
         textDocumentSync.addProperty("change", 1); // Full sync
         capabilities.add("textDocumentSync", textDocumentSync);
         capabilities.addProperty("codeActionProvider", true);
+        capabilities.addProperty("hoverProvider", true);
 
         var result = new JsonObject();
         result.add("capabilities", capabilities);
@@ -153,6 +155,20 @@ final class ReLangLspSession implements Closeable {
         payload.addProperty("uri", uri);
         payload.add("diagnostics", new JsonArray());
         sendNotification("textDocument/publishDiagnostics", payload);
+    }
+
+    private void handleHover(JsonElement id, JsonObject params) throws IOException {
+        if (id == null) return;
+        var document = params != null && params.get("textDocument") instanceof JsonObject target
+                ? documents.get(readString(target.get("uri"))) : null;
+        if (document == null || !(params.get("position") instanceof JsonObject position)) {
+            sendResponse(id, null);
+            return;
+        }
+        var line = LspCodeActionMapper.Document.readInteger(position.get("line"));
+        var column = LspCodeActionMapper.Document.readInteger(position.get("character"));
+        sendResponse(id, line == null || column == null ? null
+                : ReLangDiagnosticsEngine.bindingHover(document.uri(), document.text(), line, column));
     }
 
     private void handleCodeAction(JsonElement id, JsonObject params) throws IOException {

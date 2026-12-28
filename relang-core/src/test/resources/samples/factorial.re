@@ -6,7 +6,7 @@ fn factorial(n: Int): Int =
 
 // Iterative version
 fn factorial_iter(n: Int): Int {
-    let result = 1;
+    var result = 1;
     for i in 2..=n {
         result = result * i;
     }

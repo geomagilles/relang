@@ -24,8 +24,8 @@ class ExecutionSemanticsTest {
     @Test
     void optimizedGuardsPreserveLoopControlAndOperandOrder() {
         assertValue("42", """
-                let i = 0;
-                let total = 0;
+                var i = 0;
+                var total = 0;
                 while i < 10 {
                     i = i + 1;
                     if i == 2 { continue; }
@@ -37,7 +37,7 @@ class ExecutionSemanticsTest {
                 total;
                 """);
         assertValue("42", """
-                let n = 20;
+                var n = 20;
                 n = n + if true { n = 99; 22; } else { 0; };
                 n;
                 """);
@@ -60,7 +60,7 @@ class ExecutionSemanticsTest {
     @Test
     void dispatchesBeforeInsideAndAfterSiblingLoops() throws Exception {
         var source = """
-                let n = 0;
+                var n = 0;
                 checkpoint;
                 while n < 2 {
                     if false { checkpoint; }
@@ -83,15 +83,15 @@ class ExecutionSemanticsTest {
     @Test
     void preservesEarlierReadsAndLexicalBindings() {
         assertValue("43", """
-                let x = 1;
+                var x = 1;
                 let before = x + if true { x = 20; 2; } else { 0; };
-                if true { let x = 99; x = 100; }
+                if true { var x = 99; x = 100; }
                 for x in 1..=2 { let y = x; }
                 x + before + x;
                 """);
         assertValue("12", """
                 fn shadow(x: Int): Int {
-                    if true { let x = 3; x = x + 1; }
+                    if true { var x = 3; x = x + 1; }
                     return x;
                 }
                 shadow(12);
@@ -102,7 +102,7 @@ class ExecutionSemanticsTest {
     void evaluatesNamedArgumentsInSourceOrderAndOnlyMissingDefaults() {
         assertValue("213", """
                 fn combine(a: Int, b: Int = 1 / 0, c: Int = a + b): Int = a * 100 + b * 10 + c;
-                let i = 0;
+                var i = 0;
                 combine(b: if true { i = i + 1; i; } else { 0; },
                         a: if true { i = i + 1; i; } else { 0; });
                 """);
@@ -207,11 +207,11 @@ class ExecutionSemanticsTest {
     @Test
     void restoresTraversalAndControlFlowAfterCheckpointAndAwait() throws Exception {
         var code = """
-                let total = 0;
+                var total = 0;
                 for i in 1..=5 {
                     if i == 2 { continue; }
                     if i == 4 { break; }
-                    let n = 0;
+                    var n = 0;
                     while n < 3 {
                         n = n + 1;
                         if n == 1 { continue; }

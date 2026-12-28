@@ -57,6 +57,42 @@ class LspCodeActionMapperTest {
     }
 
     @Test
+    void changesOnlyTheResolvedDeclarationAndRejectsStaleEdits() {
+        var source = "let x = 1;\r\nif true { let x = 2; x = 3 }";
+        var document = new Document(URI, source, new JsonPrimitive(1));
+        var params = request(document.diagnostics().get(0).getAsJsonObject());
+        var actions = LspCodeActionMapper.toCodeActions(document, params);
+        assertEquals(1, actions.size());
+        var edit = actions.get(0).getAsJsonObject().getAsJsonObject("edit")
+                .getAsJsonArray("documentChanges").get(0).getAsJsonObject()
+                .getAsJsonArray("edits").get(0).getAsJsonObject();
+        assertEquals("var", edit.get("newText").getAsString());
+        assertEquals(new Gson().toJsonTree(Map.of("line", 1, "character", 10)), edit.getAsJsonObject("range").get("start"));
+        var newer = new Document(URI, source, new JsonPrimitive(2));
+        assertTrue(LspCodeActionMapper.toCodeActions(newer, params).isEmpty());
+    }
+
+    @Test
+    void unrelatedWarningsDoNotHideAValidBindingCorrection() {
+        var document = new Document(URI, "var unused = 0; let x = 1; x = 2; x", new JsonPrimitive(1));
+        var diagnostic = document.diagnostics().get(0).getAsJsonObject();
+        assertEquals("RL2026", diagnostic.get("code").getAsString());
+        assertEquals(1, LspCodeActionMapper.toCodeActions(document, request(diagnostic)).size());
+    }
+
+    @Test
+    void neverRewritesParametersIterationVariablesOrMismatchedAssignments() {
+        for (var source : List.of("fn f(n: Int) { n = 1 }", "for i in 0..3 { i = 1 }", "let x = 1; x = true")) {
+            var document = new Document(URI, source, new JsonPrimitive(1));
+            var diagnostics = document.diagnostics();
+            assertFalse(diagnostics.isEmpty(), source);
+            for (var diagnostic : diagnostics) {
+                assertTrue(LspCodeActionMapper.toCodeActions(document, request(diagnostic.getAsJsonObject())).isEmpty(), source);
+            }
+        }
+    }
+
+    @Test
     void honorsRequestedActionKinds() {
         var document = new Document(URI, SOURCE, new JsonPrimitive(1));
         var params = request(document.diagnostics().get(0).getAsJsonObject());

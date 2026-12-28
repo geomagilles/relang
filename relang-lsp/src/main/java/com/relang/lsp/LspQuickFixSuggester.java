@@ -1,11 +1,38 @@
 package com.relang.lsp;
 
 import com.relang.diagnostics.DiagnosticCodes;
+import com.relang.diagnostics.DiagnosticSeverity;
 import com.relang.diagnostics.ReLangDiagnostic;
+import com.relang.diagnostics.SourceRange;
 
 /** No guessing declarations, inserting values or discarding arguments. */
 final class LspQuickFixSuggester {
     private LspQuickFixSuggester() {}
+
+    record Fix(String title, SourceRange utf16Range, String replacement) {}
+
+    static Fix suggest(String uri, String source, ReLangDiagnostic diagnostic) {
+        if (canRemoveExtraSemicolon(uri, source, diagnostic)) {
+            return new Fix("Remove duplicate final semicolon", diagnostic.primaryRange().toUtf16(source.split("\\n", -1)), "");
+        }
+        if (!diagnostic.code().equals(DiagnosticCodes.TYPE_IMMUTABLE_BINDING) || diagnostic.fixes().size() != 1) {
+            return null;
+        }
+        var fix = diagnostic.fixes().getFirst();
+        if (fix.edits().size() != 1) return null;
+        var edit = fix.edits().getFirst();
+        // Keep CRs so the corrected document has the same line endings as the source.
+        var lines = source.split("\\n", -1);
+        var range = edit.range().toUtf16(lines);
+        if (!edit.newText().equals("var") || range.startLine() != range.endLine() || range.startLine() > lines.length
+                || range.endColumn() - range.startColumn() != 3) return null;
+        var line = lines[range.startLine() - 1];
+        if (!line.startsWith("let", range.startColumn())) return null;
+        lines[range.startLine() - 1] = line.substring(0, range.startColumn()) + edit.newText() + line.substring(range.endColumn());
+        if (ReLangDiagnosticsEngine.analyze(uri, String.join("\n", lines)).stream()
+                .anyMatch(issue -> issue.severity() == DiagnosticSeverity.ERROR)) return null;
+        return new Fix(fix.title(), range, edit.newText());
+    }
 
     static boolean canRemoveExtraSemicolon(String uri, String source, ReLangDiagnostic diagnostic) {
         if (!diagnostic.code().equals(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN)) return false;

@@ -10,7 +10,7 @@ let pi = 3.14;
 let sum = x + 5;
 
 // Reassignment
-let count = 0;
+var count = 0;
 count = count + 1;
 count = count + 1;
 
@@ -23,8 +23,8 @@ let c = a + b;
 let email = none;
 
 // Swap
-let p = 1;
-let q = 2;
+var p = 1;
+var q = 2;
 let tmp = p;
 p = q;
 q = tmp;

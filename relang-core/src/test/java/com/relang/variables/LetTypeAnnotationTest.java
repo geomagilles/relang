@@ -117,21 +117,21 @@ public class LetTypeAnnotationTest {
         @Test
         void numericSlotsRequireTheDeclaredType() {
             assertTypeError("let x: Float = 40 + 2; x;", "Cannot assign");
-            assertTypeError("let x: Float = 1.0; x = 1; x;", "Float");
+            assertTypeError("var x: Float = 1.0; x = 1; x;", "Float");
             assertTypeError("let xs: [Float] = [1.0, 2]; xs;", "Float");
             assertTypeError("type Box { n: Float } Box { n: 1 };", "Float");
         }
     }
 
     @Nested
-    @DisplayName("Annotated let with reassignment")
+    @DisplayName("Annotated var with reassignment")
     class AnnotatedReassignment {
 
         @Test
         @DisplayName("optional type allows reassignment to none then back to value")
         void testOptionalReassignment() {
             var src = """
-                let email: String? = "alice@test.com";
+                var email: String? = "alice@test.com";
                 email = none;
                 email;
             """;
@@ -143,7 +143,7 @@ public class LetTypeAnnotationTest {
         @DisplayName("optional type allows reassignment from none to value")
         void testOptionalReassignFromNone() {
             var src = """
-                let email: String? = none;
+                var email: String? = none;
                 email = "bob@test.com";
                 email;
             """;

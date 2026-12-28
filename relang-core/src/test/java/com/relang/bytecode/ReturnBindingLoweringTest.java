@@ -33,7 +33,7 @@ class ReturnBindingLoweringTest {
                 fn expression(): [Int] = await pending();
                 fn mixed(flag: Bool): [Int] { if flag { [1] } else { await pending() } }
                 fn declaration(): [Int] { let xs: [Int] = await pending(); }
-                fn assignment(): [Int] { let xs: [Int] = [1]; xs = await pending(); }
+                fn assignment(): [Int] { var xs: [Int] = [1]; xs = await pending(); }
                 """);
         assertEquals(1, bindingChecks(plan, "block"));
         assertEquals(1, bindingChecks(plan, "expression"));

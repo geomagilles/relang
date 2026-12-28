@@ -1,16 +1,16 @@
 fn pass(values: [Int]): [Int] = values;
 fn inferred(keep: Bool, item: Int = if keep { 3 } else { return []; }) {
-    let values = [];
+    var values = [];
     values = [item];
     if keep { return values; }
     []
 }
-let direct = [];
+var direct = [];
 direct = [1];
-let loopAssigned = [];
+var loopAssigned = [];
 let beforeLoop = loopAssigned;
 for i in 0..3 { loopAssigned = [i] }
-let reset = [];
+var reset = [];
 reset = [4];
 reset = [];
 checkpoint;

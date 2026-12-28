@@ -24,14 +24,14 @@ public final class BackendBenchmark {
                     sum(48);
                     """;
             case "loop" -> """
-                    let n = 0;
+                    var n = 0;
                     while (n < 5000) { n = n + 1; }
                     checkpoint;
                     now();
                     n;
                     """;
             case "range" -> """
-                    let total = 0;
+                    var total = 0;
                     for i in 0..5000 { total = total + i; }
                     checkpoint;
                     now();

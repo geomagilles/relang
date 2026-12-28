@@ -2,6 +2,7 @@ package com.relang.parser;
 
 import com.relang.diagnostics.DiagnosticCode;
 import com.relang.diagnostics.DiagnosticCodes;
+import com.relang.diagnostics.DiagnosticFix;
 import com.relang.diagnostics.DiagnosticNote;
 import com.relang.diagnostics.DiagnosticSeverity;
 import com.relang.diagnostics.ReLangDiagnostic;
@@ -22,8 +23,14 @@ public record TypeError(
         String help,
         List<DiagnosticNote> notes,
         String expected,
-        String actual
+        String actual,
+        List<DiagnosticFix> fixes
 ) {
+    public TypeError(String code, int line, int column, String message, String sourceSnippet, String help,
+                     List<DiagnosticNote> notes, String expected, String actual) {
+        this(code, line, column, message, sourceSnippet, help, notes, expected, actual, List.of());
+    }
+
     public TypeError(String code, int line, int column, String message, String sourceSnippet, String help,
                      List<DiagnosticNote> notes) {
         this(code, line, column, message, sourceSnippet, help, notes, null, null);
@@ -32,6 +39,7 @@ public record TypeError(
     public TypeError {
         code = Objects.requireNonNullElse(code, DiagnosticCodes.TYPE_GENERIC.value());
         message = Objects.requireNonNull(message, "message");
+        fixes = List.copyOf(fixes);
         notes = List.copyOf(Objects.requireNonNullElse(notes, List.of()));
     }
 
@@ -62,7 +70,7 @@ public record TypeError(
     public ReLangDiagnostic toDiagnostic() {
         var diagnosticCode = DiagnosticCodes.find(code).orElse(DiagnosticCodes.TYPE_GENERIC);
         return new ReLangDiagnostic(diagnosticCode, DiagnosticSeverity.ERROR, message,
-                SourceRange.fromSnippet(line, column, sourceSnippet), notes, help, List.of(), expected, actual);
+                SourceRange.fromSnippet(line, column, sourceSnippet), notes, help, fixes, expected, actual);
     }
 
     public String format() {

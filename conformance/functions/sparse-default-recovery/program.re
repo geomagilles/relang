@@ -4,7 +4,7 @@ fn sum(a: Int = pause(1), depth: Int, b: Int = pause(a + 1), tail: Int): Int {
     if depth == 0 { return value; }
     return value + sum(tail: 7, depth: 0);
 }
-let effects = 0;
+var effects = 0;
 let result = sum(
     tail: if true { effects = effects * 10 + 3; effects; } else { 0 },
     depth: pause(if true { effects = effects * 10 + 4; 1; } else { 0 })

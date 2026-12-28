@@ -31,7 +31,7 @@ fn deadBreak(): Int {
 }
 
 fn reachableBreak(): Int {
-    let count = 0;
+    var count = 0;
     while true {
         count = count + 1;
         match { if true { break } else { break } -> unit, _ -> unit }

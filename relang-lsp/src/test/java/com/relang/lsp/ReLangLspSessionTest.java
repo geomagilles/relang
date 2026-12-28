@@ -2,6 +2,7 @@ package com.relang.lsp;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.relang.diagnostics.CliDiagnosticRenderer;
@@ -43,6 +44,7 @@ class ReLangLspSessionTest {
             var caps = receive().getAsJsonObject("result").getAsJsonObject("capabilities");
             assertEquals(1, caps.getAsJsonObject("textDocumentSync").get("change").getAsInt());
             assertTrue(caps.get("codeActionProvider").getAsBoolean());
+            assertTrue(caps.get("hoverProvider").getAsBoolean());
             send("initialized", null, Map.of());
             send("textDocument/didOpen", null, Map.of("textDocument",
                     Map.of("uri", URI, "version", 1, "languageId", "relang", "text", "let n = 1")));
@@ -166,6 +168,8 @@ class ReLangLspSessionTest {
             assertEquals(1, errors.size());
             assertEquals("RL2001", errors.getFirst().get("code").getAsString());
 
+            checkBindings(prefix);
+
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -174,6 +178,59 @@ class ReLangLspSessionTest {
             send("exit", null, Map.of());
             server.get(5, TimeUnit.SECONDS);
         }
+    }
+
+    private void checkBindings(String prefix) throws IOException {
+        var source = prefix + Files.readString(Path.of("../relang-textmate/test/bindings.re")).strip();
+        var keyword = source.indexOf("var");
+        var name = source.indexOf("count");
+        var write = source.indexOf("count", name + 1);
+        change(28, "var count = ");
+        assertTrue(diagnostics(28).getFirst().get("code").getAsString().startsWith("RL1"));
+        assertTrue(hover(4).isJsonNull());
+
+        change(29, source.replace("var", "let"));
+        var immutable = diagnostics(29).getFirst();
+        assertEquals("RL2026", immutable.get("code").getAsString());
+        assertEquals(range(0, write, 5), immutable.get("range"));
+        var related = immutable.getAsJsonArray("relatedInformation").get(0).getAsJsonObject();
+        assertEquals(range(0, name, 5), related.getAsJsonObject("location").get("range"));
+        var actions = actions(immutable);
+        assertEquals(1, actions.size());
+        var action = actions.get(0).getAsJsonObject();
+        assertEquals("Change 'let' to 'var'", action.get("title").getAsString());
+        var changes = action.getAsJsonObject("edit").getAsJsonArray("documentChanges");
+        assertEquals(1, changes.size());
+        var change = changes.get(0).getAsJsonObject();
+        assertEquals(GSON.toJsonTree(Map.of("uri", URI, "version", 29)), change.get("textDocument"));
+        var edits = change.getAsJsonArray("edits");
+        assertEquals(1, edits.size());
+        assertEquals(GSON.toJsonTree(Map.of("range", range(0, keyword, 3), "newText", "var")), edits.get(0));
+
+        change(30, source);
+        assertTrue(diagnostics(30).isEmpty());
+        assertTrue(actions(immutable).isEmpty());
+        var count = hover(name + 1).getAsJsonObject();
+        assertEquals(range(0, name, 5), count.get("range"));
+        assertEquals("var count: Int", count.getAsJsonObject("contents").get("value").getAsString());
+        assertEquals("let step: Int", hover(source.indexOf("step")).getAsJsonObject()
+                .getAsJsonObject("contents").get("value").getAsString());
+        assertTrue(hover(name + 5).isJsonNull());
+
+        change(31, source.substring(0, write));
+        var warning = diagnostics(31).getFirst();
+        assertEquals("RL2027", warning.get("code").getAsString());
+        assertEquals(2, warning.get("severity").getAsInt());
+        assertEquals(range(0, name, 5), warning.get("range"));
+        assertTrue(actions(warning).isEmpty());
+        change(32, source);
+        assertTrue(diagnostics(32).isEmpty());
+    }
+
+    private JsonElement hover(int column) throws IOException {
+        send("textDocument/hover", 4, Map.of("textDocument", Map.of("uri", URI),
+                "position", Map.of("line", 0, "character", column)));
+        return receive().get("result");
     }
 
     private JsonArray actions(JsonObject diagnostic) throws IOException {

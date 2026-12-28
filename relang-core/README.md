@@ -45,6 +45,24 @@ bin=./relang-core/build/install/relang-core/bin/relang-core
 
 Run `"$bin"` without a file for the REPL. See the [CLI reference](../relang-docs/topics/reference-cli.md).
 
+### Local bindings across a checkpoint
+
+Use `var` for a local that receives a new value and `let` for a fixed
+binding. A restored worker continues with the last assigned value.
+The first increment below runs once, before the pause.
+
+```relang
+var count = 40;
+count = count + 1;
+checkpoint;
+count = count + 1;
+count
+// After resume: 42
+```
+
+See [local bindings](../relang-docs/topics/reference-language-syntax.md#local-bindings)
+for the scope and type rules.
+
 ### Debugging a program
 
 The launcher prints a Chrome DevTools URL when you pass `--inspect`. Open the URL

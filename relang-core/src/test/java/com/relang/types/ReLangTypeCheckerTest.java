@@ -525,7 +525,7 @@ public class ReLangTypeCheckerTest {
         void testReassignIntToString() {
             var src = """
                         fn f(): Int {
-                            let x = 1;
+                            var x = 1;
                             x = "hello";
                             return x;
                         }
@@ -537,14 +537,14 @@ public class ReLangTypeCheckerTest {
         @Test
         @DisplayName("reassign to same type is ok")
         void testReassignSameType() {
-            assertEval("let x = 1; x = 2; x;", 2);
+            assertEval("var x = 1; x = 2; x;", 2);
         }
 
         @Test
         @DisplayName("optional accepts reassignment to none")
         void testReassignToNone() {
             var src = """
-                        let x: Int? = 42;
+                        var x: Int? = 42;
                         x = none;
                         x;
                     """;
@@ -566,7 +566,7 @@ public class ReLangTypeCheckerTest {
         void testBoolBounds() {
             var src = """
                         fn f(a: Bool, b: Bool): Int {
-                            let sum = 0;
+                            var sum = 0;
                             for i in a..b { sum = sum + i; }
                             return sum;
                         }
@@ -580,7 +580,7 @@ public class ReLangTypeCheckerTest {
         void testStringBounds() {
             var src = """
                         fn f(a: String, b: String): Int {
-                            let sum = 0;
+                            var sum = 0;
                             for i in a..b { sum = sum + i; }
                             return sum;
                         }
@@ -593,7 +593,7 @@ public class ReLangTypeCheckerTest {
         @DisplayName("Int bounds in for-range is valid")
         void testIntBounds() {
             var src = """
-                        let sum = 0;
+                        var sum = 0;
                         for i in 0..5 { sum = sum + i; }
                         sum;
                     """;
@@ -759,7 +759,7 @@ public class ReLangTypeCheckerTest {
         @DisplayName("for-range with Int bounds")
         void testForRange() {
             var src = """
-                        let sum = 0;
+                        var sum = 0;
                         for i in 1..=5 { sum = sum + i; }
                         sum;
                     """;
@@ -770,7 +770,7 @@ public class ReLangTypeCheckerTest {
         @DisplayName("break and continue in loops")
         void testBreakContinue() {
             var src = """
-                        let sum = 0;
+                        var sum = 0;
                         for i in 0..10 {
                             if i == 5 { break; }
                             sum = sum + i;
@@ -975,7 +975,7 @@ public class ReLangTypeCheckerTest {
         void testReassignBoolToInt() {
             var src = """
                         fn f(): Int {
-                            let x = true;
+                            var x = true;
                             x = 42;
                             return x;
                         }
@@ -987,13 +987,13 @@ public class ReLangTypeCheckerTest {
         @Test
         @DisplayName("Cannot reassign none variable to Int")
         void testReassignNoneToInt() {
-            assertTypeError("let x = none; x = 42; x;", "Cannot assign Int to variable of type None");
+            assertTypeError("var x = none; x = 42; x;", "Cannot assign Int to variable of type None");
         }
 
         @Test
         @DisplayName("Cannot reassign String variable to Int")
         void testReassignStringToInt() {
-            assertTypeError("let x = \"hello\"; x = 42; x;", "Cannot assign Int to variable of type String");
+            assertTypeError("var x = \"hello\"; x = 42; x;", "Cannot assign Int to variable of type String");
         }
 
         @Test
@@ -1001,7 +1001,7 @@ public class ReLangTypeCheckerTest {
         void testReassignIntToStringInFunction() {
             var src = """
                         fn f(): String {
-                            let x = 1;
+                            var x = 1;
                             x = "hello";
                             return x;
                         }

@@ -42,6 +42,19 @@ class ReLangEditorTest : BasePlatformTestCase() {
         }
     }
 
+    fun testBindingScopesAfterChangingTheDeclaration() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/bindings.re").readText().trim()
+        val keyword = source.indexOf("var")
+        myFixture.configureByText("bindings.re", source.replace("var", "<selection>let</selection>"))
+        assertScope(keyword, "let", "keyword.declaration")
+        myFixture.type("var")
+        myFixture.checkResult(source)
+        assertScope(0, "let", "keyword.declaration")
+        assertScope(keyword, "var", "keyword.declaration")
+        assertScope(source.indexOf("count"), "count", "variable.other")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testFunctionDefaultAndNamedArgumentScopes() {
         val source = "fn add(a: Int = 1, b: Int): Int = a + b;\nadd(b: 2)"
         myFixture.configureByText("defaults.re", source)

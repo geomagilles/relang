@@ -45,6 +45,25 @@ relang hello.re
 relang
 ```
 
+### Local bindings
+
+Use `let` for immutable bindings and `var` for locals you reassign.
+Parameters and loop variables are immutable. To update a copy, declare
+a separate local.
+
+```relang
+fn next(previous: Int): Int {
+    var count = previous;
+    count = count + 1;
+    count
+}
+next(41)
+// Result: 42
+```
+
+See [local bindings](relang-docs/topics/reference-language-syntax.md#local-bindings)
+for shadowing and the warning for a `var` that is never reassigned.
+
 ### Upgrading scripts
 
 Keep quoted strings on one line. Replace physical line breaks with `\n` or `\r\n`.
@@ -115,12 +134,12 @@ for defaults, call order and warnings on repeated positional types.
 Replacing a condition with `true` or `false` can narrow the inferred type of
 an `if` or `match` result. If you copy that value or return it from a function,
 a later assignment that used to work can now fail with `RL2001`. For example,
-`let count = initialCount()` below would infer `Int`. Declare `count` as `Int?`
+`var count = initialCount()` below would infer `Int`. Declare `count` as `Int?`
 so it can also hold `none`.
 
 ```relang
 fn initialCount() = if true { 1 } else { none }
-let count: Int? = initialCount();
+var count: Int? = initialCount();
 count = none;
 "$count"
 // Result: none

@@ -162,27 +162,27 @@ public class BoolConditionTest {
         @Test
         @DisplayName("while (true) with break works")
         void testWhileTrue() {
-            assertEval("let i = 0; while true { i = i + 1; if i == 3 { break; } } i;", 3);
+            assertEval("var i = 0; while true { i = i + 1; if i == 3 { break; } } i;", 3);
         }
 
         @Test
         @DisplayName("while (false) never executes")
         void testWhileFalse() {
-            assertEval("let i = 0; while false { i = 99; } i;", 0);
+            assertEval("var i = 0; while false { i = 99; } i;", 0);
         }
 
         @Test
         @DisplayName("while with comparison works")
         void testWhileComparison() {
-            assertEval("let i = 0; while (i < 5) { i = i + 1; } i;", 5);
+            assertEval("var i = 0; while (i < 5) { i = i + 1; } i;", 5);
         }
 
         @Test
         @DisplayName("while with Bool variable works")
         void testWhileBoolVar() {
             var src = """
-                        let flag = true
-                        let count = 0
+                        var flag = true
+                        var count = 0
                         while flag {
                             count = count + 1
                             if count == 3 { flag = false }

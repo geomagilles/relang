@@ -18,7 +18,7 @@ class ScalarTypeTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "let n: Int = none; n as Float",
-            "let n = 1; n = none;",
+            "var n = 1; n = none;",
             "let n: Int | String = none;",
             "let n: [[Int]] = [[1, none]];",
             "let a: [Int] = [none, await resolved(1)]; a",
@@ -50,7 +50,7 @@ class ScalarTypeTest {
     @ValueSource(strings = {
             "let n: Int | None = none;",
             "let n: Int? | String = none;",
-            "let n: Int? = 1; n = none; match n { none -> 0, _ -> 1 }",
+            "var n: Int? = 1; n = none; match n { none -> 0, _ -> 1 }",
             "let values: [Int?] = [none, 1, none];",
             "let a: [Int?] = [none, await resolved(1), 2, none]; a",
             "let p: [Int & Int?] = [1 & none, 2 & 3]; p",
@@ -69,7 +69,7 @@ class ScalarTypeTest {
             "type Box { n: Int } let b = Box { n: 1 }; b.n as Float",
             "fn f(n: Int? = none): Int? { return n; } f(none);",
             "type Box { n: Int? } Box { n: none }",
-            "let n = 1; n = n + 1; n as Float",
+            "var n = 1; n = n + 1; n as Float",
             "fn f(n: Int = 3): Float = (n * 2) as Float; f(); f(4)",
             "let x = if true { 1 } else { 2 }; x as Float",
             "let x = 1; if true { let x = true; x; } x as Float"
@@ -84,7 +84,7 @@ class ScalarTypeTest {
             "let n: Int? = 2; n as Float",
             "type Box { n: Int } Box { n: await pending() }.n as Float",
             "let n: Int = await pending(); n as Float",
-            "let n = 1; n = await pending(); n as Float",
+            "var n = 1; n = await pending(); n as Float",
             "fn f(n: Int) = n as Float; f(await pending())",
             "fn f(n: Int = await pending()) = n as Float; f()",
             "fn f(n: Int) = n as Float; fn g(m: Int) = f(m); g(await pending())"
@@ -100,7 +100,7 @@ class ScalarTypeTest {
             "[1, f()].any { it as Float == 2.0 }",
             "(match 1 { 1 -> 2, _ -> f() }) as Float",
             "let n = f(); (n + 1) as Float",
-            "let n = 0; while false { n as Float; n = f(); }"
+            "var n = 0; while false { n as Float; n = f(); }"
     })
     void rejectsFalseReturnTypeBeforeCheckingItsUseInAConversion(String use) {
         var source = "fn f(): Int { true } " + use;

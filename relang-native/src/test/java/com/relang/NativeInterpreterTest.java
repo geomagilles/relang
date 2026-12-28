@@ -286,8 +286,8 @@ public class NativeInterpreterTest {
     void testWhileLoop(@TempDir Path tempDir) throws Exception {
         var program = tempDir.resolve("loop.re");
         Files.writeString(program, """
-                let sum = 0;
-                let i = 1;
+                var sum = 0;
+                var i = 1;
                 while (i < 6) {
                     sum = sum + i;
                     i = i + 1;
@@ -307,7 +307,7 @@ public class NativeInterpreterTest {
         var program = tempDir.resolve("conditional.re");
         Files.writeString(program, """
                 let x = 10;
-                let result = 0;
+                var result = 0;
                 if (x < 5) {
                     result = 1;
                 } else {

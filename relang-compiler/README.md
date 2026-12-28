@@ -172,7 +172,7 @@ The `EmbeddedRunner` class is compiled into every output executable. At runtime 
 ```
 // counter.re
 fn count() {
-    x = 0;
+    var x = 0;
     while (x < 5) {
         x = x + 1;
         checkpoint;

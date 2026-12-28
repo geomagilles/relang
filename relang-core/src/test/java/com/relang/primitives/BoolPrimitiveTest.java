@@ -278,8 +278,8 @@ public class BoolPrimitiveTest {
         @DisplayName("bool expression in while")
         void testWhileCondition() {
             var src = """
-                let flag = true;
-                let count = 0;
+                var flag = true;
+                var count = 0;
                 while flag {
                     count = count + 1;
                     if count == 3 { flag = false; }

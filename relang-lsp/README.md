@@ -38,7 +38,13 @@ Connecting an external LSP client there requires separate setup.
 - For `let n = 1;;`, the server can remove the duplicate final semicolon if
   the resulting document passes analysis. The edit uses versioned
   `documentChanges`. Clients must check the version before applying the edit.
-- Completion, hover, definitions and document symbols are unavailable.
+- For `let n = 1; n = 2;`, `RL2026` flags the write. The server can offer
+  a versioned edit that replaces the declaration keyword with `var` if
+  the corrected document passes analysis. Parameters and loop variables
+  stay immutable. A `var` with no later assignment produces warning `RL2027`.
+- Hover over a local declaration name in a valid document to see its
+  binding kind and type, for example `var count: Int`.
+- Completion, definitions and document symbols are unavailable.
 
 ## Testing the LSP
 

@@ -27,7 +27,7 @@ class LocatedDiagnosticTest {
             "type R { a: Int } R { a: if true { none } else { 1 } } | Field 'a': expected Int but got None",
             "fn f(c: Bool): Int = if c { none } else { 1 }; | Return type mismatch: expected Int but got None",
             "let n: Int = match 1 { 0 -> none, _ -> 1 }; | Cannot assign None to variable of declared type Int",
-            "let n = 1; n = if true { none } else { 1 }; | Cannot assign None to variable of type Int",
+            "var n = 1; n = if true { none } else { 1 }; | Cannot assign None to variable of type Int",
             "fn f(a: Int = if true { none } else { 1 }): Int = a; | Cannot assign None to variable of declared type Int",
             "let x: [Int] = [if true { none } else { 1 }]; | Cannot assign None to component of type Int",
             "let p: Int & Bool = none & true; | Cannot assign None to component of type Int"

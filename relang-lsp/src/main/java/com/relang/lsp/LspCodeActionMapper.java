@@ -5,6 +5,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.relang.diagnostics.DiagnosticSeverity;
 import com.relang.diagnostics.ReLangDiagnostic;
 
 import java.util.List;
@@ -22,7 +23,7 @@ final class LspCodeActionMapper {
             this(uri, text, readInteger(version), UUID.randomUUID().toString());
         }
 
-        private static Integer readInteger(JsonElement value) {
+        static Integer readInteger(JsonElement value) {
             if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) return null;
             try {
                 return Integer.valueOf(value.getAsString());
@@ -67,21 +68,21 @@ final class LspCodeActionMapper {
             return result;
         }
 
-        var diagnostics = ReLangDiagnosticsEngine.analyze(document.uri(), document.text());
+        var diagnostics = ReLangDiagnosticsEngine.analyze(document.uri(), document.text()).stream()
+                .filter(diagnostic -> diagnostic.severity() == DiagnosticSeverity.ERROR).toList();
         if (diagnostics.size() != 1) return result;
         var diagnostic = diagnostics.getFirst();
         var current = document.map(diagnostic);
         var location = current.getAsJsonObject("range");
-        if (!supplied.contains(current) || !overlaps(range, location)
-                || !LspQuickFixSuggester.canRemoveExtraSemicolon(document.uri(), document.text(), diagnostic)) {
-            return result;
-        }
+        if (!supplied.contains(current) || !overlaps(range, location)) return result;
+        var fix = LspQuickFixSuggester.suggest(document.uri(), document.text(), diagnostic);
+        if (fix == null) return result;
 
         var identifier = Map.of("uri", document.uri(), "version", document.version());
-        var edits = List.of(Map.of("range", location, "newText", ""));
+        var edits = List.of(Map.of("range", LspDiagnosticMapper.toRange(fix.utf16Range()), "newText", fix.replacement()));
         var changes = List.of(Map.of("textDocument", identifier, "edits", edits));
         result.add(GSON.toJsonTree(Map.of(
-                "title", "Remove duplicate final semicolon",
+                "title", fix.title(),
                 "kind", "quickfix",
                 "edit", Map.of("documentChanges", changes),
                 "diagnostics", List.of(current))));

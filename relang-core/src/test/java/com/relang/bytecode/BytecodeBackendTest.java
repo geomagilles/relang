@@ -17,7 +17,7 @@ class BytecodeBackendTest {
     @Test
     void restoresDynamicValuesCopiedInsideNestedLoops() {
         var source = Source.create("relang", """
-                let result: Int | String = 0;
+                var result: Int | String = 0;
                 for i in 0..1 {
                     while true {
                         let value: Int | String = await resolved("dynamic");
@@ -58,7 +58,7 @@ class BytecodeBackendTest {
     void resumesWithDeclarationAndAssignmentBlockResults() {
         var source = Source.create("relang", """
                 let value = if true { let n = 1; } else { let n = 2; };
-                let x = 0;
+                var x = 0;
                 let other = if true { x = 3; } else { x = 4; };
                 checkpoint;
                 value + other;
@@ -215,7 +215,7 @@ class BytecodeBackendTest {
                     return n + sum(n - 1);
                 }
                 fn twice(x: Int) { return x * 2; }
-                let total: Int = 0;
+                var total: Int = 0;
                 for i in 1..=3 { total = total + sum(i); }
                 twice(await resolved(total)) + await resolved(22);
                 """;
@@ -250,7 +250,7 @@ class BytecodeBackendTest {
     @Test
     void stopsAnInclusiveRangeAtTheLargestInteger() {
         var source = """
-                let count = 0;
+                var count = 0;
                 for i in 9223372036854775807..=9223372036854775807 {
                     if i < 0 { return 0; }
                     count = count + 1;

@@ -78,7 +78,7 @@ public class VariableScopeTest {
         @DisplayName("variable declared in if block modifies outer scope")
         void testIfBlockModifiesOuter() {
             var src = """
-                let x = 0;
+                var x = 0;
                 if true {
                     x = 42;
                 }
@@ -91,8 +91,8 @@ public class VariableScopeTest {
         @DisplayName("variable declared in while block modifies outer scope")
         void testWhileBlockModifiesOuter() {
             var src = """
-                let sum = 0;
-                let i = 0;
+                var sum = 0;
+                var i = 0;
                 while i < 3 {
                     sum = sum + i;
                     i = i + 1;
@@ -106,7 +106,7 @@ public class VariableScopeTest {
         @DisplayName("variable declared in for block modifies outer scope")
         void testForBlockModifiesOuter() {
             var src = """
-                let sum = 0;
+                var sum = 0;
                 for i in 0..3 {
                     sum = sum + i;
                 }

@@ -396,8 +396,8 @@ public class IntPrimitiveTest {
         @DisplayName("Int in while loop")
         void testWhileLoop() {
             var src = """
-                let i = 0;
-                let sum = 0;
+                var i = 0;
+                var sum = 0;
                 while i < 5 {
                     sum = sum + i;
                     i = i + 1;
@@ -411,7 +411,7 @@ public class IntPrimitiveTest {
         @DisplayName("Int in for range")
         void testForRange() {
             var src = """
-                let sum = 0;
+                var sum = 0;
                 for i in 1..=10 {
                     sum = sum + i;
                 }

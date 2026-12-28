@@ -273,11 +273,26 @@ class DurableWorkerTest {
         assertTrue(b.cancellationRequested());
     }
 
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresMutableSlotsAcrossShadowing(String format) throws Exception {
+        var source = Files.readString(Path.of("../conformance/durability/mutable-slots/program.re"));
+        var host = worker(source, format);
+        for (int i = 0; i < 2; i++) {
+            var state = host.run(i == 0 ? null : host.load()).state();
+            assertFalse(state.closed());
+            assertEquals("CHECKPOINT", state.header().getLifecycle());
+            assertTrue(state.getAwaitableTable().getAll().isEmpty());
+        }
+        var done = host.run(host.load()).state();
+        assertTrue(done.closed());
+        assertEquals(12L, done.terminalResult());
+    }
+
     @Test
     void restoresDynamicAssignmentAcrossLoopBackEdge() throws Exception {
         var host = worker("""
-                let n: Int | String = 0;
-                let i = 0;
+                var n: Int | String = 0;
+                var i = 0;
                 while i < 2 {
                     checkpoint;
                     n = await resolved("s");
@@ -612,9 +627,9 @@ class DurableWorkerTest {
     void rejectsShapeInspectionOnErasedOrReassignedBindings() {
         for (var code : List.of(
                 "fn id(t: *Timestamp): String = t.id;",
-                "let t = timer(1s); let id = t.id; t = timer(2s);",
+                "var t = timer(1s); let id = t.id; t = timer(2s);",
                 "let r: *Timestamp = timer(1s) or timer(2s); r.awaitables();",
-                "let r = timer(1s) or timer(2s); r = timer(3s); r.awaitables();")) {
+                "var r = timer(1s) or timer(2s); r = timer(3s); r.awaitables();")) {
             try (var context = Context.newBuilder("relang").build()) {
                 var error = assertThrows(PolyglotException.class, () -> context.eval("relang", code), code);
                 assertTrue(error.getMessage().contains("RL20"), error.getMessage());

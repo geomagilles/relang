@@ -275,6 +275,14 @@ final class TypeDiagnostics {
         );
     }
 
+    static Spec immutableBinding(String name, boolean loop) {
+        return new Spec(
+                DiagnosticCodes.TYPE_IMMUTABLE_BINDING,
+                loop ? "Cannot reassign loop variable '" + name + "'" : "Cannot reassign immutable binding '" + name + "'",
+                loop ? "Declare a separate mutable local with `var`." : "Use `var` to declare a mutable binding."
+        );
+    }
+
     static Spec assignmentMismatch(ReLangType expected, ReLangType actual) {
         return new Spec(
                 DiagnosticCodes.TYPE_MISMATCH,

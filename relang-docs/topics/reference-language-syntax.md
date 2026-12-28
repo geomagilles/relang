@@ -16,7 +16,51 @@ scale(x: 21)
 // Result: 42
 ```
 
-Use `let` for a binding and `=` to update it.
+## Local bindings
+
+Declare a name with `let` to keep its value fixed or with `var` to allow
+reassignment. Both declarations require an initializer. An assignment
+must match the declared or inferred type. For example, a `Float` variable
+accepts `2.0` or `2 as Float`. Assigning `2` produces `RL2001`.
+
+```relang
+var price: Float = 1.5;
+price = 2 as Float;
+price
+// Result: 2.0
+```
+
+An assignment updates the nearest binding of that name. A declaration
+in an inner block shadows the outer binding for the rest of the block.
+Here the inner `count` starts with the outer value. Only the copy changes.
+
+```relang
+let count = 10;
+let updated = if true {
+    var count = count;
+    count = count + 1;
+    count
+} else { 0 };
+"$count, $updated"
+// Result: 10, 11
+```
+
+Reassigning a `let` or a `for` iteration variable produces `RL2026`.
+Function parameters are also immutable. Assigning to one produces
+`RL2012`. To accumulate a result, declare a `var` outside the loop as in
+[operators and control flow](#operators-and-control-flow).
+
+```relang
+let count = 1;
+count = 2;
+// Error: RL2026
+```
+
+If no assignment targets a `var` after its declaration, the compiler
+warns with `RL2027` and execution can continue. Replace `var` with `let`
+in that case. An assignment in a conditional branch counts even when
+that branch does not run. A write to a shadowing variable counts only
+for that inner variable.
 
 ## Functions and arguments
 
@@ -309,7 +353,7 @@ Use `if` and `else` to select a branch. Loops support `while`, `for`,
 `break` and `continue`. A range excludes the upper bound with `..` and includes it with `..=`.
 
 ```relang
-let total = 0;
+var total = 0;
 for i in 1..=4 {
     total = total + i;
 }
