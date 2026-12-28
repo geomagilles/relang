@@ -42,19 +42,19 @@ items.isEmpty()
 ```relang statements
 let first = items[0]
 let last = items[-1]
-let maybeFirst = items[0]?
+let maybeFirst = items?[0]
 ```
 
-Indices start at zero. Negative indices count from the end. `items[i]` panics when the index is outside the list. Use `items[i]?` to get `none` instead. Slices follow the same rule.
+Indices start at zero. Negative indices count from the end. `items[i]` panics when the index is outside the list. Use `items?[i]` to get `none` instead. Slices follow the same rule.
 
 ```relang statements
 let items = [10, 20, 30]
-let last = items[-1]?         // 30
-let missing = items[3]?       // none
-let subset = items[1..10]?    // none
+let last = items?[-1]         // 30
+let missing = items?[3]       // none
+let subset = items?[1..10]    // none
 ```
 
-The safe forms accept an optional list, index or bound and evaluate every operand. `items[i]?.name` is a strict index followed by optional navigation. Write `(items[i]?)?.name` for a safe index.
+For `items?[i]` and `items?[a..b]`, an absent list skips the selector entirely. On a present list evaluate the supplied expressions once from left to right, including the upper bound when the lower bound is `none`. An absent supplied operand yields `none`. Omission in `items?[..b]` or `items?[a..]` uses the ordinary slice default. In `items[i]?.name` the index is strict. Use `items?[i]?.name` for two optional steps.
 
 ### 3.3 Immutable construction
 
@@ -259,19 +259,23 @@ Without an expected map type, an object literal with string keys constructs `Jso
 
 ### 9.2 Lookup and update
 
-For `m: Map<K, V>`, `m[k]` requires a key of type `K` and returns `V?`. Missing keys return `none`. If `V` is optional, a missing key and a stored `none` both read as `none`. The operation `m.put(k, v)` returns a new map with the key inserted or replaced, and accepts a computed key.
+For `m: Map<K, V>`, `m[k]` requires a key of type `K` and returns `V?`. `m?[k]` also accepts `Map<K, V>?` and `K?`. An absent map skips the key expression. An absent key in optional access and a missing key in either form yield `none`. If `V` is optional, a missing key and a stored `none` both read as `none`. The operation `m.put(k, v)` returns a new map with the key inserted or replaced, and accepts a computed key.
 
 ```relang statements
 let counts: Map<String, Int> = { "pending": 2 }
 let old: Int? = counts["done"]          // none
 let updated = counts.put("done", 1)
 let done: Int? = updated["done"]       // 1
+let key: String? = none
+let selected: Int? = counts?[key]      // none
 let original: Int? = counts["done"]    // none
 ```
 
 [Map equality](relang-equality-proposal.md#52-maps) compares key sets and corresponding values, independently of insertion order.
 
 ## 10. Durability
+
+If a selector suspends, save the receiver, any completed lower bound and the continuation within the selector. Restore these before continuing in a fresh process. Never issue a command for a skipped selector or reissue a committed command on resume.
 
 Checkpoints preserve lists, maps and the positions of active loops. For an active collection operation, also save its input, current index, continuation within the invocation and partial results, including accumulators or cached sort keys. If `audit.record` above returns a handle without suspending, all three commands stay queued until the next suspension or successful closure. Recovery reuses committed requests and completed keys. Local computation since the last checkpoint may repeat.
 

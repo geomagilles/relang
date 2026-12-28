@@ -180,7 +180,7 @@ intent to the inferred type, observable behavior and any surprising outcome.
 Reuse examples across sections to avoid repetition.
 
 1. Calculate an optional price, index a list and cast a payload. Compare
-   `items[i]?.name` with `(items[i]?)?.name`. Include an effectful right operand.
+   `items[i]?.name` with `items?[i]?.name`. Contrast a skipped index on an absent list with an effectful right operand of `+?`.
 2. Refactor an inline fallible helper into a spawned child. Compare `!T` with
    `T | Failure`. Trace `catch return`, a fallback expression, a handler block,
    postfix `!`, an ignored result and a child panic through the caller's

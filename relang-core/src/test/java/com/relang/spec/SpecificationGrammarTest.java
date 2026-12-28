@@ -270,11 +270,14 @@ class SpecificationGrammarTest {
     }
 
     @Test
-    void separateSafeIndexFromOptionalNavigation() {
+    void groupNavigationStepsInSourceOrder() {
         assertEquals(List.of("[i]", "?.name"), suffixes("items[i]?.name"));
-        assertEquals(List.of("[i]?"), suffixes("items[i]?"));
-        assertEquals(List.of("[1..10]?"), suffixes("items[1..10]?"));
-        assertEquals(List.of("[i]?", "?.name"), suffixes("(items[i]?)?.name"));
+        assertEquals(List.of("?[i]", "?.name"), suffixes("items?[i]?.name"));
+        assertEquals(List.of("?[i]", "?[j]"), suffixes("matrix?[i]?[j]"));
+        assertEquals(List.of("?[key]"), suffixes("prices?[key] ?? 0"));
+        for (var slice : List.of("?[1..10]", "?[1..=10]", "?[..3]", "?[2..]")) {
+            assertEquals(List.of(slice), suffixes("items" + slice));
+        }
         assertEquals(List.of("[i]"), suffixes("items[i]??0"));
     }
 
@@ -343,7 +346,8 @@ class SpecificationGrammarTest {
 
     @Test
     void rejectRemovedAndUnsupportedForms() {
-        for (var body : List.of("data as! User", "compute()?", "a ?+ b", "items?[0]", "data ?as User")) {
+        for (var body : List.of("data as! User", "compute()?", "a ?+ b", "items[0]?", "items? [0]",
+                "items\n?[0]", "data ?as User")) {
             checkSyntax("fn bad() = " + body, "reject");
         }
         checkSyntax("var count = 0\ncount = count + 1", "statements");

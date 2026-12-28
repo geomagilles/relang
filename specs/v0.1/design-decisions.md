@@ -22,7 +22,7 @@ Immutable metadata uses fields and status reads use methods (10.4).
 | Topic | Decision records |
 |---|---|
 | [1 and 2. Bindings and suspension](#1-and-2-bindings-and-suspension) | [1](#adr-1--make-reassignment-visible) · [2](#adr-2--infer-suspension-across-calls) |
-| [3. Failures and panics](#3-failures-and-panics) | [3a](#adr-3a--separate-propagation-from-optional-unwrapping) · [3b](#adr-3b--include-recoverable-failures-in-function-return-types) · [3b.1](#adr-3b1--use-prefix-notation-for-fallible-types) · [3b.2](#adr-3b2--handle-failures-locally-with-catch) · [3b.3](#adr-3b3--propagate-failures-with-catch-return) · [3b.4](#adr-3b4--preserve-early-return-across-wait-and-await) · [3c.1](#adr-3c1--distinguish-an-operation-failure-from-a-local-panic) · [3c.2](#adr-3c2--use-strict-operations-by-default) · [3c.2.1](#adr-3c21--attach-optionality-to-a-specific-operation) · [3c.2.2](#adr-3c22--accept-optional-operands-and-evaluate-eagerly) · [3c.2.3](#adr-3c23--use-suffixes-on-operators-and-closing-brackets) · [3c.2.4](#adr-3c24--pair-strict-and-optional-casts) · [3c.2.5](#adr-3c25--keep-panic-implicit-in-v01) · [3c.2.6](#adr-3c26--preserve-optional-member-navigation) · [3c.3](#adr-3c3--defer-repair-after-a-panic) · [3c.4](#adr-3c4--represent-a-child-panic-as-functionpanicked) · [3c.5](#adr-3c5--make-all-four-terminal-states-final-immediately) |
+| [3. Failures and panics](#3-failures-and-panics) | [3a](#adr-3a--separate-propagation-from-optional-unwrapping) · [3b](#adr-3b--include-recoverable-failures-in-function-return-types) · [3b.1](#adr-3b1--use-prefix-notation-for-fallible-types) · [3b.2](#adr-3b2--handle-failures-locally-with-catch) · [3b.3](#adr-3b3--propagate-failures-with-catch-return) · [3b.4](#adr-3b4--preserve-early-return-across-wait-and-await) · [3c.1](#adr-3c1--distinguish-an-operation-failure-from-a-local-panic) · [3c.2](#adr-3c2--use-strict-operations-by-default) · [3c.2.1](#adr-3c21--attach-optionality-to-a-specific-operation) · [3c.2.2](#adr-3c22--evaluate-optional-arithmetic-eagerly) · [3c.2.3](#adr-3c23--mark-optional-access-at-the-opening-bracket) · [3c.2.4](#adr-3c24--pair-strict-and-optional-casts) · [3c.2.5](#adr-3c25--keep-panic-implicit-in-v01) · [3c.2.6](#adr-3c26--compose-optional-navigation-steps) · [3c.3](#adr-3c3--defer-repair-after-a-panic) · [3c.4](#adr-3c4--represent-a-child-panic-as-functionpanicked) · [3c.5](#adr-3c5--make-all-four-terminal-states-final-immediately) |
 | [4. Coordination](#4-coordination) | [4.1](#adr-41--retain-infix-composition-and-use-ordinary-control-flow-for-selection) · [4.2](#adr-42--select-original-handles-and-compare-logical-identities) · [4.3](#adr-43--guarantee-the-count-or-return-none) · [4.4](#adr-44--separate-selection-from-cancellation) · [4.5](#adr-45--remove-implicit-cancellation-from-compositions) · [4.6](#adr-46--cancel-reachable-primitive-work-through-a-composite) · [4.7](#adr-47--deduplicate-by-logical-identity) · [4.8](#adr-48--preserve-durable-completion-order-and-consistent-prefixes) · [4.9](#adr-49--reevaluate-unaccepted-candidates-on-each-event) · [4.9a](#adr-49a--infer-purity-without-a-function-type-modifier) · [4.10](#adr-410--type-awaitables-by-result-and-source) · [4.11](#adr-411--compose-temporal-selections-with-earliest) · [4.12](#adr-412--select-direct-operands-of-nested-compositions) · [4.13](#adr-413--wait-for-handles-and-await-their-outcomes) |
 | [5 and 6. Discarding results and owning work](#5-and-6-discarding-results-and-owning-work) | [5.1](#adr-51--permit-fire-and-forget-calls) · [5.2](#adr-52--permit-silent-discard-of-recoverable-failures) · [6.1](#adr-61--keep-ownership-at-execution-level) · [6.2](#adr-62--let-existing-work-survive-successful-completion) |
 | [6. Compensation](#6-compensation) | [6.3](#adr-63--register-compensation-on-the-original-handle) · [6.4](#adr-64--preserve-the-original-failure-when-compensating) · [6.5](#adr-65--compensate-successful-effects-throughout-a-composition) · [6.6](#adr-66--preserve-the-winning-path-when-compensating-losers) · [6.7](#adr-67--compensate-in-parallel-and-sequence-calls-explicitly) · [6.8](#adr-68--resume-compensation-under-its-original-identity) |
@@ -36,8 +36,9 @@ Immutable metadata uses fields and status reads use methods (10.4).
   still forces an optional (3a).
 - ADR 3b.3 replaces the prefix `try` originally chosen in 3a with
   `catch return`. The two local forms of `catch` in 3b.2 remain available.
-- The final operator spelling puts `?` after the operator, including the closing
-  bracket of a list access. The earlier prefix convention was withdrawn.
+- Safe arithmetic and optional casts use a trailing `?`, as in `+?` and `as?`.
+  Optional indexing and slicing use `?[`, as in `items?[i]`, `items?[a..b]`
+  and `prices?[key]` (3c.2.3, 3c.2.6).
 - **R3 closed.** [4.10–4.13](#adr-410--type-awaitables-by-result-and-source)
   let a quorum race a deadline. Prefix `wait` replaces `selected()` and
   returns direct handles. `await` collects outcomes. Both preserve the
@@ -588,7 +589,7 @@ invalid programs before execution.
 |---|---|---|
 | Overflow of signed integer arithmetic | Panic | `price *? quantity` |
 | Zero integer divisor for division or remainder | Panic | `total /? count`, `total %? count` |
-| Invalid list index or slice | Panic | `items[i]?`, `items[1..10]?` |
+| Invalid list index or slice | Panic | `items?[i]`, `items?[1..10]` |
 | Failed supported runtime cast | Panic | `payload as? User` |
 | Forced unwrap of `none` | Panic | Keep the optional or use `value ?? fallback` |
 
@@ -629,14 +630,14 @@ with `?` produces precisely that kind of result. The marker has a narrow scope.
 In `amount /? computeCount()`, a returned zero yields `none` for integer division.
 A panic inside `computeCount()` still terminates the execution.
 
-### ADR 3c.2.2 — Accept optional operands and evaluate eagerly
+### ADR 3c.2.2 — Evaluate optional arithmetic eagerly
 
 **Status — User-validated.**
 
 **Problem.** With an absent left operand, skipping the right side can silently
 change which operations start or which functions suspend.
 
-**Decision.** Safe arithmetic, indexing, slicing and casts accept optional
+**Decision.** Safe arithmetic and casts accept optional
 operands. Evaluate operands once from left to right, including after an earlier
 operand evaluates to `none`. Absence or an undefined primitive result yields
 `none`. Ordinary failure propagation and panic still apply during evaluation.
@@ -650,30 +651,32 @@ let ratio = amount /? readCount()
 Short-circuiting on absence would make arithmetic a control-flow construct.
 Here `readCount()` runs even when `amount` is absent. If it returns normally,
 `ratio` is `none`. If it suspends, the saved evaluation includes the left operand.
-This choice leaves the existing short-circuit rules of `??` and `?.` intact.
+The earlier rule also evaluated selectors on absent collections. Navigation
+now skips them (3c.2.6). The rules for `??` and `?.` are unchanged.
 
-### ADR 3c.2.3 — Use suffixes on operators and closing brackets
+### ADR 3c.2.3 — Mark optional access at the opening bracket
 
 **Status — User-validated.**
 
-**Problem.** `items[i?]` places the question mark on the index expression,
-even though an entirely valid integer can fall outside this particular list.
+**Problem.** The former suffix in `(items[i]?)?.name` required parentheses
+to distinguish optional indexing from optional member access. A marker
+inside the brackets, as in `items[i?]`, would appear to modify only the index.
 
-**Decision.** Write `items[i]?` and `items[1..10]?`. The closing bracket
-completes the operation being modified. Use the same suffix convention for
-symbolic arithmetic.
+**Decision.** Treat indexing and slicing as navigation. Write `?[` to mark
+the access at its start, just as `?.` marks member access. Keep the suffix
+on computations such as `*?`, `/?` and `as?`. There is no general postfix `?`.
 
-```relang
+```relang statements
 let items = [10, 20, 30]
-let last = items[-1]?       // 30
-let missing = items[3]?     // none
-let subset = items[1..10]?  // none
+let last = items?[-1]       // 30
+let missing = items?[3]     // none
+let subset = items?[1..10]  // none
 ```
 
-**Revision.** The discussion first adopted prefix forms such as `?+` and
-`items?[i]`. Reviewing multiplication, division, indexing and casts together
-led to the final family `*?`, `/?`, `[i]?`, `as?`. The grammar should recognize
-these specific forms without accepting a general postfix `?`.
+**Revision.** The first design grouped `items?[i]` with `?+`. A later
+revision grouped `items[i]?` with `+?` for uniform suffixes. The current
+decision groups access operations by their shared receiver check (3c.2.6).
+See 14.1 for migration of effectful selectors.
 
 ### ADR 3c.2.4 — Pair strict and optional casts
 
@@ -718,24 +721,31 @@ by the caller. An invalid strict operation still panics locally.
 A violation of that guarantee panics in the caller. The selection itself
 retains its ordinary contract.
 
-### ADR 3c.2.6 — Preserve optional member navigation
+### ADR 3c.2.6 — Compose optional navigation steps
 
 **Status — User-validated.**
 
-**Problem.** Reading `items[i]?.name` as a safe index followed by strict member
-access would silently change existing navigation through an optional element.
+**Problem.** An index, key or bound can start external work or suspend.
+The caller needs to know whether that work runs when the collection is absent.
 
-**Decision.** Keep `?.` as one navigation operator. Use parentheses to mark a
-safe index before optional navigation.
+**Decision.** Evaluate each receiver once. On `none`, `?.` and `?[` yield
+`none` without evaluating that step's arguments or selectors. Type-check
+skipped expressions as usual. On a present receiver, evaluate supplied
+selectors once from left to right. An absent lower bound still allows the
+upper expression to run. A panic or early return stops evaluation as usual.
 
-```relang
-let name = items[i]?.name       // Strict index, optional element
-let safe = (items[i]?)?.name    // Safe index, optional navigation
+```relang statements
+let name = items[i]?.name       // An invalid index panics
+let safe = items?[i]?.name      // An invalid index yields none
+let cell = matrix?[row]?[col]   // An absent row skips the column lookup
 ```
 
-**Consequence.** With an out-of-range index the first line panics and the
-second yields `none` when evaluated independently. This preserves a visible
-distinction between an absent element and an invalid position.
+**Consequences.** A list index or slice outside the list yields `none` under
+`?[`. For maps, both spellings yield `none` for a missing key. Only `m?[k]`
+accepts an absent map or key. Optional navigation never catches a panic in
+a selector. A skipped selector issues no command and creates no suspension.
+At a suspension preserve the receiver, earlier bounds and the position in
+the active selector. Resume there without repeating committed work.
 
 ### ADR 3c.3 — Defer repair after a panic
 
@@ -3721,16 +3731,17 @@ now parses as a trailing lambda and is invalid for a record (12.2).
 **Status — User-validated.**
 
 **Problem.** A wait can cover a selection, a trailing predicate and a race
-before reaching a failure handler. Optional indexing and navigation also
-overlap at the closing bracket.
+before reaching a failure handler. Chained navigation must identify
+which accesses are optional before type checking.
 
 **Decision.** Keep `wait` and `await` exclusively in prefix position.
 Reject both after `.` or `?.`. Parse `earliest` as an ordinary member call.
 Parse constructors as calls (12.1). The parser recognizes a trailing
 lambda in `xs.map { it }` without consulting a symbol table.
 Both prefixes have the same precedence and group from the right. Keep each safe operator
-at the precedence of its strict counterpart. Lex `?.` as
-a unit. Attach a bare index or slice suffix `?` only to its closing bracket.
+at the precedence of its strict counterpart. Lex `?.` and `?[` as separate single tokens.
+Both `[` and `?[` must start on the same line as the preceding token.
+Reject a bare `?` after an index or slice. Keep `[T]?` in type syntax.
 In expressions, postfix `!` binds to its immediate operand before prefix
 operators.
 
@@ -3778,7 +3789,7 @@ Otherwise an old `payload as! User` could parse as `payload as !User`.
 | `(await task catch return)!` | Propagate failure, then force an optional success |
 | `await reviews.earliest(2) { approved(it) } catch return` | The predicate belongs to `earliest`. Await its handle before applying `catch`. |
 | `items[i]?.name` | Strict index followed by optional navigation |
-| `(items[i]?)?.name` | Safe index followed by optional navigation |
+| `items?[i]?.name` | Optional index followed by optional member access |
 | `a +? b *? c` | `a +? (b *? c)` |
 
 **Why.** Moving `!` to the result only when the operand happens to be a handle
@@ -3945,6 +3956,7 @@ of a particular keyword or from the worker currently running the code.
 | The old collection method suspended and returned handles | Use `wait tasks.earliest(n)` for a success threshold. Handle `none` on impossibility. Use `await tasks` for positional outcomes including failures. |
 | The earlier source projection was nonblocking and recursive | Use `wait` for direct handles. Review suspension, failure and nesting before migrating. Use status reads for a nonblocking snapshot. Rename identifiers named `wait`. |
 | A predicate previously filtered successes once | Guard data reads on pending and unsuccessful handles. Test acceptance order and the final pass. Use the default form for an early impossibility decision. |
+| Eager `xs[i]?` and `xs[a..b]?` (3c.2.3) | Use `xs?[i]` and `xs?[a..b]`. Leave `xs[i]?.name` and type `[T]?` unchanged. To preserve eager effects, bind the receiver first, then each selector in order before access. Review skipped commands and suspension sites. No snapshot format change. Exact-build resume still applies. |
 | Old `await t!` propagated failure | Inspect the old parse and operand type. Use `await t catch return` for propagation and ensure the enclosing return type admits `Failure`. |
 | Earlier ADR examples used prefix `try` | Replace `try e` with `e catch return`, preserving the operand and grouping. For example, `(try await t)!` becomes `(await t catch return)!`. Leave identifiers named `try` alone. |
 | Mixed numeric expressions and calls relied on implicit conversion | Choose the numeric type before the operation. Use `7.0 / 2.0` for fractional division. Review precision near 2⁵³ and any checked conversion to `Int`. No snapshot format change (10.2). |
@@ -4164,11 +4176,11 @@ and conformance testing.
 | 3c.1 | §3.6, §7.1 | None |
 | 3c.2 | §3.6, §4.1, §4.3, §4.7 | None |
 | 3c.2.1 | §4.1, §10.1–10.2, grammar | None |
-| 3c.2.2 | §4.1, §4.3, §4.7, §5.1 | None |
+| 3c.2.2 | §4.1, §4.7, §5.1 | None |
 | 3c.2.3 | §4.3, §10.2, grammar | None |
 | 3c.2.4 | §4.7, §10.1–10.2, grammar | None |
 | 3c.2.5 | §3.6, §12 | None |
-| 3c.2.6 | §10.2, grammar | None |
+| 3c.2.6 | §4.3, §5.1, §9, §10.2, grammar | None |
 | 3c.3 | §3.5, §3.6, §12 | None. Repair stays deferred. |
 | 3c.4 | §6.7, §7.1 | None |
 | 3c.5 | §3.5, §9.2 | None |
@@ -4290,7 +4302,9 @@ validated decisions.
 | Crash during a request started by `catch { f -> ... }` | Resume the selected handler with the original failure and committed request IDs. An uncertain primary cannot start the fallback. | 3b.2, 3c.1, 13.1, 13.3 |
 | Move a panicking inline helper into a child | Local panic bypasses `catch`. A parent can recover from `FunctionPanicked` or propagate it and finish as `Failed`. | 3b.2–3b.3, 3c.2.5, 3c.4 |
 | Compare `!*User` and `*!User` and parse a former `as!` cast | Preserve the order of the prefixes. Reject the old cast without regrouping it. | 3b.1, 3c.2.4, 12.2, 14.1 |
-| Parse both optional navigation spellings and the former `await t!` | Confirm grouping by syntax before checking types. | 3a, 3c.2.6, 12.2 |
+| Compare `xs?[readIndex()]` on absent and empty lists | Absence skips the call. An empty list still evaluates the index and yields `none` for an integer. | 3c.2.6 |
+| Suspend in `xs?[lo()..hi()]` with a present list and `lo()` returning `none` | Commit one request from `hi()`, restart, deliver its reply and observe `none` without repeating either bound. | 3c.2.6 |
+| Parse strict and optional navigation chains and the former `await t!` | Confirm grouping by syntax before checking types. | 3a, 3c.2.6, 12.2 |
 | Register a correction, alias its handle and pass it to an inline helper | Registration keeps the ID. Either alias can request the same correction. Passing the handle to a child fails type checking. | 6.1, 6.3, 6.8, 7.1 |
 | Compare `catch return` with `catch { f -> return group.compensate(f) }` after an `and` failure in an inline helper | Only the explicit call requests cancellation of pending registered targets. Correct a late success immediately while another target is pending. Return the original `AndFailed` if corrections succeed. | 3b.3, 4.5, 6.4–6.5, 15.2 |
 | Return `[flight, hotel]` from one handler and fail hotel first | Wait for flight. If it fails, report both failures with the same forward ID in list order. Restore the outstanding handle and the earlier error across a crash. | 6.3–6.4, 6.8 |

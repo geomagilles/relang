@@ -373,7 +373,7 @@ match shape {
 
 ### 4.1 Safe Navigation (`?.`)
 
-Use `?.` to access members of optional values.
+Use `?.` to access members of optional values. Use `?[` for [optional indexing and slicing](relang-spec-v0.1-canonique.md#43-collections). In `orders?[i]?.lines?[j]`, an absent order skips the member access and the second index.
 
 ```relang statements
 let user: User? = getUser()
@@ -446,7 +446,7 @@ let zip: String? = company?.headquarters?.address?.zipCode
 | Type discrimination (variable) | `match` with `is Type` |
 | Type discrimination (expression) | `match` with `name: Type` |
 | Type + condition | `match` with nested `if` or `match {}` |
-| Optional handling (simple) | `?.`, `??`, `!` |
+| Optional handling (simple) | `?.`, `?[`, `??`, `!` |
 | Optional handling (complex) | `match` with `none` |
 | Sealed type dispatch | `match` (exhaustive) |
 
@@ -523,7 +523,7 @@ The `if`/`else` expression is equally concise and more readable.
 | `match { c -> r }` | Conditional dispatch (multi-way if) |
 | `is Type` | Type pattern with flow narrowing |
 | `n: Type` | Type pattern with binding |
-| `x?.y` | Safe navigation |
+| `x?.y`, `xs?[i]`, `xs?[a..b]` | Optional navigation |
 | `x ?? d` | Default value |
 | `x!` | Force unwrap, panic on `none` |
 
