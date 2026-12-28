@@ -12,6 +12,8 @@
 | Current functional compliance | [20 behavior families](COMPLIANCE.md). All required local suites passed. Direct evidence varies by host. |
 | Target coverage | [Partial](COMPLIANCE.md#target-coverage). The register maps 73 validated decisions and 16 governance IDs. The audit assigns 67 decision cases and 55 recovery traces. Overall denominator unknown. |
 
+[021](versions/021-map-json/README.md#optional-map-lookup) uses the same `f46a818` revision as [020](versions/020-list-access/README.md) and depends on its `?[` syntax for optional map lookup.
+
 ## Where to look
 
 | Record | Purpose |
