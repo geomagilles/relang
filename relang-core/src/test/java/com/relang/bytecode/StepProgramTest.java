@@ -395,11 +395,11 @@ class StepProgramTest {
                 "1 & dispatch(\"log\", 1);",
                 "[dispatch(\"log\", 1)];",
                 "if (true) { dispatch(\"log\", 1); } else { 2; }",
-                "while (true) { return dispatch(\"log\", 1); } 3;",
+                "while (true) { return dispatch(\"log\", 1); }; 3;",
                 "fn send() { return dispatch(\"log\", 1); } send();",
                 "type Job { reply: *Int } Job { reply: await resolved(dispatch(\"log\", 1)) };",
                 "let a = dispatch(\"a\", 1); dispatch(\"b\", a); 2;",
-                "let a = dispatch(\"a\", 1); for i in 0..2 { dispatch(\"b\", 1 & a); } 2;")) {
+                "let a = dispatch(\"a\", 1); for i in 0..2 { dispatch(\"b\", 1 & a); }; 2;")) {
             var error = assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile(source), source);
             assertTrue(error.getMessage().contains("cannot contain an awaitable"), error::getMessage);
         }
@@ -421,7 +421,7 @@ class StepProgramTest {
     void acceptsUnawaitedHandlesOutsideTheResult() throws IOException {
         for (var source : List.of(
                 "dispatch(\"log\", 1); unit;",
-                "if (true) { dispatch(\"log\", 1); } unit;",
+                "if (true) { dispatch(\"log\", 1); }; unit;",
                 "for i in 0..1 { dispatch(\"log\", 1); }",
                 "fn send() { return dispatch(\"log\", 1); } send(); 2;")) {
             var done = program(source).step(START);
@@ -950,7 +950,7 @@ class StepProgramTest {
         for (var operation : List.of("timer(1s)", "request(\"a\", 1, 1, 1s)", "(pending() or pending())")) {
             for (var loop : List.of("for i in 0..3 { %s }", "while (true) { %s }",
                     "for i in 0..3 { for j in 0..3 { if (j == 1) { %s } } }")) {
-                var source = loop.formatted("let x = await " + operation + ";") + " 1;";
+                var source = loop.formatted("let x = await " + operation + ";") + "; 1;";
                 assertThrows(IllegalArgumentException.class, () -> StepProgram.compile(source), source);
             }
         }

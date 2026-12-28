@@ -59,7 +59,7 @@ class DiagnosticScenarioMatrixTest {
             Scenario.exact("positional after named argument", "fn add(a: Int, b: Int): Int = a + b; add(a: 1, 2);", "RL2016"),
             Scenario.exact("break outside loop", "break;", "RL2017"),
             Scenario.exact("continue outside loop", "continue;", "RL2017"),
-            Scenario.exact("out of scope variable", "if true { let scoped = 1; } scoped;", "RL2018"),
+            Scenario.exact("out of scope variable", "if true { let scoped = 1; }; scoped;", "RL2018"),
             Scenario.exact("unclosed interpolation", "let s = \"x ${1\";", "RL2014"),
             Scenario.prefix("syntax missing expression", "let x =", "RL10"),
             Scenario.prefix("syntax missing parenthesis", "fn f(a: Int { return a; }", "RL10"),

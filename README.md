@@ -95,6 +95,9 @@ for shadowing and the warning for a `var` that is never reassigned.
 
 ### Upgrading scripts
 
+Separate statements on one line with `;`, including after a loop or conditional.
+For example, write `while ready { run() }; finish()` or move `finish()` to the next line.
+
 Keep quoted strings on one line. Replace physical line breaks with `\n` or `\r\n`.
 Escape literal dollars in strings. For example, `"\$x"` preserves the text
 `$x`. The spelling `"$x"` now inserts the value of `x` through
