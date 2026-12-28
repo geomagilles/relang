@@ -48,3 +48,14 @@ Independent re-review found no outstanding defect. On input SHA-256
 `69cbf079ae2efd2b524e0a5298921560ca16a5c82ba062243a40bea15d17772b`,
 `./gradlew --continue :relang-native:runnerTest` passed in 1m35s.
 Full local verification and native qualification remain pending.
+
+## 2026-12-28 — Review of 1fb120c
+
+The historical qualification script compiled the current host against
+archived libraries without validation exports and opened runner/1 records.
+Restored the original experiment and checked the entire qualification
+directory except its README against `30c1e4a` with `git diff --exit-code`.
+The historical matrix was not run and provides no current qualification.
+The runtime guide now directs publishers to `ready(id)` before sending.
+`./gradlew --continue :relang-docs:build` passed in 41s on input SHA-256
+`98f126dfeb853acb7a8cfc3bf0f0da763bc01586cf41cc295db79225ef59cda3`.

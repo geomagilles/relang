@@ -121,7 +121,8 @@ try (var runner = new WorkflowRunner(store)) {
 `./check.sh events` runs [CheckVersions](tests/CheckVersions.java) across four JVMs, including an abrupt
 exit before shutdown hooks and a reply redelivered before its command was published. The event build
 uses the current runtime and two simulated releases with the same bytecode format, a newer patch and
-a different language family. The benchmark build also tests two different binaries bearing the same version.
+a different language family. A separate library reports a different language
+identity to test installation refusal and recovery on the original host. The benchmark build also tests two different binaries bearing the same version.
 
 ### Prototype format compatibility
 
@@ -189,10 +190,11 @@ Tag 1 precedes a 36-byte operation ID and a serialized `StepState`. Tag 0 preced
 and handles reachable from saved frames, intermediate operands and other results. The [retained body](examples/retain.re)
 stays in a function frame across waits. The [immediate consumer](examples/consume.re) returns its length before the next wait.
 
-## Qualify releases and measure the shared runtime
+## Check recovery and measure the shared runtime
 
-Follow the [independent release builds and recovery matrix](qualification/README.md)
-to test a patch before catalog admission. The [unified measurements](UNIFIED.md) cover
+Run `./gradlew :relang-native:runnerTest` from the repository root for current
+recovery checks. The [historical recovery matrix](qualification/README.md)
+uses archived runner/1 builds. It cannot qualify runner/2. The [unified measurements](UNIFIED.md) cover
 startup, module loading, body lifetime and 1,000 sequential events through the public
 step ABI. The [compatibility RFC](../../specs/v0.1/contracts/10-runtime-compatibility.md)
 defines the proposed release gate and rollback procedure.
