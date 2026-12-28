@@ -26,8 +26,20 @@ exports.run = async () => {
         assert.ok(await editor.edit(edit => edit.replace(range, text)));
     }
     async function actionsAt(diagnostic) {
-        return vscode.commands.executeCommand('vscode.executeCodeActionProvider',
-            doc.uri, diagnostic.range, 'quickfix');
+        const version = doc.version;
+        const deadline = Date.now() + 20000;
+        while (true) {
+            try {
+                return await vscode.commands.executeCommand('vscode.executeCodeActionProvider',
+                    doc.uri, diagnostic.range, 'quickfix');
+            } catch (error) {
+                // VS Code registers its own code action providers for a few seconds after startup and cancels
+                // every request in flight when it does. Retry only that case, on an unchanged document.
+                if (error?.name !== 'Canceled' || doc.version !== version || Date.now() >= deadline) throw error;
+                console.log('VS Code canceled the quick-fix request, retrying');
+                await delay(100);
+            }
+        }
     }
     async function checkMismatch(line, offset) {
         const error = await expectDiagnostics(/^RL2001$/, new vscode.Range(line, offset, line, offset + 6));
