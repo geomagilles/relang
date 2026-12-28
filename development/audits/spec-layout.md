@@ -17,7 +17,7 @@ their original evidence. No delivery status changes.
   The matrix and recovery material moved to [conformance](../../specs/v0.1/conformance/).
   Policy 05, diagnostic guidance 06–07 and ADR 09 moved to [decisions](../decisions/).
   The review template, sprint deltas and bytecode migration moved to [history](../history/).
-- ADR 15.1 relies on [S11](../history/S11-diagnostics-devexp.md). Its diagnostic checks
+- ADR 15.1 relies on [S11](../../specs/v0.1/conformance/S11-diagnostics-devexp.md). Its diagnostic checks
   remain available. Historical sprint scheduling has no authority over the roadmap.
 
 ## Retired records

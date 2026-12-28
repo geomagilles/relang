@@ -97,13 +97,13 @@ format must preserve their meaning across serialization.
   `Completed([f])`. Check the child and its parent's handle independently.
 - Test reading older and newer formats. After S2, document schema changes in a
   short RFC with migration or explicit refusal tests. Apply the
-  [snapshot RFC policy](../../../development/decisions/05-snapshot-rfc-policy.md) from S6.
+  [snapshot RFC policy](05-snapshot-rfc-policy.md) from S6.
 
 ## Snapshot RFC for failure sources and recovery
 
 **Scope.** This is a specification change for the planned snapshot format.
 The runtime implementation must supply reader and restart test results
-under the [snapshot RFC policy](../../../development/decisions/05-snapshot-rfc-policy.md).
+under the [snapshot RFC policy](05-snapshot-rfc-policy.md).
 
 **Change.** To correlate failures after recovery, change `FailureMeta.sourceId`
 from `String?` to `String`, including nested failures. Persist the call ID

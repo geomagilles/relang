@@ -11,6 +11,7 @@ Start with the [v0.1 guide](v0.1/README.md). The [canonical draft](v0.1/relang-s
   [requirement register](v0.1/conformance/conformance-matrix-v0.1.csv) and
   [recovery scenarios](v0.1/conformance/03-golden-resume-tests.md) for traceability.
   SourceDoc uses filenames across v0.1. Sprint labels identify original requirements and scenarios.
+- Follow the [snapshot RFC policy](v0.1/contracts/05-snapshot-rfc-policy.md) and [diagnostic checks](v0.1/conformance/S11-diagnostics-devexp.md).
 
 ## Implementation and future work
 

@@ -1,6 +1,6 @@
 # RFC 08 — ReLang checkpoint format 1
 
-Status **proposed for review** under the [snapshot policy](../../../development/decisions/05-snapshot-rfc-policy.md).
+Status **proposed for review** under the [snapshot policy](05-snapshot-rfc-policy.md).
 The unversioned format allows incompatible continuations and a partial write can destroy
 the only durable copy. This RFC covers one execution per local file and cooperating
 workers on one filesystem. The header identifies the original interpreter and frame layout.

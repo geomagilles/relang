@@ -1,6 +1,6 @@
 # RFC 10 — Runtime compatibility and release qualification
 
-**Proposed for review** under the [snapshot RFC policy](../../../development/decisions/05-snapshot-rfc-policy.md)
+**Proposed for review** under the [snapshot RFC policy](05-snapshot-rfc-policy.md)
 for [#23](https://github.com/geomagilles/relang/issues/23). Approval is pending.
 This proposal changes no persisted field, tag, encoding, identifier or version.
 It defines when a build may share a catalog with suspended workflows.
