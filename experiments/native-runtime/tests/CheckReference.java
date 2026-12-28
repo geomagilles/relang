@@ -257,9 +257,20 @@ public record CheckReference(Path store, String library) {
     }
 
     private void lifecycle() throws Throwable {
+        var limited = "limited-start";
         var id = "deferred";
         var file = Files.writeString(store.resolve("notify.relang"),
                 "fn send(x: String): String { return await dispatch(\"echo\", x); }");
+        cli(limited, "create", file.toString(), library, store.toString(), "notify.send", "[\"private\"]");
+        try (var host = new WorkflowRunner(store)) {
+            host.setBlockers(limited, List.of("ResourceLimit"));
+        }
+        var description = output(limited, "describe");
+        var infoOnRestart = JSON.fromJson(description, WorkflowRunner.Description.class);
+        check(infoOnRestart.state().equals("Suspended") && infoOnRestart.reasons().equals(List.of("ResourceLimit"))
+                && infoOnRestart.diagnostics().getFirst().contains("profile")
+                && infoOnRestart.waitIds().isEmpty() && !description.contains("private"), description);
+        check(cli(limited, "cancel").getState().hasCanceled(), limited);
         var created = cli(id, "create", file.toString(), library, store.toString(), "notify.send", "[\"secret\"]");
         check(created.getState().hasStart() && created.getCommandsCount() == 0, created);
         Files.delete(file);

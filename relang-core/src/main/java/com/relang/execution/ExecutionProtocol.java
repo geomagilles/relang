@@ -45,6 +45,10 @@ public final class ExecutionProtocol {
             requireNonNull(receipt);
         }
     }
+    /** The sender proved it never invoked the provider and removed its provisional attempt. */
+    public record Withdrawn(String operationId, String attemptId) implements Event {
+        public Withdrawn { requireNonNull(operationId); requireNonNull(attemptId); }
+    }
     public record Invalidated(String operationId, String attemptId, String evidence,
                               boolean noEffect, boolean fenced) implements Event {
         public Invalidated { requireNonNull(operationId); requireNonNull(attemptId); requireNonNull(evidence); }
@@ -79,7 +83,7 @@ public final class ExecutionProtocol {
         public RequestCancellation { requireNonNull(operationId); }
     }
 
-    /** S is the immutable snapshot type of the adapter. Only Applied can publish commands. */
+    /** S is the immutable snapshot type of the adapter. Only Applied can initiate work. */
     public sealed interface Result<S> {
         boolean consumesInput();
     }
@@ -93,8 +97,18 @@ public final class ExecutionProtocol {
         public boolean consumesInput() { return false; }
     }
     /** Report the guest error after saving the verified verdict with the previous continuation. */
-    public record EvidenceCommitted<S>(S state, String diagnostic) implements Result<S> {
-        public EvidenceCommitted { requireNonNull(state); requireNonNull(diagnostic); }
+    public record EvidenceCommitted<S>(S state, String diagnostic, List<Command> cleanup) implements Result<S> {
+        public EvidenceCommitted(S state, String diagnostic) { this(state, diagnostic, List.of()); }
+        public EvidenceCommitted {
+            requireNonNull(state);
+            requireNonNull(diagnostic);
+            cleanup = List.copyOf(cleanup);
+            for (var command : cleanup) {
+                if (!(command instanceof Release || command instanceof RequestCancellation)) {
+                    throw new IllegalArgumentException("Only committed withdrawals may accompany evidence");
+                }
+            }
+        }
         public boolean consumesInput() { return true; }
     }
 

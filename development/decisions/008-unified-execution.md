@@ -52,7 +52,7 @@ LSP                     ──────────────────�
 transition(program, previousState, event, context)
   -> Applied(nextState, orderedNewCommands)
    | Rejected(diagnostic)
-   | EvidenceCommitted(nextState, diagnostic)
+   | EvidenceCommitted(nextState, diagnostic, cleanup)
    | Blocked(nextState, diagnostic, Retain(event) | ResumeFromStart)
 describe(state) -> redacted status
 ```
@@ -70,6 +70,7 @@ command identities and order, independent of process and host.
 | Start(entry, checked arguments, initial blockers) | Create the root once. Save a blocked start or evaluate to the first wait or outcome. | Make the ID visible after commit. |
 | Resume, SetBlockers | Revalidate the indicated reason. Run only a ready, unblocked continuation. | Supply explicit policy evidence. Never resend start arguments. |
 | Completion(operation, outcome), delivery evidence | Correlate with the pending attempt. Resolve aliases and propagate the result before continuing. | Record the reply durably. Preserve conflicting evidence for diagnosis. |
+| Withdrawn(operation, attempt) | Remove a provisional attempt only on proof from the original sender before provider invocation. Resume a ready continuation and preserve any resulting commands. | Fence the original sender and preserve the attempt budget. |
 | SignalAccepted(id, payload), SignalMatched(receive, id) | Deduplicate acceptance and separately verify the FIFO match against the saved receive. | Enqueue a match as another event even when input is buffered. |
 | TimerFired(operation, observed time) | Validate the saved deadline and live registration. Resolve at most once. | Rebuild scheduling from durable registrations. |
 | Cancel | Close once, withdraw unsent work and retain evidence of possible sends. | Fence publication and perform committed cancellation requests. |
@@ -101,7 +102,10 @@ guest state. Rejected leaves state and input untouched.
   type before it can count as verified. Structural validation alone is
   insufficient. The current raw compiled API carries no such proof.
   EvidenceCommitted consumes the input and atomically saves the verified
-  verdict, resolution and prior continuation with zero new commands. Discard
+  verdict, resolution and prior continuation with zero new work. The cleanup
+  list carries only RequestCancellation and Release for existing siblings
+  withdrawn by the verdict itself. Commit those withdrawals with the evidence
+  so a host can perform them even if the guest never runs again. Discard
   speculative guest work. Report the guest error only after the commit succeeds.
   A crash before commit retries the original input. After commit, never deliver
   the receipt again. This preserves decision 005. A local guest error without

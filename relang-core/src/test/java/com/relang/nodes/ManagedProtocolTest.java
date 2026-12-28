@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static com.relang.nodes.ManagedProtocol.project;
 import static com.relang.nodes.StateValueCodec.toProto;
@@ -47,7 +48,8 @@ class ManagedProtocolTest {
         for (var scenario : EventScenario.discover(Path.of("../conformance/events"))) {
             var code = Files.readString(scenario.directory().resolve("worker.re"));
             for (int i = 0; i < scenario.orders().size(); i++) {
-                var store = new CheckpointStore(temp.resolve(scenario.id() + i), format);
+                var file = temp.resolve(scenario.id() + i);
+                var store = new CheckpointStore(file, format);
                 var state = snapshot(worker(code, store).run(null));
                 var execution = state.getHeader().getExecutionId();
                 Confirmed previous = null;
@@ -67,14 +69,21 @@ class ManagedProtocolTest {
                         var event = new Confirmed(id, attempt(intent, id), reply.getValue(), "receipt");
                         state = snapshot(host.confirm(id, event.attemptId(), reply.getValue().getLongValue(), event.receipt()));
                         assertEquals(new Applied<>(state, List.copyOf(commands)), project(intent, event, state));
-                        assertEquals(new Applied<>(state, List.of()), project(state, event, state));
+                        // The logical duplicate is a no-op. The current worker still rejects repeated receipts.
+                        var committed = Files.readAllBytes(file);
+                        assertThrows(IllegalStateException.class, () -> host.confirm(id, event.attemptId(),
+                                reply.getValue().getLongValue(), event.receipt()));
+                        assertArrayEquals(committed, Files.readAllBytes(file));
+                        assertEquals(new Applied<>(state, List.of()), project(state, event, snapshot(store.read())));
                         if (previous != null) assertInstanceOf(Rejected.class, project(intent, previous, state));
                         previous = event;
                         assertInstanceOf(Rejected.class, project(intent, new Resume(), state));
                         assertInstanceOf(Rejected.class, project(intent, new SetBlockers(List.of()), state));
                         assertInstanceOf(Rejected.class, project(intent, new Cancel(), state));
                         var conflict = new Confirmed(id, event.attemptId(), toProto(-1L), event.receipt());
-                        assertInstanceOf(Rejected.class, project(state, conflict, state));
+                        assertThrows(IllegalStateException.class, () -> host.confirm(id, event.attemptId(), -1L, event.receipt()));
+                        assertArrayEquals(committed, Files.readAllBytes(file));
+                        assertInstanceOf(Rejected.class, project(state, conflict, snapshot(store.read())));
                     }
                     assertEquals(state, snapshot(store.read()));
                     assertInstanceOf(Rejected.class, project(state, new Completion("unknown", toProto(1L)), state));
@@ -252,5 +261,86 @@ class ManagedProtocolTest {
         var id = done.getAwaitablesMap().keySet().iterator().next();
         assertEquals(new Applied<>(done, List.of(new Dispatch(id, "notify", toProto(7L), new Managed("v1", 1, 10100)))),
                 project(null, ManagedProtocol.start(done), done));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void verdictKeepsSiblingCleanupWhenTheGuestFails(String format) throws Exception {
+        for (var sibling : List.of("request(\"b\", 5, 1, 10s)", "timer(1s)", "receive<Go>()")) {
+            var code = """
+                    signal Go { n: Int }
+                    let a = request("a", 7, 1, 10s);
+                    let b = %s;
+                    await (a or b);
+                    request("speculative", 9, 1, 10s);
+                    let zero = 0;
+                    1 / zero;
+                    """.formatted(sibling);
+            var store = new CheckpointStore(Files.createTempDirectory(temp, "race").resolve("state"), format);
+            var host = worker(code, store);
+            var handles = List.copyOf(host.run(null).state().getAwaitableTable().getAll().keySet());
+            var winner = handles.getFirst();
+            var loser = handles.get(1);
+            var intent = interrupted(host, winner);
+            var event = new Confirmed(winner, attempt(intent, winner), toProto(7L), "receipt");
+            var error = assertThrows(PolyglotException.class, () -> host.confirm(winner, event.attemptId(), 7L, "receipt"));
+            assertTrue(error.getMessage().contains("RL3001"));
+            var reopened = worker(code, store);
+            var saved = snapshot(reopened.load());
+            assertEquals(intent.getAwaitablesMap().keySet(), saved.getAwaitablesMap().keySet());
+            assertTrue(saved.getAwaitablesOrThrow(loser).getCancellationRequested());
+            Command cleanup = sibling.startsWith("request") ? new RequestCancellation(loser) : new Release(loser);
+            assertEquals(new EvidenceCommitted<>(saved, error.getMessage(), List.of(cleanup)),
+                    ManagedProtocol.guestError(intent, event, saved, error.getMessage()));
+            var canceled = snapshot(reopened.cancel());
+            assertEquals(new Applied<>(canceled, List.of()), project(saved, new Cancel(), canceled));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void senderWithdrawalWakesAResolvedWaitWithoutSending(String format) throws Exception {
+        for (boolean guestError : List.of(false, true)) {
+            var code = """
+                    request("a", 7, 2, 10s);
+                    await pending();
+                    request("c", 9, 1, 10s);
+                    """ + (guestError ? "let zero = 0; 1 / zero;" : "await pending();");
+            var store = new CheckpointStore(temp.resolve("state-" + guestError), format);
+            var host = worker(code, store);
+            var root = host.run(null).state();
+            var id = root.getAwaitableTable().getAll().keySet().iterator().next();
+            var local = root.getAwaitedHandleId();
+            // The first attempt has a durable verdict. Only the provisional second attempt may disappear.
+            var first = interrupted(host, id);
+            host.invalidate(id, new DurableWorker.Invalidation(attempt(first, id), "fenced", true, true));
+            var raced = new AtomicReference<ResumableStateProto>();
+            var sender = new DurableWorker(store, Source.create("relang", code), "v1", time::get, boundary -> {
+                if (boundary == DurableWorker.Boundary.BEFORE_DISPATCH) {
+                    raced.set(assertDoesNotThrow(() -> snapshot(host.resolve(local, 3L))));
+                }
+            });
+            var error = assertThrows(RuntimeException.class, () -> sender.dispatch(id, req -> fail("stale send")));
+            var before = raced.get();
+            var saved = snapshot(worker(code, store).load());
+            var event = new Withdrawn(id, attempt(before, id));
+            assertEquals(first.getAwaitablesOrThrow(id).getOperation().getAttemptsCount(),
+                    saved.getAwaitablesOrThrow(id).getOperation().getAttemptsCount());
+            assertInstanceOf(Rejected.class, project(before, new Withdrawn(id, attempt(first, id)), saved));
+            assertInstanceOf(Rejected.class, project(before, new Withdrawn(local, event.attemptId()), saved));
+            assertInstanceOf(Rejected.class, project(before, new Resume(), saved));
+            assertInstanceOf(Rejected.class, project(before, new Completion(local, toProto(3L)), saved));
+            if (guestError) {
+                assertInstanceOf(PolyglotException.class, error);
+                assertTrue(error.getMessage().contains("RL3001"));
+                assertEquals(new EvidenceCommitted<>(saved, error.getMessage()),
+                        ManagedProtocol.guestError(before, event, saved, error.getMessage()));
+            } else {
+                assertInstanceOf(SnapshotException.class, error);
+                var fresh = saved.getAwaitablesMap().values().stream()
+                        .filter(h -> h.getOperation().getName().equals("c")).findFirst().orElseThrow();
+                var command = new Dispatch(fresh.getId(), "c", toProto(9L), new Managed("v1", 1, 10100));
+                assertEquals(new Applied<>(saved, List.of(command)), project(before, event, saved));
+                assertInstanceOf(Rejected.class, project(saved, event, saved));
+            }
+        }
     }
 }

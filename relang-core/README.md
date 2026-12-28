@@ -121,7 +121,7 @@ worker transitions. The existing worker and step entry points still drive execut
 | Start | StepRequest.start and positional LocalValue arguments. Module digest pins the entry. | SnapshotHeader carries entry, checked argument text, execution ID, creation time and binding. |
 | Resume, Cancel, SetBlockers | One request event with prior StepState. | Resume, cancel, suspend and revalidatePolicy calls. ResourceLimit remains sticky. |
 | Completion | Operation ID and value with StepRequest.now_millis. Journal.inbox saves each reply's clock and order. | Local resolution only. |
-| Confirmed, Invalidated | Unsupported. The journal tracks publication, writer and revision outside the guest state. | Attempt IDs and provider evidence stay in OperationProto. |
+| Confirmed, Invalidated, Withdrawn | Unsupported. The journal tracks publication, writer and revision outside the guest state. | OperationProto records attempts and evidence. Withdrawn removes the last unsent attempt and can enable a continuation. |
 | TimerFired, SignalAccepted, SignalMatched | Unsupported. | Saved deadline, FIFO signal IDs and consumed_by. Acceptance and matching are separate events. |
 | Dispatch | StepResponse.commands contains new work. StepState.operations retains history. The external host owns policy. | Requests carry the saved binding, deadline and attempt budget. |
 | Registration, release and cancellation | Cancellation flags in the operation table. No timer or receive support. | Ordered handle changes identify new registrations and withdrawals. |
@@ -133,9 +133,14 @@ before publication.
 
 Commit an Applied batch together. Keep a Rejected reply available for correction.
 Only a verified verdict can yield EvidenceCommitted after guest failure. Report
-the error after saving that verdict. A Blocked result distinguishes a retained
+the error after saving that verdict and its sibling releases or cancellation
+requests. The existing worker rejects a repeated confirmation as stale, even
+when identical. The adapter models the unchanged duplicate as a logical no-op.
+061 leaves that worker API discrepancy for 062. A Blocked result distinguishes a retained
 event from a consumed Start whose saved record can be resumed. The resource
-breach traces model a future policy decision. They do not enforce numeric limits.
+breach traces model a future policy decision without enforcing numeric limits. Only blocker names persist in
+the current schemas. Describe regenerates generic text. Persisting a specific
+diagnostic needs a reviewed allocation before 013.
 
 The [queued examples](../conformance/events/queued/scenario.json) issue 7 and 5.
 Only the reply to 7 issues 700. Both reply orders finish with 705. See

@@ -46,3 +46,24 @@ Input digest excluding development records and the separately protected
 specification tree was `9f6b8fc12281358a8b20182fea46d29f4040198d1205fe8a09b3c3c2b8411a2e`.
 The two independent reviews cleared the fixes. Full verification and hosted
 review remain pending at publication.
+
+## 2026-12-28 — Review of 329b733
+
+The stored blocker name regenerates a generic description. None of the
+three schemas persists an event-specific Blocked diagnostic. The 013 plan
+requires allocation review and restart coverage before budget enforcement.
+The 061 resource test models that boundary. The reference host test uses
+a real blocked named root and describes it in another process.
+
+The logical duplicate projection is a no-op. The current worker throws on
+a second confirmation and preserves the file. The 062 plan tracks alignment.
+RFC 008 now distinguishes cleanup of existing siblings from new guest work
+after guest failure. Withdrawn represents the original sender removing its
+proven unsent provisional attempt.
+
+Reran the same five focused suites (100 passed), `./gradlew --continue verifyFast`
+(1,795 core, 69 documentation and 47 LSP tests without skips, 148 JVM cases)
+and `./gradlew --continue :relang-native:runnerTest` (including CheckReference
+description after restart and CheckJournal). All passed on 329b733 plus the
+review fixes. Input digest `b2353e5e46b314ef99d0f03c25153887d695fddbb24219ee9adc045c0ea8043b`.
+Both independent reviews cleared the fixes. Full verification remains pending.

@@ -3,6 +3,7 @@ package com.relang.execution;
 import com.relang.bytecode.StepProgram;
 import com.relang.bytecode.StepProtocol;
 import com.relang.execution.ExecutionProtocol.*;
+import com.relang.nodes.ExecutionDescription;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.StepState;
 import org.junit.jupiter.api.Test;
@@ -38,6 +39,8 @@ class ExecutionProtocolTest {
         assertEquals(List.of(first, second), result.commands());
         assertThrows(UnsupportedOperationException.class, () -> result.commands().clear());
         assertTrue(result.consumesInput());
+        assertThrows(IllegalArgumentException.class, () -> new EvidenceCommitted<>(start, "failed", List.of(first)));
+        assertThrows(IllegalArgumentException.class, () -> new EvidenceCommitted<>(start, "failed", List.of(second)));
     }
 
     @Test
@@ -52,10 +55,16 @@ class ExecutionProtocolTest {
         var saved = admitted.state().toBuilder().addBlockers("ResourceLimit").build();
         var blocked = new Blocked<>(saved, "budget exceeded", new ResumeFromStart());
         assertTrue(blocked.consumesInput());
+        assertEquals("budget exceeded", blocked.diagnostic());
         assertThrows(IllegalArgumentException.class, () -> new Retain(start));
         var reopened = StepState.parseFrom(blocked.state().toByteArray());
         var fresh = StepProgram.load(module);
         fresh.validate(reopened);
+        // Only a generic description can be regenerated from a stored reason today.
+        var diagnostics = ExecutionDescription.diagnostics(reopened.getBlockersList());
+        assertEquals(1, diagnostics.size());
+        assertTrue(diagnostics.getFirst().contains("profile"));
+        assertNotEquals(blocked.diagnostic(), diagnostics.getFirst());
         assertEquals("root", reopened.getExecutionId());
         assertEquals(10, reopened.getCreatedAt());
         assertEquals(start.arguments(), reopened.getStart().getArgumentsList());

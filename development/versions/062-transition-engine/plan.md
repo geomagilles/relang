@@ -2,6 +2,7 @@
 
 - [ ] Verify 061 is complete before implementation. Follow [RFC 008](../../decisions/008-unified-execution.md) and the [acceptance cases](README.md#acceptance).
 - [ ] Start with GoldenRecoveryTest and the 061 traces. Trap ambient time, random IDs, storage access and provider calls during evaluation.
+- [ ] Align duplicate managed confirmations with the 061 logical no-op. Test real redelivery and unchanged bytes, reject conflicting reuse, and keep the original attempt evidence.
 - [ ] Extract resolution and continuation decisions from nodes/DurableWorker and bytecode/StepProgram. Give core sole ownership of AwaitableTable, saved operands and closure decisions. Test both evaluators with explicit clocks and ordinals.
 - [ ] Propagate one event through all aliases before returning commands. Crash before commit and after commit. Verify partial operands, blockers, EvidenceCommitted on guest failure after a verified receipt in both evaluators and surviving eligible sends after successful closure.
 - [ ] Iterate with `./gradlew :relang-core:test --tests '*.GoldenRecoveryTest' --tests '*.StepProgramTest'`. Add the new focused tests to the same run.

@@ -42,12 +42,12 @@ public final class ManagedProtocol {
     public static Result<ResumableStateProto> guestError(ResumableStateProto before, Event event,
                                                        ResumableStateProto after, String diagnostic) {
         if (before != null && sameExecution(before, after)
-                && (event instanceof Confirmed || event instanceof Invalidated)
+                && (event instanceof Confirmed || event instanceof Invalidated || event instanceof Withdrawn)
                 && after.getHeader().getStateVersion() > before.getHeader().getStateVersion()
                 && before.getHeader().getContinuationHash().equals(after.getHeader().getContinuationHash())
                 && before.getAwaitablesMap().keySet().equals(after.getAwaitablesMap().keySet())
                 && matches(before, event, after)) {
-            return new EvidenceCommitted<>(after, diagnostic);
+            return new EvidenceCommitted<>(after, diagnostic, commands(before, after));
         }
         return new Rejected<>(diagnostic);
     }
@@ -110,10 +110,22 @@ public final class ManagedProtocol {
                 yield (unchanged || verdict(prior.get(e.operationId()), e.attemptId(), "UNKNOWN", ""))
                         && verdict(h, e.attemptId(), "CONFIRMED", e.receipt()) && h.getResult().equals(e.value());
             }
+            case Withdrawn e -> withdrawn(before, e, after);
             case Invalidated e -> e.noEffect() && e.fenced()
                     && (unchanged || verdict(prior.get(e.operationId()), e.attemptId(), "UNKNOWN", ""))
                     && verdict(handles.get(e.operationId()), e.attemptId(), "INVALIDATED", e.evidence());
         };
+    }
+
+    // Only the original sender knows that it never invoked the provider. The durable change
+    // removes exactly its provisional attempt while preserving the previous attempt budget.
+    private static boolean withdrawn(ResumableStateProto before, Withdrawn event, ResumableStateProto after) {
+        var old = before.getAwaitablesMap().get(event.operationId());
+        var next = after.getAwaitablesMap().get(event.operationId());
+        if (!verdict(old, event.attemptId(), "UNKNOWN", "") || old.getCancellationRequested()
+                || next == null || next.hasResult()) return false;
+        var operation = old.getOperation();
+        return operation.toBuilder().removeAttempts(operation.getAttemptsCount() - 1).build().equals(next.getOperation());
     }
 
     private static boolean pendingOrDuplicate(ResumableStateProto before, AwaitableHandleProto handle, boolean unchanged) {
