@@ -36,8 +36,9 @@ Immutable metadata uses fields and status reads use methods (10.4).
   still forces an optional (3a).
 - ADR 3b.3 replaces the prefix `try` originally chosen in 3a with
   `catch return`. The two local forms of `catch` in 3b.2 remain available.
-- The final operator spelling puts `?` after the operator, including the closing
-  bracket of a list access. The earlier prefix convention was withdrawn.
+- Safe arithmetic and optional casts use a trailing `?`, as in `+?` and `as?`.
+  Optional indexing and slicing use `?[`, as in `items?[i]`, `items?[a..b]`
+  and `prices?[key]` (3c.2.3, 3c.2.6).
 - **R3 closed.** [4.10–4.13](#adr-410--type-awaitables-by-result-and-source)
   let a quorum race a deadline. Prefix `wait` replaces `selected()` and
   returns direct handles. `await` collects outcomes. Both preserve the
