@@ -14,10 +14,12 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 ## File launchers
 
 [check.py](check.py) runs each case outside the events directory against one executable.
-Provide either `program.re` or one `.relang` module per directory. The case directory is
-the module root. The optional `entry` and `args` fields select a [qualified function](modules/named)
-and its [positional JSON arguments](modules/resume) on every launch, including resumes.
-They default to `<module>.main` and `[]`. A module case with `"launchError":"Argument 1 requires Int"`
+Provide either `program.re` or a tree of `.relang` files. The case directory is the
+source root. Put the entry file directly in it. Imports may use sibling files
+and subdirectories. When several files sit at the root, specify `entry` to select
+one, as in [imports and re-exports](modules/imports). The `entry` and `args` fields
+select a [qualified function](modules/named) and its [positional JSON arguments](modules/resume)
+on every launch, including resumes. They default to `<module>.main` and `[]`. A module case with `"launchError":"Argument 1 requires Int"`
 requires exit 1, the specified error, empty stdout and no published state.
 For all other cases, `expected.json` describes one of these outcomes.
 
@@ -33,8 +35,12 @@ For all other cases, `expected.json` describes one of these outcomes.
   both the code and the one-based line and UTF-16 column. RL1xxx denotes parsing and RL2xxx denotes
   static checking. Add `"width":16` to check the exact number and position of carets in that
   error's single-line frame, as in [minute overflow](diagnostics/minute-overflow).
+  Add `"file":"shop/items.relang"` to match a [dependency diagnostic](modules/import-type)
+  using its path from the source root. Otherwise the file must match the entry.
   Supply `message`, `notes` and `help` to match the exact explanation, ordered related sites
   and guidance on the same error. Each note has a `message` and an `at` location.
+  In module cases, a note defaults to the entry file. Supply its own `file` field for
+  [a declaration in another module](modules/import-note). Scripts use line and column only.
   Compare [type](diagnostics/type) with [type after CRLF and an emoji](diagnostics/type-unicode).
 - [Division by zero](diagnostics/divide-zero) and [incomplete match](diagnostics/match)
   check the runtime code, location, caret width and exit 1.

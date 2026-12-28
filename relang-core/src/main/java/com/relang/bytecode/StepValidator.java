@@ -17,11 +17,9 @@ import java.util.Set;
 
 /** Reject programs that the step protocol could start but never finish. */
 final class StepValidator {
-    private final CheckedSource checked;
     private final Map<String, UserTypeInfo> declarations;
 
     private StepValidator(CheckedSource checked) {
-        this.checked = checked;
         declarations = new ReLangTypeChecker().collectTypes(checked.tree());
     }
 
@@ -100,7 +98,7 @@ final class StepValidator {
         var snippet = location.getCharacters().toString().lines().findFirst().orElse("");
         var error = new TypeError(DiagnosticCodes.TYPE_MISMATCH, location.getStartLine(), location.getStartColumn() - 1,
                 message, snippet, help);
-        var source = checked.source();
+        var source = location.getSource();
         return new ReLangTypeCheckException(List.of(error), source.getName(), source.getCharacters().toString());
     }
 }

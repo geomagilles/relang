@@ -1,6 +1,7 @@
 package com.relang.nodes;
 
 import com.google.gson.JsonParser;
+import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import org.graalvm.polyglot.Context;
@@ -53,6 +54,37 @@ class DurableWorkerTest {
         var host = worker(code, format);
         host.run(null);
         assertEquals("dynamic", host.run(host.load()).state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void validatesImportedSignalsAgainstTheOriginalClosure(String format) throws Exception {
+        var orders = """
+                import read from replies
+                signal Reply { n: Float }
+                fn main(): Int | Failure = read()
+                """;
+        var replies = """
+                signal Reply { n: Int }
+                fn read(): Int | Failure {
+                    let reply = (await receive<Reply>())!
+                    return reply.n
+                }
+                """;
+        var bundle = new ModuleBundle("orders", Map.of("orders", orders, "replies", replies));
+        var source = ModuleLaunch.prepare(bundle, "orders.main", "[]");
+        var store = new CheckpointStore(dir.resolve("state"), format);
+        var waiting = new DurableWorker(store, source).run(null);
+        assertFalse(waiting.state().closed());
+        var changed = new ModuleBundle("orders", Map.of("orders", orders, "replies", replies + "// changed"));
+        var incompatible = new DurableWorker(store, ModuleLaunch.prepare(changed, "orders.main", "[]"));
+        var payload = new ReLangRecord("replies.Reply", Map.of("n", 42L));
+        assertThrows(StateCodeMismatchException.class, () -> incompatible.signal("A", "replies.Reply", payload));
+        var sender = new DurableWorker(store, source);
+        assertThrows(IllegalArgumentException.class, () -> sender.signal("A", "orders.Reply", payload));
+        assertEquals(waiting.revision(), sender.load().revision());
+        sender.signal("A", "replies.Reply", payload);
+        var resumed = new DurableWorker(store, source);
+        assertEquals(42L, resumed.run(resumed.load()).state().terminalResult());
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})

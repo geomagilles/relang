@@ -16,10 +16,17 @@ def nonempty(value):
     return isinstance(value, str) and bool(value.strip())
 
 
-def valid_diagnostic(expected, *, warning=False):
+def valid_file(item, module):
+    return "file" not in item or (module and nonempty(item["file"]) and
+            re.fullmatch(r"[a-zA-Z_]\w*(/[a-zA-Z_]\w*)*\.relang", item["file"], re.ASCII) is not None)
+
+
+def valid_diagnostic(expected, *, warning=False, module=False):
     if not isinstance(expected, dict) or not nonempty(expected.get("diagnostic")):
         return False
-    if not expected.keys() <= {"diagnostic", "at", "width", "message", "notes", "help"}:
+    if not expected.keys() <= {"diagnostic", "at", "width", "message", "notes", "help", "file"}:
+        return False
+    if not valid_file(expected, module):
         return False
     width = expected.get("width", 1)
     notes = expected.get("notes", [])
@@ -28,8 +35,9 @@ def valid_diagnostic(expected, *, warning=False):
             and location(expected.get("at")) and type(width) is int and width > 0
             and all(nonempty(expected[key]) for key in ("message", "help") if key in expected)
             and isinstance(notes, list)
-            and all(isinstance(n, dict) and n.keys() == {"message", "at"}
-                    and nonempty(n["message"]) and location(n["at"]) for n in notes))
+            and all(isinstance(n, dict) and n.keys() <= {"message", "at", "file"}
+                    and nonempty(n.get("message")) and location(n.get("at"))
+                    and valid_file(n, module) for n in notes))
 
 
 def valid(expected, *, module=False):
@@ -45,25 +53,35 @@ def valid(expected, *, module=False):
         count = expected["suspensions"]
         warnings = expected.get("warnings", [])
         return (isinstance(expected["result"], str) and type(count) is int and count >= 0
-                and isinstance(warnings, list) and all(valid_diagnostic(w, warning=True) for w in warnings))
+                and isinstance(warnings, list) and all(valid_diagnostic(w, warning=True, module=module) for w in warnings))
     if expected.keys() == {"diagnostic"}:
         code = expected["diagnostic"]
         return isinstance(code, str) and bool(re.fullmatch("RL3[0-9]{3}", code))
-    return valid_diagnostic(expected)
+    return valid_diagnostic(expected, module=module)
 
 
 def cases(root):
     for directory in sorted(root.glob("*/*")):
         if not directory.is_dir() or directory.parent.name == "events":
             continue
-        sources = [p for p in (directory / "program.re", *directory.glob("*.relang")) if p.is_file()]
-        if len(sources) != 1:
-            raise ValueError(f"{directory}: expected one program.re or one .relang file")
-        source = sources[0]
+        script = directory / "program.re"
+        modules = [p for p in directory.rglob("*.relang") if p.is_file()]
+        if script.is_file() == bool(modules):
+            raise ValueError(f"{directory}: expected either program.re or a module tree")
         expected = json.loads((directory / "expected.json").read_text(encoding="utf-8"))
-        if not valid(expected, module=source.suffix == ".relang"):
+        if not valid(expected, module=bool(modules)):
             raise ValueError(f"{directory}: invalid expectation {expected!r}")
-        yield source, expected
+        if not modules:
+            yield script, expected
+            continue
+        candidates = [p for p in modules if p.parent == directory]
+        if len(candidates) > 1:
+            entry = expected.get("entry", "")
+            module, _, function = entry.rpartition(".")
+            candidates = [p for p in candidates if p.stem == module and function]
+        if len(candidates) != 1:
+            raise ValueError(f"{directory}: select exactly one root module with entry")
+        yield candidates[0], expected
 
 
 def diagnostic_blocks(stderr):
@@ -87,7 +105,8 @@ def matches_block(block, source, expected, severity):
     if "message" in expected and block[0] != prefix + expected["message"]:
         return False
     at = expected["at"]
-    if len(block) < 2 or block[1] != f" --> {source.name}:{at}":
+    filename = expected.get("file", source.name)
+    if len(block) < 2 or block[1] != f" --> {filename}:{at}":
         return False
     if "width" in expected:
         column = int(at.split(":")[1])
@@ -95,7 +114,12 @@ def matches_block(block, source, expected, severity):
         if len(block) < 5 or block[4] != pointer:
             return False
     if "notes" in expected:
-        notes = [f"note: {n['message']} at {n['at']}" for n in expected["notes"]]
+        notes = []
+        for note in expected["notes"]:
+            site = note["at"]
+            if source.suffix == ".relang":
+                site = f"{note.get('file', source.name)}:{site}"
+            notes.append(f"note: {note['message']} at {site}")
         if [line for line in block if line.startswith("note: ")] != notes:
             return False
     if "help" in expected:

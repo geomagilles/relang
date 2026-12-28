@@ -41,7 +41,12 @@ Changing either setting restarts or stops the client.
 **ReLang: Show Version** displays the extension version.
 
 Try `let n: Int = "oops";` and replace the string with `42`.
-The type error should disappear. Hover is available on local declaration names in valid documents. Completion and navigation remain unavailable.
+The type error should disappear. Hover is available on local declaration names in valid documents. Completion is unavailable.
+
+Open the module source root as your workspace. In
+`import price as cost from catalog`, use **Go to Definition** on `cost` to
+follow the alias and any re-exports. Changes to an open module refresh
+diagnostics and definitions in its importers before you save.
 
 ## Verification
 

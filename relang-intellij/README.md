@@ -15,7 +15,7 @@ From the repository root, run
 
 The build targets IntelliJ IDEA Community 2024.3.7.1 and needs a Java 21 toolchain.
 The test loads the plugin JAR from the unpacked ZIP and runs in the IntelliJ platform test application with TextMate enabled.
-It checks list loop keywords, minus signs across lines, durations, numbers, byte escapes, casts and interpolation scopes and offsets
+It checks import and re-export aliases, module paths, list loop keywords, minus signs across lines, durations, numbers, byte escapes, casts and interpolation scopes and offsets
 in `.re` and `.relang` files. Separate cases check nested braces and UTF-16 offsets after an emoji.
 The [diagnostic fixture](../conformance/diagnostics/type-unicode/program.re)
 checks the type scope and the exact range of a delimiter typed after an emoji.

@@ -38,7 +38,7 @@ import java.util.TreeMap;
 
 /** Trusted compiler output. Truffle serializes instructions, ReLang serializes constants and resume layouts. */
 record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract entry) {
-    private static final String VERSION = "ReLang-step/4/truffle-25.6.5.1";
+    private static final String VERSION = "ReLang-step/5/truffle-25.6.5.1";
 
     record BindingType(ReLangType type, Map<String, UserTypeInfo> declarations) {}
 
@@ -110,13 +110,14 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
         }
     }
 
-    static byte[] encode(String source, BytecodeCompiler.Program program, EntryContract contract) throws IOException {
+    static byte[] encode(Map<String, String> sources, BytecodeCompiler.Program program, EntryContract contract) throws IOException {
         var bytes = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(bytes)) {
             out.writeUTF(VERSION);
             out.writeBoolean(contract != null);
             if (contract != null) {
                 out.writeUTF(contract.module());
+                out.writeUTF(contract.selector());
                 out.writeUTF(contract.function());
                 out.writeInt(contract.parameters().size());
                 for (var param : contract.parameters()) {
@@ -125,7 +126,11 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                 }
             }
             // Keep one copy for diagnostic source sections. Loading never parses or type-checks it.
-            writeBytes(out, source.getBytes(StandardCharsets.UTF_8));
+            out.writeInt(sources.size());
+            for (var file : new TreeMap<>(sources).entrySet()) {
+                out.writeUTF(file.getKey());
+                writeBytes(out, file.getValue().getBytes(StandardCharsets.UTF_8));
+            }
             out.writeInt(program.roots().size());
             for (var entry : new TreeMap<>(program.roots()).entrySet()) {
                 out.writeUTF(entry.getKey());
@@ -162,6 +167,10 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
         var sourceName = "module.re";
         if (in.readBoolean()) {
             var module = in.readUTF();
+            var selector = in.readUTF();
+            if (!selector.startsWith(module + ".") || selector.length() == module.length() + 1) {
+                throw new IOException("Invalid module selector");
+            }
             var function = in.readUTF();
             var parameters = new ArrayList<EntryContract.Parameter>();
             for (int i = readCount(in); i > 0; i--) {
@@ -169,17 +178,25 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                 var binding = decodeBindingType(new String(readBytes(in), StandardCharsets.US_ASCII));
                 parameters.add(new EntryContract.Parameter(binding.type(), hasDefault, binding.declarations()));
             }
-            contract = new EntryContract(module, function, parameters);
+            contract = new EntryContract(module, selector, function, parameters);
             sourceName = module.replace('.', '/') + ".relang";
         }
-        var source = Source.newBuilder("relang", new String(readBytes(in), StandardCharsets.UTF_8), sourceName).build();
+        var files = new HashMap<String, Source>();
+        for (int i = readCount(in); i > 0; i--) {
+            var name = in.readUTF();
+            var text = new String(readBytes(in), StandardCharsets.UTF_8);
+            if (files.put(name, Source.newBuilder("relang", text, name).build()) != null) {
+                throw new IOException("Duplicate module source " + name);
+            }
+        }
+        if (!files.containsKey(sourceName)) throw new IOException("Missing root source");
         var roots = new HashMap<String, RootCallTarget>();
         var count = readCount(in);
         for (int i = 0; i < count; i++) {
             var name = in.readUTF();
             var body = readBytes(in);
             var nodes = DurableRootGen.deserialize(null, BytecodeConfig.DEFAULT,
-                    () -> reader(body), (ctx, data) -> readConstant(data, source));
+                    () -> reader(body), (ctx, data) -> readConstant(data, files));
             if (nodes.count() != 1 || roots.put(name, nodes.getNode(0).getCallTarget()) != null) {
                 throw new IOException("Invalid root");
             }
@@ -193,7 +210,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             var fn = in.readUTF();
             var callee = in.readUTF();
             var checkpoint = in.readBoolean();
-            var location = readLocation(in, source);
+            var location = readLocation(in, files);
             var slots = new ArrayList<Slot>();
             for (int j = readCount(in); j > 0; j--) {
                 var index = in.readInt();
@@ -232,7 +249,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                 out.writeInt(shape.fields().size());
                 for (var name : shape.fields()) out.writeUTF(name);
             }
-            case Source ignored -> out.writeByte(8); // All roots share the module's source.
+            case Source file -> { out.writeByte(8); out.writeUTF(file.getName()); }
             default -> {
                 out.writeByte(7);
                 writeBytes(out, StateValueCodec.toProto(value).toByteArray());
@@ -240,13 +257,13 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
         }
     }
 
-    private static Object readConstant(DataInput in, Source source) throws IOException {
+    private static Object readConstant(DataInput in, Map<String, Source> files) throws IOException {
         return switch (in.readUnsignedByte()) {
             case 1 -> in.readInt();
             case 2 -> DurableRoot.Manual.INSTANCE;
             case 3 -> Operator.valueOf(in.readUTF());
-            case 4 -> new BinaryOperator(BinaryKind.valueOf(in.readUTF()), in.readBoolean() ? readLocation(in, source) : null);
-            case 5 -> readLocation(in, source);
+            case 4 -> new BinaryOperator(BinaryKind.valueOf(in.readUTF()), in.readBoolean() ? readLocation(in, files) : null);
+            case 5 -> readLocation(in, files);
             case 6 -> {
                 var name = in.readUTF();
                 var fields = new ArrayList<String>();
@@ -254,18 +271,31 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                 yield new RecordShape(name, List.copyOf(fields));
             }
             case 7 -> StateValueCodec.fromProto(LocalValue.parseFrom(readBytes(in)), null);
-            case 8 -> source;
+            case 8 -> readSource(in, files);
             default -> throw new IOException("Invalid constant type");
         };
     }
 
     private static void writeLocation(DataOutput out, SourceSection location) throws IOException {
+        out.writeUTF(location.getSource().getName());
         out.writeInt(location.getCharIndex());
         out.writeInt(location.getCharLength());
     }
 
-    private static SourceSection readLocation(DataInput in, Source source) throws IOException {
-        return source.createSection(in.readInt(), in.readInt());
+    private static Source readSource(DataInput in, Map<String, Source> files) throws IOException {
+        var file = files.get(in.readUTF());
+        if (file == null) throw new IOException("Unknown module source");
+        return file;
+    }
+
+    private static SourceSection readLocation(DataInput in, Map<String, Source> files) throws IOException {
+        var source = readSource(in, files);
+        var start = in.readInt();
+        var length = in.readInt();
+        if (start < 0 || length < 0 || start > source.getLength() - length) {
+            throw new IOException("Invalid module source range");
+        }
+        return source.createSection(start, length);
     }
 
     private static void writeType(DataOutput out, ReLangType type) throws IOException {

@@ -51,6 +51,7 @@ import java.util.stream.Stream;
  */
 public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
+    private ModuleLinker linker;
     private final Map<ReLangParser.ExprStringContext, List<Literals.Part>> templates = new IdentityHashMap<>();
     private final Map<ReLangParser.CallArgContext, Integer> argumentIndices = new IdentityHashMap<>();
     private final Map<ReLangParser.ExprCallContext, FunctionSignature> callSignatures = new IdentityHashMap<>();
@@ -193,12 +194,28 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     private record DiagnosticKey(String code, int line, int column) {}
 
+    static void findShadowedNamespaces(ReLangParser.SourceContext tree, ModuleLinker.Unit unit) {
+        var visitor = new ReLangTypeChecker().new BindingWrites();
+        visitor.namespaceProbe = unit;
+        visitor.visit(tree);
+    }
+
     /** Discover which locals need a reassignment domain before checking their reads, including loop back edges. */
     private final class BindingWrites extends ReLangBaseVisitor<Void> {
         private final Map<SourceRange, Integer> declarationRepeatDepths = new HashMap<>();
         private final Set<String> assignmentTargets = new HashSet<>();
         private Scope scope = new Scope(null);
         private int repeatDepth;
+        private ModuleLinker.Unit namespaceProbe;
+
+        private void checkShadow(Token token) {
+            if (namespaceProbe == null) return;
+            var name = token.getText();
+            int dot = name.indexOf('.');
+            if (scope.isDefined(dot < 0 ? name : name.substring(0, dot))) {
+                namespaceProbe.shadowed.add(token.getStartIndex());
+            }
+        }
 
         private Void withScope(Scope parent, Runnable body) {
             var saved = scope;
@@ -218,6 +235,20 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             repeatDepth++;
             body.run();
             repeatDepth--;
+            return null;
+        }
+
+        @Override public Void visitTerminal(org.antlr.v4.runtime.tree.TerminalNode node) {
+            if (node.getParent() instanceof ReLangParser.ExprCallContext) checkShadow(node.getSymbol());
+            if (linker != null && node.getSymbol().getType() == ReLangParser.ID) {
+                switch (node.getParent()) {
+                    case ReLangParser.TypeRefAtomContext ignored -> linker.bind(node.getSymbol());
+                    case ReLangParser.ExprCallContext ignored -> linker.bind(node.getSymbol());
+                    case ReLangParser.ExprConstructContext ignored -> linker.bind(node.getSymbol());
+                    case ReLangParser.ExprReceiveContext ignored -> linker.bind(node.getSymbol());
+                    default -> {}
+                }
+            }
             return null;
         }
 
@@ -241,12 +272,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
         @Override public Void visitStatementLet(ReLangParser.StatementLetContext ctx) {
             locals.put(sourceRangeFromToken(ctx.ID().getSymbol(), ctx.ID().getText()), ctx);
+            if (ctx.typeRef() != null) visit(ctx.typeRef());
             visit(ctx.expr());
             declare(ctx.ID().getSymbol(), ctx.ID().getText());
             return null;
         }
 
         @Override public Void visitAssignment(ReLangParser.AssignmentContext ctx) {
+            if (linker != null && !scope.isDefined(ctx.ID().getText())) linker.bind(ctx.ID().getSymbol());
             var name = ctx.ID().getText();
             var declaration = scope.lookupDeclaration(name);
             if (declaration != null) {
@@ -261,6 +294,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
 
         @Override public Void visitExprId(ReLangParser.ExprIdContext ctx) {
+            checkShadow(ctx.ID().getSymbol());
+            if (linker != null && !scope.isDefined(ctx.ID().getText())) linker.bind(ctx.ID().getSymbol());
             var name = ctx.ID().getText();
             var declaration = scope.lookupDeclaration(name);
             if (declaration == null && assignmentTargets.contains(name)) selfReads.add(ctx);
@@ -306,7 +341,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
         @Override public Void visitExprString(ReLangParser.ExprStringContext ctx) {
             try {
-                for (var part : templates.computeIfAbsent(ctx, Literals::string)) {
+                for (var part : templates.computeIfAbsent(ctx, string -> Literals.string(string,
+                        linker == null ? namespaceProbe : linker.unit(string.start)))) {
                     if (part instanceof Literals.Embedded embedded) visit(embedded.expression());
                 }
             } catch (Literals.InterpolationError ignored) {
@@ -381,7 +417,12 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     protected final CheckedSource checkSource(Source source, List<FunctionSignature> builtins) {
-        var tree = ReLangTruffleParser.parseAntlr(source);
+        return checkTree(source, ReLangTruffleParser.parseAntlr(source), builtins, null);
+    }
+
+    CheckedSource checkTree(Source source, ReLangParser.SourceContext tree,
+                            List<FunctionSignature> builtins, ModuleLinker linker) {
+        this.linker = linker;
         for (var signature : builtins) registerRuntime(signature);
         var errors = check(tree);
         if (!errors.isEmpty()) {
@@ -521,6 +562,13 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         moduleScope.define(name, type, range);
         constants.put(range, constant);
         types.put(constant, type);
+    }
+
+    static Set<String> builtinNames(List<FunctionSignature> extra) {
+        var checker = new ReLangTypeChecker();
+        checker.registerBuiltins();
+        extra.forEach(checker::registerRuntime);
+        return checker.functionSignatures.keySet();
     }
 
     private void registerBuiltins() {
@@ -2644,6 +2692,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private static SourceRange sourceRangeFromToken(Token token, String snippet) {
         if (token == null) {
             return null;
+        }
+        // Qualified token text is internal. Keep diagnostics on the spelling in the file.
+        if (token.getType() == ReLangParser.ID && snippet.equals(token.getText()) && snippet.contains(".")) {
+            snippet = token.getInputStream().getText(Interval.of(token.getStartIndex(), token.getStopIndex()));
         }
         return SourceRange.fromSnippet(token.getLine(), token.getCharPositionInLine(), snippet);
     }

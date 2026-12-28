@@ -60,11 +60,13 @@ public final class ReLang extends TruffleLanguage<ReLangContext> {
             var launch = "relang-entry".equals(source.getURI().getScheme())
                     ? ModuleLaunch.decode(source.getCharacters().toString()) : null;
             var checked = launch == null ? ReLangTypeChecker.parseAndCheck(source) : launch.checked();
-            if (!checked.warnings().isEmpty()) {
+            if (launch != null && !checked.warnings().isEmpty()) {
+                ModuleLaunch.printWarnings(launch.bundle(), checked, ReLangContext.get(null).getEnv().err());
+            } else if (!checked.warnings().isEmpty()) {
                 CliDiagnosticRenderer.printWarnings(checked, ReLangContext.get(null).getEnv().err());
             }
             return launch == null ? BytecodeProgram.compile(this, checked)
-                    : BytecodeProgram.compile(this, checked, launch.function(), launch.arguments());
+                    : BytecodeProgram.compile(this, launch, source.getCharacters().toString());
         } catch (ReLangSyntaxException e) {
             if (LspDiagnosticsHelper.isLspRequest()) throw toTruffleSyntaxError(request, e);
             throw e;

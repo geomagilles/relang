@@ -1,0 +1,2 @@
+import total from shop.items
+fn main(): Int = total("wrong")

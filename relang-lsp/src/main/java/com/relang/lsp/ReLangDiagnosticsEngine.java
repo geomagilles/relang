@@ -5,7 +5,10 @@ import com.oracle.truffle.api.source.Source;
 import com.relang.diagnostics.DiagnosticCodes;
 import com.relang.diagnostics.ReLangDiagnostic;
 import com.relang.diagnostics.SourceRange;
+import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
+import com.relang.parser.CheckedSource;
+import com.relang.parser.ModuleLinker;
 import com.relang.parser.ReLangParser;
 import com.relang.parser.ReLangSyntaxException;
 import com.relang.parser.ReLangTruffleParser;
@@ -13,73 +16,161 @@ import com.relang.parser.ReLangTypeCheckException;
 import com.relang.parser.ReLangTypeChecker;
 import com.relang.parser.TypeError;
 
+import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
-/**
- * Computes static diagnostics (syntax + type) for a ReLang document.
- */
+/** One analysis uses the same source texts for diagnostics, navigation and edit validation. */
 final class ReLangDiagnosticsEngine {
 
-    private ReLangDiagnosticsEngine() {
-        // Utility class
+    private ReLangDiagnosticsEngine() {}
+
+    record Buffer(String uri, String text) {
+        Path path() {
+            return uri.startsWith("file:") ? Path.of(URI.create(uri)).normalize()
+                    : Path.of(uri).toAbsolutePath().normalize();
+        }
+
+        Path modulePath() {
+            if (uri == null || !uri.endsWith(".relang")) return null;
+            try {
+                return path();
+            } catch (IllegalArgumentException invalid) {
+                return null;
+            }
+        }
+
+        JsonObject location(SourceRange range) {
+            var location = new JsonObject();
+            location.addProperty("uri", uri);
+            location.add("range", LspDiagnosticMapper.toRange(range.toUtf16(text.split("\\r?\\n", -1))));
+            return location;
+        }
     }
 
-    private static String moduleName(Path file, Path root) {
-        if (root != null && !root.equals(file.getParent())) {
+    record Analysis(Buffer source, List<ReLangDiagnostic> diagnostics, Graph graph) {
+        List<ReLangDiagnostic> local() {
+            if (graph == null) return diagnostics;
+            return diagnostics.stream().filter(d -> graph.local(d.primaryRange())).toList();
+        }
+
+        JsonObject map(ReLangDiagnostic diagnostic) {
+            return graph == null ? LspDiagnosticMapper.toLspDiagnostic(source.uri(), source.text(), diagnostic)
+                    : LspDiagnosticMapper.toLspDiagnostic(diagnostic, graph::location);
+        }
+
+        JsonObject hover(int line, int column) {
+            if (graph != null) return bindingHover(source.text(), graph.checked(), line, column);
             try {
-                return ModuleLaunch.name(root, file);
+                var checked = ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", source.text(), source.uri()).build());
+                return bindingHover(source.text(), checked, line, column);
+            } catch (ReLangSyntaxException | ReLangTypeCheckException | IllegalArgumentException ignored) {
+                return null;
+            }
+        }
+    }
+
+    // Merged code-point positions must first be projected to a file, then converted using that file's text.
+    record Graph(String module, Map<String, Buffer> files, ModuleLinker.Locations locations, CheckedSource checked) {
+        boolean local(SourceRange range) {
+            return module.equals(locations.at(range).module());
+        }
+
+        JsonObject location(SourceRange range) {
+            return location(locations.at(range));
+        }
+
+        private JsonObject location(ModuleLinker.Location target) {
+            return files.get(target.module()).location(target.range());
+        }
+
+        JsonObject definition(int line, int column) {
+            var lines = files.get(module).text().split("\\r?\\n", -1);
+            if (line < 0 || line >= lines.length || column < 0 || column >= lines[line].length()) return null;
+            var target = locations.definition(module, line + 1, lines[line].codePointCount(0, column));
+            return target == null ? null : location(target);
+        }
+
+        boolean validates(String corrected) {
+            var sources = new HashMap<String, String>();
+            files.forEach((name, file) -> sources.put(name, file.text()));
+            sources.put(module, corrected);
+            try {
+                ModuleLinker.link(module, sources, List.of());
+                return true;
+            } catch (IllegalArgumentException | ReLangSyntaxException | ReLangTypeCheckException failed) {
+                return false;
+            }
+        }
+    }
+
+    private static Path sourceRoot(Path file, Path root) {
+        if (root != null) {
+            try {
+                ModuleLaunch.name(root, file);
+                return root;
             } catch (IllegalArgumentException ignored) {
                 // A workspace can contain several source roots or open an external file.
             }
         }
-        return ModuleLaunch.name(file.getParent(), file);
+        return file.getParent();
     }
 
-    private static Source source(String uri, String text, Path root, List<ReLangDiagnostic> diagnostics) {
-        var name = uri == null || uri.isBlank() ? "<memory>" : uri;
-        if (name.endsWith(".relang")) {
-            try {
-                var file = uri.startsWith("file:") ? Path.of(URI.create(uri)) : Path.of(uri).toAbsolutePath();
-                name = moduleName(file, root).replace('.', '/') + ".relang";
-            } catch (IllegalArgumentException invalidName) {
-                // Keep parsing the document in module mode even if the filename is invalid.
-                diagnostics.add(ReLangDiagnostic.error(DiagnosticCodes.TYPE_INVALID_DECLARATION,
-                        invalidName.getMessage(), SourceRange.point(1, 0)));
-            }
+    private static Analysis module(Buffer source, Path root, Map<Path, Buffer> buffers) throws IOException {
+        var path = source.path();
+        var base = sourceRoot(path, root);
+        var overlays = new HashMap<Path, String>();
+        buffers.forEach((key, buffer) -> overlays.put(key, buffer.text()));
+        overlays.put(path, source.text());
+        var bundle = ModuleBundle.load(base, path, overlays);
+        var module = bundle.module();
+        var files = new HashMap<String, Buffer>();
+        bundle.sources().forEach((name, text) -> {
+            var file = base.resolve(ModuleBundle.path(name)).normalize();
+            files.put(name, name.equals(module) ? source : buffers.getOrDefault(file, new Buffer(file.toUri().toString(), text)));
+        });
+        try {
+            var linked = ModuleLinker.link(module, bundle.sources(), List.of());
+            var graph = new Graph(module, files, linked.locations(), linked.checked());
+            return new Analysis(source, linked.checked().warnings(), graph);
+        } catch (ModuleLinker.LinkException failure) {
+            var graph = new Graph(module, files, failure.locations(), null);
+            return new Analysis(source, failure.diagnostics(), graph);
         }
-        return Source.newBuilder("relang", text, name).build();
     }
 
     static JsonObject bindingHover(String uri, String text, Path root, int line, int column) {
-        try {
-            var checked = ReLangTypeChecker.parseAndCheck(source(uri, text, root, new ArrayList<>()));
-            var lines = text.split("\\r?\\n", -1);
-            for (var entry : checked.types().entrySet()) {
-                var binding = entry.getKey();
-                var name = switch (binding) {
-                    case ReLangParser.StatementLetContext local -> local.ID().getSymbol();
-                    case ReLangParser.ConstantContext constant -> constant.ID().getSymbol();
-                    default -> null;
-                };
-                if (name == null) continue;
-                if (name.getLine() - 1 != line) continue;
-                var range = SourceRange.fromSnippet(name.getLine(), name.getCharPositionInLine(), name.getText())
-                        .toUtf16(lines);
-                if (column < range.startColumn() || column >= range.endColumn()) continue;
-                var contents = new JsonObject();
-                contents.addProperty("kind", "plaintext");
-                var keyword = binding instanceof ReLangParser.ConstantContext ? "const" : binding.start.getText();
-                contents.addProperty("value", keyword + " " + name.getText() + ": " + entry.getValue().displayName());
-                var hover = new JsonObject();
-                hover.add("contents", contents);
-                hover.add("range", LspDiagnosticMapper.toRange(range));
-                return hover;
-            }
-        } catch (ReLangSyntaxException | ReLangTypeCheckException | IllegalArgumentException ignored) {
-            // Diagnostics already describe the invalid text. A stale type would mislead the user.
+        return inspect(new Buffer(uri, text), root, Map.of()).hover(line, column);
+    }
+
+    private static JsonObject bindingHover(String text, CheckedSource checked, int line, int column) {
+        if (checked == null) return null;
+        var lines = text.split("\\r?\\n", -1);
+        if (line < 0 || line >= lines.length) return null;
+        for (var entry : checked.types().entrySet()) {
+            var binding = entry.getKey();
+            var name = switch (binding) {
+                case ReLangParser.StatementLetContext local -> local.ID().getSymbol();
+                case ReLangParser.ConstantContext constant -> constant.ID().getSymbol();
+                default -> null;
+            };
+            // The linker places the root first and qualifies top-level names internally.
+            if (name == null || name.getLine() - 1 != line) continue;
+            var identifier = name.getText().substring(name.getText().lastIndexOf('.') + 1);
+            var range = SourceRange.fromSnippet(name.getLine(), name.getCharPositionInLine(), identifier).toUtf16(lines);
+            if (column < range.startColumn() || column >= range.endColumn()) continue;
+            var contents = new JsonObject();
+            contents.addProperty("kind", "plaintext");
+            var keyword = binding instanceof ReLangParser.ConstantContext ? "const" : binding.start.getText();
+            contents.addProperty("value", keyword + " " + identifier + ": " + entry.getValue().displayName());
+            var hover = new JsonObject();
+            hover.add("contents", contents);
+            hover.add("range", LspDiagnosticMapper.toRange(range));
+            return hover;
         }
         return null;
     }
@@ -89,13 +180,28 @@ final class ReLangDiagnosticsEngine {
     }
 
     static List<ReLangDiagnostic> analyze(String uri, String sourceText, Path root) {
-        if (sourceText == null) {
-            return List.of();
-        }
+        if (sourceText == null) return List.of();
+        return inspect(new Buffer(uri, sourceText), root, Map.of()).local();
+    }
 
+    static Analysis inspect(Buffer source, Path root, Map<Path, Buffer> buffers) {
         var diagnostics = new ArrayList<ReLangDiagnostic>();
+        var name = source.uri() == null || source.uri().isBlank() ? "<memory>" : source.uri();
         try {
-            var tree = ReLangTruffleParser.parseAntlr(source(uri, sourceText, root, diagnostics));
+            if (name.endsWith(".relang")) {
+                try {
+                    return module(source, root, buffers);
+                } catch (IOException | IllegalArgumentException loadFailure) {
+                    diagnostics.add(ReLangDiagnostic.error(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                            loadFailure.getMessage(), SourceRange.point(1, 0)));
+                    // Scan with a valid placeholder name even when the file name is invalid.
+                    // Standalone analysis would reject every valid import and re-export.
+                    if (!ModuleLinker.dependencies("document", source.text()).isEmpty()) {
+                        return new Analysis(source, List.copyOf(diagnostics), null);
+                    }
+                }
+            }
+            var tree = ReLangTruffleParser.parseAntlr(Source.newBuilder("relang", source.text(), name).build());
             var checker = new ReLangTypeChecker();
             diagnostics.addAll(checker.check(tree).stream().map(TypeError::toDiagnostic).toList());
             diagnostics.addAll(checker.getWarnings());
@@ -103,13 +209,9 @@ final class ReLangDiagnosticsEngine {
             diagnostics.addAll(syntaxException.getDiagnostics());
         } catch (Exception e) {
             var message = "Internal diagnostic failure: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
-            var diagnostic = ReLangDiagnostic.error(
-                    DiagnosticCodes.INTERNAL_GENERIC,
-                    message,
-                    SourceRange.point(1, 0)
-            ).withHelp("Please report this issue with the failing source snippet.");
-            diagnostics.add(diagnostic);
+            diagnostics.add(ReLangDiagnostic.error(DiagnosticCodes.INTERNAL_GENERIC, message, SourceRange.point(1, 0))
+                    .withHelp("Please report this issue with the failing source snippet."));
         }
-        return List.copyOf(diagnostics);
+        return new Analysis(source, List.copyOf(diagnostics), null);
     }
 }

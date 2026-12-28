@@ -1,5 +1,6 @@
 package com.relang.bytecode;
 
+import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.source.SourceSection;
 import com.relang.bytecode.BytecodePlan.*;
 import com.relang.diagnostics.DiagnosticCodes;
@@ -8,6 +9,8 @@ import com.relang.nodes.ReLangBytes;
 import com.relang.nodes.ReLangDuration;
 import com.relang.nodes.ReLangNone;
 import com.relang.nodes.ReLangUnit;
+import com.relang.module.ModuleBundle;
+import com.relang.parser.ModuleLinker;
 import com.relang.parser.CheckedSource;
 import com.relang.parser.Literals;
 import com.relang.parser.ReLangParser.*;
@@ -36,7 +39,25 @@ final class BytecodeLowering {
     private static final ReLangType STRING_TYPE = new ReLangType.StringType();
 
     // Interpolations have independent token streams. Allocate IDs across the entire module.
-    private static final class Sites { int next; }
+    /** Allocate resume IDs across the whole closure and keep each section in its original file. */
+    private static final class Sites {
+        int next;
+        final Source root;
+        final ModuleLinker.Locations locations;
+        final Map<String, Source> files = new HashMap<>();
+
+        Sites(CheckedSource checked, ModuleBundle bundle) {
+            if (bundle == null || bundle.sources().size() == 1) {
+                locations = null;
+                root = checked.source();
+            } else {
+                locations = ModuleLinker.locations(bundle.module(), bundle.sources());
+                bundle.sources().forEach((name, text) -> files.put(name,
+                        Source.newBuilder("relang", text, ModuleBundle.path(name)).build()));
+                root = files.get(bundle.module());
+            }
+        }
+    }
     private record Loop(Label exit, Label advance) {}
 
     private final CheckedSource checked;
@@ -59,7 +80,11 @@ final class BytecodeLowering {
     }
 
     static BytecodePlan lower(CheckedSource checked) {
-        var sites = new Sites();
+        return lower(checked, null);
+    }
+
+    static BytecodePlan lower(CheckedSource checked, ModuleBundle bundle) {
+        var sites = new Sites(checked, bundle);
         var types = new ReLangTypeChecker().collectTypes(checked.tree());
         var entry = new BytecodeLowering(checked, sites, types);
         var functions = new ArrayList<Function>();
@@ -71,7 +96,7 @@ final class BytecodeLowering {
         }
         var commands = checked.tree().command().stream().map(CommandContext::statement).toList();
         entry.functionBody(commands, checked.tree());
-        functions.add(entry.finish(BytecodePlan.ENTRY, 0, checked.source().createSection(0, checked.source().getLength())));
+        functions.add(entry.finish(BytecodePlan.ENTRY, 0, sites.root.createSection(0, sites.root.getLength())));
         return new BytecodePlan(List.copyOf(functions));
     }
 
@@ -594,7 +619,7 @@ final class BytecodeLowering {
     private Site site(ParserRuleContext expr) {
         var saved = new ArrayList<>(locals);
         saved.addAll(operands);
-        return new Site(++sites.next, ReLangTruffleParser.section(checked.source(), expr), List.copyOf(saved));
+        return new Site(++sites.next, location(expr), List.copyOf(saved));
     }
 
     private Slot constant(Object value, ReLangType type) {
@@ -619,20 +644,25 @@ final class BytecodeLowering {
     }
 
     private SourceSection location(ParserRuleContext ctx) {
-        return ReLangTruffleParser.section(checked.source(), ctx);
+        var section = ReLangTruffleParser.section(checked.source(), ctx);
+        if (section == null || sites.locations == null) return section;
+        var module = sites.locations.module(ctx.start.getLine());
+        var offset = sites.locations.firstOffset(module);
+        return sites.files.get(module).createSection(section.getCharIndex() - offset, section.getCharLength());
     }
 
-    private static SourceRange span(ParserRuleContext ctx) {
-        return new SourceRange(ctx.start.getLine(), ctx.start.getCharPositionInLine(),
-                ctx.stop.getLine(), ctx.stop.getCharPositionInLine() + ctx.stop.getText().length());
+    private SourceRange span(ParserRuleContext ctx) {
+        var range = new SourceRange(ctx.start.getLine(), ctx.start.getCharPositionInLine(),
+                ctx.stop.getLine(), ctx.stop.getCharPositionInLine() + ctx.stop.getStopIndex() - ctx.stop.getStartIndex() + 1);
+        return sites.locations == null ? range : sites.locations.at(range).range();
     }
 
     private ReLangTypeCheckException unsupported(ParserRuleContext ctx) {
         var token = ctx.start;
-        var error = new TypeError(DiagnosticCodes.UNSUPPORTED_CONSTRUCT, token.getLine(), token.getCharPositionInLine(),
+        var error = new TypeError(DiagnosticCodes.UNSUPPORTED_CONSTRUCT, span(ctx).startLine(), token.getCharPositionInLine(),
                 "Unsupported language construct", token.getText(),
                 null);
-        var source = checked.source();
+        var source = location(ctx).getSource();
         return new ReLangTypeCheckException(List.of(error), source.getName(), source.getCharacters().toString());
     }
 }

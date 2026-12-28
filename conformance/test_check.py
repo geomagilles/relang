@@ -88,6 +88,58 @@ error[RL2021]: Literal out of range
 
 
 class ModuleTest(unittest.TestCase):
+    def test_module_notes_use_their_own_file_or_the_entry(self):
+        note = {"message": "Parameter declared here", "at": "1:10", "file": "shop/items.relang"}
+        expected = {"diagnostic": "RL2001", "at": "2:24", "notes": [note]}
+        self.assertTrue(valid(expected, module=True))
+        self.assertFalse(valid(expected))
+        for filename in ("", "items.re", "../shop/items.relang", None):
+            note["file"] = filename
+            self.assertFalse(valid(expected, module=True))
+        note["file"] = "shop/items.relang"
+        source = Path("orders.relang")
+        stderr = ("error[RL2001]: Wrong type\n --> orders.relang:2:24\n"
+                  "note: Parameter declared here at shop/items.relang:1:10")
+        self.assertTrue(matches_diagnostic(stderr, source, expected))
+        self.assertFalse(matches_diagnostic(stderr.replace("shop/", ""), source, expected))
+        del note["file"]
+        self.assertFalse(matches_diagnostic(stderr, source, expected))
+        self.assertTrue(matches_diagnostic(stderr.replace("shop/items", "orders"), source, expected))
+
+    def test_dependency_diagnostic_must_match_the_relative_file(self):
+        expected = {"file": "shop/items.relang", "diagnostic": "RL2001", "at": "1:19"}
+        self.assertTrue(valid(expected, module=True))
+        self.assertFalse(valid(expected))
+        for filename in ("", "items.re", "x/items.relang/..", "../items.relang", None):
+            self.assertFalse(valid(dict(expected, file=filename), module=True))
+        stderr = "error[RL2001]: Wrong type\n --> shop/items.relang:1:19"
+        source = Path("orders.relang")
+        self.assertTrue(matches_diagnostic(stderr, source, expected))
+        self.assertFalse(matches_diagnostic(stderr.replace("shop/", ""), source, expected))
+        self.assertFalse(matches_diagnostic(stderr.replace("shop/items", "orders"), source, expected))
+
+    def test_multi_file_case_requires_an_unambiguous_root_module(self):
+        with TemporaryDirectory() as work:
+            folder = Path(work, "modules", "linked")
+            (folder / "shop").mkdir(parents=True)
+            source = folder / "orders.relang"
+            source.touch()
+            (folder / "catalog.relang").touch()
+            (folder / "shop" / "items.relang").touch()
+            spec = folder / "expected.json"
+            spec.write_text('{"result":"3","suspensions":0}')
+            with self.assertRaises(ValueError):
+                list(cases(Path(work)))
+            for entry in ("", "missing.main", "../orders.main", "orders"):
+                spec.write_text('{"entry":"' + entry + '","result":"3","suspensions":0}')
+                with self.assertRaises(ValueError):
+                    list(cases(Path(work)))
+            spec.write_text('{"entry":"orders.main","result":"3","suspensions":0}')
+            self.assertEqual(source, next(cases(Path(work)))[0])
+            (folder / "program.re").touch()
+            with self.assertRaises(ValueError):
+                list(cases(Path(work)))
+
     def test_module_discovery_and_exclusive_sources(self):
         with TemporaryDirectory() as work:
             folder = Path(work, "modules", "named")

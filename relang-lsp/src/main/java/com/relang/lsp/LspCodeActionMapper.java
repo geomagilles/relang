@@ -22,13 +22,20 @@ final class LspCodeActionMapper {
     private LspCodeActionMapper() {}
 
     // A fresh identity binds an immutable URI/version/text tuple, even after close and reopen.
-    record Document(String uri, String text, Integer version, String snapshot, Path root) {
+    record Document(String uri, String text, Integer version, String snapshot, Path root,
+                    ReLangDiagnosticsEngine.Analysis analysis) {
         Document(String uri, String text, JsonElement version) {
             this(uri, text, version, null);
         }
 
         Document(String uri, String text, JsonElement version, Path root) {
-            this(uri, text, readInteger(version), UUID.randomUUID().toString(), root);
+            this(new ReLangDiagnosticsEngine.Buffer(uri, text), readInteger(version), root, Map.of());
+        }
+
+        Document(ReLangDiagnosticsEngine.Buffer source, Integer version, Path root,
+                 Map<Path, ReLangDiagnosticsEngine.Buffer> buffers) {
+            this(source.uri(), source.text(), version, UUID.randomUUID().toString(), root,
+                    ReLangDiagnosticsEngine.inspect(source, root, buffers));
         }
 
         static Integer readInteger(JsonElement value) {
@@ -47,14 +54,14 @@ final class LspCodeActionMapper {
 
         JsonArray diagnostics() {
             var result = new JsonArray();
-            for (var diagnostic : ReLangDiagnosticsEngine.analyze(uri, text, root)) {
+            for (var diagnostic : analysis.local()) {
                 result.add(map(diagnostic));
             }
             return result;
         }
 
         private JsonObject map(ReLangDiagnostic diagnostic) {
-            var mapped = LspDiagnosticMapper.toLspDiagnostic(uri, text, diagnostic);
+            var mapped = analysis.map(diagnostic);
             var data = mapped.has("data") ? mapped.getAsJsonObject("data") : new JsonObject();
             data.addProperty("relangSnapshot", snapshot);
             if (version != null) data.addProperty("relangVersion", version);
@@ -76,7 +83,7 @@ final class LspCodeActionMapper {
             return result;
         }
 
-        var diagnostics = ReLangDiagnosticsEngine.analyze(document.uri(), document.text(), document.root());
+        var diagnostics = document.analysis().local();
         var errors = diagnostics.stream().filter(d -> d.severity() == DiagnosticSeverity.ERROR).count();
         var seen = new HashSet<DiagnosticFix>();
         for (var diagnostic : diagnostics) {

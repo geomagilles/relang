@@ -18,6 +18,7 @@ application {
 }
 
 tasks.named('test') {
+    inputs.dir(project(':relang-textmate').file('test/modules'))
     inputs.files(rootProject.files('conformance/modules/named/orders.relang',
             'relang-textmate/test/statements.re', 'relang-textmate/test/bindings.re', 'conformance/diagnostics/type/program.re',
             'conformance/diagnostics/positional-types/program.re',

@@ -1,0 +1,1 @@
+private fn price(): Int = 42

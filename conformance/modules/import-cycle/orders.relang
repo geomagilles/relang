@@ -1,0 +1,2 @@
+import * from catalog
+fn main(): Int = 42

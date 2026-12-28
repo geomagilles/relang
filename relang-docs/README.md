@@ -22,6 +22,10 @@ the [core README](../relang-core/README.md) and the [compiler README](../relang-
 Write a complete program in each fence. Start a module with a comment such as
 `// Module: orders.total [2,3]` giving its qualified entry and optional positional
 JSON arguments. Fences without this header run as scripts.
+For [multi-file examples](topics/reference-language-syntax.md#modules), put
+`// File: orders.relang` immediately after the module header. Start each file with
+its own marker and a path relative to the source root. The test creates a fresh
+source tree, loads the entry and checks that every file is reachable.
 End it with an expectation on its own line.
 
 | Last line | Check |

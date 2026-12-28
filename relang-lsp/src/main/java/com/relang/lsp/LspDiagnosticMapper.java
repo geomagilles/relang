@@ -6,6 +6,8 @@ import com.relang.diagnostics.DiagnosticSeverity;
 import com.relang.diagnostics.ReLangDiagnostic;
 import com.relang.diagnostics.SourceRange;
 
+import java.util.function.Function;
+
 /**
  * Maps ReLang diagnostics to LSP Diagnostic JSON payloads.
  */
@@ -16,10 +18,12 @@ final class LspDiagnosticMapper {
     }
 
     static JsonObject toLspDiagnostic(String uri, String sourceText, ReLangDiagnostic diagnostic) {
+        return toLspDiagnostic(diagnostic, new ReLangDiagnosticsEngine.Buffer(uri, sourceText)::location);
+    }
+
+    static JsonObject toLspDiagnostic(ReLangDiagnostic diagnostic, Function<SourceRange, JsonObject> location) {
         var lsp = new JsonObject();
-        var lines = sourceText.split("\\r?\\n", -1);
-        var primary = diagnostic.primaryRange().toUtf16(lines);
-        lsp.add("range", toRange(primary));
+        lsp.add("range", location.apply(diagnostic.primaryRange()).get("range"));
         lsp.addProperty("severity", toSeverity(diagnostic.severity()));
         lsp.addProperty("code", diagnostic.code().value());
         lsp.addProperty("source", "relang");
@@ -44,10 +48,7 @@ final class LspDiagnosticMapper {
                 continue;
             }
             var info = new JsonObject();
-            var location = new JsonObject();
-            location.addProperty("uri", uri);
-            location.add("range", toRange(note.range().toUtf16(lines)));
-            info.add("location", location);
+            info.add("location", location.apply(note.range()));
             info.addProperty("message", note.message());
             related.add(info);
         }

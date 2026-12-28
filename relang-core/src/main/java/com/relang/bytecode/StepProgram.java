@@ -5,7 +5,8 @@ import com.oracle.truffle.api.bytecode.ContinuationResult;
 import com.oracle.truffle.api.source.Source;
 import com.relang.diagnostics.ReLangDiagnostic;
 import com.relang.module.EntryContract;
-import com.relang.parser.ModuleSource;
+import com.relang.module.ModuleBundle;
+import com.relang.parser.ModuleLinker;
 import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.ReLangFailure;
@@ -27,6 +28,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 import static com.relang.bytecode.StepException.Kind.*;
@@ -65,10 +67,19 @@ public final class StepProgram {
     /** Report module warnings to the build host, as for script compilation. */
     public static byte[] compileModule(String module, String source, String entry,
                                        Consumer<ReLangDiagnostic> warnings) throws IOException {
-        return compile(java.util.Objects.requireNonNull(module), source, entry, warnings);
+        return compileModule(new ModuleBundle(module, Map.of(module, source)), entry, warnings);
     }
 
-    private static byte[] compile(String module, String source, String entry, Consumer<ReLangDiagnostic> warnings)
+    public static byte[] compileModule(ModuleBundle bundle, String entry) throws IOException {
+        return compileModule(bundle, entry, ignored -> {});
+    }
+
+    public static byte[] compileModule(ModuleBundle bundle, String entry,
+                                       Consumer<ReLangDiagnostic> warnings) throws IOException {
+        return compile(java.util.Objects.requireNonNull(bundle), null, entry, warnings);
+    }
+
+    private static byte[] compile(ModuleBundle bundle, String source, String entry, Consumer<ReLangDiagnostic> warnings)
             throws IOException {
         var unknown = new ReLangType.UnknownType();
         var builtins = List.of(
@@ -77,14 +88,18 @@ public final class StepProgram {
                         new ParamSignature("argument", unknown, null)), 2, new ReLangType.AwaitableType(unknown), null),
                 new FunctionSignature("bodySize", List.of(
                         new ParamSignature("body", new ReLangType.BytesType(), null)), 1, new ReLangType.IntType(), null));
-        var checked = module == null
+        var linked = bundle == null ? null : ModuleLinker.link(bundle.module(), bundle.sources(), builtins);
+        var checked = linked == null
                 ? ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", source, "module.re").build(), builtins)
-                : ModuleSource.check(module, source, builtins);
-        var contract = module == null ? null : EntryContract.select(checked, module, entry);
+                : linked.checked();
+        var contract = linked == null ? null : EntryContract.select(linked, bundle.module(), entry);
         checked.warnings().forEach(warnings);
-        var plan = BytecodeLowering.lower(checked);
+        var plan = BytecodeLowering.lower(checked, bundle);
         StepValidator.validate(checked, plan);
-        return ModuleFile.encode(source, BytecodeCompiler.compile(null, plan), contract);
+        var files = new java.util.TreeMap<String, String>();
+        if (bundle == null) files.put("module.re", source);
+        else bundle.sources().forEach((name, text) -> files.put(ModuleBundle.path(name), text));
+        return ModuleFile.encode(files, BytecodeCompiler.compile(null, plan), contract);
     }
 
     /** Load trusted compiler output once per deployment or after eviction. */

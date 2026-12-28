@@ -28,11 +28,19 @@ Connecting an external LSP client there requires separate setup.
 - Module names are relative to the local workspace `rootUri` when the path under
   it forms a valid module name. For external files, invalid directory names or
   a missing workspace root, the server uses the file's parent as the source root.
-  An invalid filename still produces a diagnostic alongside source errors.
+  With no imports or re-exports, an invalid filename still produces a diagnostic
+  alongside source errors. If loading dependencies fails, fix the reported path
+  or duplicate file before checking the linked source.
   Hover over the declaration name in `const N = 3`
   to see `const N: Int`. The server checks declarations without launching an entry.
+- Use **Go to Definition** on module references, including imported aliases,
+  to open the original declaration through re-exports. Set the workspace
+  root to the source root used by the launcher.
 - Full-document open and change events publish syntax or type diagnostics with
-  the document version. Closing a document clears its diagnostics.
+  the document version. Unsaved modules override disk sources in the current
+  connection. Editing a dependency refreshes its importers. Closing it restores
+  the disk source. Errors in unopened dependencies use their own URI and
+  UTF-16 ranges, as do notes that point across files.
 - For `let n: Int = "oops";`, `RL2001` selects `"oops"` and links to `Int` in
   `relatedInformation`. The message includes any help text. The diagnostic
   `data` object carries `relangHelp`, `relangExpected` and `relangActual` when available.
@@ -54,11 +62,15 @@ Connecting an external LSP client there requires separate setup.
   either binding correction. The corrected document must have no errors.
 - Hover over a local declaration name in a valid document to see its
   binding kind and type, for example `var count: Int`.
-- Completion, definitions and document symbols are unavailable.
+- Completion and document symbols are unavailable. Definition requests use
+  module bindings. They do not resolve local variables or script references.
 
 ## Testing the LSP
 
-Run `./gradlew :relang-lsp:test`. The TCP test checks list loops, the range of an orphan `break` after an emoji,
+Run `./gradlew :relang-lsp:test`. The [module fixture](../relang-textmate/test/modules/main.relang)
+checks an alias through a re-export, including unsaved edits after emoji and
+CRLF, stale versions, closed documents and diagnostics from disk.
+The TCP test checks list loops, the range of an orphan `break` after an emoji,
 and the inferred `Unit` result of a function ending in a declaration. It also checks
 that moving a return value back onto the `return` line clears a result type error.
 The test initializes a session, sends a

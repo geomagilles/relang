@@ -2,7 +2,10 @@ package com.relang.lsp;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -12,6 +15,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @DisplayName("ReLang Diagnostics Engine")
 class ReLangDiagnosticsEngineTest {
+
+    @Test
+    void invalidFilenameDoesNotBlameAValidImport(@TempDir Path root) {
+        var uri = root.resolve("bad-name.relang").toUri().toString();
+        var errors = ReLangDiagnosticsEngine.analyze(uri, "import price from a.items", root);
+        assertEquals(List.of("RL2020"), errors.stream().map(d -> d.code().value()).toList());
+        assertEquals("Invalid module name 'bad-name'", errors.getFirst().message());
+    }
+
+    @Test
+    void duplicateModuleFileDoesNotBlameValidImports(@TempDir Path root) throws IOException {
+        var a = Files.writeString(root.resolve("a.relang"), "fn price(): Int = 1");
+        Files.createLink(root.resolve("b.relang"), a);
+        var uri = root.resolve("main.relang").toUri().toString();
+        var errors = ReLangDiagnosticsEngine.analyze(uri, "import price from a\nimport price as cost from b", root);
+        assertEquals(List.of("RL2020"), errors.stream().map(d -> d.code().value()).toList());
+        assertEquals("Duplicate module file for a and b", errors.getFirst().message());
+    }
 
     @Test
     void workspaceFolderCanDifferFromTheModuleRoot() {

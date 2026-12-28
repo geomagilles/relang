@@ -1,7 +1,9 @@
 package com.relang.docs;
 
 import com.relang.bytecode.StepProgram;
+import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
+import com.relang.parser.ModuleSource;
 import com.relang.nodes.CheckpointStore;
 import com.relang.nodes.DurableWorker;
 import com.relang.proto.ResumableStateProtos.LocalValue;
@@ -19,6 +21,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -54,14 +57,33 @@ class DocumentationTest {
         }
     }
 
-    private Source program(String source) {
+    private Source program(String source) throws IOException {
         var header = source.lines().findFirst().orElseThrow();
         if (!header.startsWith("// Module: ")) return Source.create("relang", source);
         var launch = header.substring("// Module: ".length()).split(" ", 2);
         var entry = launch[0];
         assertTrue(entry.lastIndexOf('.') > 0, "Expected a qualified module entry");
         var module = entry.substring(0, entry.lastIndexOf('.'));
-        return ModuleLaunch.prepare(module, source, entry, launch.length == 1 ? "[]" : launch[1]);
+        var args = launch.length == 1 ? "[]" : launch[1];
+        var files = source.split("(?m)^// File: ", -1);
+        if (files.length == 1) return ModuleLaunch.prepare(module, source, entry, args);
+
+        assertEquals(header, files[0].stripTrailing(), "The first file marker must follow the entry");
+        var root = Files.createTempDirectory(temp, "modules");
+        for (int i = 1; i < files.length; i++) {
+            var parts = files[i].split("\\n", 2);
+            assertTrue(parts.length == 2 && parts[0].endsWith(".relang"), "Expected a .relang file and its source");
+            var name = parts[0].substring(0, parts[0].length() - ".relang".length()).replace('/', '.');
+            ModuleSource.validateName(name);
+            assertEquals(ModuleBundle.path(name), parts[0]);
+            var path = root.resolve(parts[0]);
+            Files.createDirectories(path.getParent());
+            Files.writeString(Files.createFile(path), parts[1]);
+        }
+        ModuleSource.validateName(module);
+        var bundle = ModuleBundle.load(root, root.resolve(ModuleBundle.path(module)), Map.of());
+        assertEquals(files.length - 1, bundle.sources().size(), "Example has an unused source file");
+        return ModuleLaunch.prepare(bundle, entry, args);
     }
 
     private void verify(String source, String expectation) throws IOException {

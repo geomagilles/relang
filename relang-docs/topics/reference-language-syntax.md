@@ -34,7 +34,42 @@ A `const` initializer must be a scalar literal. You can omit its type annotation
 Interpolation, calls and computed expressions are invalid initializers and produce
 `RL2020`. Constants are immutable. Use `private` to keep a declaration local to
 the module. Selecting a private function as an entry fails before execution.
-This build loads one module at a time and does not support imports.
+
+### Imports and re-exports
+
+An import reads a public name from another module. Add `as` to choose a local
+name. To make a declaration available through another module, use `export`
+with a `from` path. A re-export cannot expose a private declaration.
+
+Save each section below in the file indicated by its comment, relative to `src/`.
+The launcher reads `shop.items` from `src/shop/items.relang`. Both calls reach the
+same function. Only code inside `shop.items` can refer to `UNIT_PRICE` directly.
+
+```relang
+// Module: orders.main
+// File: shop/items.relang
+private const UNIT_PRICE: Int = 21
+fn price(): Int = UNIT_PRICE
+
+// File: catalog.relang
+export price as retail from shop.items
+
+// File: orders.relang
+import price as cost from shop.items
+import * as Catalog from catalog
+fn main(): Int = cost() + Catalog.retail()
+// Result: 42
+```
+
+```bash
+relang --root src src/orders.relang
+```
+
+Use `import * as Catalog from catalog` to group public names under a namespace.
+With `import * from catalog`, you call `retail()` directly. If two wildcard imports
+introduce the same name, select names explicitly and give them distinct aliases.
+Every import and re-export requires a `from` path. Cycles, missing modules and
+duplicate bindings fail before the entry runs.
 
 ## Lines and block results
 

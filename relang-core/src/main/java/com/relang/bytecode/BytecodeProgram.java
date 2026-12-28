@@ -8,6 +8,7 @@ import com.oracle.truffle.api.nodes.RootNode;
 import com.relang.ReLang;
 import com.relang.ReLangContext;
 import com.relang.diagnostics.DiagnosticCodes;
+import com.relang.module.ModuleLaunch;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.FrameState;
 import com.relang.nodes.ReLangBytes;
@@ -62,12 +63,17 @@ public final class BytecodeProgram {
     }
 
     public static RootCallTarget compile(ReLang language, CheckedSource checked) {
-        return compile(language, checked, BytecodePlan.ENTRY, List.of());
+        return compile(language, BytecodeLowering.lower(checked), BytecodePlan.ENTRY, List.of(), checked.source().getCharacters().toString());
     }
 
-    public static RootCallTarget compile(ReLang language, CheckedSource checked, String entry, List<Object> arguments) {
-        var program = BytecodeCompiler.compile(language, BytecodeLowering.lower(checked));
-        var source = checked.source().getCharacters().toString();
+    public static RootCallTarget compile(ReLang language, ModuleLaunch.Prepared launch, String source) {
+        return compile(language, BytecodeLowering.lower(launch.checked(), launch.bundle()),
+                launch.function(), launch.arguments(), source);
+    }
+
+    private static RootCallTarget compile(ReLang language, BytecodePlan plan, String entry,
+                                          List<Object> arguments, String source) {
+        var program = BytecodeCompiler.compile(language, plan);
         var sourceHash = ResumableState.computeSourceHash(source);
         return new RootNode(language) {
             // This driver only transfers control between guest roots. It has no

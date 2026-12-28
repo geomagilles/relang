@@ -249,14 +249,23 @@ public record CheckReference(Path store, String library) {
 
     private void namedEntry() throws Throwable {
         var file = store.resolve("orders.relang");
+        var prices = Files.writeString(store.resolve("prices.relang"), """
+                private fn load(x: Int): Int { checkpoint; x + 2 }
+                fn add(x: Int): Int = load(x)
+                """);
+        var taxes = Files.writeString(store.resolve("taxes.relang"), """
+                private fn load(): Int { checkpoint; 3 }
+                fn amount(): Int = load()
+                """);
         Files.writeString(file, """
-                const N = 2
-                fn total(x: Int): Int { checkpoint; x + N }
+                import add from prices
+                import amount from taxes
+                fn total(x: Int): Int = add(x) + amount()
                 fn log(x: Float): Float { return await dispatch("echo", x); }
                 """);
         var path = file.toString();
         var root = store.toString();
-        var pending = cli("orders", "start", path, library, root, "orders.total", "[40]");
+        var pending = cli("orders", "start", path, library, root, "orders.total", "[37]");
         check(pending.getState().hasCheckpoint() && pending.getCommandsCount() == 0, pending);
         var echo = cli("decimal", "start", path, library, root, "orders.log", "[42.0]");
         check(echo.getCommandsCount() == 1 && echo.getCommands(0).getArgument().hasDoubleValue(), echo);
@@ -271,6 +280,10 @@ public record CheckReference(Path store, String library) {
             }
         }
         Files.delete(file);
+        Files.delete(prices);
+        Files.delete(taxes);
+        var second = cli("orders", "resume");
+        check(second.getState().hasCheckpoint() && second.getCommandsCount() == 0, second);
         check(cli("orders", "resume").getState().getResult().getLongValue() == 42, pending);
         check(cli("decimal", "next").getState().getResult().getDoubleValue() == 42.0, echo);
     }

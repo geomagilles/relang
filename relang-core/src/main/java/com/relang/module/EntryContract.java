@@ -2,8 +2,7 @@ package com.relang.module;
 
 import com.relang.nodes.ReLangNone;
 import com.relang.nodes.ValueTypeCheck;
-import com.relang.parser.CheckedSource;
-import com.relang.parser.ModuleSource;
+import com.relang.parser.ModuleLinker;
 import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeChecker;
 import com.relang.parser.ReLangTypeChecker.UserTypeInfo;
@@ -17,18 +16,21 @@ import java.util.Set;
 import static com.relang.parser.ReLangTypeChecker.DeclarationKind.SEALED;
 
 /** Shared admission boundary for the interpreter, standalone launcher and step library. */
-public record EntryContract(String module, String function, List<Parameter> parameters) {
+public record EntryContract(String module, String selector, String function, List<Parameter> parameters) {
     public record Parameter(ReLangType type, boolean hasDefault, Map<String, UserTypeInfo> declarations) {}
 
     public EntryContract {
         parameters = List.copyOf(parameters);
     }
 
-    public static EntryContract select(CheckedSource checked, String module, String entry) {
+    public static EntryContract select(ModuleLinker.Linked linked, String module, String entry) {
         if (entry == null || !entry.startsWith(module + ".")) {
             throw new IllegalArgumentException("Expected a qualified entry in module '" + module + "'");
         }
-        var signature = ModuleSource.entry(checked, entry.substring(module.length() + 1));
+        var checked = linked.checked();
+        var name = linked.entry(entry.substring(module.length() + 1));
+        var signature = checked.functions().get(name);
+        if (signature == null) throw new IllegalArgumentException("Unknown entry function '" + entry + "'");
         var declarations = Map.copyOf(new ReLangTypeChecker().collectTypes(checked.tree()));
         var params = new ArrayList<Parameter>();
         for (var param : signature.params()) {
@@ -36,7 +38,7 @@ public record EntryContract(String module, String function, List<Parameter> para
             params.add(new Parameter(param.type(), param.hasDefault(), declarations));
         }
         requireTransferable(signature.returnType(), declarations);
-        return new EntryContract(module, signature.name(), params);
+        return new EntryContract(module, entry, signature.name(), params);
     }
 
     // Reject the whole signature, including alternatives not exercised by this particular value.

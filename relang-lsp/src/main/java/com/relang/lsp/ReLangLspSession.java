@@ -7,6 +7,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import com.relang.lsp.LspCodeActionMapper.Document;
+import com.relang.lsp.ReLangDiagnosticsEngine.Buffer;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -18,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -32,7 +35,9 @@ final class ReLangLspSession implements Closeable {
     private final Socket socket;
     private final BufferedInputStream in;
     private final BufferedOutputStream out;
-    private final Map<String, LspCodeActionMapper.Document> documents = new HashMap<>();
+    private final Map<String, Document> documents = new LinkedHashMap<>();
+    private final Map<Path, Buffer> buffers = new HashMap<>();
+    private Map<String, JsonArray> diskDiagnostics = Map.of();
 
     ReLangLspSession(Socket socket) throws IOException {
         this.socket = socket;
@@ -82,7 +87,8 @@ final class ReLangLspSession implements Closeable {
             case "textDocument/didOpen" -> handleDidOpen(message.getAsJsonObject("params"));
             case "textDocument/didChange" -> handleDidChange(message.getAsJsonObject("params"));
             case "textDocument/didClose" -> handleDidClose(message.getAsJsonObject("params"));
-            case "textDocument/hover" -> handleHover(id, message.getAsJsonObject("params"));
+            case "textDocument/hover", "textDocument/definition" ->
+                    handlePosition(id, message.getAsJsonObject("params"), method.equals("textDocument/definition"));
             case "textDocument/codeAction" -> handleCodeAction(id, message.getAsJsonObject("params"));
             case "shutdown" -> sendResponse(id, null);
             case "exit" -> close();
@@ -98,7 +104,7 @@ final class ReLangLspSession implements Closeable {
         var rootUri = params == null ? null : readString(params.get("rootUri"));
         if (rootUri != null && rootUri.startsWith("file:")) {
             try {
-                root = Path.of(URI.create(rootUri));
+                root = Path.of(URI.create(rootUri)).normalize();
             } catch (IllegalArgumentException ignored) {
                 // Use the document directory for clients without a usable local root.
             }
@@ -110,6 +116,8 @@ final class ReLangLspSession implements Closeable {
         capabilities.add("textDocumentSync", textDocumentSync);
         capabilities.addProperty("codeActionProvider", true);
         capabilities.addProperty("hoverProvider", true);
+        capabilities.addProperty("definitionProvider", true);
+        capabilities.addProperty("positionEncoding", "utf-16");
 
         var result = new JsonObject();
         result.add("capabilities", capabilities);
@@ -161,14 +169,17 @@ final class ReLangLspSession implements Closeable {
         var uri = readString(textDocument.get("uri"));
         if (uri == null) return;
 
-        documents.remove(uri);
-        var payload = new JsonObject();
-        payload.addProperty("uri", uri);
-        payload.add("diagnostics", new JsonArray());
-        sendNotification("textDocument/publishDiagnostics", payload);
+        var closed = documents.remove(uri);
+        if (closed == null) return;
+        sendDiagnostics(uri, null, new JsonArray());
+        var path = closed.analysis().source().modulePath();
+        if (path != null) {
+            buffers.remove(path);
+            refreshImporters(closed.analysis().source());
+        }
     }
 
-    private void handleHover(JsonElement id, JsonObject params) throws IOException {
+    private void handlePosition(JsonElement id, JsonObject params, boolean definition) throws IOException {
         if (id == null) return;
         var document = params != null && params.get("textDocument") instanceof JsonObject target
                 ? documents.get(readString(target.get("uri"))) : null;
@@ -176,10 +187,18 @@ final class ReLangLspSession implements Closeable {
             sendResponse(id, null);
             return;
         }
-        var line = LspCodeActionMapper.Document.readInteger(position.get("line"));
-        var column = LspCodeActionMapper.Document.readInteger(position.get("character"));
-        sendResponse(id, line == null || column == null ? null
-                : ReLangDiagnosticsEngine.bindingHover(document.uri(), document.text(), document.root(), line, column));
+        var line = Document.readInteger(position.get("line"));
+        var column = Document.readInteger(position.get("character"));
+        var target = params.getAsJsonObject("textDocument");
+        if (line == null || column == null || line < 0 || column < 0
+                || target.has("version") && !java.util.Objects.equals(document.version(), Document.readInteger(target.get("version")))) {
+            sendResponse(id, null);
+        } else if (definition) {
+            var graph = document.analysis().graph();
+            sendResponse(id, graph == null ? null : graph.definition(line, column));
+        } else {
+            sendResponse(id, document.analysis().hover(line, column));
+        }
     }
 
     private void handleCodeAction(JsonElement id, JsonObject params) throws IOException {
@@ -195,12 +214,63 @@ final class ReLangLspSession implements Closeable {
     }
 
     private void publishDiagnostics(String uri, String text, JsonElement version) throws IOException {
-        var document = new LspCodeActionMapper.Document(uri, text, version, root);
+        var source = new Buffer(uri, text);
+        var document = new Document(source, Document.readInteger(version), root, buffers);
         documents.put(uri, document);
+        sendDiagnostics(uri, document.version(), document.diagnostics());
+        var path = source.modulePath();
+        if (path != null) {
+            buffers.put(path, source);
+            refreshImporters(source);
+        }
+    }
+
+    private void refreshImporters(Buffer changed) throws IOException {
+        var disk = new HashMap<String, JsonArray>();
+        for (var entry : documents.entrySet()) {
+            var document = entry.getValue();
+            if (document.analysis().source().modulePath() == null) continue;
+            var analysis = document.analysis();
+            var graph = analysis.graph();
+            // An invalid graph may be missing the dependency that has just been opened.
+            if (!document.uri().equals(changed.uri()) && (graph == null || graph.checked() == null
+                    || graph.files().values().stream().anyMatch(file -> file.path().equals(changed.path())))) {
+                document = new Document(analysis.source(), document.version(), root, buffers);
+                entry.setValue(document);
+                sendDiagnostics(document.uri(), document.version(), document.diagnostics());
+                analysis = document.analysis();
+                graph = analysis.graph();
+            }
+            if (graph == null) continue;
+            for (var issue : analysis.diagnostics()) {
+                if (graph.local(issue.primaryRange())) continue;
+                var uri = graph.location(issue.primaryRange()).get("uri").getAsString();
+                if (documents.containsKey(uri)) continue;
+                var diagnostics = disk.computeIfAbsent(uri, ignored -> new JsonArray());
+                var mapped = analysis.map(issue);
+                if (!diagnostics.contains(mapped)) diagnostics.add(mapped);
+            }
+        }
+        // An unopened dependency can be shared by multiple roots. Clear its errors only
+        // after the last importer stops reporting them. Open buffers own their diagnostics.
+        for (var previous : diskDiagnostics.keySet()) {
+            if (!disk.containsKey(previous) && !documents.containsKey(previous) && !previous.equals(changed.uri())) {
+                sendDiagnostics(previous, null, new JsonArray());
+            }
+        }
+        for (var entry : disk.entrySet()) {
+            if (!entry.getValue().equals(diskDiagnostics.get(entry.getKey()))) {
+                sendDiagnostics(entry.getKey(), null, entry.getValue());
+            }
+        }
+        diskDiagnostics = disk;
+    }
+
+    private void sendDiagnostics(String uri, Integer version, JsonArray diagnostics) throws IOException {
         var payload = new JsonObject();
         payload.addProperty("uri", uri);
-        if (version != null) payload.add("version", version);
-        payload.add("diagnostics", document.diagnostics());
+        if (version != null) payload.addProperty("version", version);
+        payload.add("diagnostics", diagnostics);
         sendNotification("textDocument/publishDiagnostics", payload);
     }
 

@@ -53,6 +53,8 @@ final class LspQuickFixSuggester {
     }
 
     private static boolean isErrorFree(Document document, String source) {
+        var graph = document.analysis().graph();
+        if (graph != null) return graph.validates(source);
         return ReLangDiagnosticsEngine.analyze(document.uri(), source, document.root()).stream()
                 .noneMatch(issue -> issue.severity() == DiagnosticSeverity.ERROR);
     }

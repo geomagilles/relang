@@ -7,6 +7,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.relang.diagnostics.CliDiagnosticRenderer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -182,6 +183,125 @@ class ReLangLspSessionTest {
         }
     }
 
+    @Test
+    void refreshesImportsAcrossUnsavedChangesAndClose(@TempDir Path root) throws Exception {
+        var fixture = Path.of("../relang-textmate/test/modules");
+        Files.createDirectory(root.resolve("shop"));
+        for (var name : java.util.List.of("main.relang", "catalog.relang", "shop/items.relang")) {
+            Files.copy(fixture.resolve(name), root.resolve(name));
+        }
+        var caller = root.resolve("main.relang");
+        var dependency = root.resolve("shop/items.relang");
+        var uri = caller.toUri().toString();
+        var items = dependency.toUri().toString();
+        var source = Files.readString(caller).replace("\n", "\r\n");
+        var declaration = Files.readString(dependency).strip();
+        var call = source.lines().toList().getLast();
+        var column = call.indexOf("cost");
+        try (var tasks = Executors.newSingleThreadExecutor();
+             var listener = new ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress());
+             var client = new Socket(listener.getInetAddress(), listener.getLocalPort())) {
+            socket = client;
+            client.setSoTimeout(10000);
+            var server = tasks.submit(() -> {
+                try (var session = new ReLangLspSession(listener.accept())) {
+                    session.run();
+                }
+                return null;
+            });
+            send("initialize", 1, Map.of("capabilities", Map.of(), "rootUri", root.toUri().toString()));
+            var caps = receive().getAsJsonObject("result").getAsJsonObject("capabilities");
+            assertTrue(caps.get("definitionProvider").getAsBoolean());
+            assertEquals("utf-16", caps.get("positionEncoding").getAsString());
+            send("initialized", null, Map.of());
+            open(uri, source);
+            assertTrue(diagnostics(uri, 1).isEmpty());
+            var target = definition(uri, 1, column);
+            assertEquals(items, target.get("uri").getAsString());
+            assertEquals(range(0, declaration.indexOf("price"), 5), target.get("range"));
+
+            send("textDocument/hover", 7, Map.of("textDocument", Map.of("uri", uri),
+                    "position", Map.of("line", 1, "character", call.indexOf("icon"))));
+            assertEquals("let icon: String", receive().getAsJsonObject("result")
+                    .getAsJsonObject("contents").get("value").getAsString());
+            var updated = "// 😀\r\n" + declaration.replace("Int): Int", "String): String");
+            open(items, updated);
+            assertTrue(diagnostics(items, 1).isEmpty());
+            var diagnostic = diagnostics(uri, 1).getFirst();
+            assertEquals("RL2001", diagnostic.get("code").getAsString());
+            assertEquals(range(1, call.indexOf('3'), 1), diagnostic.get("range"));
+            var note = diagnostic.getAsJsonArray("relatedInformation").get(0).getAsJsonObject()
+                    .getAsJsonObject("location");
+            assertEquals(items, note.get("uri").getAsString());
+            assertEquals(range(1, declaration.indexOf("n:"), 1), note.get("range"));
+            assertEquals(range(1, declaration.indexOf("price"), 5), definition(uri, 1, column).get("range"));
+
+            change(items, 2, "// 😀\r\n" + declaration);
+            assertTrue(diagnostics(items, 2).isEmpty());
+            assertTrue(diagnostics(uri, 1).isEmpty());
+            change(items, 1, updated);
+            assertEquals(range(1, declaration.indexOf("price"), 5), definition(uri, 1, column).get("range"));
+            change(items, 3, updated);
+            assertTrue(diagnostics(items, 3).isEmpty());
+            assertEquals("RL2001", diagnostics(uri, 1).getFirst().get("code").getAsString());
+            send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", items)));
+            assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
+            assertTrue(diagnostics(uri, 1).isEmpty());
+            assertEquals(target, definition(uri, 1, column));
+            send("textDocument/definition", 6, Map.of("textDocument", Map.of("uri", uri, "version", 0),
+                    "position", Map.of("line", 1, "character", column)));
+            assertTrue(receive().get("result").isJsonNull());
+
+            var invalid = declaration.replace("= n", "= missing");
+            Files.writeString(dependency, "// header\r\n" + invalid);
+            change(uri, 2, source);
+            assertTrue(diagnostics(uri, 2).isEmpty());
+            var disk = receive().getAsJsonObject("params");
+            assertEquals(items, disk.get("uri").getAsString());
+            assertFalse(disk.has("version"));
+            assertEquals(range(1, invalid.indexOf("missing"), 7),
+                    disk.getAsJsonArray("diagnostics").get(0).getAsJsonObject().get("range"));
+            change(uri, 3, "fn main(): Int = 0");
+            assertTrue(diagnostics(uri, 3).isEmpty());
+            var cleared = receive().getAsJsonObject("params");
+            assertEquals(items, cleared.get("uri").getAsString());
+            assertTrue(cleared.getAsJsonArray("diagnostics").isEmpty());
+            // The imported file exists only in memory. A changed import invalidates the caller's
+            // previous quick fixes even when its own document version did not change.
+            var virtual = root.resolve("virtual.relang").toUri().toString();
+            var importing = "import count from virtual\nfn main(): Int { var x = count(); x }";
+            change(uri, 4, importing);
+            assertFalse(diagnostics(uri, 4).isEmpty());
+            open(virtual, "fn count(): Int = 1");
+            assertTrue(diagnostics(virtual, 1).isEmpty());
+            var old = diagnostics(uri, 4).getFirst();
+            assertEquals("RL2027", old.get("code").getAsString());
+            assertEquals(1, actions(uri, old).size());
+            change(virtual, 2, "fn count(): Int = 2");
+            assertTrue(diagnostics(virtual, 2).isEmpty());
+            var current = diagnostics(uri, 4).getFirst();
+            assertTrue(actions(uri, old).isEmpty());
+            assertEquals(1, actions(uri, current).size());
+            send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", virtual)));
+            assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
+            assertFalse(diagnostics(uri, 4).isEmpty());
+            send("shutdown", 3, Map.of());
+            assertTrue(receive().get("result").isJsonNull());
+            send("exit", null, Map.of());
+            server.get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private void open(String uri, String source) throws IOException {
+        send("textDocument/didOpen", null, Map.of("textDocument", Map.of("uri", uri, "version", 1, "text", source)));
+    }
+
+    private JsonObject definition(String uri, int line, int column) throws IOException {
+        send("textDocument/definition", 6, Map.of("textDocument", Map.of("uri", uri),
+                "position", Map.of("line", line, "character", column)));
+        return receive().getAsJsonObject("result");
+    }
+
     private void checkModules() throws IOException {
         var module = "file:///shop/orders.relang";
         var source = Files.readString(Path.of("../conformance/modules/named/orders.relang"));
@@ -295,7 +415,11 @@ class ReLangLspSessionTest {
     }
 
     private JsonArray actions(JsonObject diagnostic) throws IOException {
-        send("textDocument/codeAction", 2, Map.of("textDocument", Map.of("uri", URI),
+        return actions(URI, diagnostic);
+    }
+
+    private JsonArray actions(String uri, JsonObject diagnostic) throws IOException {
+        send("textDocument/codeAction", 2, Map.of("textDocument", Map.of("uri", uri),
                 "range", diagnostic.get("range"), "context", Map.of("diagnostics", java.util.List.of(diagnostic))));
         return receive().getAsJsonArray("result");
     }

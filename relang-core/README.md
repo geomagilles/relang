@@ -124,7 +124,15 @@ first + second;
 ```
 
 For a module, use `StepProgram.compileModule("orders", source, "orders.total")`.
-The compiled bytecode identifies the selected function. With `ReLang-step/4`, supply
+For imports, use `ModuleBundle.load(root, file, Map.of())` and
+`StepProgram.compileModule(bundle, "orders.total")`. Source files in the closure
+are keyed by module name. A linked record or signal uses its declaring module,
+for example `{"$type":"shop.items.Box","field":3}`, even through an alias.
+The artifact includes the selected function, qualified declarations and exact
+source texts with relative paths. Rebuilding with a changed dependency invalidates
+the checkpoint before dispatch. Restore with the original artifact.
+
+With `ReLang-step/5`, supply
 positional `LocalValue` arguments in `StepRequest.arguments` (field 6) on start only.
 Use a long value for `Int` and a double value for `Float`. The host checks the
 signature and arguments before running defaults or producing commands. Subsequent

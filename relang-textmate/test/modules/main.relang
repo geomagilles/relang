@@ -1,0 +1,2 @@
+import price as cost from catalog
+fn main(): Int { let icon = "😀"; cost(3) }

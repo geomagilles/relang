@@ -244,6 +244,25 @@ exports.run = async () => {
     assert.ok(constants.some(hover => hover.contents.some(item =>
         (typeof item === 'string' ? item : item.value)?.replaceAll('&nbsp;', ' ').includes('const N: Int'))));
     assert.ok(await doc.save());
+    await switchFile('main.relang');
+    const caller = doc.getText();
+    const imports = await vscode.commands.executeCommand('_workbench.captureSyntaxTokens', doc.uri);
+    assert.ok(imports.some(token => token.c === 'import' && token.t.includes('keyword.control.module.relang')));
+    await replace(caller.replace('from catalog', 'from'));
+    await expectDiagnostics(/^RL1/);
+    await replace(caller.replace('cost(3)', 'cost("oops")'));
+    await expectDiagnostics(/^RL2001$/);
+    await replace(caller);
+    await expectDiagnostics(null);
+    const targets = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', doc.uri,
+        doc.positionAt(caller.indexOf('cost(')));
+    const items = vscode.Uri.joinPath(root, 'shop', 'items.relang');
+    assert.equal(targets.length, 1);
+    const definition = targets[0];
+    assert.equal((definition.uri ?? definition.targetUri).toString(), items.toString());
+    const location = definition.range ?? definition.targetSelectionRange;
+    assert.equal(fs.readFileSync(items.fsPath, 'utf8').indexOf('price'), location.start.character);
+    assert.ok(await doc.save());
     await switchFile('program.re');
     await replace('missing');
     await expectDiagnostics(/^RL2002$/);

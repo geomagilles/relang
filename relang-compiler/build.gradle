@@ -101,12 +101,21 @@ tasks.register('nativeCompilerTest', Exec) {
         (
             mkdir -p module
             cd module
-            printf '%s\\n' 'const N = 3' 'fn main(n: Int, price: Float): Int = n + N' >orders.relang
+            mkdir shop
+            printf '%s\\n' 'const OFFSET: Int = 3' >shop/items.relang
+            printf '%s\\n' 'export OFFSET from shop.items' >prices.relang
+            printf '%s\\n' 'import OFFSET as N from prices' 'fn main(n: Int, price: Float): Int = n + N' >orders.relang
             cp orders.relang original
+            cp prices.relang prices-original
+            cp shop/items.relang items-original
             "$1" orders.relang
             cmp original orders.relang
+            cmp prices-original prices.relang
+            cmp items-original shop/items.relang
             test -x orders
             mv orders.relang saved
+            mv prices.relang prices-saved
+            mv shop/items.relang items-saved
             actual=$(./orders --args '[42,42.0]')
             test "$actual" = 'Result: 45'
             for args in '[42.0,42.0]' '[42,42]' '[null,42.0]'; do

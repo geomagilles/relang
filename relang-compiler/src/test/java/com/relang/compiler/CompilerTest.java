@@ -179,6 +179,52 @@ public class CompilerTest {
     }
 
     @Test
+    void validatesTransitiveImportsBeforeBuildingAndProtectsAllSources() throws Exception {
+        Files.writeString(logs.resolve("orders.relang"), """
+                import price as cost from catalog
+                fn main(): Int = cost()
+                """);
+        Files.writeString(logs.resolve("catalog.relang"), "export price from shop.items");
+        var imported = Files.writeString(Files.createDirectory(logs.resolve("shop")).resolve("items.relang"),
+                "fn price(): Int { var n = 3; n }");
+        var original = Files.readAllBytes(imported);
+        var output = logs.resolve("binary");
+        var result = runCompiler("orders.relang", "-o", output.toString());
+        assertTrue(result.stderr().contains("native-image not found"), result.stderr());
+        assertTrue(result.stderr().contains("warning[RL2027]") && result.stderr().contains("items.relang:1:"),
+                result.stderr());
+        assertFalse(Files.exists(output));
+        var symlink = Files.createSymbolicLink(logs.resolve("orders"), imported);
+        var hardLink = Files.createLink(logs.resolve("alias"), imported);
+        for (var target : new Path[]{imported, symlink, hardLink}) {
+            var rejected = runCompiler("orders.relang", "-o", target.toString());
+            assertEquals(1, rejected.exitCode());
+            assertTrue(rejected.stderr().contains("Output must"), rejected.stderr());
+        }
+        assertArrayEquals(original, Files.readAllBytes(imported));
+        Files.writeString(imported, "fn price(): Int = \"wrong\"");
+        var invalid = runCompiler("orders.relang", "-o", output.toString());
+        assertTrue(invalid.stderr().contains("RL2001") && invalid.stderr().contains("items.relang:1:"), invalid.stderr());
+        assertFalse(Files.exists(output));
+    }
+
+    @Test
+    void rejectsCyclesAndAmbiguousNamesBeforeCreatingOutput() throws Exception {
+        var input = logs.resolve("orders.relang");
+        var catalog = logs.resolve("catalog.relang");
+        Files.writeString(logs.resolve("items.relang"), "fn price(): Int = 1");
+        Files.writeString(input, "import * from catalog\nimport * from items\nfn main(): Int = price()");
+        for (var text : new String[]{"fn price(): Int = 2", "export * from orders"}) {
+            Files.writeString(catalog, text);
+            var result = runCompiler("orders.relang");
+            assertEquals(1, result.exitCode());
+            assertTrue(result.stderr().contains("RL2020"), result.stderr());
+            assertFalse(result.stderr().contains("native-image not found"), result.stderr());
+            assertFalse(Files.exists(logs.resolve("orders")));
+        }
+    }
+
+    @Test
     void reportsModuleWarningsBeforeNativeImage() throws Exception {
         Files.writeString(logs.resolve("orders.relang"), """
                 fn total(a: Int, b: Int): Int {

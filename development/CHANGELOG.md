@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### 2026-12-28 — 009 Imports, visibility and re-exports
+
+- Resolve aliases, namespaces and re-exports across source-root-relative files.
+  Keep private bindings local and reject cycles, ambiguity and incomplete sealed exports.
+- Preserve the original file and position through linking. Refresh dependent LSP
+  diagnostics and definition navigation when unsaved modules change.
+- Pin the selected entry and complete bundle for recovery. See
+  [RFC 003](decisions/003-linked-module-bundles.md) and [verification](versions/009-module-graph/verification.md).
+
 ### 2026-12-28 — 008 Run a named module function
 
 - Select a public entry from a source-root-relative `.relang` module with scalar constants.
