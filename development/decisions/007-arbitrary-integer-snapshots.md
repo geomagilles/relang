@@ -37,9 +37,14 @@ Keep `correctNext` for the step runner. Require an open owner, a reply at
 the head of the entire pending queue and an unresolved, unreserved operation.
 In 013 only the generic result contract below applies. Leave stricter binding
 validators to 037. On both validation-only and normal delivery the engine checks
-a decoded, correlated reply against the same self-contained value rules used
+a correlated reply against the same wire and self-contained value rules used
 by the host after closure. For example, a nested handle reference violates
-the contract. An invalid frame or corrupt checkpoint never authorizes correction.
+the contract. First validate the outer frame, checkpoint and operation identity.
+Isolate the bounded value bytes before decoding. A malformed or noncanonical
+LocalValue within that boundary also yields invalid_reply. Preserve those exact
+bytes for validator replay. An ambiguous boundary or invalid outer request stays
+a request error (−2). An invalid frame or corrupt checkpoint never authorizes
+correction. Keep valid values that exceed quotas on the ResourceLimit path.
 A guest error qualifies only with independent proof of a contract violation.
 Perform that check before guest execution. Never infer invalidity from −4.
 A valid reply triggering a language panic commits Panicked under the panic RFC.
@@ -58,13 +63,13 @@ Distinguish two cases for a sent action.
   ID. No correction can clear uncertainty or turn an unverifiable result into
   a success.
 - A host adapter can mistranslate an independently verified provider receipt.
-  Require a durable evidence entry containing the original provider result,
+  Require a durable receipt entry containing the original provider result,
   matching execution, operation and attempt IDs, delivery identity and final
   status. Pin the adapter implementation by Action.adapterSha256 (nullable lowercase
   SHA-256 hex of the complete adapter artifact, null disables correction).
   Require the exact artifact on restart, including after closure. It must
   authenticate the receipt and reproduce
-  the correct conversion. Record the evidence sequence as Input.receipt (nullable
+  the correct conversion. Record the receipt sequence as Input.receipt (nullable
   count, null by default). Only this local conversion error permits correctNext.
   It creates no uncertainty. Never clear a pre-existing OutcomeUnknown this way.
   Protect the operation from timeout and repeat sends while the receipt awaits
@@ -267,7 +272,7 @@ Input    {ordinal:count, kind:"signal"|"match"|"reply"|"child"|"tick"|"resume"|"
           acceptedAt:millis, ledgerThrough:count, operationId:string?,
           deliveryId:string, body:Ref, state:"pending"|"buffered"|"consumed"|"rejected",
           rejection:string?, correctable:string?, original:Ref?, receipt:count?}
-Entry    {sequence:count, operationId:string, kind:"attempt"|"cancel"|"evidence"|"resolution"|"fenced"|"terminal",
+Entry    {sequence:count, operationId:string, kind:"attempt"|"cancel"|"evidence"|"receipt"|"resolution"|"fenced"|"terminal",
           body:Ref}
 Blocker  {id:string, reason:"ResourceLimit"|"OutcomeUnknown"|"InvalidPolicy",
           operationId:string?, deliveryId:string?, diagnostic:Diagnostic?, policy:PolicyError?}
@@ -513,8 +518,29 @@ UTC clock for now_millis, now() and creation of new work. Preserve captured
 values and all committed deadlines. This supersedes 005's reuse of the original
 event time for evaluation on the new line only.
 Ledger entries are append-only in sequence order. Use deterministic AttemptProto
-for attempts and the recorded reason code for cancellation requests. Evidence holds original
-provider bytes and resolutions reference an input by ASCII ordinal. Persist evidence
+for attempts and the recorded reason code for cancellation requests. Ordinary evidence holds raw provider bytes
+and cannot authorize correction. A resolution references an input by ASCII ordinal.
+For kind `receipt` the body Ref addresses deterministic Protobuf Receipt bytes.
+
+```proto
+message Receipt {
+  string execution_id = 1;
+  string operation_id = 2;
+  string attempt_id = 3;
+  string delivery_id = 4;
+  string final_status = 5; // "success" or "failure"
+  bytes provider_result = 6;
+}
+```
+
+Require every identity and status exactly once, with nonempty strings. Use
+the exact original provider bytes, including any authentication evidence.
+Use canonical proto3 omission for an empty bytes value. Match the manifest,
+ledger entry, recorded attempt and input before trusting a receipt. Commit
+the verified receipt and its input reference together. Recheck the digest,
+identities, status and adapter verification on restore. Refuse mismatches and
+retain evidence. With a missing or different adapter do not convert, redispatch
+or infer cancellation. Resume validation only with the pinned artifact. Persist evidence
 before recording a verified resolution. Refuse counter overflow without wrapping.
 
 For step executions atomically append each new Dispatch as a deterministic Protobuf
@@ -682,7 +708,9 @@ power loss or real migration.
 Before accepting the implementation, attach passing results by revision for these cases.
 
 - Send an action, retain a verified receipt and inject an invalid conversion.
-  Repeat without evidence and require OutcomeUnknown and reconciliation. Crash before and after correctNext. Verify the same
+  Repeat with a noncanonical integer (field 17 encoding one), with and without
+  a verified receipt. Require OutcomeUnknown and reconciliation without proof.
+  Refuse mismatched receipt IDs and retain raw evidence across restart. Crash before and after correctNext. Verify the same
   ordinal and acceptance timestamp, retained original, one consumption and one outbox batch.
   Refuse a changed head, stale writer, valid replay, panic, quota or generic −4.
 - Supersede a non-head invalid reply with a verified result, then separately
@@ -746,6 +774,10 @@ Before accepting the implementation, attach passing results by revision for thes
   verify no evaluation or dispatch and cancel successfully. Compare worker request timeout,
   cancellation and HostError fields before and after closure. Check invalid program
   arguments and deadline overflow separately from invalid deployment policy.
+  For each of Completed, Failed, Canceled and Panicked, close with a verified
+  success receipt awaiting conversion. Restart and expect one terminal success,
+  no guest entry and no send. With a missing or substituted adapter retain
+  evidence without conversion until the exact artifact returns.
   For each closure, confirm success after closure and separately close with a
   reserved success. Restart and expect one terminal result, no send, no outstanding
   operation and an unchanged owner outcome.

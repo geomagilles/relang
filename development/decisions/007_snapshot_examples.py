@@ -112,6 +112,10 @@ class Examples(unittest.TestCase):
         head = dict(kind="reply", ordinal=1, operation="pay", delivery="A", body="bad",
                     state="pending", acceptedAt=17, correctable="invalid_reply",
                     receipt=dict(attempt="sent-1", converted="ok"))
+        # A compact value encoded in the large variant violates canonicality.
+        malformed = bytes.fromhex("01")
+        self.assertRaises(ValueError, decode, malformed)
+        head["body"] = malformed
         later = dict(head, ordinal=2, delivery="B")
         replacement = dict(operation="pay", body="ok")
         for replay in ("valid", "panic", "PROGRAM_FAILED", "ResourceLimit", "INVALID_REQUEST"):
@@ -133,7 +137,7 @@ class Examples(unittest.TestCase):
             queue[0]["state"] = "consumed"
             self.assertEqual(next_event(queue), result)
         committed = correct_next([later, head], head, replacement, "invalid_reply")
-        self.assertEqual(committed, dict(head, original="bad", body="ok", state="consumed", correctable=None))
+        self.assertEqual(committed, dict(head, original=malformed, body="ok", state="consumed", correctable=None))
         self.assertEqual(next_event([committed, later]), later)
         self.assertEqual(head["state"], "pending")
 
