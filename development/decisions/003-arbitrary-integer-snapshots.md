@@ -320,7 +320,7 @@ including surviving work after the checkpoint no longer contains its handle.
 Keep a mandatory immutable descriptor for each committed external action in the
 manifest. Use the qualified binding and captured policy at intent creation.
 Record the effective cancellation reason code in the cancel entry body as UTF-8.
-Use actionType and nullable actionName from the descriptor, canceledAt from the
+Use actionType and the required actionName from the descriptor, canceledAt from the
 decision time and the recorded reason for ActionCanceled, the original timeout
 duration for ActionTimedOut and (for future typed bindings) the binding's typed ActionError from verified
 attempt evidence for ActionFailed. For typed providers require a reviewed family mapping and complete
@@ -602,7 +602,7 @@ Before accepting the implementation, attach passing results by revision for thes
   PolicyError and no handle. Round-trip both Action references, refuse a missing
   field or mismatched digest, and check dynamic names with and without overrides.
   Match action_name "pay" to the step name "pay" and reject a stored host/pay
-  bindingId for that dispatch.
+  bindingId for that dispatch. Refuse a null actionName on either route.
   At exactly S accept a reply and a tick settling multiple discarded handles.
   On transport overflow restart, check the retained input and visible bound,
   verify no evaluation or dispatch and cancel successfully. Compare worker request timeout,

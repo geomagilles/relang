@@ -182,7 +182,8 @@ class Examples(unittest.TestCase):
             return dict(size=str(len(value)), sha256=hashlib.sha256(value).hexdigest())
 
         def valid(record):
-            return (record.get("bindingId") == "dispatch/pay"
+            return (record.get("actionName") == "pay"
+                    and record.get("bindingId") == "dispatch/pay"
                     and all(record.get(key) == ref(value) for key, value in blobs.items()))
 
         self.assertIn("string action_name = 1", rfc)
@@ -191,6 +192,8 @@ class Examples(unittest.TestCase):
         self.assertIn("transportBound:count?", rfc)
         refs = {key: ref(value) for key, value in blobs.items()}
         refs["bindingId"] = "dispatch/pay"
+        refs["actionName"] = "pay"
+        self.assertFalse(valid({**refs, "actionName": None}))
         self.assertTrue(valid(json.loads(json.dumps(refs))))
         self.assertFalse(valid({**refs, "bindingId": "host/pay"}))
         for key in refs:
