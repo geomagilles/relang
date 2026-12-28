@@ -1,7 +1,7 @@
 # v0.1 layout comparison
 
 The specification tree at the previous planning target `1a2bbc0` matches the PR base
-`b5d5261`. The new target is `56b2ac9`. Completed increments and prior audits retain
+`b5d5261`. The new target is `2f7998c`. Completed increments and prior audits retain
 their original evidence. No delivery status changes.
 
 ## What was checked
@@ -13,11 +13,11 @@ their original evidence. No delivery status changes.
   Compare Markdown after removing link destinations and retaining fragments.
   The CSV is byte-identical, including all 16 IDs and statuses. The 55 recovery rows
   retain their order and content.
-- Contracts 01, 08 and 10 moved to [contracts](../../specs/v0.1/contracts/).
+- Contracts 01, 08 and 10 and policy 05 moved to [contracts](../../specs/v0.1/contracts/).
   The matrix and recovery material moved to [conformance](../../specs/v0.1/conformance/).
-  Policy 05, diagnostic guidance 06–07 and ADR 09 moved to [decisions](../decisions/).
+  Diagnostic guidance 06–07 and ADR 09 moved to [decisions](../decisions/).
   The review template, sprint deltas and bytecode migration moved to [history](../history/).
-- ADR 15.1 relies on [S11](../../specs/v0.1/conformance/S11-diagnostics-devexp.md). Its diagnostic checks
+- ADR 15.1 relies on [S11](../../specs/v0.1/conformance/S11-diagnostics-devexp.md). Its protected diagnostic checks
   remain available. Historical sprint scheduling has no authority over the roadmap.
 
 ## Retired records

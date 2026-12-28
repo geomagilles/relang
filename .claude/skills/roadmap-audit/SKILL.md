@@ -42,7 +42,7 @@ were self-reviewed or remain open. Give each reviewer a precise responsibility.
 
 1. Inventory every file at the pin. Trace each normative rule, grammar production,
    failure invariant and validated decision to an observable test, an explicit deferral
-   or a gap. Classify guides, governance references and historical tickets separately.
+   or a gap. Classify guides, contracts and conformance records separately.
 2. Check both row order and each row's transitive prerequisites in isolation, including
    alternative valid orders, blocked dependencies and the final release closure.
 3. Simulate intermediate syntax, grouping, types, inference and source migrations.

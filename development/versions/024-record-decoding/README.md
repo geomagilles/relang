@@ -2,9 +2,9 @@
 
 [Roadmap](../../ROADMAP.md) · [Plan](plan.md) · [Evidence](verification.md)
 
-**v0.1 specification** `56b2ac976c90ac122bc8fc2cb0a5acc82556a6a5`
+**v0.1 specification** `2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8`
 
-[§4.7](https://github.com/geomagilles/relang/blob/56b2ac976c90ac122bc8fc2cb0a5acc82556a6a5/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions)
+[§4.7](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions)
 
 **Requires** 021, 023
 

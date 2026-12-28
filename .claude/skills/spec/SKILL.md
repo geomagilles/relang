@@ -25,8 +25,8 @@ and any command, event and restart traces needed by the shared conformance suite
 3. Identify suspension sites, live operands and how `BytecodeProgram` restores them.
    Review the corresponding polyglot and durable worker tests.
 
-4. **Draft the proposal** in chat by default. Keep `specs/` strictly read-only, including historical
-   proposals, tickets and governance records. For a requested saved proposal use a new file under
+4. **Draft the proposal** in chat by default. Keep `specs/` strictly read-only, including
+   contracts and conformance records. For a requested saved proposal use a new file under
    `development/decisions/` labeled Proposed. Apply the root specification protection checks.
    Follow [the snapshot RFC workflow](../../../development/decisions/README.md) for persisted state changes.
    ````markdown
