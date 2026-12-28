@@ -136,9 +136,10 @@ Runner   {format:"ReLang-runner/2", moduleSha256:string, original:Runtime, last:
 Runtime  {abi:count, version:string, librarySha256:string}
 Command  {ordinal:count, operationId:string, body:Ref, acknowledgedAt:millis?}
 Ref      {size:count, sha256:string}
-Input    {ordinal:count, kind:"signal"|"reply"|"child"|"tick"|"resume",
-          acceptedAt:millis, operationId:string?,
-          deliveryId:string, body:Ref, consumed:bool}
+Input    {ordinal:count, kind:"signal"|"match"|"reply"|"child"|"tick"|"resume",
+          acceptedAt:millis, ledgerThrough:count, operationId:string?,
+          deliveryId:string, body:Ref, state:"pending"|"buffered"|"consumed"|"rejected",
+          rejection:string?}
 Entry    {sequence:count, operationId:string, kind:"attempt"|"cancel"|"evidence"|"resolution",
           body:Ref}
 Blocker  {id:string, reason:"ResourceLimit"|"OutcomeUnknown"|"InvalidPolicy",
@@ -156,23 +157,53 @@ update it atomically on each committed runtime result. Select and verify archive
 artifacts under contract 10 before retry, including when checkpoint is null.
 The live manifest profile is authoritative. After authorized migration keep original
 start and input bytes as evidence. Rebuild requests from their original event, ID,
-arguments and clock with the successor profile and validated successor state.
+arguments and event metadata with the successor profile and validated successor state.
 Rewrite profile copies in the migrated checkpoint and recompute framing and checksums.
 Never rewrite captured spawn profiles or historical commands.
 
 Use the §3.5 lifecycle names, including Suspended. A null checkpoint selects the
-durable start. The cursor is the next input ordinal. Keep original order and mark
-consumption individually. Require operation IDs on replies and child outcomes.
+durable start. The cursor allocates the next unused ordinal. Process the lowest pending ordinal,
+skipping buffered, consumed and rejected records. Never drop buffered signals. Require operation IDs on replies and child outcomes.
 Use canonical signed decimal int64 strings for milliseconds. Under the host lock
 assign an ordinal and acceptedAt to every event before evaluation, including while
 blocked. Persist each timer or action deadline tick with its firing time as acceptedAt
-and an empty body. Apply all operations due at that tick under the existing tie rules.
+and an empty body. Capture ledgerThrough on every input as the last committed
+ledger sequence (one-based, zero for none). Evaluate due operations at the tick's
+recorded time under the existing tie rules using only that immutable ledger prefix
+for delivery eligibility. In particular, skip charges uncertain at that point even
+if later evidence proves success. Keep the entire ledger for live dispatch safety,
+reconciliation and closure. Never rewind it. Commit a verified external resolution
+and its ordered input together.
 Use the same empty body for explicit resume events. Retain the original transport
 bytes for other inputs and start, keyed to the execution build. Process events by
 ordinal, never by wall clock on recovery. Retry an interrupted event with its original
-time before any later workflow event, even after migration. Independent evidence
+event metadata before any later workflow event, even after migration. Independent evidence
 and host cancellation can still commit. Before the first checkpoint retry the start
-first. Do not enqueue manual status queries against a blocked owner.
+first. Answer resume on ordinary pending waits, blocked or closed owners without enqueueing
+workflow events. Revalidate repaired policies separately. Enqueue explicit resume
+only for a ready explicit checkpoint.
+
+Signal acceptance creates a buffered record immediately. Under the same lock, when
+delivery is allowed, append one pending match with its own time and ordinal, the
+receive ID as operationId, original signal deliveryId and ASCII signal ordinal as body.
+Keep at most one pending match. Select FIFO pairs across eligible channels by oldest
+signal ordinal and then receive creation order. Check again at the head under §§6.6–6.7
+and 9.2. If withdrawn or no longer eligible, reject just the match as stale and leave
+the signal buffered. On success atomically consume both with the resumed step.
+On exhaustion retain both unchanged. Recheck after each commit and on recovery,
+deferring new matches while a ready continuation awaits reconciliation. No later
+input may pass an interrupted match. Close delivery on owner closure.
+
+For a well-formed event definitively refused as INVALID_REQUEST or REJECTED_COMPLETION,
+commit rejected with that reason, preserving the checkpoint, evidence and outbox.
+Only rejected entries have a rejection string. Skip them on restart and allow the
+next valid input. Keep corrupt state, framing errors, incompatible workers and
+transient failures outside that path. They never authorize skipping pending work.
+
+Use acceptedAt for ordering evidence and tick resolution only. For each new evaluation
+attempt sample the executing machine's UTC clock for now() and creation of new work.
+After a day-long migration a new relative deadline starts at retry, even for an old
+reply. Never change captured values, firing times or already committed deadlines.
 Ledger entries are append-only in sequence order. Use deterministic AttemptProto
 for attempts and empty bytes for cancellation requests. Evidence holds original
 provider bytes and resolutions reference an input by ASCII ordinal. Persist evidence
@@ -249,8 +280,11 @@ tag `ReLang-step/4/truffle-25.6.5.1`, runner tag `ReLang-runner/2` and native AB
 Require an exact handshake before decoding. Frame each new StepRequest and StepResponse
 with ASCII `RLS2`, a four-byte unsigned big-endian payload length and exactly that many
 Protobuf bytes. Require IntegerProfile on StepRequest field 6 and StepState field 6,
-including terminal state. Add empty message Tick as StepRequest event field 7,
-using now_millis for the recorded firing time. Preserve ordinary resume as field 4.
+including terminal state. Add Tick as StepRequest event field 7,
+with int64 fired_at = 1 and repeated string uncertain_operation_ids = 2 derived from
+the saved ledger prefix, sorted by ID without duplicates. Use now_millis for evaluation
+time independently. Signal matching applies to worker ingress. The current step
+transport has no signal ingress and requires separate qualification before enabling it. Preserve ordinary resume as field 4.
 Match stored, requested and returned profiles. Count the
 eight framing bytes in S for successful snapshots.
 
@@ -342,6 +376,13 @@ Before accepting the implementation, attach passing results by revision for thes
   migrate. Preserve the original timer winner and deadline decisions. Commit A and B,
   then a response exactly at S after A resolves with B unpublished. Crash before
   publication and after acknowledgment. Verify B's original payload and one publication.
+- Queue an uncertain charge's deadline tick while blocked, then verify success before
+  migration. Replay through the recorded ledger prefix. Expect success without timeout.
+  Resume a pending wait and reject a conflicting reply. After each restart a valid
+  reply for pending work must progress.
+- Buffer at t = 100, register a receive at 5000 and exhaust S during matching.
+  Append a tick, restart a day later and migrate. Finish the match once before the
+  tick. Verify new relative deadlines start at retry and committed deadlines stay fixed.
 - Restore both time endpoints, refuse invalid stored times and verify strict overflow.
   Check computed 0.1 against provider decimal 0.1, insertion of restored infinity and
   optional record cast failure for `1.00000000000000001` into an Int before and after restart.

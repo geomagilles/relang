@@ -60,6 +60,16 @@ def response_kind(state, commands, diagnostic):
     raise ValueError("invalid step response")
 
 
+def next_event(inputs):
+    return min((event for event in inputs if event["state"] == "pending"),
+               key=lambda event: event["ordinal"])
+
+
+def tick_can_expire(event, ledger):
+    prefix = ledger[:event["ledgerThrough"]]
+    return not prefix or prefix[-1] == "safe"
+
+
 class Examples(unittest.TestCase):
     def test_step(self):
         self.assertEqual(response_kind("checkpoint", ["A", "B"], None), "commit")
@@ -95,11 +105,21 @@ class Examples(unittest.TestCase):
                         profile=dict(bits=128), inputs=[first, second],
                         policy=dict(setting="deadline"), outbox=[])
             restored = json.loads(json.dumps(host))
-            request = {**restored["start"], **restored["profile"]}
-            self.assertEqual(request, dict(bits=128, clock=17))
+            request = {**restored["start"], **restored["profile"], "clock": 86405000}
+            self.assertEqual(request, dict(bits=128, clock=86405000))
             self.assertEqual(restored["runner"], host["runner"])
             self.assertEqual(restored["policy"]["setting"], "deadline")
-            self.assertEqual(restored["inputs"][0], first)
+            events = [dict(ordinal=i, state="pending", kind=kind, ledgerThrough=1)
+                      for i, kind in enumerate(restored["inputs"], 4)]
+            self.assertEqual(next_event(events[::-1])["kind"], first)
+            tick = next(event for event in events if event["kind"] == "tick")
+            self.assertFalse(tick_can_expire(tick, ["uncertain", "success"]))
+            self.assertTrue(tick_can_expire(tick, ["safe", "uncertain"]))
+            match = dict(ordinal=3, state="pending", kind="match", acceptedAt=5000)
+            events.extend([dict(ordinal=1, state="buffered"), dict(ordinal=2, state="rejected"), match])
+            self.assertEqual(next_event(events), match)
+            match["state"] = "consumed"
+            self.assertEqual(next_event(events)["kind"], first)
             restored["outbox"].append(dict(operationId="B", body="arg", acknowledgedAt=None))
             restored["checkpoint"] = "next"
             command = json.loads(json.dumps(restored))["outbox"][0]
