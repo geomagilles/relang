@@ -4,5 +4,5 @@
 - [ ] Drive a deterministic host clock across JVM and native restarts. Add typed timer events to supported runner paths, exercise withdrawal and expose the stored deadline.
 - [ ] Test two overdue timer events at equal UTC readings in opposite queue orders. Persist the first resolution. Reserve source-position tie breaking for branches decided by a single event.
 - [ ] Advance UTC between creation and submission. A relative timer must retain the original absolute deadline through delayed submission and process replacement.
-- [ ] Run `./gradlew :relang-native:test` and the new focused tests.
+- [ ] Run the new focused JVM tests. Use `./gradlew :relang-native:nativeInterpreterTest` when qualifying native recovery.
 - [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).

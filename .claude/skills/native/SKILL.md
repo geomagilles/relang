@@ -5,13 +5,17 @@ description: Implement or validate ReLang native embedding, the GraalVM interpre
 
 # Verify native execution paths
 
-Match the toolchain version required by `relang-native/README.md` before building the library. From `experiments/native-runtime/`, follow its README to run `./build.sh events` before `./check.sh events` for CheckEvents and CheckVersions. Check the configured GraalVM toolchain, `native-image --version`, build tasks, platform and actual outputs. Inspect native resource and reflection configuration when JVM behavior differs.
+Use this skill for on-demand native verification. Match the toolchain in
+[`relang-native/README.md`](../../../relang-native/README.md), check `native-image --version`
+and keep JDK 21 available for the Gradle toolchain. From the repository root, run
+`./gradlew --continue verifyNative` for the whole native suite. Use the tasks below
+for an explicitly narrower request. Release verification includes this suite via `verifyRelease`.
 
 | Path | Required evidence |
 | --- | --- |
-| Native interpreter | Run `./gradlew :relang-native:test` and exercise the resulting `relang` CLI with source and state files. |
-| Standalone compiler | Run `./gradlew :relang-compiler:test`. Compile a valid source via `relangc`, run the produced executable and check rejection of invalid source. Inspect skips. |
-| Embedded library | Build with `./gradlew :relang-native:stepLibrary` and follow `relang-native/README.md` for isolate and thread ownership. Load the actual shared library from a separate consumer. Exercise success, errors, repeat calls, state transfer and resource release. |
+| Native interpreter and recovery | Run `./gradlew :relang-native:nativeInterpreterTest conformanceNative :relang-core:nativeBytecodeTest` for CLI and JVM/native checkpoint cases. |
+| Standalone compiler | Run `./gradlew :relang-compiler:compiledProgramTest :relang-compiler:nativeCompilerTest` for both compiler launchers, actual standalone execution and rejection of invalid source. |
+| Embedded library and reference runner | Run `./gradlew :relang-native:runnerTest`. This builds the shared library and exercises it in an external process, including one-event steps and restart. Follow `relang-native/README.md` for isolate and thread ownership. |
 
 A native executable alone leaves embedding unverified. When asked to implement missing embedding support, expose a minimal interface over existing core operations. Define input encoding, buffer ownership, handle lifetime, error transport and versioning. Test validation, start, command retrieval, snapshot export and restore, single-event resume and cleanup where supported. Prevent Java exceptions from escaping the native boundary.
 

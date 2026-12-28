@@ -15,7 +15,28 @@ dependencies {
     testRuntimeOnly libs.junit.platform.launcher
 }
 
-tasks.withType(Test).configureEach {
+sourceSets {
+    test {
+        java.exclude '**/NativeInterpreterTest.java'
+    }
+    nativeInterpreterTest {
+        // Keep the source and fixtures at the paths used by the recovery documentation.
+        java.setSrcDirs(['src/test/java'])
+        java.include '**/NativeInterpreterTest.java'
+        resources.setSrcDirs(['src/test/resources'])
+    }
+}
+
+configurations {
+    nativeInterpreterTestImplementation.extendsFrom testImplementation
+    nativeInterpreterTestRuntimeOnly.extendsFrom testRuntimeOnly
+}
+
+tasks.register('nativeInterpreterTest', Test) {
+    group = 'verification'
+    description = 'Verify execution and recovery using the Native Image interpreter.'
+    testClassesDirs = sourceSets.nativeInterpreterTest.output.classesDirs
+    classpath = sourceSets.nativeInterpreterTest.runtimeClasspath
     useJUnitPlatform()
 
     // Pass the native binary path to tests
@@ -23,7 +44,6 @@ tasks.withType(Test).configureEach {
     inputs.file(binary)
     systemProperty 'relang.native.binary', binary.get().asFile.absolutePath
 
-    // Tests depend on the native binary being built
     dependsOn 'nativeCompile'
 }
 

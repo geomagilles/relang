@@ -213,12 +213,16 @@ language server tests, documentation examples, TextMate validation and VS Code
 lint, tests and compilation. Install JDK 21, Python 3.9+ and Node.js 24 with npm.
 The task runs `npm ci` in `relang-vscode`, replacing its installed dependencies.
 
-`./gradlew verifyAll` adds module builds, native interpreter and compiled program
-checks, the shared library and runner, IDE packaging and host tests, and the
-[Writerside build](relang-docs/README.md#build-the-site). Use the
-[native environment](#building-native-executables), Docker with Linux amd64
-container support and a display. Allow downloads for dependencies and editor hosts.
-On headless Linux, use `xvfb-run -a ./gradlew --continue verifyAll`.
+`./gradlew verifyAll` adds module builds, JVM compiler validation, IDE packaging and
+host tests, and the [Writerside build](relang-docs/README.md#build-the-site).
+Use JDK 21, Docker with Linux amd64 container support and a display. On headless
+Linux, use `xvfb-run -a ./gradlew --continue verifyAll`.
+
+Use `$native` or `./gradlew --continue verifyNative` on demand for the native interpreter,
+compiled programs, native recovery, shared library and external runner. Use the
+[native environment](#building-native-executables) alongside JDK 21.
+Before publishing a release, pass `./gradlew --continue verifyRelease` on the
+release revision. This runs both `verifyAll` and `verifyNative`.
 
 If Gradle cannot discover JDK 21, pass
 `-Porg.gradle.java.installations.paths=/path/to/jdk-21`. See the
@@ -241,17 +245,24 @@ lists the [Gradle tasks selected from the changed files](.github/scripts/ci_scop
 | Core, compiler, native library, runner, conformance, build configuration, CI or unrecognized paths | `verifyAll` |
 
 Mixed changes combine checks in one Gradle invocation. Full verification already
-includes `verifyFast` and all three targeted suites. CI also runs `verifyAll` for
-release tags and when the change range is unavailable. To request a full run on
-any branch, select **Actions → CI → Run workflow** and choose the branch.
-Every language increment still requires full verification under the
+includes `verifyFast` and all three targeted suites. CI runs `verifyAll` when the
+change range is unavailable. To request a run on any branch, select **Actions →
+CI → Run workflow** and choose the branch. Enable **Include native verification**
+to run `verifyRelease`. Tags also run `verifyRelease`.
+
+When qualifying a change to the native interpreter, Native Image configuration,
+shared library or external runner, enable **Include native verification** for the
+candidate revision or run `$native` locally. The standard checks compile the native
+interpreter test sources and the Java step library sources.
+
+Every language increment requires standard full verification under the
 [Definition of Done](AGENTS.md#definition-of-done).
 
 ### Build Commands
 
 ```bash
 ./gradlew build              # Build all modules, including Writerside (Docker)
-./gradlew test               # Run tests
+./gradlew test               # Run standard JVM tests
 ./gradlew :relang-core:run   # Run launcher
 ```
 

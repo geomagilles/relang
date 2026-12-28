@@ -59,7 +59,8 @@ for persisted formats, runtime tags or compatibility contracts.
 
 - Use `$test` and `$conformance` to reproduce gaps before fixing them. Retain regression
   coverage. Implement the whole path from source through execution and diagnostics.
-- Apply `$durability`, `$native`, `$runner` and `$tooling`. Use the feature synchronization
+- Apply `$durability`, `$runner` and `$tooling` to affected paths. Run native builds
+  through `$native` on request or to qualify native behavior. Use the feature synchronization
   mode of `$docs`. Include unchanged consumers in the checks.
 - Use independent implementation agents where tasks can be separated. Give each a
   disjoint file scope, the same pin and protection rules. Keep shared records, integration,
@@ -84,6 +85,7 @@ review as an open step. Never weaken the acceptance criteria to close a finding.
 ## Verify and publish
 
 1. Use `$compliance <ID>` read-only and `$verify full` on the integrated candidate.
+   Standard delivery uses `verifyAll`. Record any separate native run by revision.
    Include its working changes. Record the environment, tested revision and results
    separately from GitHub Actions. A successful run on the base cannot certify a feature.
    Apply the [Definition of Done](../../../AGENTS.md#definition-of-done) and

@@ -117,17 +117,16 @@ images or start a build during `$cloud check`.
 
 ## Verification
 
-Inspect build tasks for writes first. For Gradle discovery under GraalVM, pass
-`"-Porg.gradle.java.installations.paths=$TOOLCHAIN_21"`. For fast scope use
-only the JDK 21 `verifyFast` invocation with the same guard, logging and XML
-capture. For component scopes run only the requested tasks.
+Inspect build tasks for writes first. For fast scope run `verifyFast` with JDK 21.
+For component scopes run only the requested tasks. For native and release scopes
+run `verifyNative` or `verifyRelease` with the activated GraalVM. Pass
+`"-Porg.gradle.java.installations.paths=$TOOLCHAIN_21"` to retain JDK 21 discovery
+and use `xvfb-run -a` with `verifyRelease`.
 
-Run the following block once for full scope, including requests from
-`$cloud verify`. Run from the repository root in a Bash subshell.
-The script prints the location of a fresh evidence directory
-outside the checkout. It archives the fast suites before the full run repeats them.
-The [verification tasks](../../../../gradle/verification.gradle) run `npm ci` in
-`relang-vscode` and include the packaged VS Code host test in `verifyAll`.
+Run the following block once for standard full scope, including requests from
+`$cloud verify`. Run from the repository root in a Bash subshell. It records
+evidence outside the checkout. The [verification tasks](../../../../gradle/verification.gradle)
+run `npm ci` in `relang-vscode` and include the packaged VS Code host test.
 
 ```bash
 set -euo pipefail
@@ -163,34 +162,22 @@ run_check npm --version
 run_check docker info --format '{{.ServerVersion}}'
 if [[ -n ${TOOLCHAIN_21:-} ]]; then
     run_check "$TOOLCHAIN_21/bin/java" -version
-    run_check log_build fast.log env -u GRAALVM_HOME JAVA_HOME="$TOOLCHAIN_21" PATH="$TOOLCHAIN_21/bin:$PATH" \
-        ./gradlew --continue --no-build-cache --rerun-tasks verifyFast
-    run_check tar -czf "$evidence/fast-xml.tar.gz" relang-{core,lsp,docs}/build/test-results/test/TEST-*.xml
+    run_check log_build full.log env -u GRAALVM_HOME JAVA_HOME="$TOOLCHAIN_21" PATH="$TOOLCHAIN_21/bin:$PATH" \
+        xvfb-run -a ./gradlew --continue --no-build-cache --rerun-tasks verifyAll
 else
     echo 'Missing TOOLCHAIN_21' >&2
-    failed=1
-fi
-python3 -B "$guard" --expect "$fingerprint"
-if [[ -n ${GRAALVM_HOME:-} && -n ${TOOLCHAIN_21:-} ]]; then
-    run_check "$GRAALVM_HOME/bin/native-image" --version
-    run_check log_build full.log env JAVA_HOME="$GRAALVM_HOME" PATH="$GRAALVM_HOME/bin:$PATH" \
-        xvfb-run -a ./gradlew --continue --no-build-cache --rerun-tasks \
-        "-Porg.gradle.java.installations.paths=$TOOLCHAIN_21" verifyAll
-else
-    echo 'Full verification requires GRAALVM_HOME and TOOLCHAIN_21' >&2
     failed=1
 fi
 git status --short --branch
 exit "$failed"
 ```
 
-Inspect `fast.log`, `full.log` and the [required suites](../../../../gradle/verification.gradle).
-Count tests and skips separately using `fast-xml.tar.gz` for `verifyFast` and
-`relang-*/build/test-results/*/TEST-*.xml` for `verifyAll`,
-including the specification grammar and native continuation tests. Check JVM and
-native conformance, compiled programs, the shared library and one-event runner,
-LSP and tokenizer results, VSIX activation, the IntelliJ plugin ZIP and host test,
-and `relang-docs/build/writerside/output/report.json` with the rendered site.
+Inspect `full.log` and the [required suites](../../../../gradle/verification.gradle).
+Count tests and skips using the XML reports from the completed tasks. Check JVM
+conformance and restart, LSP and tokenizer results, VSIX activation, the IntelliJ
+plugin ZIP and host test, and `relang-docs/build/writerside/output/report.json`
+with the rendered site. For native and release runs, also inspect native continuation
+and conformance, compiled programs, the shared library and external runner.
 Record the evidence directory, failures and missing outputs. Exclude stale reports
 from tasks that did not execute in the corresponding log. Check for unexpected changes.
 Finish with `python3 -B .claude/skills/spec-diff/scripts/spec_history.py <base>`

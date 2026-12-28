@@ -34,7 +34,7 @@ description: Generate user-oriented release notes for a new version
 
 ## Instructions
 
-Keep `specs/` strictly read-only. For release notes, check `development/COMPLIANCE.md` and full verification evidence for the target revision.
+Keep `specs/` strictly read-only. For release notes, check `development/COMPLIANCE.md` and `verifyRelease` evidence for the target revision.
 Report a missing matrix as a gap. The governance CSV tracks separate specification requirements.
 Distinguish shipped behavior from planned or partial work. Document user-visible limitations and any
 snapshot or host migration requirements. Report the evidence and gaps separately to the requester.
@@ -125,6 +125,13 @@ Compare: https://github.com/{org}/relang/compare/{prev-tag}...{target-tag}
 ````
 
 ### Step 5: Verify Against Checklist
+
+Before publishing a release, require a passing `./gradlew --continue verifyRelease`
+run on the exact candidate revision. This includes `verifyAll` and the
+[`$native`](../native/SKILL.md) suite. Use a matching local run or the CI workflow
+with **Include native verification** enabled on the candidate. A release tag also
+triggers the combined checks. A failed, skipped or missing suite leaves release
+readiness open. Report the tested revision, platform, reports and any gaps.
 
 Confirm:
 

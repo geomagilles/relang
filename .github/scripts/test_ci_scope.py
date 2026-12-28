@@ -54,12 +54,17 @@ class ScopeTest(unittest.TestCase):
     def test_manual_tags_and_missing_base(self, diff):
         for event, ref, base in [
             ("workflow_dispatch", "refs/heads/topic", "a" * 40),
-            ("push", "refs/tags/v0.1", "a" * 40),
             ("push", "refs/heads/specs", "0" * 40),
             ("pull_request", "refs/pull/1/merge", ""),
         ]:
             with self.subTest(event=event, ref=ref):
                 self.assertEqual(ci_scope.select(event, ref, base), ["verifyAll"])
+        diff.assert_not_called()
+
+    @patch("ci_scope.subprocess.check_output")
+    def test_native_requested_or_release_tag(self, diff):
+        self.assertEqual(ci_scope.select("workflow_dispatch", "refs/heads/topic", "", native=True), ["verifyRelease"])
+        self.assertEqual(ci_scope.select("push", "refs/tags/v0.1", ""), ["verifyRelease"])
         diff.assert_not_called()
 
     @patch("ci_scope.subprocess.check_output", side_effect=subprocess.CalledProcessError(128, "git"))

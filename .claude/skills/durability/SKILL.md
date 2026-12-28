@@ -12,6 +12,9 @@ Trace the affected expression through `BytecodeLowering`, `BytecodePlan`, `Bytec
 
 Distinguish event-driven `StepState` with its exact module and compatible runtime from managed worker checkpoints. Check `StepProgramTest` for the former and `GoldenRecoveryTest` and `DurableWorkerTest` for the latter.
 
+Run JVM restore checks in standard verification. Use [`$native`](../native/SKILL.md)
+for native continuation, native interpreter and compiled program recovery checks.
+
 1. Establish a reference trace with fixed inputs, time and events. For mandatory suspension use ordinary in-memory continuation as the control.
 2. Exercise each relevant suspension boundary, including nested calls, partially evaluated arguments, branches, loop iterations and failure propagation. Use distinguishable values and effect counters to expose recomputation.
 3. Serialize through the public codec, discard live execution objects and restore in a fresh process. Repeat over multiple suspensions. Compare results, failures, locals observable after resume, command identities, order and effect counts with the control.
