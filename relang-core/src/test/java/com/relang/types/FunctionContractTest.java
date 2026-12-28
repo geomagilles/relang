@@ -80,6 +80,19 @@ class FunctionContractTest {
     }
 
     @Test
+    void onlyReachableWhileBodiesContributeExits() {
+        var seed = "fn seed(): Int | Failure = Failure(\"o\"); ";
+        var caller = " fn g(): Int = f()";
+        assertDoesNotThrow(() -> check(seed + "fn f() { while false { seed()! } 1 }" + caller));
+        assertDoesNotThrow(() -> check("fn f() { while (false) { return none } 1 }" + caller));
+        assertDoesNotThrow(() -> check(
+                "fn f() { while (if true { return 1 } else { false }) { return none } \"x\" }" + caller));
+        assertEquals("RL2002", rejection("fn f() { while false { missing } 1 }").getFirst().code());
+        assertEquals("RL2001", rejection(seed + "fn f(b: Bool) { while b { seed()! } 1 } fn g(): Int = f(true)")
+                .getFirst().code());
+    }
+
+    @Test
     void breaksAfterAnEarlierReturnDoNotExitTheLoop() {
         var first = "(if true { return 1 } else { 0 })";
         var later = "(if true { break; 0 } else { 0 })";

@@ -1983,9 +1983,15 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         checkBoolCondition(visit(condition), condition, "while");
         var savedInsideLoop = insideLoop;
         insideLoop = true;
-        visitBlock(body);
+        if (nonCompleting.contains(condition) || withoutParens(condition) instanceof ReLangParser.ExprFalseContext) {
+            visitUnreachable(body);
+        } else {
+            visitBlock(body);
+        }
         insideLoop = savedInsideLoop;
-        if (isLiteralTrue(condition) && !containsBreak(body)) nonCompleting.add(owner);
+        if (nonCompleting.contains(condition) || isLiteralTrue(condition) && !containsBreak(body)) {
+            nonCompleting.add(owner);
+        }
         return ReLangType.UnitType.INSTANCE;
     }
 

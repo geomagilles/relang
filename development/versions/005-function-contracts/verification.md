@@ -601,3 +601,21 @@ modifying saved state. The 591 delivery inputs had the same digest before
 and after verification, excluding development records and specifications
 and using committed instructions for separate local workflow changes.
 Digest `2c91e121eddb49af07e5c9955aff90ce52e42fc3591b5f7ee69b36818dd69755`.
+
+### 2026-12-28 — Unreachable while bodies
+
+On `0e24647`, `onlyReachableWhileBodiesContributeExits` failed with `RL2001`
+for propagation inside `while false`. The base returned `1`. The corrected
+launcher returned `1` for that case, a skipped return and a condition that
+returns before entering the loop. The latter two extend the base behavior.
+All 28 FunctionContractTest cases passed, including diagnostics for undefined
+names in skipped bodies and failures in reachable loops.
+
+With the checker and regression test above `0e24647`, independent review
+found no blocker. `./gradlew --continue verifyAll verifyNative` passed in
+9m41s with 1,652 standard and 45 native JUnit tests, no skips, 110 cases on
+each launcher, both VS Code phases, IntelliJ, Writerside and runner recovery.
+Matching builds restored twice and returned `223`. Cross-build loads failed
+with `RL3006` without modifying saved state. The same 591 delivery inputs
+as defined above yielded `8c01cd3e19079784d1c3f17f5988871eb0c66c5a95b6d568ec020ee9df54fdd0`
+before and after verification.
