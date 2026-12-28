@@ -60,6 +60,14 @@ def response_kind(state, commands, diagnostic):
     raise ValueError("invalid step response")
 
 
+def disposition(result):
+    if result == "EventRefused":
+        return "rejected"
+    if result == "PROGRAM_FAILED":
+        return "quarantined"
+    return "pending"
+
+
 def next_event(inputs):
     return min((event for event in inputs if event["state"] == "pending"),
                key=lambda event: event["ordinal"])
@@ -99,6 +107,14 @@ class Examples(unittest.TestCase):
         self.assertEqual(len(checkpoint), budget)
 
     def test_recovery_records(self):
+        self.assertEqual(disposition("INVALID_REQUEST"), "pending")
+        self.assertEqual(disposition("EventRefused"), "rejected")
+        self.assertEqual(disposition("PROGRAM_FAILED"), "quarantined")
+        ledger = ["uncertain"]
+        old_tick = dict(ledgerThrough=len(ledger))
+        ledger.append("safe")
+        self.assertFalse(tick_can_expire(old_tick, ledger))
+        self.assertTrue(tick_can_expire(dict(ledgerThrough=len(ledger)), ledger))
         for first, second in [("tick", "reply"), ("reply", "tick")]:
             host = dict(runner=dict(moduleSha256="a" * 64, original="runtime2"),
                         checkpoint=None, start=dict(bits=64, clock=17),

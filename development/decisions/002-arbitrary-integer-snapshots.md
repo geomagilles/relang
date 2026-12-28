@@ -140,7 +140,7 @@ Input    {ordinal:count, kind:"signal"|"match"|"reply"|"child"|"tick"|"resume",
           acceptedAt:millis, ledgerThrough:count, operationId:string?,
           deliveryId:string, body:Ref, state:"pending"|"buffered"|"consumed"|"rejected",
           rejection:string?}
-Entry    {sequence:count, operationId:string, kind:"attempt"|"cancel"|"evidence"|"resolution",
+Entry    {sequence:count, operationId:string, kind:"attempt"|"cancel"|"evidence"|"resolution"|"fenced",
           body:Ref}
 Blocker  {id:string, reason:"ResourceLimit"|"OutcomeUnknown"|"InvalidPolicy",
           operationId:string?, deliveryId:string?, diagnostic:Diagnostic?, policy:PolicyError?}
@@ -172,8 +172,8 @@ ledger sequence (one-based, zero for none). Evaluate due operations at the tick'
 recorded time under the existing tie rules using only that immutable ledger prefix
 for delivery eligibility. In particular, skip charges uncertain at that point even
 if later evidence proves success. Keep the entire ledger for live dispatch safety,
-reconciliation and closure. Never rewind it. Commit a verified external resolution
-and its ordered input together.
+reconciliation and closure. Never rewind it. Commit external evidence
+and its ordered input together. Evidence alone never counts as resolution.
 Use the same empty body for explicit resume events. Retain the original transport
 bytes for other inputs and start, keyed to the execution build. Process events by
 ordinal, never by wall clock on recovery. Retry an interrupted event with its original
@@ -194,11 +194,37 @@ On exhaustion retain both unchanged. Recheck after each commit and on recovery,
 deferring new matches while a ready continuation awaits reconciliation. No later
 input may pass an interrupted match. Close delivery on owner closure.
 
-For a well-formed event definitively refused as INVALID_REQUEST or REJECTED_COMPLETION,
-commit rejected with that reason, preserving the checkpoint, evidence and outbox.
+After successful frame, module and checkpoint validation, only an explicit
+EventRefused response can reject an engine input. Commit rejected with its reason, preserving the checkpoint, evidence and outbox.
 Only rejected entries have a rejection string. Skip them on restart and allow the
 next valid input. Keep corrupt state, framing errors, incompatible workers and
 transient failures outside that path. They never authorize skipping pending work.
+In particular, INVALID_REQUEST never permits dropping a reply. Stale signal matches
+are host scheduling decisions made before engine entry.
+
+Validate correlated results against the outstanding operation, signature and
+self-contained value rules independently of running workflow code. For uncertain
+operations use a validation-only call even while blocked. Add StepRequest bool
+validate_only = 8 for completions and exclusive StepResponse bool validated = 6
+(true only, no state or commands). This call may also return EventRefused or a
+retention diagnostic. Only a positive validation with verified provider evidence
+permits committing a resolution entry referencing the pending input and clearing
+that operation's uncertainty. Fence the commit against the validated revision.
+At that point reserve the outcome for the operation. Prevent timeout, repeat sends
+and competing results until ordered consumption. Include reserved IDs in the tick
+exclusion list. Apply earlier ticks against their original exclusions. A rejected
+unverified result for an unresolved send leaves or creates OutcomeUnknown. Keep
+the evidence, accept a corrected result under the same operation ID with a fresh
+delivery ID and repeat validation. Never reopen an already settled operation.
+A refusal contradicting a reserved result for a still-pending operation is an
+integrity fault. Stop with the input retained, never silently discard the reservation.
+
+For verified proof of no effect and fencing of all prior attempts, append a ledger
+entry of kind `fenced` with the proof bytes and clear the corresponding uncertainty
+atomically. If already overdue append a fresh tick in that commit with the next
+ordinal and the post-proof ledger position. Do not retry. Resolve under §9.2,
+respecting cancellation and exhausted attempts. Otherwise permit redispatch only
+when every §9.2 condition holds.
 
 Use acceptedAt for ordering evidence and tick resolution only. For each new evaluation
 attempt sample the executing machine's UTC clock for now() and creation of new work.
@@ -281,12 +307,24 @@ Require an exact handshake before decoding. Frame each new StepRequest and StepR
 with ASCII `RLS2`, a four-byte unsigned big-endian payload length and exactly that many
 Protobuf bytes. Require IntegerProfile on StepRequest field 6 and StepState field 6,
 including terminal state. Add Tick as StepRequest event field 7,
-with int64 fired_at = 1 and repeated string uncertain_operation_ids = 2 derived from
+with int64 fired_at = 1 and repeated string excluded_operation_ids = 2 derived from
 the saved ledger prefix, sorted by ID without duplicates. Use now_millis for evaluation
 time independently. Signal matching applies to worker ingress. The current step
 transport has no signal ingress and requires separate qualification before enabling it. Preserve ordinary resume as field 4.
 Match stored, requested and returned profiles. Count the
 eight framing bytes in S for successful snapshots.
+
+ABI 2 and the JVM expose EventRefused as exclusive StepResponse string field 5
+(`event_refused`, values `INVALID_EVENT` or `REJECTED_COMPLETION`). Never translate
+a generic ABI 1 code into this result. Negative transport or validation errors
+preserve the input. For deterministic PROGRAM_FAILED (−4), persist the attempted
+input or start reference and error code in an external fault record, stop automatic
+replay and require operator intervention. This is a quarantined runtime fault,
+outside language outcomes. A language panic must use the separately reviewed
+terminal format. Model the fault as nullable Manifest field `fault` containing
+`{code:"PROGRAM_FAILED", inputOrdinal:count?}` with null ordinal for start.
+Do not advance the cursor past the fault or dispatch further work. Keep cancellation
+and evidence retention available.
 
 For InvalidPolicy use exclusive StepResponse field 4 (PolicyError message with
 string fields 1–4 in manifest order, location optional). Return its framed length
@@ -321,8 +359,12 @@ Protobuf readers rejecting unknown alternatives. Preserve the old route for surv
    transports below. Canary new roots only. Monitor refusals by reason and blocked owners.
 2. Offer no automatic legacy conversion. The only proposed migration increases one or
    more limits without decreasing any, on the same exact build, codec and accounting
-   version. Fence the owner, validate the entire copy including pending inputs, history,
-   identities and module requirements under the new profile. Retain child profiles
+   version. Fence the owner. Validate the copy, identities, history, module requirements
+   and executable checkpoint against the successor profile. For external retained
+   inputs verify integrity, ordering and correlation independently of quota admission.
+   Keep still-oversized inputs external, unconsumed and blocked with updated bounds.
+   Permit a partial increase even if another blocker remains. Recheck newly affordable
+   outcomes for validity before clearing any associated uncertainty. Retain child profiles
    already captured. Recompute integrity data. Clear a resource block only for an
    explicitly authorized sufficient profile. Consume retained input once via normal
    resolution after the atomic manifest switch. A further breach blocks again.
@@ -379,7 +421,11 @@ Before accepting the implementation, attach passing results by revision for thes
 - Queue an uncertain charge's deadline tick while blocked, then verify success before
   migration. Replay through the recorded ledger prefix. Expect success without timeout.
   Resume a pending wait and reject a conflicting reply. After each restart a valid
-  reply for pending work must progress.
+  reply for pending work must progress. Refuse an invalid result for an uncertain
+  charge, skip its timeout, then validate a corrected delivery. Repeat with a fenced
+  no-effect proof after the deadline and expect a fresh tick and one timeout.
+  Corrupt a checkpoint and verify a valid reply stays pending. Inject PROGRAM_FAILED
+  and verify durable quarantine without automatic replay.
 - Buffer at t = 100, register a receive at 5000 and exhaust S during matching.
   Append a tick, restart a day later and migrate. Finish the match once before the
   tick. Verify new relative deadlines start at retry and committed deadlines stay fixed.
