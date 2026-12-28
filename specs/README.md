@@ -6,7 +6,7 @@ Start with the [v0.1 guide](v0.1/README.md). The [canonical draft](v0.1/relang-s
 ## Runtime and recovery
 
 - Read the [runtime contract](v0.1/contracts/01-runtime-contract.md) and [snapshot v1 format](v0.1/contracts/08-snapshot-v1.md) together.
-  The [compatibility RFC](v0.1/contracts/10-runtime-compatibility.md) remains a proposal.
+  Both the snapshot format and the [compatibility RFC](v0.1/contracts/10-runtime-compatibility.md) are proposed for review.
 - Use the [matrix guide](v0.1/conformance/02-conformance-matrix.md),
   [requirement register](v0.1/conformance/conformance-matrix-v0.1.csv) and
   [recovery scenarios](v0.1/conformance/03-golden-resume-tests.md) for traceability.

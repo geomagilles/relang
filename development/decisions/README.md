@@ -1,6 +1,6 @@
 # Implementation decisions
 
-No implementation decisions are recorded yet.
+[ADR 09](09-interpreter.md) records the interpreter choice and rollback procedure.
 
 Use a numbered `NNN-slug.md` for a consequential implementation decision. Record the date, status,
 affected increments, constraints, alternatives, decision, consequences and verification or rollback
