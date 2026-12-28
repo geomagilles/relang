@@ -1,6 +1,6 @@
 fn exactIf(): Int { if true { 2 } else { false } }
 fn exactMatch(): Int { match { true -> 3, _ -> false } }
-fn exactInitializer(): Int { let value = if true { 4 } else { false }; }
+fn exactInitializer(): Int { let value = if true { 4 } else { false }; value }
 fn terminalInitializer(): Int {
     let value = if true { return 5 } else { false };
 }

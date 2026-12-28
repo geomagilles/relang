@@ -10,6 +10,7 @@ import com.relang.proto.StepProtos.StepResponse;
 import com.relang.proto.StepProtos.StepState;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -93,7 +94,7 @@ class StepProgramTest {
     void rejectsAwaitablesInResultsAndActionArguments() {
         for (var source : List.of(
                 "dispatch(\"log\", 1);",
-                "let h = dispatch(\"log\", 1);",
+                "let h = dispatch(\"log\", 1); h;",
                 "1 & dispatch(\"log\", 1);",
                 "[dispatch(\"log\", 1)];",
                 "if (true) { dispatch(\"log\", 1); } else { 2; }",
@@ -109,6 +110,14 @@ class StepProgramTest {
                 () -> StepProgram.compile("let a = 1;\n  dispatch(\"log\", a);")).getErrors().getFirst();
         assertEquals(2, error.line());
         assertEquals(2, error.column());
+    }
+
+    @Test
+    void finalBindingKeepsItsCommandAndReturnsUnit() throws IOException {
+        var done = program("let h = dispatch(\"log\", 1);").step(START);
+        assertTrue(done.getState().getResult().getUnitValue());
+        assertEquals(1, done.getCommandsCount());
+        assertEquals(number(1), done.getCommands(0).getArgument());
     }
 
     @Test
@@ -213,12 +222,13 @@ class StepProgramTest {
                 .getState().getResult());
     }
 
-    @Test
-    void mutableSlotsSurviveTwoReloadsWithoutCommands() throws IOException {
-        var source = Files.readString(Path.of("../conformance/durability/mutable-slots/program.re"));
+    @ParameterizedTest
+    @CsvSource({"mutable-slots, 2, 12", "list-loop, 4, 113"})
+    void restoresLocalsAndLoopStateWithoutCommands(String fixture, int checkpoints, long expected) throws IOException {
+        var source = Files.readString(Path.of("../conformance/durability", fixture, "program.re"));
         var bytes = StepProgram.compile(source);
         var response = StepProgram.load(bytes).step(START);
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < checkpoints; i++) {
             assertTrue(response.getState().hasCheckpoint());
             assertEquals(0, response.getCommandsCount());
             var resume = StepRequest.newBuilder().setState(response.getState())
@@ -226,7 +236,30 @@ class StepProgramTest {
             response = StepResponse.parseFrom(StepProgram.load(bytes).step(resume.toByteArray()));
         }
         assertEquals(0, response.getCommandsCount());
-        assertEquals(number(12), response.getState().getResult());
+        assertEquals(number(expected), response.getState().getResult());
+    }
+
+    @Test
+    void duplicateItemsProduceIndependentCommandsAcrossRestarts() throws IOException {
+        var bytes = StepProgram.compile("""
+                var total = 0;
+                for x in [7, 7] {
+                    total = total + await dispatch("load", x);
+                }
+                total
+                """);
+        var first = StepProgram.load(bytes).step(START);
+        assertEquals(1, first.getCommandsCount());
+        var a = first.getCommands(0);
+        assertEquals(number(7), a.getArgument());
+        var next = StepProgram.load(bytes).step(reply(first.getState(), a.getOperationId(), number(40)));
+        assertEquals(1, next.getCommandsCount());
+        var b = next.getCommands(0);
+        assertEquals(number(7), b.getArgument());
+        assertNotEquals(a.getOperationId(), b.getOperationId());
+        var done = StepProgram.load(bytes).step(reply(next.getState(), b.getOperationId(), number(2)));
+        assertEquals(0, done.getCommandsCount());
+        assertEquals(number(42), done.getState().getResult());
     }
 
     @Test
@@ -350,7 +383,7 @@ class StepProgramTest {
             "fn read(): Int = await dispatch(\"echo\", 7); let value = read();",
             "fn read(): Int { return await dispatch(\"echo\", 7); } let value = read();",
             "fn read(): Int { await dispatch(\"echo\", 7); } let value = read();",
-            "fn read(): Int { let n: Int = await dispatch(\"echo\", 7); } let value = read();",
+            "fn read(): Int { let n: Int = await dispatch(\"echo\", 7); n } let value = read();",
             "type Box { data: Int } let value = Box { data: await dispatch(\"echo\", 7) };",
             "let value: [Int] = [await dispatch(\"echo\", 7)];",
             "let value: Int & Bool = (await dispatch(\"echo\", 7)) & true;",

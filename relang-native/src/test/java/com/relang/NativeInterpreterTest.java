@@ -257,7 +257,7 @@ public class NativeInterpreterTest {
     void testInlineProgram(@TempDir Path tempDir) throws Exception {
         // Create a temporary program file
         var program = tempDir.resolve("inline.re");
-        Files.writeString(program, "let x = 42;");
+        Files.writeString(program, "let x = 42; x");
 
         var result = runRelang(program);
 
@@ -273,6 +273,7 @@ public class NativeInterpreterTest {
                 let b = a * 2;
                 let c = b - 3;
                 let result = c / 3;
+                result
                 """);
 
         var result = runRelang(program);
@@ -293,6 +294,7 @@ public class NativeInterpreterTest {
                     i = i + 1;
                 }
                 let result = sum;
+                result
                 """);
 
         var result = runRelang(program);
@@ -313,6 +315,7 @@ public class NativeInterpreterTest {
                 } else {
                     result = 2;
                 }
+                result
                 """);
 
         var result = runRelang(program);
@@ -329,6 +332,7 @@ public class NativeInterpreterTest {
                     return n * 2;
                 }
                 let result = double(21);
+                result
                 """);
 
         var result = runRelang(program);
@@ -349,6 +353,7 @@ public class NativeInterpreterTest {
                     }
                 }
                 let result = factorial(5);
+                result
                 """);
 
         var result = runRelang(program);

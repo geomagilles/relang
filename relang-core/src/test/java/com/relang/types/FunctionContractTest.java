@@ -57,13 +57,14 @@ class FunctionContractTest {
         var error = rejection("fn f(): Int { true }").getFirst();
         assertEquals("RL2001", error.code());
         assertEquals(new SourceRange(1, 14, 1, 18), error.toDiagnostic().primaryRange());
-        assertDoesNotThrow(() -> check("fn f(): Int { let n = 7 }"));
+        assertEquals("RL2001", rejection("fn f(): Int { let n = 7 }").getFirst().code());
+        assertDoesNotThrow(() -> check("fn f(): Int { let n = 7; n }"));
         assertDoesNotThrow(() -> check("fn f(b: Bool): Int { if b { return 1 } else { 2 } }"));
         assertDoesNotThrow(() -> check("fn f(b: Bool): Int { if b { return 1 } else { return 2 } }"));
         assertEquals("RL2001", rejection("fn f(b: Bool): Int { if b { return 1 } }").getFirst().code());
         assertEquals("RL2001", rejection("fn f(b: Bool) { if b { return true } 2 }\nfn g(): Int = f(false)")
                 .getFirst().code());
-        assertDoesNotThrow(() -> check("fn f(): Int { let n: Int? = 7; } f()"));
+        assertEquals("RL2001", rejection("fn f(): Int { let n: Int? = 7; } f()").getFirst().code());
     }
 
     @Test

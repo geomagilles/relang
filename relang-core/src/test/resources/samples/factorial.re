@@ -14,3 +14,4 @@ fn factorial_iter(n: Int): Int {
 }
 
 let result = factorial(5);
+result

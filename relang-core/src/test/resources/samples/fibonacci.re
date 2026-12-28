@@ -18,3 +18,4 @@ fn fibonacci(n: Int): Int {
 }
 
 let result = fibonacci(10);
+result

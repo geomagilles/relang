@@ -129,6 +129,18 @@ exports.run = async () => {
             assert.deepEqual(matches.map(token => token.c), values, scope);
         }
     }
+    await replace('for item in [1, 2] {');
+    await expectDiagnostics(/^RL1/);
+    const prefix = 'let smile = "😀"; ';
+    await replace(prefix + 'break');
+    await expectDiagnostics(/^RL2017$/, new vscode.Range(0, prefix.length, 0, prefix.length + 5));
+    await checkScopes('statements.re', {
+        'keyword.control': ['for', 'in', 'if', 'continue', 'return', 'return'],
+    });
+    await replace('fn stop(): Int { return\n7 } stop()');
+    await expectDiagnostics(/^RL2001$/);
+    await replace('fn stop(): Int { return 7 } stop()');
+    await expectDiagnostics(null);
     await checkScopes('bindings.re', {'keyword.declaration': ['let', 'var']});
     const bindings = 'let smile = "😀"; ' + doc.getText();
     const keyword = bindings.indexOf('var');

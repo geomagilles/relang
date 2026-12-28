@@ -60,6 +60,9 @@ tasks.register('compiledProgramTest', Test) {
     def defaults = rootProject.file('conformance/functions/sparse-default-recovery')
     inputs.dir(defaults)
     systemProperty 'relang.defaults', defaults
+    def listLoop = rootProject.file('conformance/durability/list-loop')
+    inputs.dir(listLoop)
+    systemProperty 'relang.list-loop', listLoop
 }
 
 graalvmNative {

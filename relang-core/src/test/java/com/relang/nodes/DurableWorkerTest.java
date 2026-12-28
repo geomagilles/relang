@@ -186,7 +186,7 @@ class DurableWorkerTest {
     void restoresDynamicValuesInTypedSlots(String format) throws Exception {
         var code = """
                 fn unwrap(x: Int?): Int | Failure { return x!; }
-                fn implicit(): Int { let n = 1; }
+                fn implicit(): Int { let n = 1; n }
                 let n: Int | String = await resolved("s");
                 let y = unwrap(none);
                 let v = implicit();
@@ -271,6 +271,21 @@ class DurableWorkerTest {
         table.combine(false, table.combine(false, a, b), table.resolved(1L));
         assertTrue(a.cancellationRequested());
         assertTrue(b.cancellationRequested());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresListAndNestedLoopPosition(String format) throws Exception {
+        var source = Files.readString(Path.of("../conformance/durability/list-loop/program.re"));
+        var host = worker(source, format);
+        for (int i = 0; i < 4; i++) {
+            var state = host.run(i == 0 ? null : host.load()).state();
+            assertFalse(state.closed());
+            assertEquals("CHECKPOINT", state.header().getLifecycle());
+            assertTrue(state.getAwaitableTable().getAll().isEmpty());
+        }
+        var done = host.run(host.load()).state();
+        assertTrue(done.closed());
+        assertEquals(113L, done.terminalResult());
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})

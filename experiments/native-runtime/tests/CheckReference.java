@@ -258,6 +258,7 @@ public record CheckReference(Path store, String library) {
         host.fixture("durability/nested", LocalValue.ValueCase.LONG_VALUE);
         host.fixture("durability/int-to-float", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/function-float", LocalValue.ValueCase.PRODUCT_VALUE);
+        host.fixture("durability/list-loop", LocalValue.ValueCase.LONG_VALUE);
         host.fixture("functions/sparse-default-recovery", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("primitives/int-to-float", LocalValue.ValueCase.DOUBLE_VALUE);
         host.fixture("primitives/minimum", LocalValue.ValueCase.LONG_VALUE);

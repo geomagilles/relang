@@ -9,3 +9,4 @@ fn sum_with_checkpoints(n: Int): Int {
 }
 
 let result = sum_with_checkpoints(5);
+result

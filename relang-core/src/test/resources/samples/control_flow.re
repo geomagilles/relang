@@ -24,3 +24,4 @@ let r1 = abs(-42);
 let r2 = is_even(10);
 let r3 = count_down(5);
 let r4 = sum_range(10);
+r4

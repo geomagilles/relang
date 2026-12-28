@@ -21,3 +21,4 @@ fn greet(name: String): String {
     return "Hello " + name;
 }
 let result = greet("World");    // "Hello World"
+result

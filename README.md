@@ -62,7 +62,10 @@ next(41)
 // Result: 42
 ```
 
-See [local bindings](relang-docs/topics/reference-language-syntax.md#local-bindings)
+The last `count` reads the updated value. Ending the function after
+the assignment would yield `unit` and conflict with its `Int` result.
+See [lines and block results](relang-docs/topics/reference-language-syntax.md#lines-and-block-results)
+for the rule and [local bindings](relang-docs/topics/reference-language-syntax.md#local-bindings)
 for shadowing and the warning for a `var` that is never reassigned.
 
 ### Upgrading scripts

@@ -15,3 +15,4 @@ fn equals(a: Int, b: Int): Bool = a == b;
 let r1 = calculate(10, 2);
 let r2 = max(42, 17);
 let r3 = equals(5, 5);
+r3

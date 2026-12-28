@@ -51,6 +51,11 @@ after a restart. The result checks the prefix and a count of one. The
 [invalid character case](diagnostics/interpolation-lexer) checks the position
 of `@` after an emoji, which takes two UTF-16 code units.
 
+The [list loop](durability/list-loop) suspends once while creating its
+input and three times while computing a sum inside a nested range. The
+result 113 checks duplicate positions, both loop targets and the saved
+left operand. The [empty list](control/list-empty) skips the body.
+
 ## Command host
 
 `events/queued` uses `scenario.json` and [CheckReference](../experiments/native-runtime/tests/CheckReference.java).

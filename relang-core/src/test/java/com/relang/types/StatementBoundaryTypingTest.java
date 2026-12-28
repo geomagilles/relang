@@ -1,0 +1,139 @@
+package com.relang.types;
+
+import com.oracle.truffle.api.source.Source;
+import com.relang.parser.ReLangSyntaxException;
+import com.relang.parser.ReLangTruffleParser;
+import com.relang.parser.ReLangTypeCheckException;
+import com.relang.parser.ReLangTypeChecker;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class StatementBoundaryTypingTest {
+    private static Source source(String program) {
+        return Source.newBuilder("relang", program, "statement.re").build();
+    }
+
+    private static void commands(int count, String program) {
+        assertEquals(count, ReLangTruffleParser.parseAntlr(source(program)).command().size(), program);
+    }
+
+    private static String inferred(String block) {
+        return ReLangTypeChecker.parseAndCheck(source("fn f() { " + block + " }"))
+                .functions().get("f").returnType().displayName();
+    }
+
+    private static void rejects(String code, String program) {
+        var failure = assertThrows(ReLangTypeCheckException.class, () -> ReLangTypeChecker.parseAndCheck(source(program)));
+        assertEquals(code, failure.getErrors().getFirst().code(), program);
+    }
+
+    @Test
+    void parseLongestExpressionAcrossLines() {
+        commands(2, "3\n-2");
+        commands(2, "3 // comment\r\n- 2");
+        commands(1, "3 -\n2");
+        commands(1, "3\n+ 2");
+        commands(1, "f (\n1)");
+        commands(2, "f\n(1)");
+        commands(2, "x.method\n(1)");
+        commands(1, "x\n.method()");
+        commands(1, "if true { 1 } else { 2 } - 3");
+        commands(1, "if true { [1] } else { [2] }\n.any { it == 1 }");
+        commands(1, "for i in [1,2] { i }");
+        commands(1, "for i in xs { i }");
+    }
+
+    @Test
+    void bareReturnNeverConsumesTheNextLine() {
+        assertEquals("Unit", inferred("return"));
+        assertEquals("Unit", inferred("return; 42"));
+        assertEquals("Unit", inferred("return // value on next line\n42"));
+        assertEquals("Int", inferred("return 3 -\n2"));
+        assertEquals("Int", inferred("return (\n2)"));
+        rejects("RL2001", "fn f(): Int { return }");
+        assertThrows(ReLangSyntaxException.class, () -> inferred("return if true { 1 }"));
+        assertEquals("Unit", inferred("return\nif true { 1 }"));
+        assertEquals("Int", inferred("return if true { 1 } else { 2 }"));
+    }
+
+    @Test
+    void bareReturnsContributeUnitAlongsideValueExits() {
+        for (var body : List.of("if b { return } 1", "if b { return 1 } return")) {
+            var source = "fn f(b: Bool) { " + body + " } ";
+            rejects("RL2001", source + "fn g(): Int = f(true)");
+            rejects("RL2001", source + "fn g(): Unit = f(false)");
+            assertDoesNotThrow(() -> ReLangTypeChecker.parseAndCheck(source(source + "fn g(): Int | Unit = f(true)")));
+        }
+    }
+
+    @Test
+    void onlyExpressionsSupplyABlockResult() {
+        for (var body : List.of("let n = 7", "var n = 1; n = 7", "if true { 7 }", "if false { 7 }")) {
+            assertEquals("Unit", inferred(body), body);
+            var failure = assertThrows(ReLangTypeCheckException.class,
+                    () -> ReLangTypeChecker.parseAndCheck(source("fn f(): Int { " + body + " }")));
+            assertEquals("Unit", failure.getErrors().getFirst().actual(), body);
+        }
+        assertEquals("Int", inferred("let n = 7; n"));
+        assertEquals("Int", inferred("if true { 7 } else { 9 }"));
+        assertEquals("Int", inferred("if true { return 7 }"));
+        assertThrows(ReLangSyntaxException.class,
+                () -> ReLangTypeChecker.parseAndCheck(source("let n = if true { 7 }")));
+    }
+
+    @Test
+    void listLoopBindsAnImmutableElementAndRestoresTheOuterScope() {
+        assertEquals("Int", inferred("let n = 1; for n in [true] { if n { continue } } n"));
+        assertEquals("Unit", inferred("let xs: [Int] = []; for n in xs { n + 1 }"));
+        rejects("RL2026", "for n in [1] { n = 2 }");
+        rejects("RL2001", "for n in 3 { n }");
+        rejects("RL2001", "for n in [] { n }");
+        rejects("RL2018", "for n in [1] { n } n");
+    }
+
+    @Test
+    void emptyListLoopNeedsElementTypeEvenThroughAnAliasOrFunction() {
+        rejects("RL2001", "let xs = []; for n in xs { n }");
+        rejects("RL2001", "fn empty() = []; for n in empty() { n }");
+        assertDoesNotThrow(() -> ReLangTypeChecker.parseAndCheck(
+                source("fn empty(): [Int] = []; for n in empty() { n + 1 }")));
+        assertEquals("Unit", inferred("for n in [await resolved(1)] { let x: Int = n }"));
+        assertEquals("Int", inferred("for n in (if true { return 7 } else { [] }) { n }"));
+    }
+
+    @Test
+    void integerProofFollowsEachListProjectionThroughCallsAndBindings() {
+        for (var program : List.of(
+                "fn xs(): [Int] = [1]; for n in xs() { n as Float }",
+                "for xs in [[1], [2]] { for n in xs { n as Float } }",
+                "type B { n: Int } for b in [B { n: 1 }] { b.n as Float }")) {
+            assertDoesNotThrow(() -> ReLangTypeChecker.parseAndCheck(source(program)));
+        }
+        rejects("RL2022", "fn xs(): [Int] = [await resolved(1)]; for n in xs() { n as Float }");
+        rejects("RL2022", "let rows: [[Int]] = [[await resolved(1)]]; for xs in rows { for n in xs { n as Float } }");
+        rejects("RL2022", "type B { n: Int } for b in [B { n: await resolved(1) }] { b.n as Float }");
+    }
+
+    @Test
+    void integerProofConsumesFieldAndListProjectionsInOrder() {
+        for (var program : List.of(
+                "type B { xs: [Int] } let b = B { xs: [1] }; for n in b.xs { n as Float }",
+                "fn xs(): [[Int]] = []; for row in xs() { for n in row { n as Float } }",
+                "type B { xs: [Int] } for b in [B { xs: [1] }] { for n in b.xs { n as Float } }")) {
+            assertDoesNotThrow(() -> ReLangTypeChecker.parseAndCheck(source(program)));
+        }
+        rejects("RL2022", "type B { xs: [Int] } let b = B { xs: [await resolved(1)] }; for n in b.xs { n as Float }");
+        rejects("RL2022", "type B { xs: [Int] } for b in [B { xs: [await resolved(1)] }] { for n in b.xs { n as Float } }");
+    }
+
+    @Test
+    void collectionPredicateCannotEscapeIntoOuterLoop() {
+        for (var exit : List.of("break", "continue")) {
+            rejects("RL2017", "for n in [1] { [1].any { if true { " + exit + " } else { false } } }");
+            assertEquals("Bool", inferred("[1].any { if true { for n in [1] { " + exit + " } true } else { false } }"));
+        }
+    }
+}

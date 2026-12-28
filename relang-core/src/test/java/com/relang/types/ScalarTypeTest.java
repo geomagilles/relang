@@ -133,7 +133,7 @@ class ScalarTypeTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "fn f(): Unit { [1, 2].find { it == 1 }; } f()",
-            "fn f(n: Int?): Unit { let c = n; } f(3)"
+            "fn f(n: Int?): Unit { let c = n; c } f(3)"
     })
     void rejectsNonUnitFallthroughFromUnitFunction(String code) {
         var error = assertThrows(ReLangTypeCheckException.class, () -> check(code)).getErrors().getFirst();

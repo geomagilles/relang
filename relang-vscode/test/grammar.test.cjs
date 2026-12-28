@@ -32,6 +32,12 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect('fn add(a: Int)', 'add', 'entity.name.function');
     expect('let result = add(1)', 'add', 'entity.name.function.call');
     const bindings = fs.readFileSync(path.join(shared, 'test/bindings.re'), 'utf8').trim();
+    const statements = fs.readFileSync(path.join(shared, 'test/statements.re'), 'utf8').trim();
+    for (const token of ['for', 'in', 'if', 'continue', 'return']) {
+        expect(statements, token, 'keyword.control');
+    }
+    expect('-2', '-', 'keyword.operator.arithmetic');
+    expect('7 -', '-', 'keyword.operator.arithmetic');
     expect(bindings, 'var', 'keyword.declaration');
     expect(bindings, 'let', 'keyword.declaration');
     expect('var value:Int=1', 'value', 'variable.other');

@@ -1,3 +1,58 @@
 # 007 — Verification
 
-Not run. Record the date, implementation revision, environment, commands, results, skips and artifacts for the [plan](plan.md).
+## 2026-12-28 — Lines, blocks and loop control
+
+The working changes build on `a8e0fb5`, merged into `specs` by `9bd804e`.
+The two trees agree outside protected specifications. Target changes since
+`2f7998c` do not change the pinned line and block rules. Tests ran on macOS
+arm64 with GraalVM Community 25.6.5.1 and the Gradle wrapper.
+
+### Focused checks
+
+- The installed 006 launcher failed seven of eight initial cases. A leading
+  minus continued subtraction, a bare return consumed the next line, three
+  final statements yielded values and two list loops failed to parse.
+  A trailing minus already continued subtraction.
+- All four StatementBoundaryExecutionTest cases failed before implementation.
+  The first integrated run found two fixtures and four tests depending on
+  declaration or assignment results. Explicit final reads now preserve the
+  intended values. The native samples use the same rule.
+- The next `verifyFast` passed all 123 JVM cases then present. Added six
+  launcher cases for a leading dot, a split call, an annotated final
+  statement, orphan loop control and an invalid iterable.
+- StepProgramTest checks that binding a dispatch returns Unit with one
+  command, while exposing the handle as the final result is rejected.
+  Two equal items require distinct operation IDs and yield 42 after
+  separate completions. The shared list-loop program visits both copies
+  of 1, skips 2, adds 3 and breaks at 4. It resumes four times without
+  commands and returns 113. Both JSON and Protobuf workers reload it.
+- Lowering reuses existing list operations, control flow and frame slots.
+  The loop retains its input, cursor and limit. No persisted layout,
+  runtime tag or matching-build rule changes.
+- The TCP LSP suite checks CRLF returns, RL2017, incomplete input,
+  corrected source and inferred declaration types. TextMate and IntelliJ
+  check lexical support. IntelliJ has no semantic client.
+
+### Integrated verification
+
+Independent reviews covered the grammar, checker, compiler, persistence,
+hosts, tests and docs. Review regressions check untyped empty list aliases,
+integer conversions through list-valued calls, nested lists and record fields,
+and typed empty collections. Dynamic inputs remain ineligible for a proven
+conversion. All 137 focused core tests passed. Host review identified native
+examples relying on final declarations and clarified the typed empty example.
+
+`./gradlew --continue verifyAll verifyNative` passed in 9m44s.
+The input SHA-256 excluding development records and specifications was
+`cf9ef9029f4bdc2d00378d6f63893dd3252cf7159e8143a413d721e023b7f069`
+before and after verification.
+
+- All 129 conformance cases passed on each launcher. The standard test
+  reports cover 1,597 core, 40 LSP, 10 compiler, 57 docs and 12 IntelliJ
+  tests. Both VS Code phases, grammar tests, packaging and Writerside passed.
+- Native reports cover 11 standalone compiler, 15 bytecode and 20 interpreter
+  tests. No JUnit skips or failures. See each module's `build/test-results/`.
+  The compiled list loop and external runner both returned 113 after four
+  checkpoints. The runner also passed both event orders and restart checks.
+- No release was requested. Indexing and record destructuring remain
+  separate increments. No specification edits or compatibility RFC required.

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 2026-12-28 — 007 Lines, blocks and loop control
+
+- Start calls and return values on the same line as the preceding name or keyword.
+  A leading minus starts a new expression. A trailing minus continues subtraction.
+- End a block with an expression to produce a value. A final statement yields Unit.
+- Iterate lists in order with fresh immutable bindings. Preserve the list, position and pending operands across suspension.
+- See [verification](versions/007-statement-boundaries/verification.md) for editor, worker and native results.
+
 ### 2026-12-28 — 006 Immutable let and mutable var
 
 - Declare a mutable local with the reserved keyword `var`. Keep `let`, parameters and iteration variables immutable.

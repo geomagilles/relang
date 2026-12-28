@@ -42,6 +42,19 @@ class ReLangEditorTest : BasePlatformTestCase() {
         }
     }
 
+    fun testListIterationAndLineBoundaries() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/statements.re").readText().trim()
+        myFixture.configureByText("statements.re", source)
+        for (token in listOf("for", "in", "if", "continue", "return")) {
+            assertScope(source.indexOf(token), token, "keyword.control")
+        }
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+        val lines = "7 -\n2\n-3"
+        myFixture.configureByText("minus.re", lines)
+        assertScope(lines.indexOf('-'), "-", "keyword.operator.arithmetic")
+        assertScope(lines.lastIndexOf('-'), "-", "keyword.operator.arithmetic")
+    }
+
     fun testBindingScopesAfterChangingTheDeclaration() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/bindings.re").readText().trim()
         val keyword = source.indexOf("var")

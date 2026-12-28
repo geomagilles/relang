@@ -34,7 +34,7 @@ class InterpreterDiagnosticsTest {
                     {"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
                     """);
             assertEquals("relang-lsp", init.getAsJsonObject("result").getAsJsonObject("serverInfo").get("name").getAsString());
-            var invalid = "let t = timer(1s);\nlet bad: Int = t.id;";
+            var invalid = "let t = timer(1s);\nlet bad: Int = t.id; bad";
             var document = new JsonObject();
             document.addProperty("uri", "file:///timer.re");
             document.addProperty("text", invalid);
