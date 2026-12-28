@@ -83,7 +83,9 @@ class StepProgramTest {
             assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(invalid)).kind());
             assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(invalid.toByteArray())).kind());
         }
-        assertEquals(done, program.step(reply(done, id, number(0))).getState());
+        assertRejected(REJECTED_COMPLETION, program, reply(done, id, number(0)));
+        assertRejected(REJECTED_COMPLETION, program, reply(done, "foreign", number(42)));
+        assertEquals(done, program.step(reply(done, id, number(42))).getState());
     }
 
     @Test
@@ -321,7 +323,116 @@ class StepProgramTest {
         var first = program.step(reply(start.getState(), a.getOperationId(), number(10)));
         assertEquals(0, first.getCommandsCount());
         assertEquals(b.getOperationId(), first.getState().getCheckpoint().getAwaitedHandleId());
-        assertEquals(done, program.step(reply(first.getState(), b.getOperationId(), number(20))));
+        var ordered = program.step(reply(first.getState(), b.getOperationId(), number(20)));
+        assertEquals(done.getState().getResult(), ordered.getState().getResult());
+        assertEquals(2, done.getState().getOperations(0).getResolutionOrder());
+        assertEquals(1, ordered.getState().getOperations(0).getResolutionOrder());
+    }
+
+    @Test
+    void replayWakesAAndCommitsCBeforeApplyingQueuedB() throws IOException {
+        var bytes = StepProgram.compile(Files.readString(Path.of("../conformance/events/queued/program.re")));
+        var start = StepProgram.load(bytes).step(START);
+        var a = start.getCommands(0);
+        var b = start.getCommands(1);
+        var event = reply(start.getState(), a.getOperationId(), a.getArgument()).toByteArray();
+        // Crash before commit. The input state and first event reproduce the exact batch.
+        var attempted = StepProgram.load(bytes).step(event);
+        var retried = StepProgram.load(bytes).step(event);
+        assertArrayEquals(attempted, retried);
+        var committed = StepResponse.parseFrom(retried);
+        assertEquals(1, committed.getCommandsCount());
+        var c = committed.getCommands(0);
+        assertEquals(number(700), c.getArgument());
+        var state = committed.getState();
+        assertEquals(b.getOperationId(), state.getCheckpoint().getAwaitedHandleId());
+        assertEquals(3, state.getOperationsCount());
+        for (int i = 0; i < 3; i++) {
+            var operation = state.getOperations(i);
+            assertTrue(StepProgram.matchesCommand(operation, List.of(a, b, c).get(i)));
+            assertEquals(i != 0, operation.getCommand().hasArgument());
+            assertEquals(i, operation.getOrdinal());
+            assertEquals(i == 2 ? 456 : 123, operation.getCreatedAt());
+        }
+        // Crash after commit. Even if A's handle has left the stack, its replay cannot issue C again.
+        var restored = StepProgram.load(bytes);
+        var duplicate = restored.step(reply(state, a.getOperationId(), a.getArgument()));
+        assertEquals(state, duplicate.getState());
+        assertEquals(0, duplicate.getCommandsCount());
+        assertRejected(REJECTED_COMPLETION, restored, reply(state, a.getOperationId(), number(8)));
+        var next = restored.step(reply(state, b.getOperationId(), b.getArgument()));
+        assertEquals(c.getOperationId(), next.getState().getCheckpoint().getAwaitedHandleId());
+        assertEquals(0, next.getCommandsCount());
+        var result = StepProgram.load(bytes).step(reply(next.getState(), c.getOperationId(), c.getArgument()));
+        assertEquals(number(705), result.getState().getResult());
+        assertEquals(3, result.getState().getResolutionCount());
+        for (int i = 0; i < 3; i++) assertEquals(i + 1, result.getState().getOperations(i).getResolutionOrder());
+    }
+
+    @Test
+    void refusesTwoEventsOnTheWireBeforeEitherCanBeConsumed() throws IOException {
+        var program = program("let a = pending(); let b = pending(); (await a) + (await b);");
+        var first = program.step(START);
+        var a = first.getCommands(0).getOperationId();
+        var b = first.getCommands(1).getOperationId();
+        var event = reply(first.getState(), a, number(3));
+        var another = reply(first.getState(), b, number(5)).toBuilder().clearState().build();
+        var batch = event.toByteString().concat(another.toByteString());
+        assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.step(batch.toByteArray())).kind());
+        assertEquals(b, program.step(event).getState().getCheckpoint().getAwaitedHandleId());
+    }
+
+    @Test
+    void earlyNaNReplySurvivesCheckpointAndCanonicalRetry() throws IOException {
+        var program = program("let a = pending(); let b = pending(); await a; await b;");
+        var first = program.step(START);
+        var b = first.getCommands(1).getOperationId();
+        var nan = LocalValue.newBuilder().setDoubleValue(Double.longBitsToDouble(0x7ff8000000000001L)).build();
+        var early = program.step(reply(first.getState(), b, nan));
+        program.validate(early.getState());
+        var canonical = LocalValue.newBuilder().setDoubleValue(Double.NaN).build();
+        assertEquals(early, program.step(reply(early.getState(), b, canonical)));
+    }
+
+    @Test
+    void malformedEarlyReplyCannotPoisonTheNextCheckpoint() throws IOException {
+        var program = program("let a = pending(); let b = pending(); await a; await b;");
+        var first = program.step(START);
+        var b = first.getCommands(1).getOperationId();
+        var unknown = com.google.protobuf.UnknownFieldSet.newBuilder().mergeVarintField(50, 1).build();
+        for (var value : List.of(LocalValue.newBuilder().setNoneValue(false).build(),
+                LocalValue.newBuilder().setFailure(com.relang.proto.ResumableStateProtos.RecordValue.getDefaultInstance()).build(),
+                number(3).toBuilder().setUnknownFields(unknown).build())) {
+            var invalid = reply(first.getState(), b, value);
+            assertEquals(INVALID_REQUEST, assertThrows(StepException.class,
+                    () -> StepProgram.validateCompletion(invalid.getCompletion())).kind());
+            assertRejected(INVALID_REQUEST, program, invalid);
+        }
+        var early = program.step(reply(first.getState(), b, number(7)));
+        program.validate(early.getState());
+    }
+
+    @Test
+    void rejectsOperationTableCorruptionBeforeResumingOrPublishing() throws IOException {
+        var program = program("let a = dispatch(\"echo\", 1); let b = dispatch(\"echo\", 2); await a;");
+        var pending = program.step(START);
+        var a = pending.getCommands(0);
+        var done = program.step(reply(pending.getState(), a.getOperationId(), number(1))).getState();
+        for (var state : List.of(pending.getState(), done)) {
+            var op = state.getOperations(0);
+            for (var bad : List.of(op.toBuilder().setOrdinal(1),
+                    op.toBuilder().setCommand(a.toBuilder().setOperationId("foreign")),
+                    op.toBuilder().setCommand(state.hasResult() ? a : a.toBuilder().clearArgument().build()),
+                    op.toBuilder().setArgumentDigest(state.hasResult() ? ByteString.EMPTY : StepProgram.replyDigest(number(1))),
+                    op.toBuilder().setReplyDigest(ByteString.copyFromUtf8("bad")),
+                    op.toBuilder().setResolutionOrder(42))) {
+                var invalid = state.toBuilder().setOperations(0, bad).build();
+                assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(invalid)).kind());
+                assertRejected(INVALID_REQUEST, program, reply(invalid, a.getOperationId(), number(1)));
+            }
+        }
+        var missing = pending.getState().toBuilder().removeOperations(0).build();
+        assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(missing)).kind());
     }
 
     @Test
@@ -595,8 +706,20 @@ class StepProgramTest {
         assertEquals(number(7), done.getState().getResult());
         assertEquals(1, done.getCommandsCount());
         var late = program.step(reply(done.getState(), done.getCommands(0).getOperationId(), number(42)));
-        assertEquals(done.getState(), late.getState());
+        assertEquals(done.getState().getResult(), late.getState().getResult());
         assertEquals(0, late.getCommandsCount());
+        assertEquals(1, late.getState().getOperationsCount());
+        var operation = late.getState().getOperations(0);
+        assertTrue(StepProgram.matchesCommand(operation, done.getCommands(0)));
+        assertFalse(operation.getCommand().hasArgument());
+        assertEquals(1, operation.getResolutionOrder());
+        assertFalse(operation.getFailed());
+        assertEquals(32, operation.getReplyDigest().size());
+        var reloaded = StepState.parseFrom(late.getState().toByteArray());
+        program.validate(reloaded);
+        var id = operation.getCommand().getOperationId();
+        assertEquals(late, program.step(reply(reloaded, id, number(42))));
+        assertRejected(REJECTED_COMPLETION, program, reply(reloaded, id, number(0)));
     }
 
     @Test
@@ -682,23 +805,60 @@ class StepProgramTest {
     }
 
     @Test
-    void repeatedEventsRetainOnlyTheLiveOperation() throws IOException {
+    void resolvedPagesLeaveOnlyDigestEvidenceAcrossLargeDispatches() throws IOException {
+        var program = program("""
+                var n = 0;
+                let page = await dispatch("load", 0);
+                while (n < 256) { let r = await dispatch("put", page); n = n + 1; }
+                n;
+                """);
+        var load = program.step(START);
+        var page = bytes(64 * 1024);
+        var response = program.step(reply(load.getState(), load.getCommands(0).getOperationId(), page));
+        var firstPut = response.getCommands(0);
+        int largest = 0;
+        for (int i = 0; i < 256; i++) {
+            var command = response.getCommands(0);
+            assertEquals(page, command.getArgument());
+            largest = Math.max(largest, response.getState().getSerializedSize());
+            response = program.step(reply(response.getState(), command.getOperationId(), number(i)));
+        }
+        // One live page, one pending argument, and compact evidence for 256 operations.
+        assertTrue(largest < 3 * 64 * 1024);
+        var done = response.getState();
+        assertEquals(number(256), done.getResult());
+        assertEquals(257, done.getOperationsCount());
+        var compacted = done.getOperations(1);
+        assertFalse(compacted.getCommand().hasArgument());
+        assertEquals(StepProgram.replyDigest(page), compacted.getArgumentDigest());
+        assertTrue(StepProgram.matchesCommand(compacted, firstPut));
+        assertFalse(StepProgram.matchesCommand(compacted, firstPut.toBuilder().setArgument(number(0)).build()));
+        assertFalse(StepProgram.matchesCommand(compacted, firstPut.toBuilder().setAction("other").build()));
+        assertFalse(StepProgram.matchesCommand(compacted, compacted.getCommand()));
+        assertEquals(response, program.step(reply(done, firstPut.getOperationId(), number(0))));
+        assertRejected(REJECTED_COMPLETION, program, reply(done, firstPut.getOperationId(), number(1)));
+    }
+
+    @Test
+    void repeatedEventsRetainOnlyTheLiveHandleAndKeepOperationEvidence() throws IOException {
         var program = program("""
                 var n = 0;
                 while (n < 1001) { n = n + await dispatch("next", n); }
                 n;
                 """);
         var response = program.step(START);
-        int startSize = response.getState().getSerializedSize();
+        int startSize = response.getState().getCheckpoint().getSerializedSize();
         for (int i = 0; i < 1001; i++) {
             var state = response.getState();
             assertEquals(1, response.getCommandsCount());
             assertEquals(1, state.getCheckpoint().getAwaitablesCount());
             assertEquals(number(i), response.getCommands(0).getArgument());
-            // The timestamp, handle sequence, next operation, n and its saved operand each
-            // grow by one varint byte. No checkpoint data grows after the last threshold.
-            assertTrue(state.getSerializedSize() <= startSize + 5);
-            if (i >= 128) assertEquals(startSize + 5, state.getSerializedSize());
+            // The continuation stays bounded. Durable intent and reply evidence grow separately.
+            assertTrue(state.getCheckpoint().getSerializedSize() <= startSize + 4);
+            assertEquals(i + 1, state.getOperationsCount());
+            assertEquals(i, state.getOperations(i).getOrdinal());
+            assertEquals(i, state.getResolutionCount());
+            if (i != 0) assertEquals(i, state.getOperations(i - 1).getResolutionOrder());
             response = program.step(reply(state, response.getCommands(0).getOperationId(), number(1)));
         }
         assertEquals(number(1001), response.getState().getResult());

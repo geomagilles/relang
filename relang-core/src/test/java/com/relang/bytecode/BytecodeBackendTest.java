@@ -102,7 +102,7 @@ class BytecodeBackendTest {
         var omitted = full.points().values().stream()
                 .filter(point -> !optimized.points().containsKey(point.site().id()))
                 .map(BytecodeCompiler.ResumePoint::callee).sorted().toList();
-        assertEquals(List.of("chain", "inc", "inc"), omitted);
+        assertEquals(List.of("chain", "inc", "inc", "readClock"), omitted);
         optimized.points().forEach((id, site) -> assertEquals(full.points().get(id), site));
     }
 

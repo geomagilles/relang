@@ -14,6 +14,7 @@ relang [options] [file.re | file.relang]
 | `--root DIR` | Resolve the entry module and all imports relative to this directory. Defaults to the source file's parent. |
 | `--entry NAME` | Call a qualified module function. Defaults to `<module>.main`. |
 | `--args JSON` | Pass a positional JSON array to the module entry. Defaults to `[]`. |
+| `--step PATH` | Read one binary protobuf `StepRequest` and write a binary `StepResponse` to standard output. |
 | `--state-in PATH` | Read and verify a worker snapshot. Used alone, this leaves the input file unchanged. |
 | `--state-out PATH` | Save suspended or completed worker state. Use a new path when starting. To update an existing execution, supply the same path for both options. |
 | `--state-format FORMAT` | Select `json` (default) or `protobuf` for both state paths. |
@@ -74,7 +75,32 @@ through [imports and re-exports](reference-language-syntax.md#imports-and-re-exp
 Changing even one imported file prevents resume. Restore its original contents
 and retry with the saved state.
 
+## One event per process
+
+Use the JVM launcher or native interpreter with a script or module. For example,
+given a binary start request in `request.pb`, run the queued echo case from the
+repository root.
+
+```bash
+relang --step request.pb conformance/events/queued/program.re > response.pb
+```
+
+This implementation-specific mode uses [the step protocol](https://github.com/geomagilles/relang/blob/specs/relang-core/src/main/proto/step.proto).
+Supply a unique execution ID on start. Put module arguments in the start
+request. Keep the same source, selected entry and build across invocations.
+Each subsequent request carries the previous state and one completion or
+an explicit checkpoint resume. The host must commit the entire response
+before dispatching its commands. Use a fresh output path to preserve the
+previous commit if a request fails.
+
+A valid response exits with 0 even when the execution is waiting. A rejected
+request exits with 1 and reports the error on standard error. Keep `--step`
+separate from `--args`, worker state and inspector options. For a compiled
+executable, [select step mode at build time](reference-native-builds.md#one-event-programs).
+
 ## File execution status
+
+The following codes apply to ordinary file execution.
 
 | Exit code | Meaning |
 | --- | --- |

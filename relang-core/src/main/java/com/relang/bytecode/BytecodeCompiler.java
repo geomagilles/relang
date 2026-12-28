@@ -251,11 +251,7 @@ final class BytecodeCompiler {
             }
             case Checkpoint checkpoint -> {
                 b.beginStoreLocal(local(checkpoint.target()));
-                if (checkpoint.automatic()) {
-                    b.beginBarrier();
-                    b.emitLoadArgument(0);
-                    b.endBarrier();
-                } else b.emitLoadConstant(DurableRoot.Manual.INSTANCE);
+                b.emitLoadConstant(DurableRoot.Manual.INSTANCE);
                 b.endStoreLocal();
                 yieldIfSuspended(checkpoint.site(), local(checkpoint.target()));
             }

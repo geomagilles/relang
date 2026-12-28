@@ -51,6 +51,7 @@ public class ReLangLauncher {
                   --root <dir>          Module root (default: source directory)
                   --entry <name>        Qualified function (default: <module>.main)
                   --args <json>         Module arguments as a JSON array (default: [])
+                  --step <file>         Submit one protobuf StepRequest and write a StepResponse to stdout
                   --state-in <file>     Load execution state before running
                   --state-out <file>    Save state when checkpoint is hit
                   --state-format <fmt>  State format: json (default) | protobuf
@@ -59,9 +60,9 @@ public class ReLangLauncher {
                   --help, -h            Show this help
 
                 Exit codes:
-                  0   Program completed successfully
+                  0   Program completed or --step returned a response (including a wait)
                   1   Runtime or parse error
-                  75  Suspended at checkpoint (state saved)
+                  75  Suspended at checkpoint outside --step mode (state saved)
 
                 Examples:
                   relang --entry orders.total --args '[1,2.0]' orders.relang

@@ -190,7 +190,7 @@ final class BytecodeLowering {
                 case StatementBreakContext ignored -> body.add(new Jump(loop.exit()));
                 case StatementContinueContext ignored -> body.add(new Jump(loop.advance()));
                 case StatementCheckpointContext s ->
-                        body.add(new Checkpoint(target == null ? temporary(UNIT) : target, site(s), false));
+                        body.add(new Checkpoint(target == null ? temporary(UNIT) : target, site(s)));
                 default -> throw unsupported(statement);
             }
         }
@@ -402,12 +402,6 @@ final class BytecodeLowering {
             case ExprMatchSubjectlessContext m -> match(m, null, m.matchArm(), result);
             default -> throw unsupported(expr);
         }
-        if (CheckedSource.commits(expr) || (expr instanceof ExprAndContext || expr instanceof ExprOrContext)
-                && type instanceof ReLangType.AwaitableType) {
-            operands.add(result);
-            body.add(new Checkpoint(temporary(UNIT), site(expr), true));
-            operands.removeLast();
-        }
         return result;
     }
 
@@ -503,12 +497,6 @@ final class BytecodeLowering {
         operands.removeLast();
         var operator = new BinaryOperator(op == AND ? "and" : "or", location(right));
         body.add(new Binary(result, operator, first, second));
-        // Recompute after the RHS, which may have suspended and restored only live operands.
-        body.add(new Unary(isHandle, IS_HANDLE, result, location(owner)));
-        body.add(new BranchUnless(isHandle, end, span(left)));
-        operands.add(result);
-        body.add(new Checkpoint(temporary(UNIT), site(owner), true));
-        operands.removeLast();
         body.add(end);
     }
 

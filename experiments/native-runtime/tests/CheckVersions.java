@@ -136,14 +136,14 @@ public class CheckVersions {
                         new WorkflowRunner.RuntimeId(99, pin.version(), pin.sha256()),
                         new WorkflowRunner.RuntimeId(pin.abi(), RuntimeVersion.parse("0.999.999"), pin.sha256())}) {
                     store.save("A", new WorkflowStore.Saved(saved.startedWith(), wrong, saved.moduleId(),
-                            saved.identity(), saved.response()));
+                            saved.identity(), saved.journal()));
                     reject(runner);
                 }
                 if (pin.version().newerPatchThan(saved.startedWith().version())) {
                     var mislabeled = new WorkflowRunner.RuntimeId(pin.abi(), saved.startedWith().version(), pin.sha256());
                     for (var current : new WorkflowRunner.RuntimeId[]{mislabeled, pin}) {
                         store.save("A", new WorkflowStore.Saved(mislabeled, current, saved.moduleId(),
-                                saved.identity(), saved.response()));
+                                saved.identity(), saved.journal()));
                         reject(runner);
                     }
                 }

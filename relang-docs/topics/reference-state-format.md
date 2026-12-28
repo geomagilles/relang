@@ -24,7 +24,16 @@ Manual edits can invalidate the saved state.
 A runner using `StepProgram` or the native step library persists a Protobuf `StepState`
 and the immutable `.rbc` module. A checkpoint in this state identifies the module by
 its digest. A step can also return commands, even when it reaches a final result.
-Persist the returned state and pending commands together before dispatch.
+Commit the consumed event, returned state and full command batch together
+before dispatch. The operation table retains creation order and pending
+arguments. After resolution it stores digests of the argument and reply.
+The outbox keeps the original command until acknowledgement. Even compact
+history grows with each operation and can exhaust the 16 MiB state limit. A late reply can settle a pending operation after the
+owner finishes. The terminal result remains fixed.
+
+The reference runner persists queued replies in arrival order. After a crash
+it processes the oldest uncommitted reply before later inputs. Check delivery
+eligibility for each command and deduplicate sends by operation ID.
 
 A worker snapshot cannot be passed to the step API. Retain the original execution host
 when recovering work. See [runtime versioning](explanation-runtime-versioning.md).

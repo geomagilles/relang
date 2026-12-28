@@ -1,6 +1,9 @@
 package com.relang.bytecode;
 
+import com.google.protobuf.ByteString;
+import com.google.protobuf.CodedInputStream;
 import com.google.protobuf.InvalidProtocolBufferException;
+import com.google.protobuf.WireFormat;
 import com.oracle.truffle.api.bytecode.ContinuationResult;
 import com.oracle.truffle.api.source.Source;
 import com.relang.diagnostics.ReLangDiagnostic;
@@ -21,12 +24,16 @@ import com.relang.proto.ResumableStateProtos.OperationProto;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Dispatch;
+import com.relang.proto.StepProtos.StepOperation;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
 import com.relang.proto.StepProtos.StepState;
 
 import java.io.IOException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -119,8 +126,23 @@ public final class StepProgram {
         // Match the native boundary even when parsing would discard duplicate fields.
         checkRequestSize(request.length);
         try {
+            // The generated parser merges repeated messages and keeps only the last oneof case.
+            // Reject a batch before parsing so two replies can never collapse into a single event.
+            var input = CodedInputStream.newInstance(request);
+            boolean seen = false;
+            for (int tag; (tag = input.readTag()) != 0; ) {
+                switch (WireFormat.getTagFieldNumber(tag)) {
+                    case StepRequest.START_FIELD_NUMBER, StepRequest.COMPLETION_FIELD_NUMBER,
+                            StepRequest.RESUME_FIELD_NUMBER -> {
+                        if (seen) throw new StepException(INVALID_REQUEST, "Expected exactly one event");
+                        seen = true;
+                    }
+                    default -> { }
+                }
+                if (!input.skipField(tag)) throw new StepException(INVALID_REQUEST, "Malformed step request");
+            }
             return step(StepRequest.parseFrom(request)).toByteArray();
-        } catch (InvalidProtocolBufferException e) {
+        } catch (IOException e) {
             throw new StepException(INVALID_REQUEST, "Malformed step request", e);
         }
     }
@@ -154,16 +176,21 @@ public final class StepProgram {
         var execution = start ? request.getStart() : previous.getExecutionId();
         if (execution.isBlank()) throw new StepException(INVALID_REQUEST, "Missing execution ID");
         var restored = start ? prepare(ResumableState.fromProto(ResumableStateProto.getDefaultInstance())) : restore(previous);
-        if (previous.hasResult()) return StepResponse.newBuilder().setState(previous).build();
+        var next = previous.toBuilder().setExecutionId(execution).setModuleId(id());
+        if (request.hasCompletion() && !recordCompletion(next, request.getCompletion())) {
+            return StepResponse.newBuilder().setState(previous).build();
+        }
+        // Late replies update surviving work, never the owner's result or continuation.
+        if (previous.hasResult()) return response(next, List.of());
         var state = restored.state();
         var handles = state.getAwaitableTable();
         handles.beginStep(execution, request.getNowMillis(), previous.getNextOperation());
+        handles.restoreStepCounters(previous.getNextOperation(), previous.getResolutionCount());
         var actions = restored.actions();
         var run = restored.run();
-        var next = StepState.newBuilder().setExecutionId(execution).setModuleId(id());
         if (request.hasCompletion()) {
             var reply = request.getCompletion();
-            if (!complete(handles, reply)) return StepResponse.newBuilder().setState(previous).build();
+            complete(handles, reply);
             if (!reply.getOperationId().equals(state.getAwaitedHandleId())) {
                 // A reply arriving early must never advance a different wait or a manual checkpoint.
                 next.setCheckpoint(snapshot(state, handles));
@@ -229,11 +256,9 @@ public final class StepProgram {
             throw new StepException(INVALID_REQUEST, "Invalid step state header");
         }
         try {
+            checkOperations(saved);
             if (saved.hasResult()) {
-                var value = external(saved.getResult(), INVALID_REQUEST);
-                if (!StateValueCodec.toProto(StateValueCodec.fromProto(value, null)).equals(value)) {
-                    throw new IllegalArgumentException("Invalid terminal result");
-                }
+                checkExternalValue(saved.getResult());
                 return null; // A closed execution has no continuation to prepare.
             }
             if (!saved.hasCheckpoint()) throw new IllegalArgumentException("Missing checkpoint");
@@ -249,6 +274,56 @@ public final class StepProgram {
             throw e;
         } catch (RuntimeException e) {
             throw new StepException(INVALID_REQUEST, describe(e), e);
+        }
+    }
+
+    private static void checkOperations(StepState state) {
+        var live = state.getCheckpoint().getAwaitablesMap();
+        var operations = new HashMap<String, StepOperation>();
+        var orders = new HashSet<Long>();
+        long previous = -1;
+        long pending = 0;
+        for (var operation : state.getOperationsList()) {
+            var command = operation.getCommand();
+            var id = command.getOperationId();
+            var ordinal = operation.getOrdinal();
+            if (ordinal <= previous || ordinal >= state.getNextOperation()
+                    || !id.equals(AwaitableTable.stepOperationId(state.getExecutionId(), ordinal))
+                    || operations.put(id, operation) != null || command.getAction().isBlank()
+                    || !operation.getUnknownFields().asMap().isEmpty() || !command.getUnknownFields().asMap().isEmpty()) {
+                throw new IllegalArgumentException("Invalid step operation");
+            }
+            previous = ordinal;
+            var order = operation.getResolutionOrder();
+            if (operation.getReplyDigest().isEmpty()) {
+                pending++;
+                checkExternalValue(command.getArgument());
+                if (order != 0 || operation.getFailed() || !operation.getArgumentDigest().isEmpty()
+                        || state.hasCheckpoint() && !live.containsKey(id)) {
+                    throw new IllegalArgumentException("Invalid pending operation");
+                }
+            } else if (command.hasArgument() || operation.getArgumentDigest().size() != 32
+                    || operation.getReplyDigest().size() != 32 || order <= 0
+                    || order > state.getResolutionCount() || !orders.add(order)) {
+                throw new IllegalArgumentException("Invalid operation resolution");
+            }
+        }
+        if (state.getResolutionCount() < 0 || state.getResolutionCount() > state.getNextOperation() - pending) {
+            throw new IllegalArgumentException("Invalid resolution count");
+        }
+        for (var handle : live.values()) {
+            var operation = operations.get(handle.getId());
+            var order = handle.getResolutionOrder();
+            if (operation == null) {
+                // A local resolved() value is never an external completion target.
+                if (order <= 0 || order > state.getResolutionCount() || !orders.add(order)) {
+                    throw new IllegalArgumentException("Invalid local resolution");
+                }
+            } else if (handle.getCreatedAt() != operation.getCreatedAt() || order != operation.getResolutionOrder()
+                    || handle.getStatus().equals("FAILED") != operation.getFailed()
+                    || handle.hasResult() && !operation.getReplyDigest().equals(replyDigest(handle.getResult()))) {
+                throw new IllegalArgumentException("Operation does not match live handle");
+            }
         }
     }
 
@@ -291,24 +366,89 @@ public final class StepProgram {
     }
 
     private static StepResponse response(StepState.Builder next, Actions actions) {
-        var state = next.setNextOperation(actions.handles.nextOperation()).build();
-        // Fail while the host still holds a state that it can submit again.
-        checkStateSize(state.getSerializedSize());
-        return StepResponse.newBuilder().setState(state).addAllCommands(actions.commands).build();
+        next.setNextOperation(actions.handles.nextOperation()).setResolutionCount(actions.handles.resolutionCount());
+        next.addAllOperations(actions.operations);
+        return response(next, actions.operations);
     }
 
-    private static boolean complete(AwaitableTable handles, Completion reply) {
-        var handle = handles.get(reply.getOperationId());
-        if (handle == null) throw new StepException(REJECTED_COMPLETION, "Unknown operation");
-        var value = external(reply.getValue(), INVALID_REQUEST);
-        if (!handle.isPending()) {
-            if (value.equals(StateValueCodec.toProto(handle.getResult()))) return false;
-            throw new StepException(REJECTED_COMPLETION, "Conflicting completion");
+    private static StepResponse response(StepState.Builder next, List<StepOperation> created) {
+        var state = next.build();
+        // Fail while the host still holds a state that it can submit again.
+        checkStateSize(state.getSerializedSize());
+        var response = StepResponse.newBuilder().setState(state);
+        for (var operation : created) response.addCommands(operation.getCommand());
+        return response.build();
+    }
+
+    /** Hash the same encoding as saved handles, including canonical NaNs in nested values. */
+    public static ByteString replyDigest(LocalValue value) {
+        try {
+            var canonical = StateValueCodec.toProto(StateValueCodec.fromProto(value, null));
+            return ByteString.copyFrom(MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray()));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
-        var decoded = StateValueCodec.fromProto(value, null);
+    }
+
+    /** Match a saved outbox command against a validated operation, even after its argument was compacted. */
+    public static boolean matchesCommand(StepOperation operation, Dispatch original) {
+        if (operation.getReplyDigest().isEmpty()) return operation.getCommand().equals(original);
+        if (!operation.getCommand().equals(original.toBuilder().clearArgument().build())) return false;
+        try {
+            checkExternalValue(original.getArgument());
+            return operation.getArgumentDigest().equals(replyDigest(original.getArgument()));
+        } catch (StepException invalid) {
+            return false;
+        }
+    }
+
+    /** Validate before admitting a reply to the durable inbox, including late replies after closure. */
+    public static void validateCompletion(Completion reply) {
+        if (reply.getOperationId().isBlank() || !reply.getUnknownFields().asMap().isEmpty()) {
+            throw new StepException(INVALID_REQUEST, "Invalid completion");
+        }
+        checkExternalValue(reply.getValue());
+    }
+
+    private static void checkExternalValue(LocalValue value) {
+        external(value, INVALID_REQUEST);
+        try {
+            if (!StateValueCodec.toProto(StateValueCodec.fromProto(value, null)).equals(value)) {
+                throw new StepException(INVALID_REQUEST, "Invalid external value");
+            }
+        } catch (IllegalArgumentException malformed) {
+            throw new StepException(INVALID_REQUEST, describe(malformed), malformed);
+        }
+    }
+
+    private static boolean recordCompletion(StepState.Builder next, Completion reply) {
+        validateCompletion(reply);
+        for (int i = 0; i < next.getOperationsCount(); i++) {
+            var operation = next.getOperations(i);
+            if (!operation.getCommand().getOperationId().equals(reply.getOperationId())) continue;
+            var value = reply.getValue();
+            var digest = replyDigest(value);
+            if (!operation.getReplyDigest().isEmpty()) {
+                if (operation.getReplyDigest().equals(digest)) return false;
+                throw new StepException(REJECTED_COMPLETION, "Conflicting completion");
+            }
+            var order = next.getResolutionCount() + 1;
+            var command = operation.getCommand();
+            next.setResolutionCount(order).setOperations(i, operation.toBuilder()
+                    .setArgumentDigest(replyDigest(command.getArgument()))
+                    .setCommand(command.toBuilder().clearArgument())
+                    .setReplyDigest(digest)
+                    .setResolutionOrder(order).setFailed(value.hasFailure() || value.hasFailureMessage()));
+            return true;
+        }
+        throw new StepException(REJECTED_COMPLETION, "Unknown operation");
+    }
+
+    private static void complete(AwaitableTable handles, Completion reply) {
+        var handle = handles.get(reply.getOperationId());
+        var decoded = StateValueCodec.fromProto(reply.getValue(), null);
         if (decoded instanceof ReLangFailure failure) handle.fail(failure);
         else handle.resolve(decoded);
-        return true;
     }
 
     // External values must be self-contained even inside nested products and records.
@@ -343,7 +483,7 @@ public final class StepProgram {
     /** Lives for a single call, including all nested guest functions. */
     static final class Actions {
         final AwaitableTable handles;
-        private final List<Dispatch> commands = new ArrayList<>();
+        private final List<StepOperation> operations = new ArrayList<>();
 
         Actions(AwaitableTable handles) {
             this.handles = handles;
@@ -351,9 +491,12 @@ public final class StepProgram {
 
         AwaitableHandle dispatch(String name, Object argument) {
             if (name.isBlank()) throw new StepException(PROGRAM_FAILED, "Missing action name");
+            var ordinal = handles.nextOperation();
             var handle = handles.pending();
-            commands.add(Dispatch.newBuilder().setOperationId(handle.getId()).setAction(name)
-                    .setArgument(external(StateValueCodec.toProto(argument), PROGRAM_FAILED)).build());
+            var command = Dispatch.newBuilder().setOperationId(handle.getId()).setAction(name)
+                    .setArgument(external(StateValueCodec.toProto(argument), PROGRAM_FAILED));
+            operations.add(StepOperation.newBuilder().setCommand(command).setOrdinal(ordinal)
+                    .setCreatedAt(handle.getCreatedAt()).build());
             return handle;
         }
 

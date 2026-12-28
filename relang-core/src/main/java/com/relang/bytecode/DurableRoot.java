@@ -67,14 +67,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
         return scopes.getOrDefault(section.getCharIndex(), Map.of());
     }
 
-    enum Manual { INSTANCE, COMMIT }
-
-    @Operation
-    public static final class Barrier {
-        @Specialization static Object run(BytecodeProgram program) {
-            return program.handles().managed() ? Manual.COMMIT : ReLangUnit.SINGLETON;
-        }
-    }
+    enum Manual { INSTANCE }
 
     @Operation
     public static final class Receive {

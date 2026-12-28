@@ -233,11 +233,21 @@ public class CompilerTest {
                 }
                 fn main(): Int = total(1, 2)
                 """);
-        var result = runCompiler("orders.relang");
-        var error = result.stderr();
-        assertTrue(error.contains("native-image not found"), error);
-        assertTrue(error.contains("warning[RL2027]") && error.contains("orders.relang:2:"), error);
-        assertTrue(error.contains("warning[RL2023]") && error.contains("orders.relang:5:"), error);
+        for (var result : java.util.List.of(runCompiler("orders.relang"), runCompiler("--step", "orders.relang"))) {
+            var error = result.stderr();
+            assertTrue(error.contains("native-image not found"), error);
+            assertTrue(error.contains("warning[RL2027]") && error.contains("orders.relang:2:"), error);
+            assertTrue(error.contains("warning[RL2023]") && error.contains("orders.relang:5:"), error);
+        }
+    }
+
+    @Test
+    void reportsStepScriptErrorsAtOriginalPath() throws Exception {
+        Files.writeString(logs.resolve("actual.re"), "let n: Int = \"oops\";");
+        var result = runCompiler("--step", "actual.re");
+        assertEquals(1, result.exitCode());
+        assertTrue(result.stderr().contains("actual.re:1:14"), result.stderr());
+        assertTrue(result.stderr().contains("error[RL2001]"), result.stderr());
     }
 
     @Test

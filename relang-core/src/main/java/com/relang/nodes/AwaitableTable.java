@@ -8,7 +8,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Comparator;
 import java.util.Objects;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.LongSupplier;
 
@@ -26,10 +28,10 @@ public class AwaitableTable implements Serializable {
     private long nextOperation = -1;
     private long sequence;
     private long resolutionSequence;
-    private transient boolean ticking;
+    private transient TreeSet<AwaitableHandle> settling;
 
     long nextResolutionOrder() {
-        if (!ticking) resolutionSequence = Math.incrementExact(resolutionSequence);
+        if (settling == null) resolutionSequence = Math.incrementExact(resolutionSequence);
         return resolutionSequence;
     }
 
@@ -53,14 +55,26 @@ public class AwaitableTable implements Serializable {
         this.nextOperation = nextOperation;
     }
 
+    public long resolutionCount() { return resolutionSequence; }
+
     public long nextOperation() { return nextOperation; }
+
+    public void restoreStepCounters(long nextOperation, long resolutionCount) {
+        sequence = Math.max(sequence, nextOperation);
+        resolutionSequence = Math.max(resolutionSequence, resolutionCount);
+    }
+
+    public static String stepOperationId(String executionId, long ordinal) {
+        var key = executionId + "/" + ordinal;
+        return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
+    }
 
     // Generated failures and handles share the persisted sequence so retries reproduce both.
     String newId() {
         if (nextOperation < 0) return UUID.randomUUID().toString();
-        var key = executionId + "/" + nextOperation;
+        var id = stepOperationId(executionId, nextOperation);
         nextOperation = Math.incrementExact(nextOperation);
-        return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
+        return id;
     }
 
     /** A failure raised by the program itself, with an identity that a retried step reproduces. */
@@ -78,7 +92,7 @@ public class AwaitableTable implements Serializable {
     }
 
     private AwaitableHandle create(Operation operation, long createdAt) {
-        return create(operation, createdAt, newId());
+        return create(operation, createdAt, managed ? stepOperationId(executionId, sequence) : newId());
     }
 
     private AwaitableHandle create(Operation operation, long createdAt, String id) {
@@ -121,44 +135,30 @@ public class AwaitableTable implements Serializable {
         return create(new Operation(TIMER, "", value, deadline, 0, List.of()), createdAt);
     }
 
+    /** A clock reading makes deadlines eligible. Each call delivers at most one firing. */
     public boolean fireDue() {
-        long time = now();
-        var due = handles.values().stream().filter(AwaitableHandle::isPending).filter(handle -> {
-            var op = handle.operation();
-            return (op.kind() == TIMER || op.kind() == REQUEST) && !op.uncertain() && op.deadline() <= time;
-        }).toList();
-        if (due.isEmpty()) return false;
-        // Resolve all handles in this tick before breaking ties by source position.
-        nextResolutionOrder();
-        ticking = true;
-        try {
-            for (var handle : due) {
-                var op = handle.operation();
-                if (op.kind() == TIMER) handle.resolve(new ReLangTimestamp(time));
-                else handle.fail(ReLangFailure.create("ActionTimedOut", executionId, handle.getId(), time, Map.of(
-                            "actionType", "host", "actionName", op.name(),
-                            "timeout", new ReLangDuration(op.deadline() - handle.getCreatedAt()))));
-            }
-            // A composite always follows its children in the table.
-            for (var handle : handles.values()) {
-                var kind = handle.operation().kind();
-                if (kind == AND || kind == OR) settle(handle);
-            }
-        } finally {
-            ticking = false;
+        var time = now();
+        for (var handle : handles.values()) {
+            if (fireDue(handle, time)) return true;
         }
+        return false;
+    }
+
+    boolean fireDue(AwaitableHandle handle, long time) {
+        var op = handle.operation();
+        if (!handle.isPending() || op.uncertain() || op.deadline() > time) return false;
+        if (op.kind() == TIMER) {
+            handle.resolve(new ReLangTimestamp(time));
+        } else if (op.kind() == REQUEST) {
+            handle.fail(ReLangFailure.create("ActionTimedOut", executionId, handle.getId(), time, Map.of(
+                    "actionType", "host", "actionName", op.name(),
+                    "timeout", new ReLangDuration(op.deadline() - handle.getCreatedAt()))));
+        } else return false;
         return true;
     }
 
     public AwaitableHandle receive(String type) {
-        var handle = create(new Operation(RECEIVE, type, null, 0, 0, List.of()));
-        for (var signal : signals.values()) {
-            if (signal.type().equals(type) && signal.consumedBy().isEmpty()) {
-                consume(signal, handle);
-                break;
-            }
-        }
-        return handle;
+        return create(new Operation(RECEIVE, type, null, 0, 0, List.of()));
     }
 
     boolean signal(String id, String type, Object value) {
@@ -170,21 +170,25 @@ public class AwaitableTable implements Serializable {
             }
             return false;
         }
-        var signal = new Signal(id, type, value, "");
-        signals.put(id, signal);
-        for (var handle : handles.values()) {
-            if (handle.isPending() && !handle.cancellationRequested() && handle.operation().kind() == RECEIVE
-                    && handle.operation().name().equals(type)) {
-                consume(signal, handle);
-                break;
-            }
-        }
+        signals.put(id, new Signal(id, type, value, ""));
         return true;
     }
 
-    private void consume(Signal signal, AwaitableHandle handle) {
-        signals.put(signal.id(), new Signal(signal.id(), signal.type(), signal.value(), handle.getId()));
-        handle.resolve(signal.value());
+    /** Registration and ingress are already committed before a match is selected. */
+    boolean matchSignal() {
+        for (var signal : signals.values()) {
+            if (!signal.consumedBy().isEmpty()) continue;
+            for (var handle : handles.values()) {
+                var op = handle.operation();
+                if (handle.isPending() && !handle.cancellationRequested() && op.kind() == RECEIVE
+                        && op.name().equals(signal.type())) {
+                    signals.put(signal.id(), new Signal(signal.id(), signal.type(), signal.value(), handle.getId()));
+                    handle.resolve(signal.value());
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     @TruffleBoundary
@@ -204,11 +208,21 @@ public class AwaitableTable implements Serializable {
     }
 
     void transitioned(AwaitableHandle child) {
-        // Timer ties settle in table order. Canceled receives can instead invalidate
-        // a nested group that the tick already visited, so notify its parents now.
-        var kind = child.operation().kind();
-        if (ticking && (!child.cancellationRequested() || kind == TIMER || kind == REQUEST)) return;
-        for (var parent : parents.getOrDefault(child.getId(), List.of())) settle(parent);
+        var dependents = parents.get(child.getId());
+        if (dependents == null) return;
+        if (settling != null) {
+            settling.addAll(dependents);
+            return;
+        }
+        // Children precede their parents in creation order. Propagate a single event
+        // through all its branches before deciding their race, using one resolution order.
+        settling = new TreeSet<>(Comparator.comparingLong(AwaitableHandle::sequence));
+        try {
+            settling.addAll(dependents);
+            while (!settling.isEmpty()) settle(settling.pollFirst());
+        } finally {
+            settling = null;
+        }
     }
 
     private void settle(AwaitableHandle composite) {
@@ -269,6 +283,16 @@ public class AwaitableTable implements Serializable {
         // remain in the table but do not protect the same branches from cancellation.
         return other.operation().kind() != parent.operation().kind()
                 || !parent.operation().children().containsAll(other.operation().children());
+    }
+
+    void close(boolean cancelExternal) {
+        for (var handle : handles.values()) {
+            if (!handle.isPending()) continue;
+            var kind = handle.operation().kind();
+            if (kind == TIMER || kind == RECEIVE || cancelExternal && kind == REQUEST) {
+                handle.requestCancellation();
+            }
+        }
     }
 
     public boolean blocked() {

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### 2026-12-28 — 011 Commit one event and its whole command batch
+
+- Commit a single reply, signal match or timer firing with the resulting
+  continuation and commands. Preserve arrival order across restarts.
+- Keep the terminal result fixed while surviving commands finish. Failed
+  owners suppress new sends. Reconcile interrupted sends by operation ID.
+- Submit one protobuf request per process with `--step`. See [RFC 005](decisions/005-event-commit.md)
+  and [verification](versions/011-event-commit/verification.md) for the new
+  step snapshot, runner journal and limits on retained operation history.
+
 ### 2026-12-28 — 010 Resume the matching build
 
 - Reject mismatched compiler identities before loading step modules. Verify

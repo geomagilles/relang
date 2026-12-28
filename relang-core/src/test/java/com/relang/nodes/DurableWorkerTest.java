@@ -10,6 +10,7 @@ import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -281,8 +282,9 @@ class DurableWorkerTest {
         var second = host.run(host.load()).state().getAwaitedHandleId();
         var go = new ReLangRecord("Go", Map.of("n", 42L));
         host.signal("A", "Go", go);
-        assertEquals(second, host.load().state().getAwaitableTable().signals().getFirst().consumedBy());
+        assertTrue(host.load().state().getAwaitableTable().signals().getFirst().consumedBy().isEmpty());
         assertEquals(go, host.run(host.load()).state().terminalResult());
+        assertEquals(second, host.load().state().getAwaitableTable().signals().getFirst().consumedBy());
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
@@ -446,6 +448,238 @@ class DurableWorkerTest {
     }
 
     private static final class Crash extends RuntimeException {}
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void commitsTheWholeAwakenedContinuationOnce(String format) throws Exception {
+        var host = worker("""
+                let a = pending();
+                let b = pending();
+                let seen = b.isResolved();
+                let first = await a;
+                let c = request("echo", first, 1, 1s);
+                seen & (await b) & (await c)
+                """, format);
+        var first = host.run(null);
+        assertEquals(1, first.revision().version());
+        var ids = List.copyOf(first.state().getAwaitableTable().getAll().keySet());
+        assertEquals(2, ids.size());
+        var saved = Files.readAllBytes(dir.resolve("state"));
+        fault = event -> { if (event == BEFORE_RESOLUTION) throw new Crash(); };
+        assertThrows(Crash.class, () -> host.resolve(ids.getFirst(), 7L));
+        assertArrayEquals(saved, Files.readAllBytes(dir.resolve("state")));
+        fault = event -> { if (event == AFTER_RESOLUTION) throw new Crash(); };
+        assertThrows(Crash.class, () -> host.resolve(ids.getFirst(), 7L));
+        fault = ignored -> {};
+        var committed = host.load();
+        assertEquals(2, committed.revision().version());
+        assertEquals(ids.getLast(), committed.state().getAwaitedHandleId());
+        var commands = List.copyOf(committed.state().getAwaitableTable().getAll().values());
+        assertEquals(3, commands.size());
+        assertEquals(1, commands.getFirst().observations());
+        assertEquals(7L, commands.getLast().operation().argument());
+        assertThrows(IllegalStateException.class, () -> host.resolve(ids.getFirst(), 7L));
+        assertEquals(committed.revision(), host.load().revision());
+        host.resolve(ids.getLast(), 5L);
+        var done = host.dispatch(commands.getLast().getId(), DurableWorker.Request::argument);
+        assertEquals(new ReLangProduct(new Object[]{false, 5L, 7L}), done.state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void retainsReceiptWithoutSpeculativeWorkOnGuestError(String format) throws Exception {
+        var code = """
+                let h = request("pay", 7, 2, 10s);
+                let r: Int | Failure = await h;
+                let n = r!;
+                request("speculative", n, 1, 10s);
+                1 / (n - 7);
+                """;
+        var host = worker(code, format);
+        var waiting = host.run(null);
+        var id = waiting.state().getAwaitedHandleId();
+        var error = assertThrows(PolyglotException.class, () -> host.dispatch(id, DurableWorker.Request::argument));
+        assertTrue(error.getMessage().contains("RL3001"), error::getMessage);
+        var restarted = worker(code, format);
+        var saved = restarted.load();
+        assertEquals(waiting.revision().version() + 2, saved.revision().version());
+        assertEquals(waiting.state().toProto().getFramesList(), saved.state().toProto().getFramesList());
+        assertEquals(id, saved.state().getAwaitedHandleId());
+        var table = saved.state().getAwaitableTable();
+        assertFalse(table.blocked());
+        assertEquals(1, table.getAll().size());
+        assertEquals(7L, table.get(id).getResult());
+        var attempt = table.get(id).operation().attempts().getLast();
+        assertEquals(Operation.Outcome.CONFIRMED, attempt.outcome());
+        assertEquals("provider response", attempt.evidence());
+        restarted.acknowledge(id, req -> fail("resent"));
+        var replay = assertThrows(PolyglotException.class, () -> restarted.run(saved));
+        assertEquals(error.getMessage(), replay.getMessage());
+        assertEquals(saved.revision(), restarted.load().revision());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"json,true", "protobuf,true", "json,false", "protobuf,false"})
+    void retainsInvalidationOnGuestError(String format, boolean expiresBeforeSend) throws Exception {
+        var code = """
+                let h = request("pay", 7, 1, 10s);
+                let r: Int | Failure = await h;
+                request("speculative", 8, 1, 10s);
+                let zero = 0;
+                1 / zero;
+                """;
+        var host = worker(code, format);
+        var waiting = host.run(null);
+        var id = waiting.state().getAwaitedHandleId();
+        PolyglotException error;
+        if (expiresBeforeSend) {
+            fault = boundary -> { if (boundary == BEFORE_DISPATCH) time.set(11000); };
+            error = assertThrows(PolyglotException.class, () -> host.dispatch(id, req -> fail("sent")));
+        } else {
+            assertThrows(IOException.class, () -> host.dispatch(id, req -> { throw new IOException("lost"); }));
+            var attempt = host.load().state().getAwaitableTable().get(id).operation().attempts().getLast();
+            var proof = new DurableWorker.Invalidation(attempt.id(), "provider fence", true, true);
+            error = assertThrows(PolyglotException.class, () -> host.invalidate(id, proof));
+        }
+        assertTrue(error.getMessage().contains("RL3001"), error::getMessage);
+        var restarted = worker(code, format);
+        var saved = restarted.load();
+        assertEquals(waiting.revision().version() + 2, saved.revision().version());
+        assertEquals(waiting.state().toProto().getFramesList(), saved.state().toProto().getFramesList());
+        assertEquals(id, saved.state().getAwaitedHandleId());
+        var table = saved.state().getAwaitableTable();
+        assertFalse(table.blocked());
+        assertEquals(1, table.getAll().size());
+        var handle = table.get(id);
+        assertFalse(handle.isPending());
+        var failure = assertInstanceOf(ReLangFailure.class, handle.getResult());
+        assertEquals(expiresBeforeSend ? "ActionTimedOut" : "ActionFailed", failure.getMessage());
+        var attempt = handle.operation().attempts().getLast();
+        assertEquals(Operation.Outcome.INVALIDATED, attempt.outcome());
+        assertEquals(expiresBeforeSend ? "Expired before provider invocation" : "provider fence", attempt.evidence());
+        var replay = assertThrows(PolyglotException.class, () -> restarted.run(saved));
+        assertEquals(error.getMessage(), replay.getMessage());
+        assertEquals(saved.revision(), restarted.load().revision());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void deliversSurvivingWorkWithoutReopeningTheOwner(String format) throws Exception {
+        var host = worker("request(\"x\", 1, 2, 1s); request(\"echo\", 7, 1, 1s); 42", format);
+        var closed = host.run(null);
+        assertEquals(42L, closed.state().terminalResult());
+        var ids = List.copyOf(closed.state().getAwaitableTable().getAll().keySet());
+        var lost = ids.getFirst();
+        assertThrows(IOException.class, () -> host.dispatch(lost, req -> { throw new IOException("lost"); }));
+        assertThrows(IllegalStateException.class, () -> host.dispatch(lost, req -> fail("resent")));
+        var id = ids.getLast();
+        var result = host.dispatch(id, DurableWorker.Request::argument);
+        assertEquals(42L, result.state().terminalResult());
+        var table = host.load().state().getAwaitableTable();
+        assertTrue(table.get(lost).operation().uncertain());
+        assertEquals(7L, table.get(id).getResult());
+        assertThrows(IllegalStateException.class, () -> host.dispatch(id, req -> fail("resent")));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void timesOutSurvivingRequestsWithoutFiringReleasedTimers(String format) throws Exception {
+        var host = worker("""
+                timer(1s);
+                request("echo", 7, 1, 1s);
+                request("echo", 8, 1, 1s);
+                42
+                """, format);
+        var closed = host.run(null);
+        var ids = List.copyOf(closed.state().getAwaitableTable().getAll().keySet());
+        time.set(2000);
+        assertEquals(closed.revision(), host.fireTimer(ids.getFirst()).revision());
+        var first = host.fireTimers();
+        assertEquals(closed.revision().version() + 1, first.revision().version());
+        var table = first.state().getAwaitableTable();
+        assertTrue(table.get(ids.getFirst()).isPending());
+        assertTrue(table.get(ids.getFirst()).cancellationRequested());
+        assertTrue(table.get(ids.getLast()).isPending());
+        assertEquals("ActionTimedOut", assertInstanceOf(ReLangFailure.class, table.get(ids.get(1)).getResult()).getMessage());
+        var second = host.fireTimer(ids.getLast());
+        assertEquals(first.revision().version() + 1, second.revision().version());
+        assertEquals(second.revision(), host.fireTimers().revision());
+        assertEquals(42L, host.load().state().terminalResult());
+        assertTrue(host.load().state().getAwaitableTable().get(ids.getLast()).isFailed());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void checksDeadlineImmediatelyBeforeSendAndRetiresTheUnsentAttempt(String format) throws Exception {
+        var host = worker(REQUEST, format);
+        var id = host.run(null).state().getAwaitedHandleId();
+        time.set(10_999);
+        fault = event -> { if (event == BEFORE_DISPATCH) time.set(11_000); };
+        var done = host.dispatch(id, req -> fail("sent after deadline"));
+        assertTrue(done.state().closed());
+        var operation = host.load().state().getAwaitableTable().get(id).operation();
+        assertFalse(operation.uncertain());
+        assertEquals(Operation.Outcome.INVALIDATED, operation.attempts().getLast().outcome());
+        assertEquals("ActionTimedOut", assertInstanceOf(ReLangFailure.class, done.state().terminalResult()).getMessage());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void invalidatingAnExpiredRequestLeavesOtherFiringsQueued(String format) throws Exception {
+        var host = worker("""
+                let timerHandle = timer(1s);
+                let result = request("pay", 7, 1, 1s);
+                await timerHandle
+                """, format);
+        var waiting = host.run(null);
+        var timerId = waiting.state().getAwaitedHandleId();
+        var requestId = List.copyOf(waiting.state().getAwaitableTable().getAll().keySet()).getLast();
+        assertThrows(IOException.class, () -> host.dispatch(requestId, req -> { throw new IOException("lost"); }));
+        var uncertain = host.load();
+        var attempt = uncertain.state().getAwaitableTable().get(requestId).operation().attempts().getFirst();
+        time.set(2000);
+        var expired = host.invalidate(requestId, new DurableWorker.Invalidation(attempt.id(), "fenced", true, true));
+        assertEquals(uncertain.revision().version() + 1, expired.revision().version());
+        assertEquals(timerId, expired.state().getAwaitedHandleId());
+        var table = expired.state().getAwaitableTable();
+        assertTrue(table.get(timerId).isPending());
+        assertEquals("ActionTimedOut", assertInstanceOf(ReLangFailure.class, table.get(requestId).getResult()).getMessage());
+        assertEquals(new ReLangTimestamp(2000), host.fireTimer(timerId).state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void resumesAndRegistersTheNextReceiveBeforeMatchingTheSecondSignal(String format) throws Exception {
+        var code = """
+                signal Go { n: Int }
+                let first = (await receive<Go>())!;
+                let next = receive<Go>();
+                let observed = next.isResolved();
+                let second = (await next)!;
+                first.n & observed & second.n
+                """;
+        var host = worker(code, format);
+        var waiting = host.run(null);
+        var firstId = waiting.state().getAwaitedHandleId();
+        host.signal("A", "Go", new ReLangRecord("Go", Map.of("n", 7L)));
+        var queued = host.signal("B", "Go", new ReLangRecord("Go", Map.of("n", 5L)));
+        var resumed = host.run(queued);
+        assertEquals(queued.revision().version() + 1, resumed.revision().version());
+        var secondId = resumed.state().getAwaitedHandleId();
+        assertNotEquals(firstId, secondId);
+        var table = resumed.state().getAwaitableTable();
+        assertTrue(table.get(secondId).isPending());
+        assertEquals(firstId, table.signals().getFirst().consumedBy());
+        assertTrue(table.signals().getLast().consumedBy().isEmpty());
+        var restarted = worker(code, format);
+        var terminal = restarted.run(restarted.load());
+        assertEquals(resumed.revision().version() + 1, terminal.revision().version());
+        assertEquals(secondId, terminal.state().getAwaitableTable().signals().getLast().consumedBy());
+        assertEquals(new ReLangProduct(new Object[]{7L, false, 5L}), terminal.state().terminalResult());
+    }
+
+    @Test
+    void checksForCancellationImmediatelyBeforeSend() throws Exception {
+        var host = worker(REQUEST, "protobuf");
+        var id = host.run(null).state().getAwaitedHandleId();
+        fault = event -> {
+            if (event == BEFORE_DISPATCH) assertDoesNotThrow(host::cancel);
+        };
+        assertThrows(SnapshotException.class, () -> host.dispatch(id, req -> fail("sent after cancellation")));
+    }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void commitsCreationAndAliasesAndFencesConcurrentWriters(String format) throws Exception {
@@ -627,7 +861,12 @@ class DurableWorkerTest {
         worker(code, format).run(null);
         var host = worker(code, format);
         time.set(1003);
-        host.fireTimers();
+        for (int i = 1; i < 3; i++) {
+            var state = host.fireTimers().state();
+            assertFalse(state.closed());
+            assertEquals(i, state.getAwaitableTable().getAll().values().stream()
+                    .filter(h -> h.operation().kind() == Operation.Kind.TIMER && h.isResolved()).count());
+        }
         var results = assertInstanceOf(ReLangList.class, host.run(host.load()).state().terminalResult());
         var joined = assertInstanceOf(ReLangProduct.class, results.elements().getFirst());
         assertEquals(3, joined.size());
@@ -644,21 +883,53 @@ class DurableWorkerTest {
         host.run(null);
         time.set(1003);
         host.fireTimers();
+        host.fireTimers();
         var state = host.load();
         var error = assertThrows(PolyglotException.class, () -> host.run(state));
+        assertEquals(state.revision(), host.load().revision());
         assertTrue(error.getMessage().contains("RL3001"), error::getMessage);
     }
 
-    @Test
-    void simultaneousTimersPreferSourcePositionOverCreationOrder() throws Exception {
-        var host = worker("let b = timer(1s); let a = timer(1s); await (a or b);", "protobuf");
-        var state = host.run(null).state();
-        var id = state.getAwaitedHandleId();
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void equalTimeTimersFollowTheDeliveredFiringAcrossRestart(String format) throws Exception {
+        var code = "let b = timer(1s); let a = timer(1s); await (a or b);";
+        for (int index : List.of(1, 0)) {
+            var store = new CheckpointStore(dir.resolve("timer-" + index), format);
+            var source = Source.create("relang", code);
+            var host = new DurableWorker(store, source, "provider-v1", () -> 1000, ignored -> {});
+            var waiting = host.run(null);
+            var id = waiting.state().getAwaitedHandleId();
+            var children = waiting.state().getAwaitableTable().get(id).operation().children();
+            var resumed = new DurableWorker(store, source, "provider-v1", () -> 2000, ignored -> {});
+            var first = resumed.fireTimer(children.get(index));
+            assertEquals(waiting.revision().version() + 1, first.revision().version());
+            assertEquals(new ReLangTimestamp(2000), first.state().terminalResult());
+            var restarted = new DurableWorker(store, source, "provider-v1", () -> 2000, ignored -> {});
+            assertEquals(first.revision(), restarted.fireTimer(children.get(1 - index)).revision());
+            var table = restarted.load().state().getAwaitableTable();
+            assertEquals(children.get(index), table.get(id).operation().winner());
+            assertTrue(table.get(children.get(1 - index)).isPending());
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void oneSharedFiringDecidesBothBranchesInSourceOrder(String format) throws Exception {
+        var host = worker("""
+                let t = timer(1s);
+                let b = t and resolved(2);
+                let a = t and resolved(1);
+                await (a or b)
+                """, format);
+        var waiting = host.run(null).state();
+        var id = waiting.getAwaitedHandleId();
         time.set(2000);
-        host.fireTimers();
-        var race = host.load().state().getAwaitableTable().get(id).operation();
+        var result = host.fireTimers().state();
+        assertEquals(new ReLangProduct(new Object[]{new ReLangTimestamp(2000), 1L}), result.terminalResult());
+        var table = host.load().state().getAwaitableTable();
+        var race = table.get(id).operation();
         assertEquals(race.children().getFirst(), race.winner());
-        assertEquals(new ReLangTimestamp(2000), host.run(host.load()).state().terminalResult());
+        assertEquals(table.get(race.children().getFirst()).resolutionOrder(),
+                table.get(race.children().getLast()).resolutionOrder());
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
@@ -674,11 +945,12 @@ class DurableWorkerTest {
                 observed & t.isResolved() & id & alias.id & race.awaitables() & winner;
                 """;
         var host = worker(code, format);
-        fault = event -> { if (event == AFTER_CONTINUATION) throw new Crash(); };
+        fault = event -> { if (event == AFTER_CREATION) throw new Crash(); };
         assertThrows(Crash.class, () -> host.run(null));
         fault = ignored -> {};
         var read = host.load();
-        assertEquals("COMMIT", read.state().header().getLifecycle());
+        assertEquals("CHECKPOINT", read.state().header().getLifecycle());
+        assertEquals(1, read.revision().version());
         time.set(2010);
         host.fireTimers();
         host.run(host.load());
@@ -711,6 +983,13 @@ class DurableWorkerTest {
         assertThrows(Crash.class, () -> host.run(host.load()));
         fault = ignored -> {};
         var left = host.load().state().getAwaitableTable().signals();
+        assertTrue(left.getFirst().consumedBy().isEmpty());
+        assertTrue(left.getLast().consumedBy().isEmpty());
+        var registered = host.load();
+        assertEquals(3, registered.state().getAwaitableTable().getAll().size());
+        var matched = host.run(registered);
+        assertEquals(registered.revision().version() + 1, matched.revision().version());
+        left = host.load().state().getAwaitableTable().signals();
         assertFalse(left.getFirst().consumedBy().isEmpty());
         assertTrue(left.getLast().consumedBy().isEmpty());
         var done = host.run(host.load());
@@ -743,7 +1022,7 @@ class DurableWorkerTest {
         var error = (ReLangFailure) restored.get(join.getId()).getResult();
         assertEquals("AndFailed", error.getMessage());
         assertEquals(join.getId(), ((ReLangRecord) error.member("meta")).getField("sourceId"));
-        host.resolve(ids.getFirst(), 5L);
+        assertThrows(IllegalStateException.class, () -> host.resolve(ids.getFirst(), 5L));
         host.run(host.load());
         assertEquals(error, host.load().state().terminalResult());
         assertEquals("FAILED", host.load().state().header().getLifecycle());

@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 runner="$PWD/build/runner"
 cp="$runner:$PWD/build/benchmark-classes:$(cat build/cp)"
 classes="$PWD/build/checks"
-"$JAVA_HOME/bin/javac" -proc:none -cp "$cp" -d "$classes" tests/*.java
+"$JAVA_HOME/bin/javac" -proc:none -cp "$cp" -d "$classes" ../../conformance/src/com/relang/conformance/EventScenario.java tests/*.java
 "$JAVA_HOME/bin/java" -cp "$classes:$cp" com.relang.bytecode.CheckGraph
 modules="$PWD/build/runtime"
 case "${1:-benchmark}" in
@@ -17,6 +17,13 @@ case "${1:-benchmark}" in
             *) library=librelang.so ;;
         esac
         "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -cp "$classes:$cp" CheckReference "$first" "$incompatible/$library"
+        journal=$(mktemp -d "$PWD/build/journal.XXXXXX")
+        for probe in lock reentrant retry early sent uncertain; do
+            "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -cp "$classes:$cp" CheckJournal "$probe" "$journal/$probe" "$first"
+        done
+        for phase in before after restored; do
+            "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -cp "$classes:$cp" CheckJournal "$phase" "$journal" "$first"
+        done
         second="$PWD/build/next"
         other=$(cat build/next/runtime-version)
         future="$PWD/build/future"

@@ -40,6 +40,7 @@ public class ReLangCompiler {
         }
 
         boolean verbose = false;
+        boolean step = false;
         try {
             String inputFile = null;
             String outputFile = null;
@@ -53,6 +54,7 @@ public class ReLangCompiler {
                     }
                     case "--root" -> root = LaunchOptions.value(args, i++);
                     case "--entry" -> entry = LaunchOptions.value(args, i++);
+                    case "--step" -> step = true;
                     case "-v", "--verbose" -> verbose = true;
                     case "-h", "--help" -> {
                         printHelp();
@@ -66,7 +68,7 @@ public class ReLangCompiler {
                 }
             }
             if (inputFile == null) throw new CompilationException("No input file specified");
-            compile(inputFile, outputFile, verbose, root, entry);
+            compile(inputFile, outputFile, verbose, root, entry, step);
         } catch (CompilationException e) {
             System.err.println("Compilation error: " + e.getMessage());
             System.exit(1);
@@ -82,10 +84,10 @@ public class ReLangCompiler {
     public static void compile(String inputFile, String outputFile, boolean verbose)
             throws CompilationException, IOException, InterruptedException {
 
-        compile(inputFile, outputFile, verbose, null, null);
+        compile(inputFile, outputFile, verbose, null, null, false);
     }
 
-    private static void compile(String inputFile, String outputFile, boolean verbose, String root, String entry)
+    private static void compile(String inputFile, String outputFile, boolean verbose, String root, String entry, boolean step)
             throws CompilationException, IOException, InterruptedException {
         Path inputPath = Path.of(inputFile);
         if (!Files.exists(inputPath)) {
@@ -98,17 +100,20 @@ public class ReLangCompiler {
         var output = resolveOutput(requested);
 
         // Read and validate source
-        String sourceCode;
+        byte[] program;
         if (verbose) {
             System.out.println("Validating syntax...");
         }
-        if (target.bundle() == null) {
-            sourceCode = Files.readString(inputPath);
+        if (step) {
+            program = target.compileStep(inputPath);
+        } else if (target.bundle() == null) {
+            var sourceCode = Files.readString(inputPath);
             validateSource(sourceCode, inputFile);
+            program = sourceCode.getBytes(StandardCharsets.UTF_8);
         } else {
             var checked = ModuleLaunch.validate(target.bundle(), target.entry());
             ModuleLaunch.printWarnings(target.bundle(), checked, System.err);
-            sourceCode = target.bundle().encode();
+            program = target.bundle().encode().getBytes(StandardCharsets.UTF_8);
         }
 
         // Find native-image command
@@ -128,7 +133,7 @@ public class ReLangCompiler {
         Path tempDir = Files.createTempDirectory(output.getParent(), ".relangc-");
         try {
             Path jarFile = tempDir.resolve("app.jar");
-            createJarWithSource(jarFile, target, sourceCode);
+            createProgramJar(jarFile, target, step, name, program);
 
             if (verbose) {
                 System.out.println("Building native executable...");
@@ -246,7 +251,8 @@ public class ReLangCompiler {
         return null;
     }
 
-    private static void createJarWithSource(Path jarFile, LaunchTarget target, String source) throws IOException {
+    private static void createProgramJar(Path jarFile, LaunchTarget target, boolean step, String name, byte[] program)
+            throws IOException {
         Manifest manifest = new Manifest();
         manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
         manifest.getMainAttributes().put(Attributes.Name.MAIN_CLASS,
@@ -255,9 +261,15 @@ public class ReLangCompiler {
         try (JarOutputStream jos = new JarOutputStream(new FileOutputStream(jarFile.toFile()), manifest)) {
             jos.putNextEntry(new JarEntry("embedded_source.re"));
             var data = new DataOutputStream(jos);
-            data.writeBoolean(target.bundle() != null);
-            if (target.bundle() != null) data.writeUTF(target.entry());
-            data.write(source.getBytes(StandardCharsets.UTF_8));
+            data.writeBoolean(step);
+            if (step) {
+                // Keep the display name outside the module digest and omit host directories.
+                data.writeUTF(target.bundle() == null ? name : "");
+            } else {
+                data.writeBoolean(target.bundle() != null);
+                if (target.bundle() != null) data.writeUTF(target.entry());
+            }
+            data.write(program);
             jos.closeEntry();
         }
     }
@@ -316,6 +328,7 @@ public class ReLangCompiler {
         System.out.println("Options:");
         System.out.println("  -o, --output <file>   New executable path (default: input name without extension)");
         System.out.println("  --root <dir>          Source root for imports (default: source directory)");
+        System.out.println("  --step                Build a one-event program accepting --step <request.pb>");
         System.out.println("  --entry <name>        Qualified function (default: <module>.main)");
         System.out.println("  -v, --verbose         Verbose output");
         System.out.println("  -h, --help            Show this help");

@@ -1,6 +1,7 @@
 package com.relang.nodes;
 
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 
 import java.io.IOException;
@@ -61,44 +62,69 @@ public final class DurableWorker {
         return loaded;
     }
 
-    public Loaded run(Loaded previous) throws IOException {
-        return run(previous, Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false"));
+    private static Context.Builder contextBuilder() {
+        return Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false");
     }
 
+    public Loaded run(Loaded previous) throws IOException {
+        return run(previous, contextBuilder());
+    }
+
+    /** Start, resume an explicit checkpoint or consume one eligible local event. */
     public Loaded run(Loaded previous, Context.Builder builder) throws IOException {
-        store.checkCurrent(previous);
-        try (var context = builder.allowAllAccess(true).build()) {
-            while (true) {
-                var old = previous == null ? null : verify(previous).state();
-                if (old != null && old.closed()) return previous;
-                var table = old == null ? new AwaitableTable() : old.getAwaitableTable();
-                table.manage(clock);
-                if (old != null && table.fireDue()) {
-                    previous = transition(previous, false, Boundary.BEFORE_RESOLUTION, Boundary.AFTER_RESOLUTION);
-                }
-                if (table.blocked() || old != null && old.getAwaitedHandleId() != null
-                        && table.get(old.getAwaitedHandleId()).isPending()) return previous;
-                int count = table.getAll().size();
-                var session = new DurableSession(table, bindings);
-                var host = context.getPolyglotBindings();
-                host.putMember("durableSession", session);
-                if (old != null) host.putMember("resumeState", new SuspendedResult(old));
-                var value = context.eval(source);
-                if (session.result() != null) {
-                    var terminal = new ResumableState();
-                    terminal.capture(ResumableState.computeSourceHash(source.getCharacters().toString()),
-                            bindings, old == null ? null : old.header(), table, session.result());
-                    return commit(previous, terminal, Boundary.BEFORE_TERMINAL, Boundary.AFTER_TERMINAL);
-                }
-                SuspendedResult suspended = value.asHostObject();
-                var state = suspended.state();
-                boolean created = count != table.getAll().size();
-                previous = commit(previous, state,
-                        created ? Boundary.BEFORE_CREATION : Boundary.BEFORE_CONTINUATION,
-                        created ? Boundary.AFTER_CREATION : Boundary.AFTER_CONTINUATION);
-                if (!state.automatic()) return previous;
+        var current = store.checkCurrent(previous);
+        if (previous != null) {
+            verify(previous);
+            var old = verify(current).state();
+            if (old.closed()) return current;
+            var table = old.getAwaitableTable();
+            if (old.getAwaitedHandleId() != null && table.get(old.getAwaitedHandleId()).isPending()) {
+                if (!table.matchSignal() && !table.fireDue()) return current;
+                return resolved(current, builder);
             }
+            if (table.blocked()) return current;
         }
+        return execute(current, builder);
+    }
+
+    private Loaded execute(Loaded previous, Context.Builder builder) throws IOException {
+        var old = previous == null ? null : previous.state();
+        var table = old == null ? new AwaitableTable() : old.getAwaitableTable();
+        table.manage(clock);
+        int count = table.getAll().size();
+        try (var context = builder.allowAllAccess(true).build()) {
+            var session = new DurableSession(table, bindings);
+            var host = context.getPolyglotBindings();
+            host.putMember("durableSession", session);
+            if (old != null) host.putMember("resumeState", new SuspendedResult(old));
+            var value = context.eval(source);
+            if (session.result() != null) {
+                var terminal = new ResumableState();
+                terminal.capture(ResumableState.computeSourceHash(source.getCharacters().toString()),
+                        bindings, old == null ? null : old.header(), table, session.result());
+                table.close(session.result() instanceof ReLangFailure);
+                return commit(previous, terminal, Boundary.BEFORE_TERMINAL, Boundary.AFTER_TERMINAL);
+            }
+            SuspendedResult suspended = value.asHostObject();
+            boolean created = count != table.getAll().size();
+            return commit(previous, suspended.state(),
+                    created ? Boundary.BEFORE_CREATION : Boundary.BEFORE_CONTINUATION,
+                    created ? Boundary.AFTER_CREATION : Boundary.AFTER_CONTINUATION);
+        }
+    }
+
+    private Loaded resolved(Loaded loaded, Context.Builder builder) throws IOException {
+        var state = loaded.state();
+        var table = state.getAwaitableTable();
+        var awaited = state.getAwaitedHandleId();
+        if (state.closed() || awaited == null || table.get(awaited).isPending() || table.blocked()) {
+            return transition(loaded, false, Boundary.BEFORE_RESOLUTION, Boundary.AFTER_RESOLUTION);
+        }
+        // No resolution-only snapshot when the event wakes the continuation.
+        hook.accept(Boundary.BEFORE_RESOLUTION);
+        var next = execute(loaded, builder);
+        hook.accept(Boundary.AFTER_RESOLUTION);
+        return next;
     }
 
     public Loaded resolve(String handleId, Object value) throws IOException {
@@ -106,7 +132,7 @@ public final class DurableWorker {
         var h = pending(loaded, handleId);
         if (h.operation().kind() != Operation.Kind.LOCAL) throw new IllegalArgumentException("Expected a local pending handle");
         h.resolve(value);
-        return transition(loaded, false, Boundary.BEFORE_RESOLUTION, Boundary.AFTER_RESOLUTION);
+        return resolved(loaded, contextBuilder());
     }
 
     public Loaded signal(String id, String type, Object value) throws IOException {
@@ -120,27 +146,58 @@ public final class DurableWorker {
         return transition(loaded, false, Boundary.BEFORE_SIGNAL, Boundary.AFTER_SIGNAL);
     }
 
+    /** Deliver the next due timer or request deadline in registration order. */
     public Loaded fireTimers() throws IOException {
         var loaded = load();
-        if (loaded.state().closed() || !loaded.state().getAwaitableTable().fireDue()) return loaded;
-        return transition(loaded, false, Boundary.BEFORE_RESOLUTION, Boundary.AFTER_RESOLUTION);
+        var table = loaded.state().getAwaitableTable();
+        var time = clock.getAsLong();
+        for (var handle : table.getAll().values()) {
+            if (eligible(loaded.state(), handle) && table.fireDue(handle, time)) {
+                return resolved(loaded, contextBuilder());
+            }
+        }
+        return loaded;
+    }
+
+    /** The scheduler may explicitly select a firing when several timers are due. */
+    public Loaded fireTimer(String id) throws IOException {
+        var loaded = load();
+        var table = loaded.state().getAwaitableTable();
+        var handle = table.get(id);
+        if (handle == null || handle.operation().kind() != Operation.Kind.TIMER
+                && handle.operation().kind() != Operation.Kind.REQUEST) {
+            throw new IllegalArgumentException("Unknown timer or request deadline");
+        }
+        if (!eligible(loaded.state(), handle) || !table.fireDue(handle, clock.getAsLong())) return loaded;
+        return resolved(loaded, contextBuilder());
     }
 
     public Loaded cancel() throws IOException {
         var loaded = load();
-        return loaded.state().closed() ? loaded :
-                transition(loaded, true, Boundary.BEFORE_TERMINAL, Boundary.AFTER_TERMINAL);
+        if (loaded.state().closed()) return loaded;
+        loaded.state().getAwaitableTable().close(true);
+        return transition(loaded, true, Boundary.BEFORE_TERMINAL, Boundary.AFTER_TERMINAL);
     }
 
     public Loaded dispatch(String id, Provider provider) throws IOException {
         var loaded = load();
         var handle = pending(loaded, id);
         var op = handle.operation();
-        if (loaded.state().getAwaitableTable().blocked()) throw new IllegalStateException("OutcomeUnknown");
+        if (!loaded.state().closed() && loaded.state().getAwaitableTable().blocked()) {
+            throw new IllegalStateException("OutcomeUnknown");
+        }
         if (handle.cancellationRequested()) throw new IllegalStateException("Cancellation requested");
         var attempt = op.begin(clock.getAsLong());
-        transition(loaded, false, Boundary.BEFORE_INTENT, Boundary.AFTER_INTENT);
+        var intent = transition(loaded, false, Boundary.BEFORE_INTENT, Boundary.AFTER_INTENT);
         hook.accept(Boundary.BEFORE_DISPATCH);
+        store.checkCurrent(intent);
+        var time = clock.getAsLong();
+        if (time >= op.deadline()) {
+            // This process owns the attempt and has not called the provider yet.
+            op.reconcile(attempt.id(), INVALIDATED, "Expired before provider invocation");
+            intent.state().getAwaitableTable().fireDue(handle, time);
+            return reconciled(intent);
+        }
         var result = provider.send(new Request(id, attempt.id(), op.name(), op.argument(), op.deadline()));
         hook.accept(Boundary.AFTER_DISPATCH);
         var resolved = confirm(id, attempt.id(), result, "provider response");
@@ -166,7 +223,24 @@ public final class DurableWorker {
         var handle = Objects.requireNonNull(loaded.state().getAwaitableTable().get(id));
         handle.operation().reconcile(attempt, CONFIRMED, receipt);
         handle.resolve(value);
-        return transition(loaded, false, Boundary.BEFORE_RESOLUTION, Boundary.AFTER_RESOLUTION);
+        return reconciled(loaded);
+    }
+
+    private Loaded reconciled(Loaded loaded) throws IOException {
+        // Guest evaluation mutates both frames and operations. Preserve the verdict
+        // and its resolution without any speculative work if the continuation fails.
+        var verdict = loaded.state().toProto();
+        try {
+            return resolved(loaded, contextBuilder());
+        } catch (PolyglotException error) {
+            if (!error.isGuestException()) throw error;
+            var restored = ResumableState.fromProto(verdict);
+            restored.getAwaitableTable().manage(clock);
+            restored.advanceRevision(false);
+            store.commit(loaded.revision(), restored);
+            hook.accept(Boundary.AFTER_RESOLUTION);
+            throw error;
+        }
     }
 
     /** The provider must fence delayed and stale sends as well as prove absence of a prior effect. */
@@ -180,23 +254,28 @@ public final class DurableWorker {
         var op = h.operation();
         op.reconcile(proof.attemptId(), INVALIDATED, proof.evidence());
         var time = clock.getAsLong();
-        if (loaded.state().closed() || h.cancellationRequested()) {
+        if (h.cancellationRequested()) {
             h.fail(ReLangFailure.create("ActionCanceled", table.executionId(), id, time, Map.of(
                     "actionType", "host", "actionName", op.name(), "canceledAt", new ReLangTimestamp(time),
                     "reason", new ReLangRecord("CancellationReason", Map.of("code", loaded.state().closed() ? "owner" : "sibling")))));
         } else if (time >= op.deadline()) {
-            table.fireDue();
+            table.fireDue(h, time);
         } else if (op.attempts().size() >= op.maxAttempts()) {
             h.fail(ReLangFailure.create("ActionFailed", table.executionId(), id, time,
                     Map.of("actionType", "host", "actionName", op.name(),
                             "actionError", new ReLangRecord("HostError", Map.of("reason", "Retry budget exhausted")))));
         }
-        return transition(loaded, false, Boundary.BEFORE_RESOLUTION, Boundary.AFTER_RESOLUTION);
+        return reconciled(loaded);
+    }
+
+    private static boolean eligible(ResumableState state, AwaitableHandle handle) {
+        return !state.closed() || state.header().getLifecycle().equals("COMPLETED")
+                && handle.operation().kind() == Operation.Kind.REQUEST && !handle.cancellationRequested();
     }
 
     private AwaitableHandle pending(Loaded loaded, String id) {
         var handle = loaded.state().getAwaitableTable().get(id);
-        if (loaded.state().closed() || handle == null || !handle.isPending()) {
+        if (handle == null || !handle.isPending() || !eligible(loaded.state(), handle)) {
             throw new IllegalStateException("Operation not pending");
         }
         return handle;

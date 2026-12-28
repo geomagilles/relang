@@ -1,7 +1,7 @@
 # Implementation roadmap
 
-**Next** [011 — Commit one event and its whole command batch](versions/011-event-commit/README.md).
-Verified through [010](versions/010-build-identity/verification.md). No feature is active.
+**Next** [012 — Execution identity and host lifecycle](versions/012-execution-lifecycle/README.md).
+Verified through [011](versions/011-event-commit/verification.md). No feature is active.
 Use the [current language](LANGUAGE.md) for what runs today and the
 [target register](COMPLIANCE.md#target-coverage) for the gaps behind this sequence.
 
@@ -63,7 +63,7 @@ Run a named entry, resolve its imports and recover the same execution after a cr
 | 008 | [Run a named module function](versions/008-module-entry/README.md) | [§5.3](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#53-modules) | 001, 003, 007 | Done | [Plan](versions/008-module-entry/plan.md) | [Record](versions/008-module-entry/verification.md) |
 | 009 | [Imports, visibility and re-exports](versions/009-module-graph/README.md) | [§5.3](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#53-modules) | 008 | Done | [Plan](versions/009-module-graph/plan.md) | [Record](versions/009-module-graph/verification.md) |
 | 010 | [Resume the matching build](versions/010-build-identity/README.md) | [§3.4](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#34-code-and-snapshot-compatibility) | 009 | Done | [Plan](versions/010-build-identity/plan.md) | [Record](versions/010-build-identity/verification.md) |
-| 011 | [Commit one event and its whole command batch](versions/011-event-commit/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 010 | Not started | [Plan](versions/011-event-commit/plan.md) | [Record](versions/011-event-commit/verification.md) |
+| 011 | [Commit one event and its whole command batch](versions/011-event-commit/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 010 | Done | [Plan](versions/011-event-commit/plan.md) | [Record](versions/011-event-commit/verification.md) |
 | 012 | [Execution identity and host lifecycle](versions/012-execution-lifecycle/README.md) | [§3.5](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#35-execution-lifecycle-and-host-operations) | 011 | Not started | [Plan](versions/012-execution-lifecycle/plan.md) | [Record](versions/012-execution-lifecycle/verification.md) |
 
 ### Values, data and transfer

@@ -9,6 +9,7 @@ dependencies {
         exclude group: 'org.graalvm.truffle', module: 'truffle-runtime'
     }
 
+    testImplementation libs.gson
     testImplementation libs.protobuf.java
     testImplementation libs.graalvm.polyglot
     testImplementation libs.junit.jupiter
@@ -21,7 +22,8 @@ sourceSets {
     }
     nativeInterpreterTest {
         // Keep the source and fixtures at the paths used by the recovery documentation.
-        java.setSrcDirs(['src/test/java'])
+        java.setSrcDirs(['src/test/java', rootProject.file('conformance/src')])
+        java.include '**/EventScenario.java'
         java.include '**/NativeInterpreterTest.java'
         resources.setSrcDirs(['src/test/resources'])
     }
@@ -41,6 +43,7 @@ tasks.register('nativeInterpreterTest', Test) {
 
     // Pass the native binary path to tests
     def binary = layout.buildDirectory.file('native/nativeCompile/relang')
+    inputs.dir(rootProject.file('conformance/events'))
     inputs.file(binary)
     systemProperty 'relang.native.binary', binary.get().asFile.absolutePath
 

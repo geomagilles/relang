@@ -73,7 +73,7 @@ record BytecodePlan(List<Function> functions) {
 
     record Invoke(Slot target, FunctionSignature function, List<Slot> arguments, Site site) implements Op {}
     record Await(Slot target, Slot handle, Site site, SourceSection location) implements Op {}
-    record Checkpoint(Slot target, Site site, boolean automatic) implements Op {}
+    record Checkpoint(Slot target, Site site) implements Op {}
     record Receive(Slot target, String type) implements Op {}
     record Propagate(Slot target, Slot value, boolean preserveNone, String returnCheck, SourceSection location) implements Op {}
     record Return(Slot value) implements Op {}

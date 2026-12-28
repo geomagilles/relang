@@ -44,7 +44,10 @@ tasks.withType(Test).configureEach {
     systemProperty 'relang.compiler.launcher', new File(installDist.destinationDir, "bin/$project.name")
 }
 
+sourceSets.test.java.srcDir(rootProject.file('conformance/src'))
+
 test {
+    exclude '**/CompiledStepTest.class'
     exclude '**/CompiledProgramTest.class'
 }
 
@@ -53,7 +56,8 @@ tasks.register('compiledProgramTest', Test) {
     description = 'Build standalone programs with the JVM compiler and verify execution and recovery.'
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
-    include '**/CompiledProgramTest.class'
+    include '**/CompiledProgramTest.class', '**/CompiledStepTest.class'
+    inputs.dir(rootProject.file('conformance/events'))
     def nested = rootProject.file('conformance/durability/nested')
     inputs.dir(nested)
     systemProperty 'relang.nested', nested

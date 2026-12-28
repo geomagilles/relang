@@ -55,8 +55,8 @@ new state and commands. The example returns 705 in either [delivery order](../..
 
 Use `resume` for an explicit `checkpoint`. When no handler is available, `next` returns the
 unchanged response. Selecting an unavailable operation while waiting fails without advancing.
-After a terminal result (including a failure), `next` leaves remaining commands visible and
-delivers nothing. Only use trusted libraries and local stores. This host provides no external
+After successful completion, `next` can still deliver a surviving command. A late reply
+updates operation evidence while the result stays fixed. A failed result blocks new sends. Only use trusted libraries and local stores. This host provides no external
 I/O, automatic retries or exactly-once delivery guarantee for real effects.
 
 ## Resume across runtime upgrades
@@ -72,9 +72,21 @@ with `--enable-native-access=ALL-UNNAMED`. For example, start a workflow with a 
 try (var runner = new WorkflowRunner(store)) {
     runner.setDefaultRuntime(library010);
     var started = runner.start("order-123", module, 1000);
-    var commands = runner.ready("order-123").response().getCommandsList();
-    // Publish the commands through the host, then acknowledge them.
-    runner.acknowledge("order-123", commands);
+    // Repeat these loops on restart. The sender deduplicates by operation ID
+    // and returns only after durable delivery.
+    for (var delivery : runner.deliveries("order-123")) {
+        if (delivery.eligible()) {
+            runner.publish("order-123", delivery.command().getOperationId(), sender);
+        }
+    }
+    // Include sends that returned before a previous process stopped.
+    for (var delivery : runner.deliveries("order-123")) {
+        if (delivery.publication() == com.relang.proto.RunnerProtos.Publication.SENT
+                || delivery.publication() == com.relang.proto.RunnerProtos.Publication.SENDING
+                   && delivery.resolved()) {
+            runner.acknowledge("order-123", java.util.List.of(delivery.command()));
+        }
+    }
     runner.installRuntime(library011);
     runner.setDefaultRuntime(library020);
 }
@@ -107,10 +119,26 @@ try (var runner = new WorkflowRunner(store)) {
   Resumes require no default and never consult the original
   deployment paths. The selected runtime must accept the original bytecode and checkpoint. Missing
   or corrupt selected artifacts and rejected steps leave the previous record intact.
-- Each response lists every command that has not been acknowledged, including those of earlier steps.
-  Call `acknowledge` with the commands after publishing them durably. A redelivered reply leaves the record
-  unchanged and returns the outstanding commands again. A crash between publication and acknowledgement also
-  repeats them, so publish with the operation ID as the idempotency key.
+- Each response lists outstanding commands, including earlier steps. Check
+  `deliveries(id)` for publication status, eligibility and resolution. A response
+  can retain an ineligible command. Use `publish` to recheck immediately before a
+  send. A crash during sending requires an idempotent retry. A recorded send
+  waits for acknowledgement. A verified completion also confirms an
+  interrupted send, so acknowledge it without repeating the effect.
+  Pass the original commands to `acknowledge` after
+  durable delivery. Local echo evaluation never records an external send.
+- Call `enqueue(id, completion, nowMillis)` to persist a reply without advancing.
+  `processNext(id)` consumes the oldest queued reply and commits the resulting
+  state and command batch together. `next` drains one queued reply before local
+  work. The direct `complete` and `resume` methods cannot bypass queued input.
+  To correct an invalid first reply, call `correctNext(id, rejected, replacement)`.
+  This checks the exact rejected event, confirms a deterministic refusal and
+  commits its replacement at the original time. A valid reply cannot be replaced.
+  The default echo handler checks successful replies against the entire original value at ingress. Hosts supplying
+  custom actions must check their signatures before queuing early replies.
+  Once an early reply has committed, its digest is immutable.
+  [CheckJournal](tests/CheckJournal.java) crashes before and after the commit,
+  restores in new JVMs and checks ordering, publication and writer fencing.
 - [WorkflowStore](WorkflowStore.java) uses one local directory with an exclusive writer lock. It replaces
   each workflow record atomically, including both runtime identities, module digest, state and the outstanding
   commands. It syncs the file and its directory before returning, so a power loss cannot restore the older record.
@@ -134,10 +162,10 @@ separate from [worker snapshots](../../relang-core/README.md#durable-execution).
   rejects earlier module formats before reading the instructions. Recompile source for new runs.
 - [StepState](../../relang-core/src/main/proto/step.proto) binds the execution ID, operation counter
   and continuation or terminal result to the module digest. Keep the original module for each execution.
-- [`ReLang-runner/2`](../../development/decisions/004-matching-build.md) stores
+- [`ReLang-runner/3`](../../development/decisions/005-event-commit.md) stores
   the execution ID, original and last-used runtime identities, module digest,
   snapshot format, language identity, action signatures, code version and
-  checksummed response. Supply a stable versioned action manifest with
+  checksummed journal containing the response, inbox, publication status, writer and revision. Supply a stable versioned action manifest with
   `new WorkflowRunner(store, bindings)` when using custom handlers. A changed
   manifest requires a new execution. Recovery reports `IncompatibleCode` for
   missing artifacts and incompatible bindings, and `UnsupportedSnapshotFormat`
@@ -195,7 +223,7 @@ stays in a function frame across waits. The [immediate consumer](examples/consum
 
 Run `./gradlew :relang-native:runnerTest` from the repository root for current
 recovery checks. The [historical recovery matrix](qualification/README.md)
-uses archived runner/1 builds. It cannot qualify runner/2. The [unified measurements](UNIFIED.md) cover
+uses archived runner/1 builds. It cannot qualify runner/3. The [unified measurements](UNIFIED.md) cover
 startup, module loading, body lifetime and 1,000 sequential events through the public
 step ABI. The [compatibility RFC](../../specs/v0.1/contracts/10-runtime-compatibility.md)
 defines the proposed release gate and rollback procedure.

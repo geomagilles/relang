@@ -30,13 +30,19 @@ public final class ReferenceRunner {
     static StepResponse next(WorkflowRunner host, String id, String operation, long now,
                              java.util.function.Function<Dispatch, Optional<Completion>> handler) throws Throwable {
         var previous = host.ready(id).response();
-        if (previous.getState().hasResult()) return previous;
-        // Recreate the queue from the committed outbox after every restart.
-        var ready = previous.getCommandsList().stream().map(handler)
-                .flatMap(Optional::stream).toList();
-        var selected = ready.stream().filter(reply -> operation == null || operation.equals(reply.getOperationId()))
-                .findFirst();
-        if (selected.isPresent()) return host.completeLocal(id, selected.get(), now).response();
+        if (host.hasQueuedReply(id)) {
+            if (operation != null) throw new IllegalStateException("Process the oldest queued reply first");
+            return host.processNext(id).response();
+        }
+        for (var command : previous.getCommandsList()) {
+            var key = command.getOperationId();
+            if (operation != null && !operation.equals(key)) continue;
+            if (!host.locallyEligible(id, key)) continue;
+            var reply = handler.apply(command);
+            if (reply.isEmpty()) continue;
+            if (!reply.get().getOperationId().equals(key)) throw new IllegalArgumentException("Uncorrelated reply");
+            return host.completeLocal(id, reply.get(), now).response();
+        }
         if (operation != null) throw new IllegalArgumentException("No ready command for " + operation);
         return previous;
     }

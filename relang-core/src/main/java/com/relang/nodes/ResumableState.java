@@ -33,7 +33,6 @@ public class ResumableState implements Serializable {
     private String awaitedHandleId;
     private SnapshotHeader header;
     private Object terminalResult;
-    private boolean automatic;
 
     public static String computeSourceHash(String sourceCode) {
         try {
@@ -47,8 +46,6 @@ public class ResumableState implements Serializable {
     public SnapshotHeader header() { return header; }
     public Object terminalResult() { return terminalResult; }
     public boolean closed() { return terminalResult != null || header != null && header.getLifecycle().equals("CANCELED"); }
-    public boolean automatic() { return automatic; }
-    public void automatic(boolean value) { automatic = value; }
     public String getSourceHash() { return sourceHash; }
     public void setSourceHash(String sourceHash) { this.sourceHash = sourceHash; }
     public AwaitableTable getAwaitableTable() { return awaitableTable; }
@@ -80,7 +77,7 @@ public class ResumableState implements Serializable {
         awaitableTable = table;
         var time = table.now();
         var lifecycle = terminal instanceof ReLangFailure ? "FAILED" : terminal != null ? "COMPLETED"
-                : automatic ? "COMMIT" : awaitedHandleId == null ? "CHECKPOINT" : "WAITING";
+                : awaitedHandleId == null ? "CHECKPOINT" : "WAITING";
         var builder = previous == null ? SnapshotHeader.newBuilder().setSnapshotVersion(1)
                 .setBackend(BACKEND).setFrameLayout(FRAME_LAYOUT).setBindingVersion(bindings)
                 .setCodeVersion(codeVersion(sourceDigest, bindings)).setExecutionId(table.executionId()).setCreatedAt(time)
@@ -133,7 +130,7 @@ public class ResumableState implements Serializable {
         var phase = header.getLifecycle();
         require(switch (phase) {
             case "WAITING" -> awaitedHandleId != null && awaitableTable.get(awaitedHandleId) != null && !isEmpty() && !closed();
-            case "COMMIT", "CHECKPOINT" -> awaitedHandleId == null && !isEmpty() && !closed();
+            case "CHECKPOINT" -> awaitedHandleId == null && !isEmpty() && !closed();
             case "COMPLETED" -> isEmpty() && terminalResult != null && !(terminalResult instanceof ReLangFailure);
             case "FAILED" -> isEmpty() && terminalResult instanceof ReLangFailure;
             case "CANCELED" -> terminalResult == null;
@@ -193,7 +190,6 @@ public class ResumableState implements Serializable {
         }
         if (awaitableTable == null) awaitableTable = new AwaitableTable();
         awaitableTable.executionId(header.getExecutionId());
-        automatic = header.getLifecycle().equals("COMMIT");
         validate();
         require(!checksum.isEmpty() && checksum.equals(toProto().getChecksum()), "Corrupt checkpoint checksum");
     }
