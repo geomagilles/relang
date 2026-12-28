@@ -100,7 +100,7 @@ indistinguishable.
 
 `!` applies to its immediate operand. In `await task!` it unwraps an optional handle, so the compiler rejects it when `task` is a plain `*T`.
 
-A checked [conversion](relang-operators-proposal.md#81-type-conversion-as) follows the same split. `3.5 as Int` panics and `3.5 as? Int` returns `none`. [Safe arithmetic and indexing](relang-operators-proposal.md#23-safe-arithmetic) also return `none` where the strict form panics.
+A checked [conversion](relang-operators-proposal.md#81-type-conversion-as) follows the same split. `3.5 as Int` panics and `3.5 as? Int` returns `none`. [Safe arithmetic](relang-operators-proposal.md#23-safe-arithmetic) and [optional list access](relang-spec-v0.1-canonique.md#43-collections) also return `none` where the strict form panics.
 
 ## 4. Functions returning `Unit`
 
@@ -150,7 +150,8 @@ An implementation can use private representations for absence and unreachable co
 | `T` | Non-optional, never `none` |
 | `T?` | Optional, may be `none` |
 | `none` | Absence of value |
-| `x?.y` | Safe navigation |
+| `x?.y` | Optional member access |
+| `xs?[i]`, `xs?[a..b]` | Optional index or slice, skipping selectors on `none` |
 | `x ?? default` | Default if `none` |
 | `x!` | Force unwrap, panic on `none` |
 | `fn f() { }` | Inferred `Unit` result |

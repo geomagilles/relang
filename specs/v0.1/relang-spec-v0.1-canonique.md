@@ -119,13 +119,15 @@ The safe forms `+?`, `-?`, `*?`, `/?`, `%?` and unary `-?` accept operands of ty
 
 ### 4.3 Collections
 
-Lists `[T]` have a common element type and preserve order. For handles with different result types, infer a common handle type (§6.1). `sorted()` and `sortedBy` return new lists. Empty literals need a known element type. Indexing starts at zero and negative indices count from the end. `xs[i]` and `xs[a..b]` panic when the index or slice falls outside the list. `xs[i]?` and `xs[a..b]?` return `none` instead. They also accept an optional receiver, index or bound and evaluate all operands eagerly as in §4.1.
+Lists `[T]` have a common element type and preserve order. For handles with different result types, infer a common handle type (§6.1). `sorted()` and `sortedBy` return new lists. Empty literals need a known element type. Indexing starts at zero and negative indices count from the end. `xs[i]` and `xs[a..b]` panic when the index or slice falls outside the list. Strict access requires a present list and `Int` indices or bounds.
+
+Indexing and slicing are navigation steps. For a list of type `[T]` or `[T]?`, `xs?[i]` returns `T?` and `xs?[a..b]` returns `[T]?`. Both accept `Int` or `Int?` selectors. An absent receiver, an absent supplied index or bound, or an out-of-range access yields `none`. Omitted bounds keep their usual defaults. The same rules apply to inclusive and open-ended slices. Optionality applies to one step at a time, as in `matrix?[i]?[j]`.
 
 `Map<K, V>` uses `String` or `Int` keys. A map context, including an optional map field, selects a map literal. Keys must be literals of the declared key type and unique by decoded value. Reject duplicate map keys at compile time, including different spellings of the same integer. Without a map context an object literal with string keys denotes `Json`. Integer keys require a map context. Use an annotation for ambiguous contexts.
 
 Object literal keys, including JSON keys, cannot contain interpolation. `"\$x"` denotes the literal key `$x`. Use `m.put(x, v)` for a computed key. Values may still use ordinary interpolated strings.
 
-`m[k]` returns `V?`. Both a missing key and a stored `none` yield `none`. `m.put(k, v)` returns a new map with the key inserted or replaced. Key order has no effect on equality. See [collection examples](relang-collections-proposal.md).
+`m[k]` requires a present map and a key of type `K`. `m?[k]` also accepts an optional map or key and yields `none` if either is absent. Both return `V?`. Both a missing key and a stored `none` yield `none`. `m.put(k, v)` returns a new map with the key inserted or replaced. Key order has no effect on equality. See [collection examples](relang-collections-proposal.md).
 
 ### 4.4 Products and unions
 
@@ -211,7 +213,7 @@ Check positional arguments, named arguments and defaults against their parameter
 
 Only the runtime library can supply multiple call signatures. Filter by argument names and arity, then require a unique match by static type. Discard any candidate requiring numeric conversion. Reject missing or ambiguous matches. An interface signature is descriptive notation, separate from a source declaration.
 
-Evaluate the receiver and supplied arguments once in textual order, including named arguments. Then evaluate omitted defaults in declaration order. Apply this same order to record and signal payload fields and defaults. Evaluate list items, object entries, product elements and binary operands left to right. Evaluate both handles before coordinating them, even if the first is already resolved. Boolean `and` and `or` short-circuit. Evaluate the right side of `??` only for absence. Safe arithmetic, indexing, slicing and casts never short-circuit on absence. An early return through `catch return` or a panic prevents evaluation of later operands. Checkpoint the next position and all earlier values at every durable boundary (§9.1).
+Evaluate the receiver and supplied arguments once in textual order, including named arguments. Then evaluate omitted defaults in declaration order. Apply this same order to record and signal payload fields and defaults. Evaluate list items, object entries, product elements and binary operands left to right. Evaluate both handles before coordinating them, even if the first is already resolved. Boolean `and` and `or` short-circuit. Evaluate the right side of `??` only for absence. Safe arithmetic and casts evaluate all operands. Optional navigation (`?.` and `?[`) evaluates the receiver once. If it is `none`, yield `none` without evaluating that step's arguments, index, key or bounds. Otherwise evaluate each supplied expression once in source order. Evaluate the upper bound even if the lower bound yields `none`. Only the access itself is protected. An early return through `catch return` or a panic prevents evaluation of later operands. Checkpoint the next position and all earlier values at every durable boundary (§9.1).
 
 ### 5.2 Inline lambdas
 
@@ -649,7 +651,7 @@ Show each dispatch group's limit, occupied slots and waiting action IDs. For blo
 
 ### 10.1 Statement and brace boundaries
 
-- Parse the longest expression allowed by the grammar. Call and index suffixes must begin on the same line as the preceding token. A leading `-` on a new line begins a unary expression. The same line rule applies to `-?`. A return value must start on the `return` line. A leading `.` or `?.` can continue a chain across lines. Put a binary minus at the end of the previous line when continuing a subtraction.
+- Parse the longest expression allowed by the grammar. Call, index and slice suffixes (`(`, `[` and `?[`) must begin on the same line as the preceding token. A leading `-` on a new line begins a unary expression. The same line rule applies to `-?`. A return value must start on the `return` line. A leading `.` or `?.` can continue a chain across lines. Put a binary minus at the end of the previous line when continuing a subtraction.
 - Identifiers are case-sensitive. A control statement's body belongs to that statement. A trailing lambda is permitted only at a built-in lambda parameter. Parse `xs.map { it }` as a trailing lambda without name lookup. In expression position `Point { x }` has the same parse and must be rejected when `Point` resolves to a record. Use `Point(x: x)` to construct the record. The binding `let Point { x } = p` still extracts a field. Braces also remain valid for declarations, blocks and object literals.
 - In a `match` arm an opening brace directly after `->` takes the block interpretation whenever both parses are possible. Thus `_ -> {}` yields `unit` regardless of expected type. Use `_ -> ({})` for the empty object expression and supply a map context for an empty map. A type mismatch never changes the parse.
 - A block ending in an expression yields that value. Other blocks yield `unit`. An `if` without an `else` is a statement. Resolve `return`, `break` and `continue` lexically, applying the immediate and deferred lambda rules in §5.2. Bindings in a `for` iteration are fresh.
@@ -671,8 +673,8 @@ let counts: Map<String, Int> = match flag {
 - A leading `catch` can continue an expression on the next line. `catch return` takes no value. A separate statement after it must start on a new line. Use `catch { f -> return default }` to return a different value. A brace with one binding and `->` introduces a handler. Other fallbacks include ordinary object literals.
 - `catch` is reserved. `try` is an identifier. Reject `try await task`, `try wait task` and `try load()` instead of splitting them at a same-line statement boundary after `try`. Ordinary calls such as `try(x)` remain valid.
 - In types, read prefixes `!` and `*` from the right, then apply optional `?`, product `&` and union `|` in that order. Reject the removed cast token `as!` before interpreting a fallible type.
-- Each safe arithmetic operator has the precedence of its strict counterpart. The suffix `?` belongs only to the listed operators, `as?` and a closing index or slice bracket. There is no general postfix `?`.
-- `?.` is one token. `items[i]?.name` is a strict index followed by optional navigation. Write `(items[i]?)?.name` for a safe index.
+- Each safe arithmetic operator has the precedence of its strict counterpart. In expressions, only safe arithmetic and `as?` use a trailing `?`. There is no general postfix `?`.
+- `?.` and `?[` are each one token. `items[i]?.name` indexes strictly before optional member access. `items?[i]?.name` makes both steps optional. The type `[T]?` still denotes an optional list.
 - `wait` and `await` are prefix keywords. Reject both as members after `.` or `?.`. `earliest` uses ordinary member-call syntax. `wait a or b catch return` means `(wait (a or b)) catch return`. In `await tasks.earliest(2) { p(it) } catch return` the predicate belongs to the call.
 - `Awaitable` is a built-in type constructor requiring exactly two type arguments. `*T` hides the second argument (§6.1).
 - `&` constructs a product inside parentheses. Type syntax is separate from expression precedence. API signatures, runtime pseudocode and negative examples are identified in the [index](README.md).
@@ -701,6 +703,14 @@ fn invalid(x: Int): Point = Point { x: x }
 
 ```relang reject
 fn invalid(data: Json): User = data as! User
+```
+
+```relang reject
+fn invalid(xs: [Int]): Int? = xs[0]?
+```
+
+```relang reject
+fn invalid(xs: [Int]): [Int]? = xs[1..]?
 ```
 
 ```relang reject

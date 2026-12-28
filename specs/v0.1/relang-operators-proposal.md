@@ -25,7 +25,7 @@ Each category of operators has a distinct purpose.
 
 After grouping expressions by [precedence](#11-precedence-table), evaluate operands from left to right. Evaluate a receiver before its arguments and supplied arguments in source order, even when named arguments appear in a different order from their parameters. Tuple components, list elements, object values and supplied record fields also follow source order. Evaluate omitted argument and field defaults afterwards in declaration order. An early return through `catch return` or a panic prevents evaluation of later operands.
 
-Evaluate only the selected branch of an `if` or `match`. Boolean `and` and `or` short-circuit. The right operand of `??` runs only on absence. A `catch` fallback runs only on failure. [Safe arithmetic](#23-safe-arithmetic), indexing, slicing and casts evaluate every operand, even after an absent one. Awaitable `and` and `or` evaluate **both** operands, even if the first handle has already resolved.
+Evaluate only the selected branch of an `if` or `match`. Boolean `and` and `or` short-circuit. The right operand of `??` runs only on absence. A `catch` fallback runs only on failure. [Safe arithmetic](#23-safe-arithmetic) and casts evaluate all operands. Optional navigation skips the arguments, index, key or bounds of a step whose receiver is `none`. Awaitable `and` and `or` evaluate **both** operands, even if the first handle has already resolved.
 
 ```relang statements
 let approvals = receive<Approval>() and receive<Approval>()
@@ -239,17 +239,17 @@ list[100]           // panics if out of bounds
 map["key"]          // V? for Map<String, V>, none if missing
 ```
 
-### 7.3 Safe Index Access (`[]?`)
+### 7.3 Optional indexing and slicing (`?[]`)
 
-Safe list access returns an optional.
+Use `?[` to navigate a list or map. Only lists support slices.
 
 ```relang statements
-list[0]?            // first element or none
-list[100]?          // none if out of bounds
-list[1..10]?        // none if the slice is out of bounds
+list?[0]            // first element or none
+list?[100]          // none if out of bounds
+list?[1..10]        // none if the slice is out of bounds
 ```
 
-The `?` follows the closing bracket. `items[i]?.name` is a strict index followed by optional navigation. Use `(items[i]?)?.name` for a safe index. There is no general postfix `?`.
+Each step has its own marker. `items[i]?.name` can panic on a bad index. `items?[i]?.name` yields `none` in that case. For a present receiver, evaluate all supplied bounds in order even when the first is absent. A panic in a selector still terminates execution. See [collection navigation](relang-spec-v0.1-canonique.md#43-collections).
 
 ### 7.4 Calls (`()`)
 
@@ -457,7 +457,7 @@ The expression grammar uses the following order, highest first. A token has the 
 
 | Level | Operators | Grouping | Purpose |
 |-------|-----------|----------|---------|
-| 1 | `.` `?.` `[]` `[]?` `()` | Left to right | Access and calls |
+| 1 | `.` `?.` `[]` `?[]` `()` | Left to right | Access and calls |
 | 2 | `!` | Postfix | Force unwrap |
 | 3 | `-` `-?` (unary) `not` | Right | Unary |
 | 4 | `as` `as?` | Left | Type conversion |
@@ -496,6 +496,7 @@ a ?? b and c        // a ?? (b and c)
 await task!         // await (task!), for an optional handle
 (await task catch return)!  // propagate a failure, then unwrap an optional
 a +? b *? c         // a +? (b *? c)
+xs?[i]?.name        // (xs?[i])?.name, two optional steps
 xs[i]?.name         // (xs[i])?.name, a strict index
 ```
 
@@ -536,7 +537,7 @@ fn addMoney(a: Money, b: Money): Money {
 `&` (product) `|` (sum, in types)
 
 ### Access
-`.` `[]` `[]?` `()`
+`.` `[]` `?[]` `()`
 
 ### Type
 `as` `as?` `is` `is not`

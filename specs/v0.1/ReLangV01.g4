@@ -83,7 +83,7 @@ postfix     : primary suffix* ;
 // checked against the resolved target. Record bindings keep braces.
 suffix      : ('.' | '?.') ID
             | {sameLine()}? '(' arguments? ')'
-            | {sameLine()}? '[' (expr | sum ('..' | '..=') | ('..' | '..=') sum) ']' '?'?
+            | {sameLine()}? ('[' | '?[') (expr | sum ('..' | '..=') | ('..' | '..=') sum) ']'
             | lambda | '!'
             ;
 arguments   : argument (',' argument)* ;
