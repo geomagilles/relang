@@ -16,8 +16,11 @@ wait or terminal result. Registering a receive leaves buffered input queued
 for a later match. Managed workers use their existing checkpoint revision
 and writer guard. Retire the intermediate COMMIT lifecycle and its automatic
 suspension sites. JSON and protobuf worker field layouts stay unchanged.
-A guest error after a verified receipt preserves that receipt and the previous
-continuation for diagnosis without publishing speculative guest work.
+If the awakened guest fails, commit the reconciled operation and the previous
+continuation without speculative guest work. This covers a verified receipt,
+a fenced no-effect verdict and expiry immediately before sending. Propagate
+the guest error after recording the evidence. Local events without an external
+verdict remain retryable at their previous revision.
 After successful closure, an uncertain request blocks its own dispatch.
 Other eligible requests may still run.
 

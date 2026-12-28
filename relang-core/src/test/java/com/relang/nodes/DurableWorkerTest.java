@@ -10,6 +10,7 @@ import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -510,6 +511,50 @@ class DurableWorkerTest {
         assertEquals(Operation.Outcome.CONFIRMED, attempt.outcome());
         assertEquals("provider response", attempt.evidence());
         restarted.acknowledge(id, req -> fail("resent"));
+        var replay = assertThrows(PolyglotException.class, () -> restarted.run(saved));
+        assertEquals(error.getMessage(), replay.getMessage());
+        assertEquals(saved.revision(), restarted.load().revision());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"json,true", "protobuf,true", "json,false", "protobuf,false"})
+    void retainsInvalidationOnGuestError(String format, boolean expiresBeforeSend) throws Exception {
+        var code = """
+                let h = request("pay", 7, 1, 10s);
+                let r: Int | Failure = await h;
+                request("speculative", 8, 1, 10s);
+                let zero = 0;
+                1 / zero;
+                """;
+        var host = worker(code, format);
+        var waiting = host.run(null);
+        var id = waiting.state().getAwaitedHandleId();
+        PolyglotException error;
+        if (expiresBeforeSend) {
+            fault = boundary -> { if (boundary == BEFORE_DISPATCH) time.set(11000); };
+            error = assertThrows(PolyglotException.class, () -> host.dispatch(id, req -> fail("sent")));
+        } else {
+            assertThrows(IOException.class, () -> host.dispatch(id, req -> { throw new IOException("lost"); }));
+            var attempt = host.load().state().getAwaitableTable().get(id).operation().attempts().getLast();
+            var proof = new DurableWorker.Invalidation(attempt.id(), "provider fence", true, true);
+            error = assertThrows(PolyglotException.class, () -> host.invalidate(id, proof));
+        }
+        assertTrue(error.getMessage().contains("RL3001"), error::getMessage);
+        var restarted = worker(code, format);
+        var saved = restarted.load();
+        assertEquals(waiting.revision().version() + 2, saved.revision().version());
+        assertEquals(waiting.state().toProto().getFramesList(), saved.state().toProto().getFramesList());
+        assertEquals(id, saved.state().getAwaitedHandleId());
+        var table = saved.state().getAwaitableTable();
+        assertFalse(table.blocked());
+        assertEquals(1, table.getAll().size());
+        var handle = table.get(id);
+        assertFalse(handle.isPending());
+        var failure = assertInstanceOf(ReLangFailure.class, handle.getResult());
+        assertEquals(expiresBeforeSend ? "ActionTimedOut" : "ActionFailed", failure.getMessage());
+        var attempt = handle.operation().attempts().getLast();
+        assertEquals(Operation.Outcome.INVALIDATED, attempt.outcome());
+        assertEquals(expiresBeforeSend ? "Expired before provider invocation" : "provider fence", attempt.evidence());
         var replay = assertThrows(PolyglotException.class, () -> restarted.run(saved));
         assertEquals(error.getMessage(), replay.getMessage());
         assertEquals(saved.revision(), restarted.load().revision());

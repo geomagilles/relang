@@ -246,7 +246,10 @@ the full constructor. Reopen with `worker.load()` after a crash. Check the opera
 history before dispatch. If the reply was lost, `confirm` records a verified receipt.
 Only `invalidate` with evidence of no previous effect and a provider fence against
 delayed sends can permit another attempt. The worker preserves an already committed
-race winner during reconciliation. Check `cancellationRequested()` on pending
+race winner during reconciliation. If resumed guest code raises an error,
+reload the checkpoint. The confirmed receipt or invalidation remains recorded
+with the prior continuation, including expiry before a send. Acknowledge a
+confirmed receipt without repeating its effect. Check `cancellationRequested()` on pending
 siblings before scheduling external work. A late response can still be recorded.
 A completed owner retains outstanding requests. Dispatching eligible work leaves
 the recorded result intact. A failed or canceled owner prevents new sends.

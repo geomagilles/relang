@@ -71,3 +71,14 @@ runner tests with javac and ran CheckJournal sent and uncertain against the
 same native library. Both passed on input
 `9a3c099dee818873fb06bd8aa495226d87451ac0acc12c5d1a957146dfd3bb8f`.
 Full qualification and RFC approval remain open.
+
+## 2026-12-28 — Review of c9e0d2e
+
+All four invalidation cases first lost the verdict when guest code failed.
+Expiry before dispatch and fenced no-effect proof now use the same path
+as confirmation. Both codecs retain the reconciled operation and original
+frames without speculative commands. Replay raises the guest error again.
+Independent review found no remaining issue in these paths.
+`./gradlew :relang-core:test --tests '*.DurableWorkerTest'` passed all 96
+tests without skips in 6s. Input SHA-256 was
+`cc9c01fcac3e16f1da55b20d9ccd80bc0fe4447d1f11219f5a9dbd7a91d24717`.

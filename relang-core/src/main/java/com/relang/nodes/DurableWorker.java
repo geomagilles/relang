@@ -196,7 +196,7 @@ public final class DurableWorker {
             // This process owns the attempt and has not called the provider yet.
             op.reconcile(attempt.id(), INVALIDATED, "Expired before provider invocation");
             intent.state().getAwaitableTable().fireDue(handle, time);
-            return resolved(intent, contextBuilder());
+            return reconciled(intent);
         }
         var result = provider.send(new Request(id, attempt.id(), op.name(), op.argument(), op.deadline()));
         hook.accept(Boundary.AFTER_DISPATCH);
@@ -223,14 +223,18 @@ public final class DurableWorker {
         var handle = Objects.requireNonNull(loaded.state().getAwaitableTable().get(id));
         handle.operation().reconcile(attempt, CONFIRMED, receipt);
         handle.resolve(value);
-        // Guest evaluation mutates both the saved frames and the operation table.
-        // Keep only the verified reply if the awakened continuation fails.
-        var receiptState = loaded.state().toProto();
+        return reconciled(loaded);
+    }
+
+    private Loaded reconciled(Loaded loaded) throws IOException {
+        // Guest evaluation mutates both frames and operations. Preserve the verdict
+        // and its resolution without any speculative work if the continuation fails.
+        var verdict = loaded.state().toProto();
         try {
             return resolved(loaded, contextBuilder());
         } catch (PolyglotException error) {
             if (!error.isGuestException()) throw error;
-            var restored = ResumableState.fromProto(receiptState);
+            var restored = ResumableState.fromProto(verdict);
             restored.getAwaitableTable().manage(clock);
             restored.advanceRevision(false);
             store.commit(loaded.revision(), restored);
@@ -261,7 +265,7 @@ public final class DurableWorker {
                     Map.of("actionType", "host", "actionName", op.name(),
                             "actionError", new ReLangRecord("HostError", Map.of("reason", "Retry budget exhausted")))));
         }
-        return resolved(loaded, contextBuilder());
+        return reconciled(loaded);
     }
 
     private static boolean eligible(ResumableState state, AwaitableHandle handle) {
