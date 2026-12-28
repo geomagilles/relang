@@ -680,3 +680,14 @@ both VS Code phases, the up-to-date IntelliJ suite, Writerside, standalone
 compilation and runner recovery. The tracked input digest defined above was
 `278bdb7ed7580ec188e6afae75f5a18764aba6fd1e7d094b4e9cebb62813b804`
 before and after verification.
+
+### 2026-12-28 — RFC acceptance and mixed reply migration
+
+The maintainer accepted RFC 001 in `aea00a2`. GitHub Verification passed
+on that commit. The previous launcher accepted an inferred integer or host
+reply in arithmetic. The current checker reports `RL2006`. The new README
+example checks the binding as `Int` and returns `3`. A string reply failed
+at the binding with `RL3001`. All 45 documentation tests passed with
+`./gradlew :relang-docs:checkExamples :relang-docs:test`. The only changes
+since `deae08e` are the root README and development records. The remaining
+standard and native suite inputs are unchanged.

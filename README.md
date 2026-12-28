@@ -74,6 +74,20 @@ n
 // Result: 1
 ```
 
+When an `if` or `match` combines a known value with an untyped reply,
+the inferred type can include `Unknown`. Arithmetic may then fail with
+`RL2006`, or a condition with `RL2013`. Declare the expected type on the
+binding or helper result before using it. For a condition, use `Bool`.
+Here the `Int` annotation checks the reply before addition. A string
+reply would fail at the binding with `RL3001`.
+
+```relang
+let cached = 1 == 2;
+let x: Int = if cached { 1 } else { await resolved(2) };
+x + 1
+// Result: 3
+```
+
 If `timer` reports `RL2024` for a reply, give the argument a static type.
 For example, use `let d: Duration = await resolved(1ms); timer(d)`.
 The label `d:` alone cannot establish the type. For an absolute deadline,
