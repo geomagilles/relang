@@ -29,8 +29,7 @@ final class LspQuickFixSuggester {
         var line = lines[range.startLine() - 1];
         if (!line.startsWith(makeMutable ? "let" : "var", range.startColumn())) return null;
         lines[range.startLine() - 1] = line.substring(0, range.startColumn()) + edit.newText() + line.substring(range.endColumn());
-        if (ReLangDiagnosticsEngine.analyze(uri, String.join("\n", lines)).stream()
-                .anyMatch(issue -> issue.severity() == DiagnosticSeverity.ERROR)) return null;
+        if (!isErrorFree(uri, String.join("\n", lines))) return null;
         return new Fix(fix.title(), range, edit.newText());
     }
 
@@ -47,6 +46,11 @@ final class LspQuickFixSuggester {
                 || range.startColumn() != end - 1 || range.endColumn() != end) return false;
 
         var corrected = trimmed.substring(0, trimmed.length() - 1) + source.substring(trimmed.length());
-        return ReLangDiagnosticsEngine.analyze(uri, corrected).isEmpty();
+        return isErrorFree(uri, corrected);
+    }
+
+    private static boolean isErrorFree(String uri, String source) {
+        return ReLangDiagnosticsEngine.analyze(uri, source).stream()
+                .noneMatch(issue -> issue.severity() == DiagnosticSeverity.ERROR);
     }
 }

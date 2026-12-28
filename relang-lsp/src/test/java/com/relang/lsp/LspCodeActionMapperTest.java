@@ -19,6 +19,19 @@ class LspCodeActionMapperTest {
     private static final String SOURCE = "let n = 1;;";
 
     @Test
+    void removesDuplicateSemicolonWithWarningsButRejectsRemainingErrors() {
+        for (var source : List.of("var n = 1;;", "var n = 1; n;;")) {
+            var document = new Document(URI, source, new JsonPrimitive(1));
+            var actions = LspCodeActionMapper.toCodeActions(document, request(document.diagnostics().get(0).getAsJsonObject()));
+            assertEquals(1, actions.size(), source);
+            assertEquals("Remove duplicate final semicolon", actions.get(0).getAsJsonObject().get("title").getAsString());
+        }
+        var invalid = new Document(URI, "var n = missing;;", new JsonPrimitive(1));
+        var diagnostic = invalid.diagnostics().get(0).getAsJsonObject();
+        assertTrue(LspCodeActionMapper.toCodeActions(invalid, request(diagnostic)).isEmpty());
+    }
+
+    @Test
     void requiresOriginalDocumentAndUnmodifiedDiagnostic() {
         var document = new Document(URI, SOURCE, new JsonPrimitive(1));
         var diagnostic = document.diagnostics().get(0).getAsJsonObject();

@@ -91,3 +91,15 @@ checks. See the module reports in `build/test-results/compiledProgramTest`,
   or failures. Both launchers passed all 115 conformance cases.
   Input SHA-256 excluding development records and specifications was
   `a540fe506c882e47df6c836f49ef72f1e49971ded4147a407f7e41027bb0429c`.
+
+## 2026-12-28 — Review of 54e8ed5
+
+The duplicate semicolon action was absent on `var n = 1;;` before the fix.
+All 40 LSP tests passed after sharing the corrected-source error check.
+The regression covers a warning at the declaration or elsewhere in the
+document and rejects a remaining undefined name. Independent review found
+no blockers. `./gradlew --continue verifyAll` passed in 1m38s, including
+both VS Code phases, 115 JVM conformance cases and 1,691 standard JUnit
+tests with no skips. Only LSP inputs changed, so the native results above
+still apply. Input SHA-256 using the same exclusions was
+`4e4009565f04a7ccb036325ad6a09e2a042f3cec928f5bb0d3d5b51770ca8e8e`.

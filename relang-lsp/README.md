@@ -36,7 +36,8 @@ Connecting an external LSP client there requires separate setup.
   The server checks the current URI, version, text and requested range. Closing
   and reopening the file invalidates earlier diagnostics, even at the same version.
 - For `let n = 1;;`, the server can remove the duplicate final semicolon if
-  the resulting document passes analysis. The edit uses versioned
+  the resulting document has no errors. Warnings such as `RL2027` on
+  `var n = 1;;` still allow the edit. The edit uses versioned
   `documentChanges`. Clients must check the version before applying the edit.
 - For `let n = 1; n = 2;`, `RL2026` flags the write. The server can offer
   a versioned edit that replaces the declaration keyword with `var` if
