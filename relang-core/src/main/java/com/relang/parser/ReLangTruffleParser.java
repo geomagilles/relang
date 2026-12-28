@@ -56,12 +56,12 @@ public final class ReLangTruffleParser {
                         : null;
                 // Recovery can reinterpret a malformed declaration as an expression. Only hint
                 // on the first failure, after the parser has consumed a left operand.
-                if (errors.isEmpty() && "-".equals(sourceSnippet) && offendingSymbol instanceof Token minus
-                        && interruptedSubtraction(parser, minus, e)) {
-                    errors.add(new SyntaxError(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, line, charPositionInLine,
-                            "A minus at the start of a line cannot continue a subtraction.", sourceSnippet,
-                            "End the previous line with `-` to continue a subtraction."));
-                    return;
+                if (errors.isEmpty() && "-".equals(sourceSnippet) && offendingSymbol instanceof Token minus) {
+                    var diagnostic = leadingMinusError(parser, minus, e);
+                    if (diagnostic != null) {
+                        errors.add(diagnostic);
+                        return;
+                    }
                 }
                 var translated = SyntaxDiagnosticTranslator.translate(msg, sourceSnippet);
                 if (e instanceof LexerNoViableAltException failure) {
@@ -112,13 +112,13 @@ public final class ReLangTruffleParser {
         return tree;
     }
 
-    private static boolean interruptedSubtraction(ReLangParser parser, Token minus, RecognitionException error) {
+    private static SyntaxError leadingMinusError(ReLangParser parser, Token minus, RecognitionException error) {
         var context = error instanceof NoViableAltException failure ? failure.getCtx() : parser.getContext();
         if (!(context instanceof ReLangParser.ExprContext expression)
-                || minus.getTokenIndex() <= expression.start.getTokenIndex()) return false;
+                || minus.getTokenIndex() <= expression.start.getTokenIndex()) return null;
         var previous = parser.getTokenStream().get(minus.getTokenIndex() - 1);
-        if (previous.getLine() >= minus.getLine()) return false;
-        return switch (previous.getType()) {
+        if (previous.getLine() >= minus.getLine()) return null;
+        var endsOperand = switch (previous.getType()) {
             case ReLangParser.ID, ReLangParser.INT, ReLangParser.FLOAT, ReLangParser.STRING,
                  ReLangParser.BYTES_LITERAL, ReLangParser.DURATION -> true;
             default -> switch (previous.getText()) {
@@ -126,5 +126,21 @@ public final class ReLangTruffleParser {
                 default -> false;
             };
         };
+        if (!endsOperand) return null;
+
+        var last = expression.getChild(expression.getChildCount() - 1);
+        var code = DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN;
+        var line = minus.getLine();
+        var column = minus.getCharPositionInLine();
+        if (last instanceof ReLangParser.MatchArmContext arm && arm.matchBody().block() != null) {
+            return new SyntaxError(code, line, column, "Expected a comma or closing brace after the match arm.",
+                    "-", "Add a comma before the next match arm.");
+        }
+        var help = "End the previous line with `-` to continue a subtraction.";
+        if (last instanceof ReLangParser.MatchArmContext || expression.getParent() instanceof ReLangParser.MatchBodyContext) {
+            help += " To start another match arm, add a comma instead.";
+        }
+        return new SyntaxError(code, line, column, "A minus at the start of a line cannot continue a subtraction.",
+                "-", help);
     }
 }

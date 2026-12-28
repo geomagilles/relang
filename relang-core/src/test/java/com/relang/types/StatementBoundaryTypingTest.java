@@ -71,6 +71,22 @@ class StatementBoundaryTypingTest {
     }
 
     @Test
+    void negativeMatchArmNeedsACommaAfterEitherBodyForm() {
+        for (var body : List.of("{ 2 }", "2")) {
+            var prefix = "match 1 { 1 -> " + body;
+            var suffix = "\n-1 -> 3, _ -> 4 }";
+            var failure = assertThrows(ReLangSyntaxException.class,
+                    () -> ReLangTruffleParser.parseAntlr(source(prefix + suffix)));
+            var first = failure.getErrors().getFirst();
+            assertEquals("RL1001", first.code());
+            assertTrue(first.help().contains("comma"), first::help);
+            if (body.startsWith("{")) assertFalse(first.help().contains("subtraction"));
+            commands(1, prefix + "," + suffix);
+        }
+        commands(1, "match 1 { 1 -> 2 -\n1, _ -> 4 }");
+    }
+
+    @Test
     void trailingMinusAndUnaryMinusStillParseInFieldsAndPredicates() {
         commands(1, "type P { n: Int } let p = P { n: 5 -\n2 }");
         commands(1, "[1].any { it -\n1 == 0 }");

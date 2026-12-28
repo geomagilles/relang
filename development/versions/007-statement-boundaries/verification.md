@@ -91,3 +91,14 @@ after checking the preceding operand. Independent review found no blockers.
 launchers. Full native host results above apply to 262248a. The follow-up
 changes parser advice and docs only. Input digest with the same exclusions
 was `23be458975fc660026aae0a0841400302329d36ac8e4b94bc72293171e85d0c9`.
+
+## 2026-12-28 — Review of 7bdcdb0
+
+The new negative-pattern test failed before the change. A completed block
+arm now gets comma guidance. For an expression arm the hint covers both
+subtraction and a new pattern. CLI probes and 70 focused tests passed.
+Independent review found no regressions. `verifyAll conformanceNative`
+passed in 3m02s with 1,725 standard JUnit tests, no failures or skips,
+and 131 cases per launcher. Full native host evidence remains at 262248a.
+The input digest with the same exclusions was
+`94e6b174d909682613156c3594ed5d1486d048813d737cbd9da2eb294096c9ca`.
