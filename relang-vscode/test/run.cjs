@@ -37,8 +37,25 @@ exports.run = async () => {
     }
     async function actionsAt(diagnostic) {
         const code = diagnostic.code?.value ?? diagnostic.code;
-        return inHostStep(`requesting a quick fix for ${code}`, () =>
-            vscode.commands.executeCommand('vscode.executeCodeActionProvider', doc.uri, diagnostic.range, 'quickfix'));
+        return inHostStep(`requesting a quick fix for ${code}`, async () => {
+            const version = doc.version;
+            const request = () => vscode.commands.executeCommand(
+                'vscode.executeCodeActionProvider', doc.uri, diagnostic.range, 'quickfix');
+            try {
+                return await request();
+            } catch (error) {
+                if (error?.name !== 'Canceled' || error?.message !== 'Canceled' || doc.version !== version) {
+                    throw error;
+                }
+                // Allow provider registrations to settle after a workbench cancellation.
+                await delay(100);
+                if (doc.version !== version) throw error;
+                console.log(`Retrying quick fixes for ${code} after VS Code canceled the request`);
+                const actions = await request();
+                assert.equal(doc.version, version, 'Test document changed during the retried quick-fix request');
+                return actions;
+            }
+        });
     }
     async function restartClient() {
         await inHostStep('restarting the language client', () => vscode.commands.executeCommand('relang.restartLsp'));

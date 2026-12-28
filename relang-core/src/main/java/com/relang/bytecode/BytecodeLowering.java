@@ -113,7 +113,9 @@ final class BytecodeLowering {
     }
 
     private void functionBody(List<StatementContext> statements, ParserRuleContext block) {
-        var result = temporary(new ReLangType.UnknownType());
+        var type = block instanceof BlockContext functionBlock
+                ? checked.typeOf(functionBlock) : new ReLangType.UnknownType();
+        var result = temporary(type);
         statements(statements, result);
         var location = statements.isEmpty() ? block : statements.getLast();
         body.add(new Return(checkValue(returnType, result, location)));

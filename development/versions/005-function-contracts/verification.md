@@ -319,3 +319,64 @@ before and after verification. Gradle executed 22 tasks and reused 73 outputs.
 All 1,675 JUnit executions passed without skips. The Gradle Kotlin
 configuration guard and IntelliJ searchable-option tasks retained their
 existing skip conditions.
+
+## 2026-12-28 — Record field exits, typed block results and editor host review
+
+The next review on `449e838` reproduced a record initializer that always
+returns before construction. The archived baseline returned `1`. The PR head
+reported `RL2001` for the apparent record result. The checker now accounts
+for exits from field initializer expressions.
+
+The review also identified a redundant `CHECK_BINDING` when the checker
+already knows a block result has the declared type. On the published JVM
+launcher, a 200,000-call identity probe with a 4,000-element list took 2.97s
+with the block body and 0.41s with the expression body. The block result
+now carries its checked type into lowering. A dynamic block result still
+uses the runtime check. The same probe on the changed JVM lowering took
+0.43s for each form. The structural regression test checks guard counts for
+both forms, including mixed result paths and checked terminal stores. It
+also verifies rejection of an invalid result after Protobuf restoration.
+
+[Hosted Verification](https://github.com/geomagilles/relang/actions/runs/52207550975)
+passed the unpacked editor phase and then failed in the installed phase.
+The test labels identified an editor cancellation in
+`vscode.executeCodeActionProvider` for the `RL2023` request. The earlier
+Linux experiment reproduced the same stack when the editor's code-action
+providers changed during a request. The host test repeats only that read-only
+request once for the exact editor cancellation. A Linux run reproduced two
+successive cancellations with an immediate retry. The final harness waits
+100 ms and checks the document version before and after retrying. A second
+cancellation, another error, or a document edit still fails. Independent
+request probes verified all of those cases and preserved the original
+assertions. The final harness passed both phases on the matching Linux
+VS Code 1.151.1 archive without a retry. An injected burst of provider changes
+also completed both phases with one retry in each phase.
+
+The rebuilt JVM runtime
+`546b7791730cf21cf1364ac338e5abd3b5da4e7ccd948c9226c9ec4ec8696fdf`
+passed the archived checkpoint exchange. Matching builds recovered twice and
+returned `223`. Cross-build loads failed with `RL3006` without changing the
+saved input or writing output. The archived implicit Float source completed
+with `42` using its matching build. Independent lowering review also compared
+the saved frame paths, slot keys and Long element values of a statically
+checked list returned after a checkpoint. Each matching module resumed to `[1]`.
+
+`./gradlew --continue :relang-core:installDist verifyAll verifyNative` passed
+in 11m49s. It started with digest
+`f6c898a9664a182a1254120e41dc7d9463e8413fe0fcf310b97d171d66444c4b`
+for 577 inputs. The editor-only retry delay changed during the native run.
+Substituting the earlier editor test file reproduced that digest exactly.
+The native interpreter passed all 103 conformance cases. The native suite
+also passed the 10 compiled-program, 15 bytecode and 20 interpreter JUnit
+tests, standalone compiler controls, fresh-process recovery, and both queued
+event orders through the reference runner.
+
+`./gradlew --continue verifyAll` then passed in 1m42s on the final editor
+harness. The 577 inputs had digest
+`bda26ea50c8220c5046c734e90ddf752b36074f151007268658531ba3fc8029f`
+before and after the command. Both VS Code phases, IntelliJ packaging,
+the 103 JVM conformance cases, 1,633 standard JUnit tests, 40 executable
+documentation examples and 181 Writerside inspections passed. The combined
+standard and native total was 1,678 JUnit tests without skips. The Gradle
+Kotlin configuration guard and IntelliJ searchable-option tasks retained
+their existing skip conditions.

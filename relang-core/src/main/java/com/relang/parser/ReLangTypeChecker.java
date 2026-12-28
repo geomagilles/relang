@@ -1646,7 +1646,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         for (var fi : ctx.fieldInit()) {
             var fieldName = fi.ID().getText();
             providedFields.add(fieldName);
-            var exprType = visit(fi.expr());
+            var initializer = fi.expr();
+            var exprType = nonCompleting.contains(ctx) ? visitUnreachable(initializer) : visit(initializer);
+            if (nonCompleting.contains(initializer)) nonCompleting.add(ctx);
 
             var expectedType = typeInfo.fields().get(fieldName);
             if (expectedType == null) {
@@ -1655,8 +1657,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                         TypeDiagnostics.unknownFieldInConstruction(fieldName, typeName),
                         declarationNote("Type declared here", typeInfo.declarationRange())
                 );
-            } else if (!fitsCheckedSlot(fi.expr(), exprType, expectedType)) {
-                addMismatch(fi.expr(), expectedType,
+            } else if (!nonCompleting.contains(initializer) && !fitsCheckedSlot(initializer, exprType, expectedType)) {
+                addMismatch(initializer, expectedType,
                         (expected, actual) -> TypeDiagnostics.fieldTypeMismatch(fieldName, expected, actual),
                         declarationNote("Type declared here", typeInfo.declarationRange())
                 );
@@ -1803,6 +1805,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                     .filter(Literals.Embedded.class::isInstance).map(Literals.Embedded.class::cast)
                     .map(Literals.Embedded::expression).toList();
             return containsBreakInSequence(expressions);
+        }
+        if (node instanceof ReLangParser.ExprConstructContext construct) {
+            return containsBreakInSequence(construct.fieldInit().stream().map(ReLangParser.FieldInitContext::expr).toList());
         }
         if (node instanceof ParserRuleContext branch && (node instanceof ReLangParser.StatementIfContext
                 || node instanceof ReLangParser.StatementIfNoParensContext || node instanceof ReLangParser.ExprIfElseContext)) {
@@ -1962,12 +1967,13 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return lastType;
     }
 
-    private void visitUnreachable(ParseTree tree) {
+    private ReLangType visitUnreachable(ParseTree tree) {
         var previousReturns = inferredReturnFromStatements;
         var previousCount = currentResults == null ? 0 : currentResults.size();
-        visit(tree);
+        var type = visit(tree);
         inferredReturnFromStatements = previousReturns;
         if (currentResults != null) currentResults.subList(previousCount, currentResults.size()).clear();
+        return type;
     }
 
     // ---- Visitor overrides: If-else expression ----
