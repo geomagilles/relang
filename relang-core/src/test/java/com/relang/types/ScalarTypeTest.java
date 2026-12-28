@@ -82,21 +82,31 @@ class ScalarTypeTest {
     @ValueSource(strings = {
             "true as Float", "42.0 as Float", "none as Float", "42 as Int", "42 as Float?",
             "let n: Int? = 2; n as Float",
-            "fn f(): Int { true } f() as Float",
-            "fn f(): Int { true } [1, f()].any { it as Float == 2.0 }",
-            "fn f(): Int { true } (match 1 { 1 -> 2, _ -> f() }) as Float",
             "type Box { n: Int } Box { n: await pending() }.n as Float",
-            "fn f(): Int { true } let n = f(); (n + 1) as Float",
             "let n: Int = await pending(); n as Float",
             "let n = 1; n = await pending(); n as Float",
             "fn f(n: Int) = n as Float; f(await pending())",
             "fn f(n: Int = await pending()) = n as Float; f()",
-            "fn f(n: Int) = n as Float; fn g(m: Int) = f(m); g(await pending())",
-            "fn f(): Int { true } let n = 0; while false { n as Float; n = f(); }"
+            "fn f(n: Int) = n as Float; fn g(m: Int) = f(m); g(await pending())"
     })
     void rejectsUnsupportedOrUnverifiedConversions(String code) {
         var error = assertThrows(ReLangTypeCheckException.class, () -> check(code)).getErrors().getFirst();
         assertEquals("RL2022", error.code(), error::message);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "f() as Float",
+            "[1, f()].any { it as Float == 2.0 }",
+            "(match 1 { 1 -> 2, _ -> f() }) as Float",
+            "let n = f(); (n + 1) as Float",
+            "let n = 0; while false { n as Float; n = f(); }"
+    })
+    void rejectsFalseReturnTypeBeforeCheckingItsUseInAConversion(String use) {
+        var source = "fn f(): Int { true } " + use;
+        var error = assertThrows(ReLangTypeCheckException.class, () -> check(source)).getErrors().getFirst();
+        assertEquals("RL2001", error.code(), error::message);
+        assertEquals(source.indexOf("true"), error.column());
     }
 
     @Test
@@ -125,8 +135,9 @@ class ScalarTypeTest {
             "fn f(): Unit { [1, 2].find { it == 1 }; } f()",
             "fn f(n: Int?): Unit { let c = n; } f(3)"
     })
-    void preservesLegacyUnitBlockAnnotations(String code) {
-        check(code);
+    void rejectsNonUnitFallthroughFromUnitFunction(String code) {
+        var error = assertThrows(ReLangTypeCheckException.class, () -> check(code)).getErrors().getFirst();
+        assertEquals("RL2001", error.code());
     }
 
     private static final String FAMILY = """
@@ -136,6 +147,33 @@ class ScalarTypeTest {
             type Box { s: S? }
             """;
     private static final String CHOICE = "match k { 0 -> none, 1 -> A { n: 1 }, _ -> C { m: 2 } }";
+
+    @Test
+    void acceptsFamilyListsInEitherOrder() {
+        check(FAMILY + "let s: S = A { n: 1 }; let xs: [S] = [s, C { m: 2 }]");
+        check(FAMILY + "let s: S = A { n: 1 }; let xs: [S] = [C { m: 2 }, s]");
+        check(FAMILY + "let xs: [S] = [A { n: 1 }, C { m: 2 }]");
+        check(FAMILY + "let s: S = A { n: 1 }; let xs: [[S]] = [[s], [C { m: 2 }]]");
+        check(FAMILY + "let s: S = A { n: 1 }; let xs: [[S]] = [[C { m: 2 }], [s]]");
+        check(FAMILY + "let xs: [[S]] = [[A { n: 1 }], [C { m: 2 }]]");
+        check(FAMILY + "let xs: [S & Int] = [A { n: 1 } & 1, C { m: 2 } & 2]");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "let s: S = none",
+            "let xs: [S] = [A { n: 1 }, Other { n: 2 }]",
+            "let xs: [[S]] = [[A { n: 1 }], [Other { n: 2 }]]",
+            "let xs = [A { n: 1 } & 1, C { m: 2 } & true]",
+            "let s: S = Other { n: 1 }",
+            "let s: S = A { n: 1 }; let a: A = s",
+            "fn choose(b: Bool): S = if b { A { n: 1 } } else { Other { n: 2 } }"
+    })
+    void rejectsInvalidFamilyAssignments(String code) {
+        var source = FAMILY + "type Other { n: Int }\n" + code;
+        var error = assertThrows(ReLangTypeCheckException.class, () -> check(source)).getErrors().getFirst();
+        assertEquals("RL2001", error.code(), error::message);
+    }
 
     @Test
     void acceptsOptionalSealedChoicesAcrossSlots() {

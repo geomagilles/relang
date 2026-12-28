@@ -180,7 +180,9 @@ delayed sends can permit another attempt. The worker preserves an already commit
 race winner during reconciliation. Check `cancellationRequested()` on pending
 siblings before scheduling external work. A late response can still be recorded.
 Use `signal` with a stable delivery ID and a
-record matching its `signal` declaration. Use `fireTimers()` to advance due timers.
+record matching its `signal` declaration. Supply a `Double` for a `Float` field
+and a `Long` for an `Int` field. The worker rejects the wrong numeric type before
+queuing the signal. Use `fireTimers()` to advance due timers.
 
 [Recovery tests](src/test/java/com/relang/nodes/DurableWorkerTest.java) show both
 storage formats, failure propagation, signal deduplication and interrupted traversals.

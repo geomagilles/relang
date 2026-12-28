@@ -57,6 +57,81 @@ Rename any variable, parameter, function, type or field called `as`. Update
 references, calls, named arguments, record constructors and field reads too.
 Replace repeated separators such as `1__0` with `1_0`.
 
+Use `42.0` or `42 as Float` for a `Float` parameter, binding or return value.
+If an integer comes from a host reply, assigning it directly to a `Float`
+now fails with `RL2001`. Even after `let n: Int = await resolved(1)`,
+`n as Float` can fail with `RL2022`. Use `let f: Float = n * 1.0` in this
+build. See [converting an integer to Float](relang-docs/topics/reference-language-syntax.md#converting-an-integer-to-float).
+
+An untyped value can come from a host reply or a `Failure` field such as
+`message`. If a helper returns one, a typed caller can report `RL2001`
+because the inferred result is `Unknown`. Declare the helper's result type
+so the runtime checks the value before returning it to the caller.
+
+```relang
+fn read(): Int = await resolved(1)
+let n: Int = read();
+n
+// Result: 1
+```
+
+When an `if`, a `match` or a list combines known and untyped values,
+the inferred type can include `Unknown`. Arithmetic may then fail with
+`RL2006`, or a condition with `RL2013`. Declare the expected type on the
+binding or helper result before using it. For a condition, use `Bool`.
+Here the `Int` annotation checks the reply before addition. A string
+reply would fail at the binding with `RL3001`.
+
+```relang
+let cached = 1 == 2;
+let x: Int = if cached { 1 } else { await resolved(2) };
+x + 1
+// Result: 3
+```
+
+For a failure message, annotate the helper or the binding that selects
+between the message and a default. For a list, declare its element type
+before using a predicate that needs a specific type.
+
+```relang
+fn describe(f: Failure): String = f.message
+let f = Failure("q");
+let ok = 1 == 2;
+let text: String = if ok { "ok" } else { f.message };
+let xs: [Int] = [1, await resolved(2)];
+text == describe(f) and xs.any { it > 1 }
+// Result: true
+```
+
+If `timer` reports `RL2024` for a reply, give the argument a static type.
+For example, use `let d: Duration = await resolved(1ms); timer(d)`.
+The label `d:` alone cannot establish the type. For an absolute deadline,
+declare the value as `Timestamp`.
+
+Review block bodies with a result annotation and make each exit match it.
+See [functions and arguments](relang-docs/topics/reference-language-syntax.md#functions-and-arguments)
+for defaults, call order and warnings on repeated positional types.
+
+Replacing a condition with `true` or `false` can narrow the inferred type of
+an `if` or `match` result. If you copy that value or return it from a function,
+a later assignment that used to work can now fail with `RL2001`. For example,
+`let count = initialCount()` below would infer `Int`. Declare `count` as `Int?`
+so it can also hold `none`.
+
+```relang
+fn initialCount() = if true { 1 } else { none }
+let count: Int? = initialCount();
+count = none;
+"$count"
+// Result: none
+```
+
+The same narrowing can occur when the skipped branch contains an empty
+list or an untyped `await`. Annotate the variable you reassign with all the
+types it needs, such as `Int | String` for a scalar or `[Int | String]` for
+a list. If the choice depends on an input, keep the condition in terms of
+that input so both branches contribute to inference.
+
 If a counter starts at zero, replace `let count: Int = none` with
 `let count: Int = 0`. If absence is meaningful, see
 [optional values](relang-docs/topics/reference-language-syntax.md#optional-values)

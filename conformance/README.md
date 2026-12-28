@@ -40,11 +40,9 @@ per source, so its focused tests reuse the nested case and cover additional stan
 The [pure conversion](primitives/int-to-float) checks the launcher's scientific notation.
 The [recovery case](durability/int-to-float) compares the original integer and the rounded
 float together using string interpolation after a restart.
-The [expected-type case](primitives/numeric-expected) records a temporary compatibility
-rule. This build still accepts an integer in a `Float` binding and displays the computed
-integer as `42`. When [005](../development/versions/005-function-contracts/README.md)
-rejects that binding, retain the case as a diagnostic and use an explicit conversion
-for the positive control.
+The [expected-type case](primitives/numeric-expected) rejects a computed integer
+in a `Float` binding. The [conversion case](primitives/int-to-float) shows the
+explicit conversion accepted by the checker.
 The [verification record](../development/versions/000-baseline/verification.md) distinguishes the suites.
 
 The [interpolation recovery case](durability/interpolation) increments a counter

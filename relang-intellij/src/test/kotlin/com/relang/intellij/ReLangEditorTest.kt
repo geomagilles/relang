@@ -42,6 +42,16 @@ class ReLangEditorTest : BasePlatformTestCase() {
         }
     }
 
+    fun testFunctionDefaultAndNamedArgumentScopes() {
+        val source = "fn add(a: Int = 1, b: Int): Int = a + b;\nadd(b: 2)"
+        myFixture.configureByText("defaults.re", source)
+        assertScope(source.indexOf("add"), "add", "entity.name.function")
+        assertScope(source.indexOf('1'), "1", "constant.numeric.integer")
+        assertScope(source.lastIndexOf("add"), "add", "entity.name.function.call")
+        assertScope(source.lastIndexOf(':'), ":", "punctuation.separator.colon")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testInterpolationScopes() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/interpolation.re").readText().trim()
         myFixture.configureByText("interpolation.re", source)

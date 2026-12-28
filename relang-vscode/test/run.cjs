@@ -4,10 +4,20 @@ const path = require('node:path');
 const vscode = require('vscode');
 const { setTimeout: delay } = require('node:timers/promises');
 
+async function inHostStep(description, run) {
+    try {
+        return await run();
+    } catch (error) {
+        console.error(`ReLang VS Code test failed while ${description}`);
+        throw error;
+    }
+}
+
 exports.run = async () => {
     const root = vscode.workspace.workspaceFolders[0].uri;
-    const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, 'program.re'));
-    const editor = await vscode.window.showTextDocument(doc);
+    const doc = await inHostStep('opening the test document', () =>
+        vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, 'program.re')));
+    const editor = await inHostStep('showing the test document', () => vscode.window.showTextDocument(doc));
     assert.equal(doc.languageId, 'relang');
     async function expectDiagnostics(pattern, range) {
         const deadline = Date.now() + 20000;
@@ -23,11 +33,33 @@ exports.run = async () => {
     }
     async function replace(text) {
         const range = new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length));
-        assert.ok(await editor.edit(edit => edit.replace(range, text)));
+        assert.ok(await inHostStep('replacing the test document', () => editor.edit(edit => edit.replace(range, text))));
     }
     async function actionsAt(diagnostic) {
-        return vscode.commands.executeCommand('vscode.executeCodeActionProvider',
-            doc.uri, diagnostic.range, 'quickfix');
+        const code = diagnostic.code?.value ?? diagnostic.code;
+        return inHostStep(`requesting a quick fix for ${code}`, async () => {
+            const version = doc.version;
+            const deadline = Date.now() + 20000;
+            while (true) {
+                try {
+                    const actions = await vscode.commands.executeCommand(
+                        'vscode.executeCodeActionProvider', doc.uri, diagnostic.range, 'quickfix');
+                    assert.equal(doc.version, version, 'Test document changed during the quick-fix request');
+                    return actions;
+                } catch (error) {
+                    // VS Code can cancel several requests as providers register during startup.
+                    if (error?.name !== 'Canceled' || doc.version !== version || Date.now() >= deadline) {
+                        throw error;
+                    }
+                    await delay(100);
+                    if (doc.version !== version || Date.now() >= deadline) throw error;
+                    console.log(`Retrying quick fixes for ${code} after VS Code canceled the request`);
+                }
+            }
+        });
+    }
+    async function restartClient() {
+        await inHostStep('restarting the language client', () => vscode.commands.executeCommand('relang.restartLsp'));
     }
     async function checkMismatch(line, offset) {
         const error = await expectDiagnostics(/^RL2001$/, new vscode.Range(line, offset, line, offset + 6));
@@ -47,12 +79,12 @@ exports.run = async () => {
         const deadline = Date.now() + 20000;
         while (!extension.isActive && Date.now() < deadline) await delay(100);
     } else {
-        await extension.activate();
+        await inHostStep('activating the extension', () => extension.activate());
     }
     assert.ok(extension.isActive);
-    await vscode.commands.executeCommand('relang.restartLsp');
-    await vscode.workspace.getConfiguration('relang').update(
-        'lsp.port', Number(process.env.RELANG_TEST_PORT), vscode.ConfigurationTarget.Workspace);
+    await restartClient();
+    await inHostStep('updating the language server port', () => vscode.workspace.getConfiguration('relang').update(
+        'lsp.port', Number(process.env.RELANG_TEST_PORT), vscode.ConfigurationTarget.Workspace));
     await checkMismatch(0, 13);
     await replace('let n = ');
     await expectDiagnostics(/^RL1/);
@@ -60,13 +92,23 @@ exports.run = async () => {
     await expectDiagnostics(null);
     const fixture = name => fs.readFileSync(path.join(__dirname, '../../conformance', name, 'program.re'), 'utf8');
     await replace(fixture('diagnostics/type-unicode'));
-    assert.ok(await editor.edit(edit => edit.setEndOfLine(vscode.EndOfLine.CRLF)));
+    assert.ok(await inHostStep('setting CRLF line endings', () =>
+        editor.edit(edit => edit.setEndOfLine(vscode.EndOfLine.CRLF))));
     assert.equal(doc.getText(), fixture('diagnostics/type-unicode'));
     await checkMismatch(1, 27);
     await replace(fixture('diagnostics/type-float'));
     const numeric = await expectDiagnostics(/^RL2001$/, new vscode.Range(0, 13, 0, 16));
     assert.match(numeric.message, /finite, integral value in the signed 64-bit range/);
     assert.ok(!(await actionsAt(numeric)).some(action => action.edit || action.isPreferred));
+    const positional = fixture('diagnostics/positional-types');
+    await replace(positional);
+    const warning = await expectDiagnostics(/^RL2023$/, new vscode.Range(1, 0, 1, 21));
+    assert.equal(warning.severity, vscode.DiagnosticSeverity.Warning);
+    assert.deepEqual(warning.relatedInformation.map(note => doc.getText(note.location.range)), ['1', '2']);
+    assert.match(warning.message, /b: 2, more: true/);
+    assert.ok(!(await actionsAt(warning)).some(action => action.edit || action.isPreferred));
+    await replace(positional.replace('2, true', 'b: 2, more: true'));
+    await expectDiagnostics(null);
     await replace(fixture('diagnostics/overflow'));
     await expectDiagnostics(/^RL2021$/);
     await replace(fixture('primitives/minimum'));
@@ -77,9 +119,10 @@ exports.run = async () => {
         const source = fs.readFileSync(path.join(__dirname, '../../relang-textmate/test', name), 'utf8').trim();
         await replace(source);
         await expectDiagnostics(null);
-        assert.ok(await doc.save());
+        assert.ok(await inHostStep(`saving ${name}`, () => doc.save()));
         // The workbench captures TextMate tokens from disk as {c: text, t: scope stack}.
-        const tokens = await vscode.commands.executeCommand('_workbench.captureSyntaxTokens', doc.uri);
+        const tokens = await inHostStep(`capturing syntax tokens for ${name}`, () =>
+            vscode.commands.executeCommand('_workbench.captureSyntaxTokens', doc.uri));
         assert.equal(tokens.map(token => token.c).join(''), source);
         for (const [scope, values] of Object.entries(expected)) {
             const matches = tokens.filter(token => token.t === 'source.relang ' + scope + '.relang');
@@ -120,7 +163,7 @@ exports.run = async () => {
         [embedded + 'punctuation.section.interpolation.end']: ['}'],
         'string.quoted.double.relang constant.character.escape': ['\\$'],
     });
-    await vscode.commands.executeCommand('relang.restartLsp');
+    await restartClient();
     await replace('missing');
     const missing = await expectDiagnostics(/^RL2002$/);
     assert.ok(missing.message.includes('Declare it first with `let missing = ...`'));
@@ -129,9 +172,9 @@ exports.run = async () => {
     const extra = await expectDiagnostics(/^RL1001$/, new vscode.Range(0, 26, 0, 27));
     const fix = (await actionsAt(extra)).find(action => action.title === 'Remove duplicate final semicolon');
     assert.ok(fix?.edit, 'Expected a checked duplicate semicolon removal');
-    assert.ok(await vscode.workspace.applyEdit(fix.edit));
+    assert.ok(await inHostStep('applying the duplicate semicolon fix', () => vscode.workspace.applyEdit(fix.edit)));
     assert.equal(doc.getText(), 'let missing = 42; missing;');
     await expectDiagnostics(null);
-    assert.ok(await doc.save());
+    assert.ok(await inHostStep('saving the fixed document', () => doc.save()));
     fs.writeFileSync(vscode.Uri.joinPath(root, 'passed').fsPath, 'ok');
 };

@@ -184,6 +184,21 @@ public class CompiledProgramTest {
     }
 
     @Test
+    void testSparseDefaultsResumeAcrossProcesses() throws Exception {
+        var fixture = Path.of(System.getProperty("relang.defaults"));
+        var expected = JsonParser.parseString(Files.readString(fixture.resolve("expected.json"))).getAsJsonObject();
+        var binary = compileProgram(fixture.resolve("program.re"), "sparse-defaults");
+        var state = tempDir.resolve("sparse-defaults.pb").toString();
+        var result = runProgram(binary, "--state-format", "protobuf", "--state-out", state);
+        for (int step = 0; step < expected.get("suspensions").getAsInt(); step++) {
+            assertEquals(EX_TEMPFAIL, result.exitCode(), "At suspension " + step + ": " + result.stdout());
+            result = runProgram(binary, "--state-format", "protobuf", "--state-in", state, "--state-out", state);
+        }
+        assertEquals(EX_OK, result.exitCode(), result.stdout());
+        assertEquals("Result: " + expected.get("result").getAsString(), result.stdout().strip());
+    }
+
+    @Test
     @Order(5)
     void testProtobufStateFormat() throws Exception {
         var stateFile = tempDir.resolve("state.pb");

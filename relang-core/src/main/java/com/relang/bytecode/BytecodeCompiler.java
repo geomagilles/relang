@@ -238,7 +238,14 @@ final class BytecodeCompiler {
                 load(propagate.target());
                 b.endIsFailure();
                 b.beginReturn();
-                load(propagate.target());
+                if (propagate.returnCheck() == null) {
+                    load(propagate.target());
+                } else {
+                    b.beginBinary(new BinaryOperator(BinaryKind.CHECK_BINDING, propagate.location()));
+                    load(propagate.target());
+                    b.emitLoadConstant(propagate.returnCheck());
+                    b.endBinary();
+                }
                 b.endReturn();
                 b.endIfThen();
             }
