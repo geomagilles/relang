@@ -1,4 +1,4 @@
-"""RFC 002 examples. Trusted, tiny fixtures only. No production decoder or store."""
+"""RFC 003 examples. Trusted, tiny fixtures only. No production decoder or store."""
 import json
 import os
 from pathlib import Path
@@ -60,7 +60,9 @@ def response_kind(state, commands, diagnostic):
     raise ValueError("invalid step response")
 
 
-def fenced_result(canceled, overdue, remaining):
+def fenced_result(canceled, overdue, remaining, owner="Running"):
+    if owner in ("Failed", "Canceled", "Panicked"):
+        return "evidence"
     if canceled:
         return "ActionCanceled"
     if overdue:
@@ -119,6 +121,8 @@ class Examples(unittest.TestCase):
         self.assertEqual(disposition("EventRefused"), "rejected")
         for fault in ("PROGRAM_FAILED", "INTEGRITY_FAULT"):
             self.assertEqual(disposition(fault), "quarantined")
+        self.assertEqual(fenced_result(False, False, 1, "Completed"), "retry")
+        self.assertEqual(fenced_result(False, False, 1, "Canceled"), "evidence")
         self.assertEqual(fenced_result(True, True, 0), "ActionCanceled")
         self.assertEqual(fenced_result(True, False, 1), "ActionCanceled")
         self.assertEqual(fenced_result(False, True, 0), "ActionTimedOut")

@@ -1,4 +1,4 @@
-# RFC 002 — Preserve exact integers and execution limits across recovery
+# RFC 003 — Preserve exact integers and execution limits across recovery
 
 **Proposed · 2026-12-28 · [Increment 013](../versions/013-integer-panic/README.md)**
 
@@ -131,7 +131,10 @@ Manifest {format:"ReLang-host/1", executionId:string, codeVersion:string,
           generation:count, revision:count, codec:"json"|"protobuf"|"step",
           profile:IntegerProfile, start:Ref, checkpoint:Ref?, lifecycle:string,
           cursor:count, inputs:[Input], ledger:[Entry], blockers:[Blocker],
-          archived:[Blocker], runner:Runner?, outbox:[Command], fault:Fault?}
+          archived:[Blocker], runner:Runner?, outbox:[Command], fault:Fault?,
+          actions:[Action]}
+Action   {operationId:string, actionType:string, actionName:string?, timeout:millis?,
+          policy:Ref}
 Fault    {code:"PROGRAM_FAILED"|"INTEGRITY_FAULT", inputOrdinal:count?}
 Runner   {format:"ReLang-runner/2", moduleSha256:string, original:Runtime, last:Runtime}
 Runtime  {abi:count, version:string, librarySha256:string}
@@ -141,7 +144,7 @@ Input    {ordinal:count, kind:"signal"|"match"|"reply"|"child"|"tick"|"resume"|"
           acceptedAt:millis, ledgerThrough:count, operationId:string?,
           deliveryId:string, body:Ref, state:"pending"|"buffered"|"consumed"|"rejected",
           rejection:string?}
-Entry    {sequence:count, operationId:string, kind:"attempt"|"cancel"|"evidence"|"resolution"|"fenced",
+Entry    {sequence:count, operationId:string, kind:"attempt"|"cancel"|"evidence"|"resolution"|"fenced"|"terminal",
           body:Ref}
 Blocker  {id:string, reason:"ResourceLimit"|"OutcomeUnknown"|"InvalidPolicy",
           operationId:string?, deliveryId:string?, diagnostic:Diagnostic?, policy:PolicyError?}
@@ -222,7 +225,7 @@ integrity fault. Stop with the input retained, never silently discard the reserv
 
 For verified proof of no effect and fencing of all prior attempts, append a ledger
 entry of kind `fenced` with the proof bytes and clear the corresponding uncertainty
-atomically. For a live pending operation choose the first applicable outcome at
+atomically. For a pending action owned by a live or successfully Completed execution choose the first applicable outcome at
 that commit, in this order.
 
 1. Recorded cancellation selects ActionCanceled even if overdue.
@@ -235,19 +238,45 @@ For cases 1–3 append exactly one pending no_effect input in that same commit.
 Store the operation ID, next ordinal, proof acceptance time, post-proof ledger
 position and delivery ID `fenced/<sequence>` in a host-only namespace keyed by
 the fenced entry sequence. The body is deterministic Protobuf NoEffect with
-string operation_id = 1, string failure_variant = 2 and int64 resolved_at = 3
-(the proof acceptance time). Add NoEffect as StepRequest event field 9. Both
-engines construct the selected family failure with the original operation and
-execution IDs and saved time. Reserve this result until ordered consumption.
-Never retry or append a competing timeout tick for this decision. Deduplicate
-proofs by fenced attempt set. A closed owner records evidence only.
+string operation_id = 1 and LocalValue failure = 2 (typed failure field 15).
+Add NoEffect as StepRequest event field 9. The host supplies the complete
+[declared failure](../../specs/v0.1/relang-failures-proposal.md), including
+FailureMeta with original identities and decision time. Both engines validate
+and preserve every field. Reserve the outcome until ordered consumption.
+Never retry or append a competing timeout tick. Deduplicate by fenced attempt set.
+
+Keep a mandatory immutable descriptor for each committed external action in the
+manifest. Use the qualified binding and captured policy at intent creation.
+Record the effective cancellation reason code in the cancel entry body as UTF-8.
+Use actionType and nullable actionName from the descriptor, canceledAt from the
+decision time and the recorded reason for ActionCanceled, the original timeout
+duration for ActionTimedOut and the binding's typed ActionError from verified
+attempt evidence for ActionFailed. Require a reviewed family mapping and complete
+error evidence before enabling a binding. Never fabricate missing fields.
+Spawn profile capture is covered here. Child dispatch and pre-admission exhaustion
+are deferred to 042. Require a reviewed mapping there before enabling it, including
+FunctionCanceled and FunctionTimedOut and the case where no child exists to supply
+a FunctionFailed cause.
+
+Recheck eligibility under the lock before each send. If cancellation commits
+after case 4 but before the next attempt, apply the same decision atomically
+with the cancellation using delivery ID `cancel/<sequence>` from the cancel entry.
+Exactly one reservation can win. Respect already recorded deadlines and outcomes.
+
+For Completed owners keep surviving actions and spawns eligible under §9.2,
+including retry under case 4 with the original budget and admission order.
+For cases 1–3 on a Completed owner, replace the pending input with a terminal
+ledger entry whose body is the same NoEffect bytes. If closure wins after
+reservation, transfer the reserved result to that ledger atomically and retire
+its input. Never run closed code. Failed, Canceled and Panicked owners retain
+evidence without fresh attempts.
 
 Use acceptedAt for ordering evidence and tick resolution only. For each new evaluation
 attempt sample the executing machine's UTC clock for now() and creation of new work.
 After a day-long migration a new relative deadline starts at retry, even for an old
 reply. Never change captured values, firing times or already committed deadlines.
 Ledger entries are append-only in sequence order. Use deterministic AttemptProto
-for attempts and empty bytes for cancellation requests. Evidence holds original
+for attempts and the recorded reason code for cancellation requests. Evidence holds original
 provider bytes and resolutions reference an input by ASCII ordinal. Persist evidence
 before recording a verified resolution. Refuse counter overflow without wrapping.
 
@@ -317,11 +346,13 @@ and stop processing until storage recovers.
 
 ## Proposed amendment to [10](../../specs/v0.1/contracts/10-runtime-compatibility.md)
 
-A step checkpoint may lack a worker header. Isolate the exact line with a new module
-tag `ReLang-step/4/truffle-25.6.5.1`, runner tag `ReLang-runner/2` and native ABI 2.
+Preserve the named entry descriptor and StepRequest arguments field 6 introduced by
+decision 002 at `ae58cb35e50a150d1babee338efbf8c5e3292ae1`. Its module tag /4
+belongs to the legacy line. A step checkpoint may lack a worker header. Isolate the exact line with a new module
+tag `ReLang-step/5/truffle-25.6.5.1`, runner tag `ReLang-runner/2` and native ABI 2.
 Require an exact handshake before decoding. Frame each new StepRequest and StepResponse
 with ASCII `RLS2`, a four-byte unsigned big-endian payload length and exactly that many
-Protobuf bytes. Require IntegerProfile on StepRequest field 6 and StepState field 6,
+Protobuf bytes. Require IntegerProfile on StepRequest field 10 and StepState field 6,
 including terminal state. Add Tick as StepRequest event field 7,
 with int64 fired_at = 1 and repeated string excluded_operation_ids = 2 derived from
 the saved ledger prefix, sorted by ID without duplicates. Use now_millis for evaluation
@@ -404,8 +435,8 @@ On 2026-12-28 at baseline `6d438f1`, the following command passed 132 tests
 ./gradlew :relang-core:test --tests '*DurableWorkerTest' --tests '*GoldenRecoveryTest' --tests '*StepProgramTest'
 ```
 
-Run `python3 -B development/decisions/002_snapshot_examples.py` from the root.
-The six [executable examples](002_snapshot_examples.py) passed. They check payload
+Run `python3 -B development/decisions/003_snapshot_examples.py` from the root.
+The six [executable examples](003_snapshot_examples.py) passed. They check payload
 vectors, overlapping blockers, spawn inheritance, event order, outbox retention, step response alternatives, a model of bidirectional refusal and fresh processes reading the two sides
 of a file replacement for JSON and Protobuf operands. They simulate crash boundaries
 with a fixed delivery record. They do not exercise production v2 codecs, dispatch,
@@ -446,6 +477,9 @@ Before accepting the implementation, attach passing results by revision for thes
   no-effect proof after the deadline and expect one timeout. Crash after fencing
   for cancellation alone, elapsed deadline, exhausted attempts without a deadline,
   and cancellation plus expiry. Verify one ordered result with the priority above.
+  Compare every declared failure field in both engines. Cancel after a safe return
+  to dispatch and verify one cancellation and no send. Fence after Completed with
+  budget left and verify one retry after restart. Repeat after Canceled with no send.
   Corrupt a checkpoint and verify a valid reply stays pending. Inject PROGRAM_FAILED
   and INTEGRITY_FAULT separately, deliver a later result, restart and verify durable
   retention, visible quarantine, no replay and successful cancellation.
