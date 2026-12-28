@@ -76,7 +76,7 @@ A restart restores the existing handle and any recorded result. A missing provid
 
 ## Reading the draft
 
-The [language design decisions](design-decisions.md) explain the choices integrated here. The [integration status](design-decisions.md#integration-status) maps all 73 validated ADRs to the draft, including two deferrals. The [three remaining questions](design-decisions.md#integration-checklist) concern compensation and the lifecycle of child executions. This record is informative.
+The [language design decisions](design-decisions.md) explain the choices integrated here. The [integration status](design-decisions.md#integration-status) maps proposed ADR 10.6 and the original 73 validated ADRs to the draft, including two deferrals. The [three remaining questions](design-decisions.md#integration-checklist) concern compensation and the lifecycle of child executions. This record is informative.
 
 The [canonical specification](relang-spec-v0.1-canonique.md), its [ANTLR source grammar](ReLangV01.g4) and the [failure model](relang-failures-proposal.md) are normative. The guides below illustrate their use. If a guide disagrees with a normative rule, follow the normative rule. The draft describes intended behavior, and the current interpreter implements a subset.
 

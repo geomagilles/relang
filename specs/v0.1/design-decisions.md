@@ -1,7 +1,7 @@
 # ReLang v0.1 language design decisions
 
-This record tracks changes since draft `5695d27`. All 73 ADRs are
-**User-validated**, including the deferrals in 3c.3 and 11.2. The
+This record tracks changes since draft `5695d27`. The original 73 ADRs are
+**User-validated**, including the deferrals in 3c.3 and 11.2. ADR 10.6 proposes a revision to 3c.2. The
 [integration status](#integration-status) maps them to the specification.
 The [three remaining questions](#integration-checklist) concern
 compensation and the lifecycle of child executions.
@@ -578,6 +578,8 @@ compensation handler.
 
 **Status — User-validated.**
 
+**Revision.** The integer, time and JSON rules below incorporate proposed ADR 10.6.
+
 **Problem.** Should every potentially invalid primitive force the programmer
 to handle an optional result or declare `Failure`?
 
@@ -587,7 +589,8 @@ invalid programs before execution.
 
 | Case | Strict behavior | Optional example |
 |---|---|---|
-| Overflow of signed integer arithmetic | Panic | `price *? quantity` |
+| Inserting infinity or NaN into `Json` | Panic before dispatch | No optional insertion form |
+| Time arithmetic outside the signed millisecond range or duration division by zero | Panic | `t +? d`, `d /? n` |
 | Zero integer divisor for division or remainder | Panic | `total /? count`, `total %? count` |
 | Invalid list index or slice | Panic | `items?[i]`, `items?[1..10]` |
 | Failed supported runtime cast | Panic | `payload as? User` |
@@ -598,8 +601,8 @@ an index guaranteed by the surrounding loop. Turning arithmetic errors into
 recoverable operation failures would undo 3c.1. Programmers can choose the
 optional form at the point where invalid input is expected.
 
-**Boundaries.** Signed minimum divided by −1 overflows. Its remainder by −1 is
-zero. Floating-point arithmetic retains IEEE 754 behavior. A missing map key
+**Boundaries.** Integer arithmetic is exact across machine boundaries.
+[Resource limits](relang-spec-v0.1-canonique.md#integer-resource-limits) belong to the host. Floating-point arithmetic retains IEEE 754 behavior. A missing map key
 already yields an optional value. These rules do not turn every lookup into a
 strict list index. A dispatch limit also has a strict precondition.
 `tasks.concurrency(0)` panics even on an empty list (8.5).
@@ -3327,11 +3330,11 @@ operation identities (4.9, 6.8).
 
 ## Decisions 10 through 15
 
-All 17 records in this section are user-validated.
+The original 17 records in this section are user-validated. ADR 10.6 is proposed.
 
 | Topic | ADRs |
 |---|---|
-| [10. Domain types, equality and handle inspection](#10-domain-types-equality-and-handle-inspection) | [10.1](#adr-101--use-nominal-records-for-distinct-domain-values) · [10.2](#adr-102--require-explicit-numeric-conversions) · [10.3](#adr-103--widen-the-result-type-of-a-handle-without-changing-identity) · [10.4](#adr-104--keep-immutable-metadata-fields-and-snapshot-methods) · [10.5](#adr-105--keep-conversion-diagnostics-separate-from-ordinary-absence) |
+| [10. Domain types, equality and handle inspection](#10-domain-types-equality-and-handle-inspection) | [10.1](#adr-101--use-nominal-records-for-distinct-domain-values) · [10.2](#adr-102--require-explicit-numeric-conversions) · [10.3](#adr-103--widen-the-result-type-of-a-handle-without-changing-identity) · [10.4](#adr-104--keep-immutable-metadata-fields-and-snapshot-methods) · [10.5](#adr-105--keep-conversion-diagnostics-separate-from-ordinary-absence) · [10.6](#adr-106--separate-integer-precision-from-time-bounds) |
 | [11. Closed types and pattern matching](#11-closed-types-and-pattern-matching) | [11.1](#adr-111--keep-sealed-groups-closed-and-check-coverage-by-variant) · [11.2](#adr-112--defer-record-destructuring-in-match-patterns) |
 | [12. Source syntax and parsing](#12-source-syntax-and-parsing) | [12.1](#adr-121--use-positional-and-named-arguments-for-construction) · [12.2](#adr-122--parse-the-new-operators-without-type-directed-regrouping) |
 | [13. Language semantics and runtime policy](#13-language-semantics-and-runtime-policy) | [13.1](#adr-131--separate-observable-guarantees-from-deployment-choices) · [13.2](#adr-132--carry-committed-work-across-successful-parent-closure) · [13.3](#adr-133--correlate-failures-with-the-operation-that-produced-them) |
@@ -3419,7 +3422,7 @@ operations require the same numeric type. Safe arithmetic permits optional opera
 with the same underlying type (3c.2.2). A type error cannot yield `none`.
 Remainder stays integer-only. Keep ReLang's [conversion rules](relang-operators-proposal.md#81-type-conversion-as)
 (3c.2.4). `as Float` can round. `as Int` requires a finite, integral value
-in range and panics on mismatch. Use `as? Int` for an untrusted cursor
+and panics on mismatch. Use `as? Int` for an untrusted cursor
 and handle `none`. The cast can only recover the value the cursor holds.
 
 **Why.** Exact mixed comparisons would solve the offset comparison alone.
@@ -3430,10 +3433,10 @@ choose floating-point operands before dividing.
 **Types and recovery.** An `Int` still fits `Int | Float` as the integer
 alternative. Two values of this union holding `42` and `42.0` compare
 unequal by variant. No implicit element conversion occurs in collections.
-Checkpoints already encode `Int` and `Float` in distinct Protobuf `int64`
-and `double` alternatives. Restore the saved type and value, including any
-rounding from an explicit cast performed before suspension. No wire change
-is needed. The usual code-version checks still apply (14.2).
+Explicit conversions alone required no wire change for the former
+`int64` and `double` alternatives. Restore the saved type and value, including
+rounding performed before suspension. Larger integers require [versioned
+snapshot support](relang-spec-v0.1-canonique.md#integer-snapshot-compatibility) under 10.6.
 
 ### ADR 10.3 — Widen the result type of a handle without changing identity
 
@@ -3553,6 +3556,16 @@ fn readProfile(input: Json): User | InvalidProfile {
 invalid domain input and remote failure. The example can report a coarse
 issue. A decoder needing individual field errors must validate those fields
 explicitly. An optional cast cannot reconstruct details it discarded.
+
+### ADR 10.6 — Separate integer precision from time bounds
+
+**Status — Proposed.** Revises 3c.2 and the representation assumptions of 10.2.
+
+**Decision.** Exact integers preserve every Protobuf `uint64` identifier without a second unsigned type, signed reinterpretation or rounding through binary64. Keep time values in signed milliseconds so scheduling and persisted instants have fixed bounds. Strict time overflow panics and safe operations yield absence. Resource quotas and deployment errors instead suspend the execution with host diagnostics. Treating either as a panic would make a deployment constraint permanently terminate valid code. Returning absence would let a quota change program control flow.
+
+**JSON construction.** Insert a finite nonzero `Float` as its shortest round-tripping decimal so a computed `0.1` compares equal to a provider decimal 0.1. Both zeros become JSON zero. JSON cannot represent infinity or NaN. Inserting either violates the construction invariant and panics before dispatch, including when a provider number such as `1e400` first decoded to an infinite `Float`. Silently substituting null or a string would change the payload. Existing JSON numbers retain their exact value.
+
+**Recovery.** Pin the profile across child creation and resume. Preserve JSON numbers exactly and version the integer format independently of code identity. See canonical §§3.4–3.6, 4.1, 4.3, 4.7, 6.5 and 9.3.
 
 ## 11. Closed types and pattern matching
 
@@ -3961,6 +3974,7 @@ of a particular keyword or from the worker currently running the code.
 | Eager `xs[i]?` and `xs[a..b]?` (3c.2.3) | Use `xs?[i]` and `xs?[a..b]`. Leave `xs[i]?.name` and type `[T]?` unchanged. To preserve eager effects, bind the receiver first, then each selector in order before access. Review skipped commands and suspension sites. No snapshot format change. Exact-build resume still applies. |
 | Old `await t!` propagated failure | Inspect the old parse and operand type. Use `await t catch return` for propagation and ensure the enclosing return type admits `Failure`. |
 | Earlier ADR examples used prefix `try` | Replace `try e` with `e catch return`, preserving the operand and grouping. For example, `(try await t)!` becomes `(await t catch return)!`. Leave identifiers named `try` alone. |
+| Checked 64-bit integers become arbitrary precision (10.6) | Syntax and static types stay unchanged. Replace reliance on literal rejection, parse failure, cast failure, panic or optional absence at 64 bits with explicit domain checks. Test both sides of ±2⁶³. Recompile for new executions and follow [integer snapshot compatibility](relang-spec-v0.1-canonique.md#integer-snapshot-compatibility) for live ones. |
 | Mixed numeric expressions and calls relied on implicit conversion | Choose the numeric type before the operation. Use `7.0 / 2.0` for fractional division. Review precision near 2⁵³ and any checked conversion to `Int`. No snapshot format change (10.2). |
 | Old `as!` propagated conversion failure | Review the mismatch path. Use `as?` for absence or `as` for an invariant. Never reinterpret the old suffix as a type prefix. |
 | `catch` becomes a keyword | Rename existing identifiers called `catch` and their references. Existing `match` handlers remain valid. |
@@ -4159,7 +4173,7 @@ cannot change the workflow result or erase evidence required for safe recovery.
 
 ## Integration status
 
-This table maps all 73 validated records, including the deferrals in
+This table maps proposed ADR 10.6 and the original 73 validated records, including the deferrals in
 3c.3 and 11.2, to the [canonical specification](relang-spec-v0.1-canonique.md)
 and related contracts. The last column identifies unresolved interactions
 or intentional deferrals. Runtime support requires separate implementation
@@ -4228,6 +4242,7 @@ and conformance testing.
 | 10.3 | §4.3, §4.7, §6.1–6.2, §6.8–6.10 | Structural equality with embedded handles is deferred. |
 | 10.4 | §6.3, §6.7 | None |
 | 10.5 | §3.6, §4.7 | General decoder API is deferred. |
+| 10.6 | §§3.4–3.6, 4.1, 4.3, 4.7, 6.5, 9.3 | Snapshot RFC required before implementation. |
 | 11.1 | §4.4–4.5, §7.1, §10.3 | None |
 | 11.2 | §4.5, §12, [matching types](relang-conditionals-proposal.md#34-matching-types), grammar | Record patterns are deferred. |
 | 12.1 | §4.5, §5.1, §10.1, §10.3, [call resolution](relang-functions.md#resolving-calls), grammar | None |

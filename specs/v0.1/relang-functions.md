@@ -209,7 +209,7 @@ fn process(flag: Bool): Unit {
 
 **Absent values and failure propagation**
 
-`Int.parse(s)` returns `none` for an invalid or out-of-range integer. Callers can match that absence. To propagate an existing failure, apply `catch return` to a result containing `Failure`. The inferred or declared return type must admit it. Applying `!` to an absent optional panics. Domain validation can use ordinary records or optionals. See the [failure model](relang-failures-proposal.md).
+`Int.parse(s)` returns `none` for invalid integer text. Callers can match that absence. To propagate an existing failure, apply `catch return` to a result containing `Failure`. The inferred or declared return type must admit it. Applying `!` to an absent optional panics. Domain validation can use ordinary records or optionals. See the [failure model](relang-failures-proposal.md).
 
 ```relang program
 fn find(list: [Int], value: Int): Int? {
@@ -290,7 +290,7 @@ fn findFirst(list: [Int], target: Int): Int? {
 
 A `return` inside an [immediate collection lambda](relang-lambdas-proposal.md#86-returning-from-map) exits the nearest enclosing `fn`. This also applies to `catch return`. Extracting the body into a named helper gives the helper its own return boundary.
 
-The zero guard in `divide` returns `none` deliberately. The minimum integer divided by −1 still [panics](relang-operators-proposal.md#integer-boundaries). Use `a /? b` to return `none` for both cases.
+The zero guard in `divide` returns `none` deliberately. Equivalently, use `a /? b`. Dividing −2⁶³ by −1 yields 2⁶³.
 
 An inline caller can inspect a failure value returned by a function whose result type includes `Failure`. At a root or child boundary, a direct failure return has the same terminal state as an early return through `catch return`. A list containing that failure remains a successful result. See the [boundary rules](relang-failures-proposal.md#48-root-boundary).
 

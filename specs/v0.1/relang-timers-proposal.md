@@ -25,7 +25,7 @@ await timer(deadline) catch return
 
 `now()` reads the executing machine's current UTC wall clock. A stored clock value survives a checkpoint unchanged. A new read after recovery can return a different time.
 
-When creating a timer, compute its absolute deadline once. For a delay, `fireAt = now() + d`. For an absolute deadline, `fireAt = at`. At suspension, commit `fireAt` and the handle identity with the command batch and continuation. Only then can the timer fire. Timers consume no [action dispatch slots](relang-spec-v0.1-canonique.md#610-limiting-action-dispatch). A deadline can win while requests are still queued.
+When creating a timer, compute its absolute deadline once. For a delay, `fireAt = now() + d` uses [checked timestamp addition](relang-operators-proposal.md#26-timestamp-arithmetic). Overflow panics before allocating a handle or queuing a timer. An overdue deadline within range remains valid. For an absolute deadline, `fireAt = at`. At suspension, commit `fireAt` and the handle identity with the command batch and continuation. Only then can the timer fire. Timers consume no [action dispatch slots](relang-spec-v0.1-canonique.md#610-limiting-action-dispatch). A deadline can win while requests are still queued.
 
 Resume a pending timer using the saved deadline. An overdue timer is eligible immediately. A five-second timer recovered after four seconds has roughly one second remaining, even if the worker has changed. Commit one terminal resolution per timer ID. A late or duplicate wake-up cannot replace a recorded timestamp or cancellation.
 
