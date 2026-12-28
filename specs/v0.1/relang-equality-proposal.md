@@ -8,7 +8,7 @@
 
 ReLang uses structural equality for data and logical identity for handles. Operand types determine whether comparison is allowed. A comparison of comparable records, lists, maps or tuples examines their contents recursively.
 
-Two operands of the same normalized static type may be compared if that type supports equality. Direct comparison of `Int` and `Float` is a compile error. An optional can be compared with `none`. For alternatives of a union or sealed group, use their shared type to compare by variant and payload. Handles can be compared directly across result types (§11). Other unrelated types cause a compile error.
+Two operands of the same normalized static type may be compared if that type supports equality. Direct comparison of `Int` and `Float` is a compile error. A type that admits absence allows comparison with a value of type `None`. For alternatives of a union or sealed group, use their shared type to compare by variant and payload. Handles can be compared directly across result types (§11). Other unrelated types cause a compile error.
 
 ---
 
@@ -111,6 +111,9 @@ A value of type `None` may be compared with any value whose type admits absence.
 let absent: None = none
 let empty: String? = none
 let present: String? = ""
+let outcome: !String? = none
+outcome == none     // true
+absent == outcome   // true
 empty == absent     // true
 empty == none       // true
 present == none     // false

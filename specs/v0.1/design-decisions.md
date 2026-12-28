@@ -3940,6 +3940,7 @@ of a particular keyword or from the worker currently running the code.
 
 | Change | Migration check |
 |---|---|
+| The formerly available type name `None` now denotes built-in absence (§4.2) | Rename conflicting types, aliases, variants, signal payload types, imports and their references. For example, change `type None { reason: String }` and `x: None` to `type Missing { reason: String }` and `x: Missing`. Test rejection of the old declaration and of `import Missing as None from records`, and acceptance of the renamed type and `ShellOutputMode.None`. This typing change leaves the snapshot format unchanged. |
 | A reassigned `let` becomes immutable | Find writes and change only bindings that require `var`. |
 | Brace construction and field shorthand become calls (12.1) | Convert `Point { y, x: n }` to `Point(y: y, x: n)` in source order. Use `Marker()` for `Marker {}`. Migrate signal payloads too. Keep declarations, bindings, object literals and lambdas unchanged. |
 | The old collection method suspended and returned handles | Use `wait tasks.earliest(n)` for a success threshold. Handle `none` on impossibility. Use `await tasks` for positional outcomes including failures. |

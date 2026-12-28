@@ -395,7 +395,7 @@ value!                  // panics if none
 user.name!.length()
 ```
 
-In an expression, postfix `!` applies only to an optional and binds to its immediate operand. It never propagates a failure. In `await task!`, it unwraps an optional handle before waiting. The compiler rejects that expression when `task` is a plain `*T`.
+In an expression, postfix `!` binds to its immediate operand. Its normalized type must contain `None` and at least one other alternative. The result retains every alternative except `None`. It never propagates a failure. In `await task!`, it unwraps an optional handle before waiting. The compiler rejects that expression when `task` is a plain `*T`.
 
 ### 9.4 Failure handling
 

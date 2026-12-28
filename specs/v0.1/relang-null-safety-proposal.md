@@ -70,7 +70,9 @@ let nickname: String? = none
 let required: String = nickname!       // Panics
 ```
 
-Unwrapping `none` [panics](relang-spec-v0.1-canonique.md#36-panic) and terminates the execution. Use `!` only where the program guarantees a value. Prefer `match` or `??` when absence is expected.
+The compiler rejects `missing!` for `let missing: None = none`. Removing `None` would leave no result type. In the example above, `nickname` has type `String?`, so the expression has type `String`.
+
+Unwrapping an absent optional [panics](relang-spec-v0.1-canonique.md#36-panic) and terminates the execution. Use `!` only where the program guarantees a value. Prefer `match` or `??` when absence is expected.
 
 ### 3.7 Optional results of an await
 

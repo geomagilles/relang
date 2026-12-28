@@ -117,6 +117,8 @@ The safe forms `+?`, `-?`, `*?`, `/?`, `%?` and unary `-?` accept operands of ty
 
 `None` is the built-in singleton type of the absence literal `none`. It is distinct from `Unit`. Write `None` in types and `none` in expressions and literal patterns.
 
+Every module has `None` in scope. Reject a declaration or import that binds the type name `None`, including a type alias, sealed variant, signal payload type or import alias. Report the collision at the binding. Qualified values such as `ShellOutputMode.None` remain valid.
+
 `T?` expands to `T | None`. A type admits absence exactly when its normalized alternatives include `None`. Parenthesize repeated optionals as `(T?)?` because `??` is the default-value operator. The handle prefix binds more tightly than `?`. Use `*(T?)` for a handle returning an optional and `*T?` for an optional handle.
 
 ### 4.3 Collections
@@ -178,7 +180,7 @@ Inline functions may accept and return handles. A child cannot receive a parent'
 
 ### 4.7 Equality and conversions
 
-Structural equality of data requires comparable values of the same normalized static type, except for an optional compared with a value of type `None`. Direct numeric `==`, `!=`, `<`, `<=`, `>` and `>=` require two operands of the same numeric type. Reject `42 == 42.0`, `42 == "42"` and comparisons between unrelated nominal types. Within a union compare the active alternatives first. Different variants are unequal, so two `Int | Float` values holding `42` and `42.0` compare unequal. Compare all record fields, including failure metadata and causes, and corresponding collection elements or entries.
+Structural equality of data requires comparable values of the same normalized static type, except when one operand has type `None` and the other operand’s type admits absence (§4.2). Direct numeric `==`, `!=`, `<`, `<=`, `>` and `>=` require two operands of the same numeric type. Reject `42 == 42.0`, `42 == "42"` and comparisons between unrelated nominal types. Within a union compare the active alternatives first. Different variants are unequal, so two `Int | Float` values holding `42` and `42.0` compare unequal. Compare all record fields, including failure metadata and causes, and corresponding collection elements or entries.
 
 For handles, `==` and `!=` compare logical identity. Aliases, collection extraction, selection and recovery preserve it. Separately created operations differ even when their inputs and results match, and so do separately created composites over the same operands. Compare any two handles directly, including handles with different success types or hidden sources. The resulting `Bool` does not narrow either type. When comparing an optional or union source to a compatible handle, compare a handle alternative by identity. An absent, product or list alternative compares unequal. Reject structural equality on a record, product or collection type containing handles.
 
@@ -337,7 +339,7 @@ fn loadOr(url: String, default: HttpResponse): HttpResponse {
 
 Only a failed first request starts the backup. A fallback can suspend wherever the enclosing code permits suspension. Restore the selected branch and its existing request after a crash (§9.1). `Suspended(OutcomeUnknown)` supplies no failure to handle.
 
-Postfix `!` unwraps an optional and panics on `none`. It always applies to its immediate operand. `await task!` therefore unwraps an optional handle before waiting. Reject `!` on a type that cannot be `none`, including a plain handle. For `task: *(User?)`, use `(await task catch return)!` to propagate failure before forcing the optional success.
+Postfix `!` unwraps an optional and panics on `none`. It always applies to its immediate operand. `await task!` therefore unwraps an optional handle before waiting. Require the normalized operand type to include `None` and at least one other alternative. The result type removes `None`. Reject a plain handle and reject `None` alone (including `None?`), which would leave no result type. For `task: *(User?)`, use `(await task catch return)!` to propagate failure before forcing the optional success.
 
 ### 6.3 Startup and identity
 
