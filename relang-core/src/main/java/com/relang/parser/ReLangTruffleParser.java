@@ -56,11 +56,8 @@ public final class ReLangTruffleParser {
                         : null;
                 // Recovery can reinterpret a malformed declaration as an expression. Only hint
                 // on the first failure, after the parser has consumed a left operand.
-                if (errors.isEmpty() && "-".equals(sourceSnippet) && e instanceof NoViableAltException failure
-                        && failure.getCtx() instanceof ReLangParser.ExprContext expression
-                        && offendingSymbol instanceof Token minus
-                        && minus.getTokenIndex() > expression.start.getTokenIndex()
-                        && parser.getTokenStream().get(minus.getTokenIndex() - 1).getLine() < line) {
+                if (errors.isEmpty() && "-".equals(sourceSnippet) && offendingSymbol instanceof Token minus
+                        && interruptedSubtraction(parser, minus, e)) {
                     errors.add(new SyntaxError(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, line, charPositionInLine,
                             "A minus at the start of a line cannot continue a subtraction.", sourceSnippet,
                             "End the previous line with `-` to continue a subtraction."));
@@ -113,5 +110,21 @@ public final class ReLangTruffleParser {
             );
         }
         return tree;
+    }
+
+    private static boolean interruptedSubtraction(ReLangParser parser, Token minus, RecognitionException error) {
+        var context = error instanceof NoViableAltException failure ? failure.getCtx() : parser.getContext();
+        if (!(context instanceof ReLangParser.ExprContext expression)
+                || minus.getTokenIndex() <= expression.start.getTokenIndex()) return false;
+        var previous = parser.getTokenStream().get(minus.getTokenIndex() - 1);
+        if (previous.getLine() >= minus.getLine()) return false;
+        return switch (previous.getType()) {
+            case ReLangParser.ID, ReLangParser.INT, ReLangParser.FLOAT, ReLangParser.STRING,
+                 ReLangParser.BYTES_LITERAL, ReLangParser.DURATION -> true;
+            default -> switch (previous.getText()) {
+                case "true", "false", "none", "unit", ")", "]", "}", "!" -> true;
+                default -> false;
+            };
+        };
     }
 }

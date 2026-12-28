@@ -32,7 +32,8 @@ In this script the last expression negates `2`.
 ```
 
 For subtraction across lines, put the minus after the left operand.
-This rule also applies inside parentheses, lists and call arguments.
+This rule also applies inside parentheses, lists, call arguments, record
+fields and collection predicates.
 A leading minus starts another expression, so the following grouping
 produces a syntax error.
 

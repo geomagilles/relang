@@ -78,3 +78,16 @@ before and after verification.
   Both launchers passed 131 cases. All 62 documentation tests passed.
   The input digest with the same exclusions was
   `5008c4716b428ccf9c653c4390def421630aaef3663595495cd004210141b3ac`.
+
+## 2026-12-28 — Review of 262248a
+
+Reproduced missing subtraction hints in record fields and predicates and
+a misleading hint after an unfinished member access. The new regression
+failed before correction. All three CLI probes and 69 focused tests passed
+after checking the preceding operand. Independent review found no blockers.
+
+`./gradlew --continue verifyAll conformanceNative` passed in 3m02s with
+1,724 standard JUnit tests, no failures or skips and all 131 cases on both
+launchers. Full native host results above apply to 262248a. The follow-up
+changes parser advice and docs only. Input digest with the same exclusions
+was `23be458975fc660026aae0a0841400302329d36ac8e4b94bc72293171e85d0c9`.

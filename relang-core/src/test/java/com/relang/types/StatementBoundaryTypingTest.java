@@ -49,7 +49,10 @@ class StatementBoundaryTypingTest {
     @Test
     void leadingMinusHintAppliesOnlyToInterruptedSubtraction() {
         var hint = "End the previous line with `-` to continue a subtraction.";
-        for (var program : List.of("let z = (1\n-2); z", "[1\n-2]", "g(5 // comment\r\n  -2)")) {
+        for (var program : List.of(
+                "let z = (1\n-2); z", "[1\n-2]", "g(5 // comment\r\n  -2)",
+                "type P { n: Int } let p = P { n: 5\n -2 }; p.n",
+                "[1].any { it\n -1 == 0 }", "g(f(5)\n-2)", "[(5.0)\n-2.0]")) {
             var failure = assertThrows(ReLangSyntaxException.class,
                     () -> ReLangTruffleParser.parseAntlr(source(program)));
             var first = failure.getErrors().getFirst();
@@ -58,11 +61,21 @@ class StatementBoundaryTypingTest {
             assertEquals(2, first.line());
             assertEquals(hint, first.help(), program);
         }
-        for (var program : List.of("let\n-2", "fn f(n: Int\n-2) = n", "(1 -)", "[1\n, -]")) {
+        for (var program : List.of(
+                "let\n-2", "fn f(n: Int\n-2) = n", "(1 -)", "[1\n, -]",
+                "let a = 5; let z = a.\n -2; z", "let p = P { n: a.\n-2 }")) {
             var failure = assertThrows(ReLangSyntaxException.class,
                     () -> ReLangTruffleParser.parseAntlr(source(program)));
             assertTrue(failure.getErrors().stream().noneMatch(error -> hint.equals(error.help())), program);
         }
+    }
+
+    @Test
+    void trailingMinusAndUnaryMinusStillParseInFieldsAndPredicates() {
+        commands(1, "type P { n: Int } let p = P { n: 5 -\n2 }");
+        commands(1, "[1].any { it -\n1 == 0 }");
+        commands(1, "type P { n: Int } let p = P { n:\n-2 }");
+        commands(1, "[1].any {\n-1 == it }");
     }
 
     @Test
