@@ -519,3 +519,19 @@ and persistent cancellation. The last case stopped at 20 seconds with
 `./gradlew --continue verifyAll` passed in 1m42s, including both VS Code
 host phases and 108 JVM conformance cases. The earlier native results apply
 because only the VS Code test harness and this record changed.
+
+## 2026-12-28 — Literal conditions and reassignment
+
+The archived launcher from `924092c0` (same core sources as `b5d5261`)
+accepted all four review examples. On `f5c93de`, copying an `if` result,
+calling a function with an inferred result, and skipping either `[]` or
+an untyped `await` each led to `RL2001` on reassignment. A copied `match`
+result behaved like the copied `if` result. Explicit binding types restored
+the expected values in all five cases. Non-literal conditions also worked
+in the four original cases.
+
+The [upgrade notes](../../../README.md#upgrading-scripts) document this
+compatibility limit. With the README change above `f5c93de`,
+`./gradlew --continue verifyDocs` passed in 40s, including the Writerside
+build and 41 examples with zero skips. The earlier standard and native
+results cover the other suites. Only the README and this record changed.

@@ -62,6 +62,26 @@ Review block bodies with a result annotation and make each exit match it.
 See [functions and arguments](relang-docs/topics/reference-language-syntax.md#functions-and-arguments)
 for defaults, call order and warnings on repeated positional types.
 
+Replacing a condition with `true` or `false` can narrow the inferred type of
+an `if` or `match` result. If you copy that value or return it from a function,
+a later assignment that used to work can now fail with `RL2001`. For example,
+`let count = initialCount()` below would infer `Int`. Declare `count` as `Int?`
+so it can also hold `none`.
+
+```relang
+fn initialCount() = if true { 1 } else { none }
+let count: Int? = initialCount();
+count = none;
+"$count"
+// Result: none
+```
+
+The same narrowing can occur when the skipped branch contains an empty
+list or an untyped `await`. Annotate the variable you reassign with all the
+types it needs, such as `Int | String` for a scalar or `[Int | String]` for
+a list. If the choice depends on an input, keep the condition in terms of
+that input so both branches contribute to inference.
+
 If a counter starts at zero, replace `let count: Int = none` with
 `let count: Int = 0`. If absence is meaningful, see
 [optional values](relang-docs/topics/reference-language-syntax.md#optional-values)
