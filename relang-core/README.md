@@ -110,6 +110,38 @@ node relang-core/src/test/js/inspect.mjs
 
 ## Event-driven execution
 
+The JVM [ExecutionProtocol](src/main/java/com/relang/execution/ExecutionProtocol.java)
+names one event, the resulting snapshot and newly issued commands.
+[StepProtocol](src/main/java/com/relang/bytecode/StepProtocol.java) adapts a compiled program.
+[ManagedProtocol](src/main/java/com/relang/nodes/ManagedProtocol.java) projects committed
+worker transitions. The existing worker and step entry points still drive execution.
+
+| Input or output | Compiled adapter | Managed worker |
+| --- | --- | --- |
+| Start | StepRequest.start and positional LocalValue arguments. Module digest pins the entry. | SnapshotHeader carries entry, checked argument text, execution ID, creation time and binding. |
+| Resume, Cancel, SetBlockers | One request event with prior StepState. | Resume, cancel, suspend and revalidatePolicy calls. ResourceLimit remains sticky. |
+| Completion | Operation ID and value with StepRequest.now_millis. Journal.inbox saves each reply's clock and order. | Local resolution only. |
+| Confirmed, Invalidated | Unsupported. The journal tracks publication, writer and revision outside the guest state. | Attempt IDs and provider evidence stay in OperationProto. |
+| TimerFired, SignalAccepted, SignalMatched | Unsupported. | Saved deadline, FIFO signal IDs and consumed_by. Acceptance and matching are separate events. |
+| Dispatch | StepResponse.commands contains new work. StepState.operations retains history. The external host owns policy. | Requests carry the saved binding, deadline and attempt budget. |
+| Registration, release and cancellation | Cancellation flags in the operation table. No timer or receive support. | Ordered handle changes identify new registrations and withdrawals. |
+
+Project only eligible new commands. An intent created and canceled in one
+step stays in the operation history without a logical dispatch. The raw
+StepResponse still lists created commands. Check their cancellation flags
+before publication.
+
+Commit an Applied batch together. Keep a Rejected reply available for correction.
+Only a verified verdict can yield EvidenceCommitted after guest failure. Report
+the error after saving that verdict. A Blocked result distinguishes a retained
+event from a consumed Start whose saved record can be resumed. The resource
+breach traces model a future policy decision. They do not enforce numeric limits.
+
+The [queued examples](../conformance/events/queued/scenario.json) issue 7 and 5.
+Only the reply to 7 issues 700. Both reply orders finish with 705. See
+[the protocol tests](src/test/java/com/relang/execution/ExecutionProtocolTest.java)
+and [RFC 008](../development/decisions/008-unified-execution.md).
+
 For one event per process, run
 `relang-core --step request.pb conformance/events/queued/program.re > response.pb`
 from the repository root with a binary `StepRequest`. An accepted transition

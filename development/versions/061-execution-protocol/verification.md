@@ -1,3 +1,48 @@
 # 061 — Verification
 
-Not run. Record the date, implementation revision, environment, commands, results, skips and artifacts for the [plan](plan.md).
+## 2026-12-28 — Focused JVM checks
+
+macOS arm64, JDK 21. Base `3574bf9` plus the 061 protocol, adapters and
+tests in this branch. The specification tree matches `3195b86`.
+Before adding adapters, ran `./gradlew --continue :relang-core:test --tests '*.StepProgramTest' --tests '*.WorkerLifecycleTest'`.
+Both suites passed. Neither entry point previously exposed the common result.
+
+Ran `./gradlew --continue :relang-core:test --tests '*.ExecutionProtocolTest' --tests '*.StepProtocolTest' --tests '*.ManagedProtocolTest' --tests '*.StepProgramTest' --tests '*.WorkerLifecycleTest'`.
+The first integrated run passed 91 tests. Independent reviews identified
+misattributed events, late confirmations mistaken for expiry, and work
+withdrawn in the creating step. During regression development an intermediate
+`./gradlew --continue verifyFast` run saw nine failures against the earlier
+adapter classes. After recompilation and fixes all 96 focused tests passed
+without skips. See `relang-core/build/test-results/test`.
+
+- StepProtocolTest and ManagedProtocolTest observe both orders of
+  `conformance/events/queued`. Only 7 creates 700, both yield 705. The
+  worker runs JSON and protobuf restart checks. It retains a verified
+  receipt across guest failure without publishing speculative work.
+- The raw compiled guest error retains a correctable input. The JVM test
+  reapplies a replacement at the original time. CheckJournal exercises
+  the separate reference host's correction transaction.
+- ExecutionProtocolTest models the two resource outcomes. Compatible profile
+  replacement and integer enforcement are future work. The managed adapter
+  projects validated adjacent snapshots. The compiled adapter has no proof
+  of provider delivery, portable receive or timer commands. See the
+  [mapping](../../../relang-core/README.md#event-driven-execution).
+- No schema, stored invariant, runtime tag, syntax or language diagnostic
+  changed. The host journal keeps the accepted reply clock and publication
+  records. Managed inputs have no generic durable inbox or event envelope.
+  Review any allocation needed for later work before changing persistence.
+
+Full verification, hosted checks and final review remain open.
+
+## 2026-12-28 — Integrated checks before publication
+
+The corrected working tree on `3574bf9` passed `./gradlew --continue verifyFast`
+(1,791 core, 69 documentation and 47 LSP JUnit cases without skips, 148 JVM
+conformance cases, tokenizer and VS Code client checks). Separate native
+qualification via `./gradlew --continue :relang-native:runnerTest` with
+GraalVM Community 25.6.5.1 passed CheckJournal including retry and recovery
+across processes. JVM and native event transitions matched byte for byte.
+Input digest excluding development records and the separately protected
+specification tree was `9f6b8fc12281358a8b20182fea46d29f4040198d1205fe8a09b3c3c2b8411a2e`.
+The two independent reviews cleared the fixes. Full verification and hosted
+review remain pending at publication.
