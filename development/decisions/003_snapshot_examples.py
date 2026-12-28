@@ -74,7 +74,7 @@ def fenced_result(canceled, overdue, remaining, owner="Running"):
 def disposition(result):
     if result == "EventRefused":
         return "rejected"
-    if result in ("PROGRAM_FAILED", "INTEGRITY_FAULT"):
+    if result in ("PROGRAM_FAILED", "INTEGRITY_FAULT", "TRANSPORT_LIMIT"):
         return "quarantined"
     return "pending"
 
@@ -120,7 +120,7 @@ class Examples(unittest.TestCase):
     def test_recovery_records(self):
         self.assertEqual(disposition("INVALID_REQUEST"), "pending")
         self.assertEqual(disposition("EventRefused"), "rejected")
-        for fault in ("PROGRAM_FAILED", "INTEGRITY_FAULT"):
+        for fault in ("PROGRAM_FAILED", "INTEGRITY_FAULT", "TRANSPORT_LIMIT"):
             self.assertEqual(disposition(fault), "quarantined")
         self.assertEqual(fenced_result(False, False, 1, "Completed"), "retry")
         self.assertEqual(fenced_result(False, False, 1, "Canceled"), "ActionCanceled")
@@ -185,9 +185,14 @@ class Examples(unittest.TestCase):
             return (record.get("bindingId") == "dispatch/pay"
                     and all(record.get(key) == ref(value) for key, value in blobs.items()))
 
+        self.assertIn("string action_name = 1", rfc)
+        self.assertIn("actionName:string,", action)
+        self.assertIn('"TRANSPORT_LIMIT"', rfc)
+        self.assertIn("transportBound:count?", rfc)
         refs = {key: ref(value) for key, value in blobs.items()}
         refs["bindingId"] = "dispatch/pay"
         self.assertTrue(valid(json.loads(json.dumps(refs))))
+        self.assertFalse(valid({**refs, "bindingId": "host/pay"}))
         for key in refs:
             self.assertFalse(valid({k: v for k, v in refs.items() if k != key}))
             self.assertFalse(valid({**refs, key: ref(b"corrupt")}))

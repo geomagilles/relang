@@ -133,12 +133,13 @@ Manifest {format:"ReLang-host/1", executionId:string, codeVersion:string,
           cursor:count, inputs:[Input], ledger:[Entry], blockers:[Blocker],
           archived:[Blocker], runner:Runner?, outbox:[Command], fault:Fault?,
           actions:[Action]}
-Action   {operationId:string, actionType:string, actionName:string?, timeout:millis?,
+Action   {operationId:string, actionType:string, actionName:string, timeout:millis?,
           createdAt:millis, deadline:millis?, policy:Policy, intent:Ref, resultContract:Ref,
           bindingId:string}
 Policy   {attemptLimit:count, delays:[millis], repeat:"proof"|"deduplicated"|"repeatable",
           guarantee:Ref?}
-Fault    {code:"PROGRAM_FAILED"|"INTEGRITY_FAULT", inputOrdinal:count?}
+Fault    {code:"PROGRAM_FAILED"|"INTEGRITY_FAULT"|"TRANSPORT_LIMIT", inputOrdinal:count?,
+          transportBound:count?}
 Runner   {format:"ReLang-runner/2", moduleSha256:string, original:Runtime, last:Runtime}
 Runtime  {abi:count, version:string, librarySha256:string}
 Command  {ordinal:count, operationId:string, body:Ref, acknowledgedAt:millis?}
@@ -262,7 +263,7 @@ For 013 the untyped dispatch helper uses the evaluated action string verbatim
 as Dispatch.action, OperationProto.name and actionName. Both engines and the
 host use the fixed actionType `dispatch`. No compiled action registry is required.
 The engine owns live action deadlines. Supply configured overrides in repeated
-StepRequest field 11, message ActionTimeout with string binding_id = 1 (exact
+StepRequest field 11, message ActionTimeout with string action_name = 1 (exact
 runtime action name) and optional int64 timeout_millis = 2. Match by string
 equality without normalization. Missing name or absent duration means no deadline.
 Reject duplicate keys before execution. Use them only for new work.
@@ -289,9 +290,11 @@ the checkpoint. Recompute the frame length. Keep settlements in the external led
 in the same atomic commit. Cap the entire transport response independently at
 2³¹ − 1 bytes including framing (positive ABI length). Preflight this bound with
 checked arithmetic. On transport overflow return ABI 2 code −8 (JVM TransportLimit)
-without committing any candidate. Retain the input and state, report an unsupported
-transport requirement and stop automatic retries until a capable transport is
-available. Never charge delivery evidence to S or report this as a language failure.
+without committing any candidate. Atomically quarantine the original state and input under fault code
+TRANSPORT_LIMIT with the triggering ordinal (null for start) and transportBound
+"2147483647" (null for other faults). Return that bound on describe and manual
+resume across restarts. No transport on this line can lift the cap. A profile
+increase cannot clear it. Only cancellation ends quarantine on this line. Never charge delivery evidence to S or report this as a language failure.
 Apply the same exclusion to worker ledger entries.
 
 Worker `request(name, argument, attempts, timeout)` uses actionType `host` and
@@ -478,7 +481,7 @@ input or start reference and error code in an external fault record, stop automa
 replay and require operator intervention. This is a quarantined runtime fault,
 outside language outcomes. A language panic must use the separately reviewed
 terminal format. Set fault to PROGRAM_FAILED for −4 or INTEGRITY_FAULT
-for a contradiction of a pending reserved outcome. Use null ordinal for a start
+for a contradiction of a pending reserved outcome, or TRANSPORT_LIMIT for −8. Use null ordinal for a start
 fault. Atomically set lifecycle to Suspended and retain the prior continuation.
 Expose the code, ordinal and all blockers on describe and manual resume.
 While fault is set process no pending input, start or dispatch, even after restart
@@ -598,8 +601,11 @@ Before accepting the implementation, attach passing results by revision for thes
   verify the timeout remains the sole ledger outcome. Check overflow yields
   PolicyError and no handle. Round-trip both Action references, refuse a missing
   field or mismatched digest, and check dynamic names with and without overrides.
+  Match action_name "pay" to the step name "pay" and reject a stored host/pay
+  bindingId for that dispatch.
   At exactly S accept a reply and a tick settling multiple discarded handles.
-  Verify transport overflow retains the input. Compare worker request timeout,
+  On transport overflow restart, check the retained input and visible bound,
+  verify no evaluation or dispatch and cancel successfully. Compare worker request timeout,
   cancellation and HostError fields before and after closure. Check invalid program
   arguments and deadline overflow separately from invalid deployment policy.
   For each closure, confirm success after closure and separately close with a
