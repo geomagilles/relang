@@ -3,12 +3,12 @@
 | Question | Current answer |
 | --- | --- |
 | What is the target? | [ReLang v0.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/README.md) at `2f7998c`. See the [planning basis](ROADMAP.md#planning-basis). [020](versions/020-list-access/README.md) uses `f46a818` for optional list navigation. |
-| What has been delivered? | Through [007 — Lines, blocks and loop control](versions/007-statement-boundaries/README.md), **Done** |
+| What has been delivered? | Through [008 — Run a named module function](versions/008-module-entry/README.md), **Done** |
 | What is active? | No active implementation |
-| What comes next? | [008 — Run a named module function](versions/008-module-entry/README.md) |
+| What comes next? | [009 — Imports, visibility and re-exports](versions/009-module-graph/README.md) |
 | How far does the plan go? | [60 increments after 000](ROADMAP.md#reading-the-sequence), through [060 — v0.1 readiness](versions/060-v01-readiness/README.md). |
 | Which decisions are pending? | [056–058](ROADMAP.md#decisions-needed-for-full-compensation) need rules for overlapping registrations, winning selections and late child effects. They block full readiness. |
-| Last full verification | [2026-12-28, local macOS arm64](versions/007-statement-boundaries/verification.md) |
+| Last full verification | [2026-12-28, local macOS arm64](versions/008-module-entry/verification.md) |
 | Current functional compliance | [20 behavior families](COMPLIANCE.md). All required local suites passed. Direct evidence varies by host. |
 | Target coverage | [Partial](COMPLIANCE.md#target-coverage). The register maps 73 validated decisions and 16 governance IDs. The audit assigns 67 decision cases and 55 recovery traces. Overall denominator unknown. |
 

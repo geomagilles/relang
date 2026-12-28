@@ -8,7 +8,7 @@
       {
         "id": "relang",
         "aliases": ["ReLang"],
-        "extensions": [".re"],
+        "extensions": [".re", ".relang"],
         "configuration": "./language-configuration.json"
       }
     ],

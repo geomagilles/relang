@@ -1,6 +1,6 @@
 # ReLang IntelliJ plugin
 
-The plugin registers `.re` files through IntelliJ's bundled TextMate plugin.
+The plugin registers `.re` and `.relang` files through IntelliJ's bundled TextMate plugin.
 It supplies the [shared grammar](../relang-textmate/README.md), reports unmatched
 delimiters and folds multiline blocks. The editor ignores delimiters inside
 line comments and quoted literals.
@@ -16,7 +16,7 @@ From the repository root, run
 The build targets IntelliJ IDEA Community 2024.3.7.1 and needs a Java 21 toolchain.
 The test loads the plugin JAR from the unpacked ZIP and runs in the IntelliJ platform test application with TextMate enabled.
 It checks list loop keywords, minus signs across lines, durations, numbers, byte escapes, casts and interpolation scopes and offsets
-in `.re` files. Separate cases check nested braces and UTF-16 offsets after an emoji.
+in `.re` and `.relang` files. Separate cases check nested braces and UTF-16 offsets after an emoji.
 The [diagnostic fixture](../conformance/diagnostics/type-unicode/program.re)
 checks the type scope and the exact range of a delimiter typed after an emoji.
 The editor normalizes CRLF to LF. A [nested expression](../conformance/diagnostics/interpolation-effect/program.re)
@@ -46,5 +46,5 @@ UTF-16 offsets. The delimiter checks use the original emoji in both files.
 ## Optional language server
 
 The plugin has no built-in LSP client. A separate client such as LSP4IJ requires
-manual configuration for `.re` files and the [ReLang TCP server](../relang-lsp/README.md)
+manual configuration for `.re` and `.relang` files and the [ReLang TCP server](../relang-lsp/README.md)
 at `127.0.0.1:8123`. The plugin tests cover local editor features only.

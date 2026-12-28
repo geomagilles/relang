@@ -37,6 +37,7 @@ public final class ReLangTruffleParser {
 
     public static ReLangParser.SourceContext parseAntlr(Source source) {
         var lexer = new ReLangLexer(CharStreams.fromString(source.getCharacters().toString()));
+        lexer.module = source.getName().endsWith(".relang");
         var parser = new ReLangParser(new CommonTokenStream(lexer));
         var errors = new ArrayList<SyntaxError>();
         var errorListener = new BaseErrorListener() {
@@ -102,6 +103,27 @@ public final class ReLangTruffleParser {
         parser.addErrorListener(errorListener);
 
         var tree = parser.source();
+        tree.module = lexer.module;
+        if (errors.isEmpty() && tree.module && !tree.command().isEmpty()) {
+            var token = tree.command(0).start;
+            errors.add(new SyntaxError(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN,
+                    token.getLine(), token.getCharPositionInLine(),
+                    "A module cannot execute statements at the top level.", token.getText(),
+                    "Move executable code into a function and select it as the entry point."));
+        }
+        if (errors.isEmpty() && !tree.module) {
+            // Only modules allow type declarations interleaved with functions.
+            int index = 0;
+            for (var declaration : tree.typeDecl()) {
+                if (tree.getChild(index++) != declaration) {
+                    var token = declaration.start;
+                    errors.add(new SyntaxError(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN,
+                            token.getLine(), token.getCharPositionInLine(),
+                            "Script type declarations must precede functions and statements.", token.getText()));
+                    break;
+                }
+            }
+        }
         if (!errors.isEmpty()) {
             throw new ReLangSyntaxException(
                     errors,

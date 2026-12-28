@@ -1,0 +1,122 @@
+package com.relang;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ModuleLauncherTest {
+    @TempDir Path root;
+
+    @Test
+    void resolvesDefaultAndQualifiedEntries() throws Exception {
+        var file = Files.writeString(Files.createDirectory(root.resolve("shop")).resolve("orders.relang"), """
+                const N = 3
+                fn main(): Int = 1
+                fn total(): Int = N
+                """);
+        assertResult(1, launch(0, file));
+        assertResult(3, launch(0, file, "--root", root.toString(), "--entry", "shop.orders.total"));
+        launch(1, file, "--entry", "shop.orders.total");
+        launch(1, file, "--root", root.toString(), "--entry", "shop.orders.missing");
+        launch(1, file, "--entry");
+        launch(1, file, "--args", "--state-in", "missing");
+        launch(1, file, "--root", Files.createDirectory(root.resolve("outside")).toString());
+        launch(1, Files.move(file, root.resolve("bad-name.relang")));
+    }
+
+    @Test
+    void rejectsWrongTagsAndUnsafeSignaturesBeforePublishing() throws Exception {
+        var file = Files.writeString(root.resolve("orders.relang"), """
+                fn total(n: Int, price: Float): Int { checkpoint; n }
+                fn handles(xs: [*Int]): Int { checkpoint; 3 }
+                fn mixed(x: Int | *Int): Int { checkpoint; 3 }
+                """);
+        var state = root.resolve("state.json");
+        for (var values : List.of("[42.0,42.0]", "[42,42]", "[null,42.0]", "[]", "not-json")) {
+            launch(1, file, "--entry", "orders.total", "--args", values, "--state-out", state.toString());
+            assertFalse(Files.exists(state));
+        }
+        launch(1, file, "--entry", "orders.handles", "--args", "[[]]", "--state-out", state.toString());
+        launch(1, file, "--entry", "orders.mixed", "--args", "[42]", "--state-out", state.toString());
+        assertFalse(Files.exists(state));
+        launch(75, file, "--entry", "orders.total", "--args", "[42,42.0]", "--state-out", state.toString());
+    }
+
+    @Test
+    void verifiesEntryAndInputsBeforeResumingOrCopyingState() throws Exception {
+        var file = Files.writeString(root.resolve("orders.relang"), """
+                fn total(n: Int): Int { checkpoint; n + 1 }
+                fn other(n: Int): Int { checkpoint; n + 2 }
+                """);
+        var state = root.resolve("state.json");
+        var copy = root.resolve("copy.json");
+        launch(75, file, "--entry", "orders.total", "--args", "[41]", "--state-out", state.toString());
+        var bytes = Files.readAllBytes(state);
+        launch(1, file, "--entry", "orders.total", "--args", "[40]", "--state-in", state.toString(),
+                "--state-out", copy.toString());
+        assertFalse(Files.exists(copy));
+        launch(1, file, "--entry", "orders.other", "--args", "[41]", "--state-in", state.toString(),
+                "--state-out", state.toString());
+        assertArrayEquals(bytes, Files.readAllBytes(state));
+        assertResult(42, launch(0, file, "--entry", "orders.total", "--args", "[41]", "--state-in", state.toString(),
+                "--state-out", state.toString()));
+    }
+
+    @Test
+    void stateOutputPreservesSourcesAndLinksOnStartAndResume() throws Exception {
+        var file = Files.writeString(root.resolve("orders.relang"), "fn main(): Int { checkpoint; 3 }");
+        var original = Files.readAllBytes(file);
+        var dangling = Files.createSymbolicLink(root.resolve("dangling"), root.resolve("missing"));
+        var state = root.resolve("orders.json");
+        var alias = Files.createSymbolicLink(root.resolve("alias"), state);
+        launch(1, file, "--state-out", file.toString());
+        launch(1, file, "--state-out", dangling.toString());
+        launch(75, file, "--state-out", state.toString());
+        var snapshot = Files.readAllBytes(state);
+        for (var output : List.of(file, dangling, alias)) {
+            launch(1, file, "--state-in", state.toString(), "--state-out", output.toString());
+        }
+        launch(1, file, "--state-in", alias.toString(), "--state-out", alias.toString());
+        assertTrue(Files.isSymbolicLink(alias));
+        assertTrue(Files.isSymbolicLink(dangling));
+        assertArrayEquals(snapshot, Files.readAllBytes(state));
+        assertArrayEquals(original, Files.readAllBytes(file));
+    }
+
+    @Test
+    void moduleOptionsCannotSilentlyRunScripts() throws Exception {
+        var file = Files.writeString(root.resolve("script.re"), "1 + 2");
+        assertResult(3, launch(0, file));
+        launch(1, file, "--entry", "script.main");
+        launch(1, file, "--args", "[]");
+        launch(1, file, "--root", root.toString());
+    }
+
+    private static void assertResult(int expected, String output) {
+        assertTrue(output.lines().anyMatch(("Result: " + expected)::equals), output);
+    }
+
+    private String launch(int expected, Path file, String... options) throws Exception {
+        var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", System.getProperty("relang.test.classpath"), ReLangLauncher.class.getName()));
+        command.addAll(List.of(options));
+        command.add(file.toString());
+        var log = root.resolve("launcher.log");
+        var process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        if (!process.waitFor(30, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            fail("CLI timed out");
+        }
+        var output = Files.readString(log);
+        assertEquals(expected, process.exitValue(), output);
+        assertFalse(output.contains("Exception in thread"), output);
+        return output;
+    }
+}

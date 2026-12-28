@@ -54,6 +54,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private final Map<ReLangParser.ExprStringContext, List<Literals.Part>> templates = new IdentityHashMap<>();
     private final Map<ReLangParser.CallArgContext, Integer> argumentIndices = new IdentityHashMap<>();
     private final Map<ReLangParser.ExprCallContext, FunctionSignature> callSignatures = new IdentityHashMap<>();
+    private final Map<ReLangParser.ExprIdContext, ReLangParser.ExprContext> constantReads = new IdentityHashMap<>();
+    private final Map<SourceRange, ReLangParser.ConstantContext> constants = new HashMap<>();
+    private final Scope moduleScope = new Scope(null);
     private final Map<ParserRuleContext, ReLangType> types = new IdentityHashMap<>();
     private final Map<ParserRuleContext, ReLangType> inferredBindingTypes = new IdentityHashMap<>();
     private final Map<SourceRange, ReLangParser.StatementLetContext> locals = new LinkedHashMap<>();
@@ -385,7 +388,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             throw new ReLangTypeCheckException(errors, source.getName(), source.getCharacters().toString());
         }
         return new CheckedSource(source, tree, types, functionSignatures,
-                templates, callSignatures, argumentIndices, getWarnings());
+                templates, callSignatures, argumentIndices, constantReads, getWarnings());
     }
 
     /**
@@ -423,6 +426,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
         // Pass 1: register builtins and collect function signatures
         registerBuiltins();
+        if (tree.module) collectModuleDeclarations(tree);
         for (var func : tree.function()) {
             collectFunctionSignature(func);
         }
@@ -474,6 +478,50 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     // ---- Pass 1: Signature collection ----
+
+    private void collectModuleDeclarations(ReLangParser.SourceContext tree) {
+        var names = new HashSet<>(functionSignatures.keySet());
+        for (var child : tree.children) {
+            if (!(child instanceof ParserRuleContext declaration)) continue;
+            var id = declaration.getToken(ReLangParser.ID, 0);
+            if (!names.add(id.getText())) {
+                addError(declaration, TypeDiagnostics.duplicateDeclaration("Module member", id.getText()));
+            }
+            if (declaration instanceof ReLangParser.ConstantContext constant) collectConstant(constant);
+        }
+    }
+
+    private void collectConstant(ReLangParser.ConstantContext constant) {
+        var value = constant.expr();
+        boolean scalar = value instanceof ReLangParser.ExprIntContext || value instanceof ReLangParser.ExprFloatContext
+                || value instanceof ReLangParser.ExprDurationContext || value instanceof ReLangParser.ExprBytesContext
+                || value instanceof ReLangParser.ExprTrueContext || value instanceof ReLangParser.ExprFalseContext
+                || value instanceof ReLangParser.ExprUnitContext || value instanceof ReLangParser.ExprNoneContext;
+        if (value instanceof ReLangParser.ExprStringContext string) {
+            try {
+                scalar = templates.computeIfAbsent(string, Literals::string).stream()
+                        .noneMatch(Literals.Embedded.class::isInstance);
+            } catch (Literals.InterpolationError error) {
+                scalar = false;
+            }
+        }
+        ReLangType type = ReLangType.UnknownType.INSTANCE;
+        if (!scalar) {
+            addError(value, TypeDiagnostics.invalidConstant());
+        } else {
+            var literal = visit(value);
+            type = constant.typeRef() == null ? literal : resolveType(constant.typeRef());
+            if (!fitsCheckedSlot(value, literal, type)) {
+                addMismatch(value, type, TypeDiagnostics::declaredAssignmentMismatch,
+                        declarationNote("Declared type " + type.displayName(), rangeOf(constant.typeRef())));
+            }
+        }
+        var name = constant.ID().getText();
+        var range = sourceRangeFromToken(constant.ID().getSymbol(), name);
+        moduleScope.define(name, type, range);
+        constants.put(range, constant);
+        types.put(constant, type);
+    }
 
     private void registerBuiltins() {
         // resolved(value) -> Awaitable<Unknown>
@@ -543,11 +591,17 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             if (decl instanceof ReLangParser.DeclSealedContext parent) typeNames.add(parent.ID().getText());
             if (decl instanceof ReLangParser.DeclTypeContext record) typeNames.add(record.ID(0).getText());
         }
-        tree.typeDecl().forEach(this::collectTypeDeclaration);
+        tree.typeDecl().forEach(declaration -> collectTypeDeclaration(declaration, tree.module));
         return Map.copyOf(userTypes);
     }
 
-    private void collectTypeDeclaration(ReLangParser.TypeDeclContext ctx) {
+    private void collectTypeDeclaration(ReLangParser.TypeDeclContext ctx, boolean module) {
+        if (module) {
+            var name = ctx.getToken(ReLangParser.ID, 0).getText();
+            if (!(ReLangType.intrinsic(name) instanceof ReLangType.UnknownType)) {
+                addError(ctx, TypeDiagnostics.duplicateDeclaration("Type", name));
+            }
+        }
         switch (ctx) {
             case ReLangParser.DeclSealedContext sd -> {
                 var name = sd.ID().getText();
@@ -556,11 +610,15 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
             case ReLangParser.DeclTypeContext td -> {
                 var name = td.ID(0).getText();
-                var kind = td.start.getText().equals("signal") ? DeclarationKind.SIGNAL : DeclarationKind.RECORD;
+                var kind = td.kind.getText().equals("signal") ? DeclarationKind.SIGNAL : DeclarationKind.RECORD;
                 String parent = td.ID().size() > 1 ? td.ID(1).getText() : null;
                 var fields = new LinkedHashMap<String, ReLangType>();
                 for (var field : td.fieldDecl()) {
                     var fieldName = field.ID().getText();
+                    if (module && fields.containsKey(fieldName)) {
+                        addError(field, TypeDiagnostics.duplicateDeclaration("Field", fieldName));
+                        continue;
+                    }
                     var fieldType = resolveType(field.typeRef());
                     fields.put(fieldName, fieldType);
                 }
@@ -602,26 +660,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (ctx == null) return ReLangType.UnknownType.INSTANCE;
         var name = ctx.ID().getText();
         boolean optional = ctx.getText().endsWith("?");
-        var base = switch (name) {
-            case "Int" -> ReLangType.IntType.INSTANCE;
-            case "Float" -> ReLangType.FloatType.INSTANCE;
-            case "Bool" -> ReLangType.BoolType.INSTANCE;
-            case "String" -> ReLangType.StringType.INSTANCE;
-            case "Unit" -> ReLangType.UnitType.INSTANCE;
-            case "None" -> ReLangType.NoneType.INSTANCE;
-            case "Bytes" -> ReLangType.BytesType.INSTANCE;
-            case "Duration" -> ReLangType.DurationType.INSTANCE;
-            case "Timestamp" -> ReLangType.TimestampType.INSTANCE;
-            case "Json" -> ReLangType.JsonType.INSTANCE;
-            case "Failure" -> ReLangType.FailureType.INSTANCE;
-            default -> {
-                if (typeNames.contains(name)) {
-                    yield new ReLangType.UserType(name);
-                }
-                addError(ctx, TypeDiagnostics.unknownType(name));
-                yield ReLangType.UnknownType.INSTANCE;
-            }
-        };
+        var base = ReLangType.intrinsic(name);
+        if (base instanceof ReLangType.UnknownType) {
+            if (typeNames.contains(name)) base = new ReLangType.UserType(name);
+            else addError(ctx, TypeDiagnostics.unknownType(name));
+        }
         if (ctx.getText().startsWith("*")) return new ReLangType.AwaitableType(base);
         return optional ? new ReLangType.OptionalType(base) : base;
     }
@@ -672,6 +715,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     private void inferFunctionResults() {
         var declaredSignatures = Map.copyOf(functionSignatures);
+        var declarationTypes = Map.copyOf(types);
         var declarationErrorCount = errors.size();
         var declarationDiagnostics = Set.copyOf(emittedDiagnostics);
         var invalidDeclarations = Set.copyOf(invalid);
@@ -694,6 +738,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             invalid.clear();
             invalid.addAll(invalidDeclarations);
             clearProvisionalInference();
+            types.putAll(declarationTypes);
             inferFunctionResultPass();
             if (recursiveDefaults.isEmpty() || sameResults(previousDefaultExits, inferredDefaultExits)
                     && sameResults(previousBodies, inferredBodies)) {
@@ -853,7 +898,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var savedResults = currentResults;
         var savedInsideLoop = insideLoop;
         var savedInPredicate = inPredicate;
-        currentScope = new Scope(null);
+        currentScope = new Scope(moduleScope);
         currentFunctionReturnType = null;
         inferredReturnFromStatements = null;
         currentResults = new ArrayList<>();
@@ -932,7 +977,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var sig = functionSignatures.get(name);
         var savedScope = currentScope;
         var savedReturn = currentFunctionReturnType;
-        currentScope = new Scope(null);
+        currentScope = new Scope(moduleScope);
         currentFunctionReturnType = sig.returnType();
         currentReturnInferred = inferredBodies.containsKey(name);
         currentResults = new ArrayList<>();
@@ -1570,6 +1615,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (legacyDynamicBindings.contains(declaration)) legacyDynamicValues.add(ctx);
         if (contextualEmptyBindings.contains(declaration)) contextualEmptyValues.add(ctx);
         intInputs.read(ctx, declaration);
+        var constant = constants.get(declaration);
+        if (constant != null && !invalid.contains(constant)) {
+            constantReads.put(ctx, constant.expr());
+            intInputs.write(declaration, constant.expr());
+        }
         var shape = inferredShapes.get(declaration);
         if (shape != null) shapes.put(ctx, shape);
         var initial = initialReadTypes.get(declaration);
@@ -1971,6 +2021,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             addUndefinedOrOutOfScopeError(ctx, varName);
         } else {
             var declarationRange = currentScope.lookupDeclaration(varName);
+            if (constants.containsKey(declarationRange)) {
+                addError(ctx, TypeDiagnostics.immutableConstant(varName),
+                        declarationNote("Constant declared here", declarationRange), varName, List.of());
+                return ReLangType.UnitType.INSTANCE;
+            }
             intInputs.write(declarationRange, assign.expr());
             reassigned.add(declarationRange);
             var compatible = fitsCheckedSlot(assign.expr(), rhsType, existingType);

@@ -1,5 +1,6 @@
 package com.relang;
 
+import com.relang.module.ModuleLaunch;
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.Option;
 import com.oracle.truffle.api.TruffleLanguage;
@@ -56,11 +57,14 @@ public final class ReLang extends TruffleLanguage<ReLangContext> {
     protected CallTarget parse(ParsingRequest request) {
         var source = request.getSource();
         try {
-            var checked = ReLangTypeChecker.parseAndCheck(source);
+            var launch = "relang-entry".equals(source.getURI().getScheme())
+                    ? ModuleLaunch.decode(source.getCharacters().toString()) : null;
+            var checked = launch == null ? ReLangTypeChecker.parseAndCheck(source) : launch.checked();
             if (!checked.warnings().isEmpty()) {
                 CliDiagnosticRenderer.printWarnings(checked, ReLangContext.get(null).getEnv().err());
             }
-            return BytecodeProgram.compile(this, checked);
+            return launch == null ? BytecodeProgram.compile(this, checked)
+                    : BytecodeProgram.compile(this, checked, launch.function(), launch.arguments());
         } catch (ReLangSyntaxException e) {
             if (LspDiagnosticsHelper.isLspRequest()) throw toTruffleSyntaxError(request, e);
             throw e;

@@ -300,7 +300,10 @@ final class BytecodeLowering {
 
     private Slot expression(ExprContext expr) {
         if (expr instanceof ExprParenContext paren) return expression(paren.expr());
-        if (expr instanceof ExprIdContext name) return variables.get(name.ID().getText());
+        if (expr instanceof ExprIdContext name) {
+            var constant = checked.constantReads().get(name);
+            return constant == null ? variables.get(name.ID().getText()) : expression(constant);
+        }
         var type = checked.typeOf(expr);
         var result = temporary(type);
         switch (expr) {

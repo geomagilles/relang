@@ -34,6 +34,17 @@ final class TypeDiagnostics {
                 "Move the await to a named function called from the predicate.");
     }
 
+    static Spec invalidConstant() {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                "A constant requires a scalar literal without interpolation",
+                "Use a literal or move the expression into a function.");
+    }
+
+    static Spec immutableConstant(String name) {
+        return new Spec(DiagnosticCodes.TYPE_IMMUTABLE_BINDING, "Cannot reassign constant '" + name + "'",
+                "Declare a separate mutable local with `var`.");
+    }
+
     static Spec duplicateDeclaration(String kind, String name) {
         return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, kind + " '" + name + "' is already defined",
                 "Choose a unique name for this declaration.");

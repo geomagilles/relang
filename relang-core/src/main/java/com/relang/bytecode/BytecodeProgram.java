@@ -40,6 +40,7 @@ public final class BytecodeProgram {
     private int maxDepth = ReLang.MAX_CONTINUATION_DEPTH.getDefaultValue();
     private int restoredCallers;
     private int debugDepth;
+    private String entry = BytecodePlan.ENTRY;
 
     BytecodeProgram(String source, BytecodeCompiler.Program program, AwaitableTable handles) {
         this(program, ResumableState.computeSourceHash(source), handles);
@@ -56,10 +57,15 @@ public final class BytecodeProgram {
         this.actions = actions;
         this.sourceHash = null; // StepState pins the compiled module by digest.
         this.program = module.program();
+        if (module.entry() != null) entry = module.entry().function();
         this.handles = actions.handles;
     }
 
     public static RootCallTarget compile(ReLang language, CheckedSource checked) {
+        return compile(language, checked, BytecodePlan.ENTRY, List.of());
+    }
+
+    public static RootCallTarget compile(ReLang language, CheckedSource checked, String entry, List<Object> arguments) {
         var program = BytecodeCompiler.compile(language, BytecodeLowering.lower(checked));
         var source = checked.source().getCharacters().toString();
         var sourceHash = ResumableState.computeSourceHash(source);
@@ -82,7 +88,8 @@ public final class BytecodeProgram {
                 var run = new BytecodeProgram(program, sourceHash, context.getAwaitableTable());
                 run.maxDepth = context.getEnv().getOptions().get(ReLang.MAX_CONTINUATION_DEPTH);
                 run.bindings = context.bindings();
-                var result = state == null ? run.start() : run.resume(state);
+                run.entry = entry;
+                var result = state == null ? run.start(arguments) : run.resume(state);
                 if (result instanceof ContinuationResult) {
                     result = run.capture(result, state == null ? new ResumableState() : state);
                 }
@@ -136,7 +143,15 @@ public final class BytecodeProgram {
     }
 
     Object start() {
-        return run(program.roots().get(BytecodePlan.ENTRY).call(this, 0L));
+        return start(List.of());
+    }
+
+    Object start(List<Object> arguments) {
+        var frame = new Object[arguments.size() + 2];
+        frame[0] = this;
+        frame[1] = 0L;
+        for (int i = 0; i < arguments.size(); i++) frame[i + 2] = arguments.get(i);
+        return run(program.roots().get(entry).call(frame));
     }
 
     // Both paths retain one heap continuation per suspended guest activation.
@@ -247,7 +262,7 @@ public final class BytecodeProgram {
             callee = point.function();
             validateSlots(point.site(), frame);
         }
-        if (!BytecodePlan.ENTRY.equals(callee)) throw new IllegalArgumentException("Missing entry frame");
+        if (!entry.equals(callee)) throw new IllegalArgumentException("Missing entry frame");
     }
 
     private void validateSlots(BytecodePlan.Site site, FrameState frame) {

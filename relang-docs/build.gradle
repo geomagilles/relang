@@ -8,12 +8,13 @@ dependencies {
 
 test {
     inputs.files(fileTree('topics') { include '**/*.md' },
-            rootProject.file('README.md'), rootProject.file('relang-core/README.md'))
+            rootProject.file('README.md'), rootProject.file('relang-core/README.md'),
+            rootProject.file('relang-compiler/README.md'))
 }
 
 tasks.register('checkExamples') {
     group = 'verification'
-    description = 'Run the ReLang programs in Writerside topics and the root and core READMEs.'
+    description = 'Run the ReLang programs in Writerside topics and the root, core and compiler READMEs.'
     dependsOn test
 }
 

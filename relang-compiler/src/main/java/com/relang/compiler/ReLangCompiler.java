@@ -1,16 +1,23 @@
 package com.relang.compiler;
 
+import com.relang.launcher.LaunchOptions;
+import com.relang.launcher.LaunchTarget;
+import com.relang.module.ModuleLaunch;
 import org.graalvm.nativeimage.ImageInfo;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
 
+import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -19,7 +26,7 @@ import java.util.stream.Stream;
 
 /**
  * Compiler for ReLang programs.
- * Produces standalone native executables from .re source files.
+ * Produces standalone native executables from scripts and modules.
  * <p>
  * Requires: GraalVM with native-image installed and GRAALVM_HOME set,
  * or native-image available in PATH.
@@ -32,60 +39,34 @@ public class ReLangCompiler {
             System.exit(1);
         }
 
-        String inputFile = null;
-        String outputFile = null;
         boolean verbose = false;
-
-        // Parse arguments
-        for (int i = 0; i < args.length; i++) {
-            switch (args[i]) {
-                case "-o":
-                case "--output":
-                    if (i + 1 < args.length) {
-                        outputFile = args[++i];
-                    } else {
-                        System.err.println("Error: -o requires an output file name");
-                        System.exit(1);
-                    }
-                    break;
-                case "-v":
-                case "--verbose":
-                    verbose = true;
-                    break;
-                case "-h":
-                case "--help":
-                    printHelp();
-                    return;
-                default:
-                    if (args[i].startsWith("-")) {
-                        System.err.println("Unknown option: " + args[i]);
-                        System.exit(1);
-                    } else if (inputFile == null) {
-                        inputFile = args[i];
-                    } else {
-                        System.err.println("Error: Multiple input files specified");
-                        System.exit(1);
-                    }
-                    break;
-            }
-        }
-
-        if (inputFile == null) {
-            System.err.println("Error: No input file specified");
-            System.exit(1);
-        }
-
-        // Derive output name from input if not specified
-        if (outputFile == null) {
-            String baseName = new File(inputFile).getName();
-            if (baseName.endsWith(".re")) {
-                baseName = baseName.substring(0, baseName.length() - 3);
-            }
-            outputFile = baseName;
-        }
-
         try {
-            compile(inputFile, outputFile, verbose);
+            String inputFile = null;
+            String outputFile = null;
+            String root = null;
+            String entry = null;
+            for (int i = 0; i < args.length; i++) {
+                switch (args[i]) {
+                    case "-o", "--output" -> {
+                        if (i + 1 == args.length) throw new CompilationException("-o requires an output file name");
+                        outputFile = LaunchOptions.value(args, i++);
+                    }
+                    case "--root" -> root = LaunchOptions.value(args, i++);
+                    case "--entry" -> entry = LaunchOptions.value(args, i++);
+                    case "-v", "--verbose" -> verbose = true;
+                    case "-h", "--help" -> {
+                        printHelp();
+                        return;
+                    }
+                    default -> {
+                        if (args[i].startsWith("-")) throw new CompilationException("Unknown option: " + args[i]);
+                        if (inputFile != null) throw new CompilationException("Multiple input files specified");
+                        inputFile = args[i];
+                    }
+                }
+            }
+            if (inputFile == null) throw new CompilationException("No input file specified");
+            compile(inputFile, outputFile, verbose, root, entry);
         } catch (CompilationException e) {
             System.err.println("Compilation error: " + e.getMessage());
             System.exit(1);
@@ -101,17 +82,31 @@ public class ReLangCompiler {
     public static void compile(String inputFile, String outputFile, boolean verbose)
             throws CompilationException, IOException, InterruptedException {
 
+        compile(inputFile, outputFile, verbose, null, null);
+    }
+
+    private static void compile(String inputFile, String outputFile, boolean verbose, String root, String entry)
+            throws CompilationException, IOException, InterruptedException {
         Path inputPath = Path.of(inputFile);
         if (!Files.exists(inputPath)) {
             throw new CompilationException("Input file not found: " + inputFile);
         }
+
+        var target = LaunchTarget.resolve(inputPath, root, entry);
+        var name = inputPath.getFileName().toString();
+        var requested = Path.of(outputFile == null ? name.substring(0, name.lastIndexOf('.')) : outputFile);
+        var output = resolveOutput(requested);
 
         // Read and validate source
         String sourceCode = Files.readString(inputPath);
         if (verbose) {
             System.out.println("Validating syntax...");
         }
-        validateSource(sourceCode, inputFile);
+        if (target.module() == null) {
+            validateSource(sourceCode, inputFile);
+        } else {
+            ModuleLaunch.validate(target.module(), sourceCode, target.entry());
+        }
 
         // Find native-image command
         String nativeImageCmd = findNativeImage();
@@ -126,17 +121,11 @@ public class ReLangCompiler {
             System.out.println("Using native-image: " + nativeImageCmd);
         }
 
-        // Create temporary directory
-        Path tempDir = Files.createTempDirectory("relangc-");
+        // Stage on the destination filesystem for atomic create-only publication.
+        Path tempDir = Files.createTempDirectory(output.getParent(), ".relangc-");
         try {
-            // Write embedded source as a resource file
-            Path resourceDir = tempDir.resolve("resources");
-            Files.createDirectories(resourceDir);
-            Files.writeString(resourceDir.resolve("embedded_source.re"), sourceCode);
-
-            // Create a JAR with the embedded source
             Path jarFile = tempDir.resolve("app.jar");
-            createJarWithSource(jarFile, resourceDir);
+            createJarWithSource(jarFile, target, sourceCode);
 
             if (verbose) {
                 System.out.println("Building native executable...");
@@ -158,7 +147,9 @@ public class ReLangCompiler {
             command.add("-cp");
             command.add(classpath);
             command.add("-o");
-            command.add(outputFile);
+            // Native Image never opens a user-supplied path for writing.
+            var executable = tempDir.resolve("program");
+            command.add(executable.toString());
             command.add("com.relang.compiler.EmbeddedRunner");
 
             if (verbose) {
@@ -175,7 +166,9 @@ public class ReLangCompiler {
                 throw new CompilationException("native-image failed with exit code: " + exitCode);
             }
 
-            System.out.println("Compiled: " + Path.of(outputFile).toAbsolutePath());
+            // Even a target created during compilation must survive intact.
+            Files.createLink(output, executable);
+            System.out.println("Compiled: " + output.toAbsolutePath());
 
         } finally {
             // Clean up temp directory
@@ -185,6 +178,22 @@ public class ReLangCompiler {
                 System.out.println("Temp directory preserved: " + tempDir);
             }
         }
+    }
+
+    private static Path resolveOutput(Path requested) throws IOException, CompilationException {
+        var path = requested.toAbsolutePath();
+        var parent = path.getParent();
+        // A symlink followed by ".." can direct lexical and filesystem resolution to different files.
+        if (parent == null || !Files.isSameFile(parent, parent.normalize())) {
+            throw new CompilationException("Output must have an unambiguous directory: " + requested);
+        }
+        // A regular file can itself be the target of an unrelated source symlink.
+        var output = parent.toRealPath().resolve(path.getFileName());
+        var name = output.toString().toLowerCase(Locale.ROOT);
+        if (name.endsWith(".re") || name.endsWith(".relang") || !Files.notExists(output, LinkOption.NOFOLLOW_LINKS)) {
+            throw new CompilationException("Output must be a new path without a source suffix: " + output);
+        }
+        return output;
     }
 
     private static void validateSource(String sourceCode, String inputFile) throws CompilationException {
@@ -234,17 +243,21 @@ public class ReLangCompiler {
         return null;
     }
 
-    private static void createJarWithSource(Path jarFile, Path resourceDir) throws IOException {
+    private static void createJarWithSource(Path jarFile, LaunchTarget target, String source) throws IOException {
         Manifest manifest = new Manifest();
         manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
         manifest.getMainAttributes().put(Attributes.Name.MAIN_CLASS,
                 "com.relang.compiler.EmbeddedRunner");
 
         try (JarOutputStream jos = new JarOutputStream(new FileOutputStream(jarFile.toFile()), manifest)) {
-            // Add the embedded source
-            Path sourceFile = resourceDir.resolve("embedded_source.re");
             jos.putNextEntry(new JarEntry("embedded_source.re"));
-            Files.copy(sourceFile, jos);
+            var data = new DataOutputStream(jos);
+            data.writeBoolean(target.module() != null);
+            if (target.module() != null) {
+                data.writeUTF(target.module());
+                data.writeUTF(target.entry());
+            }
+            data.write(source.getBytes(StandardCharsets.UTF_8));
             jos.closeEntry();
         }
     }
@@ -296,12 +309,14 @@ public class ReLangCompiler {
     }
 
     private static void printHelp() {
-        System.out.println("ReLang Compiler - Compile .re files to native executables");
+        System.out.println("ReLang Compiler - Compile scripts and modules to native executables");
         System.out.println();
-        System.out.println("Usage: relangc [options] <input.re>");
+        System.out.println("Usage: relangc [options] <input.re | input.relang>");
         System.out.println();
         System.out.println("Options:");
-        System.out.println("  -o, --output <file>   Output executable name (default: input name without .re)");
+        System.out.println("  -o, --output <file>   New executable path (default: input name without extension)");
+        System.out.println("  --root <dir>          Module root (default: source directory)");
+        System.out.println("  --entry <name>        Qualified function (default: <module>.main)");
         System.out.println("  -v, --verbose         Verbose output");
         System.out.println("  -h, --help            Show this help");
         System.out.println();

@@ -40,7 +40,7 @@ class ReLangLspSessionTest {
                 }
                 return null;
             });
-            send("initialize", 1, Map.of("capabilities", Map.of()));
+            send("initialize", 1, Map.of("capabilities", Map.of(), "rootUri", "file:///"));
             var caps = receive().getAsJsonObject("result").getAsJsonObject("capabilities");
             assertEquals(1, caps.getAsJsonObject("textDocumentSync").get("change").getAsInt());
             assertTrue(caps.get("codeActionProvider").getAsBoolean());
@@ -174,11 +174,41 @@ class ReLangLspSessionTest {
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
+            checkModules();
             send("shutdown", 3, Map.of());
             assertTrue(receive().get("result").isJsonNull());
             send("exit", null, Map.of());
             server.get(5, TimeUnit.SECONDS);
         }
+    }
+
+    private void checkModules() throws IOException {
+        var module = "file:///shop/orders.relang";
+        var source = Files.readString(Path.of("../conformance/modules/named/orders.relang"));
+        send("textDocument/didOpen", null, Map.of("textDocument", Map.of("uri", module, "version", 1, "text", source)));
+        assertTrue(diagnostics(module, 1).isEmpty());
+        send("textDocument/hover", 5, Map.of("textDocument", Map.of("uri", module),
+                "position", Map.of("line", 0, "character", 6)));
+        assertEquals("const N: Int", receive().getAsJsonObject("result").getAsJsonObject("contents").get("value").getAsString());
+        change(module, 2, source + "total()");
+        assertEquals("RL1001", diagnostics(module, 2).getFirst().get("code").getAsString());
+        change(module, 3, "const S = \"$name\"");
+        assertEquals("RL2020", diagnostics(module, 3).getFirst().get("code").getAsString());
+        change(module, 4, source);
+        assertTrue(diagnostics(module, 4).isEmpty());
+        send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", module)));
+        assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
+
+        var bad = "file:///invalid-folder/orders.relang";
+        send("textDocument/didOpen", null, Map.of("textDocument", Map.of("uri", bad, "version", 1, "text", source)));
+        assertEquals("RL2020", diagnostics(bad, 1).getFirst().get("code").getAsString());
+        send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", bad)));
+        assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
+
+        send("textDocument/didOpen", null, Map.of("textDocument", Map.of("uri", URI, "version", 1, "text", "let x = 1; x")));
+        assertTrue(diagnostics(1).isEmpty());
+        send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
+        assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
     }
 
     private void checkBindings(String prefix) throws IOException {
@@ -299,15 +329,23 @@ class ReLangLspSessionTest {
     }
 
     private void change(int version, String text) throws IOException {
-        send("textDocument/didChange", null, Map.of("textDocument", Map.of("uri", URI, "version", version),
+        change(URI, version, text);
+    }
+
+    private void change(String uri, int version, String text) throws IOException {
+        send("textDocument/didChange", null, Map.of("textDocument", Map.of("uri", uri, "version", version),
                 "contentChanges", java.util.List.of(Map.of("text", text))));
     }
 
     private java.util.List<JsonObject> diagnostics(int version) throws IOException {
+        return diagnostics(URI, version);
+    }
+
+    private java.util.List<JsonObject> diagnostics(String uri, int version) throws IOException {
         var message = receive();
         assertEquals("textDocument/publishDiagnostics", message.get("method").getAsString());
         var params = message.getAsJsonObject("params");
-        assertEquals(URI, params.get("uri").getAsString());
+        assertEquals(uri, params.get("uri").getAsString());
         assertEquals(version, params.get("version").getAsInt());
         return params.getAsJsonArray("diagnostics").asList().stream().map(e -> e.getAsJsonObject()).toList();
     }

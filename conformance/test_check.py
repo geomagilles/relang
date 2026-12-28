@@ -3,7 +3,9 @@ from subprocess import CompletedProcess
 import unittest
 from unittest.mock import patch
 
-from check import matches_diagnostic, run, valid
+from tempfile import TemporaryDirectory
+
+from check import cases, matches_diagnostic, run, valid
 
 
 class DiagnosticTest(unittest.TestCase):
@@ -83,3 +85,33 @@ error[RL2021]: Literal out of range
             self.assertFalse(valid({"result": "42", "suspensions": 0, "warnings": warnings}))
         for notes in (None, {}, ["First"], [{"message": "First", "at": "0:2"}]):
             self.assertFalse(valid({"diagnostic": "RL2001", "at": "1:1", "notes": notes}))
+
+
+class ModuleTest(unittest.TestCase):
+    def test_module_discovery_and_exclusive_sources(self):
+        with TemporaryDirectory() as work:
+            folder = Path(work, "modules", "named")
+            folder.mkdir(parents=True)
+            source = folder / "orders.relang"
+            source.touch()
+            (folder / "expected.json").write_text('{"entry":"orders.total","args":[42.0],"result":"3","suspensions":0}')
+            [(found, spec)] = cases(Path(work))
+            self.assertEqual(source, found)
+            self.assertIsInstance(spec["args"][0], float)
+            self.assertFalse(valid(spec))
+            self.assertFalse(valid(dict(spec, args="[]"), module=True))
+            (folder / "program.re").touch()
+            with self.assertRaises(ValueError):
+                list(cases(Path(work)))
+
+    @patch("check.subprocess.run")
+    def test_rejected_launch_must_not_publish_state(self, launch):
+        launch.return_value = CompletedProcess([], 1, "", "Error: Argument 1 requires Int\n")
+        expected = {"args": [42.0], "launchError": "Argument 1 requires Int"}
+        with TemporaryDirectory() as work:
+            state = Path(work, "state.pb")
+            run("relang", Path("orders.relang"), expected, state)
+            self.assertIn("[42.0]", launch.call_args.args[0])
+            state.touch()
+            with self.assertRaises(ValueError):
+                run("relang", Path("orders.relang"), expected, state)

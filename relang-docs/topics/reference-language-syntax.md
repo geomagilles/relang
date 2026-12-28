@@ -5,7 +5,7 @@ to check coverage across hosts. The target v0.1 specification describes addition
 
 ## Source files
 
-Declare types before functions and top-level statements. The launcher evaluates
+In a `.re` script, declare types before functions and top-level statements. The launcher evaluates
 top-level code in source order. The last expression can supply a result.
 Use `//` for a line comment. Semicolons separate statements and are optional
 where the parser can identify the boundary.
@@ -15,6 +15,26 @@ fn scale(x: Int, by: Int = 2): Int = x * by;
 scale(x: 21)
 // Result: 42
 ```
+
+## Modules
+
+A `.relang` file contains declarations. Put executable statements inside functions.
+The [launcher](reference-cli.md) selects one function by its qualified name.
+For example, saving this module as `orders.relang` makes `orders.main` the default entry.
+
+```relang
+// Module: orders.main
+private const PRICE: Int = 3
+private fn total(n: Int): Int = PRICE * n
+fn main(): Int = total(2)
+// Result: 6
+```
+
+A `const` initializer must be a scalar literal. You can omit its type annotation.
+Interpolation, calls and computed expressions are invalid initializers and produce
+`RL2020`. Constants are immutable. Use `private` to keep a declaration local to
+the module. Selecting a private function as an entry fails before execution.
+This build loads one module at a time and does not support imports.
 
 ## Lines and block results
 

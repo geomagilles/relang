@@ -10,6 +10,7 @@ import com.relang.diagnostics.DiagnosticFix;
 import com.relang.diagnostics.DiagnosticSeverity;
 import com.relang.diagnostics.ReLangDiagnostic;
 
+import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -21,9 +22,13 @@ final class LspCodeActionMapper {
     private LspCodeActionMapper() {}
 
     // A fresh identity binds an immutable URI/version/text tuple, even after close and reopen.
-    record Document(String uri, String text, Integer version, String snapshot) {
+    record Document(String uri, String text, Integer version, String snapshot, Path root) {
         Document(String uri, String text, JsonElement version) {
-            this(uri, text, readInteger(version), UUID.randomUUID().toString());
+            this(uri, text, version, null);
+        }
+
+        Document(String uri, String text, JsonElement version, Path root) {
+            this(uri, text, readInteger(version), UUID.randomUUID().toString(), root);
         }
 
         static Integer readInteger(JsonElement value) {
@@ -42,7 +47,7 @@ final class LspCodeActionMapper {
 
         JsonArray diagnostics() {
             var result = new JsonArray();
-            for (var diagnostic : ReLangDiagnosticsEngine.analyze(uri, text)) {
+            for (var diagnostic : ReLangDiagnosticsEngine.analyze(uri, text, root)) {
                 result.add(map(diagnostic));
             }
             return result;
@@ -71,7 +76,7 @@ final class LspCodeActionMapper {
             return result;
         }
 
-        var diagnostics = ReLangDiagnosticsEngine.analyze(document.uri(), document.text());
+        var diagnostics = ReLangDiagnosticsEngine.analyze(document.uri(), document.text(), document.root());
         var errors = diagnostics.stream().filter(d -> d.severity() == DiagnosticSeverity.ERROR).count();
         var seen = new HashSet<DiagnosticFix>();
         for (var diagnostic : diagnostics) {

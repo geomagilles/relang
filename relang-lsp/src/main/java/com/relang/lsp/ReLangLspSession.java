@@ -15,6 +15,8 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.net.URI;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -26,6 +28,7 @@ final class ReLangLspSession implements Closeable {
     private static final Gson GSON = new GsonBuilder().serializeNulls().create();
     private static final String JSON_RPC = "2.0";
 
+    private Path root;
     private final Socket socket;
     private final BufferedInputStream in;
     private final BufferedOutputStream out;
@@ -72,7 +75,7 @@ final class ReLangLspSession implements Closeable {
         }
 
         switch (method) {
-            case "initialize" -> handleInitialize(id);
+            case "initialize" -> handleInitialize(id, message.getAsJsonObject("params"));
             case "initialized" -> {
                 // No-op
             }
@@ -91,7 +94,15 @@ final class ReLangLspSession implements Closeable {
         }
     }
 
-    private void handleInitialize(JsonElement id) throws IOException {
+    private void handleInitialize(JsonElement id, JsonObject params) throws IOException {
+        var rootUri = params == null ? null : readString(params.get("rootUri"));
+        if (rootUri != null && rootUri.startsWith("file:")) {
+            try {
+                root = Path.of(URI.create(rootUri));
+            } catch (IllegalArgumentException ignored) {
+                // Use the document directory for clients without a usable local root.
+            }
+        }
         var capabilities = new JsonObject();
         var textDocumentSync = new JsonObject();
         textDocumentSync.addProperty("openClose", true);
@@ -168,7 +179,7 @@ final class ReLangLspSession implements Closeable {
         var line = LspCodeActionMapper.Document.readInteger(position.get("line"));
         var column = LspCodeActionMapper.Document.readInteger(position.get("character"));
         sendResponse(id, line == null || column == null ? null
-                : ReLangDiagnosticsEngine.bindingHover(document.uri(), document.text(), line, column));
+                : ReLangDiagnosticsEngine.bindingHover(document.uri(), document.text(), document.root(), line, column));
     }
 
     private void handleCodeAction(JsonElement id, JsonObject params) throws IOException {
@@ -184,7 +195,7 @@ final class ReLangLspSession implements Closeable {
     }
 
     private void publishDiagnostics(String uri, String text, JsonElement version) throws IOException {
-        var document = new LspCodeActionMapper.Document(uri, text, version);
+        var document = new LspCodeActionMapper.Document(uri, text, version, root);
         documents.put(uri, document);
         var payload = new JsonObject();
         payload.addProperty("uri", uri);

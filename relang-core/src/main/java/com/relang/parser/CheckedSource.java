@@ -15,9 +15,11 @@ public record CheckedSource(Source source, ReLangParser.SourceContext tree,
                             Map<ReLangParser.ExprStringContext, List<Literals.Part>> templates,
                             Map<ReLangParser.ExprCallContext, FunctionSignature> callSignatures,
                             Map<ReLangParser.CallArgContext, Integer> argumentIndices,
+                            Map<ReLangParser.ExprIdContext, ReLangParser.ExprContext> constantReads,
                             List<ReLangDiagnostic> warnings) {
     public CheckedSource {
         warnings = List.copyOf(warnings);
+        constantReads = Map.copyOf(constantReads);
         templates = Map.copyOf(templates);
         callSignatures = Map.copyOf(callSignatures);
         argumentIndices = Map.copyOf(argumentIndices);

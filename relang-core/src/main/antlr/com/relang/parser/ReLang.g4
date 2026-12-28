@@ -4,6 +4,11 @@ grammar ReLang;
 package com.relang.parser;
 }
 
+@lexer::members {
+    // .re scripts retain identifiers that only have meaning in a module.
+    public boolean module;
+}
+
 @parser::members {
     private boolean sameLine(int left, int right) {
         return _input.LT(left).getLine() == _input.LT(right).getLine();
@@ -20,15 +25,19 @@ package com.relang.parser;
 }
 
 // Parser Rules
-source
-    : typeDecl* (function | command)* EOF
+source returns [boolean module]
+    : (typeDecl | function | constant | command)* EOF
     ;
 
 interpolation : expr EOF ;
 
+constant
+    : PRIVATE? CONST ID (':' typeRef)? '=' expr ';'?
+    ;
+
 typeDecl
-    : 'sealed' ID                                              # DeclSealed
-    | ('type' | 'signal') ID (':' ID)? '{' (fieldDecl (',' fieldDecl)* ','?)? '}'  # DeclType
+    : PRIVATE? 'sealed' ID                                              # DeclSealed
+    | PRIVATE? kind=('type' | 'signal') ID (':' ID)? '{' (fieldDecl (',' fieldDecl)* ','?)? '}'  # DeclType
     ;
 
 fieldDecl
@@ -36,8 +45,8 @@ fieldDecl
     ;
 
 function
-    : 'fn' ID '(' typedParameters? ')' (':' typeRef)? block           # FunctionBlock
-    | 'fn' ID '(' typedParameters? ')' (':' typeRef)? '=' expr ';'?   # FunctionExpr
+    : PRIVATE? 'fn' ID '(' typedParameters? ')' (':' typeRef)? block           # FunctionBlock
+    | PRIVATE? 'fn' ID '(' typedParameters? ')' (':' typeRef)? '=' expr ';'?   # FunctionExpr
     ;
 
 typedParameters
@@ -152,6 +161,9 @@ fieldInit
     ;
 
 // Lexer Rules
+PRIVATE : 'private' {module}? ;
+CONST : 'const' {module}? ;
+MODULE_RESERVED : ('import' | 'export' | 'from' | 'catch' | 'wait' | 'spawn' | 'is' | 'Map' | 'Awaitable') {module}? ;
 REMOVED_CAST : 'as!' ;
 fragment DIGITS : [0-9] ('_'? [0-9])* ;
 fragment EXP : [eE] [+-]? DIGITS ;

@@ -124,7 +124,7 @@ a different language family. The benchmark build also tests two different binari
 The runner needs to recover the program and runtime after a process restart. Its local store is
 separate from [worker snapshots](../../relang-core/README.md#durable-execution).
 
-- `ReLang-step/3` modules include source references and structured loops for the instrumented bytecode. The loader
+- `ReLang-step/4` modules bind the selected module, function and argument contract to the artifact digest. They include source references and structured loops for the instrumented bytecode. The loader
   rejects earlier module formats before reading the instructions. Recompile source for new runs.
 - [StepState](../../relang-core/src/main/proto/step.proto) binds the execution ID, operation counter
   and continuation or terminal result to the module digest. Keep the original module for each execution.
@@ -183,3 +183,13 @@ to test a patch before catalog admission. The [unified measurements](UNIFIED.md)
 startup, module loading, body lifetime and 1,000 sequential events through the public
 step ABI. The [compatibility RFC](../../specs/v0.1/contracts/10-runtime-compatibility.md)
 defines the proposed release gate and rollback procedure.
+
+## Named module starts
+
+For a `.relang` file, pass the source root, qualified entry and a JSON array
+after the library path. For example, use
+`ReferenceRunner store job1 start src/orders.relang LIBRARY src orders.total '[42]'`.
+The host compiles the selected function once. The start request carries
+positional `LocalValue` arguments. Numeric tags must match exactly. A
+rejected start publishes no execution or commands. Use `resume` or `next`
+without arguments. The runner reloads the committed artifact by digest.

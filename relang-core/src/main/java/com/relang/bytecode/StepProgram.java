@@ -4,6 +4,8 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import com.oracle.truffle.api.bytecode.ContinuationResult;
 import com.oracle.truffle.api.source.Source;
 import com.relang.diagnostics.ReLangDiagnostic;
+import com.relang.module.EntryContract;
+import com.relang.parser.ModuleSource;
 import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.ReLangFailure;
@@ -23,6 +25,7 @@ import com.relang.proto.StepProtos.StepState;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -51,7 +54,16 @@ public final class StepProgram {
 
     /** Report nonfatal diagnostics to the build host without embedding them in the module. */
     public static byte[] compile(String source, Consumer<ReLangDiagnostic> warnings) throws IOException {
-        var input = Source.newBuilder("relang", source, "module.re").build();
+        return compile(null, source, null, warnings);
+    }
+
+    /** Bind the public entry and its checked signature into the immutable module digest. */
+    public static byte[] compileModule(String module, String source, String entry) throws IOException {
+        return compile(java.util.Objects.requireNonNull(module), source, entry, ignored -> {});
+    }
+
+    private static byte[] compile(String module, String source, String entry, Consumer<ReLangDiagnostic> warnings)
+            throws IOException {
         var unknown = new ReLangType.UnknownType();
         var builtins = List.of(
                 new FunctionSignature("dispatch", List.of(
@@ -59,11 +71,14 @@ public final class StepProgram {
                         new ParamSignature("argument", unknown, null)), 2, new ReLangType.AwaitableType(unknown), null),
                 new FunctionSignature("bodySize", List.of(
                         new ParamSignature("body", new ReLangType.BytesType(), null)), 1, new ReLangType.IntType(), null));
-        var checked = ReLangTypeChecker.parseAndCheck(input, builtins);
+        var checked = module == null
+                ? ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", source, "module.re").build(), builtins)
+                : ModuleSource.check(module, source, builtins);
+        var contract = module == null ? null : EntryContract.select(checked, module, entry);
         checked.warnings().forEach(warnings);
         var plan = BytecodeLowering.lower(checked);
         StepValidator.validate(checked, plan);
-        return ModuleFile.encode(source, BytecodeCompiler.compile(null, plan));
+        return ModuleFile.encode(source, BytecodeCompiler.compile(null, plan), contract);
     }
 
     /** Load trusted compiler output once per deployment or after eviction. */
@@ -93,6 +108,10 @@ public final class StepProgram {
         if (start == request.hasState() || request.getEventCase() == StepRequest.EventCase.EVENT_NOT_SET) {
             throw new StepException(INVALID_REQUEST, "Expected a start without state or an event with state");
         }
+        if ((!start || module.entry() == null) && request.getArgumentsCount() != 0) {
+            throw new StepException(INVALID_REQUEST, "Arguments are only valid when starting a named entry");
+        }
+        var arguments = start && module.entry() != null ? entryArguments(request) : List.<Object>of();
         var previous = request.getState();
         var execution = start ? request.getStart() : previous.getExecutionId();
         if (execution.isBlank() || previous.getNextOperation() < 0) {
@@ -124,7 +143,7 @@ public final class StepProgram {
         }
 
         try {
-            var result = start ? run.start() : run.resume(state);
+            var result = start ? run.start(arguments) : run.resume(state);
             if (result instanceof ContinuationResult) {
                 run.capture(result, state);
                 next.setCheckpoint(snapshot(state, handles));
@@ -137,6 +156,19 @@ public final class StepProgram {
             throw new StepException(PROGRAM_FAILED, describe(e), e);
         }
         return response(next, actions);
+    }
+
+    private List<Object> entryArguments(StepRequest request) {
+        try {
+            var values = new ArrayList<Object>();
+            for (var value : request.getArgumentsList()) {
+                var decoded = StateValueCodec.fromProto(external(value, INVALID_REQUEST), null);
+                values.add(decoded);
+            }
+            return module.entry().bind(values);
+        } catch (IllegalArgumentException e) {
+            throw new StepException(INVALID_REQUEST, e.getMessage(), e);
+        }
     }
 
     private static void checkRequestSize(int size) {
@@ -194,9 +226,15 @@ public final class StepProgram {
         switch (value.getValueCase()) {
             case VALUE_NOT_SET, AWAITABLE_REF -> throw new StepException(kind, "Expected a self-contained value");
             case LIST_VALUE -> value.getListValue().getElementsList().forEach(v -> external(v, kind));
-            case FAILURE -> value.getFailure().getFieldsList().forEach(f -> external(f.getValue(), kind));
+            case FAILURE, RECORD_VALUE -> {
+                var record = value.hasFailure() ? value.getFailure() : value.getRecordValue();
+                var names = new HashSet<String>();
+                for (var field : record.getFieldsList()) {
+                    if (!names.add(field.getName())) throw new StepException(kind, "Duplicate record field " + field.getName());
+                    external(field.getValue(), kind);
+                }
+            }
             case PRODUCT_VALUE -> value.getProductValue().getComponentsList().forEach(v -> external(v, kind));
-            case RECORD_VALUE -> value.getRecordValue().getFieldsList().forEach(f -> external(f.getValue(), kind));
             default -> {}
         }
         return value;

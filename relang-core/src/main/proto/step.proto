@@ -35,6 +35,7 @@ message StepRequest {
     Continue resume = 4; // only for an explicit checkpoint
   }
   int64 now_millis = 5; // host clock for this step, including now()
+  repeated LocalValue arguments = 6; // positional entry values, only on start
 }
 
 message Dispatch {

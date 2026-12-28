@@ -22,6 +22,21 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
         assert.ok(tokens.some(t => source.slice(t.startIndex, t.endIndex) === token &&
             t.scopes.includes(scope + '.relang')), token + ' in ' + source + ': ' + JSON.stringify(tokens));
     }
+    for (const pkg of [manifest, require(path.join(shared, 'package.json'))]) {
+        assert.deepEqual(pkg.contributes.languages[0].extensions, ['.re', '.relang']);
+    }
+    const [constant, entry] = fs.readFileSync(path.join(shared, '../conformance/modules/named/orders.relang'),
+        'utf8').trim().split(/\r?\n/);
+    expect(constant, 'const', 'keyword.declaration');
+    expect(entry, 'total', 'entity.name.function');
+    expect('private const N = 1', 'private', 'keyword.declaration');
+    expect('let constant = 1', 'constant', 'variable.other');
+    for (const identifier of ['const', 'private']) {
+        expect('let ' + identifier + ' = 1', identifier, 'variable.other');
+        expect('"$' + identifier + '"', identifier, 'variable.other');
+        expect('fn ' + identifier + '() = 1', identifier, 'entity.name.function');
+    }
+    expect('private fn total() = 1', 'private', 'keyword.declaration');
     const diagnosticLine = name => fs.readFileSync(path.join(shared, '../conformance/diagnostics', name,
         'program.re'), 'utf8').trim().split(/\r?\n/).at(-1);
     expect(diagnosticLine('type-unicode'), 'Int', 'support.type');

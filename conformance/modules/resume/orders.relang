@@ -1,0 +1,5 @@
+private const EXTRA = 3
+fn main(n: Int): Int {
+    checkpoint
+    return n + EXTRA
+}

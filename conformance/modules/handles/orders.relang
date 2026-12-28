@@ -1,0 +1,1 @@
+fn main(xs: [*Int]): Int { checkpoint; return 0 }

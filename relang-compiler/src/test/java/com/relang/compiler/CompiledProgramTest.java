@@ -104,13 +104,21 @@ public class CompiledProgramTest {
     private static Path compileProgram(Path source, String outputName) throws Exception {
         var outputPath = tempDir.resolve(outputName);
 
-        var command = outputName.equals("checkpoint")
-                ? new String[]{"java", "-jar", compilerJar, source.toString(), "-o", outputPath.toString()}
-                : new String[]{System.getProperty("relang.compiler.launcher"), source.toString(), "-o", outputPath.toString()};
+        var launcher = System.getProperty("relang.compiler.launcher");
+        var command = switch (outputName) {
+            case "checkpoint" -> new String[]{"java", "-jar", compilerJar, source.toString(), "-o", outputPath.toString()};
+            case "fibonacci" -> new String[]{launcher, source.toString()};
+            default -> new String[]{launcher, source.toString(), "-o", outputPath.toString()};
+        };
+        return compile(outputPath, command);
+    }
+
+    private static Path compile(Path outputPath, String... command) throws Exception {
 
         // Native Image can fill a pipe before waitFor returns, especially on failure.
-        var log = tempDir.resolve(outputName + ".log");
-        var process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        var log = tempDir.resolve(outputPath.getFileName() + ".log");
+        var process = new ProcessBuilder(command).directory(outputPath.getParent().toFile())
+                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
         var completed = process.waitFor(300, TimeUnit.SECONDS);
 
         if (!completed) {
@@ -266,6 +274,39 @@ public class CompiledProgramTest {
         assertEquals(EX_ERROR, result.exitCode());
         assertTrue(result.stderr().contains("Unknown option"),
                 "Expected unknown option error, got: " + result.stderr());
+    }
+
+    @Test
+    void movedModuleRunsAndResumesWithItsOriginalContract() throws Exception {
+        var shop = Files.createDirectory(tempDir.resolve("shop"));
+        var source = Files.writeString(shop.resolve("orders.relang"), """
+                const N = 3
+                fn main(): Int = 0
+                fn total(n: Int, price: Float): Int { checkpoint; n + N }
+                """);
+        var bytes = Files.readAllBytes(source);
+        var compiled = compile(shop.resolve("orders"), System.getProperty("relang.compiler.launcher"),
+                "--root", "..", "--entry", "shop.orders.total", "orders.relang");
+        assertArrayEquals(bytes, Files.readAllBytes(source));
+        var binary = Files.move(compiled, Files.createDirectory(tempDir.resolve("bin")).resolve("total"));
+        Files.delete(source);
+        var state = tempDir.resolve("orders.pb");
+        for (var values : new String[]{"[42.0,42.0]", "[42,42]", "[null,42.0]", "[]", "not-json"}) {
+            var rejected = runProgram(binary, "--args", values, "--state-format", "protobuf", "--state-out", state.toString());
+            assertEquals(EX_ERROR, rejected.exitCode(), rejected.stdout());
+            assertFalse(Files.exists(state));
+        }
+        assertEquals(EX_ERROR, runProgram(binary, "--entry", "shop.orders.main").exitCode());
+        var start = runProgram(binary, "--args", "[42,42.0]", "--state-format", "protobuf", "--state-out", state.toString());
+        assertEquals(EX_TEMPFAIL, start.exitCode(), start.stderr());
+        var snapshot = Files.readAllBytes(state);
+        var wrong = runProgram(binary, "--args", "[41,42.0]", "--state-format", "protobuf",
+                "--state-in", state.toString(), "--state-out", state.toString());
+        assertEquals(EX_ERROR, wrong.exitCode());
+        assertArrayEquals(snapshot, Files.readAllBytes(state));
+        var resumed = runProgram(binary, "--args", "[42,42.0]", "--state-format", "protobuf", "--state-in", state.toString());
+        assertEquals(EX_OK, resumed.exitCode(), resumed.stderr());
+        assertEquals("Result: 45", resumed.stdout().strip());
     }
 
     private ProcessResult runProgram(Path binary, String... args) throws Exception {

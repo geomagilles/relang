@@ -19,12 +19,15 @@ To run outside Gradle, build with `./gradlew :relang-lsp:installDist` and start
 
 ## Editor support
 
-Open a local `.re` file with the [VS Code extension](../relang-vscode/README.md).
+Open a local `.re` script or `.relang` module with the [VS Code extension](../relang-vscode/README.md).
 The [IntelliJ plugin](../relang-intellij/README.md) provides local highlighting.
 Connecting an external LSP client there requires separate setup.
 
 - The language ID is `relang`. Send UTF-8 JSON-RPC messages framed by a
   `Content-Length` header in bytes. Document positions use UTF-16.
+- Module names are relative to the local workspace `rootUri` or the file's parent
+  if no local root was supplied. Hover over the declaration name in `const N = 3`
+  to see `const N: Int`. The server checks declarations without launching an entry.
 - Full-document open and change events publish syntax or type diagnostics with
   the document version. Closing a document clears its diagnostics.
 - For `let n: Int = "oops";`, `RL2001` selects `"oops"` and links to `Int` in

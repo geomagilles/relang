@@ -18,7 +18,8 @@ application {
 }
 
 tasks.named('test') {
-    inputs.files(rootProject.files('relang-textmate/test/statements.re', 'relang-textmate/test/bindings.re', 'conformance/diagnostics/type/program.re',
+    inputs.files(rootProject.files('conformance/modules/named/orders.relang',
+            'relang-textmate/test/statements.re', 'relang-textmate/test/bindings.re', 'conformance/diagnostics/type/program.re',
             'conformance/diagnostics/positional-types/program.re',
             'conformance/diagnostics/type-unicode/program.re', 'conformance/diagnostics/type-float/program.re',
             'conformance/diagnostics/interpolation-effect/program.re',

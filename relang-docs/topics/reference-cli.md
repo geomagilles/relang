@@ -4,19 +4,49 @@ The JVM distribution provides `relang-core`. The native interpreter is named `re
 With no source file the JVM launcher starts an interactive session.
 
 ```text
-relang [options] [file.re]
+relang [options] [file.re | file.relang]
 ```
 
 ## Options
 
 | Option | Meaning |
 | --- | --- |
+| `--root DIR` | Resolve a module name relative to this directory. Defaults to the source file's parent. |
+| `--entry NAME` | Call a qualified module function. Defaults to `<module>.main`. |
+| `--args JSON` | Pass a positional JSON array to the module entry. Defaults to `[]`. |
 | `--state-in PATH` | Read and verify a worker snapshot. Used alone, this leaves the input file unchanged. |
 | `--state-out PATH` | Save suspended or completed worker state. Use a new path when starting. To update an existing execution, supply the same path for both options. |
 | `--state-format FORMAT` | Select `json` (default) or `protobuf` for both state paths. |
 | `--inspect` | Enable the Chrome DevTools inspector. |
 | `--inspect.port N` | Choose the inspector port. The default is 4711. Use 0 for an available port. |
 | `-h`, `--help` | Print usage. |
+
+## Module arguments
+
+Save this file as `src/shop/orders.relang`. Each directory under the root and the
+file stem must be a valid ReLang identifier. The path gives the module its name,
+`shop.orders`. The three module options apply only to `.relang` files.
+
+```relang
+// Module: shop.orders.total [2,1.5]
+fn total(quantity: Int, price: Float): Float = (quantity as Float) * price
+// Result: 3.0
+```
+
+```bash
+relang --root src --entry shop.orders.total --args '[2,1.5]' src/shop/orders.relang
+```
+
+Use `42` for `Int` and `42.0` for `Float`. The launcher preserves that distinction.
+JSON strings and booleans supply strings and booleans. Use `null` for `none`, an
+array for a list and an object such as `{"$type":"Item","price":3}` for a record.
+You can omit trailing arguments with defaults. An explicit `null` supplies a value.
+
+The launcher checks the signature and all supplied arguments before evaluating
+defaults or saving state. A handle anywhere in the entry signature prevents launch,
+even with an empty list for `[*Int]` or an integer for `Int | *Int`. Handles can
+still be used inside functions. When resuming, supply the same module, entry and
+argument text as on the initial launch.
 
 ## File execution status
 

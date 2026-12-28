@@ -115,7 +115,13 @@ public sealed interface ReLangType
         if (ctx == null) return UnknownType.INSTANCE;
         var name = ctx.ID().getText();
         boolean optional = ctx.getText().endsWith("?");
-        var base = switch (name) {
+        var base = intrinsic(name);
+        if (ctx.getText().startsWith("*")) return new AwaitableType(base);
+        return optional ? new OptionalType(base) : base;
+    }
+
+    static ReLangType intrinsic(String name) {
+        return switch (name) {
             case "Int" -> IntType.INSTANCE;
             case "Float" -> FloatType.INSTANCE;
             case "Bool" -> BoolType.INSTANCE;
@@ -129,8 +135,6 @@ public sealed interface ReLangType
             case "Failure" -> FailureType.INSTANCE;
             default -> UnknownType.INSTANCE;
         };
-        if (ctx.getText().startsWith("*")) return new AwaitableType(base);
-        return optional ? new OptionalType(base) : base;
     }
 
     // --- Concrete types ---

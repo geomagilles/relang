@@ -54,6 +54,7 @@ async function main() {
             fs.mkdirSync(path.join(workspace, '.vscode'), {recursive: true});
             fs.writeFileSync(path.join(workspace, '.vscode/settings.json'), JSON.stringify({'relang.lsp.port': closedPort}));
             fs.copyFileSync('../conformance/diagnostics/type/program.re', path.join(workspace, 'program.re'));
+            fs.copyFileSync('../conformance/modules/named/orders.relang', path.join(workspace, 'orders.relang'));
             const extensions = path.join(dir, mode + '-extensions');
             const args = ['--user-data-dir=' + path.join(dir, mode + '-profile'), '--extensions-dir=' + extensions];
             let extensionDevelopmentPath = extension;

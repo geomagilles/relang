@@ -1,3 +1,4 @@
+import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Continue;
 import com.relang.proto.StepProtos.Dispatch;
@@ -53,12 +54,17 @@ public final class WorkflowRunner implements AutoCloseable {
     }
 
     public Execution start(String id, Path module, long nowMillis) throws Throwable {
+        return start(id, module, nowMillis, java.util.List.of());
+    }
+
+    public Execution start(String id, Path module, long nowMillis, Collection<LocalValue> arguments) throws Throwable {
         checkOpen();
         store.requireNew(id);
         if (defaultRuntime == null) throw new IllegalStateException("No default runtime for new executions");
         var pin = store.select(defaultRuntime);
         var moduleId = store.installModule(module);
-        var response = step(pin, moduleId, id, StepRequest.newBuilder().setStart(id).setNowMillis(nowMillis).build());
+        var response = step(pin, moduleId, id, StepRequest.newBuilder().setStart(id)
+                .addAllArguments(arguments).setNowMillis(nowMillis).build());
         return save(id, pin, pin, moduleId, response);
     }
 

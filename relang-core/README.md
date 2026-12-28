@@ -45,6 +45,25 @@ bin=./relang-core/build/install/relang-core/bin/relang-core
 
 Run `"$bin"` without a file for the REPL. See the [CLI reference](../relang-docs/topics/reference-cli.md).
 
+### Module arguments
+
+Pass a positional JSON array to `--args`. For [the orders module](../README.md#run-a-named-function),
+run `"$bin" --entry orders.total --args '[4]' orders.relang`. Integers such as `4`
+supply `Int` and decimals such as `4.0` supply `Float`. Use JSON strings and booleans
+directly, nested arrays for lists and `null` for `none`. Use these object shapes for
+named records and values that need a type tag.
+
+| ReLang value | JSON argument | Encoding |
+| --- | --- | --- |
+| Named record | `{"$type":"Box","field":3}` | Record name and declared fields |
+| Product | `{"$type":"$product","value":[1,"two"]}` | Array of components in order |
+| Unit | `{"$type":"$unit"}` | No value field |
+| Duration | `{"$type":"$duration","value":1500}` | Integer milliseconds |
+| Timestamp | `{"$type":"$timestamp","value":1700000000000}` | Integer milliseconds since the Unix epoch |
+| Bytes | `{"$type":"$bytes","value":"AQI="}` | Base64 string |
+| Failure | `{"$type":"$failure","value":"unavailable"}` | Message string |
+| Json | `{"$type":"$json","value":"[1,2]"}` | JSON text in a string |
+
 ### Local bindings across a checkpoint
 
 Use `var` for a local that receives a new value and `let` for a fixed
@@ -104,7 +123,14 @@ first + second;
 // After B=20, A=10: 30
 ```
 
-Compile once with `StepProgram.compile(source)` and save the returned `.rbc` bytes. Load them with
+For a module, use `StepProgram.compileModule("orders", source, "orders.total")`.
+The compiled bytecode identifies the selected function. With `ReLang-step/4`, supply
+positional `LocalValue` arguments in `StepRequest.arguments` (field 6) on start only.
+Use a long value for `Int` and a double value for `Float`. The host checks the
+signature and arguments before running defaults or producing commands. Subsequent
+requests carry the returned state and omit the arguments.
+
+For a script, compile once with `StepProgram.compile(source)` and save the returned `.rbc` bytes. Load them with
 `var program = StepProgram.load(bytes)`. The JVM and [native library](../relang-native/README.md#shared-library)
 both accept a serialized [StepRequest](src/main/proto/step.proto) and return a serialized `StepResponse`.
 Java also accepts the generated messages directly.

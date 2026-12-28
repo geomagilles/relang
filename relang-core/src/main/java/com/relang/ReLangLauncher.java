@@ -2,6 +2,7 @@ package com.relang;
 
 import com.relang.launcher.ExitCodes;
 import com.relang.launcher.FileRunner;
+import com.relang.launcher.LaunchOptions;
 import com.relang.launcher.Repl;
 
 /**
@@ -23,101 +24,33 @@ public class ReLangLauncher {
     public static final int EX_TEMPFAIL = ExitCodes.SUSPENDED;
 
     public static void main(String[] args) {
-        var parsed = parseArgs(args);
-        if (parsed == null) {
-            return; // Help was printed
-        }
-
-        if (parsed.filePath != null) {
-            var config = new FileRunner.Config(
-                    parsed.filePath,
-                    parsed.inspect,
-                    parsed.inspectPort,
-                    parsed.stateIn,
-                    parsed.stateOut,
-                    parsed.stateFormat
-            );
-            System.exit(FileRunner.run(config));
-        } else {
-            Repl.run();
-        }
-    }
-
-    private record ParsedArgs(
-            boolean inspect,
-            int inspectPort,
-            String filePath,
-            String stateIn,
-            String stateOut,
-            String stateFormat
-    ) {}
-
-    private static ParsedArgs parseArgs(String[] args) {
-        boolean inspect = false;
-        int inspectPort = 4711;
-        String filePath = null;
-        String stateIn = null;
-        String stateOut = null;
-        String stateFormat = "json";
-
-        for (int i = 0; i < args.length; i++) {
-            switch (args[i]) {
-                case "--inspect" -> inspect = true;
-                case "--inspect.port" -> {
-                    if (i + 1 == args.length) {
-                        System.err.println("Missing port for --inspect.port");
-                        System.exit(ExitCodes.ERROR);
-                    }
-                    var port = args[++i];
-                    try {
-                        inspectPort = Integer.parseInt(port);
-                    } catch (NumberFormatException e) {
-                        System.err.println("Invalid port for --inspect.port: " + port);
-                        System.exit(ExitCodes.ERROR);
-                    }
-                }
-                case "--state-in" -> {
-                    if (i + 1 < args.length) stateIn = args[++i];
-                }
-                case "--state-out" -> {
-                    if (i + 1 < args.length) stateOut = args[++i];
-                }
-                case "--state-format" -> {
-                    if (i + 1 < args.length) {
-                        stateFormat = args[++i];
-                        if (!stateFormat.equals("json") && !stateFormat.equals("protobuf")) {
-                            System.err.println("Invalid state format: " + stateFormat);
-                            System.err.println("Valid formats: json, protobuf");
-                            System.exit(ExitCodes.ERROR);
-                        }
-                    }
-                }
-                case "--help", "-h" -> {
-                    printHelp();
-                    return null;
-                }
-                default -> {
-                    if (args[i].startsWith("-")) {
-                        System.err.println("Unknown option: " + args[i]);
-                        System.err.println("LSP is now started via the relang-lsp module.");
-                        System.exit(ExitCodes.ERROR);
-                    } else {
-                        filePath = args[i];
-                    }
-                }
+        try {
+            var config = LaunchOptions.parse(args, false);
+            if (config == null) {
+                printHelp();
+                return;
             }
+            if (config.filePath() == null) {
+                Repl.run();
+            } else {
+                System.exit(FileRunner.run(config));
+            }
+        } catch (IllegalArgumentException e) {
+            System.err.println(e.getMessage());
+            System.exit(ExitCodes.ERROR);
         }
-
-        return new ParsedArgs(inspect, inspectPort, filePath, stateIn, stateOut, stateFormat);
     }
 
     private static void printHelp() {
         System.out.println("""
                 ReLang - A resumable programming language
 
-                Usage: relang [options] [file.re]
+                Usage: relang [options] [file.re | file.relang]
 
                 Options:
+                  --root <dir>          Module root (default: source directory)
+                  --entry <name>        Qualified function (default: <module>.main)
+                  --args <json>         Module arguments as a JSON array (default: [])
                   --state-in <file>     Load execution state before running
                   --state-out <file>    Save state when checkpoint is hit
                   --state-format <fmt>  State format: json (default) | protobuf
@@ -131,6 +64,7 @@ public class ReLangLauncher {
                   75  Suspended at checkpoint (state saved)
 
                 Examples:
+                  relang --entry orders.total --args '[1,2.0]' orders.relang
                   relang program.re                          Run a file
                   relang program.re --state-out state.json   Run with checkpointing
                   relang program.re --state-in state.json    Resume from checkpoint
