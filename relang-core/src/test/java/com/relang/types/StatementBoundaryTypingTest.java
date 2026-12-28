@@ -47,6 +47,25 @@ class StatementBoundaryTypingTest {
     }
 
     @Test
+    void leadingMinusHintAppliesOnlyToInterruptedSubtraction() {
+        var hint = "End the previous line with `-` to continue a subtraction.";
+        for (var program : List.of("let z = (1\n-2); z", "[1\n-2]", "g(5 // comment\r\n  -2)")) {
+            var failure = assertThrows(ReLangSyntaxException.class,
+                    () -> ReLangTruffleParser.parseAntlr(source(program)));
+            var first = failure.getErrors().getFirst();
+            assertEquals("RL1001", first.code());
+            assertEquals("-", first.sourceSnippet());
+            assertEquals(2, first.line());
+            assertEquals(hint, first.help(), program);
+        }
+        for (var program : List.of("let\n-2", "fn f(n: Int\n-2) = n", "(1 -)", "[1\n, -]")) {
+            var failure = assertThrows(ReLangSyntaxException.class,
+                    () -> ReLangTruffleParser.parseAntlr(source(program)));
+            assertTrue(failure.getErrors().stream().noneMatch(error -> hint.equals(error.help())), program);
+        }
+    }
+
+    @Test
     void bareReturnNeverConsumesTheNextLine() {
         assertEquals("Unit", inferred("return"));
         assertEquals("Unit", inferred("return; 42"));
@@ -105,6 +124,18 @@ class StatementBoundaryTypingTest {
     }
 
     @Test
+    void untypedNestedListDiagnosticExplainsTheMissingElementType() {
+        var failure = assertThrows(ReLangTypeCheckException.class,
+                () -> ReLangTypeChecker.parseAndCheck(source("for r in [[1], []] { r }")));
+        var error = failure.getErrors().getFirst();
+        assertEquals("RL2001", error.code());
+        assertEquals("Cannot infer the element type for this loop because an empty list has no known element type",
+                error.message());
+        assertEquals("Declare the list before the loop with an explicit type such as `[Int]` or `[[Int]]`.", error.help());
+        assertEquals("Unit", inferred("let rows: [[Int]] = [[1], []]; for r in rows { r }"));
+    }
+
+    @Test
     void integerProofFollowsEachListProjectionThroughCallsAndBindings() {
         for (var program : List.of(
                 "fn xs(): [Int] = [1]; for n in xs() { n as Float }",
@@ -120,6 +151,8 @@ class StatementBoundaryTypingTest {
     @Test
     void integerProofConsumesFieldAndListProjectionsInOrder() {
         for (var program : List.of(
+                "type A { n: Int } type B { a: A } let b = B { a: A { n: 1 } }; b.a.n as Float",
+                "type B { n: Int } [B { n: 1 }].any { b -> b.n as Float > 0.5 }",
                 "type B { xs: [Int] } let b = B { xs: [1] }; for n in b.xs { n as Float }",
                 "fn xs(): [[Int]] = []; for row in xs() { for n in row { n as Float } }",
                 "type B { xs: [Int] } for b in [B { xs: [1] }] { for n in b.xs { n as Float } }")) {

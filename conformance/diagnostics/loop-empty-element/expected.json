@@ -1,0 +1,7 @@
+{
+  "diagnostic": "RL2001",
+  "at": "1:10",
+  "width": 9,
+  "message": "Cannot infer the element type for this loop because an empty list has no known element type",
+  "help": "Declare the list before the loop with an explicit type such as `[Int]` or `[[Int]]`."
+}

@@ -7,6 +7,7 @@ import org.antlr.v4.runtime.BaseErrorListener;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.LexerNoViableAltException;
+import org.antlr.v4.runtime.NoViableAltException;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.misc.Interval;
 import org.antlr.v4.runtime.RecognitionException;
@@ -53,6 +54,18 @@ public final class ReLangTruffleParser {
                         && !"<EOF>".equals(token.getText())
                         ? token.getText()
                         : null;
+                // Recovery can reinterpret a malformed declaration as an expression. Only hint
+                // on the first failure, after the parser has consumed a left operand.
+                if (errors.isEmpty() && "-".equals(sourceSnippet) && e instanceof NoViableAltException failure
+                        && failure.getCtx() instanceof ReLangParser.ExprContext expression
+                        && offendingSymbol instanceof Token minus
+                        && minus.getTokenIndex() > expression.start.getTokenIndex()
+                        && parser.getTokenStream().get(minus.getTokenIndex() - 1).getLine() < line) {
+                    errors.add(new SyntaxError(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, line, charPositionInLine,
+                            "A minus at the start of a line cannot continue a subtraction.", sourceSnippet,
+                            "End the previous line with `-` to continue a subtraction."));
+                    return;
+                }
                 var translated = SyntaxDiagnosticTranslator.translate(msg, sourceSnippet);
                 if (e instanceof LexerNoViableAltException failure) {
                     int start = failure.getStartIndex();

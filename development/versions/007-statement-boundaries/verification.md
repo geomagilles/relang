@@ -56,3 +56,25 @@ before and after verification.
   checkpoints. The runner also passed both event orders and restart checks.
 - No release was requested. Indexing and record destructuring remain
   separate increments. No specification edits or compatibility RFC required.
+
+## 2026-12-28 — Review of 998eef0
+
+- CLI probes confirmed that targeting a loop outside an `any` predicate
+  produces RL2017. StatementBoundaryTypingTest checks both control statements
+  and allows a loop inside the predicate. The reference and inventory now
+  spell out the boundary for `find`, `any` and `all`.
+- Field-chain and traversal-item conversions returned 1.0 and true.
+  The reference now describes both forms. The checker still requires a
+  proven integer and rejects unproven dynamic inputs.
+- Before the fix, parentheses, lists and call arguments all produced generic
+  syntax advice for a leading minus. The nested empty list example described
+  a nonempty outer list as empty.
+- Both new diagnostic tests failed before the patch. All 68 focused tests
+  passed after the fix, including controls for malformed declarations.
+  Independent follow-up reviews found no blockers. The two new CLI cases
+  check exact locations and help for RL1001 and RL2001 on both launchers.
+- `./gradlew --continue verifyAll verifyNative` passed in 9m42s with
+  1,723 standard and 46 native JUnit tests, no failures or skips.
+  Both launchers passed 131 cases. All 62 documentation tests passed.
+  The input digest with the same exclusions was
+  `5008c4716b428ccf9c653c4390def421630aaef3663595495cd004210141b3ac`.

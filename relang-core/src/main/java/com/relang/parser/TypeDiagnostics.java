@@ -321,8 +321,9 @@ final class TypeDiagnostics {
     }
 
     static Spec untypedLoopList() {
-        return new Spec(DiagnosticCodes.TYPE_MISMATCH, "Cannot infer the element type of an empty list in for",
-                "Declare a typed list first, for example `let xs: [Int] = []`.");
+        return new Spec(DiagnosticCodes.TYPE_MISMATCH,
+                "Cannot infer the element type for this loop because an empty list has no known element type",
+                "Declare the list before the loop with an explicit type such as `[Int]` or `[[Int]]`.");
     }
 
     static Spec invalidRangeBound(String label, ReLangType boundType) {

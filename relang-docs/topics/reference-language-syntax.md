@@ -32,10 +32,22 @@ In this script the last expression negates `2`.
 ```
 
 For subtraction across lines, put the minus after the left operand.
+This rule also applies inside parentheses, lists and call arguments.
+A leading minus starts another expression, so the following grouping
+produces a syntax error.
 
 ```relang
-7 -
-    2
+let difference = (7
+    -2);
+difference
+// Error: RL1001
+```
+
+Move the minus to the end of the first line.
+
+```relang
+(7 -
+    2)
 // Result: 5
 ```
 
@@ -240,9 +252,26 @@ Mixed arithmetic such as `5.0 / 2` continues to work.
 
 This build requires static proof that the operand of `as Float` is an `Int`.
 An unsupported target or an operand without that proof produces `RL2022`.
-The checker can follow a field
-from a record literal or a traversal item from a list of integers. It cannot yet
-prove a chain of field reads or a field of a traversal item.
+The checker can trace an integer through a chain of record fields.
+
+```relang
+type Item { quantity: Int }
+type Order { item: Item }
+let order = Order { item: Item { quantity: 3 } };
+order.item.quantity as Float
+// Result: 3.0
+```
+
+It can also trace the fields of list items in a `for` loop or a
+`find`, `any` or `all` predicate, including when a function supplies
+the list. It still needs static proof that the field holds an integer.
+
+```relang
+type Item { quantity: Int }
+fn items(): [Item] = [Item { quantity: 3 }]
+items().any { item -> item.quantity as Float > 2.5 }
+// Result: true
+```
 
 An `Int` annotation checks a dynamic reply at runtime. The conversion checker
 can still reject `n as Float` when the reply reaches `n` through a binding,
@@ -420,8 +449,31 @@ total
 A list loop evaluates its input once and visits each position in order.
 Each iteration gets a fresh immutable binding. A typed empty list skips the body.
 For example, declare `let xs: [Int] = [];` before using `for n in xs { n }`.
+If a nested list is empty, annotate the outer binding with the full
+nested type. The loop below visits both rows, including the empty one.
+
+```relang
+let rows: [[Int]] = [[1], []];
+var count = 0;
+for row in rows { count = count + 1 }
+count
+// Result: 2
+```
+
 Use `continue` to skip the rest of the current iteration or `break` to
-leave the innermost loop. Outside a loop, either statement produces `RL2017`.
+leave the innermost loop. Both produce `RL2017` outside a loop or
+when used inside a `find`, `any` or `all` predicate to reach an outer
+loop. This example attempts to break out of the loop from inside `any`.
+
+```relang
+for n in [1, 2] {
+    [1].any { if it == n { break; true } else { false } }
+}
+// Error: RL2017
+```
+
+Instead, test the result in the loop body with
+`if [1].any { it == n } { break }`.
 
 ```relang
 var sum = 0;
