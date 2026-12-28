@@ -1,11 +1,15 @@
 # Statement separators in v0.1
 
-Proposed amendment to [§10.1](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#101-statement-and-brace-boundaries)
+Proposed amendment to [§10.1](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#101-statement-and-brace-boundaries),
+[§10.2](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#102-strings-and-expressions)
 and [ReLangV01.g4](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/ReLangV01.g4).
 The canonical grammar at this revision allows adjacent statements and lacks a semicolon token.
-This proposal awaits a separate maintainer change.
+The implementation decision is to keep semicolons as separators through
+[059](../versions/059-source-migration/README.md#acceptance). Rejecting all
+semicolons during migration would invalidate this syntax. The canonical
+amendment still requires a separate maintainer change.
 
-## Proposed wording
+## Proposed §10.1 wording
 
 After parsing the longest permitted expression, require a line break or a single
 `;` between consecutive statements in the same statement list. Compare the last
@@ -16,6 +20,13 @@ value of the final expression. An empty statement is invalid.
 This rule leaves declaration boundaries, match arms and expression continuations
 unchanged. An `else` belongs to its `if`. The interpreter applies the same rule to
 consecutive statements in a script.
+
+## Proposed §10.2 wording
+
+Replace the requirement for a new line after `catch return` with the following rule.
+
+`catch return` takes no value. Separate any following statement from it with
+a line break or `;`. This is a target rule for [028](../versions/028-catch-return/README.md).
 
 ## Proposed grammar
 
@@ -42,6 +53,8 @@ lambda      : '{' (lambdaParam (',' lambdaParam)* '->')?
 | `while false {}; 42` | Return 42 |
 | `1 -2` | One subtraction |
 | `1; -2` or a line break before `-2` | Two expressions |
+| `a catch return; b` or a line break before `b` | Two statements |
+| `a catch return b` | Reject at `b` |
 | `1;; 2` | Reject the empty statement |
 
 Check the same boundaries in handlers and lambdas. Retain the existing tests for

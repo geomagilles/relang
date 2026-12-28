@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-29 — Same-line statement separators
+
+- Separate consecutive statements with a newline or `;`, including after a
+  control block. Write `while ready { run() }; finish()`. A missing separator
+  reports `RL1002` at the second statement. This includes numeric prefixes
+  such as `1e` that leave an identifier. A trailing `;` preserves the result.
+
 ### 2026-12-28 — 012 Execution identity and host lifecycle
 
 - Read `self.id`, `self.createdAt` and the absent root `self.parentId`.
