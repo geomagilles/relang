@@ -484,14 +484,52 @@ class DurableWorkerTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void retainsReceiptWithoutSpeculativeWorkOnGuestError(String format) throws Exception {
+        var code = """
+                let h = request("pay", 7, 2, 10s);
+                let r: Int | Failure = await h;
+                let n = r!;
+                request("speculative", n, 1, 10s);
+                1 / (n - 7);
+                """;
+        var host = worker(code, format);
+        var waiting = host.run(null);
+        var id = waiting.state().getAwaitedHandleId();
+        var error = assertThrows(PolyglotException.class, () -> host.dispatch(id, DurableWorker.Request::argument));
+        assertTrue(error.getMessage().contains("RL3001"), error::getMessage);
+        var restarted = worker(code, format);
+        var saved = restarted.load();
+        assertEquals(waiting.revision().version() + 2, saved.revision().version());
+        assertEquals(waiting.state().toProto().getFramesList(), saved.state().toProto().getFramesList());
+        assertEquals(id, saved.state().getAwaitedHandleId());
+        var table = saved.state().getAwaitableTable();
+        assertFalse(table.blocked());
+        assertEquals(1, table.getAll().size());
+        assertEquals(7L, table.get(id).getResult());
+        var attempt = table.get(id).operation().attempts().getLast();
+        assertEquals(Operation.Outcome.CONFIRMED, attempt.outcome());
+        assertEquals("provider response", attempt.evidence());
+        restarted.acknowledge(id, req -> fail("resent"));
+        var replay = assertThrows(PolyglotException.class, () -> restarted.run(saved));
+        assertEquals(error.getMessage(), replay.getMessage());
+        assertEquals(saved.revision(), restarted.load().revision());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void deliversSurvivingWorkWithoutReopeningTheOwner(String format) throws Exception {
-        var host = worker("request(\"echo\", 7, 1, 1s); 42", format);
+        var host = worker("request(\"x\", 1, 2, 1s); request(\"echo\", 7, 1, 1s); 42", format);
         var closed = host.run(null);
         assertEquals(42L, closed.state().terminalResult());
-        var id = closed.state().getAwaitableTable().getAll().keySet().iterator().next();
+        var ids = List.copyOf(closed.state().getAwaitableTable().getAll().keySet());
+        var lost = ids.getFirst();
+        assertThrows(IOException.class, () -> host.dispatch(lost, req -> { throw new IOException("lost"); }));
+        assertThrows(IllegalStateException.class, () -> host.dispatch(lost, req -> fail("resent")));
+        var id = ids.getLast();
         var result = host.dispatch(id, DurableWorker.Request::argument);
         assertEquals(42L, result.state().terminalResult());
-        assertEquals(7L, host.load().state().getAwaitableTable().get(id).getResult());
+        var table = host.load().state().getAwaitableTable();
+        assertTrue(table.get(lost).operation().uncertain());
+        assertEquals(7L, table.get(id).getResult());
         assertThrows(IllegalStateException.class, () -> host.dispatch(id, req -> fail("resent")));
     }
 

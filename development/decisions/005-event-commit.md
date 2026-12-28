@@ -16,14 +16,24 @@ wait or terminal result. Registering a receive leaves buffered input queued
 for a later match. Managed workers use their existing checkpoint revision
 and writer guard. Retire the intermediate COMMIT lifecycle and its automatic
 suspension sites. JSON and protobuf worker field layouts stay unchanged.
+A guest error after a verified receipt preserves that receipt and the previous
+continuation for diagnosis without publishing speculative guest work.
+After successful closure, an uncertain request blocks its own dispatch.
+Other eligible requests may still run.
 
 [StepState](../../relang-core/src/main/proto/step.proto) adds repeated
 StepOperation at field 6 and int64 resolution_count at 7. Each record stores
 the Dispatch (1), zero-based operation ordinal (2), UTC creation milliseconds
 (3), SHA-256 of the completed LocalValue or empty bytes while pending (4),
-resolution order or zero (5) and failure flag (6). Keep operations in creation
-order, even on closure. Retain the immutable owner result while recording late
-completions. This consumes space within the existing 16 MiB state limit.
+resolution order or zero (5), failure flag (6) and argument digest (7).
+Keep the argument until resolution. Then clear the argument and retain its
+SHA-256 in field 7. Both reply and argument digests use the checkpoint
+codec's protobuf encoding, including canonical NaNs. The runner keeps
+the full unacknowledged command separately and checks it against the digest.
+Keep operations in creation order, even on closure. Retain the immutable owner
+result while recording late completions. A long history of IDs and digests
+still counts toward the 16 MiB state limit. If this metadata alone reaches
+the limit, smaller replies cannot recover that execution. Plan bounded runs.
 Identical replies do nothing. Reject unknown IDs and conflicting replies.
 
 ## Reference store

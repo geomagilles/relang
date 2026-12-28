@@ -148,6 +148,39 @@ final class CheckJournal {
         System.out.println("Recovered A before B and published C once. Stale and foreign writes refused.");
     }
 
+    private static void sent(Path root, String library, boolean interrupted) throws Throwable {
+        var first = ReferenceRunner.run(0, root.toString(), ID, "start", PROGRAM.toString(), library);
+        var b = first.getCommands(1);
+        try (var host = new WorkflowRunner(root)) {
+            try {
+                check(host.publish(ID, b.getOperationId(), command -> {
+                    check(command.equals(b), command);
+                    if (interrupted) throw new IllegalStateException("Disconnected");
+                }), b);
+                check(!interrupted, "Missing interruption");
+            } catch (IllegalStateException failure) {
+                check(interrupted && failure.getMessage().equals("Disconnected"), failure);
+            }
+            host.complete(ID, echo(b), 1);
+            // Simulate process replacement after durable delivery but before acknowledgement.
+        }
+        try (var host = new WorkflowRunner(root)) {
+            for (var delivery : host.deliveries(ID)) {
+                if (delivery.publication() == Publication.SENT
+                        || delivery.publication() == Publication.SENDING && delivery.resolved()) {
+                    check(delivery.command().equals(b) && delivery.resolved(), delivery);
+                    host.acknowledge(ID, List.of(delivery.command()));
+                }
+            }
+            check(host.read(ID).response().getCommandsList().equals(List.of(first.getCommands(0))), ID);
+            check(!host.publish(ID, b.getOperationId(), ignored -> {
+                throw new AssertionError("Resent resolved command");
+            }), b);
+            var prior = host.read(ID);
+            check(host.complete(ID, echo(b), 2).equals(prior), "Duplicate changed compacted state");
+        }
+    }
+
     private static void lock(Path root) throws Throwable {
         try (var writer = new WorkflowRunner(root)) {
             try (var competing = new WorkflowRunner(root)) {
@@ -252,6 +285,8 @@ final class CheckJournal {
                     check(expected.getMessage().contains("already in use"), expected);
                 }
             }
+            case "sent" -> sent(root, library, false);
+            case "uncertain" -> sent(root, library, true);
             case "lock" -> lock(root);
             case "reentrant" -> reentrant(root, library);
             case "early" -> early(root, library);

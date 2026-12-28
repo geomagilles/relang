@@ -18,7 +18,7 @@ case "${1:-benchmark}" in
         esac
         "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -cp "$classes:$cp" CheckReference "$first" "$incompatible/$library"
         journal=$(mktemp -d "$PWD/build/journal.XXXXXX")
-        for probe in lock reentrant retry early; do
+        for probe in lock reentrant retry early sent uncertain; do
             "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -cp "$classes:$cp" CheckJournal "$probe" "$journal/$probe" "$first"
         done
         for phase in before after restored; do

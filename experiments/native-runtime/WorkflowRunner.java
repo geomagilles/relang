@@ -145,7 +145,7 @@ public final class WorkflowRunner implements AutoCloseable {
     private void checkBinding(StepOperation operation, Completion completion) {
         var command = operation.getCommand();
         var value = completion.getValue();
-        if (DEFAULT_BINDINGS.equals(bindings) && command.getAction().equals("echo")
+        if (operation.getReplyDigest().isEmpty() && DEFAULT_BINDINGS.equals(bindings) && command.getAction().equals("echo")
                 && !value.hasFailure() && !value.hasFailureMessage()
                 && !value.equals(command.getArgument())) {
             throw new IllegalArgumentException("Invalid echo reply for " + command.getOperationId());
@@ -233,7 +233,11 @@ public final class WorkflowRunner implements AutoCloseable {
         var failed = state.hasResult() && (state.getResult().hasFailure() || state.getResult().hasFailureMessage());
         var eligible = !failed && !resolved && (status == Publication.UNSENT || status == Publication.SENDING)
                 && journal.getInboxList().stream().noneMatch(q -> q.getCompletion().getOperationId().equals(key));
-        return new Delivery(op.getCommand(), status, eligible, resolved);
+        var command = resolved && status != Publication.ACKNOWLEDGED && status != Publication.LOCAL
+                ? admitted.response().getCommandsList().stream()
+                        .filter(c -> c.getOperationId().equals(key)).findFirst().orElseThrow()
+                : op.getCommand();
+        return new Delivery(command, status, eligible, resolved);
     }
 
     /** The receiver must deduplicate by operation ID if the process dies inside publish. */
@@ -282,7 +286,7 @@ public final class WorkflowRunner implements AutoCloseable {
 
     private void checkJournal(Journal journal, StepResponse response) throws IOException {
         var keys = new java.util.HashSet<String>();
-        var outstanding = new java.util.ArrayList<Dispatch>();
+        int outstanding = 0;
         for (var op : response.getState().getOperationsList()) {
             var key = op.getCommand().getOperationId();
             keys.add(key);
@@ -292,13 +296,16 @@ public final class WorkflowRunner implements AutoCloseable {
                 throw new IOException("Invalid publication status");
             }
             if (publication != Publication.ACKNOWLEDGED && publication != Publication.LOCAL) {
-                outstanding.add(op.getCommand());
+                if (outstanding >= response.getCommandsCount()
+                        || !StepProgram.matchesCommand(op, response.getCommands(outstanding++))) {
+                    throw new IOException("Invalid committed command");
+                }
             }
         }
         if (journal.getRevision() <= 0 || journal.getWriter().isBlank()
                 || !journal.getUnknownFields().asMap().isEmpty()
                 || !keys.containsAll(journal.getPublicationMap().keySet())
-                || !outstanding.equals(response.getCommandsList())) {
+                || outstanding != response.getCommandsCount()) {
             throw new IOException("Invalid committed command batch");
         }
         for (var queued : journal.getInboxList()) {

@@ -72,11 +72,19 @@ with `--enable-native-access=ALL-UNNAMED`. For example, start a workflow with a 
 try (var runner = new WorkflowRunner(store)) {
     runner.setDefaultRuntime(library010);
     var started = runner.start("order-123", module, 1000);
-    var commands = runner.ready("order-123").response().getCommandsList();
-    for (var command : commands) {
-        // The sender deduplicates by operation ID and returns after durable delivery.
-        if (runner.publish("order-123", command.getOperationId(), sender)) {
-            runner.acknowledge("order-123", java.util.List.of(command));
+    // Repeat these loops on restart. The sender deduplicates by operation ID
+    // and returns only after durable delivery.
+    for (var delivery : runner.deliveries("order-123")) {
+        if (delivery.eligible()) {
+            runner.publish("order-123", delivery.command().getOperationId(), sender);
+        }
+    }
+    // Include sends that returned before a previous process stopped.
+    for (var delivery : runner.deliveries("order-123")) {
+        if (delivery.publication() == com.relang.proto.RunnerProtos.Publication.SENT
+                || delivery.publication() == com.relang.proto.RunnerProtos.Publication.SENDING
+                   && delivery.resolved()) {
+            runner.acknowledge("order-123", java.util.List.of(delivery.command()));
         }
     }
     runner.installRuntime(library011);
@@ -115,7 +123,9 @@ try (var runner = new WorkflowRunner(store)) {
   `deliveries(id)` for publication status, eligibility and resolution. A response
   can retain an ineligible command. Use `publish` to recheck immediately before a
   send. A crash during sending requires an idempotent retry. A recorded send
-  waits for acknowledgement. Pass the original commands to `acknowledge` after
+  waits for acknowledgement. A verified completion also confirms an
+  interrupted send, so acknowledge it without repeating the effect.
+  Pass the original commands to `acknowledge` after
   durable delivery. Local echo evaluation never records an external send.
 - Call `enqueue(id, completion, nowMillis)` to persist a reply without advancing.
   `processNext(id)` consumes the oldest queued reply and commits the resulting

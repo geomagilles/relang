@@ -349,7 +349,8 @@ class StepProgramTest {
         assertEquals(3, state.getOperationsCount());
         for (int i = 0; i < 3; i++) {
             var operation = state.getOperations(i);
-            assertEquals(List.of(a, b, c).get(i), operation.getCommand());
+            assertTrue(StepProgram.matchesCommand(operation, List.of(a, b, c).get(i)));
+            assertEquals(i != 0, operation.getCommand().hasArgument());
             assertEquals(i, operation.getOrdinal());
             assertEquals(i == 2 ? 456 : 123, operation.getCreatedAt());
         }
@@ -382,6 +383,18 @@ class StepProgramTest {
     }
 
     @Test
+    void earlyNaNReplySurvivesCheckpointAndCanonicalRetry() throws IOException {
+        var program = program("let a = pending(); let b = pending(); await a; await b;");
+        var first = program.step(START);
+        var b = first.getCommands(1).getOperationId();
+        var nan = LocalValue.newBuilder().setDoubleValue(Double.longBitsToDouble(0x7ff8000000000001L)).build();
+        var early = program.step(reply(first.getState(), b, nan));
+        program.validate(early.getState());
+        var canonical = LocalValue.newBuilder().setDoubleValue(Double.NaN).build();
+        assertEquals(early, program.step(reply(early.getState(), b, canonical)));
+    }
+
+    @Test
     void malformedEarlyReplyCannotPoisonTheNextCheckpoint() throws IOException {
         var program = program("let a = pending(); let b = pending(); await a; await b;");
         var first = program.step(START);
@@ -409,7 +422,8 @@ class StepProgramTest {
             var op = state.getOperations(0);
             for (var bad : List.of(op.toBuilder().setOrdinal(1),
                     op.toBuilder().setCommand(a.toBuilder().setOperationId("foreign")),
-                    op.toBuilder().setCommand(a.toBuilder().clearArgument()),
+                    op.toBuilder().setCommand(state.hasResult() ? a : a.toBuilder().clearArgument().build()),
+                    op.toBuilder().setArgumentDigest(state.hasResult() ? ByteString.EMPTY : StepProgram.replyDigest(number(1))),
                     op.toBuilder().setReplyDigest(ByteString.copyFromUtf8("bad")),
                     op.toBuilder().setResolutionOrder(42))) {
                 var invalid = state.toBuilder().setOperations(0, bad).build();
@@ -696,7 +710,8 @@ class StepProgramTest {
         assertEquals(0, late.getCommandsCount());
         assertEquals(1, late.getState().getOperationsCount());
         var operation = late.getState().getOperations(0);
-        assertEquals(done.getCommands(0), operation.getCommand());
+        assertTrue(StepProgram.matchesCommand(operation, done.getCommands(0)));
+        assertFalse(operation.getCommand().hasArgument());
         assertEquals(1, operation.getResolutionOrder());
         assertFalse(operation.getFailed());
         assertEquals(32, operation.getReplyDigest().size());
@@ -787,6 +802,41 @@ class StepProgramTest {
         var second = program.step(reply(first.getState(), first.getCommands(0).getOperationId(), yes));
         var done = program.step(reply(second.getState(), second.getCommands(0).getOperationId(), yes));
         assertEquals(yes, done.getState().getResult());
+    }
+
+    @Test
+    void resolvedPagesLeaveOnlyDigestEvidenceAcrossLargeDispatches() throws IOException {
+        var program = program("""
+                var n = 0;
+                let page = await dispatch("load", 0);
+                while (n < 256) { let r = await dispatch("put", page); n = n + 1; }
+                n;
+                """);
+        var load = program.step(START);
+        var page = bytes(64 * 1024);
+        var response = program.step(reply(load.getState(), load.getCommands(0).getOperationId(), page));
+        var firstPut = response.getCommands(0);
+        int largest = 0;
+        for (int i = 0; i < 256; i++) {
+            var command = response.getCommands(0);
+            assertEquals(page, command.getArgument());
+            largest = Math.max(largest, response.getState().getSerializedSize());
+            response = program.step(reply(response.getState(), command.getOperationId(), number(i)));
+        }
+        // One live page, one pending argument, and compact evidence for 256 operations.
+        assertTrue(largest < 3 * 64 * 1024);
+        var done = response.getState();
+        assertEquals(number(256), done.getResult());
+        assertEquals(257, done.getOperationsCount());
+        var compacted = done.getOperations(1);
+        assertFalse(compacted.getCommand().hasArgument());
+        assertEquals(StepProgram.replyDigest(page), compacted.getArgumentDigest());
+        assertTrue(StepProgram.matchesCommand(compacted, firstPut));
+        assertFalse(StepProgram.matchesCommand(compacted, firstPut.toBuilder().setArgument(number(0)).build()));
+        assertFalse(StepProgram.matchesCommand(compacted, firstPut.toBuilder().setAction("other").build()));
+        assertFalse(StepProgram.matchesCommand(compacted, compacted.getCommand()));
+        assertEquals(response, program.step(reply(done, firstPut.getOperationId(), number(0))));
+        assertRejected(REJECTED_COMPLETION, program, reply(done, firstPut.getOperationId(), number(1)));
     }
 
     @Test

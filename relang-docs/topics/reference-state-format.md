@@ -25,9 +25,10 @@ A runner using `StepProgram` or the native step library persists a Protobuf `Ste
 and the immutable `.rbc` module. A checkpoint in this state identifies the module by
 its digest. A step can also return commands, even when it reaches a final result.
 Commit the consumed event, returned state and full command batch together
-before dispatch. The operation table retains command arguments, creation order
-and reply digests even when a handle leaves the continuation. Its size grows
-with command history. A late reply can settle a pending operation after the
+before dispatch. The operation table retains creation order and pending
+arguments. After resolution it stores digests of the argument and reply.
+The outbox keeps the original command until acknowledgement. Even compact
+history grows with each operation and can exhaust the 16 MiB state limit. A late reply can settle a pending operation after the
 owner finishes. The terminal result remains fixed.
 
 The reference runner persists queued replies in arrival order. After a crash

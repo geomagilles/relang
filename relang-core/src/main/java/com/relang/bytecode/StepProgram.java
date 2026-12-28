@@ -293,15 +293,17 @@ public final class StepProgram {
                     || !operation.getUnknownFields().asMap().isEmpty() || !command.getUnknownFields().asMap().isEmpty()) {
                 throw new IllegalArgumentException("Invalid step operation");
             }
-            checkExternalValue(command.getArgument());
             previous = ordinal;
             var order = operation.getResolutionOrder();
             if (operation.getReplyDigest().isEmpty()) {
                 pending++;
-                if (order != 0 || operation.getFailed() || state.hasCheckpoint() && !live.containsKey(id)) {
+                checkExternalValue(command.getArgument());
+                if (order != 0 || operation.getFailed() || !operation.getArgumentDigest().isEmpty()
+                        || state.hasCheckpoint() && !live.containsKey(id)) {
                     throw new IllegalArgumentException("Invalid pending operation");
                 }
-            } else if (operation.getReplyDigest().size() != 32 || order <= 0
+            } else if (command.hasArgument() || operation.getArgumentDigest().size() != 32
+                    || operation.getReplyDigest().size() != 32 || order <= 0
                     || order > state.getResolutionCount() || !orders.add(order)) {
                 throw new IllegalArgumentException("Invalid operation resolution");
             }
@@ -378,12 +380,25 @@ public final class StepProgram {
         return response.build();
     }
 
-    /** LocalValue has no map fields. Its wire bytes preserve field order, numeric tags and nested values. */
+    /** Hash the same encoding as saved handles, including canonical NaNs in nested values. */
     public static ByteString replyDigest(LocalValue value) {
         try {
-            return ByteString.copyFrom(MessageDigest.getInstance("SHA-256").digest(value.toByteArray()));
+            var canonical = StateValueCodec.toProto(StateValueCodec.fromProto(value, null));
+            return ByteString.copyFrom(MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray()));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    /** Match a saved outbox command against a validated operation, even after its argument was compacted. */
+    public static boolean matchesCommand(StepOperation operation, Dispatch original) {
+        if (operation.getReplyDigest().isEmpty()) return operation.getCommand().equals(original);
+        if (!operation.getCommand().equals(original.toBuilder().clearArgument().build())) return false;
+        try {
+            checkExternalValue(original.getArgument());
+            return operation.getArgumentDigest().equals(replyDigest(original.getArgument()));
+        } catch (StepException invalid) {
+            return false;
         }
     }
 
@@ -418,7 +433,11 @@ public final class StepProgram {
                 throw new StepException(REJECTED_COMPLETION, "Conflicting completion");
             }
             var order = next.getResolutionCount() + 1;
-            next.setResolutionCount(order).setOperations(i, operation.toBuilder().setReplyDigest(digest)
+            var command = operation.getCommand();
+            next.setResolutionCount(order).setOperations(i, operation.toBuilder()
+                    .setArgumentDigest(replyDigest(command.getArgument()))
+                    .setCommand(command.toBuilder().clearArgument())
+                    .setReplyDigest(digest)
                     .setResolutionOrder(order).setFailed(value.hasFailure() || value.hasFailureMessage()));
             return true;
         }

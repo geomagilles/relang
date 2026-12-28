@@ -52,3 +52,22 @@ passed in 3m45s. All 146 JVM cases, 1,711 core, 18 compiler, 68 documentation
 and 46 LSP tests passed without JUnit skips. CheckJournal passed across
 processes. Independent rechecks found no outstanding implementation issue.
 Full local, native and hosted verification and RFC 005 approval remain open.
+
+## 2026-12-28 — Review of 5b0ad8c
+
+Reproduced a noncanonical NaN invalidating its own checkpoint and a 64 KiB
+page loop exceeding 16 MiB. Digesting the canonical value and compacting
+resolved arguments kept the 256-page regression below 192 KiB. Per-command
+metadata still grows. A failed guest continuation now preserves the verified
+receipt without speculative work. A completed owner can dispatch a second
+request independently of an uncertain first one. Both cases failed first
+and passed under JSON and protobuf.
+
+Independent review rechecked all five findings.
+`./gradlew --continue :relang-native:runnerTest :relang-core:test --tests '*.StepProgramTest' --tests '*.DurableWorkerTest' --tests '*.GoldenRecoveryTest'`
+passed in 2m15s with 188 JUnit tests and no skips. The additional interrupted
+send case failed with the original SENT-only acknowledgement loop. Recompiled
+runner tests with javac and ran CheckJournal sent and uncertain against the
+same native library. Both passed on input
+`9a3c099dee818873fb06bd8aa495226d87451ac0acc12c5d1a957146dfd3bb8f`.
+Full qualification and RFC approval remain open.

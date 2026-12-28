@@ -1,6 +1,7 @@
 package com.relang.nodes;
 
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 
 import java.io.IOException;
@@ -182,7 +183,9 @@ public final class DurableWorker {
         var loaded = load();
         var handle = pending(loaded, id);
         var op = handle.operation();
-        if (loaded.state().getAwaitableTable().blocked()) throw new IllegalStateException("OutcomeUnknown");
+        if (!loaded.state().closed() && loaded.state().getAwaitableTable().blocked()) {
+            throw new IllegalStateException("OutcomeUnknown");
+        }
         if (handle.cancellationRequested()) throw new IllegalStateException("Cancellation requested");
         var attempt = op.begin(clock.getAsLong());
         var intent = transition(loaded, false, Boundary.BEFORE_INTENT, Boundary.AFTER_INTENT);
@@ -220,7 +223,20 @@ public final class DurableWorker {
         var handle = Objects.requireNonNull(loaded.state().getAwaitableTable().get(id));
         handle.operation().reconcile(attempt, CONFIRMED, receipt);
         handle.resolve(value);
-        return resolved(loaded, contextBuilder());
+        // Guest evaluation mutates both the saved frames and the operation table.
+        // Keep only the verified reply if the awakened continuation fails.
+        var receiptState = loaded.state().toProto();
+        try {
+            return resolved(loaded, contextBuilder());
+        } catch (PolyglotException error) {
+            if (!error.isGuestException()) throw error;
+            var restored = ResumableState.fromProto(receiptState);
+            restored.getAwaitableTable().manage(clock);
+            restored.advanceRevision(false);
+            store.commit(loaded.revision(), restored);
+            hook.accept(Boundary.AFTER_RESOLUTION);
+            throw error;
+        }
     }
 
     /** The provider must fence delayed and stale sends as well as prove absence of a prior effect. */
