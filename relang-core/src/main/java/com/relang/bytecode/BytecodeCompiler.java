@@ -392,6 +392,14 @@ final class BytecodeCompiler {
 
     private void emitValue(Value value) {
         switch (value) {
+            case ExecutionField field -> {
+                // Only the field value may enter a guest slot or continuation.
+                b.beginReadField();
+                b.emitLoadArgument(0);
+                b.emitLoadConstant(field.name());
+                b.emitLoadConstant(field.location());
+                b.endReadField();
+            }
             case Constant constant -> b.emitLoadConstant(constant.value());
             case Copy copy -> load(copy.value());
             case Binary binary -> {

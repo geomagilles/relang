@@ -6,6 +6,10 @@ import com.relang.module.ModuleLaunch;
 import com.relang.parser.ModuleSource;
 import com.relang.nodes.CheckpointStore;
 import com.relang.nodes.DurableWorker;
+import com.relang.nodes.StateValueCodec;
+import com.relang.proto.StepProtos.Continue;
+import com.relang.proto.StepProtos.Dispatch;
+import com.relang.proto.StepProtos.StepState;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.StepRequest;
@@ -27,6 +31,13 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DocumentationTest {
     @TempDir Path temp;
+    private final java.util.Set<String> traces = new java.util.HashSet<>();
+    private final java.util.concurrent.atomic.AtomicInteger executed = new java.util.concurrent.atomic.AtomicInteger();
+
+    @org.junit.jupiter.api.AfterEach
+    void reportCount() {
+        System.out.println("Executed " + executed.get() + " examples including " + traces);
+    }
 
     @TestFactory
     List<DynamicTest> examples() throws IOException {
@@ -40,6 +51,8 @@ class DocumentationTest {
         collect(Path.of("../README.md"), tests);
         collect(Path.of("../relang-core/README.md"), tests);
         collect(Path.of("../relang-compiler/README.md"), tests);
+        assertTrue(traces.contains("topics/reference-state-format.md orders.notify"), "Missing lifecycle module example");
+        assertTrue(traces.contains("../relang-core/README.md script"), "Missing two-command example");
         return tests;
     }
 
@@ -53,7 +66,15 @@ class DocumentationTest {
             assertTrue(i < lines.size() && i > start, name + " empty or unclosed program");
             var source = String.join("\n", lines.subList(start, i));
             var expectation = lines.get(i - 1).strip();
-            tests.add(DynamicTest.dynamicTest(name, () -> verify(source, expectation)));
+            if (source.startsWith("// Step module: ")) {
+                traces.add(file.toString().replace('\\', '/') + " " + source.substring("// Step module: ".length()).split(" ", 2)[0]);
+            } else if (source.startsWith("// Step script\n")) {
+                traces.add(file.toString().replace('\\', '/') + " script");
+            }
+            tests.add(DynamicTest.dynamicTest(name, () -> {
+                verify(source, expectation);
+                executed.incrementAndGet();
+            }));
         }
     }
 
@@ -86,7 +107,67 @@ class DocumentationTest {
         return ModuleLaunch.prepare(bundle, entry, args);
     }
 
+    private static void trace(String source) throws IOException {
+        var header = source.lines().findFirst().orElseThrow();
+        var start = StepRequest.newBuilder().setStart("job-1");
+        byte[] bytes;
+        if (header.equals("// Step script")) {
+            bytes = StepProgram.compile(source);
+        } else {
+            var launch = header.substring("// Step module: ".length()).split(" ", 2);
+            var entry = launch[0];
+            bytes = StepProgram.compileModule(entry.substring(0, entry.lastIndexOf('.')), source, entry);
+            start.addAllArguments(ModuleLaunch.arguments(launch[1]).stream().map(StateValueCodec::toProto).toList());
+        }
+        var commands = new ArrayList<Dispatch>();
+        StepState state = null;
+        var lines = source.lines().dropWhile(line -> !line.startsWith("// Event: ")).toList();
+        assertFalse(lines.isEmpty(), "Missing event trace");
+        for (var line : lines) {
+            assertTrue(line.startsWith("// Event: "), line);
+            var event = line.substring("// Event: ".length()).split(" ", 3);
+            var request = state == null ? start : StepRequest.newBuilder().setState(state);
+            request.setNowMillis(Long.parseLong(event[0]));
+            if (state == null) {
+                assertEquals("start", event[1]);
+            } else if (event[1].equals("resume")) {
+                request.setResume(Continue.getDefaultInstance());
+            } else if (event[1].equals("cancel")) {
+                request.setCancel(Continue.getDefaultInstance());
+            } else {
+                var reply = event[1].split("=", 2);
+                var command = commands.get(Integer.parseInt(reply[0]));
+                request.setCompletion(Completion.newBuilder().setOperationId(command.getOperationId())
+                        .setValue(StateValueCodec.toProto(ModuleLaunch.arguments("[" + reply[1] + "]").getFirst())));
+            }
+            var response = StepProgram.load(bytes).step(request.build());
+            state = response.getState();
+            var trace = new ArrayList<String>();
+            for (var command : response.getCommandsList()) {
+                commands.add(command);
+                trace.add(command.getAction() + "(" + StateValueCodec.fromProto(command.getArgument(), null) + ")");
+            }
+            if (state.hasResult()) trace.add("result=" + StateValueCodec.fromProto(state.getResult(), null));
+            else if (state.hasCanceled()) trace.add("canceled");
+            else {
+                assertTrue(state.hasCheckpoint());
+                var checkpoint = state.getCheckpoint();
+                if (checkpoint.hasAwaitedHandleId()) {
+                    var awaited = checkpoint.getAwaitedHandleId();
+                    var command = commands.stream().filter(c -> c.getOperationId().equals(awaited)).findFirst().orElseThrow();
+                    trace.add("wait=" + commands.indexOf(command));
+                } else trace.add("checkpoint");
+            }
+            assertEquals(event[2], String.join(" ", trace), line);
+        }
+        assertTrue(state.hasResult() || state.hasCanceled(), "Incomplete trace");
+    }
+
     private void verify(String source, String expectation) throws IOException {
+        if (source.startsWith("// Step module: ") || source.startsWith("// Step script\n")) {
+            trace(source);
+            return;
+        }
         var program = program(source);
         var resumes = java.util.regex.Pattern.compile("// After (?:(\\d+) resumes|resume): (.*)").matcher(expectation);
         if (resumes.matches()) {
@@ -103,25 +184,6 @@ class DocumentationTest {
             }
             assertTrue(run.state().closed());
             assertEquals(resumes.group(2), String.valueOf(run.state().terminalResult()));
-        } else if (expectation.startsWith("// After B=20, A=10: ")) {
-            var stepProgram = StepProgram.load(StepProgram.compile(source));
-            var start = stepProgram.step(StepRequest.newBuilder().setStart("job-1").setNowMillis(123).build());
-            assertEquals(2, start.getCommandsCount());
-            var state = start.getState();
-            for (int i : List.of(1, 0)) {
-                assertTrue(state.hasCheckpoint());
-                var command = start.getCommands(i);
-                assertEquals("load", command.getAction());
-                assertEquals(i + 1, command.getArgument().getLongValue());
-                var reply = Completion.newBuilder().setOperationId(command.getOperationId())
-                        .setValue(LocalValue.newBuilder().setLongValue((i + 1) * 10L));
-                var step = stepProgram.step(StepRequest.newBuilder().setState(state)
-                        .setNowMillis(i == 1 ? 456 : 789).setCompletion(reply).build());
-                assertEquals(0, step.getCommandsCount());
-                state = step.getState();
-            }
-            assertTrue(state.hasResult());
-            assertEquals(expectation, "// After B=20, A=10: " + state.getResult().getLongValue());
         } else {
             try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
                 if (expectation.startsWith("// Error: ")) {

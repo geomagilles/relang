@@ -105,6 +105,10 @@ message SnapshotHeader {
   string lifecycle = 10;
   bytes continuation_hash = 11;
   optional string parent_execution_id = 12;
+  // Host-selected entry, checked against the exact module closure before admission.
+  optional string start_entry = 13;
+  optional string start_arguments = 14;
+  repeated string host_blockers = 15;
 }
 
 message OperationProto {

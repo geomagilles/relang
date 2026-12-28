@@ -36,7 +36,7 @@ public record CheckReference(Path store, String library) {
         return value;
     }
 
-    private StepResponse cli(String id, String... args) throws Exception {
+    private String output(String id, String... args) throws Exception {
         var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "--enable-native-access=ALL-UNNAMED", "-Drelang.nowMillis=0", "-cp", System.getProperty("java.class.path"),
                 "ReferenceRunner", store.toString(), id));
@@ -49,8 +49,12 @@ public record CheckReference(Path store, String library) {
             throw new AssertionError(command);
         }
         check(process.exitValue() == 0, command);
+        return Files.readString(output);
+    }
+
+    private StepResponse cli(String id, String... args) throws Exception {
         var builder = StepResponse.newBuilder();
-        TextFormat.getParser().merge(Files.readString(output), builder);
+        TextFormat.getParser().merge(output(id, args), builder);
         return builder.build();
     }
 
@@ -224,6 +228,108 @@ public record CheckReference(Path store, String library) {
         check(cli("paused", "resume").getState().getResult().getLongValue() == 9, "resume");
     }
 
+    private static Completion echo(com.relang.proto.StepProtos.Dispatch action) {
+        return Completion.newBuilder().setOperationId(action.getOperationId()).setValue(action.getArgument()).build();
+    }
+
+    private void lateBeforeAck() throws Throwable {
+        var id = "late-before-ack";
+        var started = start(id, "let a = dispatch(\"echo\", 1); let b = dispatch(\"echo\", 2); await a;");
+        var a = started.getCommands(0);
+        var b = started.getCommands(1);
+        var sent = new ArrayList<String>();
+        StepResponse done;
+        try (var host = new WorkflowRunner(store)) {
+            check(host.publish(id, a.getOperationId(), c -> sent.add(c.getOperationId())), a);
+            done = host.complete(id, echo(a), 12).response();
+            check(done.getState().getResult().getLongValue() == 1 && done.getCommandsCount() == 2, done);
+        }
+        try (var host = new WorkflowRunner(store)) {
+            var info = host.describe(id);
+            check(info.state().equals("Completed") && info.decisions().getFirst().id().equals(a.getOperationId())
+                    && info.outstanding().getFirst().id().equals(b.getOperationId()), info);
+            for (var command : List.of(a, b, b)) {
+                host.publish(id, command.getOperationId(), c -> sent.add(c.getOperationId()));
+            }
+            check(sent.equals(List.of(a.getOperationId(), b.getOperationId())), sent);
+            check(host.cancel(id, 13).response().equals(done), "Cancellation overwrote a success");
+        }
+    }
+
+    private void lifecycle() throws Throwable {
+        var id = "deferred";
+        var file = Files.writeString(store.resolve("notify.relang"),
+                "fn send(x: String): String { return await dispatch(\"echo\", x); }");
+        var created = cli(id, "create", file.toString(), library, store.toString(), "notify.send", "[\"secret\"]");
+        check(created.getState().hasStart() && created.getCommandsCount() == 0, created);
+        Files.delete(file);
+        try (var host = new WorkflowRunner(store)) {
+            check(host.describe(id).state().equals("Running"), id);
+            host.setBlockers(id, List.of("InvalidPolicy"));
+        }
+        var blocked = cli(id, "resume");
+        check(blocked.getState().hasStart() && blocked.getCommandsCount() == 0, blocked);
+        try (var host = new WorkflowRunner(store)) {
+            var info = host.describe(id);
+            check(info.state().equals("Suspended") && info.reasons().equals(List.of("InvalidPolicy"))
+                    && info.diagnostics().getFirst().contains("policy")
+                    && info.waitIds().isEmpty() && info.createdAt() == 0 && !info.codeVersion().isBlank(), info);
+            host.setBlockers(id, List.of());
+        }
+        var waiting = cli(id, "resume");
+        var command = waiting.getCommands(0);
+        check(command.getArgument().getStringValue().equals("secret") && cli(id, "resume").equals(waiting), waiting);
+        var json = output(id, "describe");
+        check(!json.contains("secret") && JSON.fromJson(json, WorkflowRunner.Description.class)
+                .waitIds().equals(List.of(command.getOperationId())), json);
+        try (var host = new WorkflowRunner(store)) {
+            host.enqueue(id, echo(command), 11);
+            host.setBlockers(id, List.of("ResourceLimit", "InvalidPolicy"));
+            check(host.describe(id).reasons().equals(List.of("ResourceLimit", "InvalidPolicy", "Wait")), id);
+            var suspended = host.read(id).response();
+            check(host.resume(id, 12).response().equals(suspended), id);
+        }
+        var canceled = cli(id, "cancel");
+        check(canceled.getState().hasCanceled() && cli(id, "cancel").equals(canceled), canceled);
+        var reconciled = cli(id, "next");
+        check(reconciled.getState().hasCanceled() && reconciled.getState().getOperations(0).getCancellationRequested()
+                && reconciled.getState().getOperations(0).getResolutionOrder() > 0, reconciled);
+        check(cli(id, "resume").equals(reconciled), reconciled);
+
+        var request = start("causes", "await dispatch(\"echo\", 1);").getCommands(0);
+        var cause = com.relang.nodes.ReLangFailure.create("ValueFailed", "child", null, 20,
+                java.util.Map.of("operation", "convert"));
+        var failure = com.relang.nodes.ReLangFailure.create("FunctionFailed", "causes", "first", 30,
+                java.util.Map.of("functionName", "privateName", "childExecutionId", "child", "cause", cause));
+        try (var host = new WorkflowRunner(store)) {
+            host.complete("causes", echo(request).toBuilder()
+                    .setValue(com.relang.nodes.StateValueCodec.toProto(failure)).build(), 31);
+        }
+        var failed = output("causes", "describe");
+        var info = JSON.fromJson(failed, WorkflowRunner.Description.class);
+        check(!failed.contains("privateName") && info.state().equals("Failed")
+                && info.causeIds().equals(com.relang.nodes.ExecutionDescription.causes(failure))
+                && info.causeIds().size() == 2, failed);
+
+        var held = start("held", "await dispatch(\"echo\", 7);").getCommands(0);
+        try (var host = new WorkflowRunner(store)) {
+            host.setBlockers("held", List.of("InvalidPolicy"));
+            check(host.publish("held", held.getOperationId(), c -> check(c.equals(held), c)), held);
+            host.enqueue("held", echo(held), 12);
+            check(ReferenceRunner.next(host, "held", null, 13).getState().hasCheckpoint(), "premature resume");
+            host.setBlockers("held", List.of());
+            check(host.processNext("held").response().getState().getResult().getLongValue() == 7, held);
+        }
+        var pending = start("stop", "await dispatch(\"echo\", 42);");
+        cli("stop", "cancel");
+        try (var host = new WorkflowRunner(store)) {
+            check(!host.publish("stop", pending.getCommands(0).getOperationId(), c -> {
+                throw new AssertionError("Sent after cancellation");
+            }), pending);
+            check(host.describe("stop").outstanding().getFirst().cancellationRequested(), pending);
+        }
+    }
+
     private void namedEntry() throws Throwable {
         var file = store.resolve("orders.relang");
         var prices = Files.writeString(store.resolve("prices.relang"), """
@@ -274,6 +380,8 @@ public record CheckReference(Path store, String library) {
         host.locatedDiagnostics();
         host.boundaries();
         host.namedEntry();
+        host.lifecycle();
+        host.lateBeforeAck();
         new CheckIdentity(host.store().resolve("identity"), host.library()).verify(args[1]);
         host.fixture("durability/nested", LocalValue.ValueCase.LONG_VALUE);
         host.fixture("durability/int-to-float", LocalValue.ValueCase.STRING_VALUE);

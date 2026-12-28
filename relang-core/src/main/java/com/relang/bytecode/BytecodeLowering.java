@@ -397,6 +397,8 @@ final class BytecodeLowering {
             case ExprCallContext call -> invoke(call, result);
             case ExprIfElseContext c -> branch(c.expr(), c.block(), result);
             case ExprConstructContext c -> construct(c, result);
+            case ExprFieldAccessContext f when checked.executionFields().contains(f) ->
+                    body.add(new ExecutionField(result, f.ID().getText(), location(f)));
             case ExprFieldAccessContext f -> body.add(new Field(result, expression(f.expr()), f.ID().getText(), location(f)));
             case ExprMatchSubjectContext m -> match(m, m.expr(), m.matchArm(), result);
             case ExprMatchSubjectlessContext m -> match(m, null, m.matchArm(), result);

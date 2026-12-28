@@ -30,6 +30,7 @@ record BytecodePlan(List<Function> functions) {
     sealed interface Value extends Op {
         Slot target();
     }
+    record ExecutionField(Slot target, String name, SourceSection location) implements Value {}
     record Constant(Slot target, Object value) implements Value {}
     record Copy(Slot target, Slot value) implements Value {}
     enum Operator {

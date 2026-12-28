@@ -156,6 +156,8 @@ final class ReLangDiagnosticsEngine {
             var name = switch (binding) {
                 case ReLangParser.StatementLetContext local -> local.ID().getSymbol();
                 case ReLangParser.ConstantContext constant -> constant.ID().getSymbol();
+                case ReLangParser.ExprFieldAccessContext field when checked.executionFields().contains(field) ->
+                        field.ID().getSymbol();
                 default -> null;
             };
             // The linker places the root first and qualifies top-level names internally.
@@ -165,8 +167,12 @@ final class ReLangDiagnosticsEngine {
             if (column < range.startColumn() || column >= range.endColumn()) continue;
             var contents = new JsonObject();
             contents.addProperty("kind", "plaintext");
-            var keyword = binding instanceof ReLangParser.ConstantContext ? "const" : binding.start.getText();
-            contents.addProperty("value", keyword + " " + identifier + ": " + entry.getValue().displayName());
+            var prefix = switch (binding) {
+                case ReLangParser.ConstantContext ignored -> "const ";
+                case ReLangParser.ExprFieldAccessContext ignored -> "self.";
+                default -> binding.start.getText() + " ";
+            };
+            contents.addProperty("value", prefix + identifier + ": " + entry.getValue().displayName());
             var hover = new JsonObject();
             hover.add("contents", contents);
             hover.add("range", LspDiagnosticMapper.toRange(range));

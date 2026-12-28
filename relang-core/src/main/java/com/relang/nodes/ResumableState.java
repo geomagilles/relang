@@ -24,6 +24,7 @@ import java.util.List;
 public class ResumableState implements Serializable {
     private static final long serialVersionUID = 4L;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
+    static final int SNAPSHOT_VERSION = 2;
     private static final String BACKEND = "bytecode";
     private static final String FRAME_LAYOUT = "named-sites-v2";
     public static final String DEFAULT_BINDINGS = "relang-builtins-v1";
@@ -66,7 +67,7 @@ public class ResumableState implements Serializable {
         return SnapshotCodec.checksum(builder.build());
     }
 
-    private static String codeVersion(String sourceDigest, String bindings) {
+    static String codeVersion(String sourceDigest, String bindings) {
         return computeSourceHash(RuntimeIdentity.VERSION + ":" + sourceDigest + ":" + bindings);
     }
 
@@ -78,18 +79,31 @@ public class ResumableState implements Serializable {
         var time = table.now();
         var lifecycle = terminal instanceof ReLangFailure ? "FAILED" : terminal != null ? "COMPLETED"
                 : awaitedHandleId == null ? "CHECKPOINT" : "WAITING";
-        var builder = previous == null ? SnapshotHeader.newBuilder().setSnapshotVersion(1)
+        var builder = previous == null ? SnapshotHeader.newBuilder().setSnapshotVersion(SNAPSHOT_VERSION)
                 .setBackend(BACKEND).setFrameLayout(FRAME_LAYOUT).setBindingVersion(bindings)
-                .setCodeVersion(codeVersion(sourceDigest, bindings)).setExecutionId(table.executionId()).setCreatedAt(time)
+                .setCodeVersion(codeVersion(sourceDigest, bindings)).setExecutionId(table.executionId()).setCreatedAt(table.createdAt())
                 : previous.toBuilder();
         header = builder.setCapturedAt(time).setStateVersion(Math.incrementExact(builder.getStateVersion()))
                 .setLifecycle(lifecycle).setContinuationHash(continuationHash()).build();
     }
 
+    void start(String sourceDigest, String entry, String arguments, String bindings, AwaitableTable table) {
+        capture(sourceDigest, bindings, null, table, null);
+        header = header.toBuilder().setLifecycle("RUNNING")
+                .setStartEntry(entry).setStartArguments(arguments).build();
+    }
+
+    public boolean starting() { return header.getLifecycle().equals("RUNNING"); }
+    public boolean hostBlocked() { return header.getHostBlockersCount() != 0; }
+
+    void hostBlockers(List<String> blockers) {
+        header = header.toBuilder().clearHostBlockers().addAllHostBlockers(blockers).build();
+    }
+
     void advanceRevision(boolean canceled) {
         var next = header.toBuilder().setStateVersion(Math.incrementExact(header.getStateVersion()))
                 .setCapturedAt(awaitableTable.now());
-        if (canceled) next.setLifecycle("CANCELED");
+        if (canceled) next.setLifecycle("CANCELED").clearHostBlockers();
         header = next.build();
     }
 
@@ -119,16 +133,27 @@ public class ResumableState implements Serializable {
     }
 
     private void requireSupportedVersion() {
-        require(header != null && header.getSnapshotVersion() == 1, "Unsupported snapshot version");
+        require(header != null && header.getSnapshotVersion() == SNAPSHOT_VERSION, "Unsupported snapshot version");
     }
 
     public void validate() {
         requireSupportedVersion();
         require(header.getStateVersion() > 0 && !header.getExecutionId().isBlank() && sourceHash != null
+                && header.getCreatedAt() == awaitableTable.createdAt()
                 && header.getExecutionId().equals(awaitableTable.executionId()), "Invalid execution identity");
         require(header.getContinuationHash().equals(continuationHash()), "Corrupt continuation");
+        require(header.hasStartEntry() == header.hasStartArguments()
+                && (!header.hasStartEntry() || !header.getStartEntry().isBlank() && !header.getStartArguments().isBlank()),
+                "Invalid root start record");
+        var blockers = new HashSet<String>();
+        for (var blocker : header.getHostBlockersList()) {
+            require(!closed() && blockers.add(blocker) && (blocker.equals("InvalidPolicy") || blocker.equals("ResourceLimit")),
+                    "Invalid suspension reason");
+        }
         var phase = header.getLifecycle();
         require(switch (phase) {
+            case "RUNNING" -> header.hasStartEntry() && awaitedHandleId == null && isEmpty()
+                    && awaitableTable.getAll().isEmpty() && !closed();
             case "WAITING" -> awaitedHandleId != null && awaitableTable.get(awaitedHandleId) != null && !isEmpty() && !closed();
             case "CHECKPOINT" -> awaitedHandleId == null && !isEmpty() && !closed();
             case "COMPLETED" -> isEmpty() && terminalResult != null && !(terminalResult instanceof ReLangFailure);
@@ -190,6 +215,7 @@ public class ResumableState implements Serializable {
         }
         if (awaitableTable == null) awaitableTable = new AwaitableTable();
         awaitableTable.executionId(header.getExecutionId());
+        awaitableTable.createdAt(header.getCreatedAt());
         validate();
         require(!checksum.isEmpty() && checksum.equals(toProto().getChecksum()), "Corrupt checkpoint checksum");
     }

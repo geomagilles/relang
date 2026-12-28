@@ -8,6 +8,7 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /** One parse tree and the final types of expressions, local bindings and function signatures. */
 public record CheckedSource(Source source, ReLangParser.SourceContext tree,
@@ -16,9 +17,11 @@ public record CheckedSource(Source source, ReLangParser.SourceContext tree,
                             Map<ReLangParser.ExprCallContext, FunctionSignature> callSignatures,
                             Map<ReLangParser.CallArgContext, Integer> argumentIndices,
                             Map<ReLangParser.ExprIdContext, ReLangParser.ExprContext> constantReads,
+                            Set<ReLangParser.ExprFieldAccessContext> executionFields,
                             List<ReLangDiagnostic> warnings) {
     public CheckedSource {
         warnings = List.copyOf(warnings);
+        executionFields = Set.copyOf(executionFields);
         constantReads = Map.copyOf(constantReads);
         templates = Map.copyOf(templates);
         callSignatures = Map.copyOf(callSignatures);

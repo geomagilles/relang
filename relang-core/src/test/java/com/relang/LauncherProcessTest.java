@@ -2,8 +2,15 @@ package com.relang;
 
 import com.relang.conformance.EventScenario;
 import com.relang.launcher.LaunchOptions;
+import com.relang.module.ModuleBundle;
+import com.relang.module.ModuleLaunch;
+import com.relang.nodes.CheckpointStore;
+import com.relang.nodes.DurableWorker;
+import com.relang.nodes.SuspendedResult;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import com.relang.proto.StepProtos.StepRequest;
+import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -13,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -61,6 +69,58 @@ class LauncherProcessTest {
             var args = new String[]{"--step", "request.pb", option, "protobuf"};
             assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(args, true), option);
         }
+    }
+
+    @Test
+    void inputOnlyResumeHonorsHostBlockers() throws Exception {
+        var file = Files.writeString(temp.resolve("blocked.re"), "checkpoint; 42");
+        var checkpoint = temp.resolve("blocked.pb");
+        var store = new CheckpointStore(checkpoint, "protobuf");
+        var worker = new DurableWorker(store, Source.newBuilder("relang", file.toFile()).build());
+        var id = worker.run(null).revision().executionId();
+        var blocked = worker.suspend(id, DurableWorker.HostBlocker.InvalidPolicy);
+        var log = launch(75, file, "--state-in", checkpoint.toString());
+        assertFalse(log.contains("Result:"), log);
+        assertEquals(blocked.revision(), store.read().revision());
+        worker.revalidatePolicy(id);
+        assertTrue(launch(0, file, "--state-in", checkpoint.toString()).contains("Result: 42"));
+    }
+
+    @Test
+    void polyglotResumeHonorsHostBlockers() throws Exception {
+        var store = new CheckpointStore(temp.resolve("blocked.json"), "json");
+        var source = Source.create("relang", "checkpoint; 42");
+        var worker = new DurableWorker(store, source);
+        var id = worker.run(null).revision().executionId();
+        worker.suspend(id, DurableWorker.HostBlocker.ResourceLimit);
+        try (var context = Context.newBuilder("relang").allowAllAccess(true).build()) {
+            var state = store.read().state();
+            var before = state.toProto();
+            context.getPolyglotBindings().putMember("resumeState", new SuspendedResult(state));
+            var value = context.eval(source);
+            assertTrue(value.isHostObject());
+            assertEquals(before, ((SuspendedResult) value.asHostObject()).state().toProto());
+        }
+    }
+
+    @Test
+    void inputOnlyResumeHandlesNamedStartWithoutFrames() throws Exception {
+        var file = Files.writeString(temp.resolve("orders.relang"), "fn main(x: String): String = self.id + x");
+        var checkpoint = temp.resolve("new.pb");
+        var store = new CheckpointStore(checkpoint, "protobuf");
+        var bundle = ModuleBundle.load(temp, file, Map.of());
+        var args = "[ \"-checked\" ]";
+        var id = DurableWorker.start(store, bundle, "orders.main", args, DurableWorker.HostBlocker.InvalidPolicy);
+        var options = new String[]{"--state-in", checkpoint.toString(), "--args", args};
+        assertFalse(launch(75, file, options).contains("Result:"));
+        var worker = DurableWorker.open(store, bundle);
+        var ready = worker.revalidatePolicy(id);
+        assertTrue(launch(0, file, options).contains("Result: " + id + "-checked"));
+        try (var context = Context.newBuilder("relang").allowAllAccess(true).build()) {
+            context.getPolyglotBindings().putMember("resumeState", new SuspendedResult(ready.state()));
+            assertEquals(id + "-checked", context.eval(ModuleLaunch.resumeSource(bundle, "orders.main", args)).asString());
+        }
+        assertEquals(ready.revision(), store.read().revision());
     }
 
     @Test

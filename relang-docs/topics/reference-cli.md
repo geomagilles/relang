@@ -88,8 +88,8 @@ relang --step request.pb conformance/events/queued/program.re > response.pb
 This implementation-specific mode uses [the step protocol](https://github.com/geomagilles/relang/blob/specs/relang-core/src/main/proto/step.proto).
 Supply a unique execution ID on start. Put module arguments in the start
 request. Keep the same source, selected entry and build across invocations.
-Each subsequent request carries the previous state and one completion or
-an explicit checkpoint resume. The host must commit the entire response
+Each subsequent request carries the previous state and one event. Resume a ready
+start or checkpoint, deliver a completion, set host blockers or cancel the owner. The host must commit the entire response
 before dispatching its commands. Use a fresh output path to preserve the
 previous commit if a request fails.
 

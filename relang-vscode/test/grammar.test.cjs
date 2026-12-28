@@ -40,6 +40,15 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect(entry, 'total', 'entity.name.function');
     expect('private const N = 1', 'private', 'keyword.declaration');
     expect('let constant = 1', 'constant', 'variable.other');
+    const self = fs.readFileSync(path.join(shared, 'test/self.re'), 'utf8').trim();
+    const selfTokens = tokenizer.tokenizeLine(self, INITIAL).tokens;
+    const scoped = scope => selfTokens.filter(t => t.scopes.includes(scope + '.relang'))
+        .map(t => self.slice(t.startIndex, t.endIndex));
+    assert.deepEqual(scoped('punctuation.accessor'), ['.', '.', '.', '.']);
+    assert.deepEqual(scoped('variable.other').filter(word => word === 'self'), Array(5).fill('self'));
+    for (const field of ['id', 'parentId', 'createdAt']) {
+        expect(self, field, 'variable.other');
+    }
     for (const identifier of ['const', 'private', 'import', 'export', 'from']) {
         expect('let ' + identifier + ' = 1', identifier, 'variable.other');
         expect('"$' + identifier + '"', identifier, 'variable.other');

@@ -69,10 +69,19 @@ public final class CheckpointStore {
         // Java rejects overlapping locks in the same VM rather than waiting on them.
         synchronized (CheckpointStore.class) {
             try (var channel = FileChannel.open(lock, CREATE, WRITE); var ignored = channel.lock()) {
-                var current = Files.notExists(file) ? null : read().revision();
+                var saved = Files.notExists(file) ? null : read();
+                var current = saved == null ? null : saved.revision();
                 if (!java.util.Objects.equals(current, expected) || expected != null &&
                         (!revision.executionId().equals(expected.executionId()) || revision.version() != expected.version() + 1)) {
                     throw new SnapshotException(next.header(), "Stale checkpoint writer");
+                }
+                // Late provider evidence may change the journal, never the committed outcome.
+                if (saved != null && saved.state().closed()) {
+                    var terminal = saved.state();
+                    if (!terminal.header().getLifecycle().equals(next.header().getLifecycle())
+                            || !StateValueCodec.toProto(terminal.terminalResult()).equals(StateValueCodec.toProto(next.terminalResult()))) {
+                        throw new SnapshotException(next.header(), "Execution already closed");
+                    }
                 }
                 var temp = Files.createTempFile(directory, ".relang-", ".tmp");
                 try {

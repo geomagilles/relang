@@ -75,7 +75,12 @@ library and compiled module together.
 | --- | --- |
 | Start | Assign a unique execution ID, supply the clock and pass positional `LocalValue` arguments |
 | Completion | Supply the latest state and one result or failure with its operation ID |
-| Resume | Continue from an explicit checkpoint without a blocked operation |
+| Resume | Run a ready start or checkpoint. A pending wait, host blocker or closed owner stays unchanged. |
+| Cancel | Close an active execution and persist pending cancellation requests together. |
+| Set blockers | Replace host blockers without entering workflow code. Clearing a resource limit requires profile migration, unavailable in this step host. |
+
+Set `defer_start` to persist a checked start before executing it. Initial
+`blockers` can include `InvalidPolicy` and `ResourceLimit`.
 
 A single response can contain multiple commands. Persist them with the new state before
 running effects. Use operation IDs as idempotency keys and serialize updates to each

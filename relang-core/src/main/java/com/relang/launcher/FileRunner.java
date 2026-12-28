@@ -154,7 +154,7 @@ public final class FileRunner {
                         System.out.println("Result: " + state.terminalResult());
                         return ExitCodes.OK;
                     }
-                    if (state.getAwaitableTable().blocked()) return ExitCodes.SUSPENDED;
+                    if (state.hostBlocked() || state.getAwaitableTable().blocked()) return ExitCodes.SUSPENDED;
                     context.getPolyglotBindings().putMember("resumeState", new SuspendedResult(state));
                 }
                 var result = context.eval(source);

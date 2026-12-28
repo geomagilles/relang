@@ -23,6 +23,7 @@ import com.relang.nodes.ReLangList;
 import com.relang.nodes.ReLangNone;
 import com.relang.nodes.ReLangProduct;
 import com.relang.nodes.ReLangRecord;
+import com.relang.nodes.ReLangTimestamp;
 import com.relang.nodes.ReLangTypeError;
 import com.relang.nodes.ReLangUnit;
 import com.relang.nodes.RuntimeDiagnostics;
@@ -176,6 +177,15 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     public static final class ReadField {
         @Specialization
         static Object run(Object receiver, String name, SourceSection location) {
+            if (receiver instanceof BytecodeProgram program) {
+                var execution = program.handles();
+                return switch (name) {
+                    case "id" -> execution.executionId();
+                    case "createdAt" -> new ReLangTimestamp(execution.createdAt());
+                    case "parentId" -> ReLangNone.SINGLETON; // Only root executions can start today.
+                    default -> throw new IllegalStateException("Unknown execution field " + name);
+                };
+            }
             if (receiver instanceof AwaitableHandle handle) {
                 try {
                     return handle.member(name);
@@ -297,7 +307,10 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
         }
 
         private static boolean comparable(Object left, Object right) {
-            return left instanceof String && right instanceof String
+            return left instanceof ReLangNone && (right instanceof ReLangNone || right instanceof String)
+                    || left instanceof String && right instanceof ReLangNone
+                    || left instanceof ReLangTimestamp && right instanceof ReLangTimestamp
+                    || left instanceof String && right instanceof String
                     || left instanceof Boolean && right instanceof Boolean
                     || left instanceof ReLangProduct && right instanceof ReLangProduct
                     || left instanceof ReLangRecord && right instanceof ReLangRecord;
