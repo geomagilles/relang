@@ -191,10 +191,14 @@ final class ReLangDiagnosticsEngine {
             if (name.endsWith(".relang")) {
                 try {
                     return module(source, root, buffers);
-                } catch (IOException | IllegalArgumentException invalidName) {
-                    // Keep parsing the document in module mode even if the filename is invalid.
+                } catch (IOException | IllegalArgumentException loadFailure) {
                     diagnostics.add(ReLangDiagnostic.error(DiagnosticCodes.TYPE_INVALID_DECLARATION,
-                            invalidName.getMessage(), SourceRange.point(1, 0)));
+                            loadFailure.getMessage(), SourceRange.point(1, 0)));
+                    // Scan with a valid placeholder name even when the file name is invalid.
+                    // Standalone analysis would reject every valid import and re-export.
+                    if (!ModuleLinker.dependencies("document", source.text()).isEmpty()) {
+                        return new Analysis(source, List.copyOf(diagnostics), null);
+                    }
                 }
             }
             var tree = ReLangTruffleParser.parseAntlr(Source.newBuilder("relang", source.text(), name).build());

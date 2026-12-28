@@ -28,7 +28,9 @@ Connecting an external LSP client there requires separate setup.
 - Module names are relative to the local workspace `rootUri` when the path under
   it forms a valid module name. For external files, invalid directory names or
   a missing workspace root, the server uses the file's parent as the source root.
-  An invalid filename still produces a diagnostic alongside source errors.
+  With no imports or re-exports, an invalid filename still produces a diagnostic
+  alongside source errors. If loading dependencies fails, fix the reported path
+  or duplicate file before checking the linked source.
   Hover over the declaration name in `const N = 3`
   to see `const N: Int`. The server checks declarations without launching an entry.
 - Use **Go to Definition** on module references, including imported aliases,

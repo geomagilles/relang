@@ -4,7 +4,7 @@
 
 - [001 — Typed function and signal compatibility](001-typed-function-and-signal-compatibility.md) (accepted 2026-12-28)
 - [002 — Named entry contracts](002-named-entry-contracts.md) (accepted 2026-12-28)
-- [003 — Linked module bundles](003-linked-module-bundles.md) (conditional approval, verification pending)
+- [003 — Linked module bundles](003-linked-module-bundles.md) (accepted 2026-12-28)
 
 Use a numbered `NNN-slug.md` for a consequential implementation decision. Record the date, status,
 affected increments, constraints, alternatives, decision, consequences and verification or rollback

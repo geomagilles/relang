@@ -50,6 +50,24 @@ class LinkedEntryTest {
     }
 
     @Test
+    void sourceOffsetsUseExactCharactersAcrossMixedLineEndings() throws Exception {
+        for (var prefix : java.util.List.of("import g from lib\r", "// 🍋\r\r\nimport g from lib\n")) {
+            var bundle = new ModuleBundle("main", Map.of(
+                    "main", prefix + "fn main(): Int { g() }",
+                    "lib", "// x\nfn g(): Int { checkpoint; 1 / 1 }"));
+            var bytes = StepProgram.compileModule(bundle, "main.main");
+            var point = ModuleFile.decode(bytes).program().points().values().stream()
+                    .filter(BytecodeCompiler.ResumePoint::checkpoint).findFirst().orElseThrow();
+            var section = point.site().location();
+            assertEquals("lib.relang", section.getSource().getName());
+            assertEquals(2, section.getStartLine());
+            assertEquals("checkpoint;", section.getCharacters().toString());
+            var next = advance(bytes, start("[]"));
+            assertEquals(1, StepProgram.load(bytes).step(next).getState().getResult().getLongValue());
+        }
+    }
+
+    @Test
     void privateHelpersKeepTheirOwnSitesAcrossReloads() throws Exception {
         var sources = new HashMap<>(Map.of("orders", ROOT, "left", LEFT, "right", RIGHT));
         var bundle = new ModuleBundle("orders", sources);

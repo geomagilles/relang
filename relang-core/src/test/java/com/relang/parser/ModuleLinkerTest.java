@@ -230,4 +230,26 @@ class ModuleLinkerTest {
                 "api", api, "shared", declarations), List.of());
         ModuleLinker.link("main", Map.of("main", "export * from shared", "shared", declarations), List.of());
     }
+
+    @Test
+    void blockBodiesAcceptNamespacedReturnTypesIncludingNestedPaths() {
+        var linked = ModuleLinker.link("main", Map.of(
+                "main", """
+                        import * as M from lib
+                        import * as P from proxy
+                        fn f(): M.T { M.make() }
+                        fn union(): Int | M.T { M.make() }
+                        fn handle(value: *M.T): *M.T { value }
+                        fn nested(): P.M.T { P.M.make() }
+                        fn main(): Int = f().n
+                        """,
+                "lib", "type T { n: Int }\nfn make() = T { n: 5 }",
+                "proxy", "export * as M from lib"), List.of());
+        var signatures = linked.checked().functions();
+        assertEquals("lib.T", signatures.get("main.f").returnType().displayName());
+        assertEquals("lib.T", signatures.get("main.nested").returnType().displayName());
+        assertEquals(signatures.get("main.handle").params().getFirst().type(),
+                signatures.get("main.handle").returnType());
+        assertInstanceOf(ReLangType.UnionType.class, signatures.get("main.union").returnType());
+    }
 }

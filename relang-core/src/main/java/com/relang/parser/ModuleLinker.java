@@ -37,7 +37,8 @@ public final class ModuleLinker {
 
     /** One coordinate space for the checker, with original line endings and no generated source. */
     public static final class Locations {
-        private final Map<String, Integer> starts = new LinkedHashMap<>();
+        private record Start(int line, int utf16Offset) {}
+        private final Map<String, Start> starts = new LinkedHashMap<>();
         private final TreeMap<Integer, String> modules = new TreeMap<>();
         private final Map<String, String> sources;
         private final Map<SourceRange, SourceRange> definitions = new LinkedHashMap<>();
@@ -50,15 +51,18 @@ public final class ModuleLinker {
             names.sort(String::compareTo);
             names.addFirst(root);
             int line = 1;
+            int utf16Offset = 0;
             for (var name : names) {
                 ModuleSource.validateName(name);
-                starts.put(name, line);
+                starts.put(name, new Start(line, utf16Offset));
+                utf16Offset += sources.get(name).length() + 1;
                 modules.put(line, name);
                 line += Math.toIntExact(sources.get(name).chars().filter(c -> c == '\n').count()) + 1;
             }
         }
 
-        public int firstLine(String module) { return starts.get(module); }
+        public int firstLine(String module) { return starts.get(module).line(); }
+        public int firstOffset(String module) { return starts.get(module).utf16Offset(); }
         public String module(int line) { return modules.floorEntry(line).getValue(); }
 
         public Location at(SourceRange range) {
@@ -171,7 +175,7 @@ public final class ModuleLinker {
     private final Map<String, Set<String>> sealedGroups = new HashMap<>();
     private final Set<String> resolving = new HashSet<>();
     private final Set<String> builtins;
-    private final Map<String, Integer> offsets = new HashMap<>();
+    private final Map<String, Integer> codePointOffsets = new HashMap<>();
 
     private ModuleLinker(String root, Map<String, String> sources, List<FunctionSignature> builtins) {
         this.locations = locations(root, sources);
@@ -180,7 +184,7 @@ public final class ModuleLinker {
         int offset = 0;
         for (var name : locations.starts.keySet()) {
             var file = sources.get(name);
-            offsets.put(name, offset);
+            codePointOffsets.put(name, offset);
             offset += file.codePointCount(0, file.length()) + 1;
             if (!name.equals(root)) merged.append('\n');
             merged.append(file);
@@ -409,12 +413,17 @@ public final class ModuleLinker {
             var tokens = new ArrayList<Token>();
             var all = new CommonTokenStream(lexer);
             all.fill();
-            int offset = embedded ? 0 : offsets.get(name);
+            int offset = embedded ? 0 : codePointOffsets.get(name);
             var origin = new Pair<TokenSource, CharStream>(lexer, embedded ? input : text);
+            boolean returnType = false;
             for (int i = 0; i < all.size(); i++) {
                 var first = all.get(i);
                 var last = first;
                 var spelling = first.getText();
+                // Only a function return annotation starts with “):”. Its following brace
+                // opens the function body, even when the last type atom is a namespace path.
+                if (spelling.equals(":") && i > 0 && all.get(i - 1).getText().equals(")")) returnType = true;
+                if (spelling.equals("{") || spelling.equals("=")) returnType = false;
                 var member = visible.get(spelling);
                 int position = first.getStartIndex() + (embedded ? interpolationOffset : offset);
                 if (first.getType() == ReLangParser.ID && !shadowed.contains(position)
@@ -424,7 +433,7 @@ public final class ModuleLinker {
                             && all.get(i + 1).getText().equals(".") && all.get(i + 2).getType() == ReLangParser.ID) {
                         // xs.any { it == 1 } needs a receiver while discovering local shadowing.
                         // A record constructor instead starts its body with a field label and colon.
-                        if (probing && i + 3 < all.size() && all.get(i + 3).getText().equals("{")
+                        if (probing && !returnType && i + 3 < all.size() && all.get(i + 3).getText().equals("{")
                                 && !(i + 5 < all.size() && all.get(i + 4).getType() == ReLangParser.ID
                                 && all.get(i + 5).getText().equals(":"))) {
                             possibleTraversal = true;

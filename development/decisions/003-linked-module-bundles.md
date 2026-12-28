@@ -1,6 +1,6 @@
 # 003 — Linked module bundles
 
-**2026-12-28 · Conditional maintainer approval, pending verification · [009](../versions/009-module-graph/README.md)**
+**2026-12-28 · Accepted after passing verification · [009](../versions/009-module-graph/README.md)**
 
 The [module rules at 2f7998c](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#53-modules)
 allow separate files with private names and re-exports. [002](002-named-entry-contracts.md)

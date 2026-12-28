@@ -647,8 +647,7 @@ final class BytecodeLowering {
         var section = ReLangTruffleParser.section(checked.source(), ctx);
         if (section == null || sites.locations == null) return section;
         var module = sites.locations.module(ctx.start.getLine());
-        var first = sites.locations.firstLine(module);
-        var offset = checked.source().getLineStartOffset(first);
+        var offset = sites.locations.firstOffset(module);
         return sites.files.get(module).createSection(section.getCharIndex() - offset, section.getCharLength());
     }
 
