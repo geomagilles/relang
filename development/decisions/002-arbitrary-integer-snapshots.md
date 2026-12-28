@@ -97,7 +97,7 @@ to the execution in the store and forbid implicit transcoding.
 |---|---|
 | B | Bit length of the absolute value of each language Int, zero for zero. Check both signs and each evaluated intermediate, including parse and cast results. |
 | N | UTF-8 bytes of each whole numeric token or supplied parse string before stripping signs, separators or zeros. Count exponent spelling once. Persisted Int bytes and profile fields are internal encodings, never new parse inputs. |
-| S | Entire uncompressed encoded snapshot in the pinned codec, including framing within the snapshot, header, checksum and embedded commands. For the step store count the whole persisted StepResponse including outbox. Exclude external delivery logs and host control records. |
+| S | Entire uncompressed encoded snapshot in the pinned codec, including framing within the snapshot, header, checksum and embedded commands. For the step store count the single StepResponse produced by this transition including its new commands. Exclude external delivery logs and host control records. |
 
 Use deterministic writers, compact UTF-8 JSON with fixed field order, sorted map keys
 and deterministic escaping, or deterministic Protobuf. Preflight or stream into a capped
@@ -131,26 +131,63 @@ Manifest {format:"ReLang-host/1", executionId:string, codeVersion:string,
           generation:count, revision:count, codec:"json"|"protobuf"|"step",
           profile:IntegerProfile, start:Ref, checkpoint:Ref?, lifecycle:string,
           cursor:count, inputs:[Input], ledger:[Entry], blockers:[Blocker],
-          archived:[Blocker]}
+          archived:[Blocker], runner:Runner?, outbox:[Command]}
+Runner   {format:"ReLang-runner/2", moduleSha256:string, original:Runtime, last:Runtime}
+Runtime  {abi:count, version:string, librarySha256:string}
+Command  {ordinal:count, operationId:string, body:Ref, acknowledgedAt:millis?}
 Ref      {size:count, sha256:string}
-Input    {ordinal:count, kind:"signal"|"reply"|"child", operationId:string?,
+Input    {ordinal:count, kind:"signal"|"reply"|"child"|"tick"|"resume",
+          acceptedAt:millis, operationId:string?,
           deliveryId:string, body:Ref, consumed:bool}
 Entry    {sequence:count, operationId:string, kind:"attempt"|"cancel"|"evidence"|"resolution",
           body:Ref}
 Blocker  {id:string, reason:"ResourceLimit"|"OutcomeUnknown"|"InvalidPolicy",
-          operationId:string?, deliveryId:string?, diagnostic:Diagnostic?}
+          operationId:string?, deliveryId:string?, diagnostic:Diagnostic?, policy:PolicyError?}
+PolicyError {family:string, operation:string, setting:string, location:string?}
 Diagnostic {kind:"bits"|"input"|"snapshot", bound:count, location:string?,
             disposition:"reject"|"retain"|"suspend"}
 ```
 
+For step executions require Runner inside the manifest from admission onward and
+forbid it elsewhere. This nested record replaces the standalone runner v1 file.
+Use lowercase hex digests of the complete module and library. Pin the original ABI,
+version and library identity before the first call. Initialize last to original and
+update it atomically on each committed runtime result. Select and verify archived
+artifacts under contract 10 before retry, including when checkpoint is null.
+The live manifest profile is authoritative. After authorized migration keep original
+start and input bytes as evidence. Rebuild requests from their original event, ID,
+arguments and clock with the successor profile and validated successor state.
+Rewrite profile copies in the migrated checkpoint and recompute framing and checksums.
+Never rewrite captured spawn profiles or historical commands.
+
 Use the §3.5 lifecycle names, including Suspended. A null checkpoint selects the
 durable start. The cursor is the next input ordinal. Keep original order and mark
 consumption individually. Require operation IDs on replies and child outcomes.
-Store original transport bytes for inputs and start, keyed to the execution build.
+Use canonical signed decimal int64 strings for milliseconds. Under the host lock
+assign an ordinal and acceptedAt to every event before evaluation, including while
+blocked. Persist each timer or action deadline tick with its firing time as acceptedAt
+and an empty body. Apply all operations due at that tick under the existing tie rules.
+Use the same empty body for explicit resume events. Retain the original transport
+bytes for other inputs and start, keyed to the execution build. Process events by
+ordinal, never by wall clock on recovery. Retry an interrupted event with its original
+time before any later workflow event, even after migration. Independent evidence
+and host cancellation can still commit. Before the first checkpoint retry the start
+first. Do not enqueue manual status queries against a blocked owner.
 Ledger entries are append-only in sequence order. Use deterministic AttemptProto
 for attempts and empty bytes for cancellation requests. Evidence holds original
 provider bytes and resolutions reference an input by ASCII ordinal. Persist evidence
 before recording a verified resolution. Refuse counter overflow without wrapping.
+
+For step executions atomically append each new Dispatch as a deterministic Protobuf
+blob reference in creation order to the manifest outbox with the successful checkpoint.
+Use increasing ordinals and unique operation IDs. Retain prior entries across checkpoint
+replacement. Never merge them into the next response. The outbox is authoritative
+for publication, even if a checkpoint still contains the original commands. Commit
+provider acknowledgment by setting acknowledgedAt once, separately from workflow
+completion. Recover unacknowledged entries with the original arguments and consult
+attempts, outcomes and cancellation before sending under §9.2. A missing acknowledgment
+alone never licenses a resend. Worker snapshots keep embedded intents, with an empty
+manifest outbox. Both routes use the external ledger.
 
 In v2 the manifest owns mutable host state outside S. Require empty snapshot signals
 and attempts and unset cancellation flags. Embedded revision and lifecycle describe
@@ -164,7 +201,10 @@ against S when evaluated. Provision and bound external storage separately.
 
 Expose all active blockers via `describe`, keyed by stable distinct IDs. Require a
 diagnostic for each resource blocker, with its original bound and available field
-path or source span. Link retained inputs by operation and delivery ID. Revalidate
+path or source span. Require only policy for InvalidPolicy, including family,
+operation name, offending setting and available location even before ID allocation.
+Require only diagnostic for ResourceLimit and neither for OutcomeUnknown, which
+requires an operation ID. Return this detail on describe and blocked resume. Link retained inputs by operation and delivery ID. Revalidate
 each independently. Clear resource blockers only through sufficient explicit migration,
 uncertainty only under §9.2 and invalid policy through manual revalidation. Resume
 only after all clear and the wait is satisfied. On closure archive diagnostics as
@@ -209,15 +249,21 @@ tag `ReLang-step/4/truffle-25.6.5.1`, runner tag `ReLang-runner/2` and native AB
 Require an exact handshake before decoding. Frame each new StepRequest and StepResponse
 with ASCII `RLS2`, a four-byte unsigned big-endian payload length and exactly that many
 Protobuf bytes. Require IntegerProfile on StepRequest field 6 and StepState field 6,
-including terminal state. Match stored, requested and returned profiles. Count the
+including terminal state. Add empty message Tick as StepRequest event field 7,
+using now_millis for the recorded firing time. Preserve ordinary resume as field 4.
+Match stored, requested and returned profiles. Count the
 eight framing bytes in S for successful snapshots.
+
+For InvalidPolicy use exclusive StepResponse field 4 (PolicyError message with
+string fields 1–4 in manifest order, location optional). Return its framed length
+and store the policy blocker with no state change or commands.
 
 Add `ResourceDiagnostic resource_limit = 3` to StepResponse. A successful response
 requires state and forbids this field. A quota response requires this field alone,
 without state or commands. Reject any other combination. Encode Diagnostic as four
 Protobuf fields in the listed order (string kind = 1, uint64 bound = 2, optional
 string location = 3, string disposition = 4). ABI 2 returns the positive framed
-length for either response. Reserve a separate diagnostic buffer outside S and
+length for each response. Reserve a separate diagnostic buffer outside S and
 support retrieval of a buffered response without repeating evaluation. Map the
 same alternatives to the JVM step API. The runner rejects unadmitted starts or
 signals on `reject`, retains oversized correlated outcomes on `retain` and commits
@@ -263,8 +309,8 @@ On 2026-12-28 at baseline `6d438f1`, the following command passed 132 tests
 ```
 
 Run `python3 -B development/decisions/002_snapshot_examples.py` from the root.
-The five [executable examples](002_snapshot_examples.py) passed. They check payload
-vectors, overlapping blockers, spawn inheritance, step response alternatives, a model of bidirectional refusal and fresh processes reading the two sides
+The six [executable examples](002_snapshot_examples.py) passed. They check payload
+vectors, overlapping blockers, spawn inheritance, event order, outbox retention, step response alternatives, a model of bidirectional refusal and fresh processes reading the two sides
 of a file replacement for JSON and Protobuf operands. They simulate crash boundaries
 with a fixed delivery record. They do not exercise production v2 codecs, dispatch,
 power loss or real migration.
@@ -289,6 +335,13 @@ Before accepting the implementation, attach passing results by revision for thes
   and an independent unknown outcome. Raise only the magnitude limit and verify the
   other two blockers survive restart. Exercise all three diagnostic dispositions and
   mixed invalid responses through the runner and JVM step API.
+- Block a step start before any checkpoint. Restart, reject a substituted library or
+  module, migrate from 64 to 128 and retry the original event under the new bound.
+  Restore an invalid deadline policy diagnostic without an operation ID.
+- Force S exhaustion on the first of a tick and a reply in both orders. Restart and
+  migrate. Preserve the original timer winner and deadline decisions. Commit A and B,
+  then a response exactly at S after A resolves with B unpublished. Crash before
+  publication and after acknowledgment. Verify B's original payload and one publication.
 - Restore both time endpoints, refuse invalid stored times and verify strict overflow.
   Check computed 0.1 against provider decimal 0.1, insertion of restored infinity and
   optional record cast failure for `1.00000000000000001` into an Int before and after restart.

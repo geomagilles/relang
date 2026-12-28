@@ -88,6 +88,24 @@ class Examples(unittest.TestCase):
         restored["lifecycle"] = "Canceled"
         self.assertEqual(len(checkpoint), budget)
 
+    def test_recovery_records(self):
+        for first, second in [("tick", "reply"), ("reply", "tick")]:
+            host = dict(runner=dict(moduleSha256="a" * 64, original="runtime2"),
+                        checkpoint=None, start=dict(bits=64, clock=17),
+                        profile=dict(bits=128), inputs=[first, second],
+                        policy=dict(setting="deadline"), outbox=[])
+            restored = json.loads(json.dumps(host))
+            request = {**restored["start"], **restored["profile"]}
+            self.assertEqual(request, dict(bits=128, clock=17))
+            self.assertEqual(restored["runner"], host["runner"])
+            self.assertEqual(restored["policy"]["setting"], "deadline")
+            self.assertEqual(restored["inputs"][0], first)
+            restored["outbox"].append(dict(operationId="B", body="arg", acknowledgedAt=None))
+            restored["checkpoint"] = "next"
+            command = json.loads(json.dumps(restored))["outbox"][0]
+            self.assertEqual(command["body"], "arg")
+            self.assertIsNone(command["acknowledgedAt"])
+
     def test_wire(self):
         for n, expected in [(LIMIT, "008000000000000000"),
                             (-LIMIT - 1, "ff7fffffffffffffff"),
