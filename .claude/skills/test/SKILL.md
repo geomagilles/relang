@@ -18,7 +18,7 @@ Check results, diagnostic ranges and relevant restart or event traces against th
 Use the working revision for these checks. No archived build is needed for routine regression tests.
 Probe adjacent uses of the same code path, including typed uses of inferred values and restoration
 where applicable. Run the smallest affected suite during fixes and `verifyFast` for changes across
-components. Leave the full delivery suites to the integrated batch.
+components. Leave the full delivery suites to the reviewed final candidate.
 
 ## ReLang Tests (JUnit 5)
 

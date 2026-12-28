@@ -32,8 +32,11 @@ Use the requested scope, defaulting to full for repository-wide verification. In
 
 Inspect task outcomes and test reports for exclusions, skips, disabled tests, empty suites and missing prerequisites. Distinguish reused outputs from fresh runs. Check evidence matches the working revision, including local changes. Continue independent checks after failures.
 
-For a delivery batch, use focused or fast verification while the inputs are changing. Run required
-full suites on the integrated candidate. Before reusing local evidence, check that the suite's source,
+During `$deliver`, use focused checks for intermediate fixes and fast checks for integration.
+Reserve one local `verifyAll` pass for the reviewed candidate before merge or handoff.
+A later change to standard suite inputs requires a new full pass on the revised candidate.
+Rerun native qualification when applicable native inputs change. Explicit verification
+requests retain their requested scope. Before reusing local evidence, check that the suite's source,
 fixtures, build configuration, artifacts, toolchain and environment still match. Record the comparison
 and rerun if it cannot be established. For example, an editor-only test edit can retain applicable
 native results when native inputs match. A previous hosted check cannot qualify a new PR head.

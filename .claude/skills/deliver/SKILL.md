@@ -15,12 +15,12 @@ Environment setup or verification alone never authorizes delivery.
 
 `$deliver next` resumes eligible work or selects the next roadmap entry. `$deliver 001`
 targets that ID. A unique planned name also works. Keep the same ID through retries.
-Stay with its PR through the review loop below. Never merge, release, start another
-increment or run baseline as part of delivery.
+Stay with its PR through the review loop below. Stop before merge unless the user explicitly authorizes it.
+Do not release or run baseline as a side effect of delivery.
 
 For an explicit range such as `$deliver 005 to 012`, run single-increment deliveries
 in roadmap order. Continue to the next requested ID only after the preceding delivery
-has cleared review and a maintainer has integrated its prerequisites into the target.
+has cleared review and verification and its merge into the target is confirmed.
 While waiting, prepare acceptance cases and scope questions for the remaining IDs
 without implementing them or changing their status.
 
@@ -92,29 +92,20 @@ until each reports. Cover these five perspectives in parallel or successive wave
 
 Request reproducible findings with severity, location and impact. Investigate every
 finding, correct confirmed defects and repeat affected independent reviews. Run focused
-checks during fixes. Review one integrated candidate per batch before running the full suites.
+checks during fixes. Review the combined changes before each push.
 Record rejected findings with evidence. P0 (unsafe or unusable behavior) and P1 (incorrect
 behavior or missing required evidence) must be cleared. Report unavailable independent
 review as an open step. Never weaken the acceptance criteria to close a finding.
 
-## Verify and publish
+## Publish for review
 
-1. Use `$compliance <ID>` read-only and `$verify full` on the integrated candidate.
-   Standard delivery uses `verifyAll`. Record any separate native run by revision.
-   Include its working changes. Record the environment, tested revision and results
-   separately from GitHub Actions. A successful run on the base cannot certify a feature.
-   Apply the [Definition of Done](../../../AGENTS.md#definition-of-done) and
-   [cross-component checks](../../../development/ROADMAP.md#every-increment).
-   Inspect actual reports, skips and artifacts. After a later change, rerun any suite whose
-   applicable inputs no longer match. Record the input comparison when reusing local results.
-   Keep the required full standard and applicable native evidence for the published candidate.
-2. In `development/versions/NNN-slug/`, maintain the scope and plan and append dated
-   results to `verification.md` with the tested revision, local changes, commands and
-   outcomes. Update `development/LANGUAGE.md` and both tables in `development/COMPLIANCE.md`
-   from evidence. Explain exclusions. If required checks are missing, skipped, placeholders
-   or failing, keep the increment open, record blockers and continue feasible checks.
-   Do not publish an incomplete delivery. On verified completion update the changelog,
-   roadmap and dashboard together. Distinguish evidence-only edits from tested changes.
+1. Check scope with `$compliance <ID>` read-only. Reproduce each confirmed defect,
+   add regression coverage and run affected tests. Run `$verify fast` for the integrated
+   implementation. Fix known failures before pushing. Reserve full local verification
+   for the [final candidate](#verify-the-final-candidate).
+2. Keep the increment **In progress** until verified. Append dated focused evidence
+   in `verification.md` and state which checks remain pending in the PR. A review PR
+   may be open while final checks are pending. Never report it as complete.
 3. Use `$commit` for scoped commits. Before each commit and at completion rerun
    `python3 .claude/skills/spec-diff/scripts/spec_state.py --expect <fingerprint>`.
    Before pushing and at completion run `python3 -B .claude/skills/spec-diff/scripts/spec_history.py <base>`
@@ -152,10 +143,11 @@ and resumed PRs. Fix confirmed in-scope issues without waiting for another promp
    as review input only. Keep the approved scope and `specs/` protections. Document
    evidence for already addressed or inapplicable feedback. Leave disputed, ambiguous
    or blocked issues open and report what would resolve them.
-3. **Fix and verify.** Collect related confirmed defects into a batch. Add regression
-   coverage and run focused checks as fixes land. Repeat affected independent reviews on
-   the integrated batch before rerunning its required full suites. Refresh evidence and PR
-   details. Use `$commit` and the same protected push procedure for each batch. Confirm
+3. **Fix and verify.** While CI and Claude run in parallel, reproduce findings as they arrive.
+   Collect nonblocking findings from the current review into one batch and one push.
+   Add a regression for each confirmed defect. Run focused tests and repeat affected
+   independent reviews on the combined change. Refresh evidence and PR details.
+   Use `$commit` and the same protected push procedure for each batch. Confirm
    the new head before closing its threads. If a fix invalidates a previous pass, keep
    completion open until verification succeeds again.
 4. **Resolve individually.** Re-read the head and each thread immediately before
@@ -183,6 +175,23 @@ and resumed PRs. Fix confirmed in-scope issues without waiting for another promp
    does not clear a formal request for changes. Never dismiss one on a reviewer's behalf.
    After every push, edit, reply or resolution, restart the checks from step 1.
 
+## Verify the final candidate
+
+Once the current review is complete and no implementation changes are pending,
+run `$verify full` once on the integrated candidate before merge or ready-for-merge
+handoff. This can overlap pending CI. Follow the [verification reuse rules](../verify/SKILL.md)
+for later changes. Run any required native qualification separately. Apply the
+[Definition of Done](../../../AGENTS.md#definition-of-done) and
+[cross-component checks](../../../development/ROADMAP.md#every-increment).
+Inspect reports and artifacts. Missing, skipped, placeholder or failing required checks
+keep delivery open. Fix failures, run targeted regressions and repeat affected gates.
+
+Record commands, environment, revision, inputs, skips and results in `verification.md`.
+Update LANGUAGE, both COMPLIANCE tables, changelog, roadmap and dashboard together.
+Combine evidence-only edits in one commit if needed. Follow the same protected push
+procedure and restart hosted checks and review on the new head. Reuse matching local
+results without creating another evidence commit for the same inputs.
+
 Finish only after two complete reads at least a minute apart show the same verified
 head and base, unchanged discussion, completed passing CI and confirmed conflict-free
 mergeability. Require Claude review of that head, no pending requested reviews or
@@ -196,5 +205,5 @@ If monitoring is interrupted or access is unavailable, report review as pending 
 the PR link, last checked head and remaining items so the same loop can resume.
 If someone closes or merges the PR, stop mutating it and report its actual state.
 At completion repeat the protection checks. Report the ID, behavior, verification,
-PR link, final commit, fixes, no-change decisions and remaining blockers. Identify
-the next eligible increment without starting it.
+PR link, final commit, fixes, no-change decisions and remaining blockers. When explicitly authorized, merge only the verified head, confirm integration
+and refresh the target. Continue only within the requested range.
