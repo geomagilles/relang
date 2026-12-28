@@ -57,8 +57,7 @@ Check real callers before changing nullability or collection mutability.
 
 ## Constraints
 
-- Preserve all existing functionality
-- Maintain backward compatibility for existing ReLang programs
+- Preserve observable behavior for the current language and its supported programs
 - Follow existing code style guidelines (see AGENTS.md)
 - Ensure all tests pass after refactoring
 - Preserve checkpoint compatibility and the observable behavior of bytecode operations

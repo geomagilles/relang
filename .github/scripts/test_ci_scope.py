@@ -19,6 +19,11 @@ class ScopeTest(unittest.TestCase):
             "development/versions/001-example/plan.md",
         ]), [])
 
+    def test_review_instructions(self):
+        self.assertEqual(ci_scope.tasks_for(["REVIEW.md"]), [])
+        self.assertEqual(ci_scope.tasks_for(["REVIEW.md", "relang-core/src/Test.java"]), ["verifyAll"])
+        self.assertEqual(ci_scope.tasks_for(["relang-docs/REVIEW.md"]), ["verifyDocs"])
+
     def test_targeted_checks(self):
         cases = {
             "README.md": ["verifyDocs"],

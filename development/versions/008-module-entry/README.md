@@ -17,4 +17,4 @@
 
 ## Compatibility and limits
 
-Add .relang and a script-to-function migration example. Keep the .re launcher usable until 059. One evolving source dialect, no keyword or worker-based version selection.
+Show a named function in a .relang example. Keep the .re launcher usable until 059 as a supported entry point. One evolving source dialect, no keyword or worker-based version selection.

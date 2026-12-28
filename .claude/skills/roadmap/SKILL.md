@@ -17,11 +17,11 @@ Use `development/ROADMAP.md` as the sole implementation tracker. Consult `develo
   `feature-plan` request alone does not. Follow the root specification protection rules. Preserve 000,
   stable IDs and completed history. Pin the target specification commit for the planning pass. Label
   assumptions when 000 is pending. Reconcile the target coverage table, dependencies and dashboard.
-  Split complex changes into independently usable increments. Include compatibility and migration work.
+  Split complex changes into independently usable increments. Apply the pre-release rule in AGENTS.md. Include updates to current examples and fixtures.
   Use `spec-diff` for changed requirements. Keep detailed checklists in the increment directories.
 - **Status** uses the read-only `dev-status` skill.
 - **Next** applies the selection rules in `development/ROADMAP.md`. Verify claimed completion against
   each prerequisite's `verification.md`. Return the selected ID or a concrete blocker without edits.
 - **Review** checks for cycles, missing prerequisites, duplicated work, uncovered requirements and milestones that leave any supported component unusable. Return findings without edits.
 
-For each entry include ID, scope, spec links, dependencies and status. Link acceptance examples, compatibility impact and evidence when available. Keep independent work ordered deterministically. Require the root Definition of Done for completion. Never infer completion from grammar support alone.
+For each entry include ID, scope, spec links, dependencies and status. Link acceptance examples, affected consumers and evidence when available. Keep independent work ordered deterministically. Require the root Definition of Done for completion. Never infer completion from grammar support alone.
