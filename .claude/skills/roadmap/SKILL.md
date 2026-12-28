@@ -5,7 +5,7 @@ description: Build or review a dependency-ordered ReLang implementation roadmap 
 
 # Sequence complete language increments
 
-Read `specs/README.md`, `specs/v0.1/README.md`, the canonical specification and applicable decisions. Treat `specs/hors-v0.1/` as background. Compare each requirement with the current inventory, compliance matrix and tests. Flag unknowns when evidence is missing.
+Read `specs/README.md`, `specs/v0.1/README.md`, the canonical specification and applicable decisions. Treat `proposals/v0.2/` as background. Compare each requirement with the current inventory, compliance matrix and tests. Flag unknowns when evidence is missing.
 
 Treat all of `specs/` as strictly read-only. Its phases, governance requirements and tickets
 are reference material only. Preserve useful cross-references without inheriting their status or order.

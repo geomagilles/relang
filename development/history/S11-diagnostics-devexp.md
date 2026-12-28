@@ -73,7 +73,7 @@ ordered related locations. CLI and LSP share these fields. Suppress cascades
 caused solely by unresolved types. Expose inferred return types, suspension
 and purity on hover. Make call-site and collection hints configurable.
 Automatic edits must preserve behavior. Present other choices for review.
-See [Core §10.3](../relang-spec-v0.1-canonique.md#103-compiler-and-editor-diagnostics).
+See [Core §10.3](../../specs/v0.1/relang-spec-v0.1-canonique.md#103-compiler-and-editor-diagnostics).
 
 ### 4) ANTLR Translation Layer
 
@@ -171,13 +171,13 @@ Add parser diagnostic translation from ANTLR internals to user vocabulary:
    - diagnostic code present,
    - primary range precision,
    - related information mapping.
-5. Check the [late dispatch limit warning](../design-decisions.md#adr-84--freeze-dispatch-limits-at-commit) in CLI and LSP. Point to the earlier suspension. Verify that a synchronous wait, a merely possible suspension or a mixed list with new actions does not trigger the warning.
-6. Check [sequential request diagnostics](../design-decisions.md#adr-92--allow-effects-in-immediate-collection-lambdas) across all immediate traversals. Warn about fresh requests awaited inside the body or a helper. Skip that warning for existing input handles. Show a possible early commit before a following dispatch limit separately from a proven ineffective limit. Avoid duplicate warnings and automatic changes to evaluation order. Short-circuiting alone can justify an optional hint. It never warrants a warning.
-7. Check [returns through immediate collection lambdas](../design-decisions.md#adr-92--allow-effects-in-immediate-collection-lambdas). Accept propagation to a fallible `fn`. For rejected returns, point to the incompatible signature or deferred boundary. For `break` and `continue`, distinguish a legal inner loop from a jump across a lambda boundary.
+5. Check the [late dispatch limit warning](../../specs/v0.1/design-decisions.md#adr-84--freeze-dispatch-limits-at-commit) in CLI and LSP. Point to the earlier suspension. Verify that a synchronous wait, a merely possible suspension or a mixed list with new actions does not trigger the warning.
+6. Check [sequential request diagnostics](../../specs/v0.1/design-decisions.md#adr-92--allow-effects-in-immediate-collection-lambdas) across all immediate traversals. Warn about fresh requests awaited inside the body or a helper. Skip that warning for existing input handles. Show a possible early commit before a following dispatch limit separately from a proven ineffective limit. Avoid duplicate warnings and automatic changes to evaluation order. Short-circuiting alone can justify an optional hint. It never warrants a warning.
+7. Check [returns through immediate collection lambdas](../../specs/v0.1/design-decisions.md#adr-92--allow-effects-in-immediate-collection-lambdas). Accept propagation to a fallible `fn`. For rejected returns, point to the incompatible signature or deferred boundary. For `break` and `continue`, distinguish a legal inner loop from a jump across a lambda boundary.
 
 8. Check both compensation preconditions with aliases and hidden source types. Show the previous registration or missing race decision. Warn on failure exits with uncovered registered effects and on fail-fast corrective joins. Never insert compensation, waits or changed control flow automatically.
 9. Check strict cast diagnostics for path, expected type and observed kind without raw data. `as?` reports only absence. Report missing sealed variants without adding a wildcard.
-10. Check [runtime diagnostics](../relang-spec-v0.1-canonique.md#94-runtime-diagnostics) across restarts. Distinguish cancellation requests, effective cancellations, group admission, provider delays and surviving intents. Trace original and corrective failures using their separate IDs.
+10. Check [runtime diagnostics](../../specs/v0.1/relang-spec-v0.1-canonique.md#94-runtime-diagnostics) across restarts. Distinguish cancellation requests, effective cancellations, group admission, provider delays and surviving intents. Trace original and corrective failures using their separate IDs.
 
 ## Risks and Safeguards
 
@@ -208,6 +208,6 @@ Safeguards:
 
 Before closing S11, all are mandatory:
 
-- Diagnostic quality checklist review: `Governance/06-diagnostic-quality-playbook.md`.
+- Diagnostic quality checklist review: `../decisions/06-diagnostic-quality-playbook.md`.
 - Conformance matrix update for changed language behavior.
 - Spec delta review for grammar/type rule updates.

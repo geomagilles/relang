@@ -71,5 +71,5 @@ exclude startup. Native throughput is outside this harness.
   includes the root call and result check. It excludes decoding, stack validation
   and argument preparation, which the regular restore benchmark covers.
 
-See the [migration plan](../specs/v0.1/Plan/bytecode-dsl-migration.md) for the
+See the [migration plan](../development/history/bytecode-dsl-migration.md) for the
 release criteria and interpretation of the measurements.

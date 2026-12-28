@@ -118,4 +118,4 @@ restore p95 rose 14.5% (93.9 to 107.5 µs).
 
 Profile loop back edges and the cost of executing statements between resume
 points first. Repeat the comparisons on deployment hardware with representative
-workflows and a sustained load before [Phase 6](../specs/v0.1/Plan/bytecode-dsl-migration.md).
+workflows and a sustained load before [Phase 6](../development/history/bytecode-dsl-migration.md).

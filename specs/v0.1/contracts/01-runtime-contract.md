@@ -1,8 +1,8 @@
 # Runtime contract (required from S2)
 
 Publish a versioned schema for the language state that must survive a restart.
-The [canonical draft](../../relang-spec-v0.1-canonique.md) and
-[failure model](../../relang-failures-proposal.md) define the values. The storage
+The [canonical draft](../relang-spec-v0.1-canonique.md) and
+[failure model](../relang-failures-proposal.md) define the values. The storage
 format must preserve their meaning across serialization.
 
 ## Minimum persisted data
@@ -45,7 +45,7 @@ format must preserve their meaning across serialization.
    Align outcomes with selected handles even across a second suspension.
    Distinguish a met threshold (including zero), a successful `none` and
    a pending decision. Restore aliases to the same entry.
-   For each [dispatch group](../../relang-spec-v0.1-canonique.md#610-limiting-action-dispatch),
+   For each [dispatch group](../relang-spec-v0.1-canonique.md#610-limiting-action-dispatch),
    save the limit, distinct member IDs, occupied slots and withdrawals.
    Preserve action creation ordinals. Restore every reservation of a
    shared action together. A queued action must hold no reservations.
@@ -97,13 +97,13 @@ format must preserve their meaning across serialization.
   `Completed([f])`. Check the child and its parent's handle independently.
 - Test reading older and newer formats. After S2, document schema changes in a
   short RFC with migration or explicit refusal tests. Apply the
-  [snapshot RFC policy](05-snapshot-rfc-policy.md) from S6.
+  [snapshot RFC policy](../../../development/decisions/05-snapshot-rfc-policy.md) from S6.
 
 ## Snapshot RFC for failure sources and recovery
 
 **Scope.** This is a specification change for the planned snapshot format.
 The runtime implementation must supply reader and restart test results
-under the [snapshot RFC policy](05-snapshot-rfc-policy.md).
+under the [snapshot RFC policy](../../../development/decisions/05-snapshot-rfc-policy.md).
 
 **Change.** To correlate failures after recovery, change `FailureMeta.sourceId`
 from `String?` to `String`, including nested failures. Persist the call ID
@@ -118,7 +118,7 @@ original state. Never derive a source from the failure ID. An older reader
 must refuse an unsupported newer format even for the same entry point.
 
 **Verification and rollout.** Exercise both reader directions, including
-an absent nested source, and the [restart scenarios](03-golden-resume-tests.md#scenarios-and-checks)
+an absent nested source, and the [restart scenarios](../conformance/03-golden-resume-tests.md#scenarios-and-checks)
 for cancellation, correction failures and successful closure. Deploy matching
 readers and bindings before routing new executions to a new writer. On
 rollback route new starts to the previous build. Keep each matching build

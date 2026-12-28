@@ -35,7 +35,7 @@ and `$cloud verify` to run `$verify full` there. None of these starts an increme
 Treat the entire `specs/` tree as strictly read-only in every development workflow, including
 planning, baseline, verification, releases, Git operations, scripts and delegated work.
 Never create, edit, move, delete, format, stage, restore or change permissions there, including
-through symlinks. Do not update its plans, tickets or governance CSV. A skill invocation alone
+through symlinks. Keep the conformance CSV unchanged. A skill invocation alone
 never authorizes specification edits. Keep proposals and discrepancy reports outside this tree.
 
 Before any work that can write files, capture the specification fingerprint from the repository root
@@ -53,7 +53,7 @@ Run `git diff --exit-code <base>...HEAD -- specs/` using the actual target branc
 unexpected specification change. The fingerprint alone cannot establish a clean branch history.
 
 Maintainers own canonical updates in a separate, explicitly requested specification PR. This includes
-implementation references in governance documents 08, 09 and 10. For changes to persisted formats,
+implementation references in contracts 08 and 10. ADR 09 lives in development/decisions/. For changes to persisted formats,
 runtime tags or compatibility contracts, follow the [RFC workflow](development/decisions/README.md).
 Keep implementation documentation current and flag any pending canonical update in the development PR.
 

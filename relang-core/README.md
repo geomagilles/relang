@@ -140,7 +140,7 @@ use an ahead-of-time build of the interpreter without a runtime guest compiler.
 
 ### Durable execution
 
-The [version 1 snapshot](../specs/v0.1/Plan/Governance/08-snapshot-v1.md) supports
+The [version 1 snapshot](../specs/v0.1/contracts/08-snapshot-v1.md) supports
 JSON and [Protobuf](src/main/proto/resumable_state.proto). Both carry the same header,
 continuation, typed values, operation history, signals and terminal result. Use the same
 source, compiler build and host binding version across restarts. Earlier snapshots
