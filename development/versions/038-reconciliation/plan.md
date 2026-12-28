@@ -1,5 +1,6 @@
 # 038 — Reconcile uncertain external outcomes
 
+- [ ] Verify both 038 scenarios in the [RFC 007 acceptance gate](../../decisions/007-arbitrary-integer-snapshots.md#evidence-and-acceptance-gate), including deadline replay at the recorded ledger position and closure with a reserved success.
 - [ ] Start from [GoldenRecoveryTest](../../../relang-core/src/test/java/com/relang/nodes/GoldenRecoveryTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
 - [ ] Reconcile the pre-send records from 037. Prove nonapplication and fence delayed sends, or require explicit repeat permission or provider deduplication over operation, key, payload, scope and full window.
 - [ ] Clear an ID only on a verified result or a safe return to dispatch under the saved budget. When nonapplication and fencing are proven but another attempt is barred, test effective cancellation, expired deadline and exhausted policy as distinct terminal results.

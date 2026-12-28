@@ -12,17 +12,16 @@ is `6d438f1f8908b72c299d20b7d3f4650908c9481f`.
 
 ## Recovery amendment for 013
 
-**Proposed · 2026-12-28.** The [accepted text](https://github.com/geomagilles/relang/blob/69f30069c516d03e096167366b08b62ff0ff6fd6/development/decisions/007-arbitrary-integer-snapshots.md)
-used a baseline from before increment 012. This revision incorporates the proposed
-changes below for review. Approval of the original RFC does not approve the
-amendment. Keep existing executions on their original contracts.
+**Accepted · 2026-12-28.** The maintainer approved this amendment in [PR #61](https://github.com/geomagilles/relang/pull/61).
+The [original RFC](https://github.com/geomagilles/relang/blob/69f30069c516d03e096167366b08b62ff0ff6fd6/development/decisions/007-arbitrary-integer-snapshots.md)
+used a baseline from before increment 012. Keep existing executions on their original contracts.
 
 [003](003-linked-module-bundles.md) retains the module bundle identity.
 Preserve [004](004-matching-build.md) build checks. [005](005-event-commit.md)
 already owns StepState.operations (6) and resolution_count (7).
 [006](006-execution-lifecycle.md) uses worker version 2, SnapshotHeader 13–15,
 StepState 8–11 and StepRequest 7–10. Preserve these fields and their numbers.
-Against `69f3006`, propose worker 3, step snapshot 4, module /7, runner /5
+Against `69f3006`, use worker 3, step snapshot 4, module /7, runner /5
 and ABI 2. Never reinterpret legacy bytes under the new line.
 
 | Decision | Retained in 013 | Superseded on the new line |
@@ -36,11 +35,27 @@ and ABI 2. Never reinterpret legacy bytes under the new line.
 013 covers exact values, resource limits and recovery of the existing worker
 and step runner. Preserve delivery history and existing uncertainty across
 restart and migration. Neither a quota increase nor a reply correction settles
-an uncertain operation or authorizes another send. The existing discussion of
-provider reconciliation and its scenarios below is background for
+an uncertain operation or authorizes another send. Only new provider receipt
+formats, adapters, disputes and verdict protocols are deferred to
 [038](../versions/038-reconciliation/plan.md#questions-deferred-from-013).
-It does not gate 013. No receipt format, provider adapter or dispute protocol
-is introduced here.
+
+Worker 3 must preserve [confirm and invalidate](../../relang-core/src/main/java/com/relang/nodes/DurableWorker.java)
+in both codecs. Before accepting a worker verdict under the writer lock,
+match execution, operation and the latest uncertain attempt ID. Reject blank
+evidence, a stale attempt or an already resolved attempt without changing state.
+Require Entry.attemptId on worker attempt entries (matching AttemptProto.id)
+and all evidence, resolution, fenced and terminal entries for that attempt.
+Use null for entries unrelated to an attempt. Recheck it at
+commit. Never count an evidence or verdict entry as another attempt.
+
+- `confirm` records the receipt as UTF-8 evidence and the checked value through
+  the ordered reply and resolution path below. Retain oversized replies under
+  the resource rules. For a closed owner record the terminal outcome without
+  reopening the owner. Never lose a verified verdict if resumed guest code fails.
+- `invalidate` requires both proof of no effect and fencing of delayed sends.
+  Record the proof as UTF-8 in the fenced entry. Apply the existing NoEffect
+  rules below in order of cancellation, expiry and exhaustion. Only an eligible
+  operation with remaining budget can retry, under a fresh attempt ID.
 
 ### Correcting an invalid reply
 
@@ -254,7 +269,7 @@ Input    {ordinal:count, kind:"signal"|"match"|"reply"|"child"|"tick"|"resume"|"
           acceptedAt:millis, ledgerThrough:count, operationId:string?,
           deliveryId:string, body:Ref, state:"pending"|"buffered"|"consumed"|"rejected",
           rejection:string?, correctable:string?, original:Ref?}
-Entry    {sequence:count, operationId:string, kind:"attempt"|"cancel"|"evidence"|"resolution"|"fenced"|"terminal",
+Entry    {sequence:count, operationId:string, attemptId:string?, kind:"attempt"|"cancel"|"evidence"|"resolution"|"fenced"|"terminal",
           body:Ref}
 Blocker  {id:string, reason:"ResourceLimit"|"OutcomeUnknown"|"InvalidPolicy",
           operationId:string?, deliveryId:string?, diagnostic:Diagnostic?, policy:PolicyError?}
@@ -696,7 +711,12 @@ for 038.
 - **042 only.** Delay a 100-bit spawn through
   a default reduction from 128 to 64 bits. Migrate a parent from 64 to 128 after
   committing a spawn and verify delayed child admission still uses 64.
-- At exactly S, retain existing attempt evidence and cancel without
+- In both worker codecs restart immediately before and after each verdict commit.
+  Confirm a lost reply on a live and a canceled owner. Fence an attempt and
+  retry once. Refuse late confirmation and invalidation of the old attempt while
+  the new one is pending. Exercise cancellation, expiry and exhaustion separately
+  after fencing. Verify one outcome, original evidence and no extra send.
+- At exactly S, commit attempt evidence, enqueue a signal, reconcile and cancel without
   growing the checkpoint. With A and B committed, block on A's oversized reply and
   dispatch eligible B once. Retain B's oversized input alongside A's magnitude breach
   and an independent unknown outcome. Raise only the magnitude limit and verify the
@@ -751,7 +771,7 @@ for 038.
 
 ## Open decisions
 
-Review the recovery amendment and qualify the manifest and ABI with maintainers. Define any new persisted terminal panic representation separately
+Qualify the manifest and ABI with maintainers. Define any new persisted terminal panic representation separately
 before use. Contracts 08 and 10 still describe the earlier line. A separate maintainer
-specification PR must reconcile them with the accepted design. This proposal changes
+specification PR must reconcile them with the accepted design. This decision changes
 neither the runtime nor increment status.
