@@ -105,11 +105,13 @@ Float.infinity == Float.negInfinity     // false
 
 ## 4. `none` and `Unit` equality
 
-The `none` literal may be compared to another `none` or a value whose type admits absence. The sole `Unit` value is `unit`.
+A value of type `None` may be compared with any value whose type admits absence. The sole `Unit` value is `unit`.
 
 ```relang statements
+let absent: None = none
 let empty: String? = none
 let present: String? = ""
+empty == absent     // true
 empty == none       // true
 present == none     // false
 none == none        // true

@@ -103,7 +103,7 @@ Reject statically invalid programs before execution, including provable violatio
 
 ### 4.1 Values and literals
 
-Core data types are `Int` (signed 64-bit), `Float` (binary64), `Bool`, `String`, `Bytes`, `Duration`, `Timestamp`, `Json`, `Unit` and `Failure`. The lone `Unit` value is `unit`. Duration suffixes `ms`, `s`, `m` (also `min`) and `h` denote milliseconds, seconds, minutes and hours. `Int.parse(s)` returns `Int?`, with `none` for invalid or out-of-range input.
+Core data types are `Int` (signed 64-bit), `Float` (binary64), `Bool`, `String`, `Bytes`, `Duration`, `Timestamp`, `Json`, `Unit`, `None` and `Failure`. The lone `Unit` value is `unit`. The lone `None` value is `none`. Duration suffixes `ms`, `s`, `m` (also `min`) and `h` denote milliseconds, seconds, minutes and hours. `Int.parse(s)` returns `Int?`, with `none` for invalid or out-of-range input.
 
 A numeric literal with a decimal point or exponent has type `Float` (`42.0`, `42e0`). An integer literal has type `Int` (`42`). Neither the expected type nor the value changes this choice. There is no implicit conversion between `Int` and `Float` in either direction, including for constants. Check initializers, reassignments, fields, collection elements and return values against their declared or inferred types. A union can admit either numeric type while preserving the original alternative (§4.7).
 
@@ -115,7 +115,9 @@ The safe forms `+?`, `-?`, `*?`, `/?`, `%?` and unary `-?` accept operands of ty
 
 ### 4.2 Optionals
 
-`T?` expands to `T | none`. Absence is written `none`. Parenthesize repeated optionals as `(T?)?` because `??` is the default-value operator. The handle prefix binds more tightly than `?`. Use `*(T?)` for a handle returning an optional and `*T?` for an optional handle.
+`None` is the built-in singleton type of the absence literal `none`. It is distinct from `Unit`. Write `None` in types and `none` in expressions and literal patterns.
+
+`T?` expands to `T | None`. A type admits absence exactly when its normalized alternatives include `None`. Parenthesize repeated optionals as `(T?)?` because `??` is the default-value operator. The handle prefix binds more tightly than `?`. Use `*(T?)` for a handle returning an optional and `*T?` for an optional handle.
 
 ### 4.3 Collections
 
@@ -133,7 +135,7 @@ A product `A & B` preserves order and multiplicity. Construct and destructure it
 
 In a type, `!T` abbreviates `T | Failure`. It adds no wrapper or implicit control flow. `!T?` admits a value, `none` or a failure. `!*T` allows failure when obtaining a handle, while `*!T` declares a handle whose result admits failure. Awaiting either `*T` or `*!T` yields `!T`. `[!T]` permits failure per item and `![T]` permits the whole operation to fail. For a fallible product write `!(A & B)`.
 
-A union carries one alternative. Expand fallible types, optionals and aliases, flatten nested unions, remove duplicate alternatives and compare the resulting sets without regard to order. A singleton reduces to its only type. Thus `A | A` becomes `A`, `(T?)?` becomes `T?` and `T? | Failure` means `T | none | Failure`. Keep different numeric alternatives distinct. A `match` checks arms in source order and must cover every possible alternative or end in a wildcard. A subjectless `match` tests Boolean conditions and needs a final wildcard.
+A union carries one alternative. Expand fallible types, optionals and aliases, flatten nested unions, remove duplicate alternatives and compare the resulting sets without regard to order. A singleton reduces to its only type. Thus `A | A` becomes `A`, `(T?)?` becomes `T?`, `None?` reduces to `None` and `T? | Failure` means `T | None | Failure`. Keep different numeric alternatives distinct. A `match` checks arms in source order and must cover every possible alternative or end in a wildcard. A subjectless `match` tests Boolean conditions and needs a final wildcard.
 
 `Awaitable<T, S>` has a success type `T` and a type `S` describing the direct selection of `wait`. Apply product and union normalization independently to both parameters. `*T` exposes only the success type (§6.1). `*T?` is an optional handle and `*(T?)` is a handle with optional data.
 
@@ -176,7 +178,7 @@ Inline functions may accept and return handles. A child cannot receive a parent'
 
 ### 4.7 Equality and conversions
 
-Structural equality of data requires comparable values of the same normalized static type, except for an optional compared with `none`. Direct numeric `==`, `!=`, `<`, `<=`, `>` and `>=` require two operands of the same numeric type. Reject `42 == 42.0`, `42 == "42"` and comparisons between unrelated nominal types. Within a union compare the active alternatives first. Different variants are unequal, so two `Int | Float` values holding `42` and `42.0` compare unequal. Compare all record fields, including failure metadata and causes, and corresponding collection elements or entries.
+Structural equality of data requires comparable values of the same normalized static type, except for an optional compared with a value of type `None`. Direct numeric `==`, `!=`, `<`, `<=`, `>` and `>=` require two operands of the same numeric type. Reject `42 == 42.0`, `42 == "42"` and comparisons between unrelated nominal types. Within a union compare the active alternatives first. Different variants are unequal, so two `Int | Float` values holding `42` and `42.0` compare unequal. Compare all record fields, including failure metadata and causes, and corresponding collection elements or entries.
 
 For handles, `==` and `!=` compare logical identity. Aliases, collection extraction, selection and recovery preserve it. Separately created operations differ even when their inputs and results match, and so do separately created composites over the same operands. Compare any two handles directly, including handles with different success types or hidden sources. The resulting `Bool` does not narrow either type. When comparing an optional or union source to a compatible handle, compare a handle alternative by identity. An absent, product or list alternative compares unequal. Reject structural equality on a record, product or collection type containing handles.
 

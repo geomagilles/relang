@@ -295,7 +295,7 @@ local default for failure as well, see 3b.2. If the caller requires a user,
 
 | Type | Expanded type | Meaning |
 |---|---|---|
-| `!T?` | `T? \| Failure` | The alternatives are `T`, `none` and `Failure`. |
+| `!T?` | `T? \| Failure` | The alternatives are `T`, `None` and `Failure`. |
 | `!*T` | `*T \| Failure` | Obtaining the handle can fail. |
 | `*!T` | `*(T \| Failure)` | The handle's declared result type includes failure. |
 | `[!T]` | `[T \| Failure]` | Each element can be a failure. |

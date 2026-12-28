@@ -16,7 +16,7 @@ Use `match` or an explicit check to handle both alternatives. Use `?.` to preser
 
 ### 3.1 The `none` Value
 
-`none` represents the absence of a value.
+`none` represents absence and is the only value of `None`. The type `String?` is equivalent to `String | None`.
 
 ```relang statements
 let x: String? = none           // no value
@@ -141,14 +141,14 @@ let result: User | Failure = await db.getUser(id)
 
 ## 7. Internal representation
 
-An implementation can use private representations for absence and unreachable code. The source language uses `none`, `T?` and `Unit`. Snapshot encoding must preserve the difference between an absent value, a `unit` result and a failure.
+An implementation can use private representations for absence and unreachable code. The source language uses `None` for absence and `Unit` for completion without meaningful data. Snapshot encoding must preserve the difference between an absent value, a `unit` result and a failure.
 
 ## 8. Summary
 
 | Syntax | Meaning |
 |--------|---------|
-| `T` | Non-optional, never `none` |
-| `T?` | Optional, may be `none` |
+| `None` | Singleton type of `none` |
+| `T?` | Optional, equivalent to `T \| None` |
 | `none` | Absence of value |
 | `x?.y` | Safe navigation |
 | `x ?? default` | Default if `none` |
