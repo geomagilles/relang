@@ -15,7 +15,7 @@ def tasks_for(paths: list[str]) -> list[str]:
     for path in paths:
         if path.endswith((".gradle", ".gradle.kts", "/gradle.properties")):
             return ["verifyAll"]
-        if path.startswith("development/"):
+        if path == "REVIEW.md" or path.startswith("development/"):
             continue
         local = path.removeprefix("relang-docs/")
         if local in {"AGENTS.md", "CLAUDE.md", ".agents/skills"} or local.startswith(".claude/skills/"):

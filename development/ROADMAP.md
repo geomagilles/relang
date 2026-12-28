@@ -184,13 +184,13 @@ and through `verifyRelease` before publishing a release. Record which hosts ran 
 
 ### Compatibility across steps
 
-- Run the migration cases in each scope before switching behavior. Start with the bound-name
-  collision in 001. Compare the old and new results, source ranges, stored state and fallback
-  build. Keep breaking behavior explicit even where the same source still parses.
-- Keep one evolving dialect. For each change record syntax, typing, observable runtime behavior and
-  persisted state separately. Migrate working examples and regression fixtures before replacing an
-  approved behavior. Preserve evidence and matching builds for prior programs. A worker, file extension
-  or keyword must never silently select different semantics.
+- During pre-release development, update examples and regression fixtures in place.
+  Skip migration guides, fallback builds and comparisons with older versions unless
+  explicitly requested or required by the active contract in [AGENTS.md](../AGENTS.md).
+  Preserve historical evidence. Test current-build recovery and safe rejection of invalid state.
+- Keep one evolving dialect. Record changes to syntax, typing, observable behavior and
+  persisted state separately. A worker, file extension or keyword must never silently
+  select different semantics.
 - In 002 reject absence in required slots and allow `as Float` for proven Int operands.
   Require explicit conversions for typed slots and calls in 005, strict arithmetic
   in 013 and comparisons in 022.

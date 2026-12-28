@@ -63,7 +63,8 @@ Keep read-only queries and audits free of record updates.
 Apply this checklist to every language increment, including changes made without a skill.
 During pre-release development, target the current language. Update repository examples and tests
 in place. Skip legacy support, migration guides and cross-version testing unless explicitly requested
-or required by the active contract. Preserve current-build recovery and safe rejection of invalid state.
+or required by the active contract (pinned specification, accepted decisions and current
+increment acceptance criteria). Preserve current-build recovery and safe rejection of invalid state.
 Keep planned v0.1 behavior separate from current guarantees.
 
 - [ ] Record syntax, semantics, examples, failure cases and acceptance criteria. Describe the intended behavior change.
