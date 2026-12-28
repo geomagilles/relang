@@ -40,6 +40,15 @@ validators to 037. On both validation-only and normal delivery the engine checks
 a correlated reply against the same wire and self-contained value rules used
 by the host after closure. For example, a nested handle reference violates
 the contract. First validate the outer frame, checkpoint and operation identity.
+Before checking the value, consult the terminal ledger, operation state and
+any reservation. Only a pending, unreserved operation can yield invalid_reply.
+For unknown or settled operations and for competing deliveries during a reservation,
+return REJECTED_COMPLETION without changing the outcome or blocking the queue.
+Keep evidence, never create OutcomeUnknown and never mark the duplicate correctable.
+An exact duplicate can be acknowledged idempotently. Apply this check at intake
+and again before processing a queued delivery. The reserved input itself proceeds
+through normal consumption. A contradiction in that input remains an integrity
+fault. Distinct malformed deliveries cannot displace a verified receipt.
 Isolate the bounded value bytes before decoding. A malformed or noncanonical
 LocalValue within that boundary also yields invalid_reply. Preserve those exact
 bytes for validator replay. An ambiguous boundary or invalid outer request stays
@@ -109,9 +118,13 @@ with uint64 generation (1), uint64 revision (2), repeated string blocker_ids
 (3), string lifecycle (4), repeated string canceled_operation_ids (5) and
 optional string fault_code (6). Sort ID lists uniquely. The host builds Control
 from the locked manifest, including on deferred start.
-For pre-admission validation only, use generation and revision zero, Running,
+For pre-admission validation send start with validate_only = true (14), no
+StepState and no defer_start. Return only validated = true (StepResponse 6)
+on success, or a request error or rejection diagnostic. Use generation and revision zero, Running,
 empty lists and no fault under the start lock. Execute no guest code. Refusal
-creates no root. Persist the admitted start with positive generation and revision
+creates no root. After successful validation commit the same validated start bytes as the durable
+start record under the lock. Execute only from that record with validate_only
+cleared. Reject any changed start arguments. Persist the admitted start with positive generation and revision
 before evaluation. On step snapshot 4 reject legacy StepRequest fields 7, 8
 and 10. Host cancellation and blocker updates go through manifest transactions.
 Keep their original numbers reserved for legacy readers. The engine rejects guest
@@ -341,8 +354,8 @@ are host scheduling decisions made before engine entry.
 Validate correlated results against the outstanding operation, signature and
 self-contained value rules independently of running workflow code. For live uncertain
 operations use a validation-only call even while blocked. Add StepRequest bool
-validate_only = 14 for completions and exclusive StepResponse bool validated = 6
-(true only, no state or commands). This call may also return invalid_reply, EventRefused or a
+validate_only = 14 for completions and pre-admission starts and exclusive StepResponse bool validated = 6
+(true only, no state or commands). For completions this call may also return invalid_reply, EventRefused or a
 retention diagnostic. For live owners only a positive validation with verified provider evidence
 permits committing a resolution entry referencing the pending input and clearing
 that operation's uncertainty. Fence the commit against the validated revision.
@@ -644,7 +657,7 @@ For InvalidPolicy use exclusive StepResponse field 4 (PolicyError message with
 string fields 1–4 in manifest order, location optional). Return its framed length
 and store the policy blocker with no state change or commands.
 
-Add `ResourceDiagnostic resource_limit = 3` to StepResponse. A successful response
+Add `ResourceDiagnostic resource_limit = 3` to StepResponse. An ordinary execution response
 requires state and forbids this field. A quota response requires this field alone,
 without state or commands. Reject any other combination. Encode Diagnostic as four
 Protobuf fields in the listed order (string kind = 1, uint64 bound = 2, optional
@@ -713,11 +726,13 @@ Before accepting the implementation, attach passing results by revision for thes
   Refuse mismatched receipt IDs and retain raw evidence across restart. Crash before and after correctNext. Verify the same
   ordinal and acceptance timestamp, retained original, one consumption and one outbox batch.
   Refuse a changed head, stale writer, valid replay, panic, quota or generic −4.
+  Deliver malformed duplicates during reservation and after correction. Retain
+  evidence and process a valid unrelated reply after restart.
 - Supersede a non-head invalid reply with a verified result, then separately
   a fenced no_effect and cancellation. Restart and drain past the retired input.
   Replay a tick and then a reply one day later. Check original firing time and
   fresh evaluation clocks for both. Refuse unsupported snapshotFormat before
-  decoding. Test pre-admission rejection and conflicting legacy control fields.
+  decoding. Test validation-only start success without state or commands, pre-admission rejection and conflicting legacy control fields.
 - Attempt direct blocker removal, then migrate with a second blocker remaining.
   Restart both engines before and after cancellation at exactly S. Check unchanged
   checkpoint bytes, no resumed guest code and one durable cancellation per intent.

@@ -103,8 +103,10 @@ def correct_next(events, expected, replacement, replay, blockers=()):
             or head.get("reserved") or replay != "invalid_reply"
             or head.get("correctable") != replay):
         raise ValueError("correction refused")
-    return dict(head, original=head["body"], body=replacement["body"],
-                state="consumed", correctable=None)
+    committed = dict(head, original=head["body"], body=replacement["body"],
+                     state="consumed", correctable=None)
+    return retire_invalid([committed if event is head else event for event in events],
+                          head["operation"])
 
 
 class Examples(unittest.TestCase):
@@ -134,11 +136,14 @@ class Examples(unittest.TestCase):
             result = dict(head, ordinal=3, kind=outcome, correctable=None)
             queue = retire_invalid([first, dict(later, receipt=None), result], "pay")
             self.assertEqual(queue[1]["state"], "rejected")
-            queue[0]["state"] = "consumed"
+            queue[0] = dict(queue[0], state="consumed")
             self.assertEqual(next_event(queue), result)
-        committed = correct_next([later, head], head, replacement, "invalid_reply")
-        self.assertEqual(committed, dict(head, original=malformed, body="ok", state="consumed", correctable=None))
-        self.assertEqual(next_event([committed, later]), later)
+        unrelated = dict(first, ordinal=3, delivery="C", body="valid", receipt=None)
+        queue = correct_next([later, head, unrelated], head, replacement, "invalid_reply")
+        self.assertEqual(queue[1], dict(head, original=malformed, body="ok", state="consumed", correctable=None))
+        self.assertEqual(queue[0]["state"], "rejected")
+        self.assertIsNone(queue[0]["correctable"])
+        self.assertEqual(next_event(queue), unrelated)
         self.assertEqual(head["state"], "pending")
 
     def test_control_at_capacity(self):
