@@ -1774,14 +1774,40 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return ReLangType.UnitType.INSTANCE;
     }
 
-    private static boolean containsBreak(ParseTree node) {
+    private boolean containsBreak(ParseTree node) {
         if (node instanceof ReLangParser.StatementBreakContext) return true;
+        if (node instanceof ReLangParser.BlockContext block) return containsBreakInSequence(block.statement());
+        if (node instanceof ReLangParser.ExprAndContext and) {
+            return !(withoutParens(and.left) instanceof ReLangParser.ExprFalseContext)
+                    && containsBreakInSequence(List.of(and.left, and.right));
+        }
+        if (node instanceof ReLangParser.ExprOrContext or) {
+            return !isLiteralTrue(or.left) && containsBreakInSequence(List.of(or.left, or.right));
+        }
+        if (node instanceof ReLangParser.ExprStringContext string) {
+            var expressions = templates.getOrDefault(string, List.of()).stream()
+                    .filter(Literals.Embedded.class::isInstance).map(Literals.Embedded.class::cast)
+                    .map(Literals.Embedded::expression).toList();
+            return containsBreakInSequence(expressions);
+        }
+        if (node instanceof ParserRuleContext branch && (node instanceof ReLangParser.StatementIfContext
+                || node instanceof ReLangParser.StatementIfNoParensContext || node instanceof ReLangParser.ExprIfElseContext)) {
+            var condition = branch.getRuleContext(ReLangParser.ExprContext.class, 0);
+            if (containsBreak(condition)) return true;
+            if (nonCompleting.contains(condition)) return false;
+            var blocks = branch.getRuleContexts(ReLangParser.BlockContext.class);
+            return switch (withoutParens(condition)) {
+                case ReLangParser.ExprTrueContext ignored -> containsBreak(blocks.getFirst());
+                case ReLangParser.ExprFalseContext ignored -> blocks.size() > 1 && containsBreak(blocks.getLast());
+                default -> blocks.stream().anyMatch(this::containsBreak);
+            };
+        }
         if (node instanceof ParserRuleContext loop && (node instanceof ReLangParser.StatementWhileContext
                 || node instanceof ReLangParser.StatementWhileNoParensContext
                 || node instanceof ReLangParser.StatementForRangeContext
                 || node instanceof ReLangParser.StatementForRangeInclusiveContext)) {
             // The nested loop only takes ownership of breaks in its body.
-            return loop.getRuleContexts(ReLangParser.ExprContext.class).stream().anyMatch(ReLangTypeChecker::containsBreak);
+            return containsBreakInSequence(loop.getRuleContexts(ReLangParser.ExprContext.class));
         }
         for (int i = 0; i < node.getChildCount(); i++) {
             if (containsBreak(node.getChild(i))) return true;
@@ -1789,9 +1815,21 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return false;
     }
 
+    private boolean containsBreakInSequence(List<? extends ParseTree> sequence) {
+        for (var node : sequence) {
+            if (containsBreak(node)) return true;
+            if (nonCompleting.contains(node)) return false;
+        }
+        return false;
+    }
+
     private static boolean isLiteralTrue(ReLangParser.ExprContext condition) {
+        return withoutParens(condition) instanceof ReLangParser.ExprTrueContext;
+    }
+
+    private static ReLangParser.ExprContext withoutParens(ReLangParser.ExprContext condition) {
         while (condition instanceof ReLangParser.ExprParenContext group) condition = group.expr();
-        return condition instanceof ReLangParser.ExprTrueContext;
+        return condition;
     }
 
     @Override

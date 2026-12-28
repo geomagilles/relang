@@ -212,3 +212,53 @@ passed its executable and diagnostic controls. The runner matched JVM and
 native event transitions in both queued orders, recovered through five
 sparse-default checkpoints and passed archive-only recovery. All 1,673
 standard and native JUnit executions passed without skips.
+
+## 2026-12-28 — Interpolation loop exits
+
+The next review reproduced an `RL2001` error on `bd5bcea` when a `break`
+inside an interpolation made a literal-true loop fall through to an Int
+result. The loop analysis now follows interpolated expressions in order. It
+counts only reachable breaks and preserves the ownership of a nested loop's
+body. A separate baseline comparison showed that the initial fix treated the
+right side of a short-circuited Bool expression as reachable. The final change
+checks left operands first and respects literal `false and` and `true or`.
+
+Independent JVM tests reproduced the error before the correction and verified
+reachable and skipped breaks with the changed checker. They confirmed `RL2001`
+when a reachable break gave an Int function a Unit result. The terminal-block
+and interpolation-break conformance cases returned `210` and `84` respectively.
+
+The [next hosted run](https://github.com/geomagilles/relang/actions/runs/52200694971)
+on `bd5bcea` passed the unpacked Linux VS Code phase and saw the same editor
+cancellation in the installed phase. The retry passed the entire hosted
+Verification job on that same commit. An independent Linux amd64 run using
+the same 1.151.1 archive (`286f582d285a0bc8cb4c5cf3217fc5811544b39a`) also
+passed both host phases. The VS Code harness now reports the active phase and
+API operation on error and preserves the original exception. It runs both
+phases with the existing assertions and version selection.
+
+The rebuilt JVM runtime
+`47265da75c789b4261f6ba3b1fa236fb979a2faf8f21d23eb8ffad845b0f8813`
+and the archived baseline each restored their own suffix-default checkpoint
+twice and returned `223`. Each rejected the other build's checkpoint with
+`RL3006` without changing the saved input or creating an output. The archived
+implicit Float script still returned `42` when restored by the matching
+baseline. The new build reported `RL2001` on a fresh start and `RL3006` on
+cross-build restore.
+
+`./gradlew --continue :relang-core:installDist verifyAll verifyNative` passed
+in 9m02s on macOS arm64 with GraalVM Community 25.6.5.1 and the JDK 21 Gradle
+toolchain. The run covered the working changes above `bd5bcea` and recorded
+the same digest for 567 implementation and test inputs before and after the
+build, `e544fa790e811bc737280da54fdae686bbbd583e02c31e664aa0ebace187c634`.
+Gradle executed 55 tasks and reused 40 outputs.
+
+| Boundary | Result |
+| --- | --- |
+| Standard verification | 1,628 JUnit tests, 99 JVM conformance cases, both VS Code host phases, IntelliJ packaging, 40 executable examples and 181 Writerside inspections passed. |
+| Native verification | 99 native conformance cases, 10 compiled-program tests, 15 native bytecode tests and 20 native interpreter tests passed. The native compiler passed standalone execution and diagnostic controls. |
+| Reference runner | JVM and native transitions matched byte for byte in both queued event orders. Fresh-process recovery, archive-only recovery and both runtime load orders passed. |
+
+The 1,673 JUnit executions passed without skips. The Gradle Kotlin
+configuration guard and IntelliJ searchable-option tasks retained their
+existing skip conditions.
