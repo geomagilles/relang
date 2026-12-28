@@ -1,0 +1,7 @@
+{
+  "diagnostic": "RL1001",
+  "at": "2:1",
+  "width": 1,
+  "message": "A minus at the start of a line cannot continue a subtraction.",
+  "help": "End the previous line with `-` to continue a subtraction."
+}

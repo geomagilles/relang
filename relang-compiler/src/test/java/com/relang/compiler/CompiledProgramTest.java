@@ -6,6 +6,8 @@ import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
 import java.nio.file.Files;
@@ -181,6 +183,22 @@ public class CompiledProgramTest {
         // process(5): result = 5*2 = 10, then checkpoint, then result = 10+10 = 20
         assertTrue(resumeResult.stdout().contains("Result: " + expectedResult),
                 "Expected result 20 after resume, got: " + resumeResult.stdout());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"defaults", "list-loop"})
+    void resumesAcrossProcesses(String name) throws Exception {
+        var fixture = Path.of(System.getProperty("relang." + name));
+        var expected = JsonParser.parseString(Files.readString(fixture.resolve("expected.json"))).getAsJsonObject();
+        var binary = compileProgram(fixture.resolve("program.re"), name);
+        var state = tempDir.resolve(name + ".pb").toString();
+        var result = runProgram(binary, "--state-format", "protobuf", "--state-out", state);
+        for (int step = 0; step < expected.get("suspensions").getAsInt(); step++) {
+            assertEquals(EX_TEMPFAIL, result.exitCode(), "At suspension " + step + ": " + result.stdout());
+            result = runProgram(binary, "--state-format", "protobuf", "--state-in", state, "--state-out", state);
+        }
+        assertEquals(EX_OK, result.exitCode(), result.stdout());
+        assertEquals("Result: " + expected.get("result").getAsString(), result.stdout().strip());
     }
 
     @Test

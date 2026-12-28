@@ -37,12 +37,12 @@ class DurableWorkerTest {
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void returnsUnwrappedDynamicParameterAfterRestart(String format) throws Exception {
         var code = """
-                type P { a: Int }
-                fn g(x: Int): Int {
-                    let l: [Int] = [x];
+                type P { a: String }
+                fn g(x: String): String | Failure {
+                    let l: [String] = [x];
                     let p = P { a: x };
                     let field = p.a;
-                    let optional: Int? = x;
+                    let optional: String? = x;
                     let y = optional!;
                     checkpoint;
                     return y;
@@ -87,9 +87,29 @@ class DurableWorkerTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void resumesATypedEchoRequestThroughTheProvider(String format) throws Exception {
+        var code = """
+                fn echo(value: Int) = request("echo", value, 1, 10s);
+                let result: Int | Failure = await echo(7);
+                result! * 10;
+                """;
+        var first = worker(code, format).run(null);
+        var id = first.state().getAwaitedHandleId();
+        var host = worker(code, format);
+        host.dispatch(id, request -> {
+            assertEquals(id, request.operationId());
+            assertEquals("echo", request.name());
+            assertEquals(7L, assertInstanceOf(Long.class, request.argument()));
+            return request.argument();
+        });
+        var restarted = worker(code, format);
+        assertEquals(70L, restarted.run(restarted.load()).state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void restoresAnnotatedActionTimeout(String format) throws Exception {
         var code = """
-                let result: Int = await request("pay", 42, 1, 1s);
+                let result: Int | Failure = await request("pay", 42, 1, 1s);
                 checkpoint;
                 result;
                 """;
@@ -115,7 +135,7 @@ class DurableWorkerTest {
         var host = worker(code, format);
         host.run(null);
         var fields = new java.util.HashMap<String, Object>(Map.of(
-                "error", new ReLangFailure("failed"), "amount", 1L,
+                "error", new ReLangFailure("failed"), "amount", 1.0,
                 "done", ReLangUnit.SINGLETON, "missing", ReLangNone.SINGLETON));
         for (var invalid : List.of(new ReLangRecord("Other", Map.of("n", 1L)),
                 new ReLangRecord("Ok", Map.of("n", false)), new ReLangRecord("R", Map.of()))) {
@@ -129,11 +149,45 @@ class DurableWorkerTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void validatesNumericSignalTagsBeforeQueueingAndPreservesThemOnRestart(String format) throws Exception {
+        var code = """
+                signal Reply { whole: Int, amount: Float, divisor: Float }
+                let reply = (await receive<Reply>())!;
+                checkpoint;
+                reply.whole & (reply.amount / reply.divisor);
+                """;
+        var host = worker(code, format);
+        var before = host.run(null);
+        var path = dir.resolve("state");
+        var saved = Files.readAllBytes(path);
+        for (var fields : List.of(Map.of("whole", 5L, "amount", 7L, "divisor", 2.0),
+                Map.of("whole", 5.0, "amount", 7.0, "divisor", 2.0))) {
+            var invalid = new ReLangRecord("Reply", new java.util.HashMap<>(fields));
+            assertThrows(IllegalArgumentException.class, () -> host.signal("reply", "Reply", invalid));
+            assertArrayEquals(saved, Files.readAllBytes(path));
+            assertEquals(before.revision(), host.load().revision());
+            assertTrue(host.load().state().getAwaitableTable().signals().isEmpty());
+        }
+
+        var valid = new ReLangRecord("Reply", Map.of("whole", 5L, "amount", 7.0, "divisor", 2.0));
+        host.signal("reply", "Reply", valid);
+        var resumed = worker(code, format);
+        resumed.run(resumed.load());
+        var restarted = worker(code, format);
+        var state = restarted.load();
+        var reply = assertInstanceOf(ReLangRecord.class, state.state().peekFrame().getLocals().get("reply"));
+        assertInstanceOf(Long.class, reply.getField("whole"));
+        assertInstanceOf(Double.class, reply.getField("amount"));
+        assertInstanceOf(Double.class, reply.getField("divisor"));
+        assertEquals(new ReLangProduct(new Object[]{5L, 3.5}), restarted.run(state).state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void restoresDynamicValuesInTypedSlots(String format) throws Exception {
         var code = """
-                fn unwrap(x: Int?): Int { return x!; }
-                fn implicit(): Unit { let n = 1; }
-                let n: Int = await resolved("s");
+                fn unwrap(x: Int?): Int | Failure { return x!; }
+                fn implicit(): Int { let n = 1; n }
+                let n: Int | String = await resolved("s");
                 let y = unwrap(none);
                 let v = implicit();
                 checkpoint;
@@ -219,11 +273,41 @@ class DurableWorkerTest {
         assertTrue(b.cancellationRequested());
     }
 
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresListAndNestedLoopPosition(String format) throws Exception {
+        var source = Files.readString(Path.of("../conformance/durability/list-loop/program.re"));
+        var host = worker(source, format);
+        for (int i = 0; i < 4; i++) {
+            var state = host.run(i == 0 ? null : host.load()).state();
+            assertFalse(state.closed());
+            assertEquals("CHECKPOINT", state.header().getLifecycle());
+            assertTrue(state.getAwaitableTable().getAll().isEmpty());
+        }
+        var done = host.run(host.load()).state();
+        assertTrue(done.closed());
+        assertEquals(113L, done.terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresMutableSlotsAcrossShadowing(String format) throws Exception {
+        var source = Files.readString(Path.of("../conformance/durability/mutable-slots/program.re"));
+        var host = worker(source, format);
+        for (int i = 0; i < 2; i++) {
+            var state = host.run(i == 0 ? null : host.load()).state();
+            assertFalse(state.closed());
+            assertEquals("CHECKPOINT", state.header().getLifecycle());
+            assertTrue(state.getAwaitableTable().getAll().isEmpty());
+        }
+        var done = host.run(host.load()).state();
+        assertTrue(done.closed());
+        assertEquals(12L, done.terminalResult());
+    }
+
     @Test
     void restoresDynamicAssignmentAcrossLoopBackEdge() throws Exception {
         var host = worker("""
-                let n: Int = 0;
-                let i = 0;
+                var n: Int | String = 0;
+                var i = 0;
                 while i < 2 {
                     checkpoint;
                     n = await resolved("s");
@@ -239,11 +323,11 @@ class DurableWorkerTest {
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void restoresDynamicParametersAndNestedValues(String format) throws Exception {
         var host = worker("""
-                type P { a: Int }
-                fn g(x: Int): Int { checkpoint; return 1; }
-                fn unwrap(x: Int?): Int { return x!; }
-                let l: [Int] = [await resolved("s")];
-                let x: Int? = await resolved("s");
+                type P { a: Int | String }
+                fn g(x: Int | String | Failure): Int { checkpoint; return 1; }
+                fn unwrap(x: Int?): Int | Failure { return x!; }
+                let l: [Int | String] = [await resolved("s")];
+                let x: String? = await resolved("s");
                 let y = x!;
                 let p = P { a: await resolved("s") };
                 let z = p.a;
@@ -408,6 +492,39 @@ class DurableWorkerTest {
         assertEquals(handles.getLast(), race.operation().winner());
     }
 
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void observesFlattenedTimerJoinAfterRestart(String format) throws Exception {
+        var code = """
+                fn pair() = timer(1ms) and timer(2ms)
+                let group = pair() and timer(3ms);
+                let result = await group;
+                [result, group.data()]
+                """;
+        worker(code, format).run(null);
+        var host = worker(code, format);
+        time.set(1003);
+        host.fireTimers();
+        var results = assertInstanceOf(ReLangList.class, host.run(host.load()).state().terminalResult());
+        var joined = assertInstanceOf(ReLangProduct.class, results.elements().getFirst());
+        assertEquals(3, joined.size());
+        assertEquals(joined, results.elements().get(1));
+    }
+
+    @Test
+    void checksTypedSiblingOfFlattenedJoin() throws Exception {
+        var host = worker("""
+                fn pair() = timer(1ms) and timer(2ms)
+                let h: *Int = await resolved(timer(3ms));
+                await (pair() and h)
+                """, "protobuf");
+        host.run(null);
+        time.set(1003);
+        host.fireTimers();
+        var state = host.load();
+        var error = assertThrows(PolyglotException.class, () -> host.run(state));
+        assertTrue(error.getMessage().contains("RL3001"), error::getMessage);
+    }
+
     @Test
     void simultaneousTimersPreferSourcePositionOverCreationOrder() throws Exception {
         var host = worker("let b = timer(1s); let a = timer(1s); await (a or b);", "protobuf");
@@ -525,9 +642,9 @@ class DurableWorkerTest {
     void rejectsShapeInspectionOnErasedOrReassignedBindings() {
         for (var code : List.of(
                 "fn id(t: *Timestamp): String = t.id;",
-                "let t = timer(1s); let id = t.id; t = timer(2s);",
+                "var t = timer(1s); let id = t.id; t = timer(2s);",
                 "let r: *Timestamp = timer(1s) or timer(2s); r.awaitables();",
-                "let r = timer(1s) or timer(2s); r = timer(3s); r.awaitables();")) {
+                "var r = timer(1s) or timer(2s); r = timer(3s); r.awaitables();")) {
             try (var context = Context.newBuilder("relang").build()) {
                 var error = assertThrows(PolyglotException.class, () -> context.eval("relang", code), code);
                 assertTrue(error.getMessage().contains("RL20"), error.getMessage());

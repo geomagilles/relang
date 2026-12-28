@@ -29,3 +29,4 @@ let r2 = fib(10);           // 55
 let r3 = isEven(10);        // true
 let r4 = isOdd(7);          // true
 let r5 = gcd(48, 18);       // 6
+r5

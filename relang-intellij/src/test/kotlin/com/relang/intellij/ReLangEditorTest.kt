@@ -42,6 +42,42 @@ class ReLangEditorTest : BasePlatformTestCase() {
         }
     }
 
+    fun testListIterationAndLineBoundaries() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/statements.re").readText().trim()
+        myFixture.configureByText("statements.re", source)
+        for (token in listOf("for", "in", "if", "continue", "return")) {
+            assertScope(source.indexOf(token), token, "keyword.control")
+        }
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+        val lines = "7 -\n2\n-3"
+        myFixture.configureByText("minus.re", lines)
+        assertScope(lines.indexOf('-'), "-", "keyword.operator.arithmetic")
+        assertScope(lines.lastIndexOf('-'), "-", "keyword.operator.arithmetic")
+    }
+
+    fun testBindingScopesAfterChangingTheDeclaration() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/bindings.re").readText().trim()
+        val keyword = source.indexOf("var")
+        myFixture.configureByText("bindings.re", source.replace("var", "<selection>let</selection>"))
+        assertScope(keyword, "let", "keyword.declaration")
+        myFixture.type("var")
+        myFixture.checkResult(source)
+        assertScope(0, "let", "keyword.declaration")
+        assertScope(keyword, "var", "keyword.declaration")
+        assertScope(source.indexOf("count"), "count", "variable.other")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
+    fun testFunctionDefaultAndNamedArgumentScopes() {
+        val source = "fn add(a: Int = 1, b: Int): Int = a + b;\nadd(b: 2)"
+        myFixture.configureByText("defaults.re", source)
+        assertScope(source.indexOf("add"), "add", "entity.name.function")
+        assertScope(source.indexOf('1'), "1", "constant.numeric.integer")
+        assertScope(source.lastIndexOf("add"), "add", "entity.name.function.call")
+        assertScope(source.lastIndexOf(':'), ":", "punctuation.separator.colon")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testInterpolationScopes() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/interpolation.re").readText().trim()
         myFixture.configureByText("interpolation.re", source)

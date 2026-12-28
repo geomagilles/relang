@@ -180,7 +180,7 @@ public class ImmutableParameterTest {
         void testLocalVarReassign() {
             var src = """
                 fn accumulate(n: Int): Int {
-                    let sum = 0;
+                    var sum = 0;
                     for i in 0..n {
                         sum = sum + i;
                     }

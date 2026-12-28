@@ -11,7 +11,7 @@ let r = getVal();
 // x is still 1, r is 99
 
 // Variables in blocks
-let sum = 0;
+var sum = 0;
 for i in 0..5 {
     sum = sum + i;
 }
@@ -22,3 +22,4 @@ fn fib(n: Int): Int {
     if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
 }
 let f = fib(10);  // 55
+f

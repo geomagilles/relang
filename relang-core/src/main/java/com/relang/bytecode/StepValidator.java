@@ -51,7 +51,10 @@ final class StepValidator {
                 default -> false;
             };
             // Operands of unknown type may be Booleans. AwaitableTable.combine rejects handles at runtime.
-            case BytecodePlan.Binary binary -> binary.target().type() instanceof ReLangType.AwaitableType;
+            case BytecodePlan.Binary binary -> switch (binary.operator().kind()) {
+                case AND, OR -> binary.target().type() instanceof ReLangType.AwaitableType;
+                default -> false;
+            };
             default -> false;
         };
         if (managed) throw new IllegalArgumentException("This operation requires a durable worker");

@@ -24,3 +24,15 @@
 ## Compatibility and limits
 
 Untyped parameters already fail with RL2005. Preserve this check. Replace RL2020 for a required parameter after a default with per-parameter binding. Correct mismatched implicit results before enforcing block annotations. In 007 recheck block typing as final statements change to unit.
+
+An annotation must admit a `Failure` returned by the current postfix `!`,
+including a Failure produced by an omitted default. Continue using the current
+postfix syntax until its own migration. For dynamic host replies, validate an
+explicit numeric destination before using the value in subsequent expressions.
+Keep the original runtime and bindings available for its existing checkpoints.
+See [compatibility and rollout](../../decisions/001-typed-function-and-signal-compatibility.md).
+
+Existing `break` and `continue` branches still transfer control to the loop
+without supplying a value to an enclosing `if` or `match` expression. A list inferred
+from an empty literal can still be assigned and used at a typed destination.
+That destination checks the list's current elements, including after restore.

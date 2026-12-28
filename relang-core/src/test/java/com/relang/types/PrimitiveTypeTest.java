@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests for primitive type system behavior (spec sections 1-3).
- * Verifies type distinctions, implicit Int->Float widening, and type safety.
+ * Verifies type distinctions, mixed numeric operators, and type safety.
  */
 @DisplayName("Primitive type system")
 public class PrimitiveTypeTest {
@@ -77,11 +77,11 @@ public class PrimitiveTypeTest {
         }
     }
 
-    // --- Implicit widening Int -> Float ---
+    // --- Mixed numeric operators ---
 
     @Nested
-    @DisplayName("Implicit widening")
-    class ImplicitWidening {
+    @DisplayName("Mixed numeric operators")
+    class MixedNumericOperators {
 
         @Test
         @DisplayName("Int + Float = Float: 1 + 2.0 -> 3.0")

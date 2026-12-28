@@ -17,10 +17,10 @@ class BytecodeBackendTest {
     @Test
     void restoresDynamicValuesCopiedInsideNestedLoops() {
         var source = Source.create("relang", """
-                let result: Int = 0;
+                var result: Int | String = 0;
                 for i in 0..1 {
                     while true {
-                        let value: Int = await resolved("dynamic");
+                        let value: Int | String = await resolved("dynamic");
                         result = value;
                         break;
                     }
@@ -55,11 +55,11 @@ class BytecodeBackendTest {
     }
 
     @Test
-    void resumesWithDeclarationAndAssignmentBlockResults() {
+    void resumesWithExplicitReadsAfterDeclarationsAndAssignments() {
         var source = Source.create("relang", """
-                let value = if true { let n = 1; } else { let n = 2; };
-                let x = 0;
-                let other = if true { x = 3; } else { x = 4; };
+                let value = if true { let n = 1; n } else { let n = 2; n };
+                var x = 0;
+                let other = if true { x = 3; x } else { x = 4; x };
                 checkpoint;
                 value + other;
                 """);
@@ -157,7 +157,17 @@ class BytecodeBackendTest {
         assertError("await pending();\nfn unused(): Int { return missing; }", "RL2002", "2:");
         assertError("await pending();\nfn now(): Int { return 1; }", "RL2020", "2:");
         assertError("fn f(x: Int, x: Int) = x;", "RL2020", "1:");
-        assertError("fn f(x: Int = 1, y: Int) = y;", "RL2020", "1:");
+    }
+
+    @Test
+    void distinguishesAnOmittedDefaultFromAnExplicitNone() {
+        var source = """
+                fn f(a: Int? = 7, b: Int, c: Int? = a): String = "$b/$c";
+                "${f(b: 2, a: none)};${f(b: 4)}";
+                """;
+        try (var context = context()) {
+            assertEquals("2/none;4/7", context.eval("relang", source).asString());
+        }
     }
 
     @Test
@@ -205,7 +215,7 @@ class BytecodeBackendTest {
                     return n + sum(n - 1);
                 }
                 fn twice(x: Int) { return x * 2; }
-                let total: Int = 0;
+                var total: Int = 0;
                 for i in 1..=3 { total = total + sum(i); }
                 twice(await resolved(total)) + await resolved(22);
                 """;
@@ -240,7 +250,7 @@ class BytecodeBackendTest {
     @Test
     void stopsAnInclusiveRangeAtTheLargestInteger() {
         var source = """
-                let count = 0;
+                var count = 0;
                 for i in 9223372036854775807..=9223372036854775807 {
                     if i < 0 { return 0; }
                     count = count + 1;

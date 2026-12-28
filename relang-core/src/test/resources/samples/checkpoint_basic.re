@@ -6,3 +6,4 @@ fn process(x: Int): Int {
 }
 
 let output = process(5);
+output

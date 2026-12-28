@@ -22,3 +22,4 @@ let r = if ok { "yes" } else { "no" };
 // In functions
 fn isPositive(n: Int): Bool { n > 0 }
 let pos = isPositive(5);     // true
+pos

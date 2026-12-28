@@ -16,7 +16,7 @@ Use `match` or an explicit check to handle both alternatives. Use `?.` to preser
 
 ### 3.1 The `none` Value
 
-`none` represents the absence of a value.
+`none` represents absence and is the only value of `None`. The type `String?` is equivalent to `String | None`.
 
 ```relang statements
 let x: String? = none           // no value
@@ -70,7 +70,9 @@ let nickname: String? = none
 let required: String = nickname!       // Panics
 ```
 
-Unwrapping `none` [panics](relang-spec-v0.1-canonique.md#36-panic) and terminates the execution. Use `!` only where the program guarantees a value. Prefer `match` or `??` when absence is expected.
+The compiler rejects `missing!` for `let missing: None = none`. Removing `None` would leave no result type. In the example above, `nickname` has type `String?`, so the expression has type `String`.
+
+Unwrapping an absent optional [panics](relang-spec-v0.1-canonique.md#36-panic) and terminates the execution. Use `!` only where the program guarantees a value. Prefer `match` or `??` when absence is expected.
 
 ### 3.7 Optional results of an await
 
@@ -141,14 +143,14 @@ let result: User | Failure = await db.getUser(id)
 
 ## 7. Internal representation
 
-An implementation can use private representations for absence and unreachable code. The source language uses `none`, `T?` and `Unit`. Snapshot encoding must preserve the difference between an absent value, a `unit` result and a failure.
+An implementation can use private representations for absence and unreachable code. The source language uses `None` for absence and `Unit` for completion without meaningful data. Snapshot encoding must preserve the difference between an absent value, a `unit` result and a failure.
 
 ## 8. Summary
 
 | Syntax | Meaning |
 |--------|---------|
-| `T` | Non-optional, never `none` |
-| `T?` | Optional, may be `none` |
+| `None` | Singleton type of `none` |
+| `T?` | Optional, equivalent to `T \| None` |
 | `none` | Absence of value |
 | `x?.y` | Optional member access |
 | `xs?[i]`, `xs?[a..b]` | Optional index or slice, skipping selectors on `none` |

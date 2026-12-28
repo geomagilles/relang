@@ -49,6 +49,7 @@ async function main() {
         const vscodeExecutablePath = process.env.VSCODE_EXECUTABLE_PATH ||
             (fs.existsSync(mac) ? mac : await downloadAndUnzipVSCode());
         for (const mode of ['unpacked', 'installed']) {
+            console.log(`Testing the ${mode} ReLang extension in VS Code`);
             const workspace = path.join(dir, mode);
             fs.mkdirSync(path.join(workspace, '.vscode'), {recursive: true});
             fs.writeFileSync(path.join(workspace, '.vscode/settings.json'), JSON.stringify({'relang.lsp.port': closedPort}));

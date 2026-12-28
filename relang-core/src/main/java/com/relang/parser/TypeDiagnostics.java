@@ -3,6 +3,8 @@ package com.relang.parser;
 import com.relang.diagnostics.DiagnosticCode;
 import com.relang.diagnostics.DiagnosticCodes;
 
+import java.util.List;
+
 /**
  * Centralized builders for type-checker diagnostics.
  */
@@ -35,11 +37,6 @@ final class TypeDiagnostics {
     static Spec duplicateDeclaration(String kind, String name) {
         return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, kind + " '" + name + "' is already defined",
                 "Choose a unique name for this declaration.");
-    }
-
-    static Spec requiredAfterDefault(String name) {
-        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, "Required parameter '" + name + "' follows a default",
-                "Place all required parameters before parameters with defaults.");
     }
 
     static Spec missingTypeAnnotation(String parameterName) {
@@ -106,11 +103,11 @@ final class TypeDiagnostics {
         );
     }
 
-    static Spec undefinedVariable(String name) {
+    static Spec undefinedVariable(String name, boolean assignment) {
         return new Spec(
                 DiagnosticCodes.TYPE_UNDEFINED_VARIABLE,
                 "Undefined variable '" + name + "'",
-                "Declare it first with `let " + name + " = ...`."
+                "Declare it first with `" + (assignment ? "var " : "let ") + name + " = ...`."
         );
     }
 
@@ -154,12 +151,25 @@ final class TypeDiagnostics {
         );
     }
 
-    static Spec arityAtLeast(String functionName, int required, int actual, String expectedSignature) {
+    static Spec missingArguments(String functionName, int required, int actual, String expectedSignature,
+                                 List<String> missing) {
+        var params = "'" + String.join("', '", missing) + "'";
+        var message = actual < required
+                ? "Function '" + functionName + "' requires at least " + required + " arguments, got " + actual
+                        + ". Missing " + params
+                : "Call to '" + functionName + "' omits " + (missing.size() == 1 ? "required argument " : "required arguments ") + params;
         return new Spec(
                 DiagnosticCodes.TYPE_ARITY_MISMATCH,
-                "Function '" + functionName + "' requires at least " + required + " arguments, got " + actual,
-                "Add the missing arguments to the call. Expected signature: " + expectedSignature
+                message,
+                "Supply " + params + ". Expected signature: " + expectedSignature
         );
+    }
+
+    static Spec overloadResolution(String functionName, List<String> signatures, boolean ambiguous) {
+        var problem = ambiguous ? "Ambiguous call to '" : "No matching signature for '";
+        return new Spec(ambiguous ? DiagnosticCodes.TYPE_AMBIGUOUS_CALL : DiagnosticCodes.TYPE_NO_MATCHING_SIGNATURE,
+                problem + functionName + "'",
+                "Use arguments that match exactly one signature: " + String.join(" or ", signatures) + ".");
     }
 
     static Spec arityAtMost(String functionName, int maximum, int actual, String expectedSignature) {
@@ -260,8 +270,16 @@ final class TypeDiagnostics {
     static Spec immutableParameterReassignment(String name) {
         return new Spec(
                 DiagnosticCodes.TYPE_IMMUTABLE_PARAMETER,
-                "Cannot reassign parameter '" + name + "'; parameters are immutable. Use 'let " + name + " = ...' to shadow instead",
-                "Introduce a new local with `let " + name + " = ...`."
+                "Cannot reassign parameter '" + name + "'",
+                "Introduce a mutable copy with `var " + name + " = " + name + "` before assigning to it."
+        );
+    }
+
+    static Spec immutableBinding(String name, boolean loop) {
+        return new Spec(
+                DiagnosticCodes.TYPE_IMMUTABLE_BINDING,
+                loop ? "Cannot reassign loop variable '" + name + "'" : "Cannot reassign immutable binding '" + name + "'",
+                loop ? "Declare a separate mutable local with `var`." : "Use `var` to declare a mutable binding."
         );
     }
 
@@ -295,6 +313,17 @@ final class TypeDiagnostics {
                 "`continue` can only be used inside a loop",
                 "Use `continue` inside `while` or `for`, or remove it."
         );
+    }
+
+    static Spec invalidLoopList(ReLangType type) {
+        return new Spec(DiagnosticCodes.TYPE_MISMATCH, "for requires a list, got " + type.displayName(),
+                "Use a list or an integer range after `in`.");
+    }
+
+    static Spec untypedLoopList() {
+        return new Spec(DiagnosticCodes.TYPE_MISMATCH,
+                "Cannot infer the element type for this loop because an empty list has no known element type",
+                "Declare the list before the loop with an explicit type such as `[Int]` or `[[Int]]`.");
     }
 
     static Spec invalidRangeBound(String label, ReLangType boundType) {

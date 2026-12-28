@@ -92,7 +92,7 @@ public class FunctionParameterTest {
         void testMixedTypes() {
             var src = """
                 fn repeat(s: String, n: Int): String {
-                    let result = "";
+                    var result = "";
                     for i in 0..n {
                         result = result + s;
                     }

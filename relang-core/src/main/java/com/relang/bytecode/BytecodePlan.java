@@ -42,7 +42,8 @@ record BytecodePlan(List<Function> functions) {
     enum BinaryKind {
         ADD("+"), SUB("-"), MUL("*"), DIV("/"), MOD("%"),
         LT("<"), LE("<="), GT(">"), GE(">="), EQ("=="), NE("!="),
-        ELEMENT("element"), MATCHES("matches"), AND("and"), OR("or"), PRODUCT("&");
+        ELEMENT("element"), MATCHES("matches"), AND("and"), OR("or"), PRODUCT("&"),
+        CHECK_BINDING("checkBinding");
 
         final String symbol;
         BinaryKind(String symbol) { this.symbol = symbol; }
@@ -69,11 +70,12 @@ record BytecodePlan(List<Function> functions) {
             this(target, new BinaryOperator(symbol, null), left, right);
         }
     }
+
     record Invoke(Slot target, FunctionSignature function, List<Slot> arguments, Site site) implements Op {}
     record Await(Slot target, Slot handle, Site site, SourceSection location) implements Op {}
     record Checkpoint(Slot target, Site site, boolean automatic) implements Op {}
     record Receive(Slot target, String type) implements Op {}
-    record Propagate(Slot target, Slot value, boolean preserveNone) implements Op {}
+    record Propagate(Slot target, Slot value, boolean preserveNone, String returnCheck, SourceSection location) implements Op {}
     record Return(Slot value) implements Op {}
 
     // A repeat uses a structured Truffle back edge. All labels are forward targets.

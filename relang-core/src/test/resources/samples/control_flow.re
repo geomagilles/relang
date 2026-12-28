@@ -5,7 +5,7 @@ fn abs(x: Int): Int =
 fn is_even(n: Int): Bool = n % 2 == 0;
 
 fn count_down(n: Int): Int {
-    let i = n;
+    var i = n;
     while i > 0 {
         i = i - 1;
     }
@@ -13,7 +13,7 @@ fn count_down(n: Int): Int {
 }
 
 fn sum_range(n: Int): Int {
-    let total = 0;
+    var total = 0;
     for i in 1..=n {
         total = total + i;
     }
@@ -24,3 +24,4 @@ let r1 = abs(-42);
 let r2 = is_even(10);
 let r3 = count_down(5);
 let r4 = sum_range(10);
+r4

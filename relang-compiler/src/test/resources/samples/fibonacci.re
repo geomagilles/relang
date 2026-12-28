@@ -3,9 +3,9 @@ fn fibonacci(n: Int): Int {
         return n;
     }
 
-    let a = 0;
-    let b = 1;
-    let i = 2;
+    var a = 0;
+    var b = 1;
+    var i = 2;
 
     while (i < n + 1) {
         let temp = a + b;
@@ -18,3 +18,4 @@ fn fibonacci(n: Int): Int {
 }
 
 let result = fibonacci(10);
+result

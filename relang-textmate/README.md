@@ -29,7 +29,7 @@ The grammar uses the scope `source.relang` and defines highlighting for:
 |-------|-------|
 | `if`, `else`, `while`, `return`, `for`, `in`, `match`, `await`, `receive`, `break`, `continue` | `keyword.control.relang` |
 | `fn` | `keyword.declaration.function.relang` |
-| `let` | `keyword.declaration.relang` |
+| `let`, `var` | `keyword.declaration.relang` |
 | `type`, `signal`, `sealed` | `keyword.declaration.type.relang` |
 | `checkpoint` | `keyword.other.checkpoint.relang` |
 

@@ -35,3 +35,4 @@ let r3 = square(5);     // 25
 let r4 = version();     // "1.0.0"
 let r5 = add(3, 4);     // 7
 let r6 = process(10);   // 21
+r6

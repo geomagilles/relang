@@ -12,8 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests for variable reassignment (spec section 3).
- * Reassignment is allowed; the type should remain stable.
+ * Tests for variable reassignment (spec section 5.1).
+ * Mutable bindings retain their static type.
  */
 @DisplayName("Variable reassignment")
 public class VariableReassignmentTest {
@@ -30,7 +30,7 @@ public class VariableReassignmentTest {
         context.close();
     }
 
-    // --- 3. Reassignment ---
+    // --- Reassignment ---
 
     @Nested
     @DisplayName("Basic reassignment")
@@ -40,7 +40,7 @@ public class VariableReassignmentTest {
         @DisplayName("reassign Int variable")
         void testReassignInt() {
             var src = """
-                let count = 0;
+                var count = 0;
                 count = count + 1;
                 count;
             """;
@@ -51,7 +51,7 @@ public class VariableReassignmentTest {
         @DisplayName("multiple reassignments")
         void testMultipleReassignments() {
             var src = """
-                let x = 1;
+                var x = 1;
                 x = 2;
                 x = 3;
                 x;
@@ -63,7 +63,7 @@ public class VariableReassignmentTest {
         @DisplayName("reassign with expression")
         void testReassignWithExpression() {
             var src = """
-                let x = 10;
+                var x = 10;
                 x = x * 2 + 5;
                 x;
             """;
@@ -74,7 +74,7 @@ public class VariableReassignmentTest {
         @DisplayName("reassign String variable")
         void testReassignString() {
             var src = """
-                let name = "Alice";
+                var name = "Alice";
                 name = "Bob";
                 name;
             """;
@@ -85,7 +85,7 @@ public class VariableReassignmentTest {
         @DisplayName("reassign Bool variable")
         void testReassignBool() {
             var src = """
-                let flag = true;
+                var flag = true;
                 flag = false;
                 flag;
             """;
@@ -96,7 +96,7 @@ public class VariableReassignmentTest {
         @DisplayName("reassign to none")
         void testReassignToNone() {
             var src = """
-                let x: Int? = 42;
+                var x: Int? = 42;
                 x = none;
                 x;
             """;
@@ -115,7 +115,7 @@ public class VariableReassignmentTest {
         @DisplayName("counter in while loop")
         void testCounterWhile() {
             var src = """
-                let i = 0;
+                var i = 0;
                 while i < 10 {
                     i = i + 1;
                 }
@@ -128,7 +128,7 @@ public class VariableReassignmentTest {
         @DisplayName("accumulator in for loop")
         void testAccumulatorFor() {
             var src = """
-                let sum = 0;
+                var sum = 0;
                 for i in 1..=5 {
                     sum = sum + i;
                 }
@@ -141,8 +141,8 @@ public class VariableReassignmentTest {
         @DisplayName("swap values")
         void testSwapValues() {
             var src = """
-                let a = 1;
-                let b = 2;
+                var a = 1;
+                var b = 2;
                 let tmp = a;
                 a = b;
                 b = tmp;
@@ -163,7 +163,7 @@ public class VariableReassignmentTest {
         void testLocalReassignment() {
             var src = """
                 fn compute(n: Int): Int {
-                    let result = 0;
+                    var result = 0;
                     result = n * n;
                     result = result + n;
                     result
