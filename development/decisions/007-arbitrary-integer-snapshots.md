@@ -57,6 +57,23 @@ commit. Never count an evidence or verdict entry as another attempt.
   rules below in order of cancellation, expiry and exhaustion. Only an eligible
   operation with remaining budget can retry, under a fresh attempt ID.
 
+Preserve 006's withdrawal of unsent attempts. After recording an attempt,
+recheck the revision and deadline immediately before the provider call. If
+the revision changed, abandon that send. Only the original sender, while
+it knows it never invoked the provider, may retire that provisional attempt.
+Under the latest writer guard require the same operation and latest uncertain
+attempt ID. Recheck on revision conflict. If already canceled or expired use
+the existing invalidation path with local proof of non-invocation, cancellation
+first. Otherwise append a `withdrawn` entry with that operation ID, attempt ID
+and UTF-8 reason. Atomically clear only that attempt's uncertainty and recheck
+the saved wait. Keep earlier evidence and independent blockers.
+
+When replaying the ledger exclude withdrawn attempts from the physical attempt
+budget and delay schedule. A later eligible send gets a fresh ID. Reject stale
+confirmations against the retired ID. A crash before the withdrawal commits
+leaves the attempt uncertain. A successor cannot infer non-invocation from the
+revision change, a missing reply or a restart.
+
 ### Correcting an invalid reply
 
 Keep `correctNext` for a demonstrably invalid, uncommitted reply at the head
@@ -269,7 +286,7 @@ Input    {ordinal:count, kind:"signal"|"match"|"reply"|"child"|"tick"|"resume"|"
           acceptedAt:millis, ledgerThrough:count, operationId:string?,
           deliveryId:string, body:Ref, state:"pending"|"buffered"|"consumed"|"rejected",
           rejection:string?, correctable:string?, original:Ref?}
-Entry    {sequence:count, operationId:string, attemptId:string?, kind:"attempt"|"cancel"|"evidence"|"resolution"|"fenced"|"terminal",
+Entry    {sequence:count, operationId:string, attemptId:string?, kind:"attempt"|"withdrawn"|"cancel"|"evidence"|"resolution"|"fenced"|"terminal",
           body:Ref}
 Blocker  {id:string, reason:"ResourceLimit"|"OutcomeUnknown"|"InvalidPolicy",
           operationId:string?, deliveryId:string?, diagnostic:Diagnostic?, policy:PolicyError?}
@@ -716,6 +733,11 @@ for 038.
   retry once. Refuse late confirmation and invalidation of the old attempt while
   the new one is pending. Exercise cancellation, expiry and exhaustion separately
   after fencing. Verify one outcome, original evidence and no extra send.
+- In both worker codecs allow one attempt and commit a signal between the
+  intent commit and the send. Have the original sender withdraw, restart and
+  verify the signal survives and exactly one fresh send succeeds. Crash before
+  withdrawal separately and require reconciliation. Race withdrawal with
+  cancellation and expiry and verify no send and the existing terminal outcome.
 - At exactly S, commit attempt evidence, enqueue a signal, reconcile and cancel without
   growing the checkpoint. With A and B committed, block on A's oversized reply and
   dispatch eligible B once. Retain B's oversized input alongside A's magnitude breach
