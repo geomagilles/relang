@@ -48,6 +48,7 @@ relang
 ### Local bindings
 
 Use `let` for immutable bindings and `var` for locals you reassign.
+The keyword `var` is reserved and cannot be used as a name.
 Parameters and loop variables are immutable. To update a copy, declare
 a separate local.
 

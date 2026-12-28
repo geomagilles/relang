@@ -222,9 +222,17 @@ class ReLangLspSessionTest {
         assertEquals("RL2027", warning.get("code").getAsString());
         assertEquals(2, warning.get("severity").getAsInt());
         assertEquals(range(0, name, 5), warning.get("range"));
-        assertTrue(actions(warning).isEmpty());
-        change(32, source);
+        var warningActions = actions(warning);
+        assertEquals(1, warningActions.size());
+        var warningAction = warningActions.get(0).getAsJsonObject();
+        assertEquals("Change 'var' to 'let'", warningAction.get("title").getAsString());
+        var correction = warningAction.getAsJsonObject("edit").getAsJsonArray("documentChanges").get(0).getAsJsonObject();
+        assertEquals(GSON.toJsonTree(Map.of("uri", URI, "version", 31)), correction.get("textDocument"));
+        assertEquals(GSON.toJsonTree(java.util.List.of(Map.of("range", range(0, keyword, 3), "newText", "let"))),
+                correction.get("edits"));
+        change(32, source.substring(0, write).replace("var", "let"));
         assertTrue(diagnostics(32).isEmpty());
+        assertTrue(actions(warning).isEmpty());
     }
 
     private JsonElement hover(int column) throws IOException {

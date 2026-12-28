@@ -15,19 +15,19 @@ final class LspQuickFixSuggester {
         if (canRemoveExtraSemicolon(uri, source, diagnostic)) {
             return new Fix("Remove duplicate final semicolon", diagnostic.primaryRange().toUtf16(source.split("\\n", -1)), "");
         }
-        if (!diagnostic.code().equals(DiagnosticCodes.TYPE_IMMUTABLE_BINDING) || diagnostic.fixes().size() != 1) {
-            return null;
-        }
+        var makeMutable = diagnostic.code().equals(DiagnosticCodes.TYPE_IMMUTABLE_BINDING);
+        if (!makeMutable && !diagnostic.code().equals(DiagnosticCodes.TYPE_NEVER_REASSIGNED)) return null;
+        if (diagnostic.fixes().size() != 1) return null;
         var fix = diagnostic.fixes().getFirst();
         if (fix.edits().size() != 1) return null;
         var edit = fix.edits().getFirst();
         // Keep CRs so the corrected document has the same line endings as the source.
         var lines = source.split("\\n", -1);
         var range = edit.range().toUtf16(lines);
-        if (!edit.newText().equals("var") || range.startLine() != range.endLine() || range.startLine() > lines.length
+        if (!edit.newText().equals(makeMutable ? "var" : "let") || range.startLine() != range.endLine() || range.startLine() > lines.length
                 || range.endColumn() - range.startColumn() != 3) return null;
         var line = lines[range.startLine() - 1];
-        if (!line.startsWith("let", range.startColumn())) return null;
+        if (!line.startsWith(makeMutable ? "let" : "var", range.startColumn())) return null;
         lines[range.startLine() - 1] = line.substring(0, range.startColumn()) + edit.newText() + line.substring(range.endColumn());
         if (ReLangDiagnosticsEngine.analyze(uri, String.join("\n", lines)).stream()
                 .anyMatch(issue -> issue.severity() == DiagnosticSeverity.ERROR)) return null;

@@ -72,6 +72,56 @@ class BindingMutabilityTest {
     }
 
     @Test
+    void neverReassignedEditOnlyTouchesTheDeclarationKeyword() {
+        var program = "var n = 1; if true { var  n = 2; n } n = 3; n";
+        var diagnostics = warnings(program);
+        assertEquals(1, diagnostics.size());
+        var warning = diagnostics.getFirst();
+        assertEquals("RL2027", warning.code().value());
+        assertEquals(1, warning.fixes().size());
+        var fix = warning.fixes().getFirst();
+        assertEquals("Change 'var' to 'let'", fix.title());
+        assertEquals(1, fix.edits().size());
+        var edit = fix.edits().getFirst();
+        int column = program.lastIndexOf("var");
+        assertEquals(new SourceRange(1, column, 1, column + 3), edit.range());
+        assertEquals("let", edit.newText());
+        var fixed = program.substring(0, column) + edit.newText() + program.substring(column + 3);
+        assertTrue(warnings(fixed).isEmpty());
+    }
+
+    @Test
+    void undefinedNamesSuggestTheBindingKindRequiredByTheirUse() {
+        var write = error("x = 2");
+        assertEquals("RL2002", write.code().value());
+        assertTrue(write.help().contains("`var x = ...`"));
+        var read = error("x + 2");
+        assertEquals("RL2002", read.code().value());
+        assertTrue(read.help().contains("`let x = ...`"));
+    }
+
+    @Test
+    void undefinedSelfReadsRecommendTheSameMutableBindingAsTheWrite() {
+        for (var program : List.of("x = x + 1", "x = \"$x\"")) {
+            var failure = assertThrows(ReLangTypeCheckException.class, () -> ReLangTypeChecker.parseAndCheck(source(program)));
+            assertEquals(2, failure.getDiagnostics().size());
+            for (var diagnostic : failure.getDiagnostics()) {
+                assertEquals("RL2002", diagnostic.code().value());
+                assertTrue(diagnostic.help().contains("`var x = ...`"), diagnostic.help());
+            }
+        }
+        assertTrue(error("x = y + 1").help().contains("`let y = ...`"));
+    }
+
+    @Test
+    void parameterWriteSuggestsAMutableCopy() {
+        var parameter = error("fn f(n: Int): Int { n = n + 1; n }");
+        assertEquals("RL2012", parameter.code().value());
+        assertTrue(parameter.help().contains("`var n = n`"));
+        assertTrue(warnings("fn f(n: Int): Int { var n = n; n = n + 1; n }").isEmpty());
+    }
+
+    @Test
     void inferredFunctionsWarnOnceAndShadowParameters() {
         assertEquals(1, warnings("fn f(n: Int) { var x = n; x } f(2)").size());
         assertTrue(warnings("fn f(n: Int) { var n = n; n = 2; n } f(1)").isEmpty());

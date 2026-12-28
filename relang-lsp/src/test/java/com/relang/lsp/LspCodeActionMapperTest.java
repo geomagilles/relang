@@ -81,6 +81,57 @@ class LspCodeActionMapperTest {
     }
 
     @Test
+    void repeatedWritesOfferOneCorrectionAtEitherWriteOrAcrossBoth() {
+        var source = "let x = 1; x = 2; x = 3; x";
+        var document = new Document(URI, source, new JsonPrimitive(1));
+        var diagnostics = document.diagnostics();
+        assertEquals(2, diagnostics.size());
+        for (var diagnostic : diagnostics) {
+            var actions = LspCodeActionMapper.toCodeActions(document, request(diagnostic.getAsJsonObject()));
+            assertEquals(1, actions.size());
+            assertEquals(diagnostic, actions.get(0).getAsJsonObject().getAsJsonArray("diagnostics").get(0));
+        }
+        var both = request(diagnostics.get(0).getAsJsonObject());
+        both.getAsJsonObject("context").add("diagnostics", diagnostics);
+        both.getAsJsonObject("range").add("end", diagnostics.get(1).getAsJsonObject().getAsJsonObject("range").get("end"));
+        var actions = LspCodeActionMapper.toCodeActions(document, both);
+        assertEquals(1, actions.size());
+        var edits = actions.get(0).getAsJsonObject().getAsJsonObject("edit").getAsJsonArray("documentChanges")
+                .get(0).getAsJsonObject().getAsJsonArray("edits");
+        assertEquals(1, edits.size());
+        assertEquals("var", edits.get(0).getAsJsonObject().get("newText").getAsString());
+    }
+
+    @Test
+    void neverReassignedWarningCanBeFixedAlongsideOtherWarnings() {
+        var source = "var first = 1; var second = 2; first + second";
+        var document = new Document(URI, source, new JsonPrimitive(1));
+        var diagnostics = document.diagnostics();
+        assertEquals(2, diagnostics.size());
+        for (var diagnostic : diagnostics) {
+            var params = request(diagnostic.getAsJsonObject());
+            var actions = LspCodeActionMapper.toCodeActions(document, params);
+            assertEquals(1, actions.size());
+            assertEquals("Change 'var' to 'let'", actions.get(0).getAsJsonObject().get("title").getAsString());
+            var stale = new Document(URI, source, new JsonPrimitive(2));
+            assertTrue(LspCodeActionMapper.toCodeActions(stale, params).isEmpty());
+        }
+    }
+
+    @Test
+    void unrelatedErrorsPreventBothBindingCorrections() {
+        for (var source : List.of("let x = 0; x = 1; x = 2; missing", "var x = 1; missing",
+                "let x = 1; let y = 2; x = 2; y = 3")) {
+            var document = new Document(URI, source, new JsonPrimitive(1));
+            var diagnostics = document.diagnostics();
+            assertTrue(diagnostics.size() >= 2, source);
+            for (var diagnostic : diagnostics) {
+                assertTrue(LspCodeActionMapper.toCodeActions(document, request(diagnostic.getAsJsonObject())).isEmpty(), source);
+            }
+        }
+    }
+
+    @Test
     void neverRewritesParametersIterationVariablesOrMismatchedAssignments() {
         for (var source : List.of("fn f(n: Int) { n = 1 }", "for i in 0..3 { i = 1 }", "let x = 1; x = true")) {
             var document = new Document(URI, source, new JsonPrimitive(1));

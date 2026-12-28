@@ -35,7 +35,11 @@ No changes to the specification tree, persisted layout or runtime tags.
 - Independent reviews covered semantics, lowering, recovery, diagnostics,
   examples and hosts. Follow-ups verified the worker assertions, Gradle
   fixture inputs and warning handling. Historical qualification inputs
-  remain unchanged. No extra upgrade guide is required during development.
+  remain unchanged. The maintainer scoped pre-release work to current programs.
+- Syntax reserves `var` as a keyword. Typing rejects writes to `let`,
+  parameters and iteration variables. Execution updates the nearest writable
+  binding and preserves its slot across suspension. Checkpoints retain the
+  existing format. Recovery tests use the same build.
 
 ### Standard verification
 
@@ -66,3 +70,24 @@ use mutable locals. The graph round trip and eight bytecode scenarios passed.
 The external runner matched JVM steps in both event orders and passed restart
 checks. See the module reports in `build/test-results/compiledProgramTest`,
 `build/test-results/nativeBytecodeTest` and `build/test-results/nativeInterpreterTest`.
+
+## 2026-12-28 — Review of 0bba272
+
+- Three core and three LSP tests reproduced missing or inconsistent fixes
+  before the patch. All 100 focused core and 39 LSP tests then passed.
+  Independent review found conflicting advice on an undefined self-read.
+  The additional regression failed against the earlier checker. The first
+  combined run was interrupted after that failure and restarted on the fix.
+- RL2002 recommends a mutable binding for a write and its self-reads.
+  RL2012 recommends copying a parameter into a mutable local.
+  Both VS Code phases applied one declaration edit for repeated writes
+  (RL2026) and changed an unwritten mutable local to `let` (RL2027).
+  LSP tests retain stale-document and unrelated-error checks.
+  CLI probes returned RL1001 for `var` as a local, parameter, field or label.
+- Independent follow-up reviews found no blockers. A large selection can
+  still show several similarly titled edits, one per distinct declaration.
+- `./gradlew --continue verifyAll verifyNative` passed in 9m11s.
+  Reports cover 1,690 standard and 45 native JUnit tests with no skips
+  or failures. Both launchers passed all 115 conformance cases.
+  Input SHA-256 excluding development records and specifications was
+  `a540fe506c882e47df6c836f49ef72f1e49971ded4147a407f7e41027bb0429c`.

@@ -4,9 +4,9 @@
 
 ### 2026-12-28 — 006 Immutable let and mutable var
 
-- Declare a mutable local with `var`. Keep `let`, parameters and iteration variables immutable.
+- Declare a mutable local with the reserved keyword `var`. Keep `let`, parameters and iteration variables immutable.
 - Warn when a mutable local has no assignments. Resolve nested writes to the nearest binding.
-- Show a local declaration's type on hover and offer a checked declaration edit for a valid mutable assignment.
+- Show a local declaration's type on hover and offer checked edits from `let` to `var` for reassignment and from `var` to `let` for unwritten locals.
 - See [verification](versions/006-visible-mutation/verification.md) for editor and recovery evidence.
 
 ### 2026-12-28 — 005 Typed functions and ordered defaults

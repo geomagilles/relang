@@ -19,7 +19,8 @@ scale(x: 21)
 ## Local bindings
 
 Declare a name with `let` to keep its value fixed or with `var` to allow
-reassignment. Both declarations require an initializer. An assignment
+reassignment. The keyword `var` cannot be used as an identifier.
+Both declarations require an initializer. An assignment
 must match the declared or inferred type. For example, a `Float` variable
 accepts `2.0` or `2 as Float`. Assigning `2` produces `RL2001`.
 

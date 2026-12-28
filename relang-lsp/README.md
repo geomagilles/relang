@@ -41,7 +41,10 @@ Connecting an external LSP client there requires separate setup.
 - For `let n = 1; n = 2;`, `RL2026` flags the write. The server can offer
   a versioned edit that replaces the declaration keyword with `var` if
   the corrected document passes analysis. Parameters and loop variables
-  stay immutable. A `var` with no later assignment produces warning `RL2027`.
+  stay immutable. Several writes to the same binding need just one edit.
+- A `var` with no later assignment produces warning `RL2027`. Quick Fix can
+  replace its declaration keyword with `let`. Other warnings do not prevent
+  either binding correction. The corrected document must have no errors.
 - Hover over a local declaration name in a valid document to see its
   binding kind and type, for example `var count: Int`.
 - Completion, definitions and document symbols are unavailable.

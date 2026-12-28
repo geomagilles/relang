@@ -58,6 +58,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private final Map<ParserRuleContext, ReLangType> inferredBindingTypes = new IdentityHashMap<>();
     private final Map<SourceRange, ReLangParser.StatementLetContext> locals = new LinkedHashMap<>();
     private final Map<SourceRange, Integer> firstBindingWrites = new HashMap<>();
+    private final Set<ReLangParser.ExprIdContext> selfReads = new HashSet<>();
     private final Set<ReLangParser.ExprIdContext> repeatedReads = new HashSet<>();
     private final Map<SourceRange, ReLangType> initialReadTypes = new HashMap<>();
     private IntCastProof intInputs = new IntCastProof();
@@ -192,6 +193,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     /** Discover which locals need a reassignment domain before checking their reads, including loop back edges. */
     private final class BindingWrites extends ReLangBaseVisitor<Void> {
         private final Map<SourceRange, Integer> declarationRepeatDepths = new HashMap<>();
+        private final Set<String> assignmentTargets = new HashSet<>();
         private Scope scope = new Scope(null);
         private int repeatDepth;
 
@@ -242,16 +244,23 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
 
         @Override public Void visitAssignment(ReLangParser.AssignmentContext ctx) {
-            var declaration = scope.lookupDeclaration(ctx.ID().getText());
+            var name = ctx.ID().getText();
+            var declaration = scope.lookupDeclaration(name);
             if (declaration != null) {
                 // The old value remains visible until the right-hand side finishes.
                 firstBindingWrites.merge(declaration, ctx.expr().stop.getStopIndex() + 1, Integer::min);
             }
-            return super.visitAssignment(ctx);
+            // Track syntactic targets here so interpolation counts, but called function bodies do not.
+            var added = assignmentTargets.add(name);
+            visit(ctx.expr());
+            if (added) assignmentTargets.remove(name);
+            return null;
         }
 
         @Override public Void visitExprId(ReLangParser.ExprIdContext ctx) {
-            var declaration = scope.lookupDeclaration(ctx.ID().getText());
+            var name = ctx.ID().getText();
+            var declaration = scope.lookupDeclaration(name);
+            if (declaration == null && assignmentTargets.contains(name)) selfReads.add(ctx);
             if (declaration != null && repeatDepth > declarationRepeatDepths.get(declaration)) repeatedReads.add(ctx);
             return null;
         }
@@ -389,6 +398,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         inferredBindingTypes.clear();
         locals.clear();
         firstBindingWrites.clear();
+        selfReads.clear();
         repeatedReads.clear();
         initialReadTypes.clear();
         legacyDynamicValues.clear();
@@ -447,7 +457,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             if (local.start.getText().equals("var") && !firstBindingWrites.containsKey(range) && !invalid.contains(local)) {
                 warn(new ReLangDiagnostic(DiagnosticCodes.TYPE_NEVER_REASSIGNED, DiagnosticSeverity.WARNING,
                         "Variable '" + local.ID().getText() + "' is never reassigned", range, List.of(),
-                        "Use `let` for a binding that never changes.", List.of()));
+                        "Use `let` for a binding that never changes.", bindingFix(local, "let")));
             }
         });
         warningCalls.sort(Comparator.comparingInt(call -> call.start.getStartIndex()));
@@ -1963,8 +1973,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             } else if (local == null || local.start.getText().equals("let")) {
                 var fixes = List.<DiagnosticFix>of();
                 if (local != null && compatible && !invalid.contains(assign.expr()) && !invalid.contains(local)) {
-                    var edit = new DiagnosticTextEdit(sourceRangeFromToken(local.start, "let"), "var");
-                    fixes = List.of(new DiagnosticFix("Change 'let' to 'var'", List.of(edit)));
+                    fixes = bindingFix(local, "var");
                 }
                 addError(ctx, TypeDiagnostics.immutableBinding(varName, local == null),
                         declarationNote(local == null ? "Loop variable declared here" : "Binding declared here",
@@ -2424,10 +2433,17 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return signature.name() + "(" + String.join(", ", params) + "): " + returnType;
     }
 
-    private void addUndefinedOrOutOfScopeError(org.antlr.v4.runtime.ParserRuleContext ctx, String name) {
+    private static List<DiagnosticFix> bindingFix(ReLangParser.StatementLetContext local, String replacement) {
+        var keyword = local.start.getText();
+        var edit = new DiagnosticTextEdit(sourceRangeFromToken(local.start, keyword), replacement);
+        return List.of(new DiagnosticFix("Change '" + keyword + "' to '" + replacement + "'", List.of(edit)));
+    }
+
+    private void addUndefinedOrOutOfScopeError(ParserRuleContext ctx, String name) {
         var declarationRange = outOfScopeDeclarations.get(name);
         if (declarationRange == null) {
-            addError(ctx, TypeDiagnostics.undefinedVariable(name));
+            var needsVar = ctx instanceof ReLangParser.StatementAssignmentContext || selfReads.contains(ctx);
+            addError(ctx, TypeDiagnostics.undefinedVariable(name, needsVar));
             return;
         }
         addError(
