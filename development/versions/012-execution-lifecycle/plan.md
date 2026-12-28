@@ -1,6 +1,7 @@
 # 012 — Execution identity and host lifecycle
 
 - [ ] Start from [DurableWorkerTest](../../../relang-core/src/test/java/com/relang/nodes/DurableWorkerTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
+- [ ] Test manual resume with uncleared blockers, cancellation and competing wait or reconciliation events. Exercise concrete resource and policy reasons in 013 and 037.
 - [ ] Expose start, describe, resume and cancel. Show committed decisions separately from outstanding work, cancellation and cause or panic references. Redact raw payloads. Serialize terminal writes across restart.
 - [ ] Extend the native and standalone event driver from 011 for lifecycle operations. Run each resumed program in a fresh process, supply one event, and assert each command, checkpoint, outcome and diagnostic at that boundary. A JVM worker finishing a native suspension is a separate interoperability test.
 - [ ] Extend DocumentationTest to supply entry arguments, deterministic events and expected traces. Count executed examples and fail on an omitted affected module. Reuse this driver for payment, approval and capped batches.

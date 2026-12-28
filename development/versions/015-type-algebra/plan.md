@@ -1,6 +1,7 @@
 # 015 — Aliases, unions and ordered products
 
 - [ ] Start from [types/product](../../../conformance/types/product/program.re). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
+- [ ] Reject `type None { reason: String }` and aliases named `None` at the binding. Test the shared name check for variants, signal payloads and import aliases. Replay all collision cases with the complete module graph in 059. Preserve qualified values such as `ShellOutputMode.None`.
 - [ ] Canonicalize aliases and type sets separately from value trees. Test product precedence over union, source-order operands and reconstruction of duplicate slots.
 - [ ] Extend the required-slot checks from 002 through nested aliases, unions and products. Repeat the ExecutionSemanticsTest rejections. Check typed absence in restored slots.
 - [ ] Update ReLangProduct and matching checker rules together. Test each nested shape and matching binding, retain earlier effects through a checkpoint in the final component and reject an incompatible saved shape.

@@ -1,6 +1,7 @@
 # 060 — Verify v0.1 end to end
 
 - [ ] Require passing verification for all prerequisites and inspect subsequent changes. Reconcile the approved resolutions of 056–058 with the candidate specification, coverage register and exclusions.
+- [ ] Replay exact arithmetic, safe time overflow, huge selectors and counts, JSON rounding and insertion panics, and recoverable quota and policy suspension. Compare fresh-process restoration across supported codecs and verify version refusal and rollback against the reviewed RFC.
 - [ ] Extend [CompiledProgramTest](../../../relang-compiler/src/test/java/com/relang/compiler/CompiledProgramTest.java) and the shared corpus with the [acceptance scenarios](README.md#acceptance). Replay the design decision scenarios with fixed inputs and fresh processes.
 - [ ] Build distributions from clean inputs. Test the native ABI from outside the build, deterministic runner traces, installed editors, CLI and compiler against one candidate. Save artifacts, versions, input hashes and failure traces.
 - [ ] Rehearse the source migration and restore a prior execution with its archived build. Draft migration and release notes from the verified behavior. List platform limits and any open issues.
@@ -8,6 +9,6 @@
 - [ ] Require an actual fixture and report per assigned scenario in the audit coverage table. Compare attempts, provider effects and consumed resolutions across both worker codecs and applicable native hosts. Record exclusions, owners, recovery differences and reviewed dispositions in development without updating governance files.
 - [ ] Execute the failure model’s aggregate inspection loop over `failed.causes` and compare source order, metadata and local observations with optional telemetry removed.
 - [ ] Run warmed JVM workloads, debugger stepping and mixed-process restore checks from Governance 09. Record throughput, restoration latency and size separately from native execution. Identify any pending deployment hardware qualification. The aggregate verification task alone does not run the benchmark.
-- [ ] Replay the complete ADR 10.2, 11.2 and 12.1 cases with the final grammar and real runtime. Include mixed strict and safe arithmetic, suspended conversion results, whole-record arms, labeled arguments, failed binding before effects and exactly one warning per affected call.
+- [ ] Replay the complete ADR 10.2, 10.6, 11.2 and 12.1 cases with the final grammar and real runtime. Include mixed strict and safe arithmetic, suspended conversion results, whole-record arms, labeled arguments, failed binding before effects and exactly one warning per affected call.
 - [ ] Run `./gradlew --continue verifyRelease` on the candidate and run the new focused tests.
 - [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).

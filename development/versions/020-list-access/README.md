@@ -2,11 +2,11 @@
 
 [Roadmap](../../ROADMAP.md) · [Plan](plan.md) · [Evidence](verification.md)
 
-**v0.1 specification** `f46a8185358809e9bab17a0146d4a2379bd40b20`
+**v0.1 specification** `3195b864788809ef6384afd13fcf26a0c424f2ac`
 
-[§4.3](https://github.com/geomagilles/relang/blob/f46a8185358809e9bab17a0146d4a2379bd40b20/specs/v0.1/relang-spec-v0.1-canonique.md#43-collections) · [§10.2](https://github.com/geomagilles/relang/blob/f46a8185358809e9bab17a0146d4a2379bd40b20/specs/v0.1/relang-spec-v0.1-canonique.md#102-strings-and-expressions) · [Grammar](https://github.com/geomagilles/relang/blob/f46a8185358809e9bab17a0146d4a2379bd40b20/specs/v0.1/ReLangV01.g4)
+[§4.3](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#43-collections) · [§10.2](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#102-strings-and-expressions) · [Grammar](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/ReLangV01.g4)
 
-[§5.1 Evaluation order](https://github.com/geomagilles/relang/blob/f46a8185358809e9bab17a0146d4a2379bd40b20/specs/v0.1/relang-spec-v0.1-canonique.md#51-named-functions) · [§10.1 Line boundaries](https://github.com/geomagilles/relang/blob/f46a8185358809e9bab17a0146d4a2379bd40b20/specs/v0.1/relang-spec-v0.1-canonique.md#101-statement-and-brace-boundaries) · [ADR 3c.2.3](https://github.com/geomagilles/relang/blob/f46a8185358809e9bab17a0146d4a2379bd40b20/specs/v0.1/design-decisions.md#adr-3c23--mark-optional-access-at-the-opening-bracket) · [ADR 3c.2.6](https://github.com/geomagilles/relang/blob/f46a8185358809e9bab17a0146d4a2379bd40b20/specs/v0.1/design-decisions.md#adr-3c26--compose-optional-navigation-steps) · [ADR 14.1](https://github.com/geomagilles/relang/blob/f46a8185358809e9bab17a0146d4a2379bd40b20/specs/v0.1/design-decisions.md#adr-141--classify-source-changes-independently-of-resume-compatibility)
+[§5.1 Evaluation order](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#51-named-functions) · [§10.1 Line boundaries](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#101-statement-and-brace-boundaries) · [ADR 3c.2.3](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/design-decisions.md#adr-3c23--mark-optional-access-at-the-opening-bracket) · [ADR 3c.2.6](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/design-decisions.md#adr-3c26--compose-optional-navigation-steps) · [ADR 14.1](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/design-decisions.md#adr-141--classify-source-changes-independently-of-resume-compatibility)
 
 **Requires** 013, 019
 
@@ -14,6 +14,7 @@
 
 ## Acceptance
 
+- Check mathematical bounds before narrowing. With sufficient resources, indexes and slice endpoints of ±2⁶⁴ panic on strict access and yield `none` on optional access.
 - `[10, 20][-1]` yields 20. Test inclusive, exclusive and open bounds, typed empty lists, immutable append and source order.
 - For `[T]` or `[T]?`, `items?[i]` yields `T?` and `items?[a..b]` yields `[T]?`. Accept `Int` and `Int?` selectors. An absent supplied selector or invalid position yields `none`. Omitted bounds keep their defaults. Check `[10, 20]?[-1]` → `20`, `[10, 20]?[..1]` → `[10]` and `[10, 20]?[0..=1]` → `[10, 20]`.
 - Strict access requires a present list and present integer selectors. An invalid strict index or slice panics. For a list of optional records, `items[i]?.name` still panics on a bad index while `items?[i]?.name` yields `none`. In `matrix?[i]?[j]`, an absent row skips `j`.
