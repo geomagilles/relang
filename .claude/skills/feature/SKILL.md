@@ -14,11 +14,11 @@ fingerprint checks in AGENTS.md. Check the pinned specification for drift before
 For the selected `development/versions/NNN-slug/`, follow `README.md`, maintain `plan.md` and
 append evidence to `verification.md`. Keep roadmap and dashboard synchronized during work.
 
-1. Confirm semantics from the applicable spec and decisions. Capture current behavior and add missing `conformance` cases and focused JUnit tests with `test`. Reproduce actual gaps first. Preserve passing behavior and avoid unnecessary implementation changes.
+1. Confirm semantics from the applicable spec and decisions. Apply the pre-release rule in AGENTS.md. Update current callers and fixtures with the implementation. Add missing `conformance` cases and focused JUnit tests with `test`. Reproduce actual gaps first. Preserve unaffected behavior and avoid unnecessary implementation changes.
 2. Implement core semantics through the grammar, parser, type checker, bytecode lowering, compiler and runtime. Exercise error recovery and source ranges. Run focused tests after each change.
 3. Follow `durability` and `runner` for affected JVM state and host behavior. Use `native` on request or to qualify native behavior. Record which consumers exercised the new cases.
 4. Follow `tooling` and the feature synchronization mode of `docs`. Keep examples executable with the delivered revision.
-5. Apply the inventory and matrix rules in the root Definition of Done using `compliance` evidence. Run `verify full`, fix regressions within scope and rerun. Record outcomes and blockers. On verified completion add the increment to `development/CHANGELOG.md` and update roadmap and dashboard together.
+5. Apply the inventory and matrix rules in the root Definition of Done using `compliance` evidence. For standalone feature work, run `verify full` on the integrated candidate and record outcomes and blockers. When called by `deliver`, hand over the integrated candidate and its focused evidence for independent review, PR feedback and final verification. The workflow that verifies completion updates `development/CHANGELOG.md`, the roadmap and the dashboard together.
 
 For persisted state or compatibility changes, follow [the snapshot RFC workflow](../../../development/decisions/README.md).
 Report changed behavior, example usage, verification and outstanding gaps. Keep completion open when required evidence is missing.

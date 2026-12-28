@@ -12,6 +12,14 @@ contracts, reuse fixtures from the `conformance` skill across adapters. For stat
 `durability` and distinguish in-memory resume from restoration through the persisted format.
 Run the focused tests and check the report for discovery, skips and failures.
 
+For every confirmed code defect, including review findings, add or extend a regression test.
+Reproduce the failure before the fix when feasible, then run the same case after the fix.
+Check results, diagnostic ranges and relevant restart or event traces against the current contract.
+Use the working revision for these checks. No archived build is needed for routine regression tests.
+Probe adjacent uses of the same code path, including typed uses of inferred values and restoration
+where applicable. Run the smallest affected suite during fixes and `verifyFast` for changes across
+components. Leave the full delivery suites to the reviewed final candidate.
+
 ## ReLang Tests (JUnit 5)
 
 **Location & Naming:**

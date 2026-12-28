@@ -22,8 +22,8 @@ baseline. Treat `specs/` as strictly read-only. Report the actual comparison end
    historical proposals and planning-only edits. Track additions, deletions and renames. Never treat a
    governance status change as implementation evidence.
 4. Map affected sections and requirement IDs to `development/COMPLIANCE.md`, `LANGUAGE.md`,
-   `ROADMAP.md`, individual plans and conformance cases. Identify affected behavior, compatibility,
-   migration, persistence, host, editor, test and documentation implications where relevant.
+   `ROADMAP.md`, individual plans and conformance cases. Identify affected behavior, persistence, host, editor,
+   test and documentation implications. Apply the pre-release rule in AGENTS.md to legacy concerns.
 
 Return a table of changes, evidence, affected increments and recommended follow-up. Distinguish
 already covered changes from gaps and unknowns. Suggest new increments for changes to delivered
