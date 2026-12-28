@@ -10,7 +10,7 @@
 | Which decisions are pending? | [056–058](ROADMAP.md#decisions-needed-for-full-compensation) need rules for overlapping registrations, winning selections and late child effects. They block full readiness. |
 | Last full verification | [2026-12-28, local macOS arm64](versions/012-execution-lifecycle/verification.md) |
 | Current functional compliance | [20 behavior families](COMPLIANCE.md). All required local suites passed. Direct evidence varies by host. |
-| Which persistence decisions are pending? | 013 needs a wire allocation amendment to accepted [RFC 003](decisions/007-arbitrary-integer-snapshots.md) and a separate panic record decision. |
+| Which persistence decisions are pending? | 013 needs a recovery and wire format amendment to accepted [RFC 007](decisions/007-arbitrary-integer-snapshots.md) and a separate panic record decision. |
 | Target coverage | [Partial](COMPLIANCE.md#target-coverage). The register maps 74 validated decisions and 16 governance IDs. The audit assigns 67 decision cases and 55 recovery traces. Overall denominator unknown. |
 
 ## Where to look
