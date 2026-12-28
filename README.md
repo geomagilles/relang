@@ -45,6 +45,28 @@ relang hello.re
 relang
 ```
 
+### Run a named function
+
+Save this module as `orders.relang`. Each declaration belongs to the module.
+The launcher calls the selected function after validating its arguments.
+
+```relang
+// Module: orders.total [4]
+const PRICE = 3
+fn total(quantity: Int): Int = PRICE * quantity
+// Result: 12
+```
+
+```bash
+relang --entry orders.total --args '[4]' orders.relang
+```
+
+The file's parent is the default source root. With `--root src`, the file
+`src/shop/orders.relang` defines `shop.orders` and the entry becomes
+`shop.orders.total`. Omit `--entry` to call the module's `main` function.
+See the [launcher reference](relang-docs/topics/reference-cli.md) for argument
+types and recovery.
+
 ### Local bindings
 
 Use `let` for immutable bindings and `var` for locals you reassign.

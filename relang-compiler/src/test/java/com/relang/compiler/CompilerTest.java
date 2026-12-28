@@ -26,7 +26,7 @@ public class CompilerTest {
         compilerJar = System.getProperty("relang.compiler.jar");
         assertNotNull(compilerJar, "relang.compiler.jar system property must be set");
 
-        samplesDir = Path.of("src/test/resources/samples");
+        samplesDir = Path.of("src/test/resources/samples").toAbsolutePath();
         assertTrue(Files.isDirectory(samplesDir), "Samples directory not found: " + samplesDir);
     }
 
@@ -125,6 +125,90 @@ public class CompilerTest {
         assertFalse(result.stderr().contains("Syntax error"), result.stderr());
     }
 
+    @Test
+    void rejectsExplicitAndDefaultSourceAliasesBeforeNativeImage() throws Exception {
+        var input = Files.writeString(logs.resolve("orders.relang"), "fn main(): Int = 3");
+        var other = Files.writeString(logs.resolve("other.re"), "1 + 2");
+        var original = Files.readAllBytes(input);
+        var originalOther = Files.readAllBytes(other);
+        var symlink = Files.createSymbolicLink(logs.resolve("orders"), input);
+        var hardLink = Files.createLink(logs.resolve("other"), other);
+        for (var output : new Path[]{input, other, symlink, hardLink}) {
+            var result = runCompiler("orders.relang", "-o", output.toString());
+            assertEquals(1, result.exitCode());
+            assertTrue(result.stderr().contains("Output must"), result.stderr());
+        }
+        var result = runCompiler("orders.relang");
+        assertEquals(1, result.exitCode());
+        assertTrue(result.stderr().contains("Output must"), result.stderr());
+        assertArrayEquals(original, Files.readAllBytes(input));
+        assertArrayEquals(originalOther, Files.readAllBytes(other));
+    }
+
+    @Test
+    void refusesRegularTargetsEvenWhenOnlyASiblingPointsToThem() throws Exception {
+        Files.writeString(logs.resolve("orders.relang"), "fn main(): Int = 3");
+        var target = Files.writeString(logs.resolve("orders"), "fn main(): Int = 9");
+        var sibling = Files.createSymbolicLink(logs.resolve("other.relang"), target);
+        var unrelated = Files.writeString(logs.resolve("notes"), "keep me");
+        var dangling = Files.createSymbolicLink(logs.resolve("dangling"), logs.resolve("absent"));
+        for (var result : new ProcessResult[]{runCompiler("orders.relang"),
+                runCompiler("orders.relang", "-o", "orders"),
+                runCompiler("orders.relang", "-o", "notes"),
+                runCompiler("orders.relang", "-o", "dangling")}) {
+            assertEquals(1, result.exitCode());
+            assertTrue(result.stderr().contains("Output must"), result.stderr());
+        }
+        assertEquals("fn main(): Int = 9", Files.readString(sibling));
+        assertEquals("keep me", Files.readString(unrelated));
+        assertTrue(Files.isSymbolicLink(dangling));
+    }
+
+    @Test
+    void rejectsAliasesThroughSourceLinksAndAmbiguousParents() throws Exception {
+        var directory = Files.createDirectory(logs.resolve("real"));
+        var source = Files.writeString(directory.resolve("orders"), "fn main(): Int = 3");
+        Files.createSymbolicLink(logs.resolve("orders.relang"), source);
+        Files.createSymbolicLink(logs.resolve("jump"), Files.createDirectory(directory.resolve("child")));
+        for (var output : new String[]{"real/orders", "jump/../orders", "jump/../other"}) {
+            var result = runCompiler("orders.relang", "--output", output);
+            assertEquals(1, result.exitCode());
+            assertTrue(result.stderr().contains("Output must"), result.stderr());
+        }
+        assertEquals("fn main(): Int = 3", Files.readString(source));
+    }
+
+    @Test
+    void reportsModuleWarningsBeforeNativeImage() throws Exception {
+        Files.writeString(logs.resolve("orders.relang"), """
+                fn total(a: Int, b: Int): Int {
+                  var x = 1
+                  a + b + x
+                }
+                fn main(): Int = total(1, 2)
+                """);
+        var result = runCompiler("orders.relang");
+        var error = result.stderr();
+        assertTrue(error.contains("native-image not found"), error);
+        assertTrue(error.contains("warning[RL2027]") && error.contains("orders.relang:2:"), error);
+        assertTrue(error.contains("warning[RL2023]") && error.contains("orders.relang:5:"), error);
+    }
+
+    @Test
+    void validatesTargetWithoutRequiringLaunchArguments() throws Exception {
+        var file = Files.writeString(logs.resolve("orders.relang"), "fn total(n: Int): Int = n");
+        var valid = runCompiler("--root", logs.toString(), "--entry", "orders.total", file.toString());
+        assertTrue(valid.stderr().contains("native-image not found"), valid.stderr());
+        for (var entry : new String[]{"orders.unknown", "wrong.total"}) {
+            var result = runCompiler("--entry", entry, file.toString());
+            assertEquals(1, result.exitCode());
+            assertFalse(result.stderr().contains("native-image not found"), result.stderr());
+        }
+        var script = runCompiler("--entry", "hello.main", samplesDir.resolve("hello.re").toString());
+        assertEquals(1, script.exitCode());
+        assertTrue(script.stderr().contains("require a .relang module"), script.stderr());
+    }
+
     private ProcessResult runCompiler(String... args) throws Exception {
         var command = new String[args.length + 3];
         command[0] = Path.of(System.getProperty("java.home"), "bin", "java").toString();
@@ -134,7 +218,7 @@ public class CompilerTest {
 
         var stdout = logs.resolve("stdout");
         var stderr = logs.resolve("stderr");
-        var builder = new ProcessBuilder(command)
+        var builder = new ProcessBuilder(command).directory(logs.toFile())
                 .redirectOutput(stdout.toFile())
                 .redirectError(stderr.toFile());
         builder.environment().remove("JAVA_HOME");

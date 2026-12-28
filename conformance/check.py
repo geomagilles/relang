@@ -32,9 +32,15 @@ def valid_diagnostic(expected, *, warning=False):
                     and nonempty(n["message"]) and location(n["at"]) for n in notes))
 
 
-def valid(expected):
+def valid(expected, *, module=False):
     if not isinstance(expected, dict):
         return False
+    if module:
+        if not isinstance(expected.get("args", []), list) or ("entry" in expected and not nonempty(expected["entry"])):
+            return False
+        expected = {k: v for k, v in expected.items() if k not in ("entry", "args")}
+        if expected.keys() == {"launchError"}:
+            return nonempty(expected["launchError"])
     if expected.keys() in ({"result", "suspensions"}, {"result", "suspensions", "warnings"}):
         count = expected["suspensions"]
         warnings = expected.get("warnings", [])
@@ -50,11 +56,12 @@ def cases(root):
     for directory in sorted(root.glob("*/*")):
         if not directory.is_dir() or directory.parent.name == "events":
             continue
-        source = directory / "program.re"
-        if not source.is_file():
-            raise ValueError(f"{directory}: missing program.re")
+        sources = [p for p in (directory / "program.re", *directory.glob("*.relang")) if p.is_file()]
+        if len(sources) != 1:
+            raise ValueError(f"{directory}: expected one program.re or one .relang file")
+        source = sources[0]
         expected = json.loads((directory / "expected.json").read_text(encoding="utf-8"))
-        if not valid(expected):
+        if not valid(expected, module=source.suffix == ".relang"):
             raise ValueError(f"{directory}: invalid expectation {expected!r}")
         yield source, expected
 
@@ -115,7 +122,13 @@ def run(binary, source, expected, state):
     reports = []
     for step in range(pauses + 1):
         command = [binary, source]
-        if pauses:
+        if source.suffix == ".relang":
+            command.extend(["--root", source.parent])
+            if "entry" in expected:
+                command.extend(["--entry", expected["entry"]])
+            if "args" in expected:
+                command.extend(["--args", json.dumps(expected["args"], allow_nan=False)])
+        if pauses or "launchError" in expected:
             command.extend(["--state-format", "protobuf", "--state-out", state])
         if step:
             command.extend(["--state-in", state])
@@ -124,6 +137,9 @@ def run(binary, source, expected, state):
             reports.append(proc.stderr)
         if step < pauses:
             ok = proc.returncode == 75 and state.is_file() and state.stat().st_size > 0
+        elif "launchError" in expected:
+            ok = (proc.returncode == 1 and not proc.stdout and not state.exists()
+                  and "Error: " + expected["launchError"] in proc.stderr.splitlines())
         elif "diagnostic" in expected:
             ok = proc.returncode == 1 and matches_diagnostic(proc.stderr, source, expected)
         else:

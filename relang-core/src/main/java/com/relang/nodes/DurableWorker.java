@@ -115,7 +115,7 @@ public final class DurableWorker {
         if (loaded.state().closed() && table.signals().stream().noneMatch(s -> s.id().equals(id))) {
             throw new IllegalStateException("Execution closed");
         }
-        SignalPayload.validate(source.getCharacters().toString(), type, value);
+        SignalPayload.validate(source, type, value);
         if (!table.signal(id, type, value)) return loaded;
         return transition(loaded, false, Boundary.BEFORE_SIGNAL, Boundary.AFTER_SIGNAL);
     }

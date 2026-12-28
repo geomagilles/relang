@@ -14,7 +14,7 @@ class ReLangFoldingBuilder : FoldingBuilderEx() {
         quick: Boolean,
     ): Array<FoldingDescriptor> {
         val fileName = root.containingFile.name
-        if (!fileName.endsWith(".re")) {
+        if (!fileName.endsWith(".re") && !fileName.endsWith(".relang")) {
             return emptyArray()
         }
 

@@ -24,7 +24,8 @@
           "relang"
         ],
         "extensions": [
-          ".re"
+          ".re",
+          ".relang"
         ],
         "configuration": "./language-configuration.json"
       }

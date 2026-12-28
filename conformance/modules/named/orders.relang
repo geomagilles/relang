@@ -1,0 +1,2 @@
+const N = 3
+fn total(): Int = N

@@ -1,6 +1,7 @@
 package com.relang.nodes;
 
 import com.google.gson.JsonParser;
+import com.relang.module.ModuleLaunch;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
@@ -52,6 +53,31 @@ class DurableWorkerTest {
         var host = worker(code, format);
         host.run(null);
         assertEquals("dynamic", host.run(host.load()).state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void validatesSignalsAgainstNamedModuleDeclarationsAfterRestart(String format) throws Exception {
+        var source = ModuleLaunch.prepare("orders", """
+                const OFFSET: Int = 2
+                private signal Reply { n: Int }
+                private fn total(n: Int): Int = n + OFFSET
+                fn main(): Int | Failure {
+                    let reply = (await receive<Reply>())!
+                    return total(reply.n)
+                }
+                """, "orders.main", "[]");
+        var store = new CheckpointStore(dir.resolve("state"), format);
+        var waiting = new DurableWorker(store, source).run(null);
+        assertFalse(waiting.state().closed());
+
+        var sender = new DurableWorker(store, source);
+        var invalid = new ReLangRecord("Reply", Map.of("n", 40.0));
+        assertThrows(IllegalArgumentException.class, () -> sender.signal("A", "Reply", invalid));
+        assertEquals(waiting.revision(), sender.load().revision());
+        sender.signal("A", "Reply", new ReLangRecord("Reply", Map.of("n", 40L)));
+
+        var resumed = new DurableWorker(store, source);
+        assertEquals(42L, resumed.run(resumed.load()).state().terminalResult());
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})

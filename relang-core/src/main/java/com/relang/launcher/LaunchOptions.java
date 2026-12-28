@@ -1,0 +1,64 @@
+package com.relang.launcher;
+
+/** Runtime options shared by the interpreter and compiled programs. */
+public final class LaunchOptions {
+    private LaunchOptions() {}
+
+    /** Returns null for a help request. Compiled programs already have a fixed entry. */
+    public static FileRunner.Config parse(String[] args, boolean embedded) {
+        String root = null;
+        String entry = null;
+        String arguments = null;
+        boolean inspect = false;
+        int inspectPort = 4711;
+        String filePath = null;
+        String stateIn = null;
+        String stateOut = null;
+        String stateFormat = "json";
+
+        for (int i = 0; i < args.length; i++) {
+            if (embedded && switch (args[i]) {
+                case "--inspect", "--inspect.port", "--root", "--entry" -> true;
+                default -> false;
+            }) throw new IllegalArgumentException("Unknown option: " + args[i]);
+            switch (args[i]) {
+                case "--inspect" -> inspect = true;
+                case "--inspect.port" -> {
+                    if (i + 1 == args.length) throw new IllegalArgumentException("Missing port for --inspect.port");
+                    var port = args[++i];
+                    try {
+                        inspectPort = Integer.parseInt(port);
+                    } catch (NumberFormatException e) {
+                        throw new IllegalArgumentException("Invalid port for --inspect.port: " + port);
+                    }
+                }
+                case "--state-in" -> stateIn = value(args, i++);
+                case "--state-out" -> stateOut = value(args, i++);
+                case "--state-format" -> stateFormat = value(args, i++);
+                case "--root" -> root = value(args, i++);
+                case "--entry" -> entry = value(args, i++);
+                case "--args" -> arguments = value(args, i++);
+                case "--help", "-h" -> {
+                    return null;
+                }
+                default -> {
+                    if (embedded || args[i].startsWith("-")) throw new IllegalArgumentException("Unknown option: " + args[i]);
+                    if (filePath != null) throw new IllegalArgumentException("Multiple input files specified");
+                    filePath = args[i];
+                }
+            }
+        }
+        if (!embedded && filePath == null && args.length != 0) throw new IllegalArgumentException("Missing input file");
+        if (!stateFormat.equals("json") && !stateFormat.equals("protobuf")) {
+            throw new IllegalArgumentException("Invalid state format: " + stateFormat);
+        }
+        return new FileRunner.Config(filePath, inspect, inspectPort, stateIn, stateOut, stateFormat, root, entry, arguments);
+    }
+
+    public static String value(String[] args, int index) {
+        if (index + 1 == args.length || args[index + 1].startsWith("-") || args[index + 1].isBlank()) {
+            throw new IllegalArgumentException("Missing value for " + args[index]);
+        }
+        return args[index + 1];
+    }
+}

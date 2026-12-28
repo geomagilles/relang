@@ -17,4 +17,4 @@
 
 ## Compatibility and limits
 
-Show a named function in a .relang example. Keep the .re launcher usable until 059 as a supported entry point. One evolving source dialect, no keyword or worker-based version selection.
+Run named `.relang` module examples and keep the `.re` script launcher usable until 059. The pre-release scope excludes migration guides. See [RFC 002](../../decisions/002-named-entry-contracts.md). One evolving source dialect, no keyword or worker-based version selection.

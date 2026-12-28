@@ -17,6 +17,21 @@ class ReLangEditorTest : BasePlatformTestCase() {
         }
     }
 
+    fun testModuleAndScriptScopes() {
+        val source = Path.of(System.getProperty("relang.grammar")).parent
+            .resolve("conformance/modules/named/orders.relang").readText().trim()
+        myFixture.configureByText("orders.relang", source + "<caret>")
+        assertScope(0, "const", "keyword.declaration")
+        assertScope(source.indexOf("total"), "total", "entity.name.function")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+        myFixture.type("}")
+        assertFalse(myFixture.doHighlighting(HighlightSeverity.ERROR).isEmpty())
+        com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).closeFile(myFixture.file.virtualFile)
+        myFixture.configureByText("orders.re", "let n = 3; n")
+        assertScope(0, "let", "keyword.declaration")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testDurationScopes() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/durations.re").readText().trim()
         myFixture.configureByText("durations.re", source)

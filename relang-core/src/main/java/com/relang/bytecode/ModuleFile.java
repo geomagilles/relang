@@ -1,5 +1,6 @@
 package com.relang.bytecode;
 
+import com.relang.module.EntryContract;
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.api.source.Source;
@@ -36,8 +37,8 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /** Trusted compiler output. Truffle serializes instructions, ReLang serializes constants and resume layouts. */
-record ModuleFile(String id, BytecodeCompiler.Program program) {
-    private static final String VERSION = "ReLang-step/3/truffle-25.6.5.1";
+record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract entry) {
+    private static final String VERSION = "ReLang-step/4/truffle-25.6.5.1";
 
     record BindingType(ReLangType type, Map<String, UserTypeInfo> declarations) {}
 
@@ -109,10 +110,20 @@ record ModuleFile(String id, BytecodeCompiler.Program program) {
         }
     }
 
-    static byte[] encode(String source, BytecodeCompiler.Program program) throws IOException {
+    static byte[] encode(String source, BytecodeCompiler.Program program, EntryContract contract) throws IOException {
         var bytes = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(bytes)) {
             out.writeUTF(VERSION);
+            out.writeBoolean(contract != null);
+            if (contract != null) {
+                out.writeUTF(contract.module());
+                out.writeUTF(contract.function());
+                out.writeInt(contract.parameters().size());
+                for (var param : contract.parameters()) {
+                    out.writeBoolean(param.hasDefault());
+                    writeBytes(out, encodeBindingType(param.type(), param.declarations()).getBytes(StandardCharsets.US_ASCII));
+                }
+            }
             // Keep one copy for diagnostic source sections. Loading never parses or type-checks it.
             writeBytes(out, source.getBytes(StandardCharsets.UTF_8));
             out.writeInt(program.roots().size());
@@ -147,7 +158,21 @@ record ModuleFile(String id, BytecodeCompiler.Program program) {
     static ModuleFile decode(byte[] bytes) throws IOException {
         var in = reader(bytes);
         if (!VERSION.equals(in.readUTF())) throw new IOException("Incompatible module format");
-        var source = Source.newBuilder("relang", new String(readBytes(in), StandardCharsets.UTF_8), "module.re").build();
+        EntryContract contract = null;
+        var sourceName = "module.re";
+        if (in.readBoolean()) {
+            var module = in.readUTF();
+            var function = in.readUTF();
+            var parameters = new ArrayList<EntryContract.Parameter>();
+            for (int i = readCount(in); i > 0; i--) {
+                boolean hasDefault = in.readBoolean();
+                var binding = decodeBindingType(new String(readBytes(in), StandardCharsets.US_ASCII));
+                parameters.add(new EntryContract.Parameter(binding.type(), hasDefault, binding.declarations()));
+            }
+            contract = new EntryContract(module, function, parameters);
+            sourceName = module.replace('.', '/') + ".relang";
+        }
+        var source = Source.newBuilder("relang", new String(readBytes(in), StandardCharsets.UTF_8), sourceName).build();
         var roots = new HashMap<String, RootCallTarget>();
         var count = readCount(in);
         for (int i = 0; i < count; i++) {
@@ -160,6 +185,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program) {
             }
         }
         if (!roots.containsKey(BytecodePlan.ENTRY)) throw new IOException("Missing entry");
+        if (contract != null && !roots.containsKey(contract.function())) throw new IOException("Missing entry function");
         var points = new HashMap<Integer, BytecodeCompiler.ResumePoint>();
         var sites = readCount(in);
         for (int i = 0; i < sites; i++) {
@@ -182,7 +208,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program) {
         if (in.available() != 0) throw new IOException("Trailing data");
         try {
             var id = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-            return new ModuleFile(id, new BytecodeCompiler.Program(Map.copyOf(roots), Map.copyOf(points)));
+            return new ModuleFile(id, new BytecodeCompiler.Program(Map.copyOf(roots), Map.copyOf(points)), contract);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

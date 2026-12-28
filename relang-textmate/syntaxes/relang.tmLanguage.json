@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
   "name": "ReLang",
   "scopeName": "source.relang",
-  "fileTypes": ["re"],
+  "fileTypes": ["re", "relang"],
   "patterns": [
     { "include": "#comments" },
     { "include": "#strings" },
@@ -145,6 +145,10 @@
         {
           "name": "keyword.declaration.function.relang",
           "match": "(fn)\\b"
+        },
+        {
+          "name": "keyword.declaration.relang",
+          "match": "private(?=\\s+(?:const|fn|type|signal|sealed)\\b)|const(?=\\s+[a-zA-Z_][a-zA-Z0-9_]*\\s*(?:[:=]|$))"
         },
         {
           "name": "keyword.declaration.relang",

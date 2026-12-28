@@ -1,6 +1,7 @@
 package com.relang.docs;
 
 import com.relang.bytecode.StepProgram;
+import com.relang.module.ModuleLaunch;
 import com.relang.nodes.CheckpointStore;
 import com.relang.nodes.DurableWorker;
 import com.relang.proto.ResumableStateProtos.LocalValue;
@@ -35,6 +36,7 @@ class DocumentationTest {
         assertFalse(tests.isEmpty(), "No ReLang examples in Writerside topics");
         collect(Path.of("../README.md"), tests);
         collect(Path.of("../relang-core/README.md"), tests);
+        collect(Path.of("../relang-compiler/README.md"), tests);
         return tests;
     }
 
@@ -52,21 +54,36 @@ class DocumentationTest {
         }
     }
 
+    private Source program(String source) {
+        var header = source.lines().findFirst().orElseThrow();
+        if (!header.startsWith("// Module: ")) return Source.create("relang", source);
+        var launch = header.substring("// Module: ".length()).split(" ", 2);
+        var entry = launch[0];
+        assertTrue(entry.lastIndexOf('.') > 0, "Expected a qualified module entry");
+        var module = entry.substring(0, entry.lastIndexOf('.'));
+        return ModuleLaunch.prepare(module, source, entry, launch.length == 1 ? "[]" : launch[1]);
+    }
+
     private void verify(String source, String expectation) throws IOException {
-        if (expectation.startsWith("// After resume: ")) {
+        var program = program(source);
+        var resumes = java.util.regex.Pattern.compile("// After (?:(\\d+) resumes|resume): (.*)").matcher(expectation);
+        if (resumes.matches()) {
+            int count = resumes.group(1) == null ? 1 : Integer.parseInt(resumes.group(1));
+            assertTrue(count > 0);
             var directory = Files.createTempDirectory(temp, "checkpoint");
             var store = new CheckpointStore(directory.resolve("run.json"), "json");
-            var program = Source.create("relang", source);
-            var first = new DurableWorker(store, program).run(null);
-            assertFalse(first.state().closed());
-            assertNull(first.state().getAwaitedHandleId());
-            var restarted = new DurableWorker(store, program);
-            var done = restarted.run(restarted.load());
-            assertTrue(done.state().closed());
-            assertEquals(expectation, "// After resume: " + done.state().terminalResult());
+            var run = new DurableWorker(store, program).run(null);
+            for (int i = 0; i < count; i++) {
+                assertFalse(run.state().closed());
+                assertNull(run.state().getAwaitedHandleId());
+                var restarted = new DurableWorker(store, program);
+                run = restarted.run(restarted.load());
+            }
+            assertTrue(run.state().closed());
+            assertEquals(resumes.group(2), String.valueOf(run.state().terminalResult()));
         } else if (expectation.startsWith("// After B=20, A=10: ")) {
-            var program = StepProgram.load(StepProgram.compile(source));
-            var start = program.step(StepRequest.newBuilder().setStart("job-1").setNowMillis(123).build());
+            var stepProgram = StepProgram.load(StepProgram.compile(source));
+            var start = stepProgram.step(StepRequest.newBuilder().setStart("job-1").setNowMillis(123).build());
             assertEquals(2, start.getCommandsCount());
             var state = start.getState();
             for (int i : List.of(1, 0)) {
@@ -76,7 +93,7 @@ class DocumentationTest {
                 assertEquals(i + 1, command.getArgument().getLongValue());
                 var reply = Completion.newBuilder().setOperationId(command.getOperationId())
                         .setValue(LocalValue.newBuilder().setLongValue((i + 1) * 10L));
-                var step = program.step(StepRequest.newBuilder().setState(state)
+                var step = stepProgram.step(StepRequest.newBuilder().setState(state)
                         .setNowMillis(i == 1 ? 456 : 789).setCompletion(reply).build());
                 assertEquals(0, step.getCommandsCount());
                 state = step.getState();
@@ -86,12 +103,12 @@ class DocumentationTest {
         } else {
             try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
                 if (expectation.startsWith("// Error: ")) {
-                    var error = assertThrows(PolyglotException.class, () -> context.eval("relang", source));
+                    var error = assertThrows(PolyglotException.class, () -> context.eval(program));
                     var code = expectation.substring("// Error: ".length());
                     assertTrue(error.getMessage().contains("[" + code + "]"), error::getMessage);
                 } else {
                     assertTrue(expectation.startsWith("// Result: "), "Missing expected result");
-                    assertEquals(expectation, "// Result: " + context.eval("relang", source));
+                    assertEquals(expectation, "// Result: " + context.eval(program));
                 }
             }
         }

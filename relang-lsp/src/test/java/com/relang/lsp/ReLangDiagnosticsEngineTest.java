@@ -3,12 +3,35 @@ package com.relang.lsp;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Path;
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @DisplayName("ReLang Diagnostics Engine")
 class ReLangDiagnosticsEngineTest {
+
+    @Test
+    void workspaceFolderCanDifferFromTheModuleRoot() {
+        var root = Path.of("/repo");
+        for (var uri : List.of("file:///repo/my-app/src/orders.relang", "file:///other/orders.relang")) {
+            var valid = "const N = 3\nfn main(): Int = N";
+            assertTrue(ReLangDiagnosticsEngine.analyze(uri, valid, root).isEmpty(), uri);
+            var hover = ReLangDiagnosticsEngine.bindingHover(uri, valid, root, 0, 6);
+            assertEquals("const N: Int", hover.getAsJsonObject("contents").get("value").getAsString());
+            var errors = ReLangDiagnosticsEngine.analyze(uri, "fn main(): Int = \"s\"", root);
+            assertEquals(List.of("RL2001"), errors.stream().map(d -> d.code().value()).toList(), uri);
+        }
+    }
+
+    @Test
+    void invalidModuleFilenameDoesNotHideSourceErrors() {
+        var errors = ReLangDiagnosticsEngine.analyze("file:///repo/bad-name.relang",
+                "fn main(): Int = \"s\"", Path.of("/repo"));
+        assertEquals(List.of("RL2020", "RL2001"), errors.stream().map(d -> d.code().value()).toList());
+    }
 
     @Test
     void reportsOneUnclosedStringAtTheOpeningQuote() {

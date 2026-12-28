@@ -1,6 +1,6 @@
 # ReLang VS Code extension
 
-Open a local `.re` file to activate ReLang. The shared TextMate grammar provides
+Open a local `.re` script or `.relang` module to activate ReLang. The shared TextMate grammar provides
 syntax highlighting, bracket pairing and line comments. The optional
 [language server](https://github.com/geomagilles/relang/blob/specs/relang-lsp/README.md)
 adds syntax and type diagnostics and quick fixes. For `let n: Int = "oops";`,

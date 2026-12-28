@@ -15,9 +15,9 @@ async function inHostStep(description, run) {
 
 exports.run = async () => {
     const root = vscode.workspace.workspaceFolders[0].uri;
-    const doc = await inHostStep('opening the test document', () =>
+    let doc = await inHostStep('opening the test document', () =>
         vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, 'program.re')));
-    const editor = await inHostStep('showing the test document', () => vscode.window.showTextDocument(doc));
+    let editor = await inHostStep('showing the test document', () => vscode.window.showTextDocument(doc));
     assert.equal(doc.languageId, 'relang');
     async function expectDiagnostics(pattern, range) {
         const deadline = Date.now() + 20000;
@@ -226,5 +226,32 @@ exports.run = async () => {
     assert.equal(doc.getText(), 'let missing = 42; missing;');
     await expectDiagnostics(null);
     assert.ok(await inHostStep('saving the fixed document', () => doc.save()));
+    async function switchFile(file) {
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+        doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, file));
+        editor = await vscode.window.showTextDocument(doc);
+        assert.equal(doc.languageId, 'relang');
+    }
+    await switchFile('orders.relang');
+    const moduleSource = doc.getText();
+    const tokens = await vscode.commands.executeCommand('_workbench.captureSyntaxTokens', doc.uri);
+    assert.ok(tokens.some(token => token.c === 'const' && token.t.includes('keyword.declaration.relang')));
+    await replace(moduleSource + '\ntotal()');
+    await expectDiagnostics(/^RL1001$/);
+    await replace(moduleSource);
+    await expectDiagnostics(null);
+    const constants = await vscode.commands.executeCommand('vscode.executeHoverProvider', doc.uri, new vscode.Position(0, 6));
+    assert.ok(constants.some(hover => hover.contents.some(item =>
+        (typeof item === 'string' ? item : item.value)?.replaceAll('&nbsp;', ' ').includes('const N: Int'))));
+    assert.ok(await doc.save());
+    await switchFile('program.re');
+    await replace('missing');
+    await expectDiagnostics(/^RL2002$/);
+    await replace('fn private(): Int = 1; let const = private(); "$const"');
+    await expectDiagnostics(null);
+    assert.ok(await doc.save());
+    const scriptTokens = await vscode.commands.executeCommand('_workbench.captureSyntaxTokens', doc.uri);
+    assert.ok(scriptTokens.some(token => token.c === 'private' && token.t.includes('entity.name.function.relang')));
+    assert.equal(scriptTokens.filter(token => token.c === 'const' && token.t.includes('variable.other.relang')).length, 2);
     fs.writeFileSync(vscode.Uri.joinPath(root, 'passed').fsPath, 'ok');
 };

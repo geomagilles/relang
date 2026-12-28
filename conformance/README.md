@@ -13,8 +13,13 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 
 ## File launchers
 
-[check.py](check.py) runs each `program.re` outside the events directory against one executable.
-Each `expected.json` describes exactly one of these outcomes.
+[check.py](check.py) runs each case outside the events directory against one executable.
+Provide either `program.re` or one `.relang` module per directory. The case directory is
+the module root. The optional `entry` and `args` fields select a [qualified function](modules/named)
+and its [positional JSON arguments](modules/resume) on every launch, including resumes.
+They default to `<module>.main` and `[]`. A module case with `"launchError":"Argument 1 requires Int"`
+requires exit 1, the specified error, empty stdout and no published state.
+For all other cases, `expected.json` describes one of these outcomes.
 
 - `{"result":"3","suspensions":2}` requires two exits with status 75 and nonempty protobuf state,
   followed by exit 0 with exactly one result line, `Result: 3`. Each transition starts a new process.

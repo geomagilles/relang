@@ -17,8 +17,11 @@ From the repository root with the JDK 21 toolchain, run
 ```
 
 [DocumentationTest](src/test/java/com/relang/docs/DocumentationTest.java) runs each
-`relang` fenced program in `topics/`, the [root README](../README.md) and the
-[core README](../relang-core/README.md). Write a complete program in each fence.
+`relang` fenced program in `topics/`, the [root README](../README.md),
+the [core README](../relang-core/README.md) and the [compiler README](../relang-compiler/README.md).
+Write a complete program in each fence. Start a module with a comment such as
+`// Module: orders.total [2,3]` giving its qualified entry and optional positional
+JSON arguments. Fences without this header run as scripts.
 End it with an expectation on its own line.
 
 | Last line | Check |
@@ -26,6 +29,7 @@ End it with an expectation on its own line.
 | `// Result: 42` | Evaluate in a fresh JVM polyglot context and compare its displayed result |
 | `// Error: RL2001` | Require the named diagnostic |
 | `// After resume: 42` | Save a manual checkpoint and complete it using a new worker and the stored JSON |
+| `// After 5 resumes: 5` | Require exactly five manual suspensions and restart from disk each time |
 | `// After B=20, A=10: 30` | Run the two-command `load` example with the second completion first |
 
 The test report identifies examples by path and starting line. Shell commands and

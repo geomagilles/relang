@@ -4,7 +4,7 @@ Compiler that produces standalone native executables from ReLang source files.
 
 ## Overview
 
-The `relangc` compiler takes a `.re` source file and produces a self-contained native executable. The compiled binary:
+The `relangc` compiler takes a `.re` script or a `.relang` module and produces a self-contained native executable. The compiled binary:
 
 - Runs without any external dependencies
 - Supports checkpoint/resume with `--state-in/--state-out`
@@ -34,7 +34,7 @@ Use [GraalVM Community 25.6.5.1 with Native Image](../README.md#prerequisites) t
 ./gradlew :relang-compiler:run --args="program.re -o myprogram"
 
 # Compile with verbose output
-./gradlew :relang-compiler:run --args="program.re -o myprogram -v"
+./gradlew :relang-compiler:run --args="program.re -o myprogram-verbose -v"
 ```
 
 ### Using the installed compiler or launcher JAR
@@ -70,10 +70,12 @@ program with it and check the program’s result.
 ### Command-Line Options
 
 ```
-Usage: relangc [options] <input.re>
+Usage: relangc [options] <input.re | input.relang>
 
 Options:
-  -o, --output <file>   Output executable name (default: input name without .re)
+  -o, --output <file>   Output executable name (default: input name without its suffix)
+  --root <dir>          Source root for modules (default: file parent)
+  --entry <name>        Qualified function (default: <module>.main)
   -v, --verbose         Verbose output (shows build progress)
   -h, --help            Show help
 
@@ -85,7 +87,9 @@ Examples:
 
 ## Running Compiled Programs
 
-Compiled executables support the same state management options as the interpreter:
+A module executable embeds its entry and accepts `--args` with a positional JSON array.
+Supply the same argument text each time you resume. See the [launcher reference](../relang-docs/topics/reference-cli.md).
+Compiled executables support the interpreter's state options.
 
 ```bash
 # Run the compiled program
@@ -167,50 +171,41 @@ The `EmbeddedRunner` class is compiled into every output executable. At runtime 
 
 ## Example
 
-### Source File
+Save the following as `counter.relang` at the repository root.
 
-```
-// counter.re
-fn count() {
-    var x = 0;
-    while (x < 5) {
-        x = x + 1;
-        checkpoint;
+```relang
+// Module: counter.count [5]
+fn count(limit: Int): Int {
+    var x = 0
+    while (x < limit) {
+        x = x + 1
+        checkpoint
     }
-    return x;
+    return x
 }
-
-count()
+// After 5 resumes: 5
 ```
 
-### Compilation
+Select `counter.count` at compile time. The compiler strips the source suffix
+for the default output name. Both the default path and an explicit `-o` path
+must be unused and have no `.re` or `.relang` suffix. The compiler refuses
+existing files and links, including dangling links. To rebuild, choose a fresh
+path or remove the old binary after checking it. Publication uses a hard link
+on the destination filesystem to avoid overwriting a file created during compilation.
 
 ```bash
-./gradlew :relang-compiler:run --args="counter.re -o counter"
+./gradlew :relang-compiler:run --args="--entry counter.count $PWD/counter.relang -o $PWD/counter"
 ```
 
-Output:
-```
-Validating syntax...
-Building native executable...
-Compiled: /path/to/counter
-```
-
-### Execution with Checkpoints
+Use a new state file. The first run pauses at 1. Four more runs pause at
+2 through 5. The final resume prints `Result: 5` and exits with status 0.
 
 ```bash
-# First run - suspends at x=1
-./counter --state-out state.json
-echo $?  # 75
-
-# Resume - suspends at x=2
-./counter --state-in state.json --state-out state.json
-echo $?  # 75
-
-# ... continue until completion
-./counter --state-in state.json
-echo $?  # 0
-# Output: Result: 5
+./counter --args '[5]' --state-out state.json || test "$?" -eq 75
+for n in 2 3 4 5; do
+    ./counter --args '[5]' --state-in state.json --state-out state.json || test "$?" -eq 75
+done
+./counter --args '[5]' --state-in state.json
 ```
 
 ## Compiled Binary Characteristics

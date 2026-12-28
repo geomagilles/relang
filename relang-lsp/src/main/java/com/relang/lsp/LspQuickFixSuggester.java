@@ -4,6 +4,7 @@ import com.relang.diagnostics.DiagnosticCodes;
 import com.relang.diagnostics.DiagnosticSeverity;
 import com.relang.diagnostics.ReLangDiagnostic;
 import com.relang.diagnostics.SourceRange;
+import com.relang.lsp.LspCodeActionMapper.Document;
 
 /** No guessing declarations, inserting values or discarding arguments. */
 final class LspQuickFixSuggester {
@@ -11,8 +12,9 @@ final class LspQuickFixSuggester {
 
     record Fix(String title, SourceRange utf16Range, String replacement) {}
 
-    static Fix suggest(String uri, String source, ReLangDiagnostic diagnostic) {
-        if (canRemoveExtraSemicolon(uri, source, diagnostic)) {
+    static Fix suggest(Document document, ReLangDiagnostic diagnostic) {
+        var source = document.text();
+        if (canRemoveExtraSemicolon(document, diagnostic)) {
             return new Fix("Remove duplicate final semicolon", diagnostic.primaryRange().toUtf16(source.split("\\n", -1)), "");
         }
         var makeMutable = diagnostic.code().equals(DiagnosticCodes.TYPE_IMMUTABLE_BINDING);
@@ -29,11 +31,12 @@ final class LspQuickFixSuggester {
         var line = lines[range.startLine() - 1];
         if (!line.startsWith(makeMutable ? "let" : "var", range.startColumn())) return null;
         lines[range.startLine() - 1] = line.substring(0, range.startColumn()) + edit.newText() + line.substring(range.endColumn());
-        if (!isErrorFree(uri, String.join("\n", lines))) return null;
+        if (!isErrorFree(document, String.join("\n", lines))) return null;
         return new Fix(fix.title(), range, edit.newText());
     }
 
-    static boolean canRemoveExtraSemicolon(String uri, String source, ReLangDiagnostic diagnostic) {
+    static boolean canRemoveExtraSemicolon(Document document, ReLangDiagnostic diagnostic) {
+        var source = document.text();
         if (!diagnostic.code().equals(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN)) return false;
         var trimmed = source.stripTrailing();
         if (!trimmed.endsWith(";;")) return false;
@@ -46,11 +49,11 @@ final class LspQuickFixSuggester {
                 || range.startColumn() != end - 1 || range.endColumn() != end) return false;
 
         var corrected = trimmed.substring(0, trimmed.length() - 1) + source.substring(trimmed.length());
-        return isErrorFree(uri, corrected);
+        return isErrorFree(document, corrected);
     }
 
-    private static boolean isErrorFree(String uri, String source) {
-        return ReLangDiagnosticsEngine.analyze(uri, source).stream()
+    private static boolean isErrorFree(Document document, String source) {
+        return ReLangDiagnosticsEngine.analyze(document.uri(), source, document.root()).stream()
                 .noneMatch(issue -> issue.severity() == DiagnosticSeverity.ERROR);
     }
 }

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 2026-12-28 — 008 Run a named module function
+
+- Select a public entry from a source-root-relative `.relang` module with scalar constants.
+- Check transferable signatures and positional arguments before defaults or commands.
+  Resume the same entry and inputs. See [RFC 002](decisions/002-named-entry-contracts.md).
+- Compile standalone programs to a fresh destination and run them without the source tree.
+- Open modules and scripts in both editors. See [verification](versions/008-module-entry/verification.md).
+
 ### 2026-12-28 — 007 Lines, blocks and loop control
 
 - Start calls and return values on the same line as the preceding name or keyword.

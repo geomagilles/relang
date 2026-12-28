@@ -1,11 +1,12 @@
 package com.relang.compiler;
 
 import com.relang.launcher.FileRunner;
+import com.relang.launcher.LaunchOptions;
+import com.relang.launcher.LaunchTarget;
 import org.graalvm.polyglot.Context;
-import org.graalvm.polyglot.Source;
 
+import java.io.DataInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -19,75 +20,30 @@ public class EmbeddedRunner {
     public static final int EX_ERROR = 1;
     public static final int EX_TEMPFAIL = 75;  // Suspended at checkpoint
 
-    private static final String EMBEDDED_SOURCE_RESOURCE = "/embedded_source.re";
-
     public static void main(String[] args) {
-        String stateIn = null;
-        String stateOut = null;
-        String stateFormat = "json";
-
-        // Parse arguments
-        for (int i = 0; i < args.length; i++) {
-            switch (args[i]) {
-                case "--state-in":
-                    if (i + 1 < args.length) {
-                        stateIn = args[++i];
-                    }
-                    break;
-                case "--state-out":
-                    if (i + 1 < args.length) {
-                        stateOut = args[++i];
-                    }
-                    break;
-                case "--state-format":
-                    if (i + 1 < args.length) {
-                        stateFormat = args[++i];
-                        if (!stateFormat.equals("json") && !stateFormat.equals("protobuf")) {
-                            System.err.println("Invalid state format: " + stateFormat);
-                            System.err.println("Valid formats: json, protobuf");
-                            System.exit(EX_ERROR);
-                        }
-                    }
-                    break;
-                case "--help":
-                case "-h":
-                    printHelp();
-                    return;
-                default:
-                    if (args[i].startsWith("-")) {
-                        System.err.println("Unknown option: " + args[i]);
-                        System.exit(EX_ERROR);
-                    }
-                    break;
-            }
-        }
-
-        int exitCode = run(stateIn, stateOut, stateFormat);
-        System.exit(exitCode);
-    }
-
-    private static int run(String stateIn, String stateOut, String stateFormat) {
-        // Load embedded source
-        String sourceCode;
         try {
-            sourceCode = loadEmbeddedSource();
-        } catch (IOException e) {
-            System.err.println("Error loading embedded source: " + e.getMessage());
-            return EX_ERROR;
+            var config = LaunchOptions.parse(args, true);
+            if (config == null) {
+                printHelp();
+                return;
+            }
+            System.exit(run(config));
+        } catch (IOException | RuntimeException e) {
+            System.exit(FileRunner.report(e));
         }
-
-        var source = Source.newBuilder("relang", sourceCode, "embedded.re").buildLiteral();
-        var builder = Context.newBuilder("relang").allowAllAccess(true).option("engine.WarnInterpreterOnly", "false");
-        return FileRunner.execute(source, builder, stateIn, stateOut, stateFormat);
     }
 
-    private static String loadEmbeddedSource() throws IOException {
-        try (InputStream is = EmbeddedRunner.class.getResourceAsStream(EMBEDDED_SOURCE_RESOURCE)) {
-            if (is == null) {
-                throw new IOException("Embedded source not found");
-            }
+    private static int run(FileRunner.Config config) throws IOException {
+        var resource = EmbeddedRunner.class.getResourceAsStream("/embedded_source.re");
+        if (resource == null) throw new IOException("Embedded source not found");
+        try (var data = new DataInputStream(resource)) {
+            var target = data.readBoolean()
+                    ? new LaunchTarget(data.readUTF(), data.readUTF())
+                    : new LaunchTarget(null, null);
             // The persisted source hash includes line endings and the final newline.
-            return new String(is.readAllBytes(), StandardCharsets.UTF_8);
+            var source = target.prepare(new String(data.readAllBytes(), StandardCharsets.UTF_8), config.arguments());
+            var builder = Context.newBuilder("relang").allowAllAccess(true).option("engine.WarnInterpreterOnly", "false");
+            return FileRunner.execute(source, builder, config.stateIn(), config.stateOut(), config.stateFormat());
         }
     }
 
@@ -97,6 +53,7 @@ public class EmbeddedRunner {
         System.out.println("Usage: <program> [options]");
         System.out.println();
         System.out.println("Options:");
+        System.out.println("  --args <json>         Module arguments as a JSON array (default: [])");
         System.out.println("  --state-in <file>     Load execution state before running");
         System.out.println("  --state-out <file>    Save state when checkpoint is hit");
         System.out.println("  --state-format <fmt>  State format: json (default) | protobuf");

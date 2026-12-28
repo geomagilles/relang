@@ -95,6 +95,30 @@ tasks.register('nativeCompilerTest', Exec) {
     def launcher = layout.buildDirectory.file('native/nativeCompile/relangc')
     workingDir temporaryDir
     commandLine 'sh', '-ec', '''
+        work=$(mktemp -d "$PWD/run.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        cd "$work"
+        (
+            mkdir -p module
+            cd module
+            printf '%s\\n' 'const N = 3' 'fn main(n: Int, price: Float): Int = n + N' >orders.relang
+            cp orders.relang original
+            "$1" orders.relang
+            cmp original orders.relang
+            test -x orders
+            mv orders.relang saved
+            actual=$(./orders --args '[42,42.0]')
+            test "$actual" = 'Result: 45'
+            for args in '[42.0,42.0]' '[42,42]' '[null,42.0]'; do
+                if ./orders --args "$args" --state-out rejected.json; then
+                    echo "Accepted invalid module arguments $args" >&2
+                    exit 1
+                else
+                    test "$?" -eq 1
+                fi
+                test ! -e rejected.json
+            done
+        )
         "$1" "$2" -o ./hello
         actual=$(./hello)
         echo "$actual"

@@ -8,7 +8,9 @@ import com.intellij.psi.PsiElement
 
 class ReLangBraceAnnotator : Annotator {
     override fun annotate(element: PsiElement, holder: AnnotationHolder) {
-        if (element !== element.containingFile || !element.containingFile.name.endsWith(".re")) return
+        if (element !== element.containingFile) return
+        val name = element.containingFile.name
+        if (!name.endsWith(".re") && !name.endsWith(".relang")) return
 
         // Parentheses are optional after if. Leave expression diagnostics to the parser.
         val stack = ArrayDeque<Pair<Char, Int>>()

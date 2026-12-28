@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 
 /**
@@ -29,8 +30,15 @@ public final class FileRunner {
             int inspectPort,
             String stateIn,
             String stateOut,
-            String stateFormat
+            String stateFormat,
+            String root,
+            String entry,
+            String arguments
     ) {
+        public Config(String filePath, boolean inspect, int inspectPort, String stateIn, String stateOut, String stateFormat) {
+            this(filePath, inspect, inspectPort, stateIn, stateOut, stateFormat, null, null, null);
+        }
+
         public Config(String filePath) {
             this(filePath, false, 4711, null, null, "json");
         }
@@ -70,11 +78,16 @@ public final class FileRunner {
         }
 
         try {
-            var source = Source.newBuilder("relang", file).build();
+            var target = LaunchTarget.resolve(file.toPath(), config.root(), config.entry());
+            var source = target.module() == null && config.arguments() == null
+                    ? Source.newBuilder("relang", file).build()
+                    : target.prepare(Files.readString(file.toPath()), config.arguments());
             return execute(source, builder, config.stateIn(), config.stateOut(), config.stateFormat());
         } catch (IOException e) {
             System.err.println("Error reading file: " + e.getMessage());
             return ExitCodes.ERROR;
+        } catch (RuntimeException e) {
+            return report(e);
         }
     }
 
@@ -83,13 +96,16 @@ public final class FileRunner {
         try {
             var loaded = input == null ? null : new CheckpointStore(Path.of(input), format).read();
             if (output != null) {
-                var store = new CheckpointStore(Path.of(output), format);
+                var destination = stateOutput(Path.of(output));
+                var inPlace = loaded != null && Path.of(input).toAbsolutePath().normalize().equals(destination);
+                if (!inPlace && !Files.notExists(destination, LinkOption.NOFOLLOW_LINKS)) {
+                    throw new IOException("State file already exists. Use --state-in to resume.");
+                }
+                var store = new CheckpointStore(destination, format);
                 var worker = new DurableWorker(store, source);
-                if (loaded != null && !Path.of(input).toAbsolutePath().normalize().equals(Path.of(output).toAbsolutePath().normalize())) {
+                if (loaded != null && !inPlace) {
                     loaded.state().verify(source.getCharacters().toString(), com.relang.nodes.ResumableState.DEFAULT_BINDINGS);
                     store.commit(null, loaded.state());
-                } else if (loaded == null && Files.exists(Path.of(output))) {
-                    throw new IOException("State file already exists. Use --state-in to resume.");
                 }
                 var state = worker.run(loaded, builder).state();
                 if (!state.closed()) {
@@ -116,9 +132,27 @@ public final class FileRunner {
                 return ExitCodes.OK;
             }
         } catch (IOException | RuntimeException e) {
-            var message = e.getMessage();
-            System.err.println(message != null && message.startsWith("error[") ? message : "Error: " + message);
-            return ExitCodes.ERROR;
+            return report(e);
         }
+    }
+
+    private static Path stateOutput(Path requested) throws IOException {
+        var path = requested.toAbsolutePath();
+        var parent = path.getParent();
+        // CheckpointStore normalizes its path and replaces the leaf when committing.
+        if (parent == null || !Files.isSameFile(parent, parent.normalize())) {
+            throw new IOException("Ambiguous state output directory: " + requested);
+        }
+        var destination = path.normalize();
+        if (Files.isSymbolicLink(destination) || Files.isSymbolicLink(destination.resolveSibling(destination.getFileName() + ".lock"))) {
+            throw new IOException("State output and lock must not be symbolic links: " + requested);
+        }
+        return destination;
+    }
+
+    public static int report(Exception e) {
+        var message = e.getMessage();
+        System.err.println(message != null && message.startsWith("error[") ? message : "Error: " + message);
+        return ExitCodes.ERROR;
     }
 }

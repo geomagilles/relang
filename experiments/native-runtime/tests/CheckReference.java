@@ -247,6 +247,34 @@ public record CheckReference(Path store, String library) {
         check(cli("paused", "resume").getState().getResult().getLongValue() == 9, "resume");
     }
 
+    private void namedEntry() throws Throwable {
+        var file = store.resolve("orders.relang");
+        Files.writeString(file, """
+                const N = 2
+                fn total(x: Int): Int { checkpoint; x + N }
+                fn log(x: Float): Float { return await dispatch("echo", x); }
+                """);
+        var path = file.toString();
+        var root = store.toString();
+        var pending = cli("orders", "start", path, library, root, "orders.total", "[40]");
+        check(pending.getState().hasCheckpoint() && pending.getCommandsCount() == 0, pending);
+        var echo = cli("decimal", "start", path, library, root, "orders.log", "[42.0]");
+        check(echo.getCommandsCount() == 1 && echo.getCommands(0).getArgument().hasDoubleValue(), echo);
+        for (var entry : List.of("orders.total", "orders.log")) {
+            try {
+                ReferenceRunner.run(0, root, "wrong", "start", path, library, root, entry,
+                        entry.endsWith("total") ? "[42.0]" : "[42]");
+                throw new AssertionError("Wrong numeric tag accepted");
+            } catch (Runner.Rejection expected) {
+                check(expected.getMessage().contains("Argument 1 requires"), expected);
+                new WorkflowStore(store).requireNew("wrong");
+            }
+        }
+        Files.delete(file);
+        check(cli("orders", "resume").getState().getResult().getLongValue() == 42, pending);
+        check(cli("decimal", "next").getState().getResult().getDoubleValue() == 42.0, echo);
+    }
+
     public static void main(String[] args) throws Throwable {
         var host = new CheckReference(Files.createTempDirectory(Path.of("build"), "reference-"),
                 Path.of(args[0], System.mapLibraryName("relang")).toString());
@@ -255,6 +283,7 @@ public record CheckReference(Path store, String library) {
         host.rejectsWrongEchoReply(queued);
         host.locatedDiagnostics();
         host.boundaries();
+        host.namedEntry();
         host.fixture("durability/nested", LocalValue.ValueCase.LONG_VALUE);
         host.fixture("durability/int-to-float", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/function-float", LocalValue.ValueCase.PRODUCT_VALUE);

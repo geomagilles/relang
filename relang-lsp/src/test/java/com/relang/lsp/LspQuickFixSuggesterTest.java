@@ -15,10 +15,11 @@ class LspQuickFixSuggesterTest {
             "let n = missing;;", "let n = 1;;;", "let n = 1;; // comment"
     })
     void declinesUnsafeOrAmbiguousEdits(String source) {
+        var document = new LspCodeActionMapper.Document("test.re", source, null);
         var diagnostics = ReLangDiagnosticsEngine.analyze("test.re", source);
         assertFalse(diagnostics.isEmpty(), source);
         for (var diagnostic : diagnostics) {
-            assertFalse(LspQuickFixSuggester.canRemoveExtraSemicolon("test.re", source, diagnostic));
+            assertFalse(LspQuickFixSuggester.canRemoveExtraSemicolon(document, diagnostic));
             var mapped = LspDiagnosticMapper.toLspDiagnostic("test.re", source, diagnostic);
             assertFalse(mapped.has("data") && mapped.getAsJsonObject("data").has("relangQuickFixes"));
         }

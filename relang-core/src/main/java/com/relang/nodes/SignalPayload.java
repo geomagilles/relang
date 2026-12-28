@@ -11,8 +11,9 @@ import static com.relang.parser.ReLangTypeChecker.DeclarationKind.SIGNAL;
 final class SignalPayload {
     private SignalPayload() {}
 
-    static void validate(String source, String name, Object value) {
-        var tree = ReLangTruffleParser.parseAntlr(Source.newBuilder("relang", source, "signal.re").build());
+    static void validate(org.graalvm.polyglot.Source source, String name, Object value) {
+        var input = Source.newBuilder("relang", source.getCharacters(), source.getName()).build();
+        var tree = ReLangTruffleParser.parseAntlr(input);
         var declarations = new ReLangTypeChecker().collectTypes(tree);
         var signal = declarations.get(name);
         if (signal == null || signal.kind() != SIGNAL

@@ -24,6 +24,14 @@ The compiler embeds one source program into the executable.
 ./hello
 ```
 
+To compile the [module example](reference-cli.md), select the entry at build
+time and supply arguments to the resulting executable.
+
+```bash
+./gradlew :relang-compiler:run --args="--root $PWD/src --entry shop.orders.total $PWD/src/shop/orders.relang -o $PWD/orders"
+./orders --args '[2,1.5]'
+```
+
 Both forms can use [worker snapshots](reference-state-format.md).
 
 ## Shared library
@@ -34,12 +42,13 @@ Both forms can use [worker snapshots](reference-state-format.md).
 
 The library and C headers appear under `relang-native/build/native/stepLibrary/`.
 This API runs a compiled `.rbc` module. Use `StepProgram.compile` on the JVM to
-produce the module. Load it once per isolate with `relang_load` and call `relang_step`
+compile a script, or `StepProgram.compileModule(module, source, entry)` to select
+a named function. Load the resulting bytecode once per isolate with `relang_load` and call `relang_step`
 with a serialized `StepRequest` for each transition.
 
 | Input | Runner responsibility |
 | --- | --- |
-| Start | Assign a unique execution ID and supply the clock |
+| Start | Assign a unique execution ID, supply the clock and pass positional `LocalValue` arguments |
 | Completion | Supply the latest state and one result or failure with its operation ID |
 | Resume | Continue from an explicit checkpoint without a blocked operation |
 

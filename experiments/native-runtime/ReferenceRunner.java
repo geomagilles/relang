@@ -1,4 +1,6 @@
 import com.relang.bytecode.StepProgram;
+import com.relang.module.ModuleLaunch;
+import com.relang.nodes.StateValueCodec;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Dispatch;
@@ -40,13 +42,20 @@ public final class ReferenceRunner {
         try (var host = new WorkflowRunner(store)) {
             return switch (args[2]) {
                 case "start" -> {
-                    if (args.length != 5) throw usage();
-                    var bytes = StepProgram.compile(Files.readString(Path.of(args[3])));
+                    if (args.length != 5 && args.length != 8) throw usage();
+                    var file = Path.of(args[3]);
+                    var named = file.toString().endsWith(".relang");
+                    if (named != (args.length == 8)) throw usage();
+                    var bytes = named
+                            ? StepProgram.compileModule(ModuleLaunch.name(Path.of(args[5]), file), Files.readString(file), args[6])
+                            : StepProgram.compile(Files.readString(file));
+                    var values = named ? ModuleLaunch.arguments(args[7]).stream().map(StateValueCodec::toProto).toList()
+                            : java.util.List.<LocalValue>of();
                     host.setDefaultRuntime(Path.of(args[4]));
                     var module = Files.createTempFile(store, "program-", ".rbc");
                     try {
                         Files.write(module, bytes);
-                        yield host.start(id, module, now).response();
+                        yield host.start(id, module, now, values).response();
                     } finally {
                         Files.deleteIfExists(module);
                     }
@@ -69,7 +78,7 @@ public final class ReferenceRunner {
     }
 
     private static IllegalArgumentException usage() {
-        return new IllegalArgumentException("ReferenceRunner STORE ID (start SOURCE LIBRARY | status | next [OPERATION_ID] | resume)");
+        return new IllegalArgumentException("ReferenceRunner STORE ID (start SOURCE LIBRARY [ROOT ENTRY ARGS_JSON] | status | next [OPERATION_ID] | resume)");
     }
 
     public static void main(String[] args) throws Throwable {
