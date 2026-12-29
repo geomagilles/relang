@@ -35,7 +35,8 @@ Inspect task outcomes and test reports for exclusions, skips, disabled tests, em
 During `$deliver`, use focused checks for intermediate fixes and fast checks for integration.
 Reserve one local `verifyAll` pass for the reviewed candidate before merge or handoff.
 A later change to standard suite inputs requires a new full pass on the revised candidate.
-Rerun native qualification when applicable native inputs change. Explicit verification
+Follow the [merge candidate rules](../deliver/SKILL.md#verify-the-final-candidate)
+for native qualification, including reruns after native inputs change. Explicit verification
 requests retain their requested scope. Before reusing local evidence, check that the suite's source,
 fixtures, build configuration, artifacts, toolchain and environment still match. Record the comparison
 and rerun if it cannot be established. For example, an editor-only test edit can retain applicable
