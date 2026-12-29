@@ -1,0 +1,277 @@
+package com.relang.nodes;
+
+import com.relang.execution.ExecutionProtocol.*;
+import com.relang.module.ModuleLaunch;
+import com.relang.proto.ResumableStateProtos.LocalValue;
+import com.relang.proto.ResumableStateProtos.ResumableStateProto;
+import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.PolyglotException;
+import org.graalvm.polyglot.Source;
+
+import java.util.List;
+import java.util.Map;
+
+import static com.relang.nodes.Operation.Outcome.*;
+import static com.relang.nodes.TransitionEngine.Trigger;
+
+/** One managed event. Decode a private graph so neither guest execution nor rejection mutates the input. */
+public final class ManagedTransition {
+    private ManagedTransition() {}
+
+    /** Admit the exact named launch already checked by ModuleLaunch.prepare, without evaluating defaults. */
+    static ResumableStateProto admit(Source launch, String entry, String argsJson, String bindings, Envelope input) {
+        if (!(input.event() instanceof Start start) || !start.deferred()
+                || !ModuleLaunch.arguments(argsJson).stream().map(StateValueCodec::toProto).toList().equals(start.arguments())) {
+            throw new IllegalArgumentException("Expected a checked deferred start");
+        }
+        var table = new AwaitableTable();
+        table.beginManaged(input.executionId(), input.timestamp(), 0);
+        var root = new ResumableState();
+        root.start(ResumableState.computeSourceHash(launch.getCharacters().toString()), entry, argsJson, bindings, table);
+        root.hostBlockers(start.blockers());
+        root.validate();
+        return root.toProto();
+    }
+
+    /** Explicit inputs for deterministic replay. Deferred named roots enter here with Resume. */
+    public static Result<ResumableStateProto> apply(Source source, String bindings, ResumableStateProto before,
+                                                   Envelope input) {
+        try {
+            return evaluate(source, bindings, before, input, contextBuilder()).result();
+        } catch (IllegalArgumentException | IllegalStateException | StateCodeMismatchException | PolyglotException error) {
+            return new Rejected<>(error.getMessage());
+        }
+    }
+
+    static Context.Builder contextBuilder() {
+        return Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false");
+    }
+
+    // Preserve the original language diagnostic for the embedding API, separately from the semantic result.
+    record Decision(Result<ResumableStateProto> result, PolyglotException error, boolean advanced) {}
+
+    static Decision evaluate(Source source, String bindings, ResumableStateProto before, Envelope input,
+                             Context.Builder builder) {
+        if (bindings.isBlank()) throw new IllegalArgumentException("Binding version required");
+        var event = input.event();
+        if (before == null) {
+            if (!(event instanceof Start start) || start.deferred() || !start.arguments().isEmpty()
+                    || !start.blockers().isEmpty()) throw new IllegalArgumentException("Expected immediate start");
+            var table = new AwaitableTable();
+            table.beginManaged(input.executionId(), input.timestamp(), 0);
+            return TransitionEngine.advance(table, null, false, false, Trigger.START,
+                    () -> execute(source, bindings, null, input, null, table, builder),
+                    () -> { throw new IllegalStateException("Start cannot be parked"); });
+        }
+        ResumableState state;
+        try {
+            state = ResumableState.fromProto(before);
+        } catch (NullPointerException malformed) {
+            throw new IllegalArgumentException("Invalid managed state", malformed);
+        }
+        state.verify(source.getCharacters().toString(), bindings);
+        if (!before.equals(state.toProto())) throw new IllegalArgumentException("Unsupported managed state");
+        if (!input.executionId().equals(state.header().getExecutionId())) {
+            throw new IllegalArgumentException("Event belongs to another execution");
+        }
+        var table = state.getAwaitableTable();
+        table.beginManaged(input.executionId(), input.timestamp(), state.header().getStateVersion());
+        Trigger trigger = switch (event) {
+            case Start ignored -> throw new IllegalArgumentException("Execution already exists");
+            case Resume ignored -> Trigger.RESUME;
+            case Cancel ignored -> {
+                if (state.closed()) yield null;
+                table.close(TransitionEngine.cancelExternal(true, null));
+                yield Trigger.DEFER;
+            }
+            case SetBlockers update -> {
+                if (state.closed() || state.header().getHostBlockersList().equals(update.blockers())) yield null;
+                if (state.header().getHostBlockersList().contains("ResourceLimit")
+                        && !update.blockers().contains("ResourceLimit")) {
+                    throw new IllegalArgumentException("ResourceLimit requires a compatible profile migration");
+                }
+                state.hostBlockers(update.blockers());
+                yield Trigger.DEFER;
+            }
+            case SignalAccepted signal -> {
+                if (state.closed() && table.signals().stream().noneMatch(s -> s.id().equals(signal.id()))) {
+                    throw new IllegalStateException("Execution closed");
+                }
+                var value = decode(signal.value());
+                SignalPayload.validate(source, signal.type(), value);
+                yield table.signal(signal.id(), signal.type(), value) ? Trigger.DEFER : null;
+            }
+            case SignalMatched match -> {
+                if (table.signals().stream().anyMatch(s -> s.id().equals(match.signalId())
+                        && !s.consumedBy().isEmpty() && s.consumedBy().equals(match.operationId()))) yield null;
+                var awaited = state.getAwaitedHandleId();
+                if (awaited != null && !table.get(awaited).isPending()) {
+                    throw new IllegalStateException("Resume the ready continuation before matching another signal");
+                }
+                if (state.closed() || !match.equals(nextMatch(table)) || !table.matchSignal()) {
+                    throw new IllegalArgumentException("Expected the first eligible signal and receive");
+                }
+                yield Trigger.RESOLUTION;
+            }
+            case TimerFired timer -> {
+                var h = timer(table, timer.operationId());
+                if (!h.isPending() && ManagedProtocol.project(before, input, before) instanceof Applied<?>) yield null;
+                if (!eligible(state, h) || !h.isPending()) throw new IllegalArgumentException("Inactive timer");
+                // The timer resolves at observation time. Guest code runs at the later event emission time.
+                table.beginManaged(input.executionId(), timer.firedAt(), state.header().getStateVersion());
+                if (!table.fireDue(h, timer.firedAt())) throw new IllegalArgumentException("Timer is not due");
+                table.beginManaged(input.executionId(), input.timestamp(), state.header().getStateVersion());
+                yield Trigger.RESOLUTION;
+            }
+            case Completion reply -> {
+                var h = handle(table, reply.operationId());
+                if (h.operation().kind() != Operation.Kind.LOCAL) throw new IllegalArgumentException("Expected a local handle");
+                if (!h.isPending()) {
+                    if (StateValueCodec.toProto(h.getResult()).equals(reply.value())) yield null;
+                    throw new IllegalStateException("Conflicting completion");
+                }
+                if (state.closed()) throw new IllegalStateException("Execution closed");
+                TransitionEngine.resolve(h, decode(reply.value()));
+                yield Trigger.RESOLUTION;
+            }
+            case Confirmed reply -> {
+                var h = handle(table, reply.operationId());
+                if (!h.isPending() && ManagedProtocol.project(before, input, before) instanceof Applied<?>) yield null;
+                h.operation().reconcile(reply.attemptId(), CONFIRMED, reply.receipt());
+                TransitionEngine.resolve(h, decode(reply.value()));
+                yield Trigger.RESOLUTION;
+            }
+            case Invalidated proof -> {
+                if (!proof.noEffect() || !proof.fenced()) throw new IllegalArgumentException("OutcomeUnknown");
+                if (ManagedProtocol.project(before, input, before) instanceof Applied<?>) yield null;
+                invalidate(state, proof);
+                yield Trigger.RESOLUTION;
+            }
+            case Withdrawn withdrawal -> {
+                var h = handle(table, withdrawal.operationId());
+                var op = h.operation();
+                if (!op.uncertain() || !op.attempts().getLast().id().equals(withdrawal.attemptId())
+                        || h.cancellationRequested() || input.timestamp() >= op.deadline()) {
+                    throw new IllegalStateException("Stale attempt");
+                }
+                op.withdrawUnsent(op.attempts().getLast());
+                yield Trigger.RESOLUTION;
+            }
+        };
+        if (trigger == null) return unchanged(before);
+        return TransitionEngine.advance(table, state.getAwaitedHandleId(), state.closed(), state.hostBlocked(), trigger,
+                () -> execute(source, bindings, before, input, state, table, builder),
+                () -> {
+                    if (trigger == Trigger.RESUME) return unchanged(before);
+                    state.advanceRevision(event instanceof Cancel);
+                    state.validate();
+                    return new Decision(ManagedProtocol.project(before, input, state.toProto()), null, false);
+                });
+    }
+
+    private static Decision unchanged(ResumableStateProto before) {
+        return new Decision(new Applied<>(before, List.of()), null, false);
+    }
+
+    private static Object decode(LocalValue value) {
+        try {
+            var decoded = StateValueCodec.fromProto(value, null);
+            if (decoded == null || !StateValueCodec.toProto(decoded).equals(value)) {
+                throw new IllegalArgumentException("Invalid managed input");
+            }
+            return decoded;
+        } catch (NullPointerException malformed) {
+            // A nested unset LocalValue decodes to null, which the immutable containers reject.
+            throw new IllegalArgumentException("Invalid managed input", malformed);
+        }
+    }
+
+    private static Decision execute(Source source, String bindings, ResumableStateProto before, Envelope input,
+                                    ResumableState state, AwaitableTable table, Context.Builder builder) {
+        var verified = input.event() instanceof Confirmed || input.event() instanceof Invalidated
+                || input.event() instanceof Withdrawn;
+        var evidence = verified ? state.toProto() : null;
+        try (var context = builder.allowAllAccess(true).build()) {
+            var session = new DurableSession(table, bindings);
+            var host = context.getPolyglotBindings();
+            host.putMember("durableSession", session);
+            if (state != null && !state.starting()) host.putMember("resumeState", new SuspendedResult(state));
+            var value = context.eval(source);
+            ResumableState next;
+            if (session.result() != null) {
+                next = new ResumableState();
+                next.capture(ResumableState.computeSourceHash(source.getCharacters().toString()),
+                        bindings, state == null ? null : state.header(), table, session.result());
+                table.close(TransitionEngine.cancelExternal(false, session.result()));
+            } else {
+                SuspendedResult suspended = value.asHostObject();
+                next = suspended.state();
+                if (state != null && state.starting()) {
+                    next.capture(state.getSourceHash(), bindings, state.header(), table, null);
+                }
+            }
+            next.validate();
+            return new Decision(ManagedProtocol.project(before, input, next.toProto()), null, true);
+        } catch (PolyglotException error) {
+            if (!error.isGuestException() || evidence == null) throw error;
+            // Keep the verified verdict and sibling cleanup, never speculative guest effects.
+            var restored = ResumableState.fromProto(evidence);
+            restored.getAwaitableTable().beginManaged(input.executionId(), input.timestamp(), before.getHeader().getStateVersion());
+            restored.advanceRevision(false);
+            return new Decision(ManagedProtocol.guestError(before, input, restored.toProto(), error.getMessage()), error, false);
+        }
+    }
+
+    private static void invalidate(ResumableState state, Invalidated proof) {
+        var table = state.getAwaitableTable();
+        var id = proof.operationId();
+        var h = handle(table, id);
+        var op = h.operation();
+        op.reconcile(proof.attemptId(), INVALIDATED, proof.evidence());
+        var time = table.now();
+        if (h.cancellationRequested()) {
+            TransitionEngine.resolve(h, ReLangFailure.create("ActionCanceled", table.executionId(), id, time, Map.of(
+                    "actionType", "host", "actionName", op.name(), "canceledAt", new ReLangTimestamp(time),
+                    "reason", new ReLangRecord("CancellationReason", Map.of("code", state.closed() ? "owner" : "sibling")))));
+        } else if (time >= op.deadline()) {
+            table.fireDue(h, time);
+        } else if (op.attempts().size() >= op.maxAttempts()) {
+            TransitionEngine.resolve(h, ReLangFailure.create("ActionFailed", table.executionId(), id, time,
+                    Map.of("actionType", "host", "actionName", op.name(),
+                            "actionError", new ReLangRecord("HostError", Map.of("reason", "Retry budget exhausted")))));
+        }
+    }
+
+    private static AwaitableHandle handle(AwaitableTable table, String id) {
+        var h = table.get(id);
+        if (h == null) throw new IllegalStateException("Unknown operation");
+        return h;
+    }
+
+    static SignalMatched nextMatch(AwaitableTable table) {
+        for (var signal : table.signals()) {
+            if (!signal.consumedBy().isEmpty()) continue;
+            for (var h : table.getAll().values()) {
+                if (h.isPending() && !h.cancellationRequested() && h.operation().kind() == Operation.Kind.RECEIVE
+                        && signal.type().equals(h.operation().name())) return new SignalMatched(h.getId(), signal.id());
+            }
+        }
+        return null;
+    }
+
+    static AwaitableHandle timer(AwaitableTable table, String id) {
+        var h = table.get(id);
+        if (h == null || h.operation().kind() != Operation.Kind.TIMER && h.operation().kind() != Operation.Kind.REQUEST) {
+            throw new IllegalArgumentException("Unknown timer or request deadline");
+        }
+        return h;
+    }
+
+    static boolean eligible(ResumableState state, AwaitableHandle h) {
+        // A released timer is gone. A request can still reach its deadline while the
+        // owner is live. Dispatch checks cancellation and uncertain attempts separately.
+        if (!state.closed()) return h.operation().kind() != Operation.Kind.TIMER || !h.cancellationRequested();
+        return state.header().getLifecycle().equals("COMPLETED")
+                && h.operation().kind() == Operation.Kind.REQUEST && !h.cancellationRequested();
+    }
+}

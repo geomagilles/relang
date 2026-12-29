@@ -85,6 +85,7 @@ public class ResumableState implements Serializable {
                 : previous.toBuilder();
         header = builder.setCapturedAt(time).setStateVersion(Math.incrementExact(builder.getStateVersion()))
                 .setLifecycle(lifecycle).setContinuationHash(continuationHash()).build();
+        table.revision(header.getStateVersion());
     }
 
     void start(String sourceDigest, String entry, String arguments, String bindings, AwaitableTable table) {
@@ -105,6 +106,7 @@ public class ResumableState implements Serializable {
                 .setCapturedAt(awaitableTable.now());
         if (canceled) next.setLifecycle("CANCELED").clearHostBlockers();
         header = next.build();
+        awaitableTable.revision(header.getStateVersion());
     }
 
     public void verify(String source, String bindings) {
@@ -216,6 +218,7 @@ public class ResumableState implements Serializable {
         if (awaitableTable == null) awaitableTable = new AwaitableTable();
         awaitableTable.executionId(header.getExecutionId());
         awaitableTable.createdAt(header.getCreatedAt());
+        awaitableTable.revision(header.getStateVersion());
         validate();
         require(!checksum.isEmpty() && checksum.equals(toProto().getChecksum()), "Corrupt checkpoint checksum");
     }

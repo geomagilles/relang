@@ -480,7 +480,8 @@ class DurableWorkerTest {
         assertEquals(3, commands.size());
         assertEquals(1, commands.getFirst().observations());
         assertEquals(7L, commands.getLast().operation().argument());
-        assertThrows(IllegalStateException.class, () -> host.resolve(ids.getFirst(), 7L));
+        assertEquals(committed.revision(), host.resolve(ids.getFirst(), 7L).revision());
+        assertThrows(IllegalStateException.class, () -> host.resolve(ids.getFirst(), 8L));
         assertEquals(committed.revision(), host.load().revision());
         host.resolve(ids.getLast(), 5L);
         var done = host.dispatch(commands.getLast().getId(), DurableWorker.Request::argument);
@@ -1037,7 +1038,9 @@ class DurableWorkerTest {
             assertEquals(first.revision(), restarted.fireTimer(children.get(1 - index)).revision());
             var table = restarted.load().state().getAwaitableTable();
             assertEquals(children.get(index), table.get(id).operation().winner());
-            assertTrue(table.get(children.get(1 - index)).isPending());
+            var released = table.get(children.get(1 - index));
+            assertTrue(released.cancellationRequested());
+            assertTrue(released.isPending());
         }
     }
 

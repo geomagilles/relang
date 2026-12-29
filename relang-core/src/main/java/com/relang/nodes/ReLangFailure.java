@@ -8,6 +8,7 @@ import com.oracle.truffle.api.source.SourceSection;
 
 import java.io.Serial;
 import java.io.Serializable;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -78,7 +79,12 @@ public final class ReLangFailure implements TruffleObject, Serializable {
     }
 
     public static ReLangFailure create(String variant, String execution, String source, long time, Map<String, Object> fields) {
-        return create(variant, execution, source, time, fields, UUID.randomUUID().toString());
+        // Each operation can settle only once. Keep its failure identity across replay,
+        // even when a sibling cancellation or composite failure propagates recursively.
+        if (source == null) return create(variant, execution, null, time, fields, UUID.randomUUID().toString());
+        var key = execution.length() + ":" + execution + source + "/" + variant + "/operation-failure";
+        var id = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
+        return create(variant, execution, source, time, fields, id);
     }
 
     static ReLangFailure create(String variant, String execution, String source, long time,
@@ -89,7 +95,7 @@ public final class ReLangFailure implements TruffleObject, Serializable {
         var meta = new ReLangRecord("FailureMeta", new TreeMap<>(Map.of("id", id,
                 "sourceId", source == null ? ReLangNone.SINGLETON : source,
                 "execution", ref, "failedAt", new ReLangTimestamp(time))));
-        var values = new java.util.LinkedHashMap<>(fields);
+        var values = new java.util.LinkedHashMap<>(new TreeMap<>(fields));
         values.put("meta", meta);
         return new ReLangFailure(new ReLangRecord(variant, values));
     }

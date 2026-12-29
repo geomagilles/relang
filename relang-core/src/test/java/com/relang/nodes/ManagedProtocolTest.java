@@ -71,10 +71,11 @@ class ManagedProtocolTest {
                         var event = new Confirmed(id, attempt(intent, id), reply.getValue(), "receipt");
                         state = snapshot(host.confirm(id, event.attemptId(), reply.getValue().getLongValue(), event.receipt()));
                         assertEquals(new Applied<>(state, List.copyOf(commands)), project(intent, event, state));
-                        // The logical duplicate is a no-op. The current worker still rejects repeated receipts.
+                        // A fresh worker must acknowledge an identical receipt without rewriting the store.
                         var committed = Files.readAllBytes(file);
-                        assertThrows(IllegalStateException.class, () -> host.confirm(id, event.attemptId(),
-                                reply.getValue().getLongValue(), event.receipt()));
+                        var duplicate = worker(code, store).confirm(id, event.attemptId(),
+                                reply.getValue().getLongValue(), event.receipt());
+                        assertEquals(state, snapshot(duplicate));
                         assertArrayEquals(committed, Files.readAllBytes(file));
                         assertEquals(new Applied<>(state, List.of()), project(state, event, snapshot(store.read())));
                         if (previous != null) assertInstanceOf(Rejected.class, project(intent, previous, state));
@@ -331,17 +332,18 @@ class ManagedProtocolTest {
             var reopened = worker(code, store);
             var saved = snapshot(reopened.load());
             assertEquals(intent.getAwaitablesMap().keySet(), saved.getAwaitablesMap().keySet());
-            assertTrue(saved.getAwaitablesOrThrow(loser).getCancellationRequested());
+            var timer = sibling.startsWith("timer");
+            assertEquals(!timer, saved.getAwaitablesOrThrow(loser).getCancellationRequested());
             Command cleanup = sibling.startsWith("request") ? new RequestCancellation(loser) : new Release(loser);
             var input = new Envelope(saved.getHeader().getExecutionId(), "receipt", time.get(), event);
             var projected = ManagedProtocol.guestError(intent, input, saved, error.getMessage());
-            assertEquals(new EvidenceCommitted<>(saved, error.getMessage(), List.of(cleanup)), projected);
-            assertEquals(List.of(new Issued(new CommandId(input.executionId(), "receipt", 0), cleanup)),
+            assertEquals(new EvidenceCommitted<>(saved, error.getMessage(), timer ? List.of() : List.of(cleanup)), projected);
+            assertEquals(timer ? List.of() : List.of(new Issued(new CommandId(input.executionId(), "receipt", 0), cleanup)),
                     com.relang.execution.ExecutionProtocol.commands(input, projected));
             var foreign = new Envelope("other", "receipt", time.get(), event);
             assertInstanceOf(Rejected.class, ManagedProtocol.guestError(intent, foreign, saved, error.getMessage()));
             var canceled = snapshot(reopened.cancel());
-            assertEquals(new Applied<>(canceled, List.of()), project(saved, new Cancel(), canceled));
+            assertEquals(new Applied<>(canceled, timer ? List.of(new Release(loser)) : List.of()), project(saved, new Cancel(), canceled));
         }
     }
 
@@ -391,5 +393,99 @@ class ManagedProtocolTest {
                 assertInstanceOf(Rejected.class, project(saved, event, saved));
             }
         }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restartPreservesLosingTimerWithoutWakingAnotherWait(String format) throws Exception {
+        var file = temp.resolve("state");
+        var store = new CheckpointStore(file, format);
+        var code = "let a = timer(1s); let b = timer(2s); await (a or b); await timer(3s); 42;";
+        var host = worker(code, store);
+        var initial = host.run(null);
+        var ids = List.copyOf(initial.state().getAwaitableTable().getAll().keySet());
+        time.set(1100);
+        var winner = host.fireTimer(ids.getFirst());
+        var reopened = worker(code, new CheckpointStore(file, format));
+        time.set(2100);
+        var second = reopened.fireTimer(ids.get(1));
+        assertEquals(winner.state().getAwaitedHandleId(), second.state().getAwaitedHandleId());
+        assertEquals(new ReLangTimestamp(2100), second.state().getAwaitableTable().get(ids.get(1)).getResult());
+        var bytes = Files.readAllBytes(file);
+        assertEquals(second.revision(), reopened.fireTimers().revision());
+        assertArrayEquals(bytes, Files.readAllBytes(file));
+        time.set(4100);
+        assertEquals(42L, reopened.fireTimers().state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void liveOwnerCanObserveDeadlineOfAnUnsentRequestAfterARace(String format) throws Exception {
+        var file = temp.resolve("state");
+        var code = "let a = request(\"pay\", 7, 1, 2s); await (a or timer(1s)); await a;";
+        var host = worker(code, new CheckpointStore(file, format));
+        host.run(null);
+        time.set(1100);
+        var waiting = host.fireTimers();
+        var id = waiting.state().getAwaitedHandleId();
+        assertTrue(waiting.state().getAwaitableTable().get(id).cancellationRequested());
+        var reopened = worker(code, new CheckpointStore(file, format));
+        assertThrows(IllegalStateException.class, () -> reopened.dispatch(id, req -> fail("sent")));
+        time.set(2100);
+        var done = reopened.fireTimers();
+        assertEquals("ActionTimedOut", assertInstanceOf(ReLangFailure.class, done.state().terminalResult()).getMessage());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void resumeCanSettleAnEarlierCompositeThroughItsChildren(String format) throws Exception {
+        for (var child : List.of("timer(1s)", "receive<Go>()")) {
+            var code = """
+                    signal Go { n: Int }
+                    let a = %s;
+                    let b = %s;
+                    let g = a or b;
+                    let k = g and timer(9s);
+                    checkpoint;
+                    await (g or resolved(1));
+                    42;
+                    """.formatted(child, child);
+            var store = new CheckpointStore(Files.createTempDirectory(temp, "resume").resolve("state"), format);
+            var prior = worker(code, store).run(null);
+            var done = worker(code, store).run(prior);
+            assertEquals(42L, worker(code, store).load().state().terminalResult());
+            assertInstanceOf(Applied.class, project(snapshot(prior), new Resume(), snapshot(done)));
+            if (child.startsWith("receive")) {
+                var groups = done.state().getAwaitableTable().getAll().values().stream()
+                        .filter(h -> h.isFailed() && !h.cancellationRequested())
+                        .map(h -> ((ReLangFailure) h.getResult()).getMessage()).toList();
+                assertEquals(List.of("OrFailed", "AndFailed"), groups);
+            }
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void defersMatchingButAcceptsIngressWhenAnUncertainSendBlocksReadyCode(String format) throws Exception {
+        var code = """
+                signal Go { n: Int }
+                request("pay", 7, 1, 10s);
+                receive<Go>();
+                await timer(1s);
+                42;
+                """;
+        var host = worker(code, new CheckpointStore(temp.resolve("state"), format));
+        var initial = host.run(null);
+        var ids = List.copyOf(initial.state().getAwaitableTable().getAll().keySet());
+        var intent = interrupted(host, ids.getFirst());
+        var execution = initial.revision().executionId();
+        host.suspend(execution, DurableWorker.HostBlocker.InvalidPolicy);
+        time.set(1100);
+        host.fireTimers();
+        var queued = snapshot(host.signal("A", "Go", new ReLangRecord("Go", Map.of("n", 7L))));
+        var event = new Envelope(queued.getHeader().getExecutionId(), "match", 1200, new SignalMatched(ids.get(1), "A"));
+        assertInstanceOf(Rejected.class, ManagedTransition.apply(Source.create("relang", code), "v1", queued, event));
+        host.confirm(ids.getFirst(), attempt(intent, ids.getFirst()), 7L, "ok");
+        var ready = host.revalidatePolicy(execution);
+        assertInstanceOf(Rejected.class, ManagedTransition.apply(Source.create("relang", code), "v1", snapshot(ready), event));
+        var done = host.resume(execution);
+        assertEquals(42L, done.state().terminalResult());
+        assertEquals("", snapshot(done).getSignals(0).getConsumedBy());
     }
 }

@@ -1,21 +1,24 @@
 package com.relang.nodes;
 
+import com.relang.execution.ExecutionProtocol.*;
 import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
+import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import org.graalvm.polyglot.Context;
-import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Map;
+import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 import static com.relang.nodes.CheckpointStore.Loaded;
-import static com.relang.nodes.Operation.Outcome.*;
+import static com.relang.nodes.Operation.Outcome.CONFIRMED;
+import static com.relang.nodes.ManagedTransition.contextBuilder;
 
 /** Single-execution worker. Every externally visible transition goes through the same revision fence. */
 public final class DurableWorker {
@@ -63,12 +66,11 @@ public final class DurableWorker {
         if (bindings.isBlank()) throw new IllegalArgumentException("Binding version required");
         // Preserve the exact validated launch envelope used by the CLI and compiled hosts.
         var launch = ModuleLaunch.prepare(bundle, entry, argsJson);
-        var table = new AwaitableTable();
-        table.manage(Objects.requireNonNull(clock));
-        table.createdAt(table.now());
-        var root = new ResumableState();
-        root.start(ResumableState.computeSourceHash(launch.getCharacters().toString()), entry, argsJson, bindings, table);
-        root.hostBlockers(Arrays.stream(blockers).map(Enum::name).distinct().toList());
+        var execution = UUID.randomUUID().toString();
+        var event = new Start(execution, ModuleLaunch.arguments(argsJson).stream().map(StateValueCodec::toProto).toList(),
+                Arrays.stream(blockers).map(Enum::name).distinct().toList(), true);
+        var input = new Envelope(execution, "start", clock.getAsLong(), event);
+        var root = ResumableState.fromProto(ManagedTransition.admit(launch, entry, argsJson, bindings, input));
         return store.commit(null, root).executionId();
     }
 
@@ -100,14 +102,9 @@ public final class DurableWorker {
         return ExecutionDescription.from(current.state(), version);
     }
 
-    /** Manual resume delivers no event. A still-pending wait must remain pending. */
+    /** Manual Resume does not schedule a timer or signal. A still-pending wait must remain pending. */
     public Loaded resume(String id) throws IOException {
-        var current = target(id);
-        var state = current.state();
-        if (state.getAwaitedHandleId() != null && state.getAwaitableTable().get(state.getAwaitedHandleId()).isPending()) {
-            return current;
-        }
-        return run(current);
+        return submit(target(id), new Resume());
     }
 
     public enum HostBlocker { ResourceLimit, InvalidPolicy }
@@ -128,8 +125,7 @@ public final class DurableWorker {
         if (state.closed() || reasons.contains(blocker.name()) == add) return current;
         if (add) reasons.add(blocker.name());
         else reasons.remove(blocker.name());
-        state.hostBlockers(reasons);
-        return transition(current, false, Boundary.BEFORE_CONTINUATION, Boundary.AFTER_CONTINUATION);
+        return submit(current, new SetBlockers(reasons));
     }
 
     public Loaded load() throws IOException {
@@ -142,12 +138,7 @@ public final class DurableWorker {
         if (!loaded.revision().checksum().equals(state.toProto().getChecksum())) {
             throw new SnapshotException(state.header(), "Uncommitted state mutation");
         }
-        state.getAwaitableTable().manage(clock);
         return loaded;
-    }
-
-    private static Context.Builder contextBuilder() {
-        return Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false");
     }
 
     public Loaded run(Loaded previous) throws IOException {
@@ -157,137 +148,129 @@ public final class DurableWorker {
     /** Start, resume an explicit checkpoint or consume one eligible local event. */
     public Loaded run(Loaded previous, Context.Builder builder) throws IOException {
         var current = store.checkCurrent(previous);
-        if (previous != null) {
-            verify(previous);
-            var old = verify(current).state();
-            if (old.closed() || old.hostBlocked()) return current;
-            var table = old.getAwaitableTable();
-            if (old.getAwaitedHandleId() != null && table.get(old.getAwaitedHandleId()).isPending()) {
-                if (!table.matchSignal() && !table.fireDue()) return current;
-                return resolved(current, builder);
-            }
-            if (table.blocked()) return current;
+        if (previous == null) {
+            var id = UUID.randomUUID().toString();
+            return submit(null, new Envelope(id, "start", clock.getAsLong(), new Start(id, List.of(), List.of(), false)), builder);
         }
-        return execute(current, builder);
+        verify(previous);
+        var state = verify(current).state();
+        var time = clock.getAsLong();
+        Event event = new Resume();
+        // The convenience runner schedules one buffered signal or due timer before manual resume.
+        if (!state.closed() && !state.hostBlocked() && state.getAwaitedHandleId() != null
+                && state.getAwaitableTable().get(state.getAwaitedHandleId()).isPending()) {
+            var match = ManagedTransition.nextMatch(state.getAwaitableTable());
+            var due = match == null ? dueTimer(state, time) : null;
+            if (match != null) event = match;
+            else if (due != null) event = due;
+        }
+        return submit(current, envelope(current, event, time), builder);
     }
 
-    private Loaded execute(Loaded previous, Context.Builder builder) throws IOException {
-        var old = previous == null ? null : previous.state();
-        var table = old == null ? new AwaitableTable() : old.getAwaitableTable();
-        table.manage(clock);
-        if (old == null) table.createdAt(table.now());
-        int count = table.getAll().size();
-        try (var context = builder.allowAllAccess(true).build()) {
-            var session = new DurableSession(table, bindings);
-            var host = context.getPolyglotBindings();
-            host.putMember("durableSession", session);
-            if (old != null && !old.starting()) host.putMember("resumeState", new SuspendedResult(old));
-            var value = context.eval(source);
-            if (session.result() != null) {
-                var terminal = new ResumableState();
-                terminal.capture(ResumableState.computeSourceHash(source.getCharacters().toString()),
-                        bindings, old == null ? null : old.header(), table, session.result());
-                table.close(session.result() instanceof ReLangFailure);
-                return commit(previous, terminal, Boundary.BEFORE_TERMINAL, Boundary.AFTER_TERMINAL);
-            }
-            SuspendedResult suspended = value.asHostObject();
-            if (old != null && old.starting()) {
-                // Initial execution has no resume frames. Attach its new continuation to the durable root.
-                suspended.state().capture(old.getSourceHash(), bindings, old.header(), table, null);
-            }
-            boolean created = count != table.getAll().size();
-            return commit(previous, suspended.state(),
-                    created ? Boundary.BEFORE_CREATION : Boundary.BEFORE_CONTINUATION,
-                    created ? Boundary.AFTER_CREATION : Boundary.AFTER_CONTINUATION);
-        }
+    private static Envelope envelope(Loaded loaded, Event event, long time) {
+        return new Envelope(loaded.revision().executionId(), UUID.randomUUID().toString(), time, event);
     }
 
-    private Loaded resolved(Loaded loaded, Context.Builder builder) throws IOException {
-        var state = loaded.state();
-        var table = state.getAwaitableTable();
-        var awaited = state.getAwaitedHandleId();
-        if (state.closed() || state.hostBlocked() || awaited == null || table.get(awaited).isPending() || table.blocked()) {
-            return transition(loaded, false, Boundary.BEFORE_RESOLUTION, Boundary.AFTER_RESOLUTION);
+    private Loaded submit(Loaded loaded, Event event) throws IOException {
+        return submit(loaded, envelope(loaded, event, clock.getAsLong()), contextBuilder());
+    }
+
+    private Loaded submit(Loaded loaded, Envelope input, Context.Builder builder) throws IOException {
+        var before = loaded == null ? null : loaded.state().toProto();
+        var event = input.event();
+        boolean resolution = event instanceof Completion || event instanceof Confirmed || event instanceof Invalidated
+                || event instanceof Withdrawn || event instanceof SignalMatched || event instanceof TimerFired;
+        if (resolution) hook.accept(Boundary.BEFORE_RESOLUTION);
+        var decision = ManagedTransition.evaluate(source, bindings, before, input, builder);
+        var after = switch (decision.result()) {
+            case Applied<ResumableStateProto> applied -> applied.state();
+            case EvidenceCommitted<ResumableStateProto> evidence -> evidence.state();
+            case Rejected<ResumableStateProto> rejected -> throw new IllegalStateException(rejected.diagnostic());
+            case Blocked<ResumableStateProto> blocked -> throw new IllegalStateException(blocked.diagnostic());
+        };
+        if (after.equals(before)) return loaded;
+        var state = ResumableState.fromProto(after);
+        Loaded saved;
+        if (resolution && !decision.advanced()) {
+            saved = new Loaded(store.commit(loaded.revision(), state), state);
+        } else if (state.closed()) {
+            saved = commit(loaded, state, Boundary.BEFORE_TERMINAL, Boundary.AFTER_TERMINAL);
+        } else if (event instanceof SignalAccepted) {
+            saved = commit(loaded, state, Boundary.BEFORE_SIGNAL, Boundary.AFTER_SIGNAL);
+        } else if (after.getAwaitablesCount() > (before == null ? 0 : before.getAwaitablesCount())) {
+            saved = commit(loaded, state, Boundary.BEFORE_CREATION, Boundary.AFTER_CREATION);
+        } else {
+            saved = commit(loaded, state, Boundary.BEFORE_CONTINUATION, Boundary.AFTER_CONTINUATION);
         }
-        // No resolution-only snapshot when the event wakes the continuation.
-        hook.accept(Boundary.BEFORE_RESOLUTION);
-        var next = execute(loaded, builder);
-        hook.accept(Boundary.AFTER_RESOLUTION);
-        return next;
+        if (resolution) hook.accept(Boundary.AFTER_RESOLUTION);
+        if (decision.error() != null) throw decision.error();
+        return saved;
     }
 
     public Loaded resolve(String handleId, Object value) throws IOException {
-        var loaded = load();
-        var h = pending(loaded, handleId);
-        if (h.operation().kind() != Operation.Kind.LOCAL) throw new IllegalArgumentException("Expected a local pending handle");
-        h.resolve(value);
-        return resolved(loaded, contextBuilder());
+        return submit(load(), new Completion(handleId, StateValueCodec.toProto(value)));
     }
 
     public Loaded signal(String executionId, String id, String type, Object value) throws IOException {
-        return signal(target(executionId), id, type, value);
+        return submit(target(executionId), new SignalAccepted(id, type, StateValueCodec.toProto(value)));
     }
 
     public Loaded signal(String id, String type, Object value) throws IOException {
-        return signal(load(), id, type, value);
+        return submit(load(), new SignalAccepted(id, type, StateValueCodec.toProto(value)));
     }
 
-    private Loaded signal(Loaded loaded, String id, String type, Object value) throws IOException {
-        var table = loaded.state().getAwaitableTable();
-        if (loaded.state().closed() && table.signals().stream().noneMatch(s -> s.id().equals(id))) {
-            throw new IllegalStateException("Execution closed");
+    private static boolean due(ResumableState state, AwaitableHandle h, long time) {
+        var op = h.operation();
+        return (op.kind() == Operation.Kind.TIMER || op.kind() == Operation.Kind.REQUEST) && h.isPending()
+                && !op.uncertain() && op.deadline() <= time && ManagedTransition.eligible(state, h);
+    }
+
+    private static TimerFired dueTimer(ResumableState state, long time) {
+        for (var h : state.getAwaitableTable().getAll().values()) {
+            if (due(state, h, time)) return new TimerFired(h.getId(), time);
         }
-        SignalPayload.validate(source, type, value);
-        if (!table.signal(id, type, value)) return loaded;
-        return transition(loaded, false, Boundary.BEFORE_SIGNAL, Boundary.AFTER_SIGNAL);
+        return null;
     }
 
     /** Deliver the next due timer or request deadline in registration order. */
     public Loaded fireTimers() throws IOException {
         var loaded = load();
-        var table = loaded.state().getAwaitableTable();
         var time = clock.getAsLong();
-        for (var handle : table.getAll().values()) {
-            if (eligible(loaded.state(), handle) && table.fireDue(handle, time)) {
-                return resolved(loaded, contextBuilder());
-            }
-        }
-        return loaded;
+        var event = dueTimer(loaded.state(), time);
+        return event == null ? loaded : submit(loaded, envelope(loaded, event, time), contextBuilder());
     }
 
     /** The scheduler may explicitly select a firing when several timers are due. */
     public Loaded fireTimer(String id) throws IOException {
         var loaded = load();
-        var table = loaded.state().getAwaitableTable();
-        var handle = table.get(id);
-        if (handle == null || handle.operation().kind() != Operation.Kind.TIMER
-                && handle.operation().kind() != Operation.Kind.REQUEST) {
-            throw new IllegalArgumentException("Unknown timer or request deadline");
-        }
-        if (!eligible(loaded.state(), handle) || !table.fireDue(handle, clock.getAsLong())) return loaded;
-        return resolved(loaded, contextBuilder());
+        var time = clock.getAsLong();
+        var h = ManagedTransition.timer(loaded.state().getAwaitableTable(), id);
+        if (!due(loaded.state(), h, time)) return loaded;
+        return submit(loaded, envelope(loaded, new TimerFired(id, time), time), contextBuilder());
     }
 
-    public Loaded cancel(String id) throws IOException { return cancel(target(id)); }
+    public Loaded cancel(String id) throws IOException { return submit(target(id), new Cancel()); }
 
-    public Loaded cancel() throws IOException { return cancel(load()); }
-
-    private Loaded cancel(Loaded loaded) throws IOException {
-        if (loaded.state().closed()) return loaded;
-        loaded.state().getAwaitableTable().close(true);
-        return transition(loaded, true, Boundary.BEFORE_TERMINAL, Boundary.AFTER_TERMINAL);
-    }
+    public Loaded cancel() throws IOException { return submit(load(), new Cancel()); }
 
     public Loaded dispatch(String id, Provider provider) throws IOException {
         var loaded = load();
-        var handle = pending(loaded, id);
-        var op = handle.operation();
-        if (!loaded.state().closed() && loaded.state().getAwaitableTable().blocked()) {
-            throw new IllegalStateException("OutcomeUnknown");
+        var state = loaded.state();
+        var table = state.getAwaitableTable();
+        var handle = table.get(id);
+        if (handle != null && handle.isPending() && !state.closed() && handle.cancellationRequested()) {
+            throw new IllegalStateException("Cancellation requested");
         }
-        if (handle.cancellationRequested()) throw new IllegalStateException("Cancellation requested");
-        var attempt = op.begin(clock.getAsLong());
-        var intent = transition(loaded, false, Boundary.BEFORE_INTENT, Boundary.AFTER_INTENT);
+        if (handle == null || !handle.isPending() || !ManagedTransition.eligible(state, handle)) {
+            throw new IllegalStateException("Operation not pending");
+        }
+        if (!state.closed() && table.blocked()) throw new IllegalStateException("OutcomeUnknown");
+        var op = handle.operation();
+        var started = clock.getAsLong();
+        table.beginManaged(loaded.revision().executionId(), started, loaded.revision().version());
+        var attempt = op.begin(started, UUID.randomUUID().toString());
+        state.advanceRevision(false);
+        var intent = commit(loaded, state, Boundary.BEFORE_INTENT, Boundary.AFTER_INTENT);
         hook.accept(Boundary.BEFORE_DISPATCH);
         var time = clock.getAsLong();
         // Admit the send only after all host callbacks. Cancellation after this fence is best effort.
@@ -310,18 +293,15 @@ public final class DurableWorker {
     /** Only this sender can prove the provider was never called. Retry just that verdict across unrelated writes. */
     private Loaded retireUnsent(Loaded current, String id, Operation.Attempt attempt, long time, String reason)
             throws IOException {
-        var proof = new Invalidation(attempt.id(), reason, true, true);
+        var eventId = UUID.randomUUID().toString();
         while (true) {
             var handle = current.state().getAwaitableTable().get(id);
             if (handle == null || !handle.operation().uncertain()
                     || !handle.operation().attempts().getLast().equals(attempt)) return current;
             try {
-                if (!handle.cancellationRequested() && time < handle.operation().deadline()) {
-                    // A provisional intent that never reached the provider consumes no physical attempt.
-                    handle.operation().withdrawUnsent(attempt);
-                    return reconciled(current);
-                }
-                return invalidate(current, id, proof, time);
+                Event event = !handle.cancellationRequested() && time < handle.operation().deadline()
+                        ? new Withdrawn(id, attempt.id()) : new Invalidated(id, attempt.id(), reason, true, true);
+                return submit(current, new Envelope(current.revision().executionId(), eventId, time, event), contextBuilder());
             } catch (SnapshotException conflict) {
                 var latest = load();
                 if (latest.revision().equals(current.revision())) throw conflict;
@@ -344,73 +324,14 @@ public final class DurableWorker {
 
     /** Reconcile a receipt even after cancellation. A closed owner stays closed. */
     public Loaded confirm(String id, String attempt, Object value, String receipt) throws IOException {
-        var loaded = load();
-        var handle = Objects.requireNonNull(loaded.state().getAwaitableTable().get(id));
-        handle.operation().reconcile(attempt, CONFIRMED, receipt);
-        handle.resolve(value);
-        return reconciled(loaded);
-    }
-
-    private Loaded reconciled(Loaded loaded) throws IOException {
-        // Guest evaluation mutates both frames and operations. Preserve the verdict
-        // and its resolution without any speculative work if the continuation fails.
-        var verdict = loaded.state().toProto();
-        try {
-            return resolved(loaded, contextBuilder());
-        } catch (PolyglotException error) {
-            if (!error.isGuestException()) throw error;
-            var restored = ResumableState.fromProto(verdict);
-            restored.getAwaitableTable().manage(clock);
-            restored.advanceRevision(false);
-            store.commit(loaded.revision(), restored);
-            hook.accept(Boundary.AFTER_RESOLUTION);
-            throw error;
-        }
+        return submit(load(), new Confirmed(id, attempt, StateValueCodec.toProto(value), receipt));
     }
 
     /** The provider must fence delayed and stale sends as well as prove absence of a prior effect. */
     public record Invalidation(String attemptId, String evidence, boolean noEffect, boolean fenced) {}
 
     public Loaded invalidate(String id, Invalidation proof) throws IOException {
-        if (!proof.noEffect() || !proof.fenced()) throw new IllegalArgumentException("OutcomeUnknown");
-        return invalidate(load(), id, proof, clock.getAsLong());
-    }
-
-    private Loaded invalidate(Loaded loaded, String id, Invalidation proof, long time) throws IOException {
-        var table = loaded.state().getAwaitableTable();
-        var h = Objects.requireNonNull(table.get(id));
-        var op = h.operation();
-        op.reconcile(proof.attemptId(), INVALIDATED, proof.evidence());
-        if (h.cancellationRequested()) {
-            h.fail(ReLangFailure.create("ActionCanceled", table.executionId(), id, time, Map.of(
-                    "actionType", "host", "actionName", op.name(), "canceledAt", new ReLangTimestamp(time),
-                    "reason", new ReLangRecord("CancellationReason", Map.of("code", loaded.state().closed() ? "owner" : "sibling")))));
-        } else if (time >= op.deadline()) {
-            table.fireDue(h, time);
-        } else if (op.attempts().size() >= op.maxAttempts()) {
-            h.fail(ReLangFailure.create("ActionFailed", table.executionId(), id, time,
-                    Map.of("actionType", "host", "actionName", op.name(),
-                            "actionError", new ReLangRecord("HostError", Map.of("reason", "Retry budget exhausted")))));
-        }
-        return reconciled(loaded);
-    }
-
-    private static boolean eligible(ResumableState state, AwaitableHandle handle) {
-        return !state.closed() || state.header().getLifecycle().equals("COMPLETED")
-                && handle.operation().kind() == Operation.Kind.REQUEST && !handle.cancellationRequested();
-    }
-
-    private AwaitableHandle pending(Loaded loaded, String id) {
-        var handle = loaded.state().getAwaitableTable().get(id);
-        if (handle == null || !handle.isPending() || !eligible(loaded.state(), handle)) {
-            throw new IllegalStateException("Operation not pending");
-        }
-        return handle;
-    }
-
-    private Loaded transition(Loaded old, boolean canceled, Boundary before, Boundary after) throws IOException {
-        old.state().advanceRevision(canceled);
-        return commit(old, old.state(), before, after);
+        return submit(load(), new Invalidated(id, proof.attemptId(), proof.evidence(), proof.noEffect(), proof.fenced()));
     }
 
     private Loaded commit(Loaded old, ResumableState next, Boundary before, Boundary after) throws IOException {

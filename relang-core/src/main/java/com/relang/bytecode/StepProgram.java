@@ -13,9 +13,10 @@ import com.relang.module.ModuleBundle;
 import com.relang.parser.ModuleLinker;
 import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.AwaitableTable;
-import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ResumableState;
 import com.relang.nodes.StateValueCodec;
+import com.relang.nodes.TransitionEngine;
+import com.relang.nodes.TransitionEngine.Trigger;
 import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeChecker;
 import com.relang.parser.ReLangTypeChecker.FunctionSignature;
@@ -190,13 +191,13 @@ public final class StepProgram {
         if (request.hasCompletion() && !recordCompletion(next, request.getCompletion())) {
             return response(next, List.of());
         }
-        // Late replies update surviving work, never the owner's result or continuation.
-        if (previous.hasResult() || previous.hasCanceled()) return response(next, List.of());
-        if (request.hasCancel()) {
+        // Closed positions have no continuation. Their ledger still accepts late replies.
+        var closed = previous.hasResult() || previous.hasCanceled();
+        if (request.hasCancel() && !closed) {
             requestCancellation(next);
             return response(next.clearBlockers().setCanceled(Continue.getDefaultInstance()), List.of());
         }
-        if (request.hasSetBlockers()) {
+        if (request.hasSetBlockers() && !closed) {
             var blockers = request.getSetBlockers().getBlockersList();
             if (previous.getBlockersList().contains("ResourceLimit") && !blockers.contains("ResourceLimit")) {
                 throw new StepException(INVALID_REQUEST, "ResourceLimit requires a compatible profile migration");
@@ -206,29 +207,39 @@ public final class StepProgram {
         if (previous.getBlockersCount() != 0 && request.hasCompletion()) {
             throw new StepException(INVALID_REQUEST, "Keep the completion queued while suspended by the host");
         }
-        if (request.getDeferStart() || previous.getBlockersCount() != 0
-                || request.hasResume() && previous.getCheckpoint().hasAwaitedHandleId()) {
-            return response(next, List.of());
-        }
-        var state = restored.state();
-        var handles = state.getAwaitableTable();
-        handles.beginStep(previous.getExecutionId(), request.getNowMillis(), previous.getNextOperation());
-        handles.createdAt(previous.getCreatedAt());
-        handles.restoreStepCounters(previous.getNextOperation(), previous.getResolutionCount());
-        var actions = restored.actions();
-        var run = restored.run();
-        if (request.hasCompletion()) {
-            var reply = request.getCompletion();
-            complete(handles, reply);
-            if (!reply.getOperationId().equals(state.getAwaitedHandleId())) {
-                // A reply arriving early must never advance a different wait or a manual checkpoint.
-                next.setCheckpoint(snapshot(state, handles));
-                return response(next, actions);
+        var handles = closed ? null : restored.state().getAwaitableTable();
+        if (!closed) {
+            handles.beginStep(previous.getExecutionId(), request.getNowMillis(), previous.getNextOperation());
+            handles.createdAt(previous.getCreatedAt());
+            handles.restoreStepCounters(previous.getNextOperation(), previous.getResolutionCount());
+            if (request.hasCompletion()) {
+                var reply = request.getCompletion();
+                TransitionEngine.resolve(handles.get(reply.getOperationId()), StateValueCodec.fromProto(reply.getValue(), null));
             }
         }
+        var trigger = switch (request.getEventCase()) {
+            case START -> request.getDeferStart() ? Trigger.DEFER : Trigger.START;
+            case RESUME -> Trigger.RESUME;
+            case COMPLETION -> Trigger.RESOLUTION;
+            default -> Trigger.DEFER;
+        };
+        var awaited = closed ? null : restored.state().getAwaitedHandleId();
+        return TransitionEngine.advance(handles, awaited, closed, previous.getBlockersCount() != 0, trigger,
+                () -> evaluate(restored, next),
+                () -> {
+                    if (closed || !request.hasCompletion()) return response(next, List.of());
+                    // Preserve early resolutions and aliases without touching the saved continuation.
+                    next.setCheckpoint(snapshot(restored.state(), handles));
+                    return response(next, restored.actions());
+                });
+    }
 
+    private static StepResponse evaluate(Prepared restored, StepState.Builder next) {
+        var state = restored.state();
+        var run = restored.run();
+        var handles = state.getAwaitableTable();
         try {
-            var result = previous.hasStart() ? run.start(restored.arguments()) : run.resume(state);
+            var result = next.hasStart() ? run.start(restored.arguments()) : run.resume(state);
             if (result instanceof ContinuationResult) {
                 run.capture(result, state);
                 next.setCheckpoint(snapshot(state, handles));
@@ -240,7 +251,7 @@ public final class StepProgram {
         } catch (RuntimeException e) {
             throw new StepException(PROGRAM_FAILED, describe(e), e);
         }
-        return response(next, actions);
+        return response(next, restored.actions());
     }
 
     private static void checkBlockers(List<String> blockers) {
@@ -329,13 +340,9 @@ public final class StepProgram {
         }
     }
 
-    private static boolean failed(LocalValue result) {
-        return result.hasFailure() || result.hasFailureMessage();
-    }
-
     private static void checkOperations(StepState state) {
         var live = state.getCheckpoint().getAwaitablesMap();
-        var canceling = state.hasCanceled() || failed(state.getResult());
+        var canceling = TransitionEngine.cancelExternal(state.hasCanceled(), state.getResult());
         var operations = new HashMap<String, StepOperation>();
         var orders = new HashSet<Long>();
         long previous = -1;
@@ -442,7 +449,7 @@ public final class StepProgram {
     private static StepResponse response(StepState.Builder next, Actions actions) {
         next.setNextOperation(actions.handles.nextOperation()).setResolutionCount(actions.handles.resolutionCount());
         next.addAllOperations(actions.operations);
-        if (failed(next.getResult())) requestCancellation(next);
+        if (TransitionEngine.cancelExternal(false, next.getResult())) requestCancellation(next);
         return response(next, actions.operations);
     }
 
@@ -521,13 +528,6 @@ public final class StepProgram {
         throw new StepException(REJECTED_COMPLETION, "Unknown operation");
     }
 
-    private static void complete(AwaitableTable handles, Completion reply) {
-        var handle = handles.get(reply.getOperationId());
-        var decoded = StateValueCodec.fromProto(reply.getValue(), null);
-        if (decoded instanceof ReLangFailure failure) handle.fail(failure);
-        else handle.resolve(decoded);
-    }
-
     // External values must be self-contained even inside nested products and records.
     private static LocalValue external(LocalValue value, StepException.Kind kind) {
         switch (value.getValueCase()) {
@@ -579,7 +579,7 @@ public final class StepProgram {
 
         AwaitableHandle resolved(Object value) {
             var handle = handles.pending();
-            handle.resolve(value);
+            TransitionEngine.resolve(handle, value);
             return handle;
         }
     }

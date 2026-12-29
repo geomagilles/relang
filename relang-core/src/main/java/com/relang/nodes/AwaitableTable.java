@@ -22,8 +22,12 @@ public class AwaitableTable implements Serializable {
     private final Map<String, AwaitableHandle> handles = new LinkedHashMap<>();
     private final Map<String, Signal> signals = new LinkedHashMap<>();
     private final Map<String, List<AwaitableHandle>> parents = new LinkedHashMap<>();
-    private String executionId = UUID.randomUUID().toString();
-    private long createdAt = System.currentTimeMillis();
+    // Local script defaults are lazy. Restoring a table or starting a durable event
+    // must not consult ambient entropy or time before installing the host inputs.
+    private String executionId;
+    private Long createdAt;
+    private transient long baseRevision;
+    private transient long failureOrdinal;
     private transient LongSupplier clock;
     private transient boolean managed;
     private long nextOperation = -1;
@@ -38,12 +42,42 @@ public class AwaitableTable implements Serializable {
 
     void restoreResolutionOrder(long order) { resolutionSequence = Math.max(resolutionSequence, order); }
 
-    public String executionId() { return executionId; }
-    public void executionId(String id) { executionId = id; }
-    public long createdAt() { return createdAt; }
+    public String executionId() {
+        if (executionId == null) executionId = UUID.randomUUID().toString();
+        return executionId;
+    }
+    public void executionId(String id) { executionId = Objects.requireNonNull(id); }
+    public long createdAt() { return createdAt == null ? now() : createdAt; }
     public void createdAt(long millis) { createdAt = millis; }
-    public long now() { return clock == null ? System.currentTimeMillis() : clock.getAsLong(); }
-    public void manage(LongSupplier clock) { this.clock = clock; managed = true; }
+    public long now() {
+        var time = clock == null ? System.currentTimeMillis() : clock.getAsLong();
+        if (createdAt == null) createdAt = time;
+        return time;
+    }
+
+    /** Supply one immutable emission timestamp for this event, including its awakened guest code. */
+    public void beginManaged(String id, long timestamp) {
+        beginManaged(id, timestamp, baseRevision);
+    }
+
+    public void beginManaged(String id, long timestamp, long priorVersion) {
+        if (nextOperation >= 0) throw new IllegalStateException("Cannot manage a compiled step");
+        if (id.isBlank() || priorVersion < 0 || executionId != null && !id.equals(executionId)) {
+            throw new IllegalArgumentException("Invalid managed execution identity or revision");
+        }
+        executionId = id;
+        if (createdAt == null) createdAt = timestamp;
+        clock = () -> timestamp;
+        managed = true;
+        revision(priorVersion);
+    }
+
+    void revision(long version) {
+        baseRevision = version;
+        failureOrdinal = 0;
+    }
+
+    public void manage(LongSupplier clock) { this.clock = Objects.requireNonNull(clock); managed = true; }
     public boolean managed() { return managed; }
 
     /** The external step host commits a batch of actions at the next wait and supplies its clock. */
@@ -53,7 +87,8 @@ public class AwaitableTable implements Serializable {
 
     public void beginStep(String id, long nowMillis, long nextOperation) {
         if (managed) throw new IllegalStateException("Cannot step a managed session");
-        executionId = id;
+        executionId = Objects.requireNonNull(id);
+        if (createdAt == null) createdAt = nowMillis;
         clock = () -> nowMillis;
         this.nextOperation = nextOperation;
     }
@@ -82,7 +117,15 @@ public class AwaitableTable implements Serializable {
 
     /** A failure raised by the program itself, with an identity that a retried step reproduces. */
     public ReLangFailure failure(String variant, Map<String, Object> fields) {
-        return ReLangFailure.create(variant, executionId, null, now(), fields, newId());
+        // The managed header persists the previous revision. Count guest failures
+        // locally so they never consume a handle's creation ordinal.
+        if (managed) {
+            var key = executionId() + "/" + baseRevision + "/" + failureOrdinal + "/guest-failure";
+            failureOrdinal = Math.incrementExact(failureOrdinal);
+            var id = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
+            return ReLangFailure.create(variant, executionId(), null, now(), fields, id);
+        }
+        return ReLangFailure.create(variant, executionId(), null, now(), fields, newId());
     }
 
     public List<Signal> signals() { return List.copyOf(signals.values()); }
@@ -95,7 +138,7 @@ public class AwaitableTable implements Serializable {
     }
 
     private AwaitableHandle create(Operation operation, long createdAt) {
-        return create(operation, createdAt, managed ? stepOperationId(executionId, sequence) : newId());
+        return create(operation, createdAt, managed ? stepOperationId(executionId(), sequence) : newId());
     }
 
     private AwaitableHandle create(Operation operation, long createdAt, String id) {
@@ -153,7 +196,7 @@ public class AwaitableTable implements Serializable {
         if (op.kind() == TIMER) {
             handle.resolve(new ReLangTimestamp(time));
         } else if (op.kind() == REQUEST) {
-            handle.fail(ReLangFailure.create("ActionTimedOut", executionId, handle.getId(), time, Map.of(
+            handle.fail(ReLangFailure.create("ActionTimedOut", executionId(), handle.getId(), time, Map.of(
                     "actionType", "host", "actionName", op.name(),
                     "timeout", new ReLangDuration(op.deadline() - handle.getCreatedAt()))));
         } else return false;
@@ -246,10 +289,10 @@ public class AwaitableTable implements Serializable {
                 return;
             }
             if (children.stream().allMatch(AwaitableHandle::isFailed)) {
-                composite.fail(ReLangFailure.aggregate("OrFailed", executionId, composite.getId(), now()));
+                composite.fail(ReLangFailure.aggregate("OrFailed", executionId(), composite.getId(), now()));
             }
         } else if (children.stream().anyMatch(AwaitableHandle::isFailed)) {
-            composite.fail(ReLangFailure.aggregate("AndFailed", executionId, composite.getId(), now()));
+            composite.fail(ReLangFailure.aggregate("AndFailed", executionId(), composite.getId(), now()));
             cancelPendingChildren(composite);
         } else if (children.stream().allMatch(AwaitableHandle::isResolved)) {
             composite.resolve(new ReLangProduct(children.stream().map(AwaitableHandle::getResult).toArray()));
@@ -267,10 +310,14 @@ public class AwaitableTable implements Serializable {
                 var child = get(id);
                 if (!child.isPending() || child.cancellationRequested()) continue;
                 if (parents.get(id).stream().anyMatch(other -> stillNeeded(other, parent))) continue;
+                var kind = child.operation().kind();
+                // A timer stays live through composite propagation, including a failed
+                // join nested in a losing branch. Only owner closure releases it.
+                if (kind == TIMER) continue;
                 child.requestCancellation();
-                if (child.operation().kind() == RECEIVE) {
+                if (kind == RECEIVE) {
                     var time = now();
-                    child.fail(ReLangFailure.create("ActionCanceled", executionId, id, time, Map.of(
+                    child.fail(ReLangFailure.create("ActionCanceled", executionId(), id, time, Map.of(
                             "actionType", "receive", "actionName", child.operation().name(),
                             "canceledAt", new ReLangTimestamp(time),
                             "reason", new ReLangRecord("CancellationReason", Map.of("code", "sibling")))));

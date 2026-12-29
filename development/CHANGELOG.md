@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### 2026-12-29 — 062 Deterministic transition engine
+
+- Resolve aliases and decide whether to resume in one shared engine.
+  Within an event, `now()` returns its first emission time. Replaying a
+  confirmed receipt preserves checkpoint bytes and emits no new work.
+- Keep a losing timer live while its owner runs. Delay signal matching
+  when a ready continuation awaits reconciliation. Preserve committed
+  evidence if awakened code fails. See the [recovery tests](versions/062-transition-engine/verification.md).
+- No new wire fields or ABI changes. The managed runner does not yet
+  persist the event envelope before evaluation.
+
 ### 2026-12-29 — 061 Unified execution protocol
 
 - Project compiled steps and managed worker snapshots into typed events,
