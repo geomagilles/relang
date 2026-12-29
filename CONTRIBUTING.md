@@ -144,23 +144,27 @@ If Gradle cannot discover JDK 21, pass
 
 #### GitHub Actions
 
-Every PR and push to `specs` runs lightweight checks on Ubuntu for skills,
-development records and Python audit tests. PRs also check `specs/` across
-the commit history and the merge diff. A newer PR run cancels the previous one.
-Language increments still require local `verifyAll` before merge.
+PRs, labels and branch pushes (including `specs`) do not start CI. Automated
+reviews run independently. Keep canonical specification changes in dedicated,
+explicitly requested PRs. For development, apply the [local specification
+guards](AGENTS.md#specification-protection) to every commit and the PR range.
 
-For an explicitly requested, separate canonical specification PR, a maintainer
-applies the `specification` label. This reruns CI with Ubuntu `verifyAll` and
-exempts only the development history guard. Removing the label reruns the
-guard. Keep development PRs unlabeled with respect to this exception.
+Run these checks locally before pushing from the repository root with PyYAML
+installed. Language increments also require local `verifyAll` before merge.
 
-[CI selection](.github/scripts/ci_scope.py) adds Ubuntu `verifyAll` for builds,
-CI scripts and workflows, platform scripts, native bindings, packaging manifests,
-unknown top-level paths and unavailable comparisons. PRs compare the tested merge
-to its first parent. Pushes compare the entire batch to the previous branch tip.
-Ordinary source, editor, test and documentation changes skip hosted Gradle tasks.
-For platform-sensitive changes inside ordinary sources, request Ubuntu explicitly.
+```bash
+(
+  set -e
+  python3 -B .claude/skills/skill-audit/scripts/check.py
+  python3 -B .claude/skills/roadmap-audit/scripts/check.py
+  for suite in roadmap-audit skill-audit spec-diff; do
+    python3 -B -m unittest discover -s ".claude/skills/$suite/scripts"
+  done
+  python3 -B -m unittest discover -s .github/scripts
+)
+```
 
+For an explicitly requested Ubuntu run, check the selected SHA against the candidate.
 Select **Actions → CI → Run workflow** and choose the candidate branch to run
 `verifyAll`. Enable **Include native verification** for `verifyRelease` once review
 is clear and the candidate is ready to merge. Tags always run `verifyRelease`.
