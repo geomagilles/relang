@@ -98,3 +98,18 @@ pass after merging each position across alternatives and retaining
 dynamic evidence. An entirely empty column still gets RL2001.
 `./gradlew --continue :relang-core:test :relang-lsp:test :relang-runner:installDist`
 passed. New-head review, CI, full and native checks remain open.
+
+## 2026-12-29 · Fourth review fixes
+
+On top of `b41b9e2`, 854 files using the same method,
+`d27980e09af49ae50f02567f47c1f264114365e6371dc27ada7912c752cc88cb`.
+Reproduced RL2001 on populated lists with unions in the target variable
+and on assignment of an inferred alternative after destructuring.
+The new TypeAlgebraTest cases exercise both row orders, dynamic and
+concrete siblings, conditional lists and an incompatible assignment.
+OrderedProductTest.savesAReassignedComponentWithItsInferredAlternatives
+now observes the integer sum before the write and the string and
+untouched second component after module and checkpoint reload.
+`./gradlew --continue :relang-core:test :relang-lsp:test :relang-runner:installDist`
+passed. The JVM launcher also summed the filled columns to 7.
+New-head review, CI, full and native checks remain open.

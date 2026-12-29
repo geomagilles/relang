@@ -164,6 +164,47 @@ class TypeAlgebraTest {
     }
 
     @Test
+    void preservesListPositionsAcrossUnionsOnEitherSideOfAssignment() {
+        for (var initial : List.of("([] & [] & 1), ([] & [] & true)", "([] & [] & true), ([] & [] & 1)")) {
+            for (var rows : List.of("([] & [1] & 1)", "([] & [1] & 1), ([] & [2] & true)",
+                    "([] & [2] & true), ([] & [1] & 1)", "([] & [await request(\"echo\", 1, 1, 1h)] & true)")) {
+                var code = "var ps = [" + initial + "]; ps = [" + rows + "]; for (xs & ys & n) in ps { ";
+                check(code + "for item in ys { item } }");
+                assertEquals("xs", rejects("RL2001", code + "for item in xs { item } }").sourceSnippet());
+            }
+        }
+    }
+
+    @Test
+    void inferEmptyListPositionsFromCompatibleProductRowsOnly() {
+        var loop = "for (xs & ys) in ps { for x in xs { x + 1 }; for y in ys { y + 1 } }";
+        for (var rows : List.of("[([] & [1]), ([2] & [])]", "[([2] & []), ([] & [1])]")) {
+            check("for (xs & ys) in " + rows + " { for x in xs { x + 1 }; for y in ys { y + 1 } }");
+            check("var ps = " + rows + "; ps = [([3] & [4])]; " + loop);
+            rejects("RL2001", "var ps = " + rows + "; ps = [([false] & [4])]; " + loop);
+        }
+        check("let b = true; let rows = if b { [([] & 1)] } else { [([1] & 2)] }; "
+                + "for (xs & n) in rows { for item in xs { item + 1 } }");
+        check("let b = true; let (xs & n) = if b { ([] & true) } else { ([1] & 1) }; for x in xs { x + 1 }");
+        check("for ((xs & n) & ok) in [(([] & 1) & true), (([1] & 2) & false)] { for x in xs { x + 1 } }");
+        check("for (xs & n) in [([] & 1), ([1] & await request(\"echo\", 1, 1, 1h))] { for x in xs { x + 1 } }");
+        rejects("RL2001", "for (xs & n) in [([] & 1), ([1] & 2), ([true] & 3)] { let wrong: [Int] = xs }");
+        rejects("RL2001", "var ps = [([] & 1 & none), ([2] & none & 1)]; ps = [([3] & 1 & 1)]");
+    }
+
+    @Test
+    void writtenLeavesRetainSkippedAlternativesAndNarrowInitialReads() {
+        var pair = "if true { (1 & 2) } else { (\"s\" & true) }";
+        var declaration = "var (x & y) = " + pair + "; ";
+        check(declaration + "let original = x + y; x = \"s\"; y + 1");
+        check("var (a & (x & y)) = (1 & (" + pair + ")); x = \"s\"; a + y");
+        check("var (x & y) = ((if true { 1 } else { \"s\" }) & 2); x = \"s\"");
+        rejects("RL2001", declaration + "x = false");
+        rejects("RL2001", declaration + "x = \"s\"; let n: Int = x");
+        rejects("RL2001", "var (x & y): Int & Int = " + pair + "; x = \"s\"");
+    }
+
+    @Test
     void reassignedRowsCombineEvidenceForEachListAcrossAlternatives() {
         for (var rows : List.of("([] & [1]), ([2] & [1])", "([2] & [1]), ([] & [1])",
                 "([1] & []), ([] & [2])", "([] & [2]), ([1] & [])",

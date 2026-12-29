@@ -25,6 +25,22 @@ class OrderedProductTest {
     }
 
     @Test
+    void savesAReassignedComponentWithItsInferredAlternatives() throws IOException {
+        var bytes = StepProgram.compile("""
+                var (x & y) = if true { (1 & 2) } else { ("s" & 3) };
+                let original = x + y;
+                x = "s";
+                await dispatch("gate", original);
+                (x & y)
+                """);
+        var first = StepProgram.load(bytes).step(START);
+        assertEquals(number(3), first.getCommands(0).getArgument());
+        var saved = StepState.parseFrom(first.getState().toByteArray());
+        var result = answer(StepProgram.load(bytes), saved, number(0));
+        assertEquals(ReLangProduct.combine("s", 2L), StateValueCodec.fromProto(result.getState().getResult(), null));
+    }
+
+    @Test
     void matchesTheSameProductTreeAfterResume() throws IOException {
         var bytes = StepProgram.compile("""
                 let row = (1 & (2 & 3));
