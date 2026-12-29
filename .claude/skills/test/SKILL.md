@@ -23,9 +23,9 @@ components. Leave the full delivery suites to the reviewed final candidate.
 ## ReLang Tests (JUnit 5)
 
 **Location & Naming:**
-- Location: `relang-core/src/test/java/com/relang/`
+- Location for this fixture: `relang-core/src/test/java/com/relang/nodes/`
 - Run: `./gradlew :relang-core:test`
-- Debug: `./gradlew :relang-core:test --tests "com.relang.YourTestClass" --info`
+- Debug: `./gradlew :relang-core:test --tests "com.relang.nodes.YourFeatureTest" --info`
 
 Adapt this deterministic timer fixture from `com.relang.nodes.EngineReplayTest`.
 For locals and nested calls, save a value before the await and check it in the returned product.
@@ -111,5 +111,5 @@ class YourFeatureTest {
 ./gradlew :relang-core:test --tests "com.relang.ReLangTest.testArithmetic"
 
 # With debug output
-./gradlew :relang-core:test --tests "YourTest" --info --stacktrace
+./gradlew :relang-core:test --tests "com.relang.nodes.YourFeatureTest" --info --stacktrace
 ```
