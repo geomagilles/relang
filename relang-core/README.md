@@ -129,7 +129,7 @@ still update the operation ledger.
 | Input or output | Compiled adapter | Managed worker |
 | --- | --- | --- |
 | Start | StepRequest.start and positional LocalValue arguments. Module digest pins the entry. | SnapshotHeader carries entry, checked argument text, execution ID, creation time and binding. |
-| Resume, Cancel, SetBlockers | One request event with prior StepState. | Resume, cancel, suspend and revalidatePolicy calls. ResourceLimit remains sticky. |
+| Resume, Cancel, SetBlockers | One JVM adapter event with prior StepState. The RLS2 host commits cancellation and blockers separately. | Resume, cancel, suspend and revalidatePolicy calls. ResourceLimit remains sticky. |
 | Completion | Operation ID and value with StepRequest.now_millis. Journal.inbox saves each reply's clock and order. | Local resolution only. |
 | Confirmed, Invalidated, Withdrawn | Unsupported. The journal tracks publication, writer and revision outside the guest state. | OperationProto records attempts and evidence. Withdrawn removes the last unsent attempt and can enable a continuation. |
 | TimerFired, SignalAccepted, SignalMatched | Unsupported. | Saved deadline, FIFO signal IDs and consumed_by. Acceptance and matching are separate events. |
@@ -150,10 +150,15 @@ and any sibling releases or cancellation requests. An identical confirmation
 of the same attempt, receipt and value is a no-op, including after restart.
 A conflicting confirmation cannot replace the original evidence.
 A Blocked result distinguishes a retained
-event from a consumed Start whose saved record can be resumed. The resource
-breach traces model a future policy decision without enforcing numeric limits. Only blocker names persist in
-the current schemas. Describe regenerates generic text. Persisting a specific
-diagnostic needs a reviewed allocation before 013.
+event from a consumed Start whose saved record can be resumed.
+
+The engine enforces numeric input, integer magnitude and snapshot limits.
+On a breach, the step response carries `resource_limit` with the kind, bound,
+disposition and location when available. `StepState` stores only the blocker
+names. A direct host must persist the diagnostic alongside the prior position
+and any retained input. The managed runner stores those details in its manifest
+and exposes them on inspection. Increasing one limit keeps unrelated holds active.
+See [resource accounting and recovery](../development/decisions/007-arbitrary-integer-snapshots.md).
 
 ### Event time and delivery identities
 

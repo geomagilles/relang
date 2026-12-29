@@ -117,7 +117,7 @@ Tested `f651d4923841038ae368be6db16437691a9c692b` on macOS arm64 with the Gradle
 JDK 21 and GraalVM Community 25.6.5.1+2.1. The 813 input paths outside development and specs
 had identical SHA-256 digest `0242d7a4f8ab9215f34382b27b136bef1ce18f9e7225bd1c22f871e60e881cb1`
 before and after qualification. CI and signed review of the implementation passed on
-[PR 71](https://github.com/geomagilles/relang/pull/71). The evidence commit changes only development records.
+[PR 71](https://github.com/geomagilles/relang/pull/71). The first evidence commit, `82aeb05`, changes only development records.
 
 - `./gradlew --continue verifyAll` passed in 7m31s. 38 tasks ran and 55 reused outputs.
   2,343 JUnit tests passed with no skips (1,683 core, 504 runner, 18 compiler, 48 LSP,
@@ -144,3 +144,13 @@ before and after qualification. CI and signed review of the implementation passe
   platform only. Safe reclamation of old manifests and blobs remains assigned to 060.
   Canonical contract edits require a separate specification PR. The specification fingerprint
   remained unchanged. Earlier intermediate failures and pending checks above are superseded.
+
+## 2026-12-29 · Core README clarification
+
+The follow-up review of `82aeb05` identified a stale description of resource diagnostics.
+The sole change outside development since `f651d49` is prose in `relang-core/README.md`.
+The digest of 813 paths consequently changed to
+`b89012615c77de344fa55b23f865617448d42e680627b40b1388dfb6c8783397`.
+The README is an input to the documentation example test. `./gradlew --continue :relang-docs:checkExamples`
+passed all 74 tests without skips. The runtime, native sources, build configuration,
+fixtures, artifacts, platform and toolchain are unchanged, so the native results above still apply.
