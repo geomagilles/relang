@@ -156,7 +156,7 @@ pull request checkout triggers full verification.
 | Changes | Additional checks |
 |---|---|
 | Skills, agent instructions, `development/` | None |
-| `relang-docs/`, root and core READMEs | `verifyDocs` runs examples and builds the Writerside site |
+| `relang-docs/`, root and core READMEs, `SCRIPTING.md`, `CONTRIBUTING.md`, `LICENSE`, top-level Markdown and ReLang files in `examples/`, PNG and GIF files directly in `assets/` | `verifyDocs` runs examples and builds the Writerside site |
 | VS Code or LSP | `verifyVSCode` tests the server, lints and tests the extension, then exercises the packaged VSIX against the server |
 | IntelliJ | `verifyIntelliJ` builds and tests the packaged plugin |
 | Shared TextMate grammar and configuration | Both editor checks |
