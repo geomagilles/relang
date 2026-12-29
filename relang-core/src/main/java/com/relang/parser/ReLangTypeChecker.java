@@ -100,6 +100,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private Scope currentScope = new Scope(null);
     private ReLangType currentFunctionReturnType = null;
     private boolean currentReturnInferred;
+    private boolean checkingFieldDefault;
     private List<ReLangParser.ExprContext> currentResults;
     private boolean insideLoop = false;
     private boolean inPredicate;
@@ -1098,10 +1099,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     private void checkFieldDefaults(ReLangParser.DeclTypeContext declaration) {
         var savedScope = currentScope;
-        var savedReturn = currentFunctionReturnType;
         outOfScopeDeclarations.clear();
         currentScope = new Scope(moduleScope);
-        currentFunctionReturnType = constructors.get(declaration.ID(0).getText()).returnType();
+        // A constructor has a resumable frame, but its fields have no enclosing function.
+        checkingFieldDefault = true;
         for (var field : declaration.fieldDecl()) {
             var expected = types.get(field);
             if (expected == null) continue; // Duplicate field already reported.
@@ -1116,8 +1117,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
             currentScope.defineParameter(name, expected, range);
         }
+        checkingFieldDefault = false;
         currentScope = savedScope;
-        currentFunctionReturnType = savedReturn;
     }
 
     private void checkFunctionBody(ReLangParser.FunctionContext func) {
@@ -1857,7 +1858,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var unwrapsAbsence = !fallible && alternatives.remove(ReLangType.NoneType.INSTANCE);
         if (!nonCompleting.contains(ctx.expr()) && !invalid.contains(ctx.expr())) {
             var knownFailureExit = fallible || unwrapsAbsence;
-            if (knownFailureExit && currentFunctionReturnType != null
+            if (checkingFieldDefault && (knownFailureExit || alternatives.contains(ReLangType.UnknownType.INSTANCE))) {
+                addError(ctx, TypeDiagnostics.fieldDefaultExit("!"));
+            } else if (knownFailureExit && currentFunctionReturnType != null
                     && !fitsSlot(failure, currentFunctionReturnType)) {
                 addError(ctx, TypeDiagnostics.returnTypeMismatch(currentFunctionReturnType, failure));
             }
@@ -2739,6 +2742,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     @Override
     public ReLangType visitStatementReturn(ReLangParser.StatementReturnContext ctx) {
+        if (checkingFieldDefault) addError(ctx, TypeDiagnostics.fieldDefaultExit("return"));
         var exprType = ctx.expr() == null ? ReLangType.UnitType.INSTANCE : visit(ctx.expr());
         if (ctx.expr() == null) types.put(ctx, exprType);
         if (!nonCompleting.contains(ctx.expr())) {

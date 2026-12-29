@@ -27,3 +27,18 @@ RL2011 already had no brace scan on this base. Tests verify no guessed insertion
 and reparse RL2023 labels for the same signature and result.
 
 Full verification, installed hosts on the final candidate and native qualification remain pending.
+
+## 2026-12-29 · Review corrections
+
+At `d6c0545`, returning a replacement record from a default caused `P(y: 9).y`
+to yield 5. Reject early return and failure propagation from defaults with RL2020.
+RecordConstructionTypeTest covers both, including interpolation, and retains returns
+inside ordinary functions and caller arguments. ControlHeaderParsingTest bounds
+ANTLR full-context lookahead for nested control headers without a time threshold.
+In single launcher runs with 40 levels and 50 increments per level, `if ok` went
+from 2.74s to 1.11s and `if yes()` from 2.70s to 0.44s. All yielded 2000.
+These observations do not establish linear parsing time.
+
+The first grammar edit required a preview feature on Java 21. Using standard
+instance checks instead, `./gradlew --continue :relang-runner:installDist :relang-core:test :relang-lsp:test :relang-docs:test conformanceJvm`
+passed, including all 175 cases. Full and native checks remain pending.

@@ -84,6 +84,12 @@ final class TypeDiagnostics {
         );
     }
 
+    static Spec fieldDefaultExit(String operation) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                "Cannot exit a field default with '" + operation + "'",
+                "Provide the field value directly or handle the early exit in a function.");
+    }
+
     static Spec returnTypeMismatch(ReLangType expected, ReLangType actual) {
         return new Spec(
                 DiagnosticCodes.TYPE_MISMATCH,

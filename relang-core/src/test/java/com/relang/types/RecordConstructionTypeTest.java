@@ -70,6 +70,16 @@ class RecordConstructionTypeTest {
     }
 
     @Test
+    void defaultsCannotExitTheConstructorOrReplaceSuppliedFields() {
+        rejects("RL2020", "type P { x: Int = if true { return P(x: 3) } else { 1 }, y: Int = 5 } P(y: 9).y",
+                "return P(x: 3)");
+        rejects("RL2020", "type P { x: Int = load()! } fn load(): Int? = none; P()", "load()!");
+        rejects("RL2020", "type P { x: String = \"${load()!}\" } fn load(): Int? = none; P()", "load()!");
+        check("type P { x: Int = load() } fn load(): Int { return 7 } P()");
+        check("type P { x: Int } fn make(): P { P(if true { return P(3) } else { 1 }) }");
+    }
+
+    @Test
     void destructuresNominalRecordsInListsAndNestedProducts() {
         check(POINT + "type Pair = P let points = [P(1), P(2)]; for Pair { y, x } in points { x + y }");
         check(POINT + "let (P { x } & b) = (P(1) & 2); x + b");
