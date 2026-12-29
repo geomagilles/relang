@@ -31,8 +31,8 @@ class TypeAlgebraTest {
                 "type A = B | String type B = *(A?)", "type A = Int type A = Bool")) {
             rejects("RL2020", code);
         }
-        for (var text : List.of("type None { x: Int }", "type None = String", "sealed None",
-                "signal None {}", "sealed S type None: S {}")) {
+        for (var text : List.of("type None { x: Int }", "type None = String", "sealed type None = A type A: None {}",
+                "signal None {}", "type None: S {} sealed type S = None")) {
             var error = rejects("RL2020", text);
             assertEquals("None", error.sourceSnippet());
             assertEquals(text.indexOf("None"), error.column());
@@ -355,11 +355,11 @@ class TypeAlgebraTest {
 
     @Test
     void aliasesPreserveSealedFamilyMembership() {
-        var declarations = "sealed Status type S = Status type Paid: Alias { id: Int } type Alias = S | Status ";
+        var declarations = "sealed type Status = Paid type S = Status type Paid: Alias { id: Int } type Alias = S | Status ";
         var checked = check(declarations + "let value: Status = Paid(id: 1); let viaAlias: S = value");
         var types = new ReLangTypeChecker().collectTypes(checked.tree());
         assertEquals("Status", types.get("Paid").sealedParent());
-        rejects("RL2001", declarations + "sealed Other let wrong: Other = Paid(id: 1)");
+        rejects("RL2001", declarations + "sealed type Other = Pending type Pending: Other {} let wrong: Other = Paid(id: 1)");
     }
 
     @Test

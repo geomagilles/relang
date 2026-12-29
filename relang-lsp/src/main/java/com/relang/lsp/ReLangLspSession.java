@@ -87,8 +87,8 @@ final class ReLangLspSession implements Closeable {
             case "textDocument/didOpen" -> handleDidOpen(message.getAsJsonObject("params"));
             case "textDocument/didChange" -> handleDidChange(message.getAsJsonObject("params"));
             case "textDocument/didClose" -> handleDidClose(message.getAsJsonObject("params"));
-            case "textDocument/hover", "textDocument/definition" ->
-                    handlePosition(id, message.getAsJsonObject("params"), method.equals("textDocument/definition"));
+            case "textDocument/hover", "textDocument/definition", "textDocument/completion" ->
+                    handlePosition(id, message.getAsJsonObject("params"), method);
             case "textDocument/codeAction" -> handleCodeAction(id, message.getAsJsonObject("params"));
             case "shutdown" -> sendResponse(id, null);
             case "exit" -> close();
@@ -117,6 +117,7 @@ final class ReLangLspSession implements Closeable {
         capabilities.addProperty("codeActionProvider", true);
         capabilities.addProperty("hoverProvider", true);
         capabilities.addProperty("definitionProvider", true);
+        capabilities.add("completionProvider", GSON.toJsonTree(Map.of("triggerCharacters", java.util.List.of("."))));
         capabilities.addProperty("positionEncoding", "utf-16");
 
         var result = new JsonObject();
@@ -179,7 +180,7 @@ final class ReLangLspSession implements Closeable {
         }
     }
 
-    private void handlePosition(JsonElement id, JsonObject params, boolean definition) throws IOException {
+    private void handlePosition(JsonElement id, JsonObject params, String method) throws IOException {
         if (id == null) return;
         var document = params != null && params.get("textDocument") instanceof JsonObject target
                 ? documents.get(readString(target.get("uri"))) : null;
@@ -193,7 +194,9 @@ final class ReLangLspSession implements Closeable {
         if (line == null || column == null || line < 0 || column < 0
                 || target.has("version") && !java.util.Objects.equals(document.version(), Document.readInteger(target.get("version")))) {
             sendResponse(id, null);
-        } else if (definition) {
+        } else if (method.equals("textDocument/completion")) {
+            sendResponse(id, GSON.toJsonTree(VariantCompletion.at(document.analysis(), line, column)));
+        } else if (method.equals("textDocument/definition")) {
             var graph = document.analysis().graph();
             sendResponse(id, graph == null ? null : graph.definition(line, column));
         } else {

@@ -43,7 +43,7 @@ class RecordConstructionTypeTest {
         assertEquals(signature.returnType(), checked.typeOf(local.recordBinding()));
         check(POINT + "P(1); P(1, y: 3); P(x: 1, z: none)");
         check("type Marker {} Marker()");
-        check("sealed State type Ready: State {} signal Seen { item: State } Seen(Ready())");
+        check("sealed type State = Ready type Ready: State {} signal Seen { item: State } Seen(Ready())");
         check("type P { x: Int y: Int = x + 1, z: Int? = y } P(1)");
         check("type Box { values: [Int?] } Box([none])");
         rejects("RL2011", "type Box { values: [Int?] } Box()", "Box");
@@ -63,7 +63,7 @@ class RecordConstructionTypeTest {
         rejects("RL2002", "type Box { f: Int = g, g: Int = 2 } Box()", "g");
         rejects("RL2002", "type Box { f: Int = n } fn make(n: Int) = Box()", "n");
         rejects("RL2001", "type A {} type B {} type Box { a: A } Box(B())", "B()");
-        rejects("RL2020", "sealed S type A: S {} S()", "S()");
+        rejects("RL2020", "sealed type S = A type A: S {} S()", "S()");
         rejects("RL2020", "type P { x: Int, x: Bool }", "x: Bool");
         rejects("RL2020", "type P {} fn P() = 0", "fn P() = 0");
         rejects("RL2020", "type P {} type A = P fn A() = 0", "fn A() = 0");

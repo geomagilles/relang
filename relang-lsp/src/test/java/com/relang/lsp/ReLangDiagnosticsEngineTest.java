@@ -23,6 +23,49 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ReLangDiagnosticsEngineTest {
 
     @Test
+    void completesPartialVariantsInReferencedExpressions(@TempDir Path root) throws IOException {
+        var family = "sealed type Choice = Yes | No type Yes : Choice {} type No : Choice {} type Allow = Yes ";
+        var script = family + "let x = Al; x";
+        var caret = script.indexOf("Al;") + 2;
+        assertEquals(List.of("Allow"), variants(root, "main.re", script, 0, caret));
+        assertEquals(List.of("Allow", "No", "Yes"), variants(root, "main.re", script, 0, caret - 2));
+        var emoji = family + "let s = \"😀\"; let x = Al; x";
+        assertEquals(List.of("Allow"), variants(root, "main.re", emoji, 0, emoji.indexOf("Al;") + 2));
+        assertTrue(variants(root, "main.re", emoji, 0, emoji.indexOf("😀") + 1).isEmpty());
+        assertTrue(variants(root, "main.re", emoji, 0, Integer.MAX_VALUE).isEmpty());
+        assertEquals(List.of("Allow"), variants(root, "main.re", script, 0, family.indexOf("Allow") + 2));
+        var quoted = family + "let x = \"Al\"; x";
+        assertTrue(variants(root, "main.re", quoted, 0, quoted.indexOf("Al\"") + 2).isEmpty());
+        var comment = family + "let x_cursor = Yes(); x_cursor // Al";
+        assertTrue(variants(root, "main.re", comment, 0, comment.length()).isEmpty());
+
+        Files.copy(Path.of("../relang-textmate/test/modules/decisions.relang"), root.resolve("decisions.relang"));
+        var imports = "import * as D from decisions\r\n";
+        var call = "fn read() = D.";
+        assertEquals(List.of("Approved", "Declined"), variants(root, "main.relang", imports + call, 1, call.length()));
+        assertEquals(List.of("Declined"), variants(root, "main.relang", imports + call + "\r\n De", 2, 3));
+        var shadow = "type Box { Declined: Int } fn read(D: Box): Int = D.Declined";
+        assertTrue(variants(root, "main.relang", imports + shadow, 1, shadow.indexOf(".De") + 3).isEmpty());
+        var partial = shadow.replace(".Declined", ".De");
+        assertTrue(variants(root, "main.relang", imports + partial, 1, partial.length()).isEmpty());
+    }
+
+    @Test
+    void keepsImportedVariantsNamedLikeTheCompletionMarker(@TempDir Path root) throws IOException {
+        Files.writeString(root.resolve("decisions.relang"),
+                "sealed type S = _cursor | B type _cursor: S {} type B: S {}");
+        var call = "fn read() = D.";
+        var source = "import * as D from decisions\n" + call;
+        assertEquals(List.of("B", "_cursor"), variants(root, "main.relang", source, 1, call.length()));
+    }
+
+    private static List<String> variants(Path root, String file, String source, int line, int column) {
+        var buffer = new ReLangDiagnosticsEngine.Buffer(root.resolve(file).toUri().toString(), source);
+        var analysis = ReLangDiagnosticsEngine.inspect(buffer, root, Map.of());
+        return VariantCompletion.at(analysis, line, column).stream().map(VariantCompletion.Item::label).toList();
+    }
+
+    @Test
     void missingSeparatorHighlightsTheSecondStatement() {
         var uri = "file:///repo/example.re";
         var error = ReLangDiagnosticsEngine.analyze(uri, "let x = 1 x").getFirst();

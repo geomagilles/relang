@@ -126,7 +126,7 @@ public final class StepProgram {
         var contract = linked == null ? null : EntryContract.select(linked, bundle.module(), entry);
         checked.warnings().forEach(warnings);
         var plan = BytecodeLowering.lower(checked, bundle);
-        StepValidator.validate(checked, plan);
+        StepValidator.validate(plan);
         var files = new java.util.TreeMap<String, String>();
         if (bundle == null) files.put("module.re", source);
         else bundle.sources().forEach((name, text) -> files.put(ModuleBundle.path(name), text));

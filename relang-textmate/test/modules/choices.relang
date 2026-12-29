@@ -1,0 +1,5 @@
+import Approved as Allow, Decision from decisions
+import * as D from decisions
+fn first(): Decision = Allow()
+fn second(): Decision = D.Declined(reason: "no")
+fn third(): Decision = second()

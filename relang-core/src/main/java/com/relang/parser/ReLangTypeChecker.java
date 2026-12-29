@@ -486,6 +486,44 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return checkTree(source, ReLangTruffleParser.parseAntlr(source), builtins, null);
     }
 
+    /** Visible variant constructors in a script, independent of unfinished expression bodies. */
+    public static Map<String, String> variantParents(Source source) {
+        var checker = new ReLangTypeChecker();
+        checker.checkTypeDeclarations(source, ReLangTruffleParser.parseAntlr(source), null);
+        var variants = new LinkedHashMap<String, String>();
+        for (var name : checker.typeNames) {
+            var type = checker.userTypes.get(checker.nominalName(name));
+            if (type != null && type.sealedParent() != null) variants.put(name, type.sealedParent());
+        }
+        return Map.copyOf(variants);
+    }
+
+    Map<String, String> nominalAliases() {
+        var names = new HashMap<String, String>();
+        expanded.forEach((alias, type) -> {
+            if (type instanceof ReLangType.UserType nominal) names.put(alias, nominal.name());
+        });
+        return Map.copyOf(names);
+    }
+
+    void checkTypeDeclarations(Source file, ReLangParser.SourceContext tree, ModuleLinker linker) {
+        this.linker = linker;
+        source = tree.start.getInputStream();
+        if (linker != null) {
+            var visitor = new BindingWrites();
+            for (var declaration : tree.typeDecl()) {
+                if (declaration instanceof ReLangParser.DeclAliasContext alias) visitor.visit(alias.typeRef());
+                if (declaration instanceof ReLangParser.DeclTypeContext record) {
+                    for (var field : record.fieldDecl()) visitor.visit(field.typeRef());
+                }
+            }
+        }
+        collectTypes(tree);
+        if (!errors.isEmpty()) {
+            throw new ReLangTypeCheckException(errors, file.getName(), file.getCharacters().toString());
+        }
+    }
+
     CheckedSource checkTree(Source source, ReLangParser.SourceContext tree,
                             List<FunctionSignature> builtins, ModuleLinker linker) {
         this.linker = linker;
@@ -732,7 +770,45 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         aliases.forEach((name, declaration) -> expand(name, declaration));
         if (linker != null) linker.bindSealedParents(this::nominalName);
         tree.typeDecl().forEach(this::collectTypeDeclaration);
+        checkSealedFamilies(tree);
         return Map.copyOf(userTypes);
+    }
+
+    // Check both directions after registration so declaration order has no effect.
+    private void checkSealedFamilies(ReLangParser.SourceContext tree) {
+        var listed = new HashMap<String, Set<String>>();
+        var privateFamilies = new HashSet<String>();
+        for (var declaration : tree.typeDecl()) {
+            if (!(declaration instanceof ReLangParser.DeclSealedContext group)) continue;
+            var family = group.ID().getText();
+            var members = new HashSet<String>();
+            listed.put(family, members);
+            if (group.PRIVATE() != null) privateFamilies.add(family);
+            for (var token : group.sealedMembers().variants) {
+                var name = token.getText();
+                var record = records.get(name);
+                var info = userTypes.get(name);
+                if (!members.add(name)) {
+                    addNameError(group, token, TypeDiagnostics.duplicateDeclaration("Variant", name));
+                } else if (record == null || info.kind() != DeclarationKind.RECORD
+                        || !family.equals(info.sealedParent()) || (record.PRIVATE() == null) != (group.PRIVATE() == null)) {
+                    addNameError(group, token, TypeDiagnostics.invalidVariant(name, family));
+                }
+            }
+        }
+        aliases.forEach((name, alias) -> {
+            if (alias.PRIVATE() != null || !(expanded.get(name) instanceof ReLangType.UserType nominal)) return;
+            var target = userTypes.get(nominal.name());
+            if (target != null && (privateFamilies.contains(target.name()) || privateFamilies.contains(target.sealedParent()))) {
+                addNameError(alias, alias.ID().getSymbol(), TypeDiagnostics.privateFamilyAlias(name, target.name()));
+            }
+        });
+        records.forEach((name, record) -> {
+            var family = userTypes.get(name).sealedParent();
+            if (family != null && !listed.getOrDefault(family, Set.of()).contains(name)) {
+                addNameError(record, record.ID(1).getSymbol(), TypeDiagnostics.invalidVariant(name, family));
+            }
+        });
     }
 
     private ReLangType expand(String name, ReLangParser.DeclAliasContext declaration) {

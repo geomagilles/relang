@@ -151,7 +151,7 @@ class ScalarTypeTest {
     }
 
     private static final String FAMILY = """
-            sealed S
+            sealed type S = A | C
             type A: S { n: Int }
             type C: S { m: Int }
             type Box { s: S? }

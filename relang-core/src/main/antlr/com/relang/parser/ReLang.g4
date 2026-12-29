@@ -94,8 +94,12 @@ constant
 
 typeDecl
     : PRIVATE? 'type' ID '=' typeRef ';'?                            # DeclAlias
-    | PRIVATE? 'sealed' ID                                              # DeclSealed
+    | PRIVATE? 'sealed' 'type' ID '=' sealedMembers                    # DeclSealed
     | PRIVATE? kind=('type' | 'signal') ID (':' ID)? '{' (fieldDecl (','? fieldDecl)* ','?)? '}'  # DeclType
+    ;
+
+sealedMembers
+    : variants+=ID ('|' variants+=ID)*
     ;
 
 fieldDecl

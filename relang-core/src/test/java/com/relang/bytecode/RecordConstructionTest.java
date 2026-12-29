@@ -144,7 +144,7 @@ class RecordConstructionTest {
     @Test
     void constructsSignalsVariantsAndInterpolatedRecordsByDeclaredName() throws IOException {
         assertEquals("42", result("""
-                sealed Choice
+                sealed type Choice = Yes
                 type Yes : Choice { n: Int }
                 signal Payload { item: Yes }
                 "${Payload(Yes(n: 42)).item.n}"

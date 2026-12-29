@@ -221,7 +221,7 @@ public class UserTypeTest {
         @DisplayName("sealed type with subtypes - construct and access")
         void testSealedWithSubtypes() {
             var src = """
-                sealed PaymentStatus
+                sealed type PaymentStatus = Authorized | Declined
                 type Authorized : PaymentStatus { authId: String }
                 type Declined : PaymentStatus { reason: String }
                 let s = Authorized(authId: "auth-123");
@@ -235,7 +235,7 @@ public class UserTypeTest {
         @DisplayName("sealed subtype - Declined variant")
         void testDeclinedVariant() {
             var src = """
-                sealed PaymentStatus
+                sealed type PaymentStatus = Authorized | Declined
                 type Authorized : PaymentStatus { authId: String }
                 type Declined : PaymentStatus { reason: String }
                 let s = Declined(reason: "insufficient funds");

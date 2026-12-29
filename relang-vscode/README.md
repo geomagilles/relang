@@ -47,7 +47,20 @@ Changing either setting restarts or stops the client.
 **ReLang: Show Version** displays the extension version.
 
 Try `let n: Int = "oops";` and replace the string with `42`.
-The type error should disappear. Hover is available on local declaration names in valid documents. Completion is unavailable.
+The type error should disappear. Hover is available on local declaration names in valid documents.
+
+With the server connected, create `decisions.relang` at the workspace root.
+
+```relang
+sealed type Decision = Approved | Declined
+type Approved: Decision {}
+type Declined: Decision { reason: String }
+```
+
+In `main.relang` in the same folder, enter `import * as D from decisions`.
+On the next line, type `fn main(): D.Decision = D.` to see `Approved` and
+`Declined`. Variant completion inserts the name. Add `()` for `Approved`
+or supply a reason as in `D.Declined(reason: "no")`.
 
 Open the module source root as your workspace. In
 `import price as cost from catalog`, use **Go to Definition** on `cost` to

@@ -115,6 +115,27 @@ class ModuleLauncherTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresTheQualifiedVariantBehindAnImportedConstructorAlias(String format) throws Exception {
+        Files.writeString(root.resolve("left.relang"), """
+                sealed type S = A | B
+                type A: S {}
+                type B: S { n: Int }
+                """);
+        var main = Files.writeString(root.resolve("main.relang"), """
+                import S, B as Item from left
+                fn main(): S {
+                    let saved: S = Item(42);
+                    await timer(0ms);
+                    return saved
+                }
+                """);
+        var state = root.resolve("state").toString();
+        launch(75, main, "--state-format", format, "--state-out", state);
+        var output = launch(0, main, "--state-format", format, "--state-in", state);
+        assertTrue(output.lines().anyMatch("Result: left.B { n: 42 }"::equals), output);
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void checksOriginalBuildBeforeLinkingChangedSignatures(String format) throws Exception {
         var main = Files.writeString(root.resolve("main.relang"), "import read from lib\nfn main(): Int = read(42)");
         var lib = Files.writeString(root.resolve("lib.relang"), "fn read(x: Int): Int { await timer(0ms); x }");

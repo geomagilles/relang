@@ -13,6 +13,12 @@ This module contains:
 - **Resumability** - Checkpoint/resume state management
 - **[Runner](../relang-runner/README.md)** - separate module for the CLI, REPL and durable worker
 
+## Closed variants
+
+`sealed type Status = Pending | Paid` fixes membership in the declaring module.
+The [executable example](../conformance/types/sealed-variants/program.re) constructs
+both records. A suspended family value retains its concrete record name.
+
 ## Building
 
 ```bash

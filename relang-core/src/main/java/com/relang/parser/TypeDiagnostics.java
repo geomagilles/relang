@@ -71,6 +71,18 @@ final class TypeDiagnostics {
                 "Match the order and nesting of the product components.");
     }
 
+    static Spec privateFamilyAlias(String name, String target) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                "Public alias '" + name + "' exposes private sealed type or variant '" + target + "'",
+                "Make the alias private or expose the entire sealed family.");
+    }
+
+    static Spec invalidVariant(String name, String family) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                "Record '" + name + "' must be listed in and declared as a variant of sealed type '" + family + "'",
+                "List each variant once and declare its record in the same module with matching visibility.");
+    }
+
     static Spec duplicateDeclaration(String kind, String name) {
         return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, kind + " '" + name + "' is already defined",
                 "Choose a unique name for this declaration.");
