@@ -442,6 +442,7 @@ class ManagedProtocolTest {
                     let a = %s;
                     let b = %s;
                     let g = a or b;
+                    let k = g and timer(9s);
                     checkpoint;
                     await (g or resolved(1));
                     42;
@@ -451,6 +452,12 @@ class ManagedProtocolTest {
             var done = worker(code, store).run(prior);
             assertEquals(42L, worker(code, store).load().state().terminalResult());
             assertInstanceOf(Applied.class, project(snapshot(prior), new Resume(), snapshot(done)));
+            if (child.startsWith("receive")) {
+                var groups = done.state().getAwaitableTable().getAll().values().stream()
+                        .filter(h -> h.isFailed() && !h.cancellationRequested())
+                        .map(h -> ((ReLangFailure) h.getResult()).getMessage()).toList();
+                assertEquals(List.of("OrFailed", "AndFailed"), groups);
+            }
         }
     }
 

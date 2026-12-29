@@ -79,3 +79,11 @@ focused suites passed 240 cases using isolated core outputs. A clean
 invocation of `./gradlew --continue verifyFast` passed with 1,853 core
 tests and 150 JVM cases. No failures or skips. Digest of the 737 inputs
 `3e0b753710520ab55be1d68bcd1dcec09932ae440b003e8cd3e396c7e3aa1201`.
+
+### Join regression
+
+Extended the earlier composite test so the withdrawn receives settle an
+OR and then an AND without cancellation flags on either composite. Both
+codecs assert OrFailed and AndFailed and resume to 42. The isolated
+`./gradlew --continue :relang-core:test --tests '*.ManagedProtocolTest'`
+run passed 30 tests. Only this test and the record changed after 40fddc8.
