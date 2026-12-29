@@ -70,3 +70,15 @@ the queue blocked. Process-halt tests check the original clock in both codecs.
 `./gradlew --continue :relang-runner:test --tests '*.HostHoldRecoveryTest' --tests '*.RunnerSessionTest' --tests '*.WorkerQuotaTest' --tests '*.CheckpointJournalTest' --tests '*.InboxCrashTest'`
 passed 123 tests, no failures or skips. Independent review found no further regression.
 Review, CI, full standard checks and final native qualification remain pending.
+
+## 2026-12-29 · Independent queued diagnostics
+
+On `9b0f8c0` plus changes, 813 input paths had digest
+`c0862e5a244cd7c06c3b0018ac2e41e9732b3a501acf08caef0a1042318044c9`.
+Six cases failed before the fix. Replay now checks the first delivery's own blocker.
+A later oversized receipt keeps its diagnostic and prevents guest progress while the host
+settles an earlier valid input. Both codecs cover interruption, timer order, partial
+profile increases, duplicate confirmation and cancellation.
+`./gradlew --continue :relang-runner:test --tests '*.HostHoldRecoveryTest' --tests '*.RunnerSessionTest' --tests '*.WorkerQuotaTest' --tests '*.CheckpointJournalTest' --tests '*.InboxCrashTest'`
+passed 129 tests, no failures or skips. Independent review cleared this fix.
+Full standard and native checks await review of this revision. Native also awaits CI.

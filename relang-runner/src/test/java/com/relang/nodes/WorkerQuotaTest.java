@@ -24,16 +24,22 @@ class WorkerQuotaTest {
 
     public static final class InterruptedWorker {
         public static void main(String[] args) throws Exception {
-            boolean retaining = args[2].equals("after-block") || args[2].equals("after-admit");
-            var profile = IntegerLimits.defaults();
-            if (retaining) profile = profile.toBuilder().setMagnitudeBits(3).build();
+            boolean fitting = args[2].equals("fitting");
+            String boundary = fitting ? "after-admit" : args[2];
+            boolean retaining = !boundary.equals("after-checkpoint");
+            var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(retaining ? 3 : 4).build();
             var store = new CheckpointStore(Path.of(args[0], "state"), args[1], phase -> {
-                if (phase.equals(args[2])) Runtime.getRuntime().halt(86);
+                if (phase.equals(boundary)) Runtime.getRuntime().halt(86);
             }, profile);
             var host = worker(store, TWO_REQUESTS);
             if (retaining) {
                 var ids = java.util.List.copyOf(host.load().state().getAwaitableTable().getAll().keySet());
-                host.dispatch(args[2].equals("after-admit") ? ids.getFirst() : ids.getLast(), req -> 32L);
+                if (fitting) {
+                    var first = host.load().state().getAwaitableTable().get(ids.getFirst());
+                    host.confirm(ids.getFirst(), first.operation().attempts().getFirst().id(), 7L, "ok");
+                } else {
+                    host.dispatch(boundary.equals("after-admit") ? ids.getFirst() : ids.getLast(), req -> 32L);
+                }
             } else {
                 host.run(host.load());
             }
@@ -43,6 +49,76 @@ class WorkerQuotaTest {
 
     private CheckpointStore store(String format, IntegerProfile profile) {
         return new CheckpointStore(temp.resolve("state"), format, ignored -> {}, profile);
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
+    void laterBreachDoesNotHoldEarlierValidReceipt(String format) throws Exception {
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
+        var host = worker(store(format, profile), TWO_REQUESTS);
+        var root = host.run(null);
+        var ids = java.util.List.copyOf(root.state().getAwaitableTable().getAll().keySet());
+        var sent = host.beginPoll(root, ids.getFirst());
+        var attempt = sent.state().getAwaitableTable().get(ids.getFirst()).operation().attempts().getFirst().id();
+        host.suspend(root.revision().executionId(), DurableWorker.HostBlocker.ResourceLimit);
+        GoldenRecoveryTest.run(InterruptedWorker.class, temp, format, "fitting", 86);
+
+        var reopened = store(format, profile);
+        var recovered = worker(reopened, TWO_REQUESTS);
+        assertThrows(IntegerLimits.Breach.class, () -> recovered.dispatch(ids.getLast(), req -> 32L));
+        var settled = recovered.run(recovered.load());
+        assertEquals(7L, settled.state().getAwaitableTable().get(ids.getFirst()).getResult());
+        assertTrue(settled.state().hostBlocked());
+        assertTrue(settled.state().getAwaitableTable().get(ids.getLast()).isPending());
+        assertEquals(settled.revision(), recovered.confirm(ids.getFirst(), attempt, 7L, "ok").revision());
+        recovered.acknowledge(ids.getFirst(), req -> fail("resent"));
+        assertTrue(reopened.acknowledged(settled.revision(), ids.getFirst()));
+        assertEquals(settled.revision(), recovered.run(settled).revision());
+        recovered.cancel();
+        var canceled = recovered.load();
+        assertEquals(32L, canceled.state().getAwaitableTable().get(ids.getLast()).getResult());
+        for (var id : ids) assertTrue(reopened.acknowledged(canceled.revision(), id));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
+    void laterBreachDoesNotHoldEarlierTimer(String format) throws Exception {
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
+        var script = "let a = request(\"a\", 3, 1, 1h); await timer(0ms); await a;";
+        var host = worker(store(format, profile), script);
+        var root = host.run(null);
+        var timer = root.state().getAwaitedHandleId();
+        var request = root.state().getAwaitableTable().getAll().keySet().iterator().next();
+        host.suspend(root.revision().executionId(), DurableWorker.HostBlocker.ResourceLimit);
+        var interrupted = new CheckpointStore(temp.resolve("state"), format, phase -> {
+            if (phase.equals("after-admit")) throw new IllegalStateException("interrupted");
+        }, profile);
+        assertEquals("interrupted", assertThrows(IllegalStateException.class,
+                () -> worker(interrupted, script).fireTimers()).getMessage());
+        var recovered = worker(store(format, profile), script);
+        assertThrows(IntegerLimits.Breach.class, () -> recovered.dispatch(request, req -> 32L));
+        var fired = recovered.fireTimer(timer);
+        assertFalse(fired.state().getAwaitableTable().get(timer).isPending());
+        assertTrue(fired.state().getAwaitableTable().get(request).isPending());
+        assertEquals(timer, fired.state().getAwaitedHandleId());
+        assertEquals(fired.revision(), recovered.run(fired).revision());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
+    void earlierOversizedReceiptGetsItsOwnBlockerAfterRestart(String format) throws Exception {
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
+        var host = worker(store(format, profile), TWO_REQUESTS);
+        var root = host.run(null);
+        var ids = java.util.List.copyOf(root.state().getAwaitableTable().getAll().keySet());
+        host.suspend(root.revision().executionId(), DurableWorker.HostBlocker.ResourceLimit);
+        GoldenRecoveryTest.run(InterruptedWorker.class, temp, format, "after-admit", 86);
+        var reopened = store(format, profile);
+        var recovered = worker(reopened, TWO_REQUESTS);
+        assertThrows(IntegerLimits.Breach.class, () -> recovered.dispatch(ids.getLast(), req -> 32L));
+        assertThrows(IntegerLimits.Breach.class, () -> recovered.run(recovered.load()));
+        var measured = reopened.manifest();
+        assertEquals(3, measured.getAsJsonArray("blockers").size());
+        var held = recovered.run(recovered.load());
+        assertEquals(measured, reopened.manifest());
+        for (var id : ids) assertTrue(held.state().getAwaitableTable().get(id).isPending());
     }
 
     @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
@@ -93,15 +169,18 @@ class WorkerQuotaTest {
         assertEquals(ids.getLast(), remaining.get("operationId").getAsString());
         assertEquals(4, remaining.getAsJsonObject("diagnostic").get("bound").getAsLong());
         var stillBlocked = worker(middle, code);
-        assertEquals(middle.read().revision(), stillBlocked.run(stillBlocked.load()).revision());
-        assertEquals(blocked, middle.manifest());
-        middle.migrateProfile(execution, blocked.get("generation").getAsLong(), IntegerLimits.defaults());
+        GoldenRecoveryTest.run(InterruptedWorker.class, temp, format, "after-checkpoint", 86);
+        var first = stillBlocked.load();
+        assertEquals(8L, first.state().getAwaitableTable().get(ids.getFirst()).getResult());
+        assertTrue(first.state().getAwaitableTable().get(ids.getLast()).isPending());
+        assertEquals(ids.getFirst(), first.state().getAwaitedHandleId(), "guest must remain suspended");
+        assertEquals(first.revision(), stillBlocked.run(first).revision());
+        var promoted = middle.manifest();
+        assertEquals(blocked.get("blockers"), promoted.get("blockers"));
+        middle.migrateProfile(execution, promoted.get("generation").getAsLong(), IntegerLimits.defaults());
         var migrated = store(format, IntegerLimits.defaults());
         var repaired = worker(migrated, code);
         assertEquals(2, migrated.manifest().getAsJsonArray("archived").size());
-        GoldenRecoveryTest.run(InterruptedWorker.class, temp, format, "after-checkpoint", 86);
-        var first = repaired.load();
-        assertEquals(8L, first.state().getAwaitableTable().get(ids.getFirst()).getResult());
         assertEquals(32L, repaired.run(repaired.load()).state().terminalResult());
     }
 

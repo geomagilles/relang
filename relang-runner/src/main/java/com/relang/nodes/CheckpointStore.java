@@ -41,6 +41,8 @@ public final class CheckpointStore {
             }
             Objects.requireNonNull(input);
         }
+
+        private String deliveryId() { return input.event() instanceof Start ? "start" : sourceId; }
     }
 
     private record Current(Loaded saved, Inbox inbox, JsonObject manifest, byte[] snapshot) {
@@ -49,9 +51,14 @@ public final class CheckpointStore {
         JsonArray blockers() { return manifest == null ? new JsonArray() : manifest.getAsJsonArray("blockers"); }
         JsonArray resources() { return manifest == null ? new JsonArray() : ManagedManifest.resources(manifest, SnapshotCodec.profile(manifest.getAsJsonObject("profile"))); }
 
-        // The header holds guest execution. Only a measured input breach
-        // prevents replaying the admission for independent host reconciliation.
-        boolean replayBlocked() { return !resources().isEmpty(); }
+        // Later receipts keep their attempts unresolved and the guest suspended.
+        // Only the head's own measured breach prevents its host reconciliation.
+        boolean replayBlocked() {
+            var head = pending();
+            if (head == null) return false;
+            return resources().asList().stream().anyMatch(item ->
+                    item.getAsJsonObject().get("deliveryId").getAsString().equals(head.deliveryId()));
+        }
 
         boolean limited() {
             return blockers().asList().stream().anyMatch(item ->
@@ -502,7 +509,8 @@ public final class CheckpointStore {
             current.fence(expected);
             var resources = current.resources();
             var inbox = current.inbox();
-            if (!ticket.equals(current.pending())) {
+            boolean head = ticket.equals(current.pending());
+            if (!head) {
                 if (!current.limited() || current.pending() == null || !(ticket.input().event() instanceof Confirmed receipt)) {
                     throw new SnapshotException(null, "Stale quota decision");
                 }
@@ -514,9 +522,11 @@ public final class CheckpointStore {
                 queued.getPreviousBuilder().addRetained(input(ticket));
                 inbox = queued.build();
                 verifyCommands(inbox.getPrevious(), current.saved().state());
-            } else if (!resources.isEmpty()) return null;
-            resources.add(ManagedManifest.blocker("ResourceLimit", ManagedManifest.target(ticket.input().event()),
-                    ticket.input().event() instanceof Start ? "start" : ticket.sourceId(), breach.diagnostic()));
+            } else if (current.replayBlocked()) return null;
+            var blocker = ManagedManifest.blocker("ResourceLimit", ManagedManifest.target(ticket.input().event()),
+                    ticket.deliveryId(), breach.diagnostic());
+            if (head) resources.asList().add(0, blocker);
+            else resources.add(blocker);
             persist(current, inbox, "block", resources);
             return null;
         });
