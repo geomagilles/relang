@@ -27,6 +27,18 @@ class ValuesTest(unittest.TestCase):
         self.assertNotEqual(values.encode(0.0), values.encode(-0.0))
         self.assertEqual(values.encode(42), b"\x08\x2a")
 
+    def test_nested_input_limits_include_record_fields_and_product_wrappers(self):
+        for wrap, limit in ((lambda v: [v], 48), (lambda v: (v, 0), 48),
+                            (lambda v: values.Record("R", {"value": v}), 32)):
+            value = 1
+            for _ in range(limit):
+                value = wrap(value)
+            self.assertEqual(value, values.decode(values.encode(value)))
+            for depth in range(limit + 1, 61):
+                value = wrap(value)
+                with self.subTest(depth=depth), self.assertRaises(ValueError):
+                    values.encode(value)
+
     def test_nan_uses_the_same_canonical_payload_as_the_native_codec(self):
         alternate = struct.unpack(">d", bytes.fromhex("7ff8000000000034"))[0]
         self.assertEqual(values.encode([alternate]), values.encode([math.nan]))
@@ -62,6 +74,20 @@ class ValuesTest(unittest.TestCase):
 
 
 class ModuleTest(unittest.TestCase):
+    def test_deep_native_result_can_be_read_even_if_too_deep_for_a_reply(self):
+        message = step.StepResponse()
+        message.state.module_id = "build"
+        message.state.execution_id = "job"
+        message.state.created_at = 0
+        value = message.state.result
+        for _ in range(49):
+            value = value.list_value.elements.add()
+        value.long_value = 7
+        result = core._response(message.SerializeToString()).result
+        for _ in range(49):
+            result, = result
+        self.assertEqual(7, result)
+
     def test_start_builds_one_event_and_returns_independent_snapshot_bytes(self):
         with patch.object(core, "Native") as native:
             api = native.return_value
@@ -159,6 +185,19 @@ class NativeModuleTest(unittest.TestCase):
             self.assertEqual(pending, {})
             self.assertTrue(response.done)
             self.assertEqual(response.result, 705)
+
+    def test_early_reply_must_fit_the_step_envelope_on_resume(self):
+        value = 7
+        for _ in range(47):
+            value = [value]
+        with core.Module(self.artifact) as module:
+            start = module.start("nested")
+            second = start.commands[1]
+            with self.assertRaises(ValueError):
+                module.complete(start.state, second.operation_id, [value])
+            accepted = module.complete(start.state, second.operation_id, value)
+            module.validate(accepted.state)
+            self.assertEqual(accepted.state, module.resume(accepted.state).state)
 
     def test_deferred_start_blockers_and_cancellation(self):
         with core.Module(self.artifact) as module:

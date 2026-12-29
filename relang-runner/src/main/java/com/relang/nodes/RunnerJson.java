@@ -3,6 +3,7 @@ package com.relang.nodes;
 import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
+import com.google.protobuf.CodedInputStream;
 import com.relang.RuntimeIdentity;
 import com.relang.execution.ExecutionProtocol.*;
 import com.relang.parser.ReLangType;
@@ -149,13 +150,21 @@ final class RunnerJson {
         try {
             var bytes = Base64.getDecoder().decode(text);
             if (!Base64.getEncoder().encodeToString(bytes).equals(text)) throw invalid();
-            var value = LocalValue.parseFrom(bytes);
+            // Reserve room in the checkpoint for the awaitables map entry, handle and result.
+            var input = CodedInputStream.newInstance(bytes);
+            input.setRecursionLimit(CheckpointStore.VALUE_DEPTH);
+            var value = LocalValue.parseFrom(input);
             if (!Arrays.equals(value.toByteArray(), bytes)) throw invalid();
             validate(ManagedTransition.decode(value), types);
             return value;
         } catch (IOException | IllegalArgumentException malformed) {
             throw invalid();
         }
+    }
+
+    static void checkJoins(ResumableState state, Confirmed reply) {
+        int depth = CheckpointStore.joinDepths(state).getOrDefault(reply.operationId(), 0);
+        if (!CheckpointStore.fitsJoin(reply.value(), depth)) throw invalid();
     }
 
     private static void validate(Object value, ValueTypeCheck types) {

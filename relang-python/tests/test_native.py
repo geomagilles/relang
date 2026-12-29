@@ -1,3 +1,4 @@
+import base64
 import ctypes
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -7,6 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from relang import _native
+from relang._proto.resumable_state_pb2 import LocalValue
 from relang._native import ClosedError, LibraryError, Native, NativeError
 
 
@@ -63,6 +65,33 @@ class NativeTests(unittest.TestCase):
         self.native = Native()
         self.addCleanup(self.native.close)
         self.module = self.native.load((self.fixtures / "queued.rbc").read_bytes())
+
+    def test_native_reply_depth_is_checked_before_admission(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        config = dict(source='await request("echo", 1, 1, 1h);', bindings="v1", path=str(Path(temp.name) / "depth"))
+        runner = self.native.runner_open(config)
+        call = self.native.runner_call
+        start = call(runner, {"op": "start"})
+        polled = call(runner, dict(op="poll", executionId=start["executionId"],
+                                   revision=start["revision"], operationId=start["requests"][0]["operationId"]))
+        before = call(runner, {"op": "status"})
+        reply = {key: polled["work"][key] for key in ("operationId", "attemptId", "commandKey")}
+        reply.update(op="success", executionId=start["executionId"], revision=polled["revision"], evidence="receipt")
+        value = LocalValue(long_value=1)
+        for depth in range(1, 51):
+            outer = LocalValue()
+            outer.list_value.elements.add().CopyFrom(value)
+            value = outer
+            if depth >= 49:
+                reply["value"] = base64.b64encode(value.SerializeToString()).decode()
+                with self.assertRaises(NativeError) as error:
+                    call(runner, reply)
+                self.assertEqual(-2, error.exception.code)
+                self.native.runner_close(runner)
+                runner = self.native.runner_open(config)
+                self.assertEqual(before, call(runner, {"op": "status"}))
+        self.native.runner_close(runner)
 
     def test_jvm_parity_and_response_ownership(self):
         self.assertEqual(self.native.semantics, (self.fixtures / "semantics").read_text().strip())

@@ -70,16 +70,25 @@ def _text(value: str, *, name: bool = False) -> str:
     return value
 
 
-def _record(record: Record) -> RecordValue:
+# Reserve space in protobuf's 100-message budget for the enclosing checkpoint,
+# map entry, handle and reply. Records also have a field message per child.
+_MAX_VALUE_DEPTH = 96
+
+
+def _record(record: Record, remaining: int) -> RecordValue:
+    if remaining < 1:
+        raise ValueError("Excessively nested ReLang value")
     result = RecordValue(type_name=_text(record.type_name, name=True))
     if type(record.fields) is not dict:
         raise TypeError("Record fields must be a dict")
     for key, value in record.fields.items():
-        result.fields.add(name=_text(key, name=True), value=_message(value))
+        result.fields.add(name=_text(key, name=True), value=_message(value, remaining - 3))
     return result
 
 
-def _message(value: object) -> LocalValue:
+def _message(value: object, remaining: int) -> LocalValue:
+    if remaining < 0:
+        raise ValueError("Cyclic or excessively nested ReLang value")
     if isinstance(value, HandleRef):
         raise ValueError("A managed handle cannot be transferred to another event")
     if value is None:
@@ -104,30 +113,36 @@ def _message(value: object) -> LocalValue:
     if isinstance(value, Json):
         return LocalValue(json_text=_text(value.text))
     if isinstance(value, Record):
-        return LocalValue(record_value=_record(value))
+        return LocalValue(record_value=_record(value, remaining))
     if isinstance(value, Failure):
         if isinstance(value.message, Record):
-            return LocalValue(failure=_record(value.message))
+            return LocalValue(failure=_record(value.message, remaining))
         return LocalValue(failure_message=_text(value.message))
     if type(value) is list:
+        if remaining < 1:
+            raise ValueError("Excessively nested ReLang value")
         result = LocalValue()
         result.list_value.SetInParent()  # An empty list still selects the oneof.
-        result.list_value.elements.extend(_message(item) for item in value)
+        result.list_value.elements.extend(_message(item, remaining - 2) for item in value)
         return result
     if type(value) is tuple:
         if len(value) < 2:
             raise ValueError("A product needs at least two components")
         result = LocalValue()
-        result.product_value.components.extend(_message(item) for item in value)
+        result.product_value.components.extend(_message(item, remaining - 2) for item in value)
         return result
     raise TypeError(f"Unsupported ReLang value: {type(value).__name__}")
 
 
 def encode(value: object) -> bytes:
     """Encode one value. Use lists for lists, tuples for products and Record for records."""
+    return _encode(value, _MAX_VALUE_DEPTH)
+
+
+def _encode(value: object, depth: int) -> bytes:
     try:
-        return _message(value).SerializeToString(deterministic=True)
-    except RecursionError as exc:
+        return _message(value, depth).SerializeToString(deterministic=True)
+    except (RecursionError, DecodeError) as exc:
         raise ValueError("Cyclic or excessively nested ReLang value") from exc
 
 
@@ -182,6 +197,6 @@ def _decode_managed(data: bytes) -> object:
 def decode(data: bytes) -> object:
     """Decode a canonical LocalValue, rejecting handle references and unknown fields."""
     value = _decode_managed(data)
-    if encode(value) != data:
+    if _encode(value, 100) != data:
         raise ValueError("Noncanonical LocalValue")
     return value

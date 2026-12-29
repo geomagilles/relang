@@ -100,6 +100,14 @@ Use Python bool, signed 64-bit int, float, str, bytes, None, list and tuple
 also provides UNIT, Duration and Timestamp in milliseconds, Json text,
 Record and Failure. Managed output may contain an opaque HandleRef local to
 that execution. It cannot be supplied as an argument or reply.
+Encoding raises ValueError beyond 96 nested protobuf messages per value.
+Direct step completions reserve two more levels for the saved step envelope
+and accept up to 94 (47 lists). Deeper native results remain readable.
+Each list or product level costs two messages and each record field costs
+three. For example, 48 nested lists around an integer fit and 49 do not. Each pending join on the reply path reserves two additional
+messages for its product, including after a successful owner returns.
+An error encoding a handler result leaves the attempt uncertain. Keep its
+provider receipt and inspect status before resolving it.
 
 `./gradlew pythonTest` exercises Python logic without a native image.
 `./gradlew pythonNativeTest` builds and installs the wheel in a temporary

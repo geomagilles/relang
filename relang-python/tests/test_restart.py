@@ -121,6 +121,26 @@ class RestartTests(unittest.IsolatedAsyncioTestCase):
         async with Runner(script, path, "v1") as runner:
             self.assertEqual(state, await runner.status())
 
+    async def test_overdeep_handler_result_leaves_attempt_recoverable(self):
+        value = 1
+        for _ in range(49):
+            value = [value]
+
+        async def oversized(work):
+            return value
+
+        path = self.store / "deep"
+        async with Runner(SCRIPT, path, "v1", actions={"echo": oversized}) as runner:
+            state = await runner.start()
+            with self.assertRaises(ValueError):
+                await runner.deliver(state, state.requests[0])
+        async with Runner(SCRIPT, path, "v1") as runner:
+            pending = await runner.status()
+            request, = pending.requests
+            self.assertTrue(request.attempt_id)
+            self.assertEqual(state.requests[0].command_key, request.command_key)
+            self.assertEqual("CANCELED", (await runner.cancel(pending)).lifecycle)
+
     async def test_interrupted_handler_reconciles_without_second_send(self):
         await asyncio.to_thread(self.child, "interrupt", expected=86)
         key, attempt, result = json.loads((self.store / "receipt").read_text())

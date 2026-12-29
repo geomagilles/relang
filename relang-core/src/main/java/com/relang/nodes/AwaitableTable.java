@@ -247,6 +247,11 @@ public class AwaitableTable implements Serializable {
         return handle;
     }
 
+    /** A terminal receipt can be recorded without materializing unused join results. */
+    void detachComposites() {
+        parents.clear();
+    }
+
     void transitioned(AwaitableHandle child) {
         var dependents = parents.get(child.getId());
         if (dependents == null) return;

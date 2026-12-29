@@ -147,7 +147,8 @@ class Module:
         """Deliver one value or values.Failure correlated by operation ID."""
         request = _event(state, now_millis)
         request.completion.operation_id = values._text(operation_id, name=True)
-        request.completion.value.ParseFromString(values.encode(value))
+        # An early reply may be retained inside the step envelope and checkpoint.
+        request.completion.value.ParseFromString(values._encode(value, 94))
         return self._send(request)
 
     def resume(self, state: bytes, *, now_millis: int = 0) -> Response:

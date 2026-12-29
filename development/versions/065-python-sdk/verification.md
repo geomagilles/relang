@@ -28,3 +28,26 @@ and specs retained digest `5635c9d3e4c6ea36eab9abb23c871071eb5da9888c0cd79cc18f6
   managed ABI 1 script restrictions from [064](../064-native-runner/verification.md).
   No package index publication, Linux native qualification or release run.
   Hosted checks, automatic review, full verification and native qualification pending.
+
+## 2026-12-29 · Review regressions
+
+Hosted verification and `./gradlew --continue verifyNative` (4m04s) passed on
+`fd62386`. Review nevertheless identified a Python encoding error and a potential
+unreadable store. A standalone native probe confirmed that a 49- or 50-list
+receipt returned −5 and subsequent status also failed on that implementation.
+
+- On the revised implementation, `./gradlew --continue :relang-runner:test --tests "*.RunnerSessionTest"`
+  passed all 39 tests. A rejected reply now leaves checkpoint and inbox bytes
+  unchanged. Verified late evidence after cancellation, retained receipts when
+  guest code adds wrappers and cancellation of losing requests across shared
+  joins. Newly created joins are checked before their commands can escape.
+- `./gradlew --continue verifyFast pythonNativeTest` passed in 3m50s, 16 tasks
+  executed and 34 reused. Core 1573, runner 398, LSP 48, docs 75, JVM
+  conformance 155/155. Fast SDK 26, installed SDK 51, both examples 705.
+  No test failures or skips. Checked native refusal and reopen, excessive
+  nesting in lists, products and records, and early step replies on resume.
+  The same 789 input paths retained digest
+  `c28e4a24c5fae006e2f5ab16520e197668f7c6485a68a36a88fcc6834a2a994f`.
+- Core source edits change the matching build identity. Use the rebuilt wheel
+  and matching compiled artifacts. No stored allocation or ABI changed.
+  Full, native and hosted rechecks pending.

@@ -1,8 +1,11 @@
 package com.relang.nodes;
 
 import com.google.protobuf.ByteString;
+import com.google.protobuf.InvalidProtocolBufferException;
 import com.relang.execution.ExecutionProtocol.*;
 import com.relang.proto.ManagedInboxProtos.*;
+import com.relang.proto.ResumableStateProtos.ResumableStateProto;
+import com.relang.proto.ResumableStateProtos.LocalValue;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -11,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.List;
@@ -300,6 +304,7 @@ public final class CheckpointStore {
                     || !correction(original, ticket.input().event()).equals(ticket))) {
                 throw new IllegalStateException("Stale correction");
             }
+            var bytes = checkpointBytes(next);
             var change = prepare(inbox, target, ticket, commands, original != null, current.saved() != null && current.saved().state().closed(),
                     superseded(current.pending(), next));
             if (target.equals(expected) && ticket != null && commands.isEmpty()) {
@@ -310,7 +315,7 @@ public final class CheckpointStore {
                 if (expected != null && target.version() != Math.incrementExact(expected.version())) {
                     throw new SnapshotException(next.header(), "Stale checkpoint writer");
                 }
-                replace(inbox, change, next);
+                replace(inbox, change, next, bytes);
             }
             return target;
         });
@@ -336,8 +341,66 @@ public final class CheckpointStore {
         return wait != null && !table.get(wait).isPending() || !match.equals(ManagedTransition.nextMatch(table));
     }
 
-    private void replace(Inbox inbox, Prepared change, ResumableState next) throws IOException {
-        var bytes = protobuf ? next.toProtoBytes() : next.toJson().getBytes(StandardCharsets.UTF_8);
+    static final int VALUE_DEPTH = 96;
+
+    // Parents are created after their children. Walk backwards so each value
+    // reserves space for the deepest pending product in which it can appear.
+    static Map<String, Integer> joinDepths(ResumableState state) {
+        if (state.header().getLifecycle().equals("CANCELED")) return Map.of();
+        var depths = new HashMap<String, Integer>();
+        var parents = state.getAwaitableTable().getAll().values().stream()
+                .filter(h -> h.isPending() && !h.operation().children().isEmpty())
+                .sorted(Comparator.comparingLong(AwaitableHandle::sequence).reversed()).toList();
+        for (var parent : parents) {
+            var op = parent.operation();
+            int depth = depths.getOrDefault(parent.getId(), 0) + (op.kind() == Operation.Kind.AND ? 2 : 0);
+            for (var id : op.children()) depths.merge(id, depth, Math::max);
+        }
+        return depths;
+    }
+
+    static boolean fitsJoin(LocalValue value, int depth) {
+        if (depth == 0) return true;
+        if (depth > VALUE_DEPTH) return false;
+        var input = value.toByteString().newCodedInput();
+        input.setRecursionLimit(VALUE_DEPTH - depth);
+        try {
+            LocalValue.parseFrom(input);
+            return true;
+        } catch (IOException tooDeep) {
+            return false;
+        }
+    }
+
+    static final class Unpersistable extends IOException {
+        Unpersistable(InvalidProtocolBufferException cause) {
+            super("The generated checkpoint exceeds the protobuf nesting limit", cause);
+        }
+    }
+
+    private byte[] checkpointBytes(ResumableState next) throws Unpersistable {
+        if (!protobuf) return next.toJson().getBytes(StandardCharsets.UTF_8);
+        var bytes = next.toProtoBytes();
+        try {
+            // Guest expressions can wrap a valid input. Test the actual bytes with the
+            // restore parser before preparing the journal or publishing any commands.
+            var parsed = ResumableStateProto.parseFrom(bytes);
+            // A continuation can create a join around an already accepted value.
+            // Check it before publishing any work needed to complete that join.
+            for (var entry : joinDepths(next).entrySet()) {
+                var handle = parsed.getAwaitablesOrThrow(entry.getKey());
+                if (entry.getValue() > VALUE_DEPTH || (handle.getStatus().equals("RESOLVED")
+                        && !fitsJoin(handle.getResult(), entry.getValue()))) {
+                    throw new InvalidProtocolBufferException("Pending product exceeds nesting limit");
+                }
+            }
+        } catch (InvalidProtocolBufferException invalid) {
+            throw new Unpersistable(invalid);
+        }
+        return bytes;
+    }
+
+    private void replace(Inbox inbox, Prepared change, ResumableState next, byte[] bytes) throws IOException {
         var finalized = inbox.toBuilder().setPrevious(finish(inbox, change)).build();
         verifyCommands(finalized.getPrevious(), next);
         persist(inbox.toBuilder().setPrepared(change).build(), "prepare");
@@ -360,7 +423,7 @@ public final class CheckpointStore {
             if (existing != null) require(existing.equals(empty));
             var copy = Prepared.newBuilder().setAction(Prepared.Action.COPY).setTarget(position(expected))
                     .setImported(source.inbox().getPrevious()).build();
-            destination.replace(empty, copy, source.saved().state());
+            destination.replace(empty, copy, source.saved().state(), destination.checkpointBytes(source.saved().state()));
             return null;
         });
     }

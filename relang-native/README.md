@@ -151,6 +151,14 @@ outcome requires evidence before the deadline can settle it.
 Other timers can still win a pending race while that attempt is uncertain.
 Keep scheduling the reported wake-up during reconciliation.
 
+A managed success value can nest up to 96 protobuf messages (48 lists around
+a scalar). Each pending join on the reply path reserves two additional
+messages for its product, including after a successful owner returns.
+Deeper replies return −2 before admission. If guest code wraps a
+valid value into an unreadable checkpoint, the runner returns −6 before
+replacing the checkpoint with that result. Inspect status for a retained
+receipt and recovery action. No speculative commands are published.
+
 If `start` returns −6, copy the script diagnostic from `relang_runner_last_error`
 before calling `status`, which replaces it. If status returns −4 with “No execution”,
 the failed start saved no execution and issued no work. Report the original
