@@ -39,7 +39,7 @@ Test strict division, remainder and time bounds, unexecuted branches, inline cal
 
 ## Numeric casts in 023
 
-2026-12-29 · Accepted by delegation subject to [023 recovery checks](../versions/023-numeric-casts/verification.md).
+2026-12-29 · Accepted by delegation after [023 recovery checks](../versions/023-numeric-casts/verification.md).
 Under [§4.7 at 3195b86](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions),
 extend the initial code set with `INVALID_NUMERIC_CAST` for a reached strict conversion
 from a fractional or nonfinite Float to Int. Record the two UTF-16 units of `as`.

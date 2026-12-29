@@ -4,4 +4,4 @@
 - [x] Check finiteness and integrality without narrowing through a machine integer. Test optional input, unary and cast precedence, repeated casts and single evaluation of a suspending operand.
 - [x] Preserve the exact Int, original Float and a completed rounded conversion together across a fresh-process restore. Test both sides of ±2⁶³, the largest finite binary64 value, ties around 2⁵³ and both signs of 2¹⁰²⁴. Reuse the versioned integer format from 013. Check a magnitude breach under `as? Int` produces a host diagnostic.
 - [x] Run `FloatPrimitiveTest` and the new focused tests as part of `verifyFast`.
-- [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+- [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
