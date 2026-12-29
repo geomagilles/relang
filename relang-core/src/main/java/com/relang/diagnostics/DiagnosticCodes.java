@@ -46,6 +46,8 @@ public final class DiagnosticCodes {
     public static final DiagnosticCode TYPE_NEVER_REASSIGNED = new DiagnosticCode("RL2027", DiagnosticCategory.TYPE, "Mutable binding never reassigned");
     public static final DiagnosticCode TYPE_INCOMPLETE_MATCH = new DiagnosticCode("RL2028", DiagnosticCategory.TYPE, "Incomplete match");
 
+    public static final DiagnosticCode TYPE_CATCH_ALL_BINDING = new DiagnosticCode("RL2029", DiagnosticCategory.TYPE, "Catch-all binding before later arms");
+
     // RL3xxx: runtime diagnostics
     public static final DiagnosticCode RUNTIME_GENERIC = new DiagnosticCode("RL3000", DiagnosticCategory.RUNTIME, "Runtime error");
     public static final DiagnosticCode RUNTIME_INVALID_OPERATION = new DiagnosticCode("RL3001", DiagnosticCategory.RUNTIME, "Invalid runtime operation");
@@ -91,6 +93,7 @@ public final class DiagnosticCodes {
             TYPE_IMMUTABLE_BINDING,
             TYPE_NEVER_REASSIGNED,
             TYPE_INCOMPLETE_MATCH,
+            TYPE_CATCH_ALL_BINDING,
             RUNTIME_GENERIC,
             RUNTIME_INVALID_OPERATION,
             RUNTIME_UNKNOWN_FUNCTION,

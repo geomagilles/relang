@@ -279,6 +279,12 @@ class ReLangLspSessionTest {
             assertEquals("match rejection: Declined", pattern.getAsJsonObject("contents").get("value").getAsString());
             assertEquals("let reason: String", hover(match.indexOf("reason }")).getAsJsonObject()
                     .getAsJsonObject("contents").get("value").getAsString());
+            change(73, "match 2 { n -> n, _ -> 0 }");
+            var catchAll = diagnostics(73).getFirst();
+            assertEquals("RL2029", catchAll.get("code").getAsString());
+            assertEquals(2, catchAll.get("severity").getAsInt());
+            assertEquals(range(0, 10, 1), catchAll.get("range"));
+            assertTrue(actions(catchAll).isEmpty());
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());

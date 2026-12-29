@@ -39,3 +39,22 @@ Use the link target for symlinks. Local macOS arm64, JDK 21 and GraalVM 25.
   checks, 1,870 core, 526 runner, 57 LSP and 112 documentation tests.
   No JUnit skips in those suites. Full checks follow PR review. The maintainer
   scheduled native qualification once at 025. See its plan for registered cases.
+
+## 2026-12-29 · PR #81
+
+Over `0bd2db7`, 931 inputs, SHA-256
+`10050992e25323a4c88cd0cd6d0c1282128da10f0c6c22b9e7e1481796109c53` before and after.
+`./gradlew --continue :relang-runner:installDist :relang-core:test --tests '*.ExhaustiveMatch*' --tests '*.TypeAlgebraTest' --tests '*.StatementBoundaryTypingTest' :relang-lsp:test :relang-docs:checkExamples` passed with 68 focused core,
+57 LSP and 112 documentation tests, no skips. Five installed CLI probes passed.
+
+- The only surviving path retains narrow types after early exits, including
+  nested blocks and Boolean guards. A write invalidates the previous fact.
+  The Failure guard followed by addition returns 5.
+- A wider target preserves the intersection with the known subject. The
+  Approved or Other example passes its argument check and returns 1.
+- Reject ambiguous narrower list or handle payload tests with RL2015.
+  Test a list union, sealed members and a list inside a handle.
+- An untyped binding still accepts every value. Warn with RL2029 when
+  later arms are hidden. The editor highlights the binding without an edit.
+  A subjectless true condition still requires its final wildcard.
+- Both inventories distinguish JVM evidence from pending native qualification.

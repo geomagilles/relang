@@ -22,6 +22,30 @@ class ExhaustiveMatchTypeTest {
             type Choice = Alias | Decision
             """;
 
+    @Test
+    void partialPayloadTestsCannotDistinguishEmptyOrPendingValues() {
+        rejects("RL2015", "fn f(xs: [Int | String]) = match xs { is [Int] -> 1, _ -> 0 }");
+        rejects("RL2015", DECLARATIONS + "fn f(xs: [Decision]) = xs is [Approved]");
+        rejects("RL2015", "fn f(h: *(Int | String)) = h is *Int");
+        rejects("RL2015", "fn f(h: *[Int | String]) = h is *[Int | Bool]");
+        rejects("RL2015", "fn f(xs: [Int | String]) = xs is [Int | Bool]");
+        check("fn f(xs: [Int]) = xs is [Int | String]");
+        check("fn f(xs: [String]) = xs is [Int]");
+    }
+
+    @Test
+    void earlyCatchAllIsLegalButWarnsWhenItHidesArms() {
+        var warnings = check(DECLARATIONS +
+                "fn f(d: Decision) = match d { Approved -> 1, Declined -> 0 }").warnings();
+        assertEquals(1, warnings.size());
+        var warning = warnings.getFirst();
+        assertEquals("RL2029", warning.code().value());
+        assertTrue(warning.help().contains("is Approved"));
+        assertTrue(warning.fixes().isEmpty());
+        assertTrue(check("match 2 { 1 -> 0, n -> n }").warnings().isEmpty());
+        assertTrue(check("match { true -> 1, _ -> 0 }").warnings().isEmpty());
+    }
+
     private static CheckedSource check(String source) {
         return ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", source, "match.re").build());
     }
@@ -89,6 +113,121 @@ class ExhaustiveMatchTypeTest {
                 "fn f(x: Decision) { match x { is Declined -> x.reason, _ -> unit }; x.reason }"));
         assertThrows(ReLangTypeCheckException.class, () -> check(DECLARATIONS +
                 "fn f(x: Decision) { var y = x; if y is Declined { y = Approved(\"a\"); y.reason } }"));
+    }
+
+    @Test
+    void theOnlyContinuingBranchDeterminesTheRestOfTheBlock() {
+        check(DECLARATIONS + """
+                fn value(r: !Int): Int { if (r is Failure) { return 0 }
+                    r + 1 }
+                fn review(x: Decision): String {
+                    if x is Declined { return x.reason }
+                    x.reviewer
+                }
+                fn negated(x: Decision): String {
+                    if x is not Alias { return x.reviewer }
+                    x.reason
+                }
+                fn left(x: Decision): String {
+                    if x is Declined {} else { return "other" }
+                    x.reason
+                }
+                fn right(x: Decision): String {
+                    if x is Declined { return x.reason } else {}
+                    x.reviewer
+                }
+                fn exitingWrite(v: Decision): String {
+                    var x: Decision = v
+                    if x is Declined { x = Approved("new"); return "stop" }
+                    x.reviewer
+                }
+                value(4)
+                """);
+        var prefix = DECLARATIONS + "fn f(v: Decision): String { var x: Decision = v; ";
+        rejects("RL2010", prefix + "if x is Declined { return x.reason } else { x = Declined(\"x\") }; x.reviewer }");
+        rejects("RL2010", prefix + "if x is not Declined { return x.reviewer }; x = Approved(\"x\"); x.reason }");
+        rejects("RL2010", prefix + "if x is Declined {} else {}; x.reason }");
+    }
+
+    @Test
+    void nestedGuardsOnlyRefineOuterBindingsThatSurviveTheJoin() {
+        check("""
+                fn f(r: Int | Failure, flag: Bool): Int {
+                    if flag { if r is Failure { return 0 } } else { return 0 }
+                    r + 1
+                }
+                """);
+        rejects("RL2006", """
+                fn f(r: !Int, flag: Bool): Int {
+                    if flag {
+                        let r: !Int = 4
+                        if r is Failure { return 0 }
+                    } else { return 0 }
+                    r + 1
+                }
+                """);
+        rejects("RL2010", DECLARATIONS + """
+                fn f(v: Decision, flag: Bool): String {
+                    var x: Decision = v
+                    if flag {
+                        if x is Approved { return "" }
+                        x = Approved("new")
+                    } else { return "" }
+                    x.reason
+                }
+                """);
+        check(DECLARATIONS + """
+                fn f(v: Decision, flag: Bool): String {
+                    var x: Decision = v
+                    if flag {
+                        x = v
+                        if x is Approved { return "" }
+                    } else { return "" }
+                    x.reason
+                }
+                """);
+    }
+
+    @Test
+    void booleanPathsCarryOnlyFactsThatAreStillTrue() {
+        check(DECLARATIONS + """
+                fn both(x: Decision, flag: Bool): String = if x is Alias and flag { x.reason } else { "" }
+                fn opposite(x: Decision): String = if not (x is Declined) { x.reviewer } else { x.reason }
+                fn chained(x: Decision, flag: Bool): Bool = x is Declined and flag and x.reason == "r"
+                fn either(x: Decision, flag: Bool): String {
+                    if x is Approved or flag { return "" }
+                    x.reason
+                }
+                fn guard(x: Decision, flag: Bool): String {
+                    if not (x is Declined and flag) { return "" }
+                    x.reason
+                }
+                """);
+        var prefix = DECLARATIONS + "fn f(v: Decision, flag: Bool): String { var x: Decision = v; ";
+        rejects("RL2010", prefix + "if x is Declined or flag { x.reason } else { \"\" } }");
+        rejects("RL2010", prefix + "if x is Approved and flag { return \"\" }; x.reason }");
+        rejects("RL2010", prefix + "if x is Declined and (if flag { x = Approved(\"a\"); true } else { true }) "
+                + "{ x.reason } else { \"\" } }");
+        rejects("RL2010", prefix + "if x is Approved or (if flag { x = Approved(\"a\"); false } else { false }) "
+                + "{ return \"\" }; x.reason }");
+    }
+
+    @Test
+    void testsIntersectRatherThanReplaceTheInputAlternatives() {
+        check(DECLARATIONS + """
+                type Other { n: Int }
+                fn g(x: Approved | Other): Int = 1
+                fn viaCall(x: Approved | Other): Int = match x { is Decision -> g(x), is Other -> 2 }
+                fn viaField(x: Approved | Other): String = match x { is Choice -> x.reviewer, is Other -> "" }
+                fn wider(x: Int?): Int = if x is (Int | String) { x + 1 } else { 0 }
+                fn narrower(x: Decision): String = if x is (Approved | Other) { x.reviewer } else { x.reason }
+                fn row(x: (Int | String) & Bool): Int {
+                    if x is (Int & (Bool | String)) { let (n & flag) = x; n + 1 } else { 0 }
+                }
+                viaCall(Approved("a"))
+                """);
+        rejects("RL2010", DECLARATIONS + "type Other {} fn f(x: Approved | Other): String = "
+                + "if x is Decision { x.reason } else { \"\" }");
     }
 
     @Test

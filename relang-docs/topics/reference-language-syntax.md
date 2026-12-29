@@ -785,7 +785,9 @@ sum
 
 A `match` evaluates its subject once and takes the first matching arm.
 Use literals, `none`, type tests or bindings. A final `_` accepts anything
-left over. An empty arm body `{}` yields `unit`.
+left over. A bare name binds any value, even if the name also denotes a type.
+Use `is Approved` to test a variant. A bare `Approved` hides every following
+arm and triggers warning `RL2029`. An empty arm body `{}` yields `unit`.
 
 The compiler reports `RL2028` if an alternative is missing. Cover all members
 of a sealed family, including any you add later. A family arm covers its
@@ -801,7 +803,8 @@ match count { 1 -> "single", _ -> "multiple" }
 Group a type test before another test or comparison, as in `(value is Int) == true`.
 The compiler rejects tests that would need to distinguish `[Int]` from `[String]`
 in a union by inspecting an empty list. The same restriction applies to pending
-handles such as `*Int | *String`. Use distinct named records to tell the cases apart.
+handles such as `*Int | *String`. Testing a narrower payload, for example
+`xs is [Int]` for `xs: [Int | String]`, also fails with `RL2015`. Use distinct named records to tell the cases apart.
 
 Use `is` and `is not` to test a value. In a match on a named subject,
 `is Declined` makes its fields available inside that arm.
