@@ -1266,7 +1266,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     public ReLangType visitExprNegate(ReLangParser.ExprNegateContext ctx) {
         var operand = visit(ctx.expr());
         if ("-?".equals(ctx.start.getText())) {
-            if (nonCompleting.contains(ctx.expr())) return ReLangType.UnknownType.INSTANCE;
+            if (invalid.contains(ctx.expr()) || nonCompleting.contains(ctx.expr())) return ReLangType.UnknownType.INSTANCE;
             var choices = NEGATABLE.stream().filter(base -> operand.isAssignableTo(optional(base))).toList();
             if (choices.size() == 1) return optional(choices.getFirst());
             if (!choices.isEmpty() && hasUnknownValue(operand)) return optional(new ReLangType.UnknownType(choices));
@@ -1302,6 +1302,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
         if (nonCompleting.contains(ctx.right)) return ReLangType.UnknownType.INSTANCE;
         var op = ctx.op.getText();
+        if (op.endsWith("?") && (invalid.contains(ctx.left) || invalid.contains(ctx.right))) {
+            return ReLangType.UnknownType.INSTANCE;
+        }
         if (leftType instanceof ReLangType.UnknownType || rightType instanceof ReLangType.UnknownType) {
             if (op.endsWith("?")) return checkArithmetic(op, leftType, rightType, ctx);
             return ReLangType.UnknownType.INSTANCE;

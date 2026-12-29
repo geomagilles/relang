@@ -50,3 +50,17 @@ and moved the 014 count example into SCRIPTING.md. On the combined tree
 `37faa65edab29fb8d3aca664d225942dae58f68689522513e7a44cbcdc759ad8`),
 `./gradlew --continue :relang-docs:test` passed all 88 tests without skips.
 Review and final checks of the combined revision remain pending.
+
+## 2026-12-29 · Review of 7bb7bbf after integrating 1528dea
+
+The focused command above exposed seven failures for static and dynamic
+reassignments, including lists, and redundant diagnostics after an unresolved
+operand. Bounded destinations now use the existing union encoding when
+emitting guards. An invalid operand preserves the primary diagnostic.
+
+On `1528dea` plus fixes (838 input digest
+`0eee5412a15d0607ac084e0b30381670a1616d7c23d23dbebbd557ad34e41b38`),
+`./gradlew --continue :relang-core:test :relang-lsp:test :relang-compiler:test`
+passed 1,730 core, 48 LSP and 18 compiler tests with no skips. Both
+independent follow-up reviews cleared the fixes. Hosted review and final
+verification remain pending.

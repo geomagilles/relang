@@ -38,7 +38,9 @@ public sealed interface ReLangType
     default boolean isAssignableTo(ReLangType target, java.util.function.BiPredicate<String, String> variantOf) {
         if (this.equals(target)) return true;
         if (this instanceof ListType a && target instanceof ListType b) return a.element().isAssignableTo(b.element(), variantOf);
-        if (target instanceof UnknownType) return true;
+        if (target instanceof UnknownType(var candidates)) {
+            return candidates.isEmpty() || isAssignableTo(new UnionType(candidates), variantOf);
+        }
         if (this instanceof UnknownType(var candidates)) {
             return candidates.isEmpty() || candidates.stream().anyMatch(t -> t.isAssignableTo(target, variantOf));
         }
@@ -226,7 +228,7 @@ public sealed interface ReLangType
     }
 
     /** Candidate types constrain deferred arithmetic during checking. The emitted guards
-     * enforce the selected types, so the wire representation remains Unknown. */
+     * enforce bounded choices as a union and leave unrestricted replies unknown. */
     record UnknownType(java.util.List<ReLangType> candidates) implements ReLangType {
         public UnknownType() { this(java.util.List.of()); }
         public UnknownType { candidates = java.util.List.copyOf(candidates); }

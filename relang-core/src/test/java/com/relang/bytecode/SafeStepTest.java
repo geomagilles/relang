@@ -15,6 +15,31 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SafeStepTest {
     @ParameterizedTest
+    @ValueSource(strings = {"var r = x *? 3; r = \"text\";", "var r = x *? 3; r = 1.5;",
+            "var r = [x *? 3]; r = [\"text\"];", "var r = x *? 3; r = now() +? x;"})
+    void deferredAssignmentsRejectIncompatibleValues(String body) {
+        var error = assertThrows(com.relang.parser.ReLangTypeCheckException.class, () ->
+                StepProgram.compile("let x = await dispatch(\"r\", 2); " + body + " r"));
+        assertTrue(error.getMessage().contains("RL2001"), error.getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"var r = x *? 3; r = y;", "var r = [x *? 3]; r = [y];"})
+    void deferredAssignmentsCheckUnknownReplies(String body) throws IOException {
+        var bytes = StepProgram.compile("let x = await dispatch(\"r\", 2); let y = await dispatch(\"s\", 1); " + body + " r");
+        var program = StepProgram.load(bytes);
+        var first = program.step(StepRequest.newBuilder().setStart("safe").build());
+        var cmd = first.getCommands(0);
+        var second = program.step(StepProtocol.request(first.getState(), new Completion(cmd.getOperationId(), cmd.getArgument()), 1));
+        var next = second.getCommands(0);
+        var wrong = new Completion(next.getOperationId(), next.getArgument().toBuilder().setStringValue("wrong").build());
+        var failure = assertThrows(StepException.class, () -> program.step(StepProtocol.request(second.getState(), wrong, 2)));
+        assertEquals(StepException.Kind.PROGRAM_FAILED, failure.kind());
+        var ok = new Completion(next.getOperationId(), next.getArgument());
+        assertTrue(program.step(StepProtocol.request(second.getState(), ok, 2)).getState().hasResult());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"-? (await dispatch(\"r\", 2))", "-? h.data()"})
     void dynamicNegationIsAlwaysOptional(String expr) {
         var prefix = "let h = dispatch(\"r\", 2); ";
@@ -27,7 +52,7 @@ class SafeStepTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "let r = x *? 3; r +? 1|7", "let r: Int? = x *? 3; r|6",
+            "var r = x *? 3; r = 1; r|1", "let r = x *? 3; r +? 1|7", "let r: Int? = x *? 3; r|6",
             "let t: Int? = x +? x; t|4", "let t: Int? = -? x; t|-2"
     })
     void dynamicArithmeticChecksDeferredTypes(String use, long expected) throws IOException {
@@ -37,6 +62,7 @@ class SafeStepTest {
         var answer = new Completion(cmd.getOperationId(), cmd.getArgument());
         var result = program.step(StepProtocol.request(first.getState(), answer, 10));
         assertEquals(expected, result.getState().getResult().getLongValue());
+        if (use.startsWith("var")) return;
         var wrong = new Completion(cmd.getOperationId(), cmd.getArgument().toBuilder()
                 .setDurationMillis(2).build());
         var failure = assertThrows(StepException.class, () -> program.step(StepProtocol.request(first.getState(), wrong, 10)));

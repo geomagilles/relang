@@ -196,7 +196,9 @@ final class BytecodeLowering {
     }
 
     private void storeBinding(Slot binding, Slot value, ExprContext expr) {
-        if (needsCheck(binding.type(), value)) emitCheck(binding, value, expr);
+        // An inferred variable may have deferred but bounded alternatives.
+        // On reassignment a new reply still has to fit those alternatives.
+        if (hasUnknownValue(value.type()) && !binding.type().equals(value.type())) emitCheck(binding, value, expr);
         else body.add(new Copy(binding, value));
     }
 

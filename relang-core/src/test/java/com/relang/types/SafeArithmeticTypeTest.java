@@ -33,6 +33,15 @@ class SafeArithmeticTypeTest {
     }
 
     @Test
+    void invalidOperandsDoNotCascade() {
+        for (var code : List.of("(-? missing) + 1", "let r = -? missing; r + 1",
+                "if (-? missing) { 1 } else { 2 }", "(missing *? 3) + 1", "(3 *? missing) + 1")) {
+            var errors = assertThrows(ReLangTypeCheckException.class, () -> check(code)).getErrors();
+            assertEquals(List.of("RL2002"), errors.stream().map(TypeError::code).toList(), code);
+        }
+    }
+
+    @Test
     void numericOperatorsRequireOneUnderlyingTypeEvenForAbsentValues() {
         var absent = "let i: Int? = none; let f: Float? = none; ";
         for (var op : List.of("+?", "-?", "*?", "/?", "%?")) {
