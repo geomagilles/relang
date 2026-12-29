@@ -6,9 +6,8 @@ ReLang is an experimental programming language for durable execution.
 When a function has to wait, the process can exit. Another process can
 pick up the same call, including its local values and the work left to do.
 
-[Try it](#quick-start) · [Examples](examples/) · [Documentation](#documentation) · [Roadmap](development/ROADMAP.md)
+[Try it](#quick-start) · [Examples](examples/) · [Documentation](#documentation) · [Roadmap](development/ROADMAP.md) · [Run verification](CONTRIBUTING.md#github-actions)
 
-[![CI](https://github.com/geomagilles/relang/actions/workflows/ci.yml/badge.svg?branch=specs)](https://github.com/geomagilles/relang/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-6456da)](LICENSE)
 
 ```relang
