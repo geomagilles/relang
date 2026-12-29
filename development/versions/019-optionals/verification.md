@@ -64,3 +64,20 @@ and 115 documentation tests, no failures or skips in these suites.
   failed validation after a break bypassed the condition. Both now resume with
   result 7. The checker rejects an unguarded addition and returning the absent
   local as Int while retaining the proof for an unrelated binding.
+
+## 2026-12-30 · Full verification
+
+Reviewed revision `0ea299012ee4af378bde71a4972337dd50fae195`, macOS arm64,
+JDK 21, GraalVM 25 on PATH. The preceding 948-input digest matched before and
+after verification. The closing commit changes development records only.
+
+- `./gradlew --continue verifyAll` passed in 10m09s. Gradle executed 34 tasks
+  and reused 59. Both unpacked and installed VS Code hosts exited 0.
+  IntelliJ packaging, TextMate, examples and Writerside passed. Gradle skipped
+  the conditional Kotlin configuration check and searchable-options tasks.
+- The six build/test-results/test suites reported 1,923 core, 529 runner,
+  18 compiler, 58 LSP, 23 IntelliJ and 115 documentation tests. No JUnit
+  failures or skips. All 197 JVM conformance cases, 13 adapter checks, 43 Python
+  unit tests, both structure audits and 22 audit and workflow tests passed.
+- Native qualification remains scheduled for 025 by maintainer request.
+  No native run, release, migration or automatic hosted CI was attempted.
