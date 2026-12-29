@@ -58,3 +58,31 @@ the managed C interface. No release qualification or Python SDK testing in this 
   The same 773 inputs retained digest
   `058a36564308ce02f7ead53c52f14197e8f3194e31bcc3dd98769f9d04f79918`.
   Native requalification after the race fix, full checks and hosted review remain pending.
+
+## 2026-12-29 · Final candidate
+
+Same macOS arm64 toolchain. Hosted verification passed for `217a01d`.
+The follow-up review confirmed all three fixes and requested guidance for
+a failed start. The native guide and RFC now explain when to copy the
+diagnostic. The existing `guestFailureBeforeFirstCheckpointLeavesNoExecution`
+test covers −6, the original diagnostic, −4 on status and removal of the inbox.
+
+- `./gradlew --continue verifyNative` on `217a01d` passed in 10m58s, 25 tasks
+  executed and 32 reused. Input digest unchanged from the preceding fast run.
+  Compiled programs 13, interpreter 22, runner 15. Native conformance 155/155.
+  Both queued orders returned 705 with three unique keys. All 32 forced exit
+  checks passed along with C ABI, recovery, scheduling and reference runner tests.
+  Production `relang-native/build/native/stepLibrary/librelang.dylib` measured
+  27,292,368 bytes with only system dependencies per `otool -L`.
+- `./gradlew --continue verifyAll` on `217a01d` plus the two documentation edits
+  passed in 2m19s, 19 tasks executed and 73 reused. Before and after, 773 inputs
+  outside development and specs had digest
+  `bc5337fc11a3b7a03893c97982491cbe534f53f2ca1933d3493539aeda5ac8a0`.
+  Only the native README changed in this digest. Sources, fixtures, build files,
+  toolchain, environment and native artifacts match the native run.
+  Core 1573, runner 391, compiler 18, LSP 48, IntelliJ 16 and docs 75.
+  JVM conformance 155/155. VS Code and Writerside checks completed.
+  Gradle skipped the IntelliJ Kotlin configuration diagnostic and three searchable
+  options tasks. No JUnit skips, errors or failures in either suite.
+- Scope and platform limits from the initial run still apply. No release suite.
+  Subsequent tracker edits do not change the tested inputs.

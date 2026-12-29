@@ -149,6 +149,11 @@ outcome requires evidence before the deadline can settle it.
 Other timers can still win a pending race while that attempt is uncertain.
 Keep scheduling the reported wake-up during reconciliation.
 
+If `start` returns −6, copy the script diagnostic from `relang_runner_last_error`
+before calling `status`, which replaces it. If status returns −4 with “No execution”,
+the failed start saved no execution and issued no work. Report the original
+script error to the caller. Do not retry the same script unchanged.
+
 After an interruption or error −6 (guest execution failed), check status.
 A receipt may already have committed. Never repeat an external action on
 the strength of an error code. Use the optional `recovery` field first.

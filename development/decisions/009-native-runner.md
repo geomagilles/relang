@@ -1,6 +1,6 @@
 # 009 — One native library with independent step and managed APIs
 
-**2026-12-29 · Approved subject to native and crash verification · 064 and 065**
+**2026-12-29 · Accepted after [native and crash verification](../versions/064-native-runner/verification.md) · 064 and 065**
 
 Amend only the native library edge of [008](008-unified-execution.md#module-boundary) after 063 and 066. Preserve the [snapshot policy](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md) and v0.1 [§§3.4–3.5 and 9.1–9.2 at 3195b86](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#34-code-and-snapshot-compatibility). No change to contracts 08 and 10, saved formats or compiled tags. Keep two separate Gradle modules and independently usable entry points. Measure the library size and record it with the qualification results.
 
@@ -8,7 +8,7 @@ Amend only the native library edge of [008](008-unified-execution.md#module-boun
 
 Link librelang to core and runner. Runner depends on core. Core and its tests remain independent of runner. Preserve ABI 1 for step callers using matching compiled modules without any journal. Managed callers supply source, bindings and a checkpoint location. The native runner validates the build and owns admission, clocks, scheduling, persistence and recovery. C and Python perform external actions. An additional library would duplicate runtime packaging and isolate management. A host-side journal would duplicate recovery semantics across languages.
 
-## Proposed C contract
+## C contract
 
 Use one isolate and its attached platform thread. Each handle table has a separate numeric range and starts at a random 62-bit offset per isolate. This protects against accidental mix-ups, with a residual collision risk across isolates. Handles do not establish caller authorization. The caller must pass a valid GraalVM thread pointer and valid memory ranges. Never retain caller memory. Check the existing ABI and language identity plus a separate relang_runner_abi_version of 1 before opening. Reject missing capabilities before effects.
 
@@ -43,3 +43,8 @@ Use START for an interrupted start, RESUME for an admitted event or ready
 continuation, CANCEL for a parked input that ABI 1 cannot correct. After −6
 inspect status because the receipt may have committed even if guest code failed.
 This diagnostic does not allocate a panic record or change the journal.
+
+If `start` returns −6, copy the script diagnostic from `relang_runner_last_error`
+before calling `status`, which replaces it. If status returns −4 with “No execution”,
+the failed start saved no execution and issued no work. Report the original
+script error to the caller. Do not retry the same script unchanged.

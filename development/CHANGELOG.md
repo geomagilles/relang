@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### 2026-12-29 — 064 Core and runner in one librelang
+
+- Embed the file-backed runner through its own C API alongside direct step ABI 1.
+  Core and runner remain separate modules. Both use the same execution engine.
+- Poll for newly authorized work, reconcile uncertain attempts and use
+  `nextWakeAt` and `recovery` to schedule the next call. Reading the result
+  again never repeats a command.
+- Managed ABI 1 accepts scripts and excludes signal ingress and named entry points.
+  Existing saved formats and runtime tags are unchanged.
+- [Native API](../relang-native/README.md) · [RFC 009](decisions/009-native-runner.md) · [Verification](versions/064-native-runner/verification.md)
+
 ### 2026-12-29 — 066 Remove manual checkpoints and handle helpers
 
 - Remove the `checkpoint` statement and the built-ins `resolved(value)` and
