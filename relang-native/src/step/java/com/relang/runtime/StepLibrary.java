@@ -122,7 +122,8 @@ public final class StepLibrary {
         try {
             var module = lookup(handle);
             if (module == null) {
-                failed(new IllegalArgumentException("Unknown module handle"));
+                failed(new IllegalArgumentException(NativeHandles.ownsThread()
+                        ? "Unknown module handle" : "Wrong isolate owner thread"));
                 return -1;
             }
             int limit = validateOnly ? StepProgram.MAX_STATE_BYTES : StepProgram.MAX_REQUEST_BYTES;

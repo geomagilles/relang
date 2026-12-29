@@ -24,7 +24,7 @@ Run JVM and standalone C traces against the packaged library, including both rep
 
 ## Managed ABI 1 fields
 
-The library exports relang_runner_abi_version(thread) returning int 1, relang_runner_open(thread, bytes, length) returning a positive int64 handle or a negative error, relang_runner_call(thread, handle, bytes, length), relang_runner_result(thread, handle, output, capacity), relang_runner_close(thread, handle) and relang_runner_last_error(thread, output, capacity). All except open return int. Errors are -1 handle, -2 invalid input, -3 incompatible, -4 conflict, -5 storage or indeterminate commit, -6 guest failure. Limit each input to 16 MiB. Managed handles use a separate numeric range from step handles. Each isolate has one owner thread.
+The library exports relang_runner_abi_version(thread) returning int 1 on the owner thread (−1 otherwise), relang_runner_open(thread, bytes, length) returning a positive int64 handle or a negative error, relang_runner_call(thread, handle, bytes, length), relang_runner_result(thread, handle, output, capacity), relang_runner_close(thread, handle) and relang_runner_last_error(thread, output, capacity). All except open return int. Errors are -1 handle, -2 invalid input, -3 incompatible, -4 conflict, -5 storage or indeterminate commit, -6 guest failure. Limit each input to 16 MiB. Managed handles use a separate numeric range from step handles. The first ABI check or handle operation claims the isolate owner thread for both APIs.
 
 Open accepts exactly {"abi":1,"semantics":"<relang_runtime_semantics>","source":"<script>","bindings":"<binding identity>","path":"<protobuf checkpoint path>"}. Supply script source. Compiled modules use the step API and named starts remain on the JVM. Reject receive expressions before actions because ABI 1 has no signal delivery call. Opening validates the script and any existing store. The host checks both exported ABI versions and runtime version before use.
 
@@ -34,3 +34,12 @@ Call uses {"op":"start"} or {"op":"status"} without other fields. All other call
 - success, failure and reconcile require "operationId", "attemptId", "commandKey" and nonempty "evidence". Success requires "value" (base64 LocalValue protobuf). Failure requires "message" (string). Reconcile either reports an observed receipt via success or failure, or uses op reconcile with "noEffect":true and "fenced":true to invalidate the attempt. The caller must fence any delayed send before asserting absence of effect.
 
 Return a JSON object with executionId, revision, createdAt (decimal milliseconds string), lifecycle (uppercase), requests (array) and, when available, result (base64 LocalValue). Each outstanding request includes operationId, commandKey, name, argument (base64 LocalValue), deadline (decimal milliseconds string), and attemptId only if uncertain. Poll additionally returns work with the same fields including attemptId only for a newly committed attempt. Never execute requests from status. After process loss, inspect status and reconcile uncertain work. An identical confirmation at the current revision acknowledges the original receipt without running guest code again. A result read never repeats a call. A new call on that handle clears the prior result, even if the request fails.
+
+When present, `nextWakeAt` is the earliest eligible UTC deadline as a decimal
+millisecond string. Schedule one resume then refresh status. Exclude uncertain
+attempts. A successful owner may still have work with a deadline. An optional
+`recovery` value takes priority over polling and suppresses this deadline.
+Use START for an interrupted start, RESUME for an admitted event or ready
+continuation, CANCEL for a parked input that ABI 1 cannot correct. After −6
+inspect status because the receipt may have committed even if guest code failed.
+This diagnostic does not allocate a panic record or change the journal.

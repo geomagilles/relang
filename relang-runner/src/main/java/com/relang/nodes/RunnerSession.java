@@ -98,6 +98,16 @@ public final class RunnerSession {
         var current = view.loaded();
         if (input.op().equals("status")) return describe(view, null);
 
+        if (input.op().equals("resume") || input.op().equals("poll")) {
+            var action = recovery(view);
+            if ("CANCEL".equals(action)) {
+                throw conflict("Input is parked. Cancel the execution. ABI 1 cannot correct a parked input");
+            }
+            if (input.op().equals("poll") && "RESUME".equals(action)) {
+                throw conflict("Resume the admitted event or ready continuation before polling, or cancel");
+            }
+        }
+
         Loaded result;
         String work = null;
         Event event = input.event();
@@ -113,10 +123,9 @@ public final class RunnerSession {
             case "cancel" -> result = worker.submit(current, event);
             case "poll" -> {
                 var handle = request(view, input.operation());
-                if (view.pending() != null || !handle.isPending() || handle.operation().uncertain() || handle.cancellationRequested()) {
-                    throw conflict("Request unavailable. Resume or reconcile before polling");
-                }
-                result = worker.beginDispatch(current, input.operation());
+                if (!handle.isPending() || handle.cancellationRequested()) throw conflict("Request unavailable");
+                if (handle.operation().uncertain()) throw conflict("Reconcile the uncertain attempt before polling");
+                result = worker.beginPoll(current, input.operation());
                 work = input.operation();
             }
             case "success", "failure", "reconcile" -> {
@@ -154,10 +163,24 @@ public final class RunnerSession {
         return handle;
     }
 
+    private static String recovery(View view) {
+        var pending = view.pending();
+        if (pending != null) {
+            if (pending.parked()) return "CANCEL";
+            return view.loaded() == null ? "START" : "RESUME";
+        }
+        if (view.loaded() == null) return null;
+        var state = view.loaded().state();
+        return TransitionEngine.advance(state.getAwaitableTable(), state.getAwaitedHandleId(), state.closed(),
+                state.hostBlocked(), TransitionEngine.Trigger.RESUME, () -> "RESUME", () -> null);
+    }
+
     private static JsonObject describe(View view, String work) {
         var response = new JsonObject();
         var requests = new JsonArray();
         response.add("requests", requests);
+        var action = recovery(view);
+        if (action != null) response.addProperty("recovery", action);
         if (view.loaded() == null) {
             var pending = view.pending();
             if (pending == null) throw conflict("No execution. Start the script first");
@@ -169,6 +192,8 @@ public final class RunnerSession {
         }
         var state = view.loaded().state();
         var header = state.header();
+        if (action == null) DurableWorker.nextWakeAt(state).ifPresent(
+                deadline -> response.addProperty("nextWakeAt", Long.toString(deadline)));
         response.addProperty("executionId", header.getExecutionId());
         response.addProperty("revision", Long.toString(header.getStateVersion()));
         response.addProperty("lifecycle", header.getLifecycle());
@@ -221,7 +246,8 @@ public final class RunnerSession {
         } catch (IOException | SecurityException e) {
             throw storage();
         } catch (PolyglotException e) {
-            throw new Fault(-6, "Guest failure. Check status before retrying: " + e.getMessage());
+            throw new Fault(-6, "Guest failure. A receipt may already have committed. "
+                    + "Check status before deciding how to recover. Do not retry blindly. " + e.getMessage());
         } catch (IllegalStateException | IllegalArgumentException e) {
             throw conflict(e.getMessage());
         }

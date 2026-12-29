@@ -39,3 +39,22 @@ Remaining checks are hosted review and CI, full repository verification and nati
 Only macOS arm64 was exercised locally. The ABI runs script inputs, with one uncertain
 attempt at a time for live owners. Signal delivery and named module starts remain outside
 the managed C interface. No release qualification or Python SDK testing in this increment.
+
+## 2026-12-29 · Recovery, scheduling and thread diagnostics
+
+- On `aa48c14`, `./gradlew --continue verifyNative` passed in 8m57s with 50 native
+  tests and 155 native conformance cases. Hosted verification passed. Review
+  identified missing recovery guidance, timer visibility and thread diagnostics.
+- The C thread diagnostic test failed before the fix. After changes,
+  `./gradlew --continue verifyFast :relang-native:managedRunnerTest` passed in
+  5m08s, including guest failure after a committed receipt, parked cancellation,
+  timer visibility and all process interruptions.
+- A new race test failed when an uncertain request hid a competing timer.
+  After sharing the scheduling predicate with resume, all 32 session tests passed
+  (`./gradlew --continue :relang-runner:test --tests "*.RunnerSessionTest"`).
+  Verified a restart while uncertain and an admitted event racing with a poll.
+- `./gradlew --continue verifyFast` passed in 3m04s, 11 tasks executed, 34 reused.
+  Core 1573, runner 391, LSP 48 and docs 75 with no failures, errors or skips.
+  The same 773 inputs retained digest
+  `058a36564308ce02f7ead53c52f14197e8f3194e31bcc3dd98769f9d04f79918`.
+  Native requalification after the race fix, full checks and hosted review remain pending.

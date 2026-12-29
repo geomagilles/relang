@@ -48,10 +48,12 @@ the same GraalVM and run `./gradlew :relang-native:runnerTest`. This also tests 
 The shared library and C headers appear under `relang-native/build/native/stepLibrary/`.
 Create one GraalVM isolate per loaded library and use a single attached platform thread per isolate.
 Resolve all symbols against the same library as its isolate, including the GraalVM entry points.
+The first ABI check or handle operation claims the owner thread for both interfaces.
+Check the ABI on the thread that will perform every operation through teardown.
 
 | C entry point | Contract |
 |---|---|
-| `relang_abi_version(thread)` | Returns 1 for the current C calling convention and step protocol. Check this before calling the runtime. |
+| `relang_abi_version(thread)` | Returns 1 on the owner thread and −1 on another thread. Check this before calling the runtime. |
 | `relang_runtime_version(thread, output, capacity)` | Returns the length of the UTF-8 runtime version and writes the bytes when the buffer fits, without a trailing NUL. |
 | `relang_runtime_semantics(thread, output, capacity)` | Reads the library's compiler and language build identity using the same UTF-8 buffer convention as `relang_runtime_version`. |
 | `relang_validate(thread, handle, input, length)` | Check a serialized `StepState` against the loaded module. Returns 0 on success or a negative code below. No event, commands or replacement state. |
@@ -62,7 +64,7 @@ Resolve all symbols against the same library as its isolate, including the Graal
 
 | Step or validation code | Meaning | What the host can do |
 |---|---|---|
-| −1 | Unknown module handle | Load the module again |
+| −1 | Unknown module handle or wrong thread | Return to the owner thread. Only reload a missing module there |
 | −2 | Malformed request, or an event that does not fit the state | Correct the request |
 | −3 | The state belongs to another module | Load the module named in the state |
 | −4 | The program raised an error | The same request fails again. Report the workflow as failed |
@@ -137,16 +139,28 @@ The separate crash and incompatible builds are test fixtures.
    delayed sends and obtain proof that the action had no effect before retry.
    A new attempt retains the original command key.
 
-Status alone never advances time. When waiting on a timer, call `resume` with
+Check `nextWakeAt` for the earliest eligible deadline in UTC milliseconds.
+Use it to schedule a wake-up and refresh it after each call. Reading status
+never fires a timer. When a timer becomes due, call `resume` with
 the current execution ID and revision to deliver one due event. A request
 that expires before polling also needs `resume`, even when it survives a
 completed owner. Do not retry an expired poll. An attempt with an uncertain
 outcome requires evidence before the deadline can settle it.
+Other timers can still win a pending race while that attempt is uncertain.
+Keep scheduling the reported wake-up during reconciliation.
 
-If status reports `STARTING`, repeat start with the same configuration to replay
-the admitted input. After interruption during a reply, inspect the current
-revision and resume any admitted event. An identical confirmation at the current
-revision is idempotent. A stale revision or conflicting receipt is rejected.
+After an interruption or error −6 (guest execution failed), check status.
+A receipt may already have committed. Never repeat an external action on
+the strength of an error code. Use the optional `recovery` field first.
+
+| Recovery | Next call |
+| --- | --- |
+| `START` | Repeat start with the same configuration to replay the admitted start. |
+| `RESUME` | Resume the admitted event or ready continuation at the reported revision. |
+| `CANCEL` | The input is parked. Cancel to close the execution. ABI 1 cannot replace this input. |
+
+An identical confirmation at the current revision is idempotent.
+A stale revision or conflicting receipt is rejected.
 Handle numbers are local to the isolate. Never transfer them across processes
 or use them to authorize callers.
 

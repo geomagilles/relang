@@ -156,7 +156,13 @@ static void *wrong_thread(void *argument) {
     CHECK(relang_runner_result(thread, probe->runner, NULL, 0) == -1);
     CHECK(relang_runner_close(thread, probe->runner) == -1);
     CHECK(relang_runner_last_error(thread, NULL, 0) > 0);
+    CHECK(relang_abi_version(thread) == -1);
+    CHECK(relang_runner_abi_version(thread) == -1);
     CHECK(relang_step(thread, probe->module, NULL, 0, NULL, 0) == -1);
+    char reason[128] = {0};
+    int n = relang_last_error(thread, reason, sizeof reason - 1);
+    CHECK(n > 0 && n < (int)sizeof reason && strstr(reason, "owner thread"));
+    CHECK(relang_validate(thread, probe->module, NULL, 0) == -1);
     CHECK(relang_unload(thread, probe->module) == -1);
     CHECK(relang_last_error(thread, NULL, 0) > 0);
     CHECK(graal_detach_thread(thread) == 0);

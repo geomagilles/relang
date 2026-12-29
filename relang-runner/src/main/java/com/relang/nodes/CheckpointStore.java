@@ -270,13 +270,22 @@ public final class CheckpointStore {
     Revision commit(Revision expected, ResumableState next, Ticket ticket, List<Issued> commands, Ticket original)
             throws IOException {
         next.validate();
-        return commitDetached(expected, ResumableState.fromProto(next.toProto()), ticket, List.copyOf(commands), original);
+        return commitDetached(expected, ResumableState.fromProto(next.toProto()), ticket, List.copyOf(commands), original, false);
     }
 
-    private Revision commitDetached(Revision expected, ResumableState next, Ticket ticket, List<Issued> commands, Ticket original)
-            throws IOException {
+    Revision commitPoll(Revision expected, ResumableState next) throws IOException {
+        next.validate();
+        return commitDetached(expected, ResumableState.fromProto(next.toProto()), null, List.of(), null, true);
+    }
+
+    private Revision commitDetached(Revision expected, ResumableState next, Ticket ticket, List<Issued> commands,
+                                    Ticket original, boolean poll) throws IOException {
         var target = revision(next);
-        return locked(current -> current.fence(expected), current -> {
+        return locked(current -> {
+            current.fence(expected);
+            // Admission and parking change the inbox without advancing the checkpoint revision.
+            if (poll && current.pending() != null) throw new Occupied();
+        }, current -> {
             var inbox = current.inbox() == null ? claim(target.executionId(), next.header().getCodeVersion()) : current.inbox();
             checkBuild(inbox, next.header().getCodeVersion());
             require(inbox.getExecutionId().equals(target.executionId()));

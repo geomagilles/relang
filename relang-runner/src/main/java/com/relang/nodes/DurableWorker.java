@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
@@ -185,13 +186,17 @@ public final class DurableWorker {
         throw new IllegalStateException("Resume requires --state-out");
     }
 
+    private static boolean waitingForEvent(ResumableState state) {
+        return !state.closed() && !state.hostBlocked() && state.getAwaitedHandleId() != null
+                && state.getAwaitableTable().get(state.getAwaitedHandleId()).isPending();
+    }
+
     private Envelope nextInput(Loaded current) {
         var state = current.state();
         var time = clock.getAsLong();
         Event event = new Resume();
         // A buffered signal or due timer advances one pending wait.
-        if (!state.closed() && !state.hostBlocked() && state.getAwaitedHandleId() != null
-                && state.getAwaitableTable().get(state.getAwaitedHandleId()).isPending()) {
+        if (waitingForEvent(state)) {
             var match = ManagedTransition.nextMatch(state.getAwaitableTable());
             var due = match == null ? dueTimer(state, time) : null;
             if (match != null) event = match;
@@ -356,10 +361,21 @@ public final class DurableWorker {
         return submit(load(), new SignalAccepted(id, type, StateValueCodec.toProto(value)));
     }
 
-    private static boolean due(ResumableState state, AwaitableHandle h, long time) {
+    private static boolean scheduled(ResumableState state, AwaitableHandle h) {
         var op = h.operation();
         return (op.kind() == Operation.Kind.TIMER || op.kind() == Operation.Kind.REQUEST) && h.isPending()
-                && !op.uncertain() && op.deadline() <= time && ManagedTransition.eligible(state, h);
+                && !op.uncertain() && ManagedTransition.eligible(state, h);
+    }
+
+    private static boolean due(ResumableState state, AwaitableHandle h, long time) {
+        return scheduled(state, h) && h.operation().deadline() <= time;
+    }
+
+    static OptionalLong nextWakeAt(ResumableState state) {
+        var table = state.getAwaitableTable();
+        if (!state.closed() && !waitingForEvent(state)) return OptionalLong.empty();
+        return table.getAll().values().stream().filter(h -> scheduled(state, h))
+                .mapToLong(h -> h.operation().deadline()).min();
     }
 
     private static TimerFired dueTimer(ResumableState state, long time) {
@@ -405,7 +421,11 @@ public final class DurableWorker {
     public Loaded cancel() throws IOException { return submit(load(), new Cancel()); }
 
     /** Commit the attempt against the caller's exact revision without invoking a provider. */
-    Loaded beginDispatch(Loaded loaded, String id) throws IOException {
+    Loaded beginPoll(Loaded loaded, String id) throws IOException {
+        return beginDispatch(loaded, id, true);
+    }
+
+    private Loaded beginDispatch(Loaded loaded, String id, boolean poll) throws IOException {
         var state = loaded.state();
         var table = state.getAwaitableTable();
         var handle = table.get(id);
@@ -422,11 +442,14 @@ public final class DurableWorker {
         table.beginManaged(loaded.revision().executionId(), started, loaded.revision().version());
         op.begin(started, UUID.randomUUID().toString());
         state.advanceRevision(false);
-        return commit(loaded, state, Boundary.BEFORE_INTENT, Boundary.AFTER_INTENT);
+        hook.accept(Boundary.BEFORE_INTENT);
+        var revision = poll ? store.commitPoll(loaded.revision(), state) : store.commit(loaded.revision(), state);
+        hook.accept(Boundary.AFTER_INTENT);
+        return new Loaded(revision, state);
     }
 
     public Loaded dispatch(String id, Provider provider) throws IOException {
-        var intent = beginDispatch(load(), id);
+        var intent = beginDispatch(load(), id, false);
         var op = intent.state().getAwaitableTable().get(id).operation();
         var attempt = op.attempts().getLast();
         hook.accept(Boundary.BEFORE_DISPATCH);
@@ -494,12 +517,5 @@ public final class DurableWorker {
 
     public Loaded invalidate(String id, Invalidation proof) throws IOException {
         return submit(load(), new Invalidated(id, proof.attemptId(), proof.evidence(), proof.noEffect(), proof.fenced()));
-    }
-
-    private Loaded commit(Loaded old, ResumableState next, Boundary before, Boundary after) throws IOException {
-        hook.accept(before);
-        var revision = store.commit(old == null ? null : old.revision(), next);
-        hook.accept(after);
-        return new Loaded(revision, next);
     }
 }

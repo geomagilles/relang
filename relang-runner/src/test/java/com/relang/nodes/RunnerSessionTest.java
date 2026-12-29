@@ -134,6 +134,7 @@ class RunnerSessionTest {
         }
         var state = call(recovered, status);
         if (state.get("lifecycle").getAsString().equals("STARTING")) {
+            assertEquals("START", state.get("recovery").getAsString());
             var resumed = call(recovered, start);
             assertEquals(state.get("executionId"), resumed.get("executionId"));
             assertEquals(state.get("createdAt"), resumed.get("createdAt"));
@@ -159,6 +160,7 @@ class RunnerSessionTest {
         assertFalse(state.has("work"));
         if (!state.has("result")) {
             assertEquals(polled.get("requests"), state.get("requests"));
+            if (!phase.equals("before-admit")) assertEquals("RESUME", state.get("recovery").getAsString());
             var resend = poll(state, 0);
             fault(-4, () -> call(recovered, resend));
             state = call(recovered, phase.equals("before-admit") ? success : op("resume", state));
@@ -221,6 +223,8 @@ class RunnerSessionTest {
         var session = RunnerSession.open(config);
         var start = call(session, op("start", null));
         var polled = call(session, poll(start, 0));
+        assertEquals(start.getAsJsonArray("requests").get(0).getAsJsonObject().get("deadline"), start.get("nextWakeAt"));
+        assertFalse(polled.has("nextWakeAt"));
         var reopened = RunnerSession.open(config);
         fault(-4, () -> call(reopened, poll(start, 0)));
         fault(-4, () -> call(reopened, op("cancel", start)));
@@ -238,6 +242,119 @@ class RunnerSessionTest {
         var done = call(reopened, failure);
         assertEquals("FAILED", done.get("lifecycle").getAsString());
         assertTrue(done.getAsJsonArray("requests").isEmpty());
+    }
+
+    @Test
+    void guestFailureBeforeFirstCheckpointLeavesNoExecution() {
+        var session = RunnerSession.open(bytes(options("let n = 0; 1 / n;")));
+        var error = assertThrows(RunnerSession.Fault.class, () -> call(session, op("start", null)));
+        assertEquals(-6, error.code());
+        assertTrue(error.getMessage().contains("RL3001"));
+        fault(-4, () -> call(session, op("status", null)));
+        assertFalse(Files.exists(temp.resolve("state.inbox")));
+    }
+
+    @Test
+    void receiptSurvivesGuestFailureAndParkedInputAllowsCancellation() {
+        var config = bytes(options("""
+                let b = request("b", 2, 2, 1h);
+                let x: Int = await request("a", 1, 2, 1h);
+                x + (await b);
+                """));
+        var session = RunnerSession.open(config);
+        var polled = call(session, poll(call(session, op("start", null)), 1));
+        var success = reply("success", polled);
+        success.addProperty("value", RunnerJson.encode("oops"));
+        var error = assertThrows(RunnerSession.Fault.class, () -> call(session, success));
+        assertEquals(-6, error.code());
+        assertTrue(error.getMessage().contains("receipt may already have committed"));
+        var reopened = RunnerSession.open(config);
+        var ready = call(reopened, op("status", null));
+        assertEquals("3", ready.get("revision").getAsString());
+        assertEquals("RESUME", ready.get("recovery").getAsString());
+        assertFalse(ready.has("nextWakeAt"));
+        assertEquals(1, ready.getAsJsonArray("requests").size());
+        fault(-4, () -> call(reopened, poll(ready, 0)));
+        fault(-6, () -> call(reopened, op("resume", ready)));
+        var parked = call(RunnerSession.open(config), op("status", null));
+        assertEquals("CANCEL", parked.get("recovery").getAsString());
+        assertFalse(parked.has("nextWakeAt"));
+        assertEquals(ready.get("revision"), parked.get("revision"));
+        for (var input : List.of(op("resume", parked), poll(parked, 0))) {
+            var rejected = assertThrows(RunnerSession.Fault.class, () -> call(reopened, input));
+            assertEquals(-4, rejected.code());
+            assertTrue(rejected.getMessage().contains("Cancel"));
+        }
+        success.add("revision", parked.get("revision"));
+        assertEquals(parked, call(reopened, success));
+        var canceled = call(reopened, op("cancel", parked));
+        assertEquals("CANCELED", canceled.get("lifecycle").getAsString());
+        assertFalse(canceled.has("recovery"));
+        assertFalse(canceled.has("nextWakeAt"));
+    }
+
+    @Test
+    void parkedTimerFencesAPollThatAlreadyReadTheSameRevision() throws Exception {
+        var script = "let h = request(\"b\", 2, 2, 1h); await timer(0ms); let n = 0; 1 / n;";
+        var session = RunnerSession.open(bytes(options(script)));
+        var state = call(session, op("start", null));
+        var store = new CheckpointStore(temp.resolve("state"), "protobuf");
+        var worker = new DurableWorker(store, org.graalvm.polyglot.Source.create("relang", script),
+                "echo-v1", System::currentTimeMillis, boundary -> {
+                    if (boundary == DurableWorker.Boundary.BEFORE_INTENT) {
+                        fault(-6, () -> call(session, op("resume", state)));
+                    }
+                });
+        var loaded = store.read();
+        var id = poll(state, 0).get("operationId").getAsString();
+        assertThrows(CheckpointStore.Occupied.class, () -> worker.beginPoll(loaded, id));
+        assertEquals(loaded.revision(), store.read().revision());
+        var parked = call(session, op("status", null));
+        assertEquals("CANCEL", parked.get("recovery").getAsString());
+        assertEquals(state.get("requests"), parked.get("requests"));
+    }
+
+    @Test
+    void earlyResumeKeepsEarliestDeadlineAcrossRestart() {
+        var config = bytes(options("timer(2h); await timer(1h); 1;"));
+        var session = RunnerSession.open(config);
+        var state = call(session, op("start", null));
+        assertEquals(Long.toString(state.get("createdAt").getAsLong() + 3_600_000),
+                state.get("nextWakeAt").getAsString());
+        assertFalse(state.has("recovery"));
+        assertEquals(state, call(session, op("resume", state)));
+        assertEquals(state, call(RunnerSession.open(config), op("status", null)));
+        assertFalse(call(session, op("cancel", state)).has("nextWakeAt"));
+    }
+
+    @Test
+    void uncertainRequestStillLetsTheRaceTimerWin() {
+        var config = bytes(options("let h = request(\"pay\", 1, 2, 1h); timer(2h); await (h or timer(0ms)); 42;"));
+        var session = RunnerSession.open(config);
+        var start = call(session, op("start", null));
+        var polled = call(session, poll(start, 0));
+        assertEquals(start.get("createdAt"), polled.get("nextWakeAt"));
+        var reopened = RunnerSession.open(config);
+        assertEquals(polled.get("nextWakeAt"), call(reopened, op("status", null)).get("nextWakeAt"));
+        var won = call(reopened, op("resume", polled));
+        assertNotEquals(polled.get("revision"), won.get("revision"));
+        assertFalse(won.has("nextWakeAt"));
+        assertFalse(won.has("result"));
+        assertEquals(won, call(reopened, op("resume", won)));
+    }
+
+    @Test
+    void successfulCloseReleasesLocalTimerButKeepsExternalDeadline() {
+        var config = bytes(options("timer(0ms); request(\"later\", 1, 2, 1h); 42;"));
+        var session = RunnerSession.open(config);
+        var state = call(session, op("start", null));
+        assertEquals("COMPLETED", state.get("lifecycle").getAsString());
+        assertEquals(state.getAsJsonArray("requests").get(0).getAsJsonObject().get("deadline"), state.get("nextWakeAt"));
+        var polled = call(session, poll(state, 0));
+        assertFalse(polled.has("nextWakeAt"));
+        var done = call(session, reply("success", polled));
+        assertFalse(done.has("nextWakeAt"));
+        assertFalse(done.has("recovery"));
     }
 
     @Test

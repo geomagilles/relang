@@ -212,6 +212,34 @@ def expired_before_poll():
             assert done["result"] == integer(42)
 
 
+def scheduling():
+    path = OUT / "future"
+    script = "await timer(1h); 1;"
+    state = invoke(path, "start", source=script)
+    assert int(state["nextWakeAt"]) == int(state["createdAt"]) + 3_600_000
+    assert invoke(path, "resume", state, source=script) == state
+
+
+def guest_failure():
+    path = OUT / "bad-reply"
+    script = ('let b = request("b", 2, 2, 1h); let x: Int = await request("a", 1, 2, 1h); '
+              'x + (await b);')
+    start = invoke(path, "start", source=script)
+    first = next(r for r in start["requests"] if r["name"] == "a")
+    intent = invoke(path, "poll", start, operationId=first["operationId"], source=script)
+    value = base64.b64encode(b'\x22\x04oops').decode()
+    invoke(path, "success", intent, source=script, expect=-6, **dict(receipt(intent["work"]), value=value))
+    ready = invoke(path, "status", source=script)
+    assert ready["recovery"] == "RESUME" and ready["revision"] != intent["revision"], ready
+    poll(path, ready, source=script, expect=-4)
+    invoke(path, "resume", ready, source=script, expect=-6)
+    parked = invoke(path, "status", source=script)
+    assert parked["recovery"] == "CANCEL" and "nextWakeAt" not in parked, parked
+    poll(path, parked, source=script, expect=-4)
+    closed = invoke(path, "cancel", parked, source=script)
+    assert closed["lifecycle"] == "CANCELED" and "recovery" not in closed
+
+
 def interrupted_timer():
     path = OUT / "clock"
     script = 'await timer(0ms); await request("echo", now(), 1, 1h);'
@@ -252,6 +280,8 @@ if __name__ == "__main__":
     queued()
     race_and_reconcile()
     corrupt_pair()
+    scheduling()
+    guest_failure()
     expired_before_poll()
     interrupted_timer()
     terminal_and_late_evidence()
