@@ -164,6 +164,23 @@ class TypeAlgebraTest {
     }
 
     @Test
+    void reassignedRowsCombineEvidenceForEachListAcrossAlternatives() {
+        for (var rows : List.of("([] & [1]), ([2] & [1])", "([2] & [1]), ([] & [1])",
+                "([1] & []), ([] & [2])", "([] & [2]), ([1] & [])",
+                "([] & [await request(\"echo\", 1, 1, 1h)]), ([2] & [])",
+                "([2] & []), ([] & [await request(\"echo\", 1, 1, 1h)])")) {
+            var code = "var ps = [([] & [])]; ps = [" + rows + "]; for (xs & ys) in ps { ";
+            check(code + "for item in ys { item } }");
+            check(code + "for item in xs { item } }");
+        }
+        for (var rows : List.of("([] & [1]), ([] & [])", "([] & []), ([] & [2])")) {
+            var code = "var ps = [([] & [])]; ps = [" + rows + "]; for (xs & ys) in ps { ";
+            check(code + "for item in ys { item } }");
+            assertEquals("xs", rejects("RL2001", code + "for item in xs { item } }").sourceSnippet());
+        }
+    }
+
+    @Test
     void reassignmentPreservesEachUnfilledListInAnInitiallyEmptyProduct() {
         for (var item : List.of("await request(\"echo\", 1, 1, 1h)", "1")) {
             var rows = "var ps = [([] & [])]; ps = [([] & [" + item + "])]; for (xs & ys) in ps { ";

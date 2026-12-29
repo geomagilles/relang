@@ -1163,6 +1163,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     // A contextual assignment can still fill one previously empty list with concrete elements.
     private static EmptyParts assignedContext(ReLangType slot, ReLangType value) {
+        if (value instanceof ReLangType.UnionType union) {
+            // Different rows can supply elements at different positions.
+            return union.alternatives().stream().map(row -> assignedContext(slot, row))
+                    .reduce(EmptyParts.Leaf.EMPTY, EmptyParts::common);
+        }
         if (slot instanceof ReLangType.ListType target && value instanceof ReLangType.ListType list) {
             return assignedContext(target.element(), list.element());
         }
@@ -2370,8 +2375,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
             if (contextualEmptyBindings.contains(declarationRange) || mixedBindings.containsKey(declarationRange)) {
                 var previous = mixedBindings.getOrDefault(declarationRange, EmptyParts.Leaf.EMPTY);
-                var assigned = contextualEmptyValues.contains(assign.expr())
-                        ? assignedContext(existingType, rhsType) : emptyParts(assign.expr());
+                // A dynamic component and a concrete element in another row can
+                // independently fill different positions of the same product.
+                var assigned = assignedContext(existingType, rhsType).common(emptyParts(assign.expr()));
                 var origins = previous.common(assigned);
                 if (origins != EmptyParts.Leaf.EMPTY && contextualEmptyBindings.remove(declarationRange)) {
                     // The declared element type stays unknown, so validate actual contents at typed uses.

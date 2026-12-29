@@ -86,3 +86,15 @@ Descend through list elements before checking each product position.
 After the fix `./gradlew --continue :relang-core:test :relang-lsp:test :relang-runner:installDist`
 passed. Both concrete and dynamic cases preserve the diagnostic on the
 empty sibling. New-head review, CI, full and native checks remain open.
+
+## 2026-12-29 · Third review fix
+
+On top of `915a1dd`, 854 files using the same method,
+`8fe6c92a7aa7533b45404b22bba074c8c74c64da966c176ee697df5b4a4a1469`.
+TypeAlgebraTest.reassignedRowsCombineEvidenceForEachListAcrossAlternatives
+reproduced RL2001 on populated columns in heterogeneous rows and again
+when a dynamic response filled the opposite column. Both row orders
+pass after merging each position across alternatives and retaining
+dynamic evidence. An entirely empty column still gets RL2001.
+`./gradlew --continue :relang-core:test :relang-lsp:test :relang-runner:installDist`
+passed. New-head review, CI, full and native checks remain open.
