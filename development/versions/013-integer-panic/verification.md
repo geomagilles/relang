@@ -82,3 +82,15 @@ profile increases, duplicate confirmation and cancellation.
 `./gradlew --continue :relang-runner:test --tests '*.HostHoldRecoveryTest' --tests '*.RunnerSessionTest' --tests '*.WorkerQuotaTest' --tests '*.CheckpointJournalTest' --tests '*.InboxCrashTest'`
 passed 129 tests, no failures or skips. Independent review cleared this fix.
 Full standard and native checks await review of this revision. Native also awaits CI.
+
+## 2026-12-29 · Obsolete schedules and independent receipts
+
+On `1e6a5c6` plus changes, 813 input paths had digest
+`81e6023794b135b0689856adf17d2e7ce60497e70342be2b0b3ef77a72df1db4`.
+Reproduced a lost retained receipt when a signal match became obsolete and rejected
+retention behind an interrupted receipt without a manual hold. Retire only stale schedules,
+preserve their measured blockers until migration and keep independent receipts in order.
+Recovery uses the same decision. No new persisted action.
+`./gradlew --continue :relang-runner:test --tests '*.HostHoldRecoveryTest' --tests '*.RunnerSessionTest' --tests '*.WorkerQuotaTest' --tests '*.CheckpointJournalTest' --tests '*.InboxCrashTest'`
+passed 139 tests without failures or skips. Independent review cleared both findings.
+Full verification awaits review. Native qualification also awaits CI.

@@ -5,6 +5,7 @@ import com.relang.proto.ResumableStateProtos.IntegerProfile;
 import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Path;
@@ -51,15 +52,15 @@ class WorkerQuotaTest {
         return new CheckpointStore(temp.resolve("state"), format, ignored -> {}, profile);
     }
 
-    @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
-    void laterBreachDoesNotHoldEarlierValidReceipt(String format) throws Exception {
+    @ParameterizedTest @CsvSource({"protobuf,true", "protobuf,false", "json,true", "json,false"})
+    void laterBreachDoesNotHoldEarlierValidReceipt(String format, boolean manualHold) throws Exception {
         var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
         var host = worker(store(format, profile), TWO_REQUESTS);
         var root = host.run(null);
         var ids = java.util.List.copyOf(root.state().getAwaitableTable().getAll().keySet());
         var sent = host.beginPoll(root, ids.getFirst());
         var attempt = sent.state().getAwaitableTable().get(ids.getFirst()).operation().attempts().getFirst().id();
-        host.suspend(root.revision().executionId(), DurableWorker.HostBlocker.ResourceLimit);
+        if (manualHold) host.suspend(root.revision().executionId(), DurableWorker.HostBlocker.ResourceLimit);
         GoldenRecoveryTest.run(InterruptedWorker.class, temp, format, "fitting", 86);
 
         var reopened = store(format, profile);
@@ -67,7 +68,8 @@ class WorkerQuotaTest {
         assertThrows(IntegerLimits.Breach.class, () -> recovered.dispatch(ids.getLast(), req -> 32L));
         var settled = recovered.run(recovered.load());
         assertEquals(7L, settled.state().getAwaitableTable().get(ids.getFirst()).getResult());
-        assertTrue(settled.state().hostBlocked());
+        assertEquals(manualHold, settled.state().hostBlocked());
+        assertEquals(ids.getFirst(), settled.state().getAwaitedHandleId());
         assertTrue(settled.state().getAwaitableTable().get(ids.getLast()).isPending());
         assertEquals(settled.revision(), recovered.confirm(ids.getFirst(), attempt, 7L, "ok").revision());
         recovered.acknowledge(ids.getFirst(), req -> fail("resent"));
@@ -80,7 +82,81 @@ class WorkerQuotaTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
-    void laterBreachDoesNotHoldEarlierTimer(String format) throws Exception {
+    void staleSignalMatchPromotesRetainedReplyAcrossCrash(String format) throws Exception {
+        var script = """
+                signal Go { n: Int }
+                let b = request("b", 7, 1, 1h);
+                let c = request("c", 3, 1, 1h);
+                await (receive<Go>() or c);
+                await b;
+                """;
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
+        var store = store(format, profile);
+        var host = worker(store, script);
+        var root = host.run(null);
+        var execution = root.revision().executionId();
+        var ids = java.util.List.copyOf(root.state().getAwaitableTable().getAll().keySet());
+        var queued = host.signal("A", "Go", new ReLangRecord("Go", Map.of("n", 7L)));
+        var interrupted = new CheckpointStore(temp.resolve("state"), format, phase -> {
+            if (phase.equals("after-admit")) throw new IllegalStateException("interrupted");
+        }, profile);
+        assertEquals("interrupted", assertThrows(IllegalStateException.class,
+                () -> worker(interrupted, script).run(queued)).getMessage());
+        host.suspend(execution, DurableWorker.HostBlocker.ResourceLimit);
+        assertThrows(IntegerLimits.Breach.class, () -> host.dispatch(ids.getFirst(), req -> 32L));
+        var pending = store.manifest().getAsJsonArray("inputs").get(2);
+        var checkpoints = new java.util.concurrent.atomic.AtomicInteger();
+        var race = new CheckpointStore(temp.resolve("state"), format, phase -> {
+            if (phase.equals("after-checkpoint") && checkpoints.incrementAndGet() == 2) {
+                throw new IllegalStateException("interrupted");
+            }
+        }, profile);
+        assertEquals("interrupted", assertThrows(IllegalStateException.class,
+                () -> worker(race, script).dispatch(ids.get(1), req -> 7L)).getMessage());
+
+        var reopened = store(format, profile);
+        var manifest = reopened.manifest();
+        var inputs = manifest.getAsJsonArray("inputs");
+        assertEquals("buffered", inputs.get(0).getAsJsonObject().get("state").getAsString());
+        assertEquals("rejected", inputs.get(1).getAsJsonObject().get("state").getAsString());
+        assertEquals(pending, inputs.get(2));
+        assertEquals(2, manifest.getAsJsonArray("blockers").size());
+        var successor = IntegerLimits.defaults().toBuilder().setSnapshotBytes(profile.getSnapshotBytes() + 1).build();
+        reopened.migrateProfile(execution, manifest.get("generation").getAsLong(), successor);
+        var repaired = worker(store(format, successor), script);
+        var result = repaired.run(repaired.load());
+        assertEquals(32L, result.state().terminalResult());
+        assertEquals("", result.state().getAwaitableTable().signals().getFirst().consumedBy());
+    }
+
+    @ParameterizedTest @CsvSource({"protobuf,true", "protobuf,false", "json,true", "json,false"})
+    void obsoleteMeasuredScheduleDoesNotStrandItsBlocker(String format, boolean signal) throws Exception {
+        var script = """
+                signal Go { n: Int }
+                let c = request("c", 3, 1, 1h);
+                await (%s or c);
+                let n = 7; n + 1;
+                """.formatted(signal ? "receive<Go>()" : "timer(0ms)");
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
+        var store = store(format, profile);
+        var host = worker(store, script);
+        var root = host.run(null);
+        var id = root.state().getAwaitableTable().getAll().keySet().iterator().next();
+        if (signal) host.signal("A", "Go", new ReLangRecord("Go", Map.of("n", 7L)));
+        assertThrows(IntegerLimits.Breach.class, () -> host.run(host.load()));
+        host.dispatch(id, req -> 7L);
+        var held = host.load();
+        assertEquals(held.revision(), host.run(held).revision());
+        var manifest = store.manifest();
+        assertEquals(1, manifest.getAsJsonArray("blockers").size());
+        store.migrateProfile(root.revision().executionId(), manifest.get("generation").getAsLong(), IntegerLimits.defaults());
+        var repaired = worker(store(format, IntegerLimits.defaults()), script);
+        var result = repaired.run(repaired.load());
+        assertEquals(8L, result.state().terminalResult());
+    }
+
+    @ParameterizedTest @CsvSource({"protobuf,true", "protobuf,false", "json,true", "json,false"})
+    void laterBreachDoesNotHoldEarlierTimer(String format, boolean cancel) throws Exception {
         var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
         var script = "let a = request(\"a\", 3, 1, 1h); await timer(0ms); await a;";
         var host = worker(store(format, profile), script);
@@ -95,6 +171,13 @@ class WorkerQuotaTest {
                 () -> worker(interrupted, script).fireTimers()).getMessage());
         var recovered = worker(store(format, profile), script);
         assertThrows(IntegerLimits.Breach.class, () -> recovered.dispatch(request, req -> 32L));
+        if (cancel) {
+            var canceled = recovered.cancel();
+            assertEquals("CANCELED", canceled.state().header().getLifecycle());
+            assertEquals(32L, canceled.state().getAwaitableTable().get(request).getResult());
+            assertTrue(store(format, profile).acknowledged(canceled.revision(), request));
+            return;
+        }
         var fired = recovered.fireTimer(timer);
         assertFalse(fired.state().getAwaitableTable().get(timer).isPending());
         assertTrue(fired.state().getAwaitableTable().get(request).isPending());

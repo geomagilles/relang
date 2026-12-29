@@ -43,6 +43,11 @@ public final class CheckpointStore {
         }
 
         private String deliveryId() { return input.event() instanceof Start ? "start" : sourceId; }
+
+        private boolean blockedBy(JsonArray resources) {
+            return resources.asList().stream().anyMatch(item ->
+                    item.getAsJsonObject().get("deliveryId").getAsString().equals(deliveryId()));
+        }
     }
 
     private record Current(Loaded saved, Inbox inbox, JsonObject manifest, byte[] snapshot) {
@@ -55,9 +60,7 @@ public final class CheckpointStore {
         // Only the head's own measured breach prevents its host reconciliation.
         boolean replayBlocked() {
             var head = pending();
-            if (head == null) return false;
-            return resources().asList().stream().anyMatch(item ->
-                    item.getAsJsonObject().get("deliveryId").getAsString().equals(head.deliveryId()));
+            return head != null && head.blockedBy(resources());
         }
 
         boolean limited() {
@@ -154,7 +157,8 @@ public final class CheckpointStore {
             saved = state == null ? null : new Loaded(revision(state), state);
             checkpoint = state == null ? null : chargedImage(state, snapshot);
             var actual = saved == null ? null : position(saved.revision());
-            var ledger = advanced ? settled(inbox, inbox.getPrepared(), saved.state()) : inbox.getPrevious();
+            var resources = ManagedManifest.resources(manifest, profile);
+            var ledger = advanced ? settled(inbox, inbox.getPrepared(), saved.state(), resources) : inbox.getPrevious();
             require(Objects.equals(ledger.hasPosition() ? ledger.getPosition() : null, actual));
             if (saved != null) {
                 checkBuild(inbox, saved.state().header().getCodeVersion());
@@ -166,7 +170,7 @@ public final class CheckpointStore {
             long generation = manifest.get("generation").getAsLong();
             require(generation > 0);
             var projected = blobs.project(committed, saved == null ? null : saved.state(), checkpoint, profile,
-                    generation, ManagedManifest.resources(manifest, profile), manifest.getAsJsonArray("archived"),
+                    generation, resources, manifest.getAsJsonArray("archived"),
                     snapshot, manifest);
             require(projected.toString().equals(manifest.toString()));
         } catch (SnapshotException e) {
@@ -192,14 +196,14 @@ public final class CheckpointStore {
         return new Current(saved, committed, manifest, snapshot);
     }
 
-    private static Ledger settled(Inbox inbox, Prepared change, ResumableState state) {
+    private static Ledger settled(Inbox inbox, Prepared change, ResumableState state, JsonArray resources) {
         var ledger = finish(inbox, change);
-        // An earlier event may have canceled a queued timer or closed its owner.
-        // Retire only obsolete ticks, in order, never the independent receipts.
-        while (ledger.hasPending() && JournalCodec.envelope(ledger.getPending().getEnvelope()).event() instanceof TimerFired tick) {
-            var handle = state.getAwaitableTable().get(tick.operationId());
-            // A successful owner can leave an external request alive past completion.
-            if (handle != null && handle.isPending() && ManagedTransition.eligible(state, handle)) break;
+        // A sibling verdict can invalidate a scheduled match or timer. Promote
+        // independent inputs in order. A measured head stays linked to its
+        // blocker until migration, even if the schedule has become obsolete.
+        while (ledger.hasPending()) {
+            var head = ticket(inbox, ledger.getPending());
+            if (!obsoleteSchedule(head, state) || head.blockedBy(resources)) break;
             var updated = ledger.toBuilder().addConsumed(Entry.newBuilder().setInput(ledger.getPending()).setSuperseded(true))
                     .clearPending();
             if (ledger.getRetainedCount() > 0) updated.setPending(ledger.getRetained(0)).removeRetained(0);
@@ -459,13 +463,17 @@ public final class CheckpointStore {
                 }
             }
             var bytes = chargedImage(next, current.snapshot());
-            if (current.saved() == null || !current.saved().state().closed()) checkBudget(next, bytes);
-            var change = prepare(inbox, target, ticket, commands, original != null, current.saved() != null && current.saved().state().closed(),
-                    superseded(current.pending(), next));
+            boolean wasClosed = current.saved() != null && current.saved().state().closed();
+            if (!wasClosed) checkBudget(next, bytes);
+            // Only a closing control can supersede the entire queue. A normal
+            // completion consumes its own ticket and can leave request deadlines.
+            var change = prepare(inbox, target, ticket, commands, original != null, wasClosed, next.closed() && !wasClosed);
             if (target.equals(expected) && ticket != null && commands.isEmpty()) {
                 // A no-op needs only one atomic consumption write. Identical checkpoint positions
                 // could not disambiguate a prepared replacement after a crash.
-                persist(current, inbox.toBuilder().setPrevious(finish(inbox, change)).build(), "finalize", current.resources());
+                var resources = current.resources();
+                var ledger = settled(inbox, change, next, resources);
+                persist(current, inbox.toBuilder().setPrevious(ledger).build(), "finalize", resources);
             } else {
                 if (expected != null && target.version() != Math.incrementExact(expected.version())) {
                     throw new SnapshotException(next.header(), "Stale checkpoint writer");
@@ -476,18 +484,18 @@ public final class CheckpointStore {
         });
     }
 
-    private static boolean superseded(Ticket pending, ResumableState next) {
-        if (pending == null) return false;
+    private static boolean obsoleteSchedule(Ticket pending, ResumableState next) {
         if (pending.input().event() instanceof TimerFired timer) {
             // Admission changes the inbox without advancing the checkpoint revision. An intent
             // on this request would make the admitted deadline impossible to replay.
             var handle = next.getAwaitableTable().get(timer.operationId());
+            if (handle == null) return true;
             if (handle.operation().uncertain()) {
                 throw new SnapshotException(next.header(), "Deadline admitted before dispatch");
             }
+            // Successful completion may leave an external request alive past its owner.
             return !handle.isPending() || !ManagedTransition.eligible(next, handle);
         }
-        if (next.closed()) return true;
         if (!(pending.input().event() instanceof SignalMatched match)) return false;
         // A verdict can withdraw a receive or make the continuation ready before a scheduled
         // match commits. Retire only that scheduling decision. The accepted signal stays queued.
@@ -511,7 +519,7 @@ public final class CheckpointStore {
             var inbox = current.inbox();
             boolean head = ticket.equals(current.pending());
             if (!head) {
-                if (!current.limited() || current.pending() == null || !(ticket.input().event() instanceof Confirmed receipt)) {
+                if (current.pending() == null || !(ticket.input().event() instanceof Confirmed receipt)) {
                     throw new SnapshotException(null, "Stale quota decision");
                 }
                 for (var retained : receipts(inbox.getPrevious())) {
@@ -697,8 +705,6 @@ public final class CheckpointStore {
 
     private void replace(Current current, Inbox inbox, Prepared change, ResumableState next, byte[] bytes,
                          Current copy) throws IOException {
-        var finalized = inbox.toBuilder().setPrevious(settled(inbox, change, next)).build();
-        verifyCommands(finalized.getPrevious(), next);
         var prior = copy == null ? current : copy;
         var successor = next.header().getIntegerProfile();
         boolean migrating = !successor.equals(profile);
@@ -720,6 +726,8 @@ public final class CheckpointStore {
         }
         var resources = next.closed() ? new JsonArray()
                 : migrating ? recheck(prior, successor, archived) : prior.resources();
+        var finalized = inbox.toBuilder().setPrevious(settled(inbox, change, next, resources)).build();
+        verifyCommands(finalized.getPrevious(), next);
         var blobs = new ManagedManifest(file, protobuf, false);
         var manifest = blobs.project(finalized, next, bytes, successor,
                 copy == null ? Math.incrementExact(current.generation()) : copy.generation(),
