@@ -89,3 +89,22 @@ before and after both suites.
   transport can parse. The input check bounds host-supplied values only.
   Retain the last accepted state on a direct API error. Earlier platform
   limits still apply. No release suite or package publication.
+
+## 2026-12-29 · SDK documentation check
+
+On the installed wheel from `523a8f0` with protobuf 6.33.5, passed twelve
+synthetic StepResponse messages (47–50 lists around an integer in each of
+three positions) through `core._response`. Saved locals were readable through
+47 levels, terminal results and command arguments through 49. Larger cases
+raised LibraryError. The SDK guide now states these bounds and explains
+which state to retain. Since the full and native runs only tracker files and the
+SDK guide changed. The 789-path digest now starts with `e0e7eaef02b9` because
+it includes that guide. The SDK guide is an input to the documentation
+suite. Native source, fixtures, build, binary and toolchain match the
+qualified revision. The guide and tracker are outside the wheel.
+
+`./gradlew --continue verifyAll` on `cae6cf6` plus this guide and record
+passed in 2m22s (15 tasks executed, 78 reused), including a fresh run of
+the 75 documentation tests. Counts and skips match the full run above.
+Before and after, the complete digest was
+`e0e7eaef02b97ee78d728b53da7654f23561ee3ce89f7935c5457d53ee32baaf`.
