@@ -51,3 +51,18 @@ receipt returned −5 and subsequent status also failed on that implementation.
 - Core source edits change the matching build identity. Use the rebuilt wheel
   and matching compiled artifacts. No stored allocation or ABI changed.
   Full, native and hosted rechecks pending.
+
+## 2026-12-29 · Direct start argument bounds
+
+On `50609e3`, hosted verification and `./gradlew --continue verifyNative`
+passed (10m50s). A new named entry reproduced a malformed response for 32
+linked records on immediate start and an unusable deferred start.
+The same input limit now applies before either start or completion.
+With 31 records both starts suspend, validate, resume and return the input.
+
+`./gradlew --continue verifyFast pythonNativeTest` passed in 1m21s
+(13 executed, 37 reused), including 26 fast and 52 installed SDK tests,
+both examples and 155 JVM conformance cases. No failures or skips.
+The 789 inputs retained digest
+`ab24777f568910c58e1f4c023ac42fe97dee129f9ac677ddbb404b8e47866b75`.
+Full, native and hosted rechecks pending.

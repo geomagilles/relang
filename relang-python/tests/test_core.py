@@ -145,6 +145,12 @@ class ModuleTest(unittest.TestCase):
             with self.assertRaises(core.NativeError) as error:
                 module.resume(b"\x80")
             self.assertEqual(error.exception.code, -2)
+            deep = 1
+            for _ in range(48):
+                deep = [deep]
+            for deferred in (False, True):
+                with self.assertRaises(ValueError):
+                    module.start("job", [deep], defer_start=deferred)
             native.return_value.step.assert_not_called()
 
     def test_malformed_native_output_is_not_a_completed_workflow(self):
@@ -160,6 +166,23 @@ class NativeModuleTest(unittest.TestCase):
     def setUp(self):
         self.directory = Path(os.environ["RELANG_FIXTURES"])
         self.artifact = (self.directory / "queued.rbc").read_bytes()
+
+    def test_entry_argument_fits_frame_on_immediate_and_deferred_start(self):
+        node = None
+        for _ in range(31):
+            node = values.Record("Node", {"next": node})
+        with core.Module((self.directory / "linked.rbc").read_bytes()) as module:
+            for deferred in (False, True):
+                with self.subTest(deferred=deferred):
+                    with self.assertRaises(ValueError):
+                        module.start("deep", [values.Record("Node", {"next": node})], defer_start=deferred)
+                    state = module.start("accepted", [node], defer_start=deferred)
+                    if deferred:
+                        module.validate(state.state)
+                        state = module.resume(state.state)
+                    module.validate(state.state)
+                    command, = state.commands
+                    self.assertEqual(node, module.complete(state.state, command.operation_id, 1).result)
 
     def test_two_orders_match_every_jvm_step_and_restart(self):
         for order, replies in enumerate(((7, 5, 700), (5, 7, 700))):

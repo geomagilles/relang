@@ -13,6 +13,11 @@ public final class RunnerFixtures {
         var out = Files.createDirectories(Path.of(args[1]));
         Files.writeString(out.resolve("semantics"), RuntimeIdentity.VERSION);
         Files.write(out.resolve("queued.rbc"), StepProgram.compile(Files.readString(queued.directory().resolve("program.re"))));
+        // A named entry that must persist its argument across the first wait.
+        Files.write(out.resolve("linked.rbc"), StepProgram.compileModule("linked", """
+                type Node { next: Node? }
+                fn hold(n: Node): Node { await dispatch("echo", 1); n }
+                """, "linked.hold"));
         if (queued.orders().size() != 2) throw new AssertionError("Expected both queued orders");
         for (int order = 0; order < queued.orders().size(); order++) {
             var steps = queued.trace(order, "queued-" + order);

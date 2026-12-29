@@ -91,6 +91,11 @@ def _event(state: bytes, now_millis: int) -> step.StepRequest:
     return step.StepRequest(state=saved, now_millis=values._int64(now_millis))
 
 
+# Locals and early completions can be saved under a step envelope, checkpoint,
+# frame/handle and map entry. Apply the same budget before deferred starts.
+_STEP_VALUE_DEPTH = 94
+
+
 class Module:
     """A thread-confined compiled module. Supply UTC milliseconds for each event."""
 
@@ -140,7 +145,7 @@ class Module:
             blockers=_blockers(blockers), defer_start=defer_start,
         )
         for argument in _sequence(arguments):
-            request.arguments.add().ParseFromString(values.encode(argument))
+            request.arguments.add().ParseFromString(values._encode(argument, _STEP_VALUE_DEPTH))
         return self._send(request)
 
     def complete(self, state: bytes, operation_id: str, value: object, *, now_millis: int = 0) -> Response:
@@ -148,7 +153,7 @@ class Module:
         request = _event(state, now_millis)
         request.completion.operation_id = values._text(operation_id, name=True)
         # An early reply may be retained inside the step envelope and checkpoint.
-        request.completion.value.ParseFromString(values._encode(value, 94))
+        request.completion.value.ParseFromString(values._encode(value, _STEP_VALUE_DEPTH))
         return self._send(request)
 
     def resume(self, state: bytes, *, now_millis: int = 0) -> Response:

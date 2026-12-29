@@ -101,8 +101,9 @@ also provides UNIT, Duration and Timestamp in milliseconds, Json text,
 Record and Failure. Managed output may contain an opaque HandleRef local to
 that execution. It cannot be supplied as an argument or reply.
 Encoding raises ValueError beyond 96 nested protobuf messages per value.
-Direct step completions reserve two more levels for the saved step envelope
-and accept up to 94 (47 lists). Deeper native results remain readable.
+Direct start arguments (including deferred starts) and completion values
+reserve two more levels for saved frames and the step envelope. They accept
+up to 94 levels (47 lists or 31 linked records). Deeper native results remain readable.
 Each list or product level costs two messages and each record field costs
 three. For example, 48 nested lists around an integer fit and 49 do not. Each pending join on the reply path reserves two additional
 messages for its product, including after a successful owner returns.
