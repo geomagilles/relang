@@ -163,25 +163,19 @@ public record CheckReference(Path store, String library) {
             check(expected.getMessage().contains("module.re:1:14\n"), expected);
             new WorkflowStore(store).requireNew("bad-type");
         }
-        try {
-            start("zero", Files.readString(Path.of("../../conformance/diagnostics/divide-zero/program.re")));
-            throw new AssertionError("Native step returned a result for integer division by zero");
-        } catch (Runner.Rejection expected) {
-            check(expected.code == -4 && expected.getMessage().contains("error[RL3001]"), expected);
-            check(expected.getMessage().contains("module.re:2:13\n"), expected);
-            check(expected.getMessage().contains("  | " + " ".repeat(12) + "^^^^^\n"), expected);
-            new WorkflowStore(store).requireNew("zero");
-        }
-        var pending = start("zero-reply", "let n = await dispatch(\"echo\", 0);\r\n(1 / n);");
+        var text = Files.readString(Path.of("../../conformance/diagnostics/divide-zero/program.re"));
+        var closed = start("zero", text);
+        var panic = closed.getState().getPanic();
+        check(panic.getCode().equals("INTEGER_ZERO_DIVISOR") && panic.getModule().equals("module.re"), closed);
+        check(panic.getStartUtf16() == text.indexOf('/') && panic.getEndUtf16() == text.indexOf('/') + 1, panic);
+        check(cli("zero", "resume").equals(closed), "Panic changed after restarting");
+        var script = "let n = await dispatch(\"echo\", 0);\r\n(1 / n);";
+        var pending = start("zero-reply", script);
         pending(pending, List.of(0L));
-        try {
-            next("zero-reply");
-            throw new AssertionError("Native step accepted a zero divisor after restart");
-        } catch (Runner.Rejection expected) {
-            check(expected.code == -4 && expected.getMessage().contains("error[RL3001]"), expected);
-            check(expected.getMessage().contains("module.re:2:2\n"), expected);
-            check(cli("zero-reply", "status").equals(pending), "Failed step changed the committed outbox");
-        }
+        var after = next("zero-reply");
+        check(after.getState().getPanic().getStartUtf16() == script.indexOf('/'), after);
+        check(after.getState().getResolutionCount() == 1 && after.getCommandsCount() == 0, after);
+        check(cli("zero-reply", "status").equals(after), "Committed panic lost across restart");
     }
 
     private void boundaries() throws Throwable {

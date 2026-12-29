@@ -130,8 +130,10 @@ final class CheckJournal {
         }
         try (var host = new WorkflowRunner(root)) {
             var retry = host.deliveries("select").getFirst();
-            check(retry.publication() == Publication.SENDING && retry.eligible(), retry);
-            check(host.publish("select", key, c -> effects.add(c.getOperationId())), retry);
+            check(retry.publication() == Publication.SENDING && !retry.eligible(), retry);
+            check(!host.publish("select", key, c -> {
+                throw new AssertionError("Replayed an uncertain send");
+            }), retry);
             check(effects.size() == 1, effects);
             host.acknowledge("select", List.of(retry.command()));
             check(!host.publish("select", key, c -> { throw new AssertionError("Sent twice"); }), key);
@@ -216,7 +218,40 @@ final class CheckJournal {
         }
     }
 
+    private static void correction(Path root, String library) throws Throwable {
+        var first = ReferenceRunner.run(0, root.toString(), ID, "start", PROGRAM.toString(), library);
+        var expected = echo(first.getCommands(0));
+        var invalid = expected.toBuilder().setValue(expected.getValue().toBuilder().setAwaitableRef("foreign")).build();
+        try (var host = new WorkflowRunner(root)) {
+            try {
+                host.completeLocal(ID, invalid, 41);
+                throw new AssertionError("Transferred a foreign handle");
+            } catch (IllegalArgumentException rejection) {
+                check(rejection.getMessage().contains("awaiting correction"), rejection);
+            }
+        }
+        try (var host = new WorkflowRunner(root)) {
+            var store = new WorkflowStore(root);
+            var prior = store.read(ID).journal();
+            check(prior.getInbox(0).getCorrectable().equals("INVALID_VALUE"), prior);
+            check(host.processNext(ID).response().equals(first), prior);
+            try {
+                host.correctNext(ID, invalid, expected.toBuilder().setValue(expected.getValue().toBuilder()
+                        .setLongValue(777)).build());
+                throw new AssertionError("Incorrect replacement");
+            } catch (IllegalStateException refused) {
+                check(store.read(ID).journal().equals(prior), refused);
+            }
+            host.correctNext(ID, invalid, expected);
+            var saved = store.read(ID).journal();
+            check(saved.getInboxCount() == 0 && saved.getConsumed(0).equals(prior.getInbox(0).toBuilder()
+                    .setCompletion(expected).clearCorrectable().build()), saved);
+            check(host.read(ID).response().getState().getResolutionCount() == 1, saved);
+        }
+    }
+
     private static void early(Path root, String library) throws Throwable {
+        correction(root.resolveSibling("correction"), library);
         var first = ReferenceRunner.run(0, root.toString(), ID, "start", PROGRAM.toString(), library);
         var b = echo(first.getCommands(1));
         var wrong = b.toBuilder().setValue(b.getValue().toBuilder().setStringValue("wrong")).build();
@@ -262,15 +297,16 @@ final class CheckJournal {
             }
         }
         try (var host = new WorkflowRunner(root)) {
-            var fixed = host.correctNext(ID, wrong, a).response();
             try {
-                host.correctNext(ID, b, b);
-                throw new AssertionError("Replaced a valid event");
+                host.correctNext(ID, wrong, a);
+                throw new AssertionError("A guest fault cannot authorize correction");
             } catch (IllegalStateException expected) {
-                check(expected.getMessage().contains("valid reply"), expected);
+                check(expected.getMessage().contains("unproven"), expected);
             }
-            check(fixed.getState().getOperations(2).getCreatedAt() == 10, fixed);
-            check(host.hasQueuedReply(ID), "Lost B");
+            check(host.hasQueuedReply(ID), "Lost the faulting input");
+            check(host.describe(ID).reasons().contains("PROGRAM_FAILED"), "Lost quarantine across restart");
+            check(host.processNext(ID).response().equals(first), "Retried the quarantined input");
+            check(host.cancel(ID, 17).response().getState().hasCanceled(), "Cancellation must remain possible");
         }
     }
 

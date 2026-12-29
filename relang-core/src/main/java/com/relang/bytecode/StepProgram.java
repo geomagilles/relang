@@ -1,18 +1,23 @@
 package com.relang.bytecode;
 
 import com.google.protobuf.ByteString;
-import com.google.protobuf.CodedInputStream;
 import com.google.protobuf.CodedOutputStream;
 import com.google.protobuf.InvalidProtocolBufferException;
-import com.google.protobuf.WireFormat;
 import com.oracle.truffle.api.bytecode.ContinuationResult;
 import com.oracle.truffle.api.source.Source;
 import com.relang.diagnostics.ReLangDiagnostic;
 import com.relang.module.EntryContract;
 import com.relang.module.ModuleBundle;
 import com.relang.parser.ModuleLinker;
+import com.relang.nodes.GuestPanic;
+import com.relang.nodes.IntegerLimits;
+import com.relang.nodes.PanicRecords;
 import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.AwaitableTable;
+import com.relang.nodes.ReLangDuration;
+import com.relang.nodes.ReLangFailure;
+import com.relang.nodes.ReLangRecord;
+import com.relang.nodes.ReLangTimestamp;
 import com.relang.nodes.ResumableState;
 import com.relang.nodes.StateValueCodec;
 import com.relang.nodes.TransitionEngine;
@@ -21,9 +26,12 @@ import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeChecker;
 import com.relang.parser.ReLangTypeChecker.FunctionSignature;
 import com.relang.parser.ReLangTypeChecker.ParamSignature;
+import com.relang.proto.ResumableStateProtos.IntegerProfile;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.ResumableStateProtos.OperationProto;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
+import com.relang.proto.StepProtos.ActionTimeout;
+import com.relang.proto.StepProtos.PolicyError;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Continue;
 import com.relang.proto.StepProtos.Dispatch;
@@ -37,10 +45,12 @@ import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import static com.relang.bytecode.StepException.Kind.*;
@@ -51,13 +61,12 @@ import static com.relang.bytecode.StepException.Kind.*;
  */
 public final class StepProgram {
     // A request carries the whole state and one reply. The difference between the limits
-    // guarantees that every accepted state can still receive a reply of nearly 16 MiB.
+    // guarantees that every live state can still receive a reply of nearly 16 MiB.
+    // A closed ledger projection can use the full request budget but cannot enter guest code.
     public static final int MAX_STATE_BYTES = 16 * 1024 * 1024;
     public static final int MAX_REQUEST_BYTES = 2 * MAX_STATE_BYTES;
     private static final List<String> HOST_BLOCKERS = List.of("ResourceLimit", "InvalidPolicy");
 
-    // Dispatch handles use local operations in the step protocol.
-    private static final OperationProto LOCAL = OperationProto.newBuilder().setKind("LOCAL").build();
     private final ModuleFile module;
 
     private StepProgram(ModuleFile module) {
@@ -114,7 +123,8 @@ public final class StepProgram {
         var files = new java.util.TreeMap<String, String>();
         if (bundle == null) files.put("module.re", source);
         else bundle.sources().forEach((name, text) -> files.put(ModuleBundle.path(name), text));
-        return ModuleFile.encode(files, BytecodeCompiler.compile(null, plan), contract);
+        return ModuleFile.encode(files, BytecodeCompiler.compile(null, plan), contract,
+                com.relang.nodes.NumericRequirements.of(checked));
     }
 
     /** Load trusted compiler output once per deployment or after eviction. */
@@ -126,50 +136,71 @@ public final class StepProgram {
         return module.id();
     }
 
-    /** Wire entry point used directly by the shared library. */
+    /** JVM and native callers share the same RLS2 framing and validation. */
     public byte[] step(byte[] request) {
-        // Match the native boundary even when parsing would discard duplicate fields.
-        checkRequestSize(request.length);
-        try {
-            // The generated parser merges repeated messages and keeps only the last oneof case.
-            // Reject a batch before parsing so two replies can never collapse into a single event.
-            var input = CodedInputStream.newInstance(request);
-            boolean seen = false;
-            for (int tag; (tag = input.readTag()) != 0; ) {
-                switch (WireFormat.getTagFieldNumber(tag)) {
-                    case StepRequest.START_FIELD_NUMBER, StepRequest.COMPLETION_FIELD_NUMBER,
-                            StepRequest.RESUME_FIELD_NUMBER, StepRequest.CANCEL_FIELD_NUMBER,
-                            StepRequest.SET_BLOCKERS_FIELD_NUMBER -> {
-                        if (seen) throw new StepException(INVALID_REQUEST, "Expected exactly one event");
-                        seen = true;
-                    }
-                    default -> { }
-                }
-                if (!input.skipField(tag)) throw new StepException(INVALID_REQUEST, "Malformed step request");
-            }
-            return step(StepRequest.parseFrom(request)).toByteArray();
-        } catch (IOException e) {
-            throw new StepException(INVALID_REQUEST, "Malformed step request", e);
-        }
+        return StepWire.step(this, request);
     }
 
     /** Check a saved position without supplying an event, entering guest code or creating commands. */
     public void validate(byte[] bytes) {
-        checkStateSize(bytes.length);
+        checkRequestSize(bytes.length);
         try {
-            validate(StepState.parseFrom(bytes));
+            var state = StepState.parseFrom(bytes);
+            if (!Arrays.equals(bytes, state.toByteArray())) {
+                throw new StepException(INVALID_REQUEST, "Noncanonical step state");
+            }
+            validate(state);
         } catch (InvalidProtocolBufferException e) {
+            checkStateSize(bytes.length);
             throw new StepException(INVALID_REQUEST, "Malformed step state", e);
         }
     }
 
     public void validate(StepState saved) {
-        restore(saved);
+        restore(saved, false);
     }
 
     /** Throws {@link StepException} without a new state when the request cannot be applied. */
     public StepResponse step(StepRequest request) {
         checkRequestSize(request.getSerializedSize());
+        var profile = request.hasIntegerProfile() ? request.getIntegerProfile()
+                : request.hasState() ? request.getState().getIntegerProfile() : IntegerLimits.defaults();
+        try {
+            validateProfile(profile);
+            if (request.hasState() && !request.getState().getIntegerProfile().equals(profile)) {
+                throw new StepException(INVALID_REQUEST, "Mismatched execution profile");
+            }
+            if (request.hasStart()) {
+                module.requirements().validate(profile);
+                for (int i = 0; i < request.getArgumentsCount(); i++) {
+                    IntegerLimits.checkValue(request.getArguments(i), profile, "arguments[" + i + "]", "reject");
+                }
+            }
+            return IntegerLimits.evaluate(profile, () -> transition(request, profile));
+        } catch (InvalidDeadline invalid) {
+            return StepResponse.newBuilder().setInvalidPolicy(PolicyError.newBuilder()
+                    .setFamily("dispatch").setOperation(invalid.action).setSetting("deadline")).build();
+        } catch (IntegerLimits.Breach breach) {
+            return StepResponse.newBuilder().setResourceLimit(breach.diagnostic()).build();
+        } catch (IllegalArgumentException invalid) {
+            throw new StepException(INVALID_REQUEST, describe(invalid), invalid);
+        }
+    }
+
+    private static void validateProfile(IntegerProfile profile) {
+        IntegerLimits.validate(profile);
+        if (profile.getSnapshotBytes() > MAX_STATE_BYTES) {
+            throw new IllegalArgumentException("Unsupported step snapshot bound");
+        }
+    }
+
+    StepState startRecord(StepRequest request, IntegerProfile profile) {
+        return StepState.newBuilder().setIntegerProfile(profile).setModuleId(id()).setExecutionId(request.getStart())
+                .setCreatedAt(request.getNowMillis()).addAllBlockers(request.getBlockersList())
+                .setStart(StartRecord.newBuilder().addAllArguments(request.getArgumentsList())).build();
+    }
+
+    private StepResponse transition(StepRequest request, IntegerProfile profile) {
         var start = request.hasStart();
         if (start == request.hasState() || request.getEventCase() == StepRequest.EventCase.EVENT_NOT_SET) {
             throw new StepException(INVALID_REQUEST, "Expected a start without state or an event with state");
@@ -183,16 +214,30 @@ public final class StepProgram {
             throw new StepException(INVALID_REQUEST, "Unsupported step request fields");
         }
         if (request.hasSetBlockers()) checkBlockers(request.getSetBlockers().getBlockersList());
-        var previous = start ? StepState.newBuilder().setModuleId(id()).setExecutionId(request.getStart())
-                .setCreatedAt(request.getNowMillis()).addAllBlockers(request.getBlockersList())
-                .setStart(StartRecord.newBuilder().addAllArguments(request.getArgumentsList())).build() : request.getState();
-        var restored = restore(previous);
-        var next = previous.toBuilder();
-        if (request.hasCompletion() && !recordCompletion(next, request.getCompletion())) {
-            return response(next, List.of());
+        if (!request.getTick().getUnknownFields().asMap().isEmpty()
+                || !request.getNoEffect().getUnknownFields().asMap().isEmpty()) {
+            throw new StepException(INVALID_REQUEST, "Unsupported resolution fields");
         }
+        var previous = start ? startRecord(request, profile) : request.getState();
+        var restored = restore(previous, start);
+        var timeouts = new HashMap<String, ActionTimeout>();
+        for (var override : request.getActionTimeoutsList()) {
+            if (!override.getUnknownFields().asMap().isEmpty()) {
+                throw new StepException(INVALID_REQUEST, "Unsupported action timeout fields");
+            }
+            if (restored == null) continue; // Only future dispatches use deployment overrides.
+            var name = override.getActionName();
+            if (name.isBlank() || timeouts.putIfAbsent(name, override) != null) throw new InvalidDeadline(name);
+        }
+        if (restored != null) restored.actions().timeouts = timeouts;
+        var canceled = checkedIds(previous, request.getControl().getCanceledOperationIdsList());
+        if (request.getValidateOnly()) {
+            if (!start || request.getDeferStart()) throw new StepException(INVALID_REQUEST, "Expected admission start");
+            return StepResponse.newBuilder().setValidated(true).build();
+        }
+        var next = previous.toBuilder();
         // Closed positions have no continuation. Their ledger still accepts late replies.
-        var closed = previous.hasResult() || previous.hasCanceled();
+        var closed = isClosed(previous);
         if (request.hasCancel() && !closed) {
             requestCancellation(next);
             return response(next.clearBlockers().setCanceled(Continue.getDefaultInstance()), List.of());
@@ -204,34 +249,44 @@ public final class StepProgram {
             }
             return response(next.clearBlockers().addAllBlockers(blockers), List.of());
         }
-        if (previous.getBlockersCount() != 0 && request.hasCompletion()) {
+        var settlements = settle(request, next, canceled);
+        if (previous.getBlockersCount() != 0 && !settlements.isEmpty()) {
             throw new StepException(INVALID_REQUEST, "Keep the completion queued while suspended by the host");
         }
         var handles = closed ? null : restored.state().getAwaitableTable();
         if (!closed) {
-            handles.beginStep(previous.getExecutionId(), request.getNowMillis(), previous.getNextOperation());
+            var resolutionTime = request.hasTick() ? request.getTick().getFiredAt() : request.getNowMillis();
+            handles.beginStep(previous.getExecutionId(), resolutionTime, previous.getNextOperation());
             handles.createdAt(previous.getCreatedAt());
             handles.restoreStepCounters(previous.getNextOperation(), previous.getResolutionCount());
-            if (request.hasCompletion()) {
-                var reply = request.getCompletion();
+            for (var reply : settlements) {
                 TransitionEngine.resolve(handles.get(reply.getOperationId()), StateValueCodec.fromProto(reply.getValue(), null));
             }
+            if (request.hasTick()) handles.beginStep(previous.getExecutionId(), request.getNowMillis(), previous.getNextOperation());
         }
         var trigger = switch (request.getEventCase()) {
             case START -> request.getDeferStart() ? Trigger.DEFER : Trigger.START;
             case RESUME -> Trigger.RESUME;
-            case COMPLETION -> Trigger.RESOLUTION;
+            case COMPLETION, TICK, NO_EFFECT -> settlements.isEmpty() ? Trigger.DEFER : Trigger.RESOLUTION;
             default -> Trigger.DEFER;
         };
         var awaited = closed ? null : restored.state().getAwaitedHandleId();
-        return TransitionEngine.advance(handles, awaited, closed, previous.getBlockersCount() != 0, trigger,
+        var result = TransitionEngine.advance(handles, awaited, closed, previous.getBlockersCount() != 0, trigger,
                 () -> evaluate(restored, next),
                 () -> {
-                    if (closed || !request.hasCompletion()) return response(next, List.of());
+                    if (closed) {
+                        // Closure fences the checkpoint. Ledger compaction can grow even for a tiny reply.
+                        var projection = StepResponse.newBuilder().setState(next).build();
+                        return projection.getSerializedSize() + 8L > profile.getSnapshotBytes()
+                                ? StepResponse.newBuilder().setState(previous).build() : projection;
+                    }
+                    if (settlements.isEmpty()) return response(next, List.of());
                     // Preserve early resolutions and aliases without touching the saved continuation.
                     next.setCheckpoint(snapshot(restored.state(), handles));
                     return response(next, restored.actions());
                 });
+        // Settlements are committed by the host separately. Charge only the checkpoint projection to S.
+        return settlements.isEmpty() ? result : result.toBuilder().addAllSettledActions(settlements).build();
     }
 
     private static StepResponse evaluate(Prepared restored, StepState.Builder next) {
@@ -246,7 +301,13 @@ public final class StepProgram {
             } else {
                 next.setResult(external(StateValueCodec.toProto(result), PROGRAM_FAILED));
             }
-        } catch (StepException e) {
+        } catch (GuestPanic panic) {
+            // next contains only the pre-evaluation ledger and the verified input resolution.
+            // New operations in restored.actions() have never been committed.
+            requestCancellation(next);
+            next.clearBlockers().setPanic(panic.panic(next.getExecutionId()));
+            return response(next, List.of());
+        } catch (StepException | IntegerLimits.Breach | InvalidDeadline e) {
             throw e;
         } catch (RuntimeException e) {
             throw new StepException(PROGRAM_FAILED, describe(e), e);
@@ -289,9 +350,40 @@ public final class StepProgram {
         return new Prepared(state, actions, new BytecodeProgram(module, actions), arguments);
     }
 
+    private void checkSavedValues(StepState saved) {
+        var profile = saved.getIntegerProfile();
+        module.requirements().validate(profile);
+        for (var argument : saved.getStart().getArgumentsList()) {
+            IntegerLimits.checkValue(argument, profile, "start.arguments", "reject");
+        }
+        if (saved.hasResult()) IntegerLimits.checkValue(saved.getResult(), profile, "result", "reject");
+        for (var operation : saved.getOperationsList()) {
+            if (operation.getCommand().hasArgument()) {
+                IntegerLimits.checkValue(operation.getCommand().getArgument(), profile, "command.argument", "reject");
+            }
+        }
+        for (var handle : saved.getCheckpoint().getAwaitablesMap().values()) {
+            if (handle.hasResult()) IntegerLimits.checkValue(handle.getResult(), profile, "awaitable.result", "reject");
+        }
+        for (var frame : saved.getCheckpoint().getFramesList()) {
+            for (var local : frame.getLocalsMap().entrySet()) {
+                // Only synthetic list indices and lengths are metadata. Other temporaries hold guest values.
+                var key = local.getKey();
+                if (key.startsWith("$") && key.matches("[$](cursor|size)[0-9]+")) {
+                    var value = local.getValue();
+                    if (!value.hasLongValue() || value.getLongValue() < 0 || value.getLongValue() > Integer.MAX_VALUE) {
+                        throw new IllegalArgumentException("Invalid list metadata");
+                    }
+                    continue;
+                }
+                IntegerLimits.checkValue(local.getValue(), profile, "locals." + key, "reject");
+            }
+        }
+    }
+
     // Only the step protocol can restore this state. Managed worker envelopes use a separate reader.
-    private Prepared restore(StepState saved) {
-        checkStateSize(saved);
+    private Prepared restore(StepState saved, boolean admission) {
+        checkStoredSize(saved);
         if (!id().equals(saved.getModuleId())) {
             throw new StepException(WRONG_MODULE, "State belongs to a different module");
         }
@@ -300,6 +392,9 @@ public final class StepProgram {
             throw new StepException(INVALID_REQUEST, "Invalid step state header");
         }
         try {
+            validateProfile(saved.getIntegerProfile());
+            // Fresh starts already checked module requirements and arguments before admission.
+            if (!admission) checkSavedValues(saved);
             checkBlockers(saved.getBlockersList());
             checkOperations(saved);
             if (saved.hasStart()) {
@@ -309,11 +404,12 @@ public final class StepProgram {
                 var arguments = entryArguments(saved.getStart());
                 return prepare(ResumableState.fromProto(ResumableStateProto.getDefaultInstance()), arguments);
             }
-            if (saved.hasResult() || saved.hasCanceled()) {
+            if (isClosed(saved)) {
                 if (saved.getBlockersCount() != 0 || !saved.getCanceled().getUnknownFields().asMap().isEmpty()) {
                     throw new IllegalArgumentException("Invalid terminal state");
                 }
                 if (saved.hasResult()) checkExternalValue(saved.getResult());
+                if (saved.hasPanic()) PanicRecords.validate(saved.getPanic(), saved.getExecutionId(), module.sources());
                 return null; // A closed execution has no continuation to prepare.
             }
             if (!saved.hasCheckpoint()) throw new IllegalArgumentException("Missing checkpoint");
@@ -342,7 +438,7 @@ public final class StepProgram {
 
     private static void checkOperations(StepState state) {
         var live = state.getCheckpoint().getAwaitablesMap();
-        var canceling = TransitionEngine.cancelExternal(state.hasCanceled(), state.getResult());
+        var canceling = TransitionEngine.cancelExternal(state.hasCanceled() || state.hasPanic(), state.getResult());
         var operations = new HashMap<String, StepOperation>();
         var orders = new HashSet<Long>();
         // Guest failures also allocate IDs, so command ordinals can have gaps.
@@ -360,6 +456,13 @@ public final class StepProgram {
                 throw new IllegalArgumentException("Invalid step operation");
             }
             previous = ordinal;
+            if (command.getIsSpawn() || command.hasSpawnProfile()
+                    || command.hasDeadlineMillis() != command.hasTimeoutMillis()
+                    || command.hasTimeoutMillis() && (command.getTimeoutMillis() <= 0
+                    || operation.getCreatedAt() > Long.MAX_VALUE - command.getTimeoutMillis()
+                    || command.getDeadlineMillis() != operation.getCreatedAt() + command.getTimeoutMillis())) {
+                throw new IllegalArgumentException("Invalid dispatch deadline or binding");
+            }
             var order = operation.getResolutionOrder();
             if (operation.getReplyDigest().isEmpty()) {
                 pending++;
@@ -386,6 +489,14 @@ public final class StepProgram {
                     || handle.hasResult() && !operation.getReplyDigest().equals(replyDigest(handle.getResult()))) {
                 throw new IllegalArgumentException("Operation does not match live handle");
             }
+            var command = operation.getCommand();
+            var expected = OperationProto.newBuilder().setKind("REQUEST").setName(command.getAction());
+            if (command.hasTimeoutMillis()) {
+                expected.setDeadline(command.getDeadlineMillis()).setTimeoutMillis(command.getTimeoutMillis());
+            }
+            if (!handle.getOperation().equals(expected.build())) {
+                throw new IllegalArgumentException("Live operation does not match dispatch");
+            }
         }
     }
 
@@ -408,7 +519,7 @@ public final class StepProgram {
         for (var handle : handles.values()) {
             var pending = handle.getStatus().equals("PENDING");
             var failed = handle.getResult().hasFailure() || handle.getResult().hasFailureMessage();
-            if (handle.getId().isBlank() || !handle.getOperation().equals(LOCAL)
+            if (handle.getId().isBlank()
                     || handle.getSequence() <= 0 || handle.getSequence() > next || !sequences.add(handle.getSequence())
                     || handle.getCancellationRequested() || handle.getObservations() < 0
                     || pending && (handle.getObservations() != 0 || handle.getResolutionOrder() != 0)
@@ -421,9 +532,8 @@ public final class StepProgram {
         }
     }
 
-    private static void checkStateSize(StepState state) {
+    private static int reservedStateSize(StepState state) {
         int size = state.getSerializedSize();
-        checkStateSize(size);
         // Any live position must still be able to record both blockers. Cancellation drops the
         // checkpoint, freeing more than each pending operation's flag in its required live handle.
         if (state.hasStart() || state.hasCheckpoint()) {
@@ -432,8 +542,25 @@ public final class StepProgram {
                     size += CodedOutputStream.computeStringSize(StepState.BLOCKERS_FIELD_NUMBER, blocker);
                 }
             }
-            checkStateSize(size);
         }
+        return size;
+    }
+
+    private static void checkStoredSize(StepState state) {
+        int size = reservedStateSize(state);
+        if (size > MAX_STATE_BYTES && isClosed(state)) {
+            checkRequestSize(size);
+            // Only ledger fields may grow after closure. Keep charging the full outcome,
+            // dispatch identities, deadlines and any arguments still awaiting a reply.
+            var image = state.toBuilder().clearResolutionCount();
+            for (var operation : image.getOperationsBuilderList()) {
+                if (!operation.getReplyDigest().isEmpty()) {
+                    operation.clearReplyDigest().clearArgumentDigest().clearFailed().clearResolutionOrder();
+                }
+            }
+            size = image.build().getSerializedSize();
+        }
+        checkStateSize(size);
     }
 
     private static void checkStateSize(int size) {
@@ -452,10 +579,15 @@ public final class StepProgram {
     private static StepResponse response(StepState.Builder next, List<StepOperation> created) {
         var state = next.build();
         // Fail while the host still holds a state that it can submit again.
-        checkStateSize(state);
         var response = StepResponse.newBuilder().setState(state);
         for (var operation : created) response.addCommands(operation.getCommand());
-        return response.build();
+        var result = response.build();
+        var bound = state.getIntegerProfile().getSnapshotBytes();
+        if (result.getSerializedSize() + 8L > bound || reservedStateSize(state) > MAX_STATE_BYTES) {
+            if (state.hasPanic()) return StepResponse.newBuilder().setTerminalPanic(state.getPanic()).build();
+            throw new IntegerLimits.Breach(IntegerLimits.diagnostic("snapshot", bound, null, "suspend"));
+        }
+        return result;
     }
 
     /** Hash the same encoding as saved handles, including canonical NaNs in nested values. */
@@ -501,27 +633,165 @@ public final class StepProgram {
         }
     }
 
-    private static boolean recordCompletion(StepState.Builder next, Completion reply) {
-        validateCompletion(reply);
+    private static Set<String> checkedIds(StepState previous, List<String> ids) {
+        if (ids.isEmpty()) return Set.of();
+        var remaining = new HashSet<String>();
+        for (var operation : previous.getOperationsList()) remaining.add(operation.getCommand().getOperationId());
+        String prior = "";
+        for (var id : ids) {
+            if (prior.compareTo(id) >= 0 || !remaining.remove(id)) {
+                throw new StepException(INVALID_REQUEST, "Expected sorted, unique operation IDs from this execution");
+            }
+            prior = id;
+        }
+        return Set.copyOf(ids);
+    }
+
+    private static List<Completion> settle(StepRequest request, StepState.Builder next, Set<String> canceled) {
+        if (request.hasTick()) {
+            var tick = request.getTick();
+            var excluded = checkedIds(request.getState(), tick.getExcludedOperationIdsList());
+            var settled = new ArrayList<Completion>();
+            // A tick resolves the complete eligible batch in creation order before resuming the guest.
+            for (int i = 0; i < next.getOperationsCount(); i++) {
+                var operation = next.getOperations(i);
+                var action = operation.getCommand();
+                var id = action.getOperationId();
+                if (!operation.getReplyDigest().isEmpty() || operation.getCancellationRequested()
+                        || canceled.contains(id) || excluded.contains(id) || !action.hasDeadlineMillis()
+                        || tick.getFiredAt() < action.getDeadlineMillis()) continue;
+                var failure = timeout(next.getExecutionId(), action, tick.getFiredAt());
+                var reply = Completion.newBuilder().setOperationId(id).setValue(StateValueCodec.toProto(failure)).build();
+                recordCompletion(next, i, reply);
+                settled.add(reply);
+            }
+            return settled;
+        }
+        if (!request.hasCompletion() && !request.hasNoEffect()) return List.of();
+        var reply = request.hasCompletion() ? request.getCompletion() : Completion.newBuilder()
+                .setOperationId(request.getNoEffect().getOperationId()).setValue(request.getNoEffect().getFailure()).build();
         for (int i = 0; i < next.getOperationsCount(); i++) {
             var operation = next.getOperations(i);
             if (!operation.getCommand().getOperationId().equals(reply.getOperationId())) continue;
-            var value = reply.getValue();
-            var digest = replyDigest(value);
+            // Only a valid provider outcome can require retention. A malformed host verdict is refused.
+            if (request.hasNoEffect()) validateProof(request, operation, canceled.contains(reply.getOperationId()));
+            if (operation.getReplyDigest().isEmpty()) {
+                IntegerLimits.checkValue(reply.getValue(), next.getIntegerProfile(),
+                        request.hasCompletion() ? "completion.value" : "no_effect.failure", "retain");
+            }
+            validateCompletion(reply);
             if (!operation.getReplyDigest().isEmpty()) {
-                if (operation.getReplyDigest().equals(digest)) return false;
+                if (operation.getReplyDigest().equals(replyDigest(reply.getValue()))) return List.of();
                 throw new StepException(REJECTED_COMPLETION, "Conflicting completion");
             }
-            var order = next.getResolutionCount() + 1;
-            var command = operation.getCommand();
-            next.setResolutionCount(order).setOperations(i, operation.toBuilder()
-                    .setArgumentDigest(replyDigest(command.getArgument()))
-                    .setCommand(command.toBuilder().clearArgument())
-                    .setReplyDigest(digest)
-                    .setResolutionOrder(order).setFailed(value.hasFailure() || value.hasFailureMessage()));
-            return true;
+            recordCompletion(next, i, reply);
+            return List.of(reply);
         }
         throw new StepException(REJECTED_COMPLETION, "Unknown operation");
+    }
+
+    private static ReLangFailure timeout(String execution, Dispatch action, long time) {
+        return ReLangFailure.create("ActionTimedOut", execution, action.getOperationId(), time, Map.of(
+                "actionType", "dispatch", "actionName", action.getAction(),
+                "timeout", new ReLangDuration(action.getTimeoutMillis())));
+    }
+
+    private static void validateProof(StepRequest request, StepOperation operation, boolean canceled) {
+        var action = operation.getCommand();
+        var execution = request.getState().getExecutionId();
+        var time = request.getNowMillis();
+        var supplied = checkExternalValue(request.getNoEffect().getFailure());
+        ReLangFailure expected;
+        if (canceled || operation.getCancellationRequested()) {
+            if (!(supplied instanceof ReLangFailure failure) || !failure.getMessage().equals("ActionCanceled")
+                    || failure.detail() == null) {
+                throw new StepException(INVALID_REQUEST, "Expected a cancellation verdict");
+            }
+            var reason = (ReLangRecord) failure.detail().getField("reason");
+            expected = ReLangFailure.create("ActionCanceled", execution, action.getOperationId(), time, Map.of(
+                    "actionType", "dispatch", "actionName", action.getAction(), "canceledAt", new ReLangTimestamp(time),
+                    "reason", new ReLangRecord("CancellationReason", Map.of("code", reason.getField("code")))));
+        } else if (action.hasDeadlineMillis() && action.getDeadlineMillis() <= time) {
+            expected = timeout(execution, action, time);
+        } else {
+            expected = new ReLangFailure("Dispatch attempts exhausted");
+        }
+        if (!expected.equals(supplied)) throw new StepException(INVALID_REQUEST, "Mismatched no-effect verdict");
+    }
+
+    /**
+     * Reconstruct the terminal ledger when the panic is stored outside the snapshot budget.
+     * The caller has already verified the previous checkpoint and pinned its module.
+     */
+    public static StepState closePanic(StepState previous, StepResponse terminal) {
+        if ((!previous.hasCheckpoint() && !previous.hasStart()) || !terminal.hasTerminalPanic()
+                || !terminal.toBuilder().clearTerminalPanic().clearSettledActions().build()
+                        .equals(StepResponse.getDefaultInstance())) {
+            throw new StepException(INVALID_REQUEST, "Expected an exclusive terminal panic and a live position");
+        }
+        try {
+            PanicRecords.validate(terminal.getTerminalPanic(), previous.getExecutionId());
+            validateProfile(previous.getIntegerProfile());
+            checkOperations(previous);
+        } catch (IllegalArgumentException invalid) {
+            throw new StepException(INVALID_REQUEST, describe(invalid), invalid);
+        }
+        var next = applySettlements(previous, terminal);
+        requestCancellation(next);
+        return next.clearBlockers().setPanic(terminal.getTerminalPanic()).build();
+    }
+
+    /**
+     * Materialize the host ledger over an immutable, previously validated closed position.
+     * The host may also retire a prevalidated oversized receipt after archiving the diagnostic.
+     * Only digests go into this projection. No value enters the guest or replaces its outcome.
+     */
+    public static StepState settleClosed(StepState previous, StepResponse response) {
+        if (!isClosed(previous) || !response.hasState()
+                || !response.toBuilder().clearState().clearSettledActions().build()
+                        .equals(StepResponse.getDefaultInstance())) {
+            throw new StepException(INVALID_REQUEST, "Expected a closed position and a ledger response");
+        }
+        var projected = applySettlements(previous, response).build();
+        if (!response.getState().equals(previous) && !response.getState().equals(projected)) {
+            throw new StepException(INVALID_REQUEST, "Closed position changed outside its ledger");
+        }
+        return projected;
+    }
+
+    static boolean isClosed(StepState state) {
+        return state.hasResult() || state.hasCanceled() || state.hasPanic();
+    }
+
+    private static StepState.Builder applySettlements(StepState previous, StepResponse response) {
+        var pending = new HashMap<String, Integer>();
+        for (int i = 0; i < previous.getOperationsCount(); i++) {
+            var operation = previous.getOperations(i);
+            if (operation.getReplyDigest().isEmpty()) pending.put(operation.getCommand().getOperationId(), i);
+        }
+        var next = previous.toBuilder();
+        for (var reply : response.getSettledActionsList()) {
+            var index = pending.remove(reply.getOperationId());
+            if (index == null) throw new StepException(INVALID_REQUEST, "Unknown or repeated settlement");
+            validateCompletion(reply);
+            if (response.hasTerminalPanic()) {
+                IntegerLimits.checkValue(reply.getValue(), previous.getIntegerProfile(), "settled_actions.value", "retain");
+            }
+            recordCompletion(next, index, reply);
+        }
+        return next;
+    }
+
+    private static void recordCompletion(StepState.Builder next, int index, Completion reply) {
+        var operation = next.getOperations(index);
+        var order = next.getResolutionCount() + 1;
+        var command = operation.getCommand();
+        var value = reply.getValue();
+        next.setResolutionCount(order).setOperations(index, operation.toBuilder()
+                .setArgumentDigest(replyDigest(command.getArgument()))
+                .setCommand(command.toBuilder().clearArgument())
+                .setReplyDigest(replyDigest(value))
+                .setResolutionOrder(order).setFailed(value.hasFailure() || value.hasFailureMessage()));
     }
 
     // External values must be self-contained even inside nested products and records.
@@ -553,10 +823,16 @@ public final class StepProgram {
         return state.toProto();
     }
 
+    private static final class InvalidDeadline extends RuntimeException {
+        private final String action;
+        InvalidDeadline(String action) { this.action = action; }
+    }
+
     /** Lives for a single call, including all nested guest functions. */
     static final class Actions {
         final AwaitableTable handles;
         private final List<StepOperation> operations = new ArrayList<>();
+        private Map<String, ActionTimeout> timeouts = Map.of();
 
         Actions(AwaitableTable handles) {
             this.handles = handles;
@@ -565,9 +841,15 @@ public final class StepProgram {
         AwaitableHandle dispatch(String name, Object argument) {
             if (name.isBlank()) throw new StepException(PROGRAM_FAILED, "Missing action name");
             var ordinal = handles.nextOperation();
-            var handle = handles.pending();
+            var override = timeouts.get(name);
+            Long timeout = override != null && override.hasTimeoutMillis() ? override.getTimeoutMillis() : null;
+            if (timeout != null && (timeout <= 0 || handles.now() > Long.MAX_VALUE - timeout)) {
+                throw new InvalidDeadline(name);
+            }
+            var handle = handles.dispatch(name, timeout);
             var command = Dispatch.newBuilder().setOperationId(handle.getId()).setAction(name)
                     .setArgument(external(StateValueCodec.toProto(argument), PROGRAM_FAILED));
+            if (timeout != null) command.setTimeoutMillis(timeout).setDeadlineMillis(handle.operation().deadline());
             operations.add(StepOperation.newBuilder().setCommand(command).setOrdinal(ordinal)
                     .setCreatedAt(handle.getCreatedAt()).build());
             return handle;

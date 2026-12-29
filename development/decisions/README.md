@@ -22,6 +22,8 @@ An implementation decision does not change the target language.
 
 - [RFC 007 — Exact integer snapshots and resource limits](007-arbitrary-integer-snapshots.md) (accepted 2026-12-28, [recovery amendment accepted 2026-12-28](007-arbitrary-integer-snapshots.md#recovery-amendment-for-013))
 
+- [RFC 010 — Terminal panic and retained host diagnostics](010-panic-record.md) (conditionally approved 2026-12-29 for 013, pending crash recovery tests)
+
 Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the
 [snapshot policy](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md). Describe the exact

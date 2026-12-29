@@ -25,6 +25,8 @@ final class JournalCodec {
             out.text(input.eventId());
             out.writeLong(input.timestamp());
             switch (input.event()) {
+                case Tick ignored -> throw new IllegalArgumentException("Expected a managed event");
+                case NoEffect ignored -> throw new IllegalArgumentException("Expected a managed event");
                 case Start e -> {
                     out.writeByte(1);
                     out.writeInt(e.arguments().size());

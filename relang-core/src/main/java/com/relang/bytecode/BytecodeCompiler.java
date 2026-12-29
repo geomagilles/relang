@@ -262,6 +262,7 @@ final class BytecodeCompiler {
                 else b.beginInvoke();
                 b.emitLoadArgument(0);
                 b.emitLoadConstant(call.function().name());
+                if (!direct) b.emitLoadConstant(call.site().location());
                 call.arguments().forEach(this::load);
                 if (direct) b.endCallDirect();
                 else b.endInvoke();

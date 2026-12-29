@@ -1,6 +1,7 @@
 import com.google.protobuf.ByteString;
 import com.relang.RuntimeIdentity;
 import com.relang.bytecode.StepProgram;
+import com.relang.bytecode.StepWire;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.StepRequest;
@@ -19,10 +20,10 @@ public class CheckEvents {
 
     private static StepResponse step(Runner runner, long handle, StepProgram program, StepRequest request)
             throws Throwable {
-        var input = request.toByteArray();
+        var input = StepWire.request(request);
         var output = runner.step(handle, input);
-        check(Arrays.equals(program.step(input), output));
-        var response = StepResponse.parseFrom(output);
+        check(Arrays.equals(StepWire.step(program, input), output));
+        var response = StepWire.response(output);
         var state = response.getState().toByteArray();
         runner.validate(handle, state);
         program.validate(state);
@@ -37,7 +38,7 @@ public class CheckEvents {
 
     private static void rejected(Runner runner, long handle, StepRequest request, int code) throws Throwable {
         try {
-            runner.step(handle, request.toByteArray());
+            runner.step(handle, StepWire.request(request));
             throw new AssertionError("Expected rejection");
         } catch (Runner.Rejection expected) {
             check(expected.code == code && !expected.getMessage().endsWith(": "));
@@ -86,9 +87,13 @@ public class CheckEvents {
         var early = step(runner, handle, program, complete(first.getState(), b.getOperationId(), prices));
         check(early.getCommandsCount() == 0);
         check(early.getState().getCheckpoint().getAwaitedHandleId().equals(a.getOperationId()));
-        check(early.equals(step(runner, handle, program, complete(early.getState(), b.getOperationId(), prices))));
+        var duplicate = step(runner, handle, program, complete(early.getState(), b.getOperationId(), prices));
+        check(early.getState().equals(duplicate.getState()) && duplicate.getCommandsCount() == 0
+                && duplicate.getSettledActionsCount() == 0);
         var items = LocalValue.newBuilder().setStringValue("items").build();
-        rejected(runner, handle, complete(early.getState(), b.getOperationId(), items), -5);
+        var conflict = StepWire.request(complete(early.getState(), b.getOperationId(), items));
+        var refused = StepWire.response(runner.step(handle, conflict));
+        check(refused.getEventRefused().equals("REJECTED_COMPLETION") && !refused.hasState());
         rejected(runner, handle, StepRequest.getDefaultInstance(), -2);
 
         runner.unload(handle);

@@ -27,7 +27,7 @@ public record ValueTypeCheck(Map<String, UserTypeInfo> declarations, boolean all
     public boolean accepts(ReLangType type, Object value) {
         if (value == null) return false;
         return switch (type) {
-            case ReLangType.IntType ignored -> value instanceof Long;
+            case ReLangType.IntType ignored -> WideInt.isInt(value);
             case ReLangType.FloatType ignored -> value instanceof Double;
             case ReLangType.BoolType ignored -> value instanceof Boolean;
             case ReLangType.StringType ignored -> value instanceof String;

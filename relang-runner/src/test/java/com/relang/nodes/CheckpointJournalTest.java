@@ -120,6 +120,31 @@ class CheckpointJournalTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void manifestDigestAndReferencedBytesAreCheckedBeforeDispatch(String format) throws Exception {
+        var path = directory.resolve("state");
+        var store = new CheckpointStore(path, format);
+        var host = worker(store, "await request(\"echo\", 7, 1, 5s);");
+        var saved = host.run(null);
+        var journal = Files.readAllBytes(directory.resolve("state.inbox"));
+        var inbox = Inbox.parseFrom(journal);
+        assertEquals("ReLang-managed-inbox/2", inbox.getFormat());
+        assertTrue(inbox.hasManifestSize());
+        var blobs = directory.resolve("state.blobs");
+        for (var digest : List.of(store.manifest().getAsJsonObject("start").get("sha256").getAsString(),
+                java.util.HexFormat.of().formatHex(inbox.getManifestSha256().toByteArray()))) {
+            var blob = blobs.resolve(digest);
+            var original = Files.readAllBytes(blob);
+            var damaged = original.clone();
+            damaged[0] ^= 1;
+            Files.write(blob, damaged);
+            assertThrows(SnapshotException.class, () -> host.dispatch(saved.state().getAwaitedHandleId(), req -> fail("sent")));
+            assertArrayEquals(journal, Files.readAllBytes(directory.resolve("state.inbox")));
+            Files.write(blob, original);
+        }
+        assertEquals(saved.revision(), store.read().revision());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void unsupportedOrUnrelatedJournalNeverRepairsTheCheckpoint(String format) throws Exception {
         var path = directory.resolve("state");
         var journal = directory.resolve("state.inbox");
@@ -128,7 +153,7 @@ class CheckpointJournalTest {
         var checkpoint = Files.readAllBytes(path);
         var original = Files.readAllBytes(journal);
         var parsed = Inbox.parseFrom(original);
-        for (var version : List.of("ReLang-managed-inbox/0", "ReLang-managed-inbox/2", parsed.getFormat())) {
+        for (var version : List.of("ReLang-managed-inbox/1", "ReLang-managed-inbox/3", parsed.getFormat())) {
             var builder = parsed.toBuilder().clearChecksum().setFormat(version);
             if (version.equals(parsed.getFormat())) builder.getPreviousBuilder().getPositionBuilder().setRevision(17);
             var damaged = builder.setChecksum(SnapshotCodec.checksum(builder.build())).build().toByteArray();

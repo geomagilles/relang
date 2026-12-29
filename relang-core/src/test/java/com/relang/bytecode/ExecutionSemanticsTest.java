@@ -131,7 +131,7 @@ class ExecutionSemanticsTest {
                 let x = 20;
                 "${x + 22}" == "42";
                 """);
-        assertValue("true", "9007199254740993 > 9007199254740992 and 5 / 2 == 2 and 5.0 / 2 == 2.5;");
+        assertValue("true", "9007199254740993 > 9007199254740992 and 5 / 2 == 2 and 5.0 / 2.0 == 2.5 and (5 as Float) / 2.0 == 2.5;");
     }
 
     @Test

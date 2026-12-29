@@ -15,7 +15,7 @@ relang [options] [file.re | file.relang]
 | `--entry NAME` | Call a qualified module function. Defaults to `<module>.main`. |
 | `--args JSON` | Pass a positional JSON array to the module entry. Defaults to `[]`. |
 | `--step PATH` | Read one binary protobuf `StepRequest` and write a binary `StepResponse` to standard output. |
-| `--state-in PATH` | Verify the checkpoint and its sibling `PATH.inbox`. A pending event also requires `--state-out` to resume. |
+| `--state-in PATH` | Verify the checkpoint with `PATH.inbox` and `PATH.blobs`. A pending event also requires `--state-out` to resume. |
 | `--state-out PATH` | Save the checkpoint and its journal on suspension or completion. Use a new path when starting. To update an existing execution, supply the same path for both options. |
 | `--state-format FORMAT` | Select `json` (default) or `protobuf` for the checkpoint. The journal always uses Protobuf. |
 | `--inspect` | Enable the Chrome DevTools inspector. |

@@ -68,6 +68,13 @@ public final class ExecutionProtocol {
     public record Completion(String operationId, LocalValue value) implements Event {
         public Completion { requireNonNull(operationId); requireNonNull(value); }
     }
+    /** Step host clock observation with the immutable uncertainty/reservation exclusions. */
+    public record Tick(long firedAt, List<String> excludedOperationIds) implements Event {
+        public Tick { excludedOperationIds = List.copyOf(excludedOperationIds); }
+    }
+    public record NoEffect(String operationId, LocalValue failure) implements Event {
+        public NoEffect { requireNonNull(operationId); requireNonNull(failure); }
+    }
     public record TimerFired(String operationId, long firedAt) implements Event {
         public TimerFired { requireNonNull(operationId); }
     }

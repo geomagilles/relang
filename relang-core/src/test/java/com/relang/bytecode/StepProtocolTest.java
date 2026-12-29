@@ -137,14 +137,14 @@ class StepProtocolTest {
     }
 
     @Test
-    void mistypedCustomReplyIsCorrectableAtItsOriginalClock() throws IOException {
+    void mistypedCustomReplyLeavesTheEngineInputAndCheckpointUntouched() throws IOException {
         var module = StepProgram.compile(Files.readString(QUEUED).replace("\"echo\"", "\"remote\""));
         var program = StepProgram.load(module);
         var start = apply(program, null, START, 0);
         var original = start.state().toByteArray();
         var valid = echo(start.commands().getFirst());
         var wrong = new Completion(valid.operationId(), LocalValue.newBuilder().setStringValue("wrong").build());
-        var raw = request(start.state(), wrong, 10).toByteArray();
+        var raw = StepWire.request(request(start.state(), wrong, 10));
         var failure = assertThrows(StepException.class, () -> program.step(raw));
         assertEquals(StepException.Kind.PROGRAM_FAILED, failure.kind());
         var rejection = assertInstanceOf(Rejected.class, step(program, start.state(), wrong, 10));

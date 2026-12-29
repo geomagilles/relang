@@ -13,7 +13,7 @@ static char *line(void) {
 int main(void) {
     graal_isolatethread_t *thread;
     if (graal_create_isolate(NULL, NULL, &thread) ||
-        relang_abi_version(thread) != 1 || relang_runner_abi_version(thread) != 1) return 21;
+        relang_abi_version(thread) != 2 || relang_runner_abi_version(thread) != 2) return 21;
     char *config = line();
     long long handle = relang_runner_open(thread, config, (int)strlen(config));
     int code = handle < 0 ? (int)handle : 0;

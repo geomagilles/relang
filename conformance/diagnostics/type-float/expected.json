@@ -9,5 +9,5 @@
       "at": "1:8"
     }
   ],
-  "help": "Use an Int value. Converting Float to Int requires a finite, integral value in the signed 64-bit range."
+  "help": "Use an Int value. Converting Float to Int requires a finite, integral value."
 }

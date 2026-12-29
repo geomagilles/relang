@@ -103,7 +103,7 @@ class ManagedProtocolTest {
                 let reply: Int | Failure = await request("echo", 7, 1, 10s);
                 let n = reply!;
                 request("speculative", n, 1, 10s);
-                1 / (n - 7);
+                match n { 0 -> 0 };
                 """;
         var host = worker(code, store);
         var id = host.run(null).state().getAwaitedHandleId();
@@ -111,7 +111,7 @@ class ManagedProtocolTest {
         var event = new Confirmed(id, attempt(intent, id), toProto(7L), "receipt");
         var failure = assertThrows(PolyglotException.class, () -> host.confirm(id, event.attemptId(), 7L, "receipt"));
         var diagnostic = failure.getMessage();
-        assertTrue(diagnostic.contains("RL3001"));
+        assertTrue(diagnostic.contains("RL3003"));
         var reopened = worker(code, store);
         var saved = snapshot(reopened.load());
         assertEquals(intent.getFramesList(), saved.getFramesList());
@@ -318,8 +318,7 @@ class ManagedProtocolTest {
                     let b = %s;
                     await (a or b);
                     request("speculative", 9, 1, 10s);
-                    let zero = 0;
-                    1 / zero;
+                    match 1 { 2 -> 0 };
                     """.formatted(sibling);
             var store = new CheckpointStore(Files.createTempDirectory(temp, "race").resolve("state"), format);
             var host = worker(code, store);
@@ -329,7 +328,7 @@ class ManagedProtocolTest {
             var intent = interrupted(host, winner);
             var event = new Confirmed(winner, attempt(intent, winner), toProto(7L), "receipt");
             var error = assertThrows(PolyglotException.class, () -> host.confirm(winner, event.attemptId(), 7L, "receipt"));
-            assertTrue(error.getMessage().contains("RL3001"));
+            assertTrue(error.getMessage().contains("RL3003"));
             var reopened = worker(code, store);
             var saved = snapshot(reopened.load());
             assertEquals(intent.getAwaitablesMap().keySet(), saved.getAwaitablesMap().keySet());
@@ -354,7 +353,7 @@ class ManagedProtocolTest {
             var code = """
                     request("a", 7, 2, 10s);
                     await timer(0ms);
-                    """ + (guestError ? "request(\"c\", 9, 1, 10s); let zero = 0; 1 / zero;" : "await request(\"c\", 9, 1, 10s);");
+                    """ + (guestError ? "request(\"c\", 9, 1, 10s); match 1 { 2 -> 0 };" : "await request(\"c\", 9, 1, 10s);");
             var store = new CheckpointStore(temp.resolve("state-" + guestError), format);
             var host = worker(code, store);
             var root = host.run(null).state();
@@ -381,7 +380,7 @@ class ManagedProtocolTest {
             assertInstanceOf(Rejected.class, project(before, new Completion(local, toProto(3L)), saved));
             if (guestError) {
                 assertInstanceOf(PolyglotException.class, error);
-                assertTrue(error.getMessage().contains("RL3001"));
+                assertTrue(error.getMessage().contains("RL3003"));
                 assertEquals(new EvidenceCommitted<>(saved, error.getMessage()),
                         ManagedProtocol.guestError(before, event, saved, error.getMessage()));
             } else {

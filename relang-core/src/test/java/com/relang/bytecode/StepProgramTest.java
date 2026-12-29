@@ -32,10 +32,59 @@ class StepProgramTest {
     }
 
     @Test
+    void framedAdmissionChecksEvenSkippedLiteralsAndRejectsLegacyFields() throws IOException {
+        var profile = com.relang.nodes.IntegerLimits.defaults().toBuilder().setMagnitudeBits(64);
+        var start = START.toBuilder().setIntegerProfile(profile).setValidateOnly(true).build();
+        var program = program("if false { let n = 18446744073709551616; }; 0;");
+        var frame = StepWire.request(start);
+        var refused = StepWire.response(StepWire.step(program, frame));
+        assertEquals("reject", refused.getResourceLimit().getDisposition());
+        assertEquals("bits", refused.getResourceLimit().getKind());
+        var valid = program("18446744073709551615;");
+        assertTrue(StepWire.response(StepWire.step(valid, frame)).getValidated());
+        var limited = start.toBuilder().setIntegerProfile(profile.setNumericInputBytes(3)).build();
+        assertEquals("input", program("0_01;").step(limited).getResourceLimit().getKind());
+        assertThrows(StepException.class, () -> StepWire.step(valid, start.toByteArray()));
+        assertThrows(StepException.class, () -> StepWire.step(valid, StepWire.frame(start)));
+        assertThrows(StepException.class, () -> StepWire.step(valid, StepWire.request(
+                start.toBuilder().addBlockers("ResourceLimit").build())));
+        frame[7]++;
+        assertThrows(StepException.class, () -> StepWire.step(valid, frame));
+    }
+
+    @Test
+    void panicDiscardsSpeculativeWorkAndClosesEvenWhenTheSnapshotCannotFit() throws IOException {
+        var program = program("let work = dispatch(\"echo\", 7); 1 / 0;");
+        var full = program.step(START);
+        assertTrue(full.getState().hasPanic());
+        assertEquals(0, full.getCommandsCount());
+        assertEquals(0, full.getState().getOperationsCount());
+        var profile = com.relang.nodes.IntegerLimits.defaults().toBuilder().setSnapshotBytes(1);
+        var small = program.step(START.toBuilder().setIntegerProfile(profile).build());
+        assertFalse(small.hasState());
+        assertEquals(full.getState().getPanic(), small.getTerminalPanic());
+        assertEquals(0, small.getCommandsCount());
+    }
+
+    @Test
+    void integerBudgetAppliesToEveryReachedIntermediate() throws IOException {
+        var profile = com.relang.nodes.IntegerLimits.defaults().toBuilder().setMagnitudeBits(64);
+        var start = START.toBuilder().setIntegerProfile(profile).build();
+        var result = program("18446744073709551615 + 1 - 1;").step(start);
+        assertTrue(result.hasResourceLimit());
+        assertEquals("bits", result.getResourceLimit().getKind());
+        assertEquals(64, result.getResourceLimit().getBound());
+        assertFalse(result.hasState());
+        assertEquals(0, result.getCommandsCount());
+        assertEquals(number(7), program("if false { let n = 18446744073709551615 + 1; }; 7;")
+                .step(start).getState().getResult());
+    }
+
+    @Test
     void checksCompilerIdentityBeforeLoadingInstructions() throws IOException {
         var bytes = StepProgram.compile("42");
         try (var header = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes))) {
-            assertEquals("ReLang-step/6/truffle-25.6.5.1", header.readUTF());
+            assertEquals("ReLang-step/7/truffle-25.6.5.1", header.readUTF());
             var offset = bytes.length - header.available() + Short.BYTES;
             assertEquals(com.relang.RuntimeIdentity.VERSION, header.readUTF());
             assertEquals(42, StepProgram.load(bytes).step(START).getState().getResult().getLongValue());
@@ -151,7 +200,7 @@ class StepProgramTest {
                 """, "shop.load");
         var program = StepProgram.load(bytes);
         var start = START.toBuilder().addArguments(number(42)).addBlockers("InvalidPolicy").build();
-        var blocked = StepResponse.parseFrom(program.step(start.toByteArray()));
+        var blocked = program.step(start);
         assertEquals(0, blocked.getCommandsCount());
         var state = blocked.getState();
         assertTrue(state.hasStart());
@@ -161,7 +210,7 @@ class StepProgramTest {
         assertEquals(blocked, StepProgram.load(bytes).step(resume(state)));
         assertTrue(program.step(cancel(state)).getState().hasCanceled());
 
-        var running = StepResponse.parseFrom(StepProgram.load(bytes).step(blockers(state).toByteArray()));
+        var running = StepProgram.load(bytes).step(blockers(state));
         assertEquals(program.step(start.toBuilder().clearBlockers().setDeferStart(true).build()), running);
         var waiting = StepProgram.load(bytes).step(resume(running.getState()));
         assertFalse(waiting.getState().hasStart());
@@ -230,7 +279,7 @@ class StepProgramTest {
         assertEquals(failure, state.getResult());
         assertFalse(state.getOperations(0).getCancellationRequested());
         assertTrue(state.getOperations(1).getCancellationRequested());
-        assertEquals(failed, program.step(cancel(state)));
+        assertEquals(failed.toBuilder().clearSettledActions().build(), program.step(cancel(state)));
         var corrupt = state.toBuilder();
         corrupt.getOperationsBuilder(1).clearCancellationRequested();
         assertRejected(INVALID_REQUEST, program, resume(corrupt.build()));
@@ -238,7 +287,7 @@ class StepProgramTest {
         assertEquals(failure, late.getState().getResult());
         assertTrue(late.getState().getOperations(1).getCancellationRequested());
         assertEquals(2, late.getState().getResolutionCount());
-        assertEquals(late, program.step(resume(late.getState())));
+        assertEquals(late.toBuilder().clearSettledActions().build(), program.step(resume(late.getState())));
     }
 
     @Test
@@ -247,7 +296,7 @@ class StepProgramTest {
         var program = StepProgram.load(bytes);
         var waiting = program.step(START).getState();
         var id = waiting.getCheckpoint().getAwaitedHandleId();
-        var canceled = StepResponse.parseFrom(program.step(cancel(waiting).toByteArray()));
+        var canceled = program.step(cancel(waiting));
         assertTrue(canceled.getState().hasCanceled());
         assertFalse(canceled.getState().hasCheckpoint());
         assertTrue(canceled.getState().getOperations(0).getCancellationRequested());
@@ -258,7 +307,7 @@ class StepProgramTest {
         assertTrue(late.getState().getOperations(0).getCancellationRequested());
         assertEquals(0, late.getCommandsCount());
         assertEquals(1, late.getState().getResolutionCount());
-        assertEquals(late, program.step(reply(late.getState(), id, number(1))));
+        assertEquals(late.toBuilder().clearSettledActions().build(), program.step(reply(late.getState(), id, number(1))));
         assertRejected(REJECTED_COMPLETION, program, reply(late.getState(), id, number(2)));
 
         var done = program.step(reply(waiting, id, number(1)));
@@ -362,11 +411,19 @@ class StepProgramTest {
         var program = program("let n = await dispatch(\"load\", 1); 10 / n;");
         var start = program.step(START);
         var id = start.getCommands(0).getOperationId();
-        var error = assertRejected(PROGRAM_FAILED, program, reply(start.getState(), id, number(0)));
-        assertTrue(error.getMessage().contains("error[RL3001]"), error::getMessage);
-        assertTrue(error.getMessage().contains("module.re:1:36"), error::getMessage);
-        // The host still holds a usable state.
-        assertEquals(number(5), program.step(reply(start.getState(), id, number(2))).getState().getResult());
+        var closed = program.step(reply(start.getState(), id, number(0))).getState();
+        assertTrue(closed.hasPanic());
+        assertEquals("INTEGER_ZERO_DIVISOR", closed.getPanic().getCode());
+        assertEquals(38, closed.getPanic().getStartUtf16());
+        assertEquals(39, closed.getPanic().getEndUtf16());
+        assertEquals(1, closed.getResolutionCount());
+        assertEquals(closed, program.step(reply(closed, id, number(0))).getState());
+        assertRejected(REJECTED_COMPLETION, program, reply(closed, id, number(2)));
+        program.validate(closed);
+        var wrong = closed.toBuilder().setPanic(closed.getPanic().toBuilder().setPanicId("other")).build();
+        assertThrows(StepException.class, () -> program.validate(wrong));
+        var forged = closed.toBuilder().setPanic(closed.getPanic().toBuilder().setStartUtf16(0)).build();
+        assertThrows(StepException.class, () -> program.validate(forged));
         assertRejected(PROGRAM_FAILED, program("dispatch(\"\", 1); 2;"), START);
     }
 
@@ -384,13 +441,19 @@ class StepProgramTest {
         var id = first.getCommands(0).getOperationId();
         // Measure with the same protobuf length-prefix widths as the near-limit page.
         int sample = 3 * 1024 * 1024;
-        var probe = program.step(reply(first.getState(), id, bytes(sample))).getState();
-        var blocked = program.step(blockers(probe, "ResourceLimit", "InvalidPolicy")).getState();
-        int limit = sample + StepProgram.MAX_STATE_BYTES - blocked.getSerializedSize();
-        assertRejected(TOO_LARGE, program, reply(first.getState(), id, bytes(limit + 1)));
-        var full = program.step(reply(first.getState(), id, bytes(limit))).getState();
-        var suspended = program.step(blockers(full, "InvalidPolicy", "ResourceLimit")).getState();
-        assertEquals(StepProgram.MAX_STATE_BYTES, suspended.getSerializedSize());
+        var probe = program.step(reply(first.getState(), id, bytes(sample)));
+        // Field 7 belongs to the external ledger and is excluded from S.
+        int limit = sample + StepProgram.MAX_STATE_BYTES - probe.toBuilder().clearSettledActions().build().getSerializedSize() - 8;
+        var refusal = program.step(reply(first.getState(), id, bytes(limit + 1)));
+        assertEquals("snapshot", refusal.getResourceLimit().getKind());
+        assertFalse(refusal.hasState());
+        assertEquals(0, refusal.getCommandsCount());
+        var full = program.step(reply(first.getState(), id, bytes(limit)));
+        assertEquals(StepProgram.MAX_STATE_BYTES, StepWire.frame(full.toBuilder().clearSettledActions().build()).length);
+        assertEquals(id, full.getSettledActions(0).getOperationId());
+        assertTrue(full.getSerializedSize() > StepProgram.MAX_STATE_BYTES);
+        var suspended = program.step(blockers(full.getState(), "InvalidPolicy", "ResourceLimit")).getState();
+        assertEquals(2, suspended.getBlockersCount());
         var canceled = program.step(cancel(suspended)).getState();
         assertTrue(canceled.hasCanceled());
         assertTrue(canceled.getOperations(1).getCancellationRequested());
@@ -420,7 +483,10 @@ class StepProgramTest {
         start = retaining.step(START);
         first = retaining.step(reply(start.getState(), start.getCommands(0).getOperationId(), bytes(size)));
         var id = first.getCommands(0).getOperationId();
-        assertRejected(TOO_LARGE, retaining, reply(first.getState(), id, bytes(size)));
+        var exhausted = retaining.step(reply(first.getState(), id, bytes(size)));
+        assertEquals("snapshot", exhausted.getResourceLimit().getKind());
+        assertFalse(exhausted.hasState());
+        assertEquals(0, exhausted.getCommandsCount());
         // A smaller reply still advances the last accepted state.
         assertTrue(retaining.step(reply(first.getState(), id, bytes(1))).getState().hasCheckpoint());
         assertRejected(TOO_LARGE, program, reply(first.getState(), id, bytes(StepProgram.MAX_REQUEST_BYTES)));
@@ -516,7 +582,7 @@ class StepProgramTest {
                 """);
         var program = StepProgram.load(bytes);
         var start = program.step(START);
-        assertEquals(start, StepResponse.parseFrom(program.step(START.toByteArray())));
+        assertEquals(start, StepWire.response(program.step(StepWire.request(START))));
         assertEquals(2, start.getCommandsCount());
         var a = start.getCommands(0);
         var b = start.getCommands(1);
@@ -530,7 +596,7 @@ class StepProgramTest {
         var early = program.step(reply(start.getState(), b.getOperationId(), number(20)));
         assertEquals(0, early.getCommandsCount());
         assertEquals(a.getOperationId(), early.getState().getCheckpoint().getAwaitedHandleId());
-        assertEquals(early, program.step(reply(early.getState(), b.getOperationId(), number(20))));
+        assertEquals(early.toBuilder().clearSettledActions().build(), program.step(reply(early.getState(), b.getOperationId(), number(20))));
         assertRejected(REJECTED_COMPLETION, program, reply(early.getState(), b.getOperationId(), number(21)));
 
         var reloaded = StepProgram.load(bytes);
@@ -538,7 +604,7 @@ class StepProgramTest {
         assertEquals(number(30), done.getState().getResult());
         assertEquals(0, done.getCommandsCount());
         assertFalse(done.getState().hasCheckpoint());
-        assertEquals(done, reloaded.step(reply(done.getState(), a.getOperationId(), number(10))));
+        assertEquals(done.toBuilder().clearSettledActions().build(), reloaded.step(reply(done.getState(), a.getOperationId(), number(10))));
         // The same two events in the opposite order require no additional dispatch.
         var first = program.step(reply(start.getState(), a.getOperationId(), number(10)));
         assertEquals(0, first.getCommandsCount());
@@ -555,12 +621,12 @@ class StepProgramTest {
         var start = StepProgram.load(bytes).step(START);
         var a = start.getCommands(0);
         var b = start.getCommands(1);
-        var event = reply(start.getState(), a.getOperationId(), a.getArgument()).toByteArray();
+        var event = StepWire.request(reply(start.getState(), a.getOperationId(), a.getArgument()));
         // Crash before commit. The input state and first event reproduce the exact batch.
         var attempted = StepProgram.load(bytes).step(event);
         var retried = StepProgram.load(bytes).step(event);
         assertArrayEquals(attempted, retried);
-        var committed = StepResponse.parseFrom(retried);
+        var committed = StepWire.response(retried);
         assertEquals(1, committed.getCommandsCount());
         var c = committed.getCommands(0);
         assertEquals(number(700), c.getArgument());
@@ -597,8 +663,11 @@ class StepProgramTest {
         var b = first.getCommands(1).getOperationId();
         var event = reply(first.getState(), a, number(3));
         var another = reply(first.getState(), b, number(5)).toBuilder().clearState().build();
-        var batch = event.toByteString().concat(another.toByteString());
-        assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.step(batch.toByteArray())).kind());
+        var firstFrame = StepWire.request(event);
+        var batch = java.nio.ByteBuffer.allocate(firstFrame.length + another.getSerializedSize())
+                .put(firstFrame).put(another.toByteArray());
+        batch.putInt(4, batch.capacity() - 8);
+        assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.step(batch.array())).kind());
         assertEquals(b, program.step(event).getState().getCheckpoint().getAwaitedHandleId());
     }
 
@@ -611,7 +680,7 @@ class StepProgramTest {
         var early = program.step(reply(first.getState(), b, nan));
         program.validate(early.getState());
         var canonical = LocalValue.newBuilder().setDoubleValue(Double.NaN).build();
-        assertEquals(early, program.step(reply(early.getState(), b, canonical)));
+        assertEquals(early.toBuilder().clearSettledActions().build(), program.step(reply(early.getState(), b, canonical)));
     }
 
     @Test
@@ -692,7 +761,7 @@ class StepProgramTest {
             var gate = response.getCommands(0);
             assertEquals("gate", gate.getAction());
             var resume = reply(response.getState(), gate.getOperationId(), gate.getArgument());
-            response = StepResponse.parseFrom(StepProgram.load(bytes).step(resume.toByteArray()));
+            response = StepWire.response(StepProgram.load(bytes).step(StepWire.request(resume)));
         }
         assertEquals(0, response.getCommandsCount());
         assertEquals(number(expected), response.getState().getResult());
@@ -733,7 +802,7 @@ class StepProgramTest {
         var command = first.getCommands(0);
         assertEquals(number(2), command.getArgument());
         var request = reply(first.getState(), command.getOperationId(), number(40));
-        var done = StepResponse.parseFrom(StepProgram.load(bytes).step(request.toByteArray()));
+        var done = StepWire.response(StepProgram.load(bytes).step(StepWire.request(request)));
         assertEquals(0, done.getCommandsCount());
         assertEquals(number(42), done.getState().getResult());
     }
@@ -747,7 +816,7 @@ class StepProgramTest {
         assertEquals(1, first.getCommandsCount());
         var gate = first.getCommands(0);
         var resume = reply(first.getState(), gate.getOperationId(), gate.getArgument());
-        var done = StepResponse.parseFrom(StepProgram.load(bytes).step(resume.toByteArray()));
+        var done = StepWire.response(StepProgram.load(bytes).step(StepWire.request(resume)));
         assertEquals(0, done.getCommandsCount());
         var components = done.getState().getResult().getProductValue().getComponentsList();
         assertEquals(List.of(7.0, 2.0, 3.5).stream()
@@ -958,7 +1027,7 @@ class StepProgramTest {
         var reloaded = StepState.parseFrom(late.getState().toByteArray());
         program.validate(reloaded);
         var id = operation.getCommand().getOperationId();
-        assertEquals(late, program.step(reply(reloaded, id, number(42))));
+        assertEquals(late.toBuilder().clearSettledActions().build(), program.step(reply(reloaded, id, number(42))));
         assertRejected(REJECTED_COMPLETION, program, reply(reloaded, id, number(0)));
     }
 
@@ -1077,7 +1146,7 @@ class StepProgramTest {
         assertFalse(StepProgram.matchesCommand(compacted, firstPut.toBuilder().setArgument(number(0)).build()));
         assertFalse(StepProgram.matchesCommand(compacted, firstPut.toBuilder().setAction("other").build()));
         assertFalse(StepProgram.matchesCommand(compacted, compacted.getCommand()));
-        assertEquals(response, program.step(reply(done, firstPut.getOperationId(), number(0))));
+        assertEquals(response.toBuilder().clearSettledActions().build(), program.step(reply(done, firstPut.getOperationId(), number(0))));
         assertRejected(REJECTED_COMPLETION, program, reply(done, firstPut.getOperationId(), number(1)));
     }
 

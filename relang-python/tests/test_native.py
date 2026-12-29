@@ -7,7 +7,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from relang import _native
+from relang import _native, core
+from relang._proto import step_pb2 as step
 from relang._proto.resumable_state_pb2 import LocalValue
 from relang._native import ClosedError, LibraryError, Native, NativeError
 
@@ -26,6 +27,21 @@ class DiscoveryTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             _native._input(Misleading(b"x"), 4096, -2)
 
+    def test_short_buffer_reads_the_stored_result_without_repeating_the_event(self):
+        native = object.__new__(Native)
+        native._thread = 3
+        native._check = Mock()
+        native._lib = Mock()
+        size = 65537
+        native._lib.relang_step.return_value = size
+        native._lib.relang_step_result.return_value = size
+        self.assertEqual(len(native.step(1, b"event")), size)
+        native._lib.relang_step.assert_called_once()
+        native._lib.relang_step_result.assert_called_once()
+        native._lib.relang_step_result.return_value = size - 1
+        with self.assertRaises(LibraryError):
+            native.step(1, b"event")
+
     def test_missing_symbol_fails_before_creating_an_isolate(self):
         library = Mock()
         del library.relang_runner_result
@@ -41,7 +57,7 @@ class DiscoveryTests(unittest.TestCase):
 
         with TemporaryDirectory() as directory, patch.object(_native, "_PACKAGE", Path(directory)):
             Path(directory, "semantics.txt").write_text("a" * 64, encoding="ascii")
-            for step, runner in [(0, 1), (2, 1), (1, 0), (1, 2), (1, 1)]:
+            for step, runner in [(0, 2), (1, 2), (2, 1), (2, 3), (3, 2), (2, 2)]:
                 with self.subTest(step=step, runner=runner):
                     library = Mock()
                     library.graal_create_isolate.side_effect = create
@@ -51,7 +67,7 @@ class DiscoveryTests(unittest.TestCase):
                     with patch.object(ctypes, "CDLL", return_value=library), patch.object(
                         _native, "_read", side_effect=[b"0.1.0", b"b" * 64]
                     ):
-                        expected = "semantics" if step == runner == 1 else "ABI"
+                        expected = "semantics" if step == runner == 2 else "ABI"
                         with self.assertRaisesRegex(LibraryError, expected):
                             Native()
                     library.graal_tear_down_isolate.assert_called_once()
@@ -108,9 +124,10 @@ class NativeTests(unittest.TestCase):
             self.assertEqual(data, expected.read_bytes())
 
     def test_large_step_response_grows_buffer_and_preserves_binary_data(self):
-        # StepRequest.start (field 2), 65536 bytes encoded as a protobuf varint.
-        identifier = b"a\x00" * 32768
-        data = self.native.step(self.module, b"\x12\x80\x80\x04" + identifier)
+        identifier = b"a" * 65536
+        request = step.StepRequest(start=identifier.decode(), integer_profile=core.IntegerProfile()._proto(),
+                                   control=step.Control(generation=1, revision=1, lifecycle="Running"))
+        data = self.native.step(self.module, core._frame(request))
         self.assertGreater(len(data), 65536)
         self.assertIn(identifier, data)
 

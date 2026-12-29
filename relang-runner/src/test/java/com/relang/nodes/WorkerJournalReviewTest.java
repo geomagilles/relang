@@ -46,8 +46,7 @@ class WorkerJournalReviewTest {
         var program = """
                 let h = request("pay", 42, 2, 3600s);
                 await timer(1s);
-                let n = 0;
-                1 / n;
+                match 1 { 2 -> 0 };
                 await h;
                 """;
         var host = worker(program);
@@ -58,7 +57,7 @@ class WorkerJournalReviewTest {
         var id = request.getId();
         clock.set(3000);
         var failure = assertThrows(PolyglotException.class, host::fireTimers);
-        assertTrue(failure.getMessage().contains("RL3001"), failure::getMessage);
+        assertTrue(failure.getMessage().contains("RL3003"), failure::getMessage);
         var parked = ledger().getPending();
         assertTrue(parked.getParked());
         assertEquals(new TimerFired(timer, 3000), JournalCodec.envelope(parked.getEnvelope()).event());

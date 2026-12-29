@@ -23,8 +23,7 @@ class RejectedInputRecoveryTest {
         var source = Source.create("relang", """
                 await timer(1s);
                 request("speculative", 7, 1, 10s);
-                let n = 0;
-                1 / n;
+                match 1 { 2 -> 0 };
                 """);
         return new DurableWorker(store, source, "v1", () -> time, ignored -> {});
     }
@@ -61,7 +60,7 @@ class RejectedInputRecoveryTest {
             boolean retry = phase.endsWith("checkpoint");
             if (retry) {
                 var error = assertThrows(PolyglotException.class, () -> first.deliver("scheduler", 2100, event));
-                assertTrue(error.getMessage().contains("RL3001"), error::getMessage);
+                assertTrue(error.getMessage().contains("RL3003"), error::getMessage);
                 first.suspend(event.executionId(), InvalidPolicy);
             }
             var before = store.read().revision();

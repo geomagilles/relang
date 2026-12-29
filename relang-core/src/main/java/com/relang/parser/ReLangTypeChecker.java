@@ -1180,13 +1180,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     @Override
     public ReLangType visitExprInt(ReLangParser.ExprIntContext ctx) {
-        try {
-            Literals.integer(ctx);
-        } catch (NumberFormatException e) {
-            if (!(ctx.getParent() instanceof ReLangParser.ExprNegateContext n && Literals.isMinimumInt(n))) {
-                addError(ctx, TypeDiagnostics.literalOutOfRange("Int"));
-            }
-        }
         return ReLangType.IntType.INSTANCE;
     }
 
@@ -1242,7 +1235,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         try {
             Literals.durationMillis(ctx);
         } catch (NumberFormatException | ArithmeticException e) {
-            addError(ctx, TypeDiagnostics.literalOutOfRange("Duration"));
+            var literal = ctx.getParent() instanceof ReLangParser.ExprNegateContext negative ? negative : ctx;
+            addError(literal, TypeDiagnostics.literalOutOfRange("Duration"));
         }
         return ReLangType.DurationType.INSTANCE;
     }
@@ -1272,7 +1266,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     public ReLangType visitExprNegate(ReLangParser.ExprNegateContext ctx) {
         var operand = visit(ctx.expr());
         if (operand instanceof ReLangType.UnknownType) return ReLangType.UnknownType.INSTANCE;
-        if (isNumericValue(operand)) return operand;
+        if (isNumericValue(operand) || operand instanceof ReLangType.DurationType) return operand;
         if (!nonCompleting.contains(ctx.expr())) addError(ctx, TypeDiagnostics.invalidNegationOperand(operand));
         return ReLangType.UnknownType.INSTANCE;
     }
@@ -1305,8 +1299,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
         var op = ctx.op.getText();
         return switch (op) {
-            case "+" -> checkAdd(leftType, rightType, ctx);
-            case "-", "*", "/" -> checkArithmetic(op, leftType, rightType, ctx);
+            case "+", "-", "*", "/" -> checkArithmetic(op, leftType, rightType, ctx);
             case "%" -> checkModulo(leftType, rightType, ctx);
             case "<", "<=", ">", ">=" -> checkOrdering(op, leftType, rightType, ctx);
             case "==", "!=" -> checkEquality(op, leftType, rightType, ctx);
@@ -1317,16 +1310,26 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         };
     }
 
-    private ReLangType checkAdd(ReLangType left, ReLangType right, ReLangParser.ExprBinaryContext ctx) {
-        if (isNumericValue(left) && isNumericValue(right)) return numericResult(left, right);
-        if (left instanceof ReLangType.StringType && right instanceof ReLangType.StringType) return ReLangType.StringType.INSTANCE;
-        addError(ctx, TypeDiagnostics.invalidBinaryOperator("+", left, right, "Use two numeric operands or two String operands."));
-        return ReLangType.UnknownType.INSTANCE;
-    }
-
     private ReLangType checkArithmetic(String op, ReLangType left, ReLangType right, ReLangParser.ExprBinaryContext ctx) {
-        if (isNumericValue(left) && isNumericValue(right)) return numericResult(left, right);
-        addError(ctx, TypeDiagnostics.invalidBinaryOperator(op, left, right, "Use numeric operands for `" + op + "`."));
+        if (left.isNumeric() && left.equals(right)) return left;
+        if (left instanceof ReLangType.DurationType) {
+            if (right instanceof ReLangType.DurationType && (op.equals("+") || op.equals("-"))) return left;
+            if (right instanceof ReLangType.IntType && (op.equals("*") || op.equals("/"))) return left;
+        }
+        if (left instanceof ReLangType.TimestampType) {
+            if (right instanceof ReLangType.DurationType && (op.equals("+") || op.equals("-"))) return left;
+            if (right instanceof ReLangType.TimestampType && op.equals("-")) return ReLangType.DurationType.INSTANCE;
+        }
+        if (op.equals("+") && left instanceof ReLangType.StringType && left.equals(right)) return left;
+
+        String help;
+        if (isNumericValue(left) && isNumericValue(right)) {
+            help = "Use two Int or two Float operands. Convert an Int with `as Float` before arithmetic.";
+        } else {
+            help = op.equals("+") ? "Use two numeric operands or two String operands."
+                    : "Use numeric operands for `" + op + "`.";
+        }
+        addError(ctx, TypeDiagnostics.invalidBinaryOperator(op, left, right, help));
         return ReLangType.UnknownType.INSTANCE;
     }
 
@@ -1366,20 +1369,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return type instanceof ReLangType.UnionType union
                 ? !union.alternatives().isEmpty() && union.alternatives().stream().allMatch(ReLangTypeChecker::isNumericValue)
                 : type.isNumeric();
-    }
-
-    private static ReLangType numericResult(ReLangType left, ReLangType right) {
-        if (!hasNumericAlternative(left, ReLangType.IntType.INSTANCE)
-                || !hasNumericAlternative(right, ReLangType.IntType.INSTANCE)) return ReLangType.FloatType.INSTANCE;
-        if (!hasNumericAlternative(left, ReLangType.FloatType.INSTANCE)
-                && !hasNumericAlternative(right, ReLangType.FloatType.INSTANCE)) return ReLangType.IntType.INSTANCE;
-        return new ReLangType.UnionType(List.of(ReLangType.IntType.INSTANCE, ReLangType.FloatType.INSTANCE));
-    }
-
-    private static boolean hasNumericAlternative(ReLangType type, ReLangType scalar) {
-        return type instanceof ReLangType.UnionType union
-                ? union.alternatives().stream().anyMatch(alternative -> hasNumericAlternative(alternative, scalar))
-                : type.equals(scalar);
     }
 
     // ---- Visitor overrides: Logical ----

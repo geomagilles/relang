@@ -32,15 +32,14 @@ class FailedStartTest {
         var ids = new HashSet<String>();
         var script = """
                 request("speculative", 7, 1, 10s);
-                let n = 0;
-                1 / n;
+                match 1 { 2 -> 0 };
                 """;
         for (int attempt = 0; attempt < 2; attempt++) {
             var store = new CheckpointStore(path, format, phase -> {
                 if (phase.equals("after-admit")) assertTrue(ids.add(assertDoesNotThrow(this::pending).input().executionId()));
             });
             var error = assertThrows(PolyglotException.class, () -> worker(store, script).run(null));
-            assertTrue(error.getMessage().contains("RL3001"), error::getMessage);
+            assertTrue(error.getMessage().contains("RL3003"), error::getMessage);
             assertFalse(Files.exists(path));
             assertFalse(Files.exists(dir.resolve("state.inbox")));
             assertTrue(store.commands().isEmpty());
@@ -56,7 +55,7 @@ class FailedStartTest {
             var store = new CheckpointStore(Path.of(args[0]).resolve("state"), args[1], phase -> {
                 if (phase.equals(args[2])) Runtime.getRuntime().halt(86);
             });
-            worker(store, "let n = 0; 1 / n;").run(null);
+            worker(store, "match 1 { 2 -> 0 };").run(null);
         }
     }
 
@@ -69,7 +68,7 @@ class FailedStartTest {
         assertEquals(phase.equals("before-release"), Files.exists(dir.resolve("state.inbox")));
         if (phase.equals("before-release")) {
             assertThrows(SnapshotException.class, () -> worker(store, "42;").run(null));
-            assertThrows(PolyglotException.class, () -> worker(store, "let n = 0; 1 / n;").run(null));
+            assertThrows(PolyglotException.class, () -> worker(store, "match 1 { 2 -> 0 };").run(null));
         }
         assertEquals(42L, worker(store, "42;").run(null).state().terminalResult());
     }

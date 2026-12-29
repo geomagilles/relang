@@ -150,6 +150,7 @@ public final class RuntimeDiagnostics {
             case null -> "None";
             case ReLangNone ignored -> "None";
             case Long ignored -> "Int";
+            case WideInt ignored -> "Int";
             case Double ignored -> "Float";
             case Boolean ignored -> "Bool";
             case String ignored -> "String";

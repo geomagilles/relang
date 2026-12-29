@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import os
 import tempfile
@@ -8,7 +9,8 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from relang.runner import ActionFailure, ClosedError, LibraryError, NativeError, Runner
-from relang.values import Failure
+from relang.values import Failure, encode
+from relang.outcomes import IntegerProfile, Panic, ResourceDiagnostic
 
 
 FIXTURES = os.environ.get("RELANG_FIXTURES")
@@ -22,7 +24,7 @@ def snapshot(revision, *, attempt=False):
     }
     state = {
         "executionId": "root", "revision": str(revision), "createdAt": "1",
-        "lifecycle": "WAITING", "requests": [request],
+        "lifecycle": "WAITING", "requests": [request], "blockers": [], "archived": [],
     }
     if attempt:
         request["attemptId"] = "send-1"
@@ -39,6 +41,55 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
         self.native.runner_open.return_value = 7
         self.runner = Runner(SCRIPT, "test.pb", "echo-v1")
         self.addAsyncCleanup(self.runner.close)
+
+    async def test_profile_and_diagnostic_survive_without_an_implicit_retry(self):
+        profile = IntegerProfile(magnitude_bits=64)
+        blocked = dict(snapshot(1), lifecycle="SUSPENDED", requests=[])
+        blocked["blockers"] = [dict(id="limit", reason="ResourceLimit", operationId=None, deliveryId="d",
+                                    diagnostic=dict(kind="bits", bound="64", location="file:4", disposition="suspend"),
+                                    policy=None)]
+        blocked["archived"] = [dict(id="old", reason="OutcomeUnknown", operationId="op", deliveryId=None,
+                                    diagnostic=None, policy=None)]
+        self.native.runner_call.return_value = blocked
+        async with Runner(SCRIPT, "test.pb", "echo-v1", profile=profile) as runner:
+            state = await runner.start()
+            self.assertEqual(self.native.runner_open.call_args.args[0]["integerProfile"], {
+                "accountingVersion": 1, "magnitudeBits": "64", "numericInputBytes": "1048576",
+                "snapshotBytes": "16777216"})
+            self.assertEqual(state.blockers[0].diagnostic, ResourceDiagnostic("bits", 64, "file:4", "suspend"))
+            self.assertEqual(state.archived[0].reason, "OutcomeUnknown")
+            self.native.runner_call.assert_called_once_with(7, {"op": "start"})
+
+    async def test_panicked_response_must_not_authorize_work(self):
+        record = dict(panicId="p1.cm9vdA", code="INTEGER_ZERO_DIVISOR", module="main.re", startUtf16=0, endUtf16=1)
+        closed = dict(snapshot(1), lifecycle="PANICKED", panic=record, requests=[])
+        self.native.runner_call.return_value = closed
+        async with self.runner as runner:
+            state = await runner.status()
+            self.assertEqual(state.panic, Panic("p1.cm9vdA", "INTEGER_ZERO_DIVISOR", "main.re", 0, 1))
+            for invalid in (dict(work={}), dict(nextWakeAt="1"), dict(result="CCo="),
+                            dict(lifecycle="WAITING"), dict(panic=dict(record, panicId="another"))):
+                self.native.runner_call.return_value = {**closed, **invalid}
+                with self.assertRaises(LibraryError):
+                    await runner.status()
+
+    async def test_handler_sees_exact_int_and_returns_large_negative_int(self):
+        number = 1 << 64
+        waiting = snapshot(1)
+        poll = snapshot(2, attempt=True)
+        for request in (waiting["requests"][0], poll["requests"][0], poll["work"]):
+            request["argument"] = base64.b64encode(encode(number)).decode()
+        value = base64.b64encode(encode(-number)).decode()
+        self.native.runner_call.side_effect = [waiting, poll, dict(snapshot(3), lifecycle="COMPLETED",
+                                                                  requests=[], result=value)]
+        handler = AsyncMock(return_value=-number)
+        self.runner.register("echo", handler)
+        async with self.runner as runner:
+            state = await runner.start()
+            done = await runner.deliver(state, state.requests[0])
+            self.assertEqual(handler.await_args.args[0].argument, number)
+            self.assertEqual(self.native.runner_call.call_args.args[1]["value"], value)
+            self.assertEqual(done.result, -number)
 
     async def test_native_calls_run_on_one_thread_while_loop_can_progress(self):
         loop = asyncio.get_running_loop()
@@ -450,8 +501,41 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(closed.lifecycle, "CANCELED")
             self.assertFalse(closed.requests)
 
-    async def test_timer_and_parked_guest_recovery(self):
+    async def test_exact_integer_across_managed_restart(self):
+        source = 'let n: Int | Failure = await request("echo", 18446744073709551615, 1, 1h); n! + 1;'
+        async with Runner(source, self.path, "v1") as runner:
+            waiting = await runner.start()
+            self.assertEqual(waiting.requests[0].argument, (1 << 64) - 1)
+        with self.assertRaises(NativeError) as mismatch:
+            async with Runner(source, self.path, "v1", profile=IntegerProfile(magnitude_bits=64)):
+                self.fail("Opened a store with a different integer profile")
+        self.assertEqual(mismatch.exception.code, -3)
+
+        async def echo(request):
+            return request.argument
+
+        async with Runner(source, self.path, "v1", actions={"echo": echo}) as runner:
+            state = await runner.status()
+            self.assertEqual(waiting, state)
+            closed = await runner.deliver(state, state.requests[0])
+            self.assertEqual(closed.result, 1 << 64)
+            self.assertIs(type(closed.result), int)
+
+    async def test_panic_after_timer_is_terminal_on_reopen(self):
         source = "await timer(0ms); let n = 0; 1 / n;"
+        async with Runner(source, self.path, "v1") as runner:
+            state = await runner.start()
+            closed = await runner.wake(state)
+            self.assertEqual(closed.lifecycle, "PANICKED")
+            self.assertEqual(closed.panic.code, "INTEGER_ZERO_DIVISOR")
+            self.assertIsNone(closed.next_wake_at)
+            self.assertFalse(closed.requests)
+        async with Runner(source, self.path, "v1") as runner:
+            self.assertEqual(await runner.status(), closed)
+            self.assertEqual(await runner.status(), closed)
+
+    async def test_timer_and_parked_guest_recovery(self):
+        source = "await timer(0ms); match 1 { 2 -> 0 };"
         async with Runner(source, self.path, "v1") as runner:
             state = await runner.start()
             self.assertEqual(state.next_wake_at, state.created_at)

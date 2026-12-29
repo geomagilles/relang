@@ -8,6 +8,7 @@ import com.google.gson.JsonParser;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.relang.RuntimeIdentity;
+import com.relang.module.ModuleBundle;
 import com.relang.proto.ResumableStateProtos.*;
 
 import java.io.Serializable;
@@ -15,16 +16,19 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 
 /** Portable continuation and its execution-local event journal. Legacy data is inspection-only. */
 public class ResumableState implements Serializable {
     private static final long serialVersionUID = 4L;
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
-    static final int SNAPSHOT_VERSION = 2;
+    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
+    static final int SNAPSHOT_VERSION = 3;
     private static final String BACKEND = "bytecode";
     private static final String FRAME_LAYOUT = "named-sites-v2";
     public static final String DEFAULT_BINDINGS = "relang-builtins-v1";
@@ -46,7 +50,9 @@ public class ResumableState implements Serializable {
 
     public SnapshotHeader header() { return header; }
     public Object terminalResult() { return terminalResult; }
-    public boolean closed() { return terminalResult != null || header != null && header.getLifecycle().equals("CANCELED"); }
+    public boolean closed() {
+        return terminalResult != null || header != null && (header.hasPanic() || header.getLifecycle().equals("CANCELED"));
+    }
     public String getSourceHash() { return sourceHash; }
     public void setSourceHash(String sourceHash) { this.sourceHash = sourceHash; }
     public AwaitableTable getAwaitableTable() { return awaitableTable; }
@@ -83,6 +89,7 @@ public class ResumableState implements Serializable {
                 : awaitedHandleId == null ? "RUNNING" : "WAITING";
         var builder = previous == null ? SnapshotHeader.newBuilder().setSnapshotVersion(SNAPSHOT_VERSION)
                 .setBackend(BACKEND).setFrameLayout(FRAME_LAYOUT).setBindingVersion(bindings)
+                .setIntegerProfile(IntegerLimits.current())
                 .setCodeVersion(codeVersion(sourceDigest, bindings)).setExecutionId(table.executionId()).setCreatedAt(table.createdAt())
                 : previous.toBuilder();
         header = builder.setCapturedAt(time).setStateVersion(Math.incrementExact(builder.getStateVersion()))
@@ -111,9 +118,43 @@ public class ResumableState implements Serializable {
         awaitableTable.revision(header.getStateVersion());
     }
 
+    void migrateProfile(com.relang.proto.ResumableStateProtos.IntegerProfile profile) {
+        header = header.toBuilder().setIntegerProfile(IntegerLimits.validate(profile)).build();
+        hostBlockers(header.getHostBlockersList().stream().filter(reason -> !reason.equals("ResourceLimit")).toList());
+        advanceRevision(false);
+    }
+
+    void cancelStart() {
+        header = header.toBuilder().setLifecycle("CANCELED").build();
+    }
+
+    void panic(PanicRecord record) {
+        frames.clear();
+        awaitedHandleId = null;
+        awaitableTable.close(true);
+        header = header.toBuilder().setLifecycle("PANICKED").setPanic(record)
+                .clearHostBlockers().setContinuationHash(continuationHash()).build();
+    }
+
     public void verify(String source, String bindings) {
         verifyModule(computeSourceHash(source), bindings);
         validate();
+        if (header.hasPanic()) {
+            try {
+                Map<String, String> sources;
+                if (header.hasStartEntry()) {
+                    var pathMap = new HashMap<String, String>();
+                    var bundle = ModuleBundle.decode(source.substring(0, source.lastIndexOf("\n// ")));
+                    bundle.sources().forEach((module, text) -> pathMap.put(ModuleBundle.path(module), text));
+                    sources = pathMap;
+                } else {
+                    sources = Map.of("module.re", source);
+                }
+                PanicRecords.validate(header.getPanic(), header.getExecutionId(), sources);
+            } catch (IllegalArgumentException | IndexOutOfBoundsException invalid) {
+                throw new SnapshotException(header, "Invalid panic location");
+            }
+        }
     }
 
     /** Check the identity of the compiled program before interpreting its saved site IDs. */
@@ -155,6 +196,13 @@ public class ResumableState implements Serializable {
                     "Invalid suspension reason");
         }
         var phase = header.getLifecycle();
+        require(header.hasPanic() == phase.equals("PANICKED"), "Invalid panic lifecycle");
+        try {
+            IntegerLimits.validate(header.getIntegerProfile());
+            if (header.hasPanic()) PanicRecords.validate(header.getPanic(), header.getExecutionId());
+        } catch (IllegalArgumentException invalid) {
+            throw new SnapshotException(header, invalid.getMessage());
+        }
         require(switch (phase) {
             case "RUNNING" -> header.hasStartEntry() && awaitedHandleId == null && isEmpty()
                     && awaitableTable.getAll().isEmpty() && !closed();
@@ -163,6 +211,7 @@ public class ResumableState implements Serializable {
             case "COMPLETED" -> isEmpty() && terminalResult != null && !(terminalResult instanceof ReLangFailure);
             case "FAILED" -> isEmpty() && terminalResult instanceof ReLangFailure;
             case "CANCELED" -> terminalResult == null;
+            case "PANICKED" -> terminalResult == null && awaitedHandleId == null && isEmpty();
             default -> false;
         }, "Invalid lifecycle or awaited handle");
         for (var frame : frames) frame.getLocals().values().forEach(this::validateValue);
@@ -191,7 +240,11 @@ public class ResumableState implements Serializable {
                 require(failure.detail() != null && failure.getMessage().equals(op.kind() == Operation.Kind.OR ? "OrFailed" : "AndFailed")
                         && ((ReLangRecord) failure.member("meta")).getField("sourceId").equals(handle.getId()), "Invalid aggregate failure");
             }
+            if (op.kind() != Operation.Kind.REQUEST) require(op.timeoutMillis() == null, "Unexpected request timeout");
             if (op.kind() == Operation.Kind.REQUEST) {
+                var timeout = op.timeoutMillis();
+                require(timeout != null && timeout > 0 && handle.getCreatedAt() <= Long.MAX_VALUE - timeout
+                        && op.deadline() == handle.getCreatedAt() + timeout, "Invalid request deadline");
                 require(op.argument() != null && op.maxAttempts() > 0 && !op.name().isBlank()
                         && op.attempts().size() <= op.maxAttempts(), "Invalid operation policy");
                 for (var a : op.attempts()) {
@@ -311,7 +364,21 @@ public class ResumableState implements Serializable {
         for (var elem : root.getAsJsonArray("frames")) state.pushFrame(FrameState.fromJsonObject(elem.getAsJsonObject(), table));
         if (root.has("terminalResult")) state.terminalResult = StateValueCodec.fromJson(root.get("terminalResult"), table);
         state.decoded(root.has("checksum") ? ByteString.copyFrom(HexFormat.of().parseHex(root.get("checksum").getAsString())) : ByteString.EMPTY);
+        if (state.header != null) state.require(json.equals(state.toJson()), "Noncanonical JSON checkpoint");
         return state;
+    }
+
+    /** Worker checkpoint bytes exclude host signals, attempts and publication fences. */
+    ResumableState checkpointView() {
+        var original = toProto();
+        var copy = original.toBuilder().clearSignals().clearChecksum();
+        for (var entry : original.getAwaitablesMap().entrySet()) {
+            var handle = entry.getValue().toBuilder().clearCancellationRequested();
+            handle.getOperationBuilder().clearAttempts();
+            copy.putAwaitables(entry.getKey(), handle.build());
+        }
+        copy.setChecksum(SnapshotCodec.checksum(copy.build()));
+        return fromProto(copy.build());
     }
 
     public ResumableStateProto toProto() {
@@ -372,8 +439,10 @@ public class ResumableState implements Serializable {
     }
 
     public static ResumableState fromProtoBytes(byte[] bytes) throws InvalidProtocolBufferException {
-        return fromProto(ResumableStateProto.parseFrom(bytes));
+        var state = fromProto(ResumableStateProto.parseFrom(bytes));
+        if (state.header != null) state.require(Arrays.equals(bytes, state.toProtoBytes()), "Noncanonical protobuf checkpoint");
+        return state;
     }
 
-    public byte[] toProtoBytes() { return toProto().toByteArray(); }
+    public byte[] toProtoBytes() { return SnapshotCodec.canonical(toProto()); }
 }

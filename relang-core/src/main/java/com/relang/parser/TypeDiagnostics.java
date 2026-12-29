@@ -69,8 +69,8 @@ final class TypeDiagnostics {
     static Spec invalidNegationOperand(ReLangType operand) {
         return new Spec(
                 DiagnosticCodes.TYPE_INVALID_OPERATOR,
-                "Cannot negate type " + operand.displayName() + ", expected Int or Float",
-                "Use `-` only on Int or Float expressions."
+                "Cannot negate type " + operand.displayName() + ", expected Int, Float or Duration",
+                "Use `-` only on Int, Float or Duration expressions."
         );
     }
 
@@ -387,7 +387,7 @@ final class TypeDiagnostics {
         Spec types(ReLangType target, ReLangType value) {
             var advice = help;
             if (target instanceof ReLangType.IntType && value instanceof ReLangType.FloatType) {
-                advice = "Use an Int value. Converting Float to Int requires a finite, integral value in the signed 64-bit range.";
+                advice = "Use an Int value. Converting Float to Int requires a finite, integral value.";
             } else if (target instanceof ReLangType.FloatType && value instanceof ReLangType.IntType) {
                 advice = "Converting Int to Float can round large integers. Choose the conversion explicitly.";
             }

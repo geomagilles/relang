@@ -19,9 +19,6 @@ class DiagnosticScenarioMatrixTest {
 
     private static final List<Scenario> SCENARIOS = List.of(
             Scenario.exact("undefined variable", "x = 1;", "RL2002"),
-            Scenario.exact("above Int maximum", "9_223_372_036_854_775_808;", "RL2021"),
-            Scenario.exact("below Int minimum", "-9223372036854775809;", "RL2021"),
-            Scenario.exact("positive magnitude in parentheses", "-(9223372036854775808);", "RL2021"),
             Scenario.exact("milliseconds overflow", "9223372036854775808ms;", "RL2021"),
             Scenario.exact("seconds overflow", "9223372036854776s;", "RL2021"),
             Scenario.exact("minutes overflow", "153722867280913min;", "RL2021"),

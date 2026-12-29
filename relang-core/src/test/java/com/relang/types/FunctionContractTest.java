@@ -241,11 +241,12 @@ class FunctionContractTest {
     }
 
     @Test
-    void numericAlternativesPreserveTheCurrentMixedOperators() {
+    void numericAlternativesRequireOneKnownTypeForBinaryArithmetic() {
         var declarations = "fn n(b: Bool) = if b { 1 } else { 1.0 }\n";
-        assertDoesNotThrow(() -> check(declarations + "fn f(): Float = n(true) + 2.0\n"
-                + "n(true) + 1; n(false) < 2; n(false) == 1; -n(true)"));
-        assertEquals("RL2001", rejection(declarations + "fn f(): Float = n(true) + 2").getFirst().code());
+        assertDoesNotThrow(() -> check(declarations + "n(false) < 2; n(false) == 1; -n(true)"));
+        for (var expr : List.of("n(true) + 2.0", "n(true) + 1", "2 * n(false)", "n(true) / n(false)")) {
+            assertEquals("RL2006", rejection(declarations + expr).getFirst().code(), expr);
+        }
         assertEquals("RL2001", rejection(declarations + "fn f(): Int = -n(false)").getFirst().code());
     }
 

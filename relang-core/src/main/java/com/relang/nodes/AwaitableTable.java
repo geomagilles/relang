@@ -1,6 +1,7 @@
 package com.relang.nodes;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.source.SourceSection;
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
@@ -159,16 +160,51 @@ public class AwaitableTable implements Serializable {
     public AwaitableHandle pending() { return create(Operation.local()); }
 
     public AwaitableHandle request(String name, Object argument, long attempts, ReLangDuration timeout) {
-        if (name.isBlank() || attempts <= 0 || timeout.toMillis() <= 0) throw new IllegalArgumentException("Invalid request policy");
+        return request(name, argument, attempts, timeout, null);
+    }
+
+    public AwaitableHandle request(String name, Object argument, Object attempts, ReLangDuration timeout,
+                                   SourceSection location) {
+        // A non-compact Int cannot fit the positive int32 domain. Never narrow it to inspect the low bits.
+        if (name.isBlank() || !(attempts instanceof Long count) || count <= 0 || count > Integer.MAX_VALUE
+                || timeout.toMillis() <= 0) {
+            if (location != null) throw GuestPanic.at(location, GuestPanic.Code.INVALID_REQUEST);
+            throw new IllegalArgumentException("Invalid request policy");
+        }
         var createdAt = now();
-        return create(new Operation(REQUEST, name, argument, Math.addExact(createdAt, timeout.toMillis()),
-                Math.toIntExact(attempts), List.of()), createdAt);
+        var operation = new Operation(REQUEST, name, argument, deadline(createdAt, timeout, location),
+                Math.toIntExact(count), List.of());
+        operation.timeoutMillis(timeout.toMillis());
+        return create(operation, createdAt);
+    }
+
+    /** Compiled dispatch arguments and attempts live in the step ledger, separate from the live handle. */
+    public AwaitableHandle dispatch(String name, Long timeoutMillis) {
+        if (nextOperation < 0) throw new IllegalStateException("Expected a compiled step");
+        var createdAt = now();
+        long deadline = timeoutMillis == null ? 0 : Math.addExact(createdAt, timeoutMillis);
+        var operation = new Operation(REQUEST, name, null, deadline, 0, List.of());
+        operation.timeoutMillis(timeoutMillis);
+        return create(operation, createdAt);
+    }
+
+    private static long deadline(long createdAt, ReLangDuration delay, SourceSection location) {
+        try {
+            return ExactTime.add(createdAt, delay.toMillis());
+        } catch (ArithmeticException overflow) {
+            if (location != null) throw GuestPanic.at(location, GuestPanic.Code.TIME_OVERFLOW);
+            throw overflow;
+        }
     }
 
     public AwaitableHandle timer(Object value) {
+        return timer(value, null);
+    }
+
+    public AwaitableHandle timer(Object value, SourceSection location) {
         var createdAt = now();
         long deadline = switch (value) {
-            case ReLangDuration delay -> Math.addExact(createdAt, delay.toMillis());
+            case ReLangDuration delay -> deadline(createdAt, delay, location);
             case ReLangTimestamp at -> at.toEpochMillis();
             default -> throw new IllegalArgumentException("Expected a duration or timestamp");
         };
@@ -189,10 +225,10 @@ public class AwaitableTable implements Serializable {
         if (!handle.isPending() || op.uncertain() || op.deadline() > time) return false;
         if (op.kind() == TIMER) {
             handle.resolve(new ReLangTimestamp(time));
-        } else if (op.kind() == REQUEST) {
+        } else if (op.kind() == REQUEST && op.timeoutMillis() != null) {
             handle.fail(ReLangFailure.create("ActionTimedOut", executionId(), handle.getId(), time, Map.of(
-                    "actionType", "host", "actionName", op.name(),
-                    "timeout", new ReLangDuration(op.deadline() - handle.getCreatedAt()))));
+                    "actionType", nextOperation < 0 ? "host" : "dispatch", "actionName", op.name(),
+                    "timeout", new ReLangDuration(op.timeoutMillis()))));
         } else return false;
         return true;
     }

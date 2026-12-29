@@ -103,7 +103,7 @@ the binary to a different directory and run it without the source tree.
 Pass `--args` with a positional JSON array.
 Supply the same argument text each time you resume. See the [launcher reference](../relang-docs/topics/reference-cli.md).
 Ordinary executables use the [managed runner](../relang-runner/README.md). Keep
-`state.json` and `state.json.inbox` together. Resume with the same executable,
+`state.json`, `state.json.inbox` and `state.json.blobs` together. Resume with the same executable,
 embedded source and bindings. The journal stays binary for either checkpoint format.
 Use both state options to save progress or replay a pending event.
 
@@ -183,7 +183,7 @@ The `EmbeddedRunner` class loads the step module directly for a step build. For 
 2. Creates a Truffle context
 3. Verifies the checkpoint and its journal when given `--state-in`
 4. Executes the program
-5. Saves both files on suspension or completion when given `--state-out`
+5. Saves the store on suspension or completion when given `--state-out`
 
 ## Example
 
@@ -268,7 +268,7 @@ This indicates a build issue. Recompile the program.
 ```
 Error loading state: State file not found: state.json
 ```
-Check the checkpoint path and its matching sibling journal, such as `state.json.inbox`.
+Check the checkpoint path and its matching sibling journal, such as `state.json.inbox`, alongside `state.json.blobs`.
 
 ## Limitations
 

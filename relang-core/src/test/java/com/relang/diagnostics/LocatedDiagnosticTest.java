@@ -77,7 +77,8 @@ class LocatedDiagnosticTest {
         assertEquals("Float", error.actual());
         assertEquals("Int", error.expected());
         assertTrue(error.help().contains("integral"));
-        assertTrue(error.help().contains("range"));
+        assertTrue(error.help().contains("finite"));
+        assertFalse(error.help().contains("64-bit"));
         assertTrue(error.fixes().isEmpty());
     }
 

@@ -3,6 +3,7 @@ package com.relang.runtime;
 import com.relang.RuntimeIdentity;
 import com.relang.bytecode.StepException;
 import com.relang.bytecode.StepProgram;
+import com.relang.bytecode.StepWire;
 import org.graalvm.nativeimage.IsolateThread;
 import org.graalvm.nativeimage.c.function.CEntryPoint;
 import org.graalvm.nativeimage.c.type.CCharPointer;
@@ -17,17 +18,22 @@ public final class StepLibrary {
     private static final byte[] VERSION = System.getProperty("relang.runtime.version")
             .getBytes(StandardCharsets.UTF_8);
     private static final byte[] SEMANTICS = RuntimeIdentity.VERSION.getBytes(StandardCharsets.UTF_8);
-    private static final NativeHandles<StepProgram> loaded = new NativeHandles<>(false);
+    private static final NativeHandles<StepLibrary> loaded = new NativeHandles<>(false);
     private static final byte[] NO_ERROR = new byte[0];
     private static final ThreadLocal<byte[]> lastError = ThreadLocal.withInitial(() -> NO_ERROR);
 
     private static final int MAX_MODULE_BYTES = 16 * 1024 * 1024;
 
-    private StepLibrary() {}
+    private final StepProgram program;
+    private byte[] response = NO_ERROR;
+
+    private StepLibrary(StepProgram program) {
+        this.program = program;
+    }
 
     @CEntryPoint(name = "relang_abi_version")
     public static int abiVersion(IsolateThread thread) {
-        return NativeHandles.ownsThread() ? 1 : -1;
+        return NativeHandles.ownsThread() ? 2 : -1;
     }
 
     /** UTF-8 bytes without a terminating NUL. The caller owns the buffer. */
@@ -67,11 +73,13 @@ public final class StepLibrary {
             case PROGRAM_FAILED -> -4;
             case REJECTED_COMPLETION -> -5;
             case TOO_LARGE -> -6;
+            case TRANSPORT_LIMIT -> -8;
         };
     }
 
     static StepProgram lookup(long handle) {
-        return loaded.get(handle);
+        var module = loaded.get(handle);
+        return module == null ? null : module.program;
     }
 
     static byte[] copy(CCharPointer data, int length) {
@@ -88,7 +96,7 @@ public final class StepLibrary {
             if (length <= 0 || length > MAX_MODULE_BYTES || bytes.isNull()) {
                 throw new IllegalArgumentException("Expected a module of 1 to " + MAX_MODULE_BYTES + " bytes");
             }
-            return loaded.add(StepProgram.load(copy(bytes, length)));
+            return loaded.add(new StepLibrary(StepProgram.load(copy(bytes, length))));
         } catch (Throwable problem) {
             failed(problem);
             return -1;
@@ -101,7 +109,7 @@ public final class StepLibrary {
     }
 
     /**
-     * StepRequest -> StepResponse, or a negative code from the README.
+     * RLS2 StepRequest -> RLS2 StepResponse, or a negative code from the README.
      * A short buffer returns the required length without writing.
      */
     @CEntryPoint(name = "relang_step")
@@ -110,7 +118,23 @@ public final class StepLibrary {
         return process(handle, input, length, output, capacity, false);
     }
 
-    /** Validate a saved StepState without requiring an event or executing guest code. */
+    /** Re-read the latest response on this handle without re-entering the guest. */
+    @CEntryPoint(name = "relang_step_result")
+    public static int result(IsolateThread thread, long handle, CCharPointer output, int capacity) {
+        try {
+            var module = loaded.get(handle);
+            if (module == null) {
+                failed(new IllegalArgumentException("Unknown module handle or wrong owner thread"));
+                return -1;
+            }
+            return write(module.response, output, capacity);
+        } catch (Throwable problem) {
+            failed(problem);
+            return -7;
+        }
+    }
+
+    /** Validate a raw StepState without requiring an event or executing guest code. */
     @CEntryPoint(name = "relang_validate")
     public static int validate(IsolateThread thread, long handle, CCharPointer input, int length) {
         return process(handle, input, length, WordFactory.nullPointer(), 0, true);
@@ -120,13 +144,14 @@ public final class StepLibrary {
                                boolean validateOnly) {
         lastError.set(NO_ERROR);
         try {
-            var module = lookup(handle);
+            var module = loaded.get(handle);
             if (module == null) {
                 failed(new IllegalArgumentException(NativeHandles.ownsThread()
                         ? "Unknown module handle" : "Wrong isolate owner thread"));
                 return -1;
             }
-            int limit = validateOnly ? StepProgram.MAX_STATE_BYTES : StepProgram.MAX_REQUEST_BYTES;
+            if (!validateOnly) module.response = NO_ERROR;
+            int limit = StepProgram.MAX_REQUEST_BYTES + (validateOnly ? 0 : 8);
             var kind = validateOnly ? "step state" : "step request";
             if (length > limit) {
                 failed(new IllegalArgumentException("Oversized " + kind + ", limit " + limit + " bytes"));
@@ -138,10 +163,11 @@ public final class StepLibrary {
             }
             var bytes = copy(input, length);
             if (validateOnly) {
-                module.validate(bytes);
+                module.program.validate(bytes);
                 return 0;
             }
-            return write(module.step(bytes), output, capacity);
+            module.response = StepWire.step(module.program, bytes);
+            return write(module.response, output, capacity);
         } catch (StepException problem) {
             failed(problem);
             return code(problem.kind());

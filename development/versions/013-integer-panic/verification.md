@@ -1,3 +1,38 @@
 # 013 — Verification
 
-Not run. Record the date, implementation revision, environment, commands, results, skips and artifacts for the [plan](plan.md).
+## 2026-12-29 · Local development, incomplete
+
+Base `8487602` on macOS arm64, branch `codex/013-integer-panic`, JDK 21 and Gradle wrapper.
+Final partial worktree input digest (794 paths outside development and specs)
+`8b389b45e8daeee0b251d698ea29202f13563c6086434570e62ce29fb9528666`.
+This is a working tree result. No release or merge qualification.
+
+- Before fixes, focused runs exposed nine mixed arithmetic acceptances, incorrect negative duration handling, integer wraparound and unsupported duration operations. The initial skipped-branch test also needed a statement separator. Separate regressions exposed silent stored time narrowing, invalid attempt count handling and the full expression highlighted on division by zero.
+- `./gradlew --continue :relang-core:test` after the final diagnostic assertion change ran 1,612 tests, 1,610 passed, none skipped. Two TimeArithmeticTest cases still fail in ModuleFile through StateValueCodec. The interpreter evaluates both zero milliseconds times 2⁶⁴ and one millisecond divided by 2⁶⁴ to zero. The compiled path cannot encode WideInt constants yet. Keep both tests active.
+- `./gradlew --continue :relang-runner:test :relang-compiler:test :relang-lsp:test :relang-docs:test conformanceJvm` passed on intermediate digest `6a126f31d3bd9161f7741e22a654fbcb4913fb43bff236d8535cfa6b85826945` after adjusting operator locations, including 398 runner, 18 compiler, 48 LSP and 74 documentation tests and 155 JVM cases. Some tasks reused results.
+- After correcting the Float diagnostic advice and adding live edits, `./gradlew --continue :relang-lsp:test :relang-textmate:validateGrammar testVSCodeHost :relang-intellij:test conformanceJvm :relang-core:test` on input digest `ffe61a5298463bd38182ad1aa93a82ab5cea39220bdc4cda5ce81eba1a71f9b4` passed all tasks except core. IntelliJ reused 16 tests. The VS Code host reported unrelated MCP discovery warnings. Core also had one obsolete diagnostic expectation, corrected and rerun above. No JUnit skips in the listed suites.
+
+Pending [RFC 010](../../decisions/010-panic-record.md) approval. No new persisted value, panic or journal formats are active. The 007 profile, storage and recovery work, durable panic, full host and crash coverage, native qualification, complete regression checks, independent final review and PR remain open. The canonical specification is unchanged.
+
+## 2026-12-29 · Integration probes on 8487602 plus local changes
+
+The maintainer conditionally approved [010](../../decisions/010-panic-record.md) subject to crash recovery.
+These intermediate results supersede the outstanding WideInt encoding failures above.
+The final checks must run on one integrated revision.
+
+- The initial 1,636 core tests passed after the wide constant codec landed. Later focused probes covered snapshot size exhaustion, cancellation, timed settlement, raw wire duplicates, retained input and operator locations. An isolated JUnit rerun of StepRestoreProfileTest, StepWireTest, StepDeadlineTest, StepProgramTest and StepProtocolTest passed 95 tests, including 13 new regressions first observed failing.
+- An overlapping native build replaced JVM test classes while subprocesses ran. Discard the mixed runner result. On a consistent isolated classpath, GoldenRecoveryTest and InboxCrashTest passed 60 cases. WorkerQuotaTest and RunnerSessionTest passed 60 cases including process exits after retaining a second receipt and consuming the first. Counts overlap across focused runs.
+- The installed Python suite passed 69 tests against the first ABI 2 library. CheckManifest on the same library used separate JVMs for setup, replies, before, after, recover and restored. Both fault injections exited 86. Recovery and the second reopen exited 0. The isolated host additionally covered an invalid policy, withheld expired publication, a lost send, tick ordering and late evidence. The 64-bit magnitude profile suspended 2⁶⁴ − 1 plus one. Increasing the profile to 65 bits recovered the exact value without sending again.
+- The reference journal checks covered the two writer fences, quarantine, exact local echo correction, sent and uncertain operations, and replay in a fresh process. The initial native managed C probe reported both queued traces at 705.
+
+Changes during these probes invalidate aggregate qualification. Rerun the integrated suites and record the input digest, skips and review status below.
+
+## 2026-12-29 · Integrated review candidate
+
+Base `8487602`, macOS arm64, JDK 21. The 812 input paths outside development and specs had digest
+`5962f06932ea5a6f3061ff3d310a7bfa54e32c444242310cd02349b99b64e564` before and after the fast run.
+
+- `./gradlew --continue verifyFast` passed in 5m13s, 24 tasks executed and 22 up to date. Core 1,675, runner 445, docs 74 and LSP 48 JUnit tests, zero skips or failures. All 155 JVM cases and 39 fast Python tests passed. Skill and roadmap audits plus 28 script checks passed.
+- A combined parallel fast and native run exposed a Gradle project lock conflict. Use separate invocations. Corrected stale native diagnostic locations and the archived receipt assertion. A verified receipt clears uncertainty before panic. The standalone managed C check then passed both 705 traces and process exits around publication and panic.
+- The reference host passed CheckReference, CheckJournal, CheckManifest and CheckEvents, including forced exits before and after panic commit. CheckVersions initially inspected an intentionally invalid manifest. Verify refusal and compare the stored pointer bytes instead. The duplicate reply probe also exposed a proposed runtime identity returned without a commit. Return the saved identity. The four CheckVersions phases passed after correction.
+- Independent follow-up review cleared the numeric error ordering, retained timers and receipts, host identity and tooling findings. The earlier host probes cover focused paths only. Integrated native, full repository, CI and PR review remain pending. No legacy upgrade or release qualification.

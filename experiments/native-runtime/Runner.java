@@ -13,12 +13,12 @@ import static java.lang.foreign.ValueLayout.*;
 
 // Java 25 with no ReLang dependencies. Each isolate runs on a single platform thread.
 public final class Runner implements AutoCloseable {
-    static final int ABI = 1;
+    static final int ABI = 2;
 
     private final Arena arena;
     private final SymbolLookup library;
     private final MemorySegment thread;
-    private final MethodHandle close, load, unload, step, validate, lastError;
+    private final MethodHandle close, load, unload, step, stepResult, validate, lastError;
     private final String version;
     private final String semantics;
     final long libraryNanos;
@@ -63,6 +63,8 @@ public final class Runner implements AutoCloseable {
                 unload = bind("relang_unload", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG));
                 step = bind("relang_step", FunctionDescriptor.of(JAVA_INT,
                         ADDRESS, JAVA_LONG, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT));
+                stepResult = bind("relang_step_result", FunctionDescriptor.of(JAVA_INT,
+                        ADDRESS, JAVA_LONG, ADDRESS, JAVA_INT));
                 lastError = bind("relang_last_error", FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT));
             } catch (Throwable problem) {
                 tearDown();
@@ -159,20 +161,23 @@ public final class Runner implements AutoCloseable {
         }
     }
 
-    // Opaque Protobuf StepRequest -> StepResponse. Retrying an identical input is side-effect free.
+    // RLS2 StepRequest -> StepResponse. Read a larger response without evaluating a second time.
     byte[] step(long handle, byte[] request) throws Throwable {
         try (var arena = Arena.ofConfined()) {
             var in = arena.allocateFrom(JAVA_BYTE, request);
             // A retained reply can fill the request plus new command and frame metadata.
             int capacity = Math.max(Math.addExact(request.length, 4096), 8192);
-            while (true) {
-                var out = arena.allocate(capacity);
-                int n = (int) step.invokeExact(thread, handle, in, request.length, out, capacity);
-                if (n <= 0) throw new Rejection(n, "Step rejected (" + n + "): " + lastError());
-                if (n <= capacity) return out.asSlice(0, n).toArray(JAVA_BYTE);
+            var out = arena.allocate(capacity);
+            int n = (int) step.invokeExact(thread, handle, in, request.length, out, capacity);
+            if (n <= 0) throw new Rejection(n, "Step rejected (" + n + "): " + lastError());
+            if (n > capacity) {
                 shortBufferRetries++;
-                capacity = n;
+                out = arena.allocate(n);
+                if ((int) stepResult.invokeExact(thread, handle, out, n) != n) {
+                    throw new IllegalStateException("Buffered step response changed");
+                }
             }
+            return out.asSlice(0, n).toArray(JAVA_BYTE);
         }
     }
 

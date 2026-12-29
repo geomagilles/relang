@@ -18,6 +18,7 @@ message StepState {
     LocalValue result = 5;
     StartRecord start = 8; // validated entry, before executing any workflow code
     Continue canceled = 9;
+    PanicRecord panic = 13;
   }
   // All external intents, in creation order, including after the owner closes.
   repeated StepOperation operations = 6;
@@ -26,6 +27,7 @@ message StepState {
   optional int64 created_at = 10; // required UTC milliseconds, including epoch zero
   // Host blockers can delay a start or supplement a wait.
   repeated string blockers = 11;
+  IntegerProfile integer_profile = 12;
 }
 
 message StartRecord {
@@ -57,6 +59,21 @@ message Completion {
 
 message Continue {}
 
+message ActionTimeout {
+  string action_name = 1;
+  optional int64 timeout_millis = 2;
+}
+
+message Tick {
+  int64 fired_at = 1; // The observed firing time, independent of now_millis.
+  repeated string excluded_operation_ids = 2;
+}
+
+message NoEffect {
+  string operation_id = 1;
+  LocalValue failure = 2;
+}
+
 message StepRequest {
   StepState state = 1; // absent only on start
   oneof event {
@@ -65,10 +82,16 @@ message StepRequest {
     Continue resume = 4;
     Continue cancel = 7;
     SetBlockers set_blockers = 10;
+    Tick tick = 13;
+    NoEffect no_effect = 15;
   }
   int64 now_millis = 5; // host clock for this step, including now()
   repeated LocalValue arguments = 6; // positional entry values, only on start
   repeated string blockers = 8; // initial host blockers, only on start
+  repeated ActionTimeout action_timeouts = 11; // only applied when a new dispatch is created
+  IntegerProfile integer_profile = 12;
+  bool validate_only = 14;
+  Control control = 16;
   bool defer_start = 9; // persist a validated start before first execution
 }
 
@@ -76,10 +99,44 @@ message Dispatch {
   string operation_id = 1;
   string action = 2;
   LocalValue argument = 3;
+  IntegerProfile spawn_profile = 4;
+  bool is_spawn = 5;
+  optional int64 timeout_millis = 6;
+  optional int64 deadline_millis = 7;
 }
 
 message StepResponse {
   StepState state = 1;
   // Only newly created actions, in evaluation order. Commit with state.
   repeated Dispatch commands = 2;
+  ResourceDiagnostic resource_limit = 3;
+  PolicyError invalid_policy = 4;
+  string event_refused = 5;
+  bool validated = 6;
+  repeated Completion settled_actions = 7;
+  string invalid_reply = 8;
+  PanicRecord terminal_panic = 9;
+}
+
+message Control {
+  uint64 generation = 1;
+  uint64 revision = 2;
+  repeated string blocker_ids = 3;
+  string lifecycle = 4;
+  repeated string canceled_operation_ids = 5;
+  optional string fault_code = 6;
+}
+
+message ResourceDiagnostic {
+  string kind = 1;
+  uint64 bound = 2;
+  optional string location = 3;
+  string disposition = 4;
+}
+
+message PolicyError {
+  string family = 1;
+  string operation = 2;
+  string setting = 3;
+  optional string location = 4;
 }

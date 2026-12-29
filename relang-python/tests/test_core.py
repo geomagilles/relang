@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from relang import core, values
 from relang._proto import step_pb2 as step
-from relang._proto.resumable_state_pb2 import LocalValue
+from relang._proto.resumable_state_pb2 import LocalValue, PanicRecord
 
 
 class ValuesTest(unittest.TestCase):
@@ -26,6 +26,52 @@ class ValuesTest(unittest.TestCase):
         self.assertEqual(list(values.decode(values.encode(record)).fields), ["z", "a"])
         self.assertNotEqual(values.encode(0.0), values.encode(-0.0))
         self.assertEqual(values.encode(42), b"\x08\x2a")
+
+    def test_exact_integer_wire_boundaries_and_sign_octets(self):
+        for number, payload in (
+            (1 << 63, "008000000000000000"),
+            (-(1 << 63) - 1, "ff7fffffffffffffff"),
+            ((1 << 64) - 1, "00ffffffffffffffff"),
+            (1 << 64, "010000000000000000"),
+            (-(1 << 71), "800000000000000000"),
+            (-(1 << 71) - 1, "ff7fffffffffffffffff"),
+        ):
+            with self.subTest(number=number):
+                data = LocalValue(big_integer_value=bytes.fromhex(payload)).SerializeToString()
+                self.assertEqual(values.encode(number), data)
+                self.assertEqual(values.decode(data), number)
+                self.assertEqual(values._decode_managed(data), number)
+        for compact in (-(1 << 63), (1 << 63) - 1):
+            self.assertEqual(values.encode(compact), LocalValue(long_value=compact).SerializeToString())
+        huge = 1 << 16384
+        item = values.Record("Big", {"numbers": [(huge, -huge), True, 1]})
+        restored = values.decode(values.encode(item))
+        self.assertEqual(restored, item)
+        self.assertIs(restored.fields["numbers"][1], True)
+        self.assertIs(type(restored.fields["numbers"][2]), int)
+
+    def test_nested_magnitude_includes_negative_power_of_two(self):
+        for number in (-128, -(1 << 63), 1 << 64, -(1 << 80)):
+            data = values.encode([number])
+            self.assertEqual(values.decode(data, magnitude_bits=number.bit_length()), [number])
+            with self.assertRaises(ValueError):
+                values.decode(data, magnitude_bits=number.bit_length() - 1)
+
+    def test_rejects_noncanonical_large_values_on_both_routes(self):
+        for payload in ("", "00", "ff", "8000000000000000", "7fffffffffffffff",
+                        "00008000000000000000", "ffff7fffffffffffffff"):
+            message = LocalValue(big_integer_value=bytes.fromhex(payload))
+            nested = LocalValue()
+            nested.list_value.elements.append(message)
+            for read in (values.decode, values._decode_managed):
+                with self.subTest(payload=payload, read=read), self.assertRaises(ValueError):
+                    read(nested.SerializeToString())
+        big = values.encode(1 << 64)
+        for data in (big + big, big + values.encode(1), values.encode(1) + big,
+                     big + bytes.fromhex("900101"), bytes.fromhex("088000"), big[:-1]):
+            for read in (values.decode, values._decode_managed):
+                with self.subTest(data=data, read=read), self.assertRaises(ValueError):
+                    read(data)
 
     def test_nested_input_limits_include_record_fields_and_product_wrappers(self):
         for wrap, limit in ((lambda v: [v], 48), (lambda v: (v, 0), 48),
@@ -49,7 +95,7 @@ class ValuesTest(unittest.TestCase):
                      values.Record("User", {1: "not a field"}), values.Failure(42)):
             with self.subTest(item=item), self.assertRaises(TypeError):
                 values.encode(item)
-        for item in (1 << 63, -(1 << 63) - 1, (), (1,), values.Timestamp(1 << 63),
+        for item in ((), (1,), values.Timestamp(1 << 63), values.Duration(-(1 << 63) - 1),
                      values.Record("", {}), values.Record("Item", {"": 0})):
             with self.subTest(item=item), self.assertRaises(ValueError):
                 values.encode(item)
@@ -74,16 +120,24 @@ class ValuesTest(unittest.TestCase):
 
 
 class ModuleTest(unittest.TestCase):
+    def test_refuses_unsupported_profiles_before_loading_native_code(self):
+        for key in ("magnitude_bits", "numeric_input_bytes", "snapshot_bytes"):
+            with self.assertRaises(ValueError):
+                core.IntegerProfile(**{key: 1 << 31})
+        with self.assertRaisesRegex(ValueError, "16 MiB"):
+            core.Module(b"", profile=core.IntegerProfile(snapshot_bytes=(1 << 24) + 1))
+
     def test_deep_native_result_can_be_read_even_if_too_deep_for_a_reply(self):
         message = step.StepResponse()
         message.state.module_id = "build"
         message.state.execution_id = "job"
         message.state.created_at = 0
+        message.state.integer_profile.CopyFrom(core.IntegerProfile()._proto())
         value = message.state.result
         for _ in range(49):
             value = value.list_value.elements.add()
         value.long_value = 7
-        result = core._response(message.SerializeToString()).result
+        result = core._response(core._frame(message), core.IntegerProfile(), "job").result
         for _ in range(49):
             result, = result
         self.assertEqual(7, result)
@@ -97,10 +151,11 @@ class ModuleTest(unittest.TestCase):
             response.state.module_id = "build"
             response.state.execution_id = "job"
             response.state.created_at = 100
+            response.state.integer_profile.CopyFrom(core.IntegerProfile()._proto())
             response.state.result.none_value = True
-            api.step.return_value = response.SerializeToString()
+            api.step.return_value = core._frame(response)
             with core.Module(b"artifact", library="path") as module:
-                done = module.start("job", [0, False, [1]], now_millis=100)
+                done = module.start("job", [0, False, [1], 1 << 64], now_millis=100)
                 module.validate(done.state)
             native.assert_called_once_with("path")
             api.load.assert_called_once_with(b"artifact")
@@ -114,13 +169,124 @@ class ModuleTest(unittest.TestCase):
             self.assertEqual(api.step.call_count, 1)
             handle, data = api.step.call_args.args
             self.assertEqual(handle, 7)
-            request = step.StepRequest.FromString(data)
+            self.assertEqual(data[:4], b"RLS2")
+            self.assertEqual(int.from_bytes(data[4:8], "big"), len(data) - 8)
+            request = step.StepRequest.FromString(data[8:])
+            self.assertEqual(request.integer_profile, response.state.integer_profile)
+            self.assertEqual(request.control, step.Control(generation=1, revision=1, lifecycle="Running"))
             self.assertEqual(request.WhichOneof("event"), "start")
             self.assertEqual(request.start, "job")
             self.assertEqual(request.now_millis, 100)
             self.assertFalse(request.HasField("state"))
             self.assertEqual([arg.WhichOneof("value") for arg in request.arguments],
-                             ["long_value", "bool_value", "list_value"])
+                             ["long_value", "bool_value", "list_value", "big_integer_value"])
+
+    def test_validation_has_no_admission_and_no_implicit_retry(self):
+        with patch.object(core, "Native") as native, core.Module(b"code") as module:
+            send = native.return_value.step
+            send.return_value = core._frame(step.StepResponse(validated=True))
+            response = module.start("job", validate_only=True)
+            self.assertEqual(response.position, "validated")
+            self.assertIsNone(response.state)
+            send.assert_called_once()
+            request = step.StepRequest.FromString(send.call_args.args[1][8:])
+            self.assertTrue(request.validate_only)
+            self.assertEqual(request.control, step.Control(lifecycle="Running"))
+            with self.assertRaises(core.LibraryError):
+                module.start("job")
+
+    def test_structured_outcomes_do_not_create_checkpoints(self):
+        profile = core.IntegerProfile(magnitude_bits=64)
+        resource = step.ResourceDiagnostic(kind="bits", bound=64, disposition="retain", location="value")
+        policy = step.PolicyError(family="retry", operation="echo", setting="attemptLimit")
+        for field, item, expected in (
+                ("resource_limit", resource, core.ResourceDiagnostic("bits", 64, "value", "retain")),
+                ("invalid_policy", policy, core.PolicyError("retry", "echo", "attemptLimit", None)),
+                ("event_refused", "INVALID_EVENT", "INVALID_EVENT"),
+                ("invalid_reply", "NON_TRANSFERABLE", "NON_TRANSFERABLE")):
+            with self.subTest(field=field), patch.object(core, "Native") as native, core.Module(
+                    b"code", profile=profile) as module:
+                message = step.StepResponse(**{field: item})
+                native.return_value.step.return_value = core._frame(message)
+                response = module.start("job")
+                self.assertEqual(getattr(response, field), expected)
+                self.assertIsNone(response.state)
+                self.assertFalse(response.done)
+                self.assertFalse(response.commands)
+                native.return_value.step.assert_called_once()
+                message.commands.add(operation_id="bad")
+                with self.assertRaises(core.LibraryError):
+                    core._response(core._frame(message), profile, "job")
+        with self.assertRaises(core.LibraryError):
+            core._response(core._frame(step.StepResponse(resource_limit=resource)), core.IntegerProfile(), "job")
+
+    def test_panic_with_and_without_snapshot_retains_settlements(self):
+        panic = PanicRecord(panic_id="p1.am9i", module="main.re", code="INTEGER_ZERO_DIVISOR",
+                            start_utf16=0, end_utf16=1)
+        profile = core.IntegerProfile()
+        state = step.StepState(module_id="build", execution_id="job", created_at=0,
+                               integer_profile=profile._proto(), panic=panic)
+        for message in (step.StepResponse(state=state), step.StepResponse(terminal_panic=panic)):
+            message.settled_actions.add(operation_id="op", value=LocalValue(long_value=42))
+            result = core._response(core._frame(message), profile, "job")
+            self.assertTrue(result.done)
+            self.assertEqual(result.panic, core.Panic("p1.am9i", "INTEGER_ZERO_DIVISOR", "main.re", 0, 1))
+            self.assertEqual(result.settled_actions, (core.Settlement("op", 42),))
+            self.assertEqual(result.state is None, message.HasField("terminal_panic"))
+            with self.assertRaises(core.LibraryError):
+                core._response(core._frame(message), profile, "other")
+            message.commands.add(operation_id="bad")
+            with self.assertRaises(core.LibraryError):
+                core._response(core._frame(message), profile, "job")
+        panic.ClearField("start_utf16")
+        with self.assertRaises(core.LibraryError):
+            core._response(core._frame(step.StepResponse(terminal_panic=panic)), profile, "job")
+
+    def test_rejects_profile_mismatch_and_invalid_framing(self):
+        profile = core.IntegerProfile(magnitude_bits=65)
+        for bad in (0, -1, True, 1 << 64):
+            with self.assertRaises(ValueError):
+                core.IntegerProfile(magnitude_bits=bad)
+        state = step.StepState(module_id="build", execution_id="job", created_at=0,
+                               integer_profile=profile._proto(), result=LocalValue(long_value=1))
+        frame = core._frame(step.StepResponse(state=state))
+        for bad in (frame[8:], frame[:-1], frame + b"x", b"RLS1" + frame[4:]):
+            with self.assertRaises(core.LibraryError):
+                core._response(bad, profile, "job")
+        with patch.object(core, "Native") as native, core.Module(b"code") as module:
+            with self.assertRaises(core.NativeError) as error:
+                module.resume(state.SerializeToString())
+            self.assertEqual(error.exception.code, -3)
+            with self.assertRaises(core.NativeError):
+                module.validate(state.SerializeToString())
+            native.return_value.validate.assert_not_called()
+            native.return_value.step.assert_not_called()
+            native.return_value.step.return_value = frame
+            with self.assertRaises(core.LibraryError):
+                module.start("job")
+
+    def test_accepts_map_permutations_but_rejects_duplicate_keys(self):
+        profile = core.IntegerProfile()
+        state = step.StepState(module_id="build", execution_id="job", created_at=0,
+                               integer_profile=profile._proto())
+        frame = state.checkpoint.frames.add()
+        frame.locals["a"].long_value = 1
+        frame.locals["b"].long_value = 2
+        a, b = bytes.fromhex("0a070a016112020801"), bytes.fromhex("0a070a016212020802")
+        message = step.StepResponse(state=state)
+        wire = core._frame(message)
+        self.assertIn(a + b, wire)
+        self.assertEqual(core._response(wire.replace(a + b, b + a), profile, "job").position, "checkpoint")
+        with self.assertRaises(core.LibraryError):
+            core._response(wire.replace(a + b, a + a), profile, "job")
+        raw = state.SerializeToString(deterministic=True)
+        with patch.object(core, "Native") as native, core.Module(b"code") as module:
+            with self.assertRaises(core.NativeError):
+                module.resume(raw.replace(a + b, b + b))
+            native.return_value.step.assert_not_called()
+            native.return_value.step.return_value = wire
+            module.resume(raw.replace(a + b, b + a))
+            native.return_value.step.assert_called_once()
 
     def test_failed_load_closes_isolate(self):
         with patch.object(core, "Native") as native:
@@ -167,6 +333,18 @@ class NativeModuleTest(unittest.TestCase):
         self.directory = Path(os.environ["RELANG_FIXTURES"])
         self.artifact = (self.directory / "queued.rbc").read_bytes()
 
+    def test_direct_panic_is_successful_and_fault_is_transport_error(self):
+        with core.Module((self.directory / "panic.rbc").read_bytes()) as module:
+            closed = module.start("panic")
+            self.assertTrue(closed.done)
+            self.assertFalse(closed.commands)
+            self.assertEqual(closed.panic.code, "INTEGER_ZERO_DIVISOR")
+            module.validate(closed.state)
+        with core.Module((self.directory / "fault.rbc").read_bytes()) as module:
+            with self.assertRaises(core.NativeError) as failed:
+                module.start("fault")
+            self.assertEqual(failed.exception.code, -4)
+
     def test_entry_argument_fits_frame_on_immediate_and_deferred_start(self):
         node = None
         for _ in range(31):
@@ -194,8 +372,8 @@ class NativeModuleTest(unittest.TestCase):
                 self.assertFalse(response.done)
             for index in range(4):
                 prefix = self.directory / f"{order}-{index}"
-                expected = step.StepResponse.FromString(prefix.with_suffix(".output").read_bytes())
-                self.assertEqual(step.StepResponse.FromString(response.wire), expected)
+                expected = step.StepResponse.FromString(prefix.with_suffix(".output").read_bytes()[8:])
+                self.assertEqual(step.StepResponse.FromString(response.wire[8:]), expected)
                 self.assertEqual(step.StepState.FromString(response.state), expected.state)
                 for command in response.commands:
                     self.assertEqual(command.action, "echo")
@@ -208,6 +386,30 @@ class NativeModuleTest(unittest.TestCase):
             self.assertEqual(pending, {})
             self.assertTrue(response.done)
             self.assertEqual(response.result, 705)
+
+    def test_completion_above_profile_is_retained_without_consuming_the_previous_state(self):
+        with core.Module(self.artifact, profile=core.IntegerProfile(magnitude_bits=64)) as module:
+            start = module.start("limit")
+            first = start.commands[0]
+            refused = module.complete(start.state, first.operation_id, 1 << 64)
+            self.assertEqual(refused.resource_limit,
+                             core.ResourceDiagnostic("bits", 64, "completion.value", "retain"))
+            self.assertFalse(refused.commands)
+            self.assertIsNone(refused.state)
+            module.validate(start.state)
+
+    def test_large_early_reply_survives_reload_and_exact_addition(self):
+        large = (1 << 64) - 1
+        with core.Module(self.artifact) as module:
+            start = module.start("wide")
+            first, second = start.commands
+            early = module.complete(start.state, second.operation_id, large)
+        with core.Module(self.artifact) as module:
+            module.validate(early.state)
+            waiting = module.complete(early.state, first.operation_id, 7)
+            done = module.complete(waiting.state, waiting.commands[0].operation_id, 1)
+            self.assertEqual(done.result, 1 << 64)
+            self.assertIs(type(done.result), int)
 
     def test_early_reply_must_fit_the_step_envelope_on_resume(self):
         value = 7
@@ -222,21 +424,14 @@ class NativeModuleTest(unittest.TestCase):
             module.validate(accepted.state)
             self.assertEqual(accepted.state, module.resume(accepted.state).state)
 
-    def test_deferred_start_blockers_and_cancellation(self):
+    def test_deferred_start_preserves_original_creation_time(self):
         with core.Module(self.artifact) as module:
-            start = module.start("job", defer_start=True, blockers=["InvalidPolicy"], now_millis=123)
+            start = module.start("job", defer_start=True, now_millis=123)
             self.assertEqual(start.position, "start")
-            self.assertEqual(start.blockers, ("InvalidPolicy",))
-            self.assertEqual(module.resume(start.state, now_millis=200).state, start.state)
-            ready = module.set_blockers(start.state, [], now_millis=201)
-            self.assertEqual(ready.commands, ())
-            waiting = module.resume(ready.state, now_millis=202)
+            self.assertFalse(start.commands)
+            waiting = module.resume(start.state, now_millis=202)
             self.assertEqual(waiting.created_at, 123)
             self.assertEqual(len(waiting.commands), 2)
-            canceled = module.cancel(waiting.state, now_millis=203)
-            self.assertTrue(canceled.done)
-            self.assertEqual(canceled.position, "canceled")
-            self.assertEqual(module.cancel(canceled.state).state, canceled.state)
         self.assertTrue(module.closed)
         module.close()
         with self.assertRaises(core.ClosedError):
@@ -264,9 +459,9 @@ class NativeModuleTest(unittest.TestCase):
             duplicate = module.complete(accepted.state, first.operation_id, first.argument)
             self.assertEqual(duplicate.commands, ())
             self.assertEqual(duplicate.state, accepted.state)
-            with self.assertRaises(core.NativeError) as error:
-                module.complete(accepted.state, first.operation_id, 8)
-            self.assertEqual(error.exception.code, -5)
+            refused = module.complete(accepted.state, first.operation_id, 8)
+            self.assertEqual(refused.event_refused, "REJECTED_COMPLETION")
+            self.assertIsNone(refused.state)
             module.validate(accepted.state)
             with self.assertRaises(core.NativeError) as malformed:
                 module.validate(b"\x80")

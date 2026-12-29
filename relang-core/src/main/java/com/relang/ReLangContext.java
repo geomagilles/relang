@@ -8,6 +8,7 @@ import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.nodes.Node;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.DurableSession;
+import com.relang.nodes.GuestPanic;
 import com.relang.nodes.ResumableState;
 import com.relang.nodes.SuspendedResult;
 
@@ -71,6 +72,14 @@ public final class ReLangContext {
 
     public String bindings() {
         return session == null ? ResumableState.DEFAULT_BINDINGS : session.bindings();
+    }
+
+    public void breach(com.relang.nodes.IntegerLimits.Breach breach) {
+        if (session != null) session.breach(breach);
+    }
+
+    public void panic(GuestPanic panic) {
+        if (session != null) session.panic(panic);
     }
 
     public Object finish(Object result) {

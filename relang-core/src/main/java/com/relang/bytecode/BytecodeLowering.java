@@ -323,6 +323,8 @@ final class BytecodeLowering {
 
     private Slot expression(ExprContext expr) {
         if (expr instanceof ExprParenContext paren) return expression(paren.expr());
+        // The literal decoder already includes a directly applied minus in the range check.
+        if (expr instanceof ExprNegateContext n && n.expr() instanceof ExprDurationContext d) return expression(d);
         if (expr instanceof ExprIdContext name) {
             var constant = checked.constantReads().get(name);
             return constant == null ? variables.get(name.ID().getText()) : expression(constant);
@@ -339,15 +341,8 @@ final class BytecodeLowering {
             case ExprDurationContext d -> body.add(new Constant(result, new ReLangDuration(Literals.durationMillis(d))));
             case ExprBytesContext b -> body.add(new Constant(result, new ReLangBytes(Literals.bytes(b))));
             case ExprStringContext s -> string(s, result);
-            case ExprCastContext c -> {
-                // Step v3 persists operator names. Existing mixed multiplication widens the
-                // proven Int once, and multiplying by 1.0 preserves every resulting bit.
-                var input = expression(c.expr());
-                body.add(new Binary(result, new BinaryOperator("*", location(c)), input,
-                        constant(1.0, type)));
-            }
-            case ExprNegateContext n when Literals.isMinimumInt(n) -> body.add(new Constant(result, Long.MIN_VALUE));
-            case ExprNegateContext n -> body.add(new Unary(result, NEGATE, expression(n.expr()), location(n)));
+            case ExprCastContext c -> body.add(new Unary(result, TO_FLOAT, expression(c.expr()), location(c)));
+            case ExprNegateContext n -> body.add(new Unary(result, NEGATE, expression(n.expr()), operatorLocation(n.start)));
             case ExprNotContext n -> body.add(new Unary(result, NOT, expression(n.expr()), location(n)));
             case ExprBinaryContext b -> binary(result, b.op.getText(), b.left, b.right);
             case ExprProductContext p -> binary(result, "&", p.left, p.right);
@@ -429,8 +424,11 @@ final class BytecodeLowering {
         int base = operands.size();
         // Keep the original list and cursor live even if the body replaces the source binding.
         var input = retain(receiver);
-        var cursor = constant(0L, IntType.INSTANCE);
-        var limit = temporary(IntType.INSTANCE);
+        var cursor = new Slot(slots.size(), "$cursor" + slots.size(), IntType.INSTANCE);
+        slots.add(cursor);
+        body.add(new Constant(cursor, 0L));
+        var limit = new Slot(slots.size(), "$size" + slots.size(), IntType.INSTANCE);
+        slots.add(limit);
         body.add(new Unary(limit, SIZE, input, location(receiver)));
         operands.add(cursor);
         operands.add(limit);
@@ -447,7 +445,7 @@ final class BytecodeLowering {
         body.add(new Binary(item, "element", input, cursor));
         emitBody.accept(item, new Loop(exit, advance));
         body.add(advance);
-        body.add(new Binary(cursor, "+", cursor, constant(1L, IntType.INSTANCE)));
+        body.add(new Binary(cursor, "cursorNext", cursor, constant(1L, IntType.INSTANCE)));
         finishLoop(startIndex, exit);
         body.add(exit);
         if (outer == null) variables.remove(name);
@@ -475,7 +473,9 @@ final class BytecodeLowering {
         var first = retain(left);
         var second = expression(right);
         operands.removeLast();
-        body.add(new Binary(result, new BinaryOperator(operator, location(left.getParent())), first, second));
+        var section = left.getParent() instanceof ExprBinaryContext binary && "+-*/%".contains(operator)
+                ? operatorLocation(binary.op) : location(left.getParent());
+        body.add(new Binary(result, new BinaryOperator(operator, section), first, second));
     }
 
     private void dynamicLogical(Slot result, Operator op, ExprContext left, ExprContext right) {
@@ -631,10 +631,17 @@ final class BytecodeLowering {
         return slot;
     }
 
+    private SourceSection operatorLocation(org.antlr.v4.runtime.Token token) {
+        return localSection(ReLangTruffleParser.section(checked.source(), token, token), token.getLine());
+    }
+
     private SourceSection location(ParserRuleContext ctx) {
-        var section = ReLangTruffleParser.section(checked.source(), ctx);
+        return localSection(ReLangTruffleParser.section(checked.source(), ctx), ctx.start.getLine());
+    }
+
+    private SourceSection localSection(SourceSection section, int line) {
         if (section == null || sites.locations == null) return section;
-        var module = sites.locations.module(ctx.start.getLine());
+        var module = sites.locations.module(line);
         var offset = sites.locations.firstOffset(module);
         return sites.files.get(module).createSection(section.getCharIndex() - offset, section.getCharLength());
     }

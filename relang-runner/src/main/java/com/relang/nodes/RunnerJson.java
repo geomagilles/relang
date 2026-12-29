@@ -1,6 +1,8 @@
 package com.relang.nodes;
 
 import com.google.gson.Strictness;
+import com.google.gson.JsonObject;
+import com.relang.proto.ResumableStateProtos.IntegerProfile;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import com.google.protobuf.CodedInputStream;
@@ -22,12 +24,12 @@ import java.util.Map;
 
 import static com.relang.nodes.RunnerSession.Fault;
 
-/** ABI 1 accepts flat JSON objects. Consume each field exactly once before accessing the store. */
+/** ABI 2 accepts flat calls and one nested integer profile on open. Consume each field exactly once before accessing the store. */
 final class RunnerJson {
     private static final int LIMIT = 16 * 1024 * 1024;
     private final Map<String, Object> fields = new HashMap<>();
 
-    record Options(String source, String bindings, Path path) {}
+    record Options(String source, String bindings, Path path, IntegerProfile profile) {}
     record Call(String op, String execution, long revision, String operation, String attempt, String key, Event event) {}
 
     private RunnerJson(byte[] bytes) {
@@ -48,6 +50,10 @@ final class RunnerJson {
                             yield s;
                         }
                         case BOOLEAN -> reader.nextBoolean();
+                        case BEGIN_OBJECT -> {
+                            if (!name.equals("integerProfile")) throw invalid();
+                            yield profile(reader);
+                        }
                         case NUMBER -> {
                             if (!name.equals("abi")) throw invalid();
                             var number = reader.nextString();
@@ -64,6 +70,31 @@ final class RunnerJson {
         } catch (IOException | IllegalStateException | IllegalArgumentException malformed) {
             throw invalid();
         }
+    }
+
+    private static IntegerProfile profile(JsonReader reader) throws IOException {
+        var object = new JsonObject();
+        reader.beginObject();
+        while (reader.hasNext()) {
+            var name = reader.nextName();
+            if (object.has(name)) throw invalid();
+            switch (name) {
+                case "accountingVersion" -> {
+                    if (reader.peek() != JsonToken.NUMBER || !reader.nextString().equals("1")) {
+                        throw new Fault(-3, "Unsupported accounting version");
+                    }
+                    object.addProperty(name, 1);
+                }
+                case "magnitudeBits", "numericInputBytes", "snapshotBytes" -> {
+                    if (reader.peek() != JsonToken.STRING) throw invalid();
+                    object.addProperty(name, reader.nextString());
+                }
+                default -> throw invalid();
+            }
+        }
+        reader.endObject();
+        if (object.size() != 4) throw invalid();
+        return SnapshotCodec.profile(object);
     }
 
     private static Fault invalid() { return new Fault(-2, "Invalid managed runner input"); }
@@ -84,10 +115,11 @@ final class RunnerJson {
         var source = input.text("source");
         var bindings = input.text("bindings");
         var path = input.text("path");
-        input.end();
-        if (abi != 1 || !RuntimeIdentity.VERSION.equals(semantics)) {
+        if (abi != 2 || !RuntimeIdentity.VERSION.equals(semantics)) {
             throw new Fault(-3, "Incompatible runner ABI or language semantics");
         }
+        if (!(input.fields.remove("integerProfile") instanceof IntegerProfile profile)) throw invalid();
+        input.end();
         try {
             var requested = Path.of(path).toAbsolutePath();
             var parent = requested.getParent();
@@ -95,7 +127,7 @@ final class RunnerJson {
             if (parent == null || !Files.isSameFile(parent, parent.normalize())) {
                 throw new IOException("Ambiguous checkpoint directory");
             }
-            return new Options(source, bindings, requested.normalize());
+            return new Options(source, bindings, requested.normalize(), profile);
         } catch (IllegalArgumentException badPath) {
             throw invalid();
         }

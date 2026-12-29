@@ -178,7 +178,9 @@ class WorkerLifecycleTest {
         var restarted = new DurableWorker(store, source);
         var description = restarted.describe(id);
         assertEquals("Canceled", description.state());
-        var request = description.outstanding().getFirst();
+        assertTrue(description.outstanding().isEmpty());
+        var request = description.history().getFirst();
+        assertEquals("ActionCanceled", request.outcome());
         assertTrue(request.cancellationRequested());
         assertThrows(IllegalStateException.class, () -> restarted.dispatch(request.id(), req -> fail("sent")));
         assertEquals(description.revision(), restarted.cancel(id).revision().version());
@@ -196,7 +198,9 @@ class WorkerLifecycleTest {
         var description = host.describe(failed.revision().executionId());
         assertEquals("Failed", description.state());
         assertFalse(description.toString().contains("secret"));
-        var request = description.outstanding().getFirst();
+        assertTrue(description.outstanding().isEmpty());
+        var request = description.history().getFirst();
+        assertEquals("ActionCanceled", request.outcome());
         assertTrue(request.cancellationRequested());
         assertThrows(IllegalStateException.class, () -> host.dispatch(request.id(), req -> fail("sent")));
         assertEquals(failed.revision(), host.cancel(description.executionId()).revision());

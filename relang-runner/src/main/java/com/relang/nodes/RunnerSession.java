@@ -16,7 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.Consumer;
 
-/** Managed ABI 1. No file lock, open context or caller-owned buffer survives a call. */
+/** Managed ABI 2. No file lock, open context or caller-owned buffer survives a call. */
 public final class RunnerSession {
     public static final class Fault extends RuntimeException {
         private final int code;
@@ -48,9 +48,10 @@ public final class RunnerSession {
         try {
             var script = com.oracle.truffle.api.source.Source.newBuilder("relang", options.source(), "script.re").build();
             var checked = ReLangTypeChecker.parseAndCheck(script);
+            NumericRequirements.check(checked, options.profile());
             // Checked expressions include parsed interpolations and function bodies.
             if (checked.types().keySet().stream().anyMatch(ReLangParser.ExprReceiveContext.class::isInstance)) {
-                throw new Fault(-3, "Managed ABI 1 cannot deliver signals to receive expressions");
+                throw new Fault(-3, "Managed ABI 2 cannot deliver signals to receive expressions");
             }
             types = new ValueTypeCheck(new ReLangTypeChecker().collectTypes(checked.tree()), false);
         } catch (Fault unsupported) {
@@ -59,7 +60,7 @@ public final class RunnerSession {
             throw new Fault(-2, "Invalid ReLang script: " + invalid.getMessage());
         }
         build = ResumableState.codeVersion(ResumableState.computeSourceHash(options.source()), options.bindings());
-        store = new CheckpointStore(options.path(), "protobuf", hook);
+        store = new CheckpointStore(options.path(), "protobuf", hook, options.profile());
         worker = new DurableWorker(store, Source.create("relang", options.source()), options.bindings(),
                 System::currentTimeMillis, ignored -> {});
         inspect(null);
@@ -67,7 +68,15 @@ public final class RunnerSession {
 
     public byte[] call(byte[] json) {
         var input = RunnerJson.call(json, types);
-        return checked(() -> invoke(input).toString().getBytes(StandardCharsets.UTF_8));
+        return checked(() -> {
+            try {
+                return invoke(input).toString().getBytes(StandardCharsets.UTF_8);
+            } catch (IntegerLimits.Breach breach) {
+                var current = inspect(null);
+                if (!current.limited()) throw new Fault(-2, breach.getMessage());
+                return describe(current, null).toString().getBytes(StandardCharsets.UTF_8);
+            }
+        });
     }
 
     private View inspect(RunnerJson.Call input) throws IOException {
@@ -79,9 +88,12 @@ public final class RunnerSession {
         return store.inspect(build, loaded -> {
             if (loaded != null) {
                 loaded.state().verify(options.source(), options.bindings());
+                if (!loaded.state().header().getIntegerProfile().equals(options.profile())) {
+                    throw new Fault(-3, "Incompatible integer profile");
+                }
                 if (loaded.state().header().hasStartEntry()) throw new Fault(-3, "Expected a script checkpoint");
             }
-            if (input != null && input.execution() != null && (loaded == null
+            if (input != null && input.execution() != null && !(loaded == null && input.revision() == 0) && (loaded == null
                     || !input.execution().equals(loaded.revision().executionId())
                     || input.revision() != loaded.revision().version())) {
                 throw conflict("Stale execution or revision");
@@ -96,12 +108,34 @@ public final class RunnerSession {
     private JsonObject invoke(RunnerJson.Call input) throws IOException {
         var view = inspect(input);
         var current = view.loaded();
+        if (input.execution() != null && current == null && (input.revision() != 0 || view.pending() == null
+                || !input.execution().equals(view.pending().input().executionId()))) throw conflict("Stale start");
         if (input.op().equals("status")) return describe(view, null);
+        if (view.limited() && input.op().equals("resume")) {
+            if (current == null) return describe(view, null);
+            worker.run(current);
+            return describe(inspect(input), null);
+        }
+        if (view.limited() && input.op().equals("start")) throw conflict("Execution blocked");
+        if (view.limited() && input.operation() != null) {
+            for (var item : view.blockers()) {
+                var block = item.getAsJsonObject();
+                if (block.get("reason").getAsString().equals("ResourceLimit") && !block.get("operationId").isJsonNull()
+                        && input.operation().equals(block.get("operationId").getAsString())) {
+                    throw conflict("An input for this operation is retained pending profile migration");
+                }
+            }
+        }
+        if (current == null && input.op().equals("cancel") && view.pending() != null) {
+            worker.cancelStart(view.pending());
+            return describe(inspect(null), null);
+        }
+        if (current == null && !input.op().equals("start")) throw conflict("No checkpoint");
 
         if (input.op().equals("resume") || input.op().equals("poll")) {
             var action = recovery(view);
             if ("CANCEL".equals(action)) {
-                throw conflict("Input is parked. Cancel the execution. ABI 1 cannot correct a parked input");
+                throw conflict("Input is parked. Cancel the execution. ABI 2 cannot correct a parked input");
             }
             if (input.op().equals("poll") && "RESUME".equals(action)) {
                 throw conflict("Resume the admitted event or ready continuation before polling, or cancel");
@@ -165,6 +199,7 @@ public final class RunnerSession {
     }
 
     private static String recovery(View view) {
+        if (view.limited()) return null;
         var pending = view.pending();
         if (pending != null) {
             if (pending.parked()) return "CANCEL";
@@ -180,6 +215,8 @@ public final class RunnerSession {
         var response = new JsonObject();
         var requests = new JsonArray();
         response.add("requests", requests);
+        response.add("blockers", view.blockers());
+        response.add("archived", view.archived());
         var action = recovery(view);
         if (action != null) response.addProperty("recovery", action);
         if (view.loaded() == null) {
@@ -187,17 +224,18 @@ public final class RunnerSession {
             if (pending == null) throw conflict("No execution. Start the script first");
             response.addProperty("executionId", pending.input().executionId());
             response.addProperty("revision", "0");
-            response.addProperty("lifecycle", "STARTING");
+            response.addProperty("lifecycle", view.limited() ? "SUSPENDED" : "STARTING");
             response.addProperty("createdAt", Long.toString(pending.input().timestamp()));
             return response;
         }
         var state = view.loaded().state();
         var header = state.header();
-        if (action == null) DurableWorker.nextWakeAt(state).ifPresent(
+        if (action == null) DurableWorker.nextWakeAt(state, view.queuedTimers()).ifPresent(
                 deadline -> response.addProperty("nextWakeAt", Long.toString(deadline)));
         response.addProperty("executionId", header.getExecutionId());
         response.addProperty("revision", Long.toString(header.getStateVersion()));
-        response.addProperty("lifecycle", header.getLifecycle());
+        response.addProperty("lifecycle", view.limited() ? "SUSPENDED" : header.getLifecycle());
+        if (header.hasPanic()) response.add("panic", SnapshotCodec.panic(header.getPanic()));
         response.addProperty("createdAt", Long.toString(header.getCreatedAt()));
         if (state.terminalResult() != null) response.addProperty("result", RunnerJson.encode(state.terminalResult()));
         for (var handle : state.getAwaitableTable().getAll().values()) {

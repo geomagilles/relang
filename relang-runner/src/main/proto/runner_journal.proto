@@ -11,6 +11,15 @@ option java_outer_classname = "RunnerProtos";
 message QueuedReply {
   Completion completion = 1;
   int64 now_millis = 2;
+  string event_id = 3;
+  int64 accepted_at = 4;
+  uint64 ordinal = 5;
+  string correctable = 6;
+  string rejection = 7;
+  Tick tick = 8;
+  repeated Completion settlements = 9;
+  bool local = 10;
+  ResourceDiagnostic retained = 11;
 }
 
 enum Publication {
@@ -27,4 +36,18 @@ message Journal {
   map<string, Publication> publication = 3;
   int64 revision = 4;
   string writer = 5;
+  bytes start_frame = 6;
+  bool start_pending = 7;
+  repeated ResourceDiagnostic diagnostics = 8;
+  repeated ResourceDiagnostic archived = 9;
+  string fault = 10;
+  repeated QueuedReply consumed = 11;
+  uint64 generation = 12;
+  optional int64 fault_ordinal = 13;
+  repeated string blockers = 14;
+  bytes checkpoint_frame = 15;
+  PolicyError policy = 16;
+  repeated PolicyError archived_policies = 17;
+  repeated string archived_delivery_ids = 18;
+  repeated string archived_operation_ids = 19;
 }

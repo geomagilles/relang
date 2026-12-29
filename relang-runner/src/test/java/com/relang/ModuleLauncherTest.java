@@ -1,5 +1,9 @@
 package com.relang;
 
+import com.relang.module.ModuleBundle;
+import com.relang.nodes.CheckpointStore;
+import com.relang.nodes.DurableWorker;
+import com.relang.nodes.IntegerLimits;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -9,12 +13,32 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ModuleLauncherTest {
     @TempDir Path root;
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void rejectsRawNumbersBeforeCreatingANamedRoot(String format) throws Exception {
+        var path = root.resolve("state");
+        var profile = IntegerLimits.defaults().toBuilder().setNumericInputBytes(1).setMagnitudeBits(3).build();
+        var store = new CheckpointStore(path, format, ignored -> {}, profile);
+        var bundle = new ModuleBundle("app", Map.of("app", "fn main(n: Int): Int = n"));
+        for (var input : List.of("[12]", "[8]")) {
+            var failure = assertThrows(IntegerLimits.Breach.class,
+                    () -> DurableWorker.start(store, bundle, "app.main", input));
+            var expected = input.equals("[12]") ? IntegerLimits.diagnostic("input", 1, "arguments[0]", "reject")
+                    : IntegerLimits.diagnostic("bits", 3, "arguments[0]", "reject");
+            assertEquals(expected, failure.diagnostic());
+            assertFalse(Files.exists(path));
+            assertFalse(Files.exists(root.resolve("state.inbox")));
+        }
+        var execution = DurableWorker.start(store, bundle, "app.main", "[7]");
+        assertEquals(execution, store.read().revision().executionId());
+    }
 
     @Test
     void resolvesDefaultAndQualifiedEntries() throws Exception {

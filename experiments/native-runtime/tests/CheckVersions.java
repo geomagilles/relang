@@ -91,7 +91,7 @@ public class CheckVersions {
             }
             Files.delete(deployment);
             check(first.response().getState().getModuleId().equals(second.response().getState().getModuleId()));
-            check(first.runtime().abi() == 1 && second.runtime().abi() == 1);
+            check(first.runtime().abi() == 2 && second.runtime().abi() == 2);
             check(first.runtime().version().toString().equals(oldVersion));
             check(second.runtime().version().toString().equals(newVersion));
             check(!first.runtime().sha256().equals(second.runtime().sha256()));
@@ -129,11 +129,26 @@ public class CheckVersions {
         }
     }
 
+    private static void rejectTamperedPin(WorkflowRunner runner, Path root, WorkflowRunner.Execution original)
+            throws Throwable {
+        var pointer = root.resolve("executions").resolve(WorkflowStore.digest(
+                "A".getBytes(java.nio.charset.StandardCharsets.UTF_8)) + ".run");
+        var before = Files.readAllBytes(pointer);
+        try {
+            runner.complete("A", reply(original, 2), 5);
+            throw new AssertionError("Resumed with altered runtime metadata");
+        } catch (IOException expected) {
+            check(expected.getMessage().contains("IncompatibleCode"));
+            check(java.util.Arrays.equals(before, Files.readAllBytes(pointer)));
+        }
+    }
+
     private static void unavailable(Path root) throws Throwable {
         var store = new WorkflowStore(root);
         var saved = store.read("A");
         var pin = saved.runtime();
         try (var runner = new WorkflowRunner(root)) {
+            var original = runner.read("A");
             var library = store.verifiedLibrary(pin.sha256());
             var backup = Files.move(library, root.resolve("backup"));
             try {
@@ -147,20 +162,20 @@ public class CheckVersions {
                 for (var wrong : new WorkflowRunner.RuntimeId[]{
                         new WorkflowRunner.RuntimeId(99, pin.version(), pin.sha256()),
                         new WorkflowRunner.RuntimeId(pin.abi(), RuntimeVersion.parse("0.999.999"), pin.sha256())}) {
-                    store.save("A", new WorkflowStore.Saved(saved.startedWith(), wrong, saved.moduleId(),
+                    store.writeFixture("A", new WorkflowStore.Saved(saved.startedWith(), wrong, saved.moduleId(),
                             saved.identity(), saved.journal()));
-                    reject(runner);
+                    rejectTamperedPin(runner, root, original);
                 }
                 if (pin.version().newerPatchThan(saved.startedWith().version())) {
                     var mislabeled = new WorkflowRunner.RuntimeId(pin.abi(), saved.startedWith().version(), pin.sha256());
                     for (var current : new WorkflowRunner.RuntimeId[]{mislabeled, pin}) {
-                        store.save("A", new WorkflowStore.Saved(mislabeled, current, saved.moduleId(),
+                        store.writeFixture("A", new WorkflowStore.Saved(mislabeled, current, saved.moduleId(),
                                 saved.identity(), saved.journal()));
-                        reject(runner);
+                        rejectTamperedPin(runner, root, original);
                     }
                 }
             } finally {
-                store.save("A", saved);
+                store.writeFixture("A", saved);
             }
             var module = root.resolve("modules").resolve(saved.moduleId() + ".rbc");
             var bytes = Files.readAllBytes(module);

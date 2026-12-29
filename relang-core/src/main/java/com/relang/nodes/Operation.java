@@ -14,6 +14,7 @@ public final class Operation implements Serializable {
     private final String name;
     private final Object argument;
     private final long deadline;
+    private Long timeoutMillis;
     private final int maxAttempts;
     private final List<String> children;
     private final List<Attempt> attempts = new ArrayList<>();
@@ -36,6 +37,8 @@ public final class Operation implements Serializable {
     public String name() { return name; }
     public Object argument() { return argument; }
     public long deadline() { return deadline; }
+    public Long timeoutMillis() { return timeoutMillis; }
+    void timeoutMillis(Long timeout) { timeoutMillis = timeout; }
     public int maxAttempts() { return maxAttempts; }
     public List<String> children() { return children; }
     public String winner() { return winner; }

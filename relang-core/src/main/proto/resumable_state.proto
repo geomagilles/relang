@@ -25,6 +25,7 @@ message LocalValue {
     // Concrete failure variant with its declared fields and FailureMeta.
     RecordValue failure = 15;
     ListValue list_value = 16;
+    bytes big_integer_value = 17;
   }
 }
 
@@ -109,6 +110,23 @@ message SnapshotHeader {
   optional string start_entry = 13;
   optional string start_arguments = 14;
   repeated string host_blockers = 15;
+  IntegerProfile integer_profile = 16;
+  PanicRecord panic = 17;
+}
+
+message IntegerProfile {
+  uint32 accounting_version = 1;
+  uint64 magnitude_bits = 2;
+  uint64 numeric_input_bytes = 3;
+  uint64 snapshot_bytes = 4;
+}
+
+message PanicRecord {
+  string panic_id = 1;
+  string code = 2;
+  string module = 3;
+  optional uint32 start_utf16 = 4;
+  optional uint32 end_utf16 = 5;
 }
 
 message OperationProto {
@@ -120,6 +138,8 @@ message OperationProto {
   repeated string children = 6;
   string winner = 7;
   repeated AttemptProto attempts = 8;
+  IntegerProfile spawn_profile = 9;
+  optional int64 timeout_millis = 10;
 }
 
 message AttemptProto {

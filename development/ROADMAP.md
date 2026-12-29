@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-**Next** [013 — Exact integers and terminal panic](versions/013-integer-panic/README.md).
+**In progress** [013 — Exact integers and terminal panic](versions/013-integer-panic/README.md).
 Verified through [012](versions/012-execution-lifecycle/verification.md). [061](versions/061-execution-protocol/verification.md), [062](versions/062-transition-engine/verification.md), [063](versions/063-runner-module/verification.md), [066](versions/066-remove-checkpoint-and-helpers/verification.md), [064](versions/064-native-runner/verification.md) and [065](versions/065-python-sdk/verification.md) also passed.
 Use the [current language](LANGUAGE.md) for what runs today and the
 [target register](COMPLIANCE.md#target-coverage) for the gaps behind this sequence.
@@ -89,7 +89,7 @@ Make local errors predictable, then build typed data that can cross process boun
 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| 013 | [Exact integers and terminal panic](versions/013-integer-panic/README.md) | [§3.6](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#36-panic) | 065 | Not started | [Plan](versions/013-integer-panic/plan.md) | [Record](versions/013-integer-panic/verification.md) |
+| 013 | [Exact integers and terminal panic](versions/013-integer-panic/README.md) | [§3.6](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#36-panic) | 065 | In progress | [Plan](versions/013-integer-panic/plan.md) | [Record](versions/013-integer-panic/verification.md) |
 | 014 | [Parse integers and guard individual operators](versions/014-safe-arithmetic/README.md) | [§4.1](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#41-values-and-literals) | 013 | Not started | [Plan](versions/014-safe-arithmetic/plan.md) | [Record](versions/014-safe-arithmetic/verification.md) |
 | 015 | [Aliases, unions and ordered products](versions/015-type-algebra/README.md) | [§4.4](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#44-products-and-unions) | 007 | Not started | [Plan](versions/015-type-algebra/plan.md) | [Record](versions/015-type-algebra/verification.md) |
 | 023 | [Strict and optional numeric casts](versions/023-numeric-casts/README.md) | [§4.7](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions) | 013, 015 | Not started | [Plan](versions/023-numeric-casts/plan.md) | [Record](versions/023-numeric-casts/verification.md) |

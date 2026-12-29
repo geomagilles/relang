@@ -79,6 +79,8 @@ class ReLangEditorTest : BasePlatformTestCase() {
             "42e0" to "constant.numeric.float",
             "\\x41" to "constant.character.escape",
             "9_007_199_254_740_993" to "constant.numeric.integer",
+            "18446744073709551616" to "constant.numeric.integer",
+            "9223372036854775808ms" to "constant.numeric.duration",
             "as" to "keyword.operator.cast",
             "Float" to "support.type"
         )) {

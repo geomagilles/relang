@@ -469,7 +469,7 @@ public class ReLangResumabilityTest {
     }
 
     @Test
-    void testJsonPrettyPrinted() {
+    void testJsonCompactForSnapshotAccounting() {
         String src = """
                 let myVar = 42;
                 await timer(0ms);
@@ -481,9 +481,8 @@ public class ReLangResumabilityTest {
 
         String json = suspended.toJson();
 
-        // Verify pretty-printed format
-        assertTrue(json.contains("\n"), "JSON should be pretty-printed with newlines");
-        assertTrue(json.contains("  "), "JSON should have indentation");
+        assertFalse(json.contains("\n"), "Charged JSON should be compact");
+        assertEquals(json, suspended.toJson(), "Encoding must be deterministic");
 
         // Should still be valid JSON
         JsonObject root = JsonParser.parseString(json).getAsJsonObject();
@@ -513,7 +512,7 @@ public class ReLangResumabilityTest {
         // Verify we got some bytes (should be compact)
         assertTrue(protoBytes.length > 0, "Protobuf bytes should not be empty");
         var proto = original.toProto();
-        assertEquals(2, proto.getHeader().getSnapshotVersion());
+        assertEquals(3, proto.getHeader().getSnapshotVersion());
         assertEquals(32, proto.getChecksum().size());
         assertTrue(proto.toBuilder().clearHeader().clearChecksum().clearAwaitables().clearAwaitedHandleId()
                 .build().getSerializedSize() < 200,

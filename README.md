@@ -115,8 +115,8 @@ Replace repeated separators such as `1__0` with `1_0`.
 Use `42.0` or `42 as Float` for a `Float` parameter, binding or return value.
 If an integer comes from a host reply, assigning it directly to a `Float`
 now fails with `RL2001`. Even after `let n: Int = await reply`,
-`n as Float` can fail with `RL2022`. Use `let f: Float = n * 1.0` in this
-build. See [converting an integer to Float](relang-docs/topics/reference-language-syntax.md#converting-an-integer-to-float).
+`n as Float` can fail with `RL2022`. Mixed arithmetic is rejected. Request a `Float`
+from the host when a floating-point reply is needed. See [converting an integer to Float](relang-docs/topics/reference-language-syntax.md#converting-an-integer-to-float).
 
 An untyped value can come from a host reply or a `Failure` field such as
 `message`. If a helper returns one, a typed caller can report `RL2001`
@@ -334,7 +334,7 @@ Source Code (.re)
 
 On an unresolved wait, the interpreter yields the current site and
 saved slots. It records the callers, handle table and execution metadata in JSON
-or Protobuf. The [runner](relang-runner/README.md) keeps a sibling `.inbox` journal with the checkpoint. Preserve both files together. The launcher exits with code 75. On resume, it validates the source,
+or Protobuf. The [runner](relang-runner/README.md) keeps a sibling `.inbox` journal with the checkpoint. Keep the checkpoint, journal and sibling `.blobs` directory together. The launcher exits with code 75. On resume, it validates the source,
 build and saved state, then enters the innermost suspended function at its saved
 site. Returning a value resumes the caller. Earlier operands are restored from
 the snapshot. See [durable execution](relang-core/README.md#durable-execution).

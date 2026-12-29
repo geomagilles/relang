@@ -71,7 +71,7 @@ final class CheckIdentity {
 
     private void invalidRecord(WorkflowRunner host, WorkflowRunner.Identity identity, byte[] response,
                                String diagnostic, String scenario) throws Throwable {
-        store.save(ID, new WorkflowStore.Saved(saved.startedWith(), saved.runtime(), saved.moduleId(), identity,
+        store.writeFixture(ID, new WorkflowStore.Saved(saved.startedWith(), saved.runtime(), saved.moduleId(), identity,
                 saved.journal().toBuilder().setResponse(com.google.protobuf.ByteString.copyFrom(response)).build()));
         refuse(host, diagnostic, scenario);
     }
@@ -90,6 +90,7 @@ final class CheckIdentity {
             damaged[damaged.length - 1] ^= 1;
             Files.write(record, damaged);
             refuse(host, CODE, "altered committed response");
+            Files.write(record, original);
 
             for (var format : new int[]{0, pin.snapshotFormat() + 1}) {
                 invalidRecord(host, new WorkflowRunner.Identity(format, pin.semantics(), pin.bindings(), pin.codeVersion()),
@@ -168,10 +169,10 @@ final class CheckIdentity {
             throw new AssertionError("Patch selection crossed language identities");
         }
         try {
-            store.save(ID, new WorkflowStore.Saved(foreign, foreign, saved.moduleId(), saved.identity(), saved.journal()));
+            store.writeFixture(ID, new WorkflowStore.Saved(foreign, foreign, saved.moduleId(), saved.identity(), saved.journal()));
             refuse(host, CODE, "pinned library with incompatible semantics");
         } finally {
-            store.save(ID, saved);
+            store.writeFixture(ID, saved);
         }
         host.setDefaultRuntime(store.verifiedLibrary(pin.sha256()));
         if (!host.start("same-build", module, 2).runtime().equals(pin)) {

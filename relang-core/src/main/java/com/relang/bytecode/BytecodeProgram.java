@@ -5,12 +5,14 @@ import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.bytecode.ContinuationResult;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.RootNode;
+import com.oracle.truffle.api.source.SourceSection;
 import com.relang.ReLang;
 import com.relang.ReLangContext;
 import com.relang.diagnostics.DiagnosticCodes;
 import com.relang.module.ModuleLaunch;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.FrameState;
+import com.relang.nodes.GuestPanic;
 import com.relang.nodes.ReLangBytes;
 import com.relang.nodes.ReLangDuration;
 import com.relang.nodes.ReLangFailure;
@@ -94,7 +96,16 @@ public final class BytecodeProgram {
                 run.maxDepth = context.getEnv().getOptions().get(ReLang.MAX_CONTINUATION_DEPTH);
                 run.bindings = context.bindings();
                 run.entry = entry;
-                var result = state == null ? run.start(arguments) : run.resume(state, arguments);
+                Object result;
+                try {
+                    result = state == null ? run.start(arguments) : run.resume(state, arguments);
+                } catch (com.relang.nodes.IntegerLimits.Breach breach) {
+                    context.breach(breach);
+                    throw breach;
+                } catch (GuestPanic panic) {
+                    context.panic(BytecodePlan.ENTRY.equals(entry) ? panic.forScript() : panic);
+                    throw panic;
+                }
                 if (result instanceof ContinuationResult) {
                     result = run.capture(result, state == null ? new ResumableState() : state);
                 }
@@ -109,14 +120,14 @@ public final class BytecodeProgram {
     AwaitableTable handles() { return handles; }
 
     @TruffleBoundary
-    Object invoke(String name, Object[] args) {
+    Object invoke(String name, SourceSection location, Object[] args) {
         if (actions != null) {
             if (name.equals("dispatch")) return actions.dispatch((String) args[2], args[3]);
-            if (name.equals("bodySize")) return (long) ((ReLangBytes) args[2]).length();
+            if (name.equals("bodySize")) return com.relang.nodes.IntegerLimits.check((long) ((ReLangBytes) args[2]).length(), location);
         }
         return switch (name) {
-            case "timer" -> handles.timer(args[2]);
-            case "request" -> handles.request((String) args[2], args[3], (long) args[4], (ReLangDuration) args[5]);
+            case "timer" -> handles.timer(args[2], location);
+            case "request" -> handles.request((String) args[2], args[3], args[4], (ReLangDuration) args[5], location);
             case "now" -> new ReLangTimestamp(handles.now());
             case "json" -> new ReLangJson(args[2].toString());
             case "Failure" -> new ReLangFailure(args[2].toString());

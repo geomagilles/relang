@@ -10,7 +10,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
@@ -85,14 +84,16 @@ class EventTimeTest {
         var source = Source.create("relang", "await timer(0ms); await timer(3600s);");
         var file = temp.resolve("live");
         var clock = new AtomicLong(RECEIVED);
-        var initial = new DurableWorker(new CheckpointStore(file, format), source, "v1", clock::get, ignored -> {});
-        var prior = initial.run(null).state().toProto();
+        var store = new CheckpointStore(file, format);
+        var initial = new DurableWorker(store, source, "v1", clock::get, ignored -> {});
+        var root = initial.run(null);
+        var prior = root.state().toProto();
         var execution = prior.getHeader().getExecutionId();
         var reply = new TimerFired(prior.getAwaitedHandleId(), EMITTED);
         clock.set(EMITTED);
         var event = new Envelope(execution, "reply", clock.get(), reply);
-        var replayFile = Files.copy(file, temp.resolve("before-commit"));
-        Files.copy(temp.resolve("live.inbox"), temp.resolve("before-commit.inbox"));
+        var replayFile = temp.resolve("before-commit");
+        store.copyTo(root.revision(), new CheckpointStore(replayFile, format));
         var waiting = initial.fireTimer(reply.operationId()).state().toProto();
         var timer = waiting.getAwaitedHandleId();
         var registration = new RegisterTimer(timer, DEADLINE);

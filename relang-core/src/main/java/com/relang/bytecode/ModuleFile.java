@@ -12,6 +12,7 @@ import com.relang.bytecode.BytecodePlan.RecordShape;
 import com.relang.bytecode.BytecodePlan.Site;
 import com.relang.bytecode.BytecodePlan.Slot;
 import com.relang.nodes.StateValueCodec;
+import com.relang.nodes.NumericRequirements;
 import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeChecker.DeclarationKind;
 import com.relang.parser.ReLangTypeChecker.UserTypeInfo;
@@ -37,8 +38,9 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /** Trusted compiler output. Truffle serializes instructions, ReLang serializes constants and resume layouts. */
-record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract entry) {
-    private static final String VERSION = "ReLang-step/6/truffle-25.6.5.1";
+record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract entry, Map<String, String> sources,
+                  NumericRequirements requirements) {
+    private static final String VERSION = "ReLang-step/7/truffle-25.6.5.1";
 
     record BindingType(ReLangType type, Map<String, UserTypeInfo> declarations) {}
 
@@ -110,7 +112,8 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
         }
     }
 
-    static byte[] encode(Map<String, String> sources, BytecodeCompiler.Program program, EntryContract contract) throws IOException {
+    static byte[] encode(Map<String, String> sources, BytecodeCompiler.Program program, EntryContract contract,
+                         NumericRequirements requirements) throws IOException {
         var bytes = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(bytes)) {
             out.writeUTF(VERSION);
@@ -148,7 +151,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                 out.writeInt(entry.getKey());
                 out.writeUTF(point.function());
                 out.writeUTF(point.callee() == null ? "" : point.callee());
-                out.writeBoolean(false); // Reserved manual-stop bit in ReLang-step/6.
+                out.writeBoolean(false); // Reserved manual-stop bit in ReLang-step/7.
                 writeLocation(out, point.site().location());
                 out.writeInt(point.site().saved().size());
                 for (var slot : point.site().saved()) {
@@ -156,6 +159,12 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                     out.writeUTF(slot.name() == null ? "" : slot.name());
                     writeType(out, slot.type());
                 }
+            }
+            out.writeInt(requirements.literals().size());
+            for (var literal : requirements.literals()) {
+                out.writeInt(literal.offset());
+                out.writeInt(literal.bytes());
+                out.writeInt(literal.bits());
             }
         }
         return bytes.toByteArray();
@@ -226,10 +235,17 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             if (id <= 0 || !roots.containsKey(fn) || (!callee.isEmpty() && !roots.containsKey(callee))
                     || points.put(id, point) != null) throw new IOException("Invalid resume point");
         }
+        var literals = new ArrayList<NumericRequirements.Literal>();
+        for (int i = readCount(in); i > 0; i--) {
+            literals.add(new NumericRequirements.Literal(in.readInt(), in.readInt(), in.readInt()));
+        }
         if (in.available() != 0) throw new IOException("Trailing data");
         try {
             var id = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-            return new ModuleFile(id, new BytecodeCompiler.Program(Map.copyOf(roots), Map.copyOf(points)), contract);
+            var sources = new TreeMap<String, String>();
+            files.forEach((name, file) -> sources.put(name, file.getCharacters().toString()));
+            return new ModuleFile(id, new BytecodeCompiler.Program(Map.copyOf(roots), Map.copyOf(points)), contract,
+                    Map.copyOf(sources), new NumericRequirements(literals));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

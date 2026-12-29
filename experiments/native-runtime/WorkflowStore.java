@@ -1,3 +1,21 @@
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.relang.bytecode.StepProgram;
+import com.relang.bytecode.StepWire;
+import com.relang.nodes.IntegerLimits;
+import com.relang.nodes.PanicRecords;
+import com.relang.proto.ResumableStateProtos.AttemptProto;
+import com.relang.proto.ResumableStateProtos.IntegerProfile;
+import com.relang.proto.RunnerProtos.Publication;
+import com.relang.proto.RunnerProtos.QueuedReply;
+import com.relang.proto.StepProtos.Completion;
+import com.relang.proto.StepProtos.Dispatch;
+import com.relang.proto.StepProtos.ResourceDiagnostic;
+import com.relang.proto.StepProtos.StepOperation;
+import com.relang.proto.StepProtos.StepRequest;
+import com.relang.proto.StepProtos.StepResponse;
+import com.relang.proto.StepProtos.StepState;
 import com.relang.proto.RunnerProtos.Journal;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -11,7 +29,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.Set;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
@@ -21,7 +44,7 @@ import static java.nio.file.StandardOpenOption.WRITE;
 
 /** Single-writer local store. The runtime identities are stored separately from the ReLang response. */
 final class WorkflowStore {
-    private static final String FORMAT = "ReLang-runner/4";
+    private static final String FORMAT = "ReLang-runner/5";
     private final String semantics;
     private final Path runtimes;
     private final Path modules;
@@ -203,7 +226,68 @@ final class WorkflowStore {
         }
     }
 
-    Saved read(String id) throws IOException {
+    // Publication is the sole commit point. A crash before it leaves only immutable,
+    // unreferenced blobs. Never scan those blobs to find the newest revision.
+    static java.util.function.Consumer<String> commitProbe = ignored -> {};
+
+    private record Ref(long size, String sha256) {
+        JsonObject json() {
+            var value = new JsonObject();
+            value.addProperty("size", Long.toString(size));
+            value.addProperty("sha256", sha256);
+            return value;
+        }
+
+        static Ref parse(JsonObject value) throws IOException {
+            var ref = new Ref(value.get("size").getAsLong(), value.get("sha256").getAsString());
+            check(ref.json().toString().equals(value.toString()));
+            return ref;
+        }
+
+        void write(DataOutputStream out) throws IOException {
+            out.writeLong(size);
+            out.writeUTF(sha256);
+        }
+
+        static Ref read(DataInputStream in) throws IOException {
+            return new Ref(in.readLong(), in.readUTF());
+        }
+    }
+
+    private record Selected(Saved saved, Ref manifest, JsonObject document) {}
+
+    private static void check(boolean valid) throws IOException {
+        if (!valid) throw new IOException("Invalid host manifest or referenced data");
+    }
+
+    private Path blobs() {
+        return executions.resolve("blobs");
+    }
+
+    private byte[] fetch(Ref ref) throws IOException {
+        check(ref.size() >= 0 && ref.size() <= Integer.MAX_VALUE && ref.sha256().matches("[0-9a-f]{64}"));
+        var path = blobs().resolve(ref.sha256());
+        check(Files.isDirectory(blobs(), NOFOLLOW_LINKS) && Files.isRegularFile(path, NOFOLLOW_LINKS)
+                && Files.size(path) == ref.size());
+        var data = verified(path, ref.sha256());
+        check(data.length == ref.size());
+        return data;
+    }
+
+    private Ref retain(byte[] bytes, boolean verify) throws IOException {
+        var ref = new Ref(bytes.length, digest(bytes));
+        var path = blobs().resolve(ref.sha256());
+        if (verify || Files.exists(path, NOFOLLOW_LINKS)) {
+            fetch(ref);
+        } else {
+            if (Files.notExists(blobs(), NOFOLLOW_LINKS)) Files.createDirectory(blobs());
+            check(Files.isDirectory(blobs(), NOFOLLOW_LINKS));
+            replace(path, bytes);
+        }
+        return ref;
+    }
+
+    private byte[] pointer(String id) throws IOException {
         byte[] bytes;
         try {
             bytes = Files.readAllBytes(execution(id));
@@ -213,27 +297,89 @@ final class WorkflowStore {
         try (var in = new DataInputStream(new ByteArrayInputStream(bytes))) {
             var format = in.readUTF();
             if (!FORMAT.equals(format)) throw new UnsupportedSnapshotFormat(format);
-            if (!id.equals(in.readUTF())) throw new IOException("IncompatibleCode: execution ID mismatch");
+        }
+        check(bytes.length >= 32);
+        var body = Arrays.copyOf(bytes, bytes.length - 32);
+        check(digest(body).equals(HexFormat.of().formatHex(bytes, body.length, bytes.length)));
+        return body;
+    }
+
+    private Selected selected(String id, boolean validate) throws IOException {
+        try (var in = new DataInputStream(new ByteArrayInputStream(pointer(id)))) {
+            in.readUTF();
+            var ref = Ref.read(in);
+            var manifestBytes = fetch(ref);
+            var document = JsonParser.parseString(new String(manifestBytes, UTF_8)).getAsJsonObject();
+            var runner = document.getAsJsonObject("runner");
+            if (!document.has("format") || !"ReLang-host/1".equals(document.get("format").getAsString())
+                    || runner == null || !runner.has("format") || !FORMAT.equals(runner.get("format").getAsString())
+                    || !runner.has("snapshotFormat") || !"4".equals(runner.get("snapshotFormat").getAsString())) {
+                throw new UnsupportedSnapshotFormat("host or runner");
+            }
             var origin = readRuntime(in);
             var runtime = readRuntime(in);
             var moduleId = in.readUTF();
             var identity = new WorkflowRunner.Identity(in.readInt(), in.readUTF(), in.readUTF(), in.readUTF());
-            var checksum = in.readUTF();
-            // The input is an in-memory stream. Never resolve a path supplied by a workflow.
-            if (!moduleId.matches("[0-9a-f]{64}") || in.readInt() != in.available()) {
-                throw new IOException("Invalid pinned execution");
+            var journalBytes = fetch(Ref.read(in));
+            var journal = Journal.parseFrom(journalBytes);
+            check(Arrays.equals(journal.toByteArray(), journalBytes) && journal.getUnknownFields().asMap().isEmpty());
+            check(in.read() == -1 && moduleId.matches("[0-9a-f]{64}") && id.equals(document.get("executionId").getAsString()));
+            var saved = new Saved(origin, runtime, moduleId, identity, journal);
+            if (validate) {
+                if (identity.snapshotFormat() != 4) {
+                    throw new UnsupportedSnapshotFormat(Integer.toString(identity.snapshotFormat()));
+                }
+                check(WorkflowRunner.Identity.of(moduleId, identity.bindings()).equals(identity));
+                var projected = new Projection(document, true).build(id, saved);
+                check(Arrays.equals(manifestBytes, projected.toString().getBytes(UTF_8)));
             }
-            var response = in.readAllBytes();
-            if (!digest(response).equals(checksum)) throw new IOException("Corrupt state or outbox");
-            return new Saved(origin, runtime, moduleId, identity, Journal.parseFrom(response));
+            return new Selected(saved, ref, document);
+        } catch (RuntimeException invalid) {
+            throw new IOException("Malformed host manifest", invalid);
         }
     }
 
+    Saved read(String id) throws IOException {
+        return selected(id, true).saved();
+    }
+
     void save(String id, Saved saved) throws IOException {
+        Selected previous = null;
+        try {
+            previous = selected(id, true);
+        } catch (UnknownExecution missing) {
+            requireNew(id);
+        }
+        var journal = saved.journal();
+        if (previous == null) {
+            check(journal.getRevision() == 1 && journal.getGeneration() == 1);
+        } else {
+            var last = previous.saved();
+            var prior = last.journal();
+            check(prior.getRevision() < Long.MAX_VALUE && journal.getRevision() == prior.getRevision() + 1
+                    && (prior.getGeneration() == journal.getGeneration()
+                        || journal.getGeneration() == prior.getGeneration() + 1)
+                    && last.identity().equals(saved.identity()) && last.startedWith().equals(saved.startedWith())
+                    && last.moduleId().equals(saved.moduleId()) && prior.getStartFrame().equals(journal.getStartFrame()));
+        }
+        check(saved.identity().snapshotFormat() == 4 && saved.moduleId().matches("[0-9a-f]{64}")
+                && WorkflowRunner.Identity.of(saved.moduleId(), saved.identity().bindings()).equals(saved.identity())
+                && journal.getUnknownFields().asMap().isEmpty());
+        var projection = new Projection(previous == null ? null : previous.document(), false);
+        var document = projection.build(id, saved);
+        publish(id, saved, retain(document.toString().getBytes(UTF_8), false));
+    }
+
+    // Negative tests alter one side of the pin without teaching production saves to accept stale revisions.
+    void writeFixture(String id, Saved saved) throws IOException {
+        publish(id, saved, selected(id, false).manifest());
+    }
+
+    private void publish(String id, Saved saved, Ref manifest) throws IOException {
         var bytes = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(bytes)) {
             out.writeUTF(FORMAT);
-            out.writeUTF(id);
+            manifest.write(out);
             writeRuntime(out, saved.startedWith());
             writeRuntime(out, saved.runtime());
             out.writeUTF(saved.moduleId());
@@ -242,12 +388,416 @@ final class WorkflowStore {
             out.writeUTF(identity.semantics());
             out.writeUTF(identity.bindings());
             out.writeUTF(identity.codeVersion());
-            var journal = saved.journal().toByteArray();
-            out.writeUTF(digest(journal));
-            out.writeInt(journal.length);
-            out.write(journal);
+            retain(saved.journal().toByteArray(), false).write(out);
+            out.write(HexFormat.of().parseHex(digest(bytes.toByteArray())));
         }
+        commitProbe.accept("before-manifest-commit");
         replace(execution(id), bytes.toByteArray());
+        commitProbe.accept("after-manifest-commit");
+    }
+
+    /** Project the host journal into the closed 007/010 schema. Reads rebuild the
+     * projection without creating files. Only the original dispatch, delivery
+     * history and host receipt times need to survive separately from StepState. */
+    private final class Projection {
+        private final JsonObject previous;
+        private final boolean verify;
+        private final long now;
+        private final JsonArray ledger;
+        private final JsonArray inputs = new JsonArray();
+        private final JsonArray actions = new JsonArray();
+        private final JsonArray outbox = new JsonArray();
+        private final Set<String> eventIds = new java.util.HashSet<>(Set.of("start"));
+
+        Projection(JsonObject previous, boolean verify) {
+            this.previous = previous;
+            this.verify = verify;
+            now = verify ? 0 : System.currentTimeMillis();
+            ledger = prior("ledger");
+        }
+
+        private JsonArray prior(String key) {
+            return previous == null ? new JsonArray() : previous.getAsJsonArray(key);
+        }
+
+        private JsonObject blob(byte[] bytes) throws IOException {
+            return retain(bytes, verify).json();
+        }
+
+        private JsonObject runtime(WorkflowRunner.RuntimeId id) {
+            var runtime = new JsonObject();
+            runtime.addProperty("abi", Integer.toString(id.abi()));
+            runtime.addProperty("version", id.version().toString());
+            runtime.addProperty("librarySha256", id.sha256());
+            return runtime;
+        }
+
+        private JsonObject runner(Saved saved) {
+            var runner = new JsonObject();
+            runner.addProperty("format", FORMAT);
+            runner.addProperty("snapshotFormat", Integer.toString(saved.identity().snapshotFormat()));
+            runner.addProperty("moduleSha256", saved.moduleId());
+            runner.add("original", runtime(saved.startedWith()));
+            runner.add("last", runtime(saved.runtime()));
+            return runner;
+        }
+
+        private JsonObject profile(IntegerProfile profile) {
+            var result = new JsonObject();
+            result.addProperty("accountingVersion", profile.getAccountingVersion());
+            result.addProperty("magnitudeBits", Long.toString(profile.getMagnitudeBits()));
+            result.addProperty("numericInputBytes", Long.toString(profile.getNumericInputBytes()));
+            result.addProperty("snapshotBytes", Long.toString(profile.getSnapshotBytes()));
+            return result;
+        }
+
+        private JsonObject panic(StepState state) {
+            if (!state.hasPanic()) return null;
+            var panic = state.getPanic();
+            PanicRecords.validate(panic, state.getExecutionId());
+            var result = new JsonObject();
+            result.addProperty("panicId", panic.getPanicId());
+            result.addProperty("code", panic.getCode());
+            result.addProperty("module", panic.getModule());
+            result.addProperty("startUtf16", panic.getStartUtf16());
+            result.addProperty("endUtf16", panic.getEndUtf16());
+            return result;
+        }
+
+        private JsonObject fault(Journal journal) throws IOException {
+            if (journal.getFault().isEmpty()) return null;
+            check(Set.of("PROGRAM_FAILED", "INTEGRITY_FAULT", "TRANSPORT_LIMIT").contains(journal.getFault()));
+            var result = new JsonObject();
+            result.addProperty("code", journal.getFault());
+            result.addProperty("inputOrdinal", journal.hasFaultOrdinal() ? Long.toString(journal.getFaultOrdinal()) : null);
+            result.addProperty("transportBound", journal.getFault().equals("TRANSPORT_LIMIT") ? "2147483647" : null);
+            return result;
+        }
+
+        private JsonObject resource(ResourceDiagnostic diagnostic, int index, QueuedReply reply) throws IOException {
+            check(Set.of("bits", "input", "snapshot").contains(diagnostic.getKind()) && diagnostic.getBound() > 0
+                    && Set.of("suspend", "retain").contains(diagnostic.getDisposition()));
+            var detail = new JsonObject();
+            detail.addProperty("kind", diagnostic.getKind());
+            detail.addProperty("bound", Long.toString(diagnostic.getBound()));
+            detail.addProperty("location", diagnostic.hasLocation() ? diagnostic.getLocation() : null);
+            detail.addProperty("disposition", diagnostic.getDisposition());
+            var result = new JsonObject();
+            result.addProperty("id", "ResourceLimit/" + index);
+            result.addProperty("reason", "ResourceLimit");
+            result.addProperty("operationId", reply != null && reply.hasCompletion() ? reply.getCompletion().getOperationId() : null);
+            result.addProperty("deliveryId", reply == null ? null : reply.getEventId());
+            result.add("diagnostic", detail);
+            result.add("policy", null);
+            return result;
+        }
+
+        private JsonArray blockers(Journal journal, StepState state, boolean archived) throws IOException {
+            var result = new JsonArray();
+            var diagnostics = archived ? journal.getArchivedList() : journal.getDiagnosticsList();
+            var reply = archived || journal.getInboxCount() == 0 ? null : journal.getInbox(0);
+            check(journal.getArchivedDeliveryIdsCount() == journal.getArchivedCount()
+                    && journal.getArchivedOperationIdsCount() == journal.getArchivedCount());
+            for (var diagnostic : diagnostics) {
+                int index = result.size();
+                var block = resource(diagnostic, archived ? index : index + journal.getArchivedCount(), reply);
+                if (archived) {
+                    var operation = journal.getArchivedOperationIds(index);
+                    var delivery = journal.getArchivedDeliveryIds(index);
+                    block.addProperty("operationId", operation.isEmpty() ? null : operation);
+                    block.addProperty("deliveryId", delivery.isEmpty() ? null : delivery);
+                    if (!delivery.isEmpty() && diagnostic.getDisposition().equals("retain")) {
+                        block.addProperty("id", "ResourceLimit/" + delivery);
+                    }
+                }
+                result.add(block);
+            }
+            if (archived) {
+                int index = 0;
+                for (var policy : journal.getArchivedPoliciesList()) result.add(policyBlock(policy, index++));
+                return result;
+            }
+            for (var pending : journal.getInboxList()) {
+                if (pending.hasRetained()) {
+                    check(pending.hasCompletion() && pending.getRetained().getDisposition().equals("retain"));
+                    var block = resource(pending.getRetained(), 0, pending);
+                    block.addProperty("id", "ResourceLimit/" + pending.getEventId());
+                    result.add(block);
+                }
+            }
+            var reasons = new java.util.LinkedHashSet<>(journal.getBlockersList());
+            reasons.addAll(state.getBlockersList());
+            if (reasons.contains("ResourceLimit") && result.isEmpty()) {
+                result.add(resource(IntegerLimits.diagnostic("snapshot", state.getIntegerProfile().getSnapshotBytes(),
+                        null, "suspend"), 0, reply));
+            }
+            if (reasons.contains("InvalidPolicy")) {
+                result.add(policyBlock(journal.hasPolicy() ? journal.getPolicy() : null, journal.getArchivedPoliciesCount()));
+            }
+            return result;
+        }
+
+        private JsonObject policyBlock(com.relang.proto.StepProtos.PolicyError error, int index) {
+            var policy = new JsonObject();
+            policy.addProperty("family", error == null ? "host" : error.getFamily());
+            policy.addProperty("operation", error == null ? "execution" : error.getOperation());
+            policy.addProperty("setting", error == null ? "deployment" : error.getSetting());
+            policy.addProperty("location", error != null && error.hasLocation() ? error.getLocation() : null);
+            var block = new JsonObject();
+            block.addProperty("id", "InvalidPolicy/" + index);
+            block.addProperty("reason", "InvalidPolicy");
+            block.add("operationId", null);
+            block.add("deliveryId", null);
+            block.add("diagnostic", null);
+            block.add("policy", policy);
+            return block;
+        }
+
+        private void input(QueuedReply event, boolean consumed) throws IOException {
+            int index = inputs.size();
+            check(event.getOrdinal() == index && !event.getEventId().isBlank() && eventIds.add(event.getEventId())
+                    && event.getUnknownFields().asMap().isEmpty());
+            boolean rejected = !event.getRejection().isEmpty();
+            boolean correctable = !event.getCorrectable().isEmpty();
+            check(!event.hasTick() || !event.hasCompletion() && event.getTick().getFiredAt() == event.getAcceptedAt());
+            check(!rejected || consumed && !event.getRejection().isBlank());
+            check(!correctable || !consumed && event.hasCompletion() && !event.getCorrectable().isBlank());
+            check(event.getSettlementsCount() == 0 || consumed && !rejected);
+            var original = index < prior("inputs").size() ? prior("inputs").get(index).getAsJsonObject() : null;
+            var through = original == null ? ledger.size() : original.get("ledgerThrough").getAsInt();
+            check(through >= 0 && through <= ledger.size());
+            var input = new JsonObject();
+            input.addProperty("ordinal", Integer.toString(index));
+            input.addProperty("kind", event.hasCompletion() ? "reply" : event.hasTick() ? "tick" : "resume");
+            input.addProperty("acceptedAt", Long.toString(event.getAcceptedAt()));
+            input.addProperty("ledgerThrough", Integer.toString(through));
+            input.addProperty("operationId", event.hasCompletion() ? event.getCompletion().getOperationId() : null);
+            input.addProperty("deliveryId", event.getEventId());
+            input.addProperty("eventId", event.getEventId());
+            input.addProperty("emittedAt", Long.toString(event.getNowMillis()));
+            if (original != null) {
+                for (String field : input.keySet()) check(input.get(field).equals(original.get(field)));
+                check(consumed || original.get("state").getAsString().equals("pending"));
+            }
+            var body = blob(event.hasCompletion() ? event.getCompletion().toByteArray() : new byte[0]);
+            input.add("body", body);
+            input.addProperty("state", rejected ? "rejected" : consumed ? "consumed" : "pending");
+            input.addProperty("rejection", rejected ? event.getRejection() : null);
+            input.addProperty("correctable", correctable ? event.getCorrectable() : null);
+            var priorBody = original == null ? null : original.get("original");
+            if (original != null && !original.get("body").equals(body)) {
+                check(!rejected && event.hasCompletion() && original.get("state").getAsString().equals("pending")
+                        && priorBody.isJsonNull() && !original.get("correctable").isJsonNull());
+                priorBody = original.get("body");
+            }
+            if (priorBody != null && !priorBody.isJsonNull()) fetch(Ref.parse(priorBody.getAsJsonObject()));
+            input.add("original", priorBody);
+            if (original != null && !original.get("state").getAsString().equals("pending")) check(original.equals(input));
+            inputs.add(input);
+        }
+
+        private JsonObject action(Dispatch command, long created, JsonObject intent) throws IOException {
+            check(command.hasTimeoutMillis() == command.hasDeadlineMillis());
+            if (command.hasTimeoutMillis()) {
+                check(command.getTimeoutMillis() > 0 && Math.addExact(created, command.getTimeoutMillis()) == command.getDeadlineMillis());
+            }
+            var policy = new JsonObject();
+            policy.addProperty("attemptLimit", "1");
+            policy.add("delays", new JsonArray());
+            policy.addProperty("repeat", "proof");
+            policy.add("guarantee", null);
+            var entry = new JsonObject();
+            entry.addProperty("operationId", command.getOperationId());
+            entry.addProperty("actionType", "dispatch");
+            entry.addProperty("actionName", command.getAction());
+            entry.addProperty("timeout", command.hasTimeoutMillis() ? Long.toString(command.getTimeoutMillis()) : null);
+            entry.addProperty("createdAt", Long.toString(created));
+            entry.addProperty("deadline", command.hasDeadlineMillis() ? Long.toString(command.getDeadlineMillis()) : null);
+            entry.add("policy", policy);
+            entry.add("intent", intent);
+            entry.add("resultContract", blob("ReLang-dispatch-result/1".getBytes(UTF_8)));
+            entry.addProperty("bindingId", "dispatch/" + command.getAction());
+            return entry;
+        }
+
+        private final Set<String> entries = new java.util.HashSet<>();
+
+        private void ledgerEntry(String operation, String kind, byte[] body) throws IOException {
+            if (!entries.add(kind + "/" + operation)) return;
+            check(!verify);
+            var entry = new JsonObject();
+            entry.addProperty("sequence", Integer.toString(ledger.size() + 1));
+            entry.addProperty("operationId", operation);
+            entry.add("attemptId", null);
+            entry.addProperty("kind", kind);
+            entry.add("body", blob(body));
+            ledger.add(entry);
+        }
+
+        private void history(Set<String> operations) throws IOException {
+            int sequence = 0;
+            for (var item : ledger) {
+                var entry = item.getAsJsonObject();
+                var operation = entry.get("operationId").getAsString();
+                var kind = entry.get("kind").getAsString();
+                check(entry.size() == 5 && entry.get("sequence").getAsString().equals(Integer.toString(++sequence))
+                        && operations.contains(operation) && entry.get("attemptId").isJsonNull()
+                        && entries.add(kind + "/" + operation));
+                var body = fetch(Ref.parse(entry.getAsJsonObject("body")));
+                switch (kind) {
+                    case "attempt" -> check(AttemptProto.parseFrom(body).getId().equals(operation));
+                    case "evidence", "terminal" -> check(Completion.parseFrom(body).getOperationId().equals(operation));
+                    case "cancel" -> check(Arrays.equals(body, "owner".getBytes(UTF_8)));
+                    case "resolution" -> {
+                        var input = inputs.get(Integer.parseInt(new String(body, UTF_8))).getAsJsonObject();
+                        check(input.get("state").getAsString().equals("consumed")
+                                && (input.get("kind").getAsString().equals("tick")
+                                || input.get("operationId").getAsString().equals(operation)));
+                    }
+                    default -> throw new IOException("Unknown host delivery record");
+                }
+            }
+        }
+
+        private void delivery(StepOperation operation, Publication publication) throws IOException {
+            var id = operation.getCommand().getOperationId();
+            int index = outbox.size();
+            var old = index < prior("outbox").size() ? prior("outbox").get(index).getAsJsonObject() : null;
+            var command = old == null ? operation.getCommand()
+                    : Dispatch.parseFrom(fetch(Ref.parse(old.getAsJsonObject("body"))));
+            check(StepProgram.matchesCommand(operation, command));
+            var body = blob(command.toByteArray());
+            var item = new JsonObject();
+            item.addProperty("ordinal", Integer.toString(index));
+            item.addProperty("operationId", id);
+            item.add("body", body);
+            var acknowledged = old == null ? null : old.get("acknowledgedAt");
+            if (acknowledged != null && !acknowledged.isJsonNull()) {
+                check(publication == Publication.ACKNOWLEDGED || publication == Publication.LOCAL);
+                item.addProperty("acknowledgedAt", Long.toString(acknowledged.getAsLong()));
+            } else {
+                item.addProperty("acknowledgedAt", publication == Publication.ACKNOWLEDGED || publication == Publication.LOCAL
+                        ? Long.toString(now) : null);
+            }
+            outbox.add(item);
+            actions.add(action(command, operation.getCreatedAt(), body));
+            if (publication == Publication.SENDING || publication == Publication.SENT) {
+                ledgerEntry(id, "attempt", AttemptProto.newBuilder().setId(id).setStartedAt(now).build().toByteArray());
+            }
+            if (operation.getCancellationRequested()) ledgerEntry(id, "cancel", "owner".getBytes(UTF_8));
+        }
+
+        private void deliveries(Journal journal, StepState state) throws IOException {
+            var ids = new java.util.HashSet<String>();
+            for (var op : state.getOperationsList()) check(ids.add(op.getCommand().getOperationId()));
+            history(ids);
+            for (var op : state.getOperationsList()) {
+                var id = op.getCommand().getOperationId();
+                delivery(op, journal.getPublicationOrDefault(id, Publication.UNSENT));
+            }
+            check(outbox.size() >= prior("outbox").size());
+            var settled = new java.util.HashSet<String>();
+            for (var event : journal.getConsumedList()) {
+                if (!event.getRejection().isEmpty()) continue;
+                if (event.hasCompletion()) {
+                    var reply = event.getCompletion();
+                    var id = reply.getOperationId();
+                    check(ids.contains(id));
+                    ledgerEntry(id, "evidence", reply.toByteArray());
+                }
+                var outcomes = event.getSettlementsList();
+                if (outcomes.isEmpty() && event.hasCompletion()) outcomes = java.util.List.of(event.getCompletion());
+                for (var completion : outcomes) {
+                    var id = completion.getOperationId();
+                    check(ids.contains(id) && settled.add(id) && (event.hasTick() || event.getCompletion().equals(completion)));
+                    ledgerEntry(id, "resolution", Long.toString(event.getOrdinal()).getBytes(UTF_8));
+                    ledgerEntry(id, "terminal", completion.toByteArray());
+                }
+            }
+        }
+
+        private JsonObject checkpoint(Journal journal, StepState state) throws IOException {
+            if (journal.getCheckpointFrame().isEmpty()) {
+                check(journal.getStartPending() || state.hasPanic() || state.hasCanceled());
+                return null;
+            }
+            var bytes = journal.getCheckpointFrame().toByteArray();
+            var response = StepWire.response(bytes);
+            var snapshot = response.getState();
+            check(!journal.getStartPending() && response.hasState() && response.getSettledActionsCount() == 0
+                    && snapshot.getExecutionId().equals(state.getExecutionId())
+                    && snapshot.getModuleId().equals(state.getModuleId())
+                    && snapshot.hasCreatedAt() && snapshot.getCreatedAt() == state.getCreatedAt()
+                    && snapshot.getIntegerProfile().equals(state.getIntegerProfile())
+                    && bytes.length <= state.getIntegerProfile().getSnapshotBytes());
+            // Cancellation and an over-limit panic may close against the last live image.
+            // Ordinary host updates can overlay blockers and ledger changes only.
+            if (!state.hasCanceled() && !state.hasPanic()) {
+                check(snapshot.toBuilder().clearBlockers().clearOperations().clearResolutionCount().build().equals(
+                        state.toBuilder().clearBlockers().clearOperations().clearResolutionCount().build()));
+            }
+            for (var command : response.getCommandsList()) {
+                var op = snapshot.getOperationsList().stream()
+                        .filter(o -> o.getCommand().getOperationId().equals(command.getOperationId())).findFirst();
+                check(op.isPresent() && StepProgram.matchesCommand(op.get(), command));
+            }
+            return blob(bytes);
+        }
+
+        JsonObject build(String id, Saved saved) throws IOException {
+            var journal = saved.journal();
+            var state = StepResponse.parseFrom(saved.response()).getState();
+            var startBytes = journal.getStartFrame().toByteArray();
+            check(startBytes.length >= 8);
+            var start = StepRequest.parseFrom(Arrays.copyOfRange(startBytes, 8, startBytes.length));
+            check(start.getStart().equals(id) && Arrays.equals(startBytes, StepWire.frame(start))
+                    && start.hasIntegerProfile() && state.getExecutionId().equals(id)
+                    && state.getModuleId().equals(saved.moduleId()) && state.hasCreatedAt()
+                    && state.getCreatedAt() == start.getNowMillis()
+                    && journal.getRevision() > 0 && journal.getGeneration() > 0 && !journal.getWriter().isBlank());
+            IntegerLimits.validate(start.getIntegerProfile());
+            var limits = IntegerLimits.validate(state.getIntegerProfile());
+            check(journal.getGeneration() != 1 || start.getIntegerProfile().equals(limits));
+            if (state.hasStart()) check(state.getStart().getArgumentsList().equals(start.getArgumentsList()));
+            if (journal.getStartPending()) check(state.hasStart());
+            for (var event : journal.getConsumedList()) input(event, true);
+            for (var event : journal.getInboxList()) input(event, false);
+            check(inputs.size() >= prior("inputs").size());
+            deliveries(journal, state);
+            var blockers = blockers(journal, state, false);
+            var lifecycle = switch (state.getPositionCase()) {
+                case RESULT -> state.getResult().hasFailure() || state.getResult().hasFailureMessage() ? "Failed" : "Completed";
+                case CANCELED -> "Canceled";
+                case PANIC -> "Panicked";
+                case START, CHECKPOINT -> !blockers.isEmpty() || state.hasCheckpoint() || !journal.getFault().isEmpty()
+                        ? "Suspended" : "Running";
+                default -> throw new IOException("Unknown execution position");
+            };
+            var result = new JsonObject();
+            result.addProperty("format", "ReLang-host/1");
+            result.addProperty("executionId", id);
+            result.addProperty("codeVersion", saved.identity().codeVersion());
+            result.addProperty("generation", Long.toString(journal.getGeneration()));
+            result.addProperty("revision", Long.toString(journal.getRevision()));
+            result.addProperty("codec", "step");
+            result.add("profile", profile(limits));
+            result.add("start", blob(startBytes));
+            result.addProperty("startEventId", "start");
+            result.addProperty("startEmittedAt", Long.toString(start.getNowMillis()));
+            result.add("checkpoint", checkpoint(journal, state));
+            result.addProperty("lifecycle", lifecycle);
+            result.addProperty("cursor", Integer.toString(inputs.size()));
+            result.add("inputs", inputs);
+            result.add("ledger", ledger);
+            result.add("blockers", blockers);
+            result.add("archived", blockers(journal, state, true));
+            result.add("runner", runner(saved));
+            result.add("outbox", outbox);
+            result.add("fault", fault(journal));
+            result.add("actions", actions);
+            result.add("panic", panic(state));
+            return result;
+        }
     }
 
     // Write the complete pin, state and new commands together. A process restart sees either record.

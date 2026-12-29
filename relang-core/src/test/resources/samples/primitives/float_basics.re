@@ -1,5 +1,5 @@
 // Float primitive examples (spec section 2.2)
-// IEEE 754 64-bit double. Implicit widening Int -> Float in mixed operations.
+// IEEE 754 64-bit double. Use Float operands on both sides of arithmetic operators.
 
 // Literals
 let x = 3.14;

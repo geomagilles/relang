@@ -16,7 +16,7 @@ import static com.relang.proto.ManagedInboxProtos.Prepared.Action.*;
 
 /** The predecessor remains intact until the checkpoint proves the prepared replacement committed. */
 final class ManagedInbox {
-    private static final String FORMAT = "ReLang-managed-inbox/1";
+    private static final String FORMAT = "ReLang-managed-inbox/2";
 
     private ManagedInbox() {}
 
@@ -129,6 +129,13 @@ final class ManagedInbox {
                 || event instanceof Invalidated || event instanceof Withdrawn;
     }
 
+    static java.util.List<Confirmed> receipts(Ledger ledger) {
+        if (!ledger.hasPending()) return java.util.List.of();
+        return java.util.stream.Stream.concat(java.util.stream.Stream.of(ledger.getPending()),
+                ledger.getRetainedList().stream()).map(input -> JournalCodec.envelope(input.getEnvelope()).event())
+                .filter(Confirmed.class::isInstance).map(Confirmed.class::cast).toList();
+    }
+
     static Ledger finish(Inbox inbox, Prepared change) {
         var previous = inbox.getPrevious();
         var result = previous.toBuilder().setPosition(change.getTarget());
@@ -143,11 +150,15 @@ final class ManagedInbox {
                             .equals(consumed));
                 } else require(pending.equals(consumed));
                 result.clearPending();
+                if (previous.getRetainedCount() > 0) result.setPending(previous.getRetained(0)).removeRetained(0);
             }
             case SUPERSEDE -> {
                 require(previous.hasPending());
                 result.addConsumed(Entry.newBuilder().setInput(previous.getPending()).setSuperseded(true));
-                result.clearPending();
+                for (var retained : previous.getRetainedList()) {
+                    result.addConsumed(Entry.newBuilder().setInput(retained).setSuperseded(true));
+                }
+                result.clearPending().clearRetained();
             }
             case REBIND -> { /* The pending envelope follows the new position. */ }
             case RETAIN -> {
@@ -174,8 +185,27 @@ final class ManagedInbox {
 
     /** Join the publication ledger to the checkpoint before any recovery write or send. */
     static void verifyCommands(Ledger ledger, ResumableState state) {
-        require(!state.closed() || !ledger.hasPending());
         var table = state.getAwaitableTable();
+        if (state.closed() && ledger.hasPending()) {
+            var event = JournalCodec.envelope(ledger.getPending().getEnvelope()).event();
+            require(event instanceof TimerFired && receipts(ledger).isEmpty());
+            var tick = (TimerFired) event;
+            var handle = ManagedTransition.timer(table, tick.operationId());
+            require(handle.isPending() && ManagedTransition.eligible(state, handle)
+                    && !handle.operation().uncertain() && handle.operation().deadline() <= tick.firedAt());
+        }
+        for (var retained : ledger.getRetainedList()) {
+            var event = JournalCodec.envelope(retained.getEnvelope()).event();
+            if (event instanceof TimerFired tick) {
+                var timer = ManagedTransition.timer(table, tick.operationId());
+                require(timer.operation().deadline() <= tick.firedAt());
+                continue;
+            }
+            var receipt = (Confirmed) event;
+            var handle = table.get(receipt.operationId());
+            require(handle != null && handle.isPending() && handle.operation().uncertain()
+                    && handle.operation().attempts().getLast().id().equals(receipt.attemptId()));
+        }
         var registrations = new HashSet<String>();
         for (var entry : ledger.getConsumedList()) {
             for (var publication : entry.getCommandsList()) {
@@ -205,6 +235,10 @@ final class ManagedInbox {
         }
         for (var handle : table.getAll().values()) {
             if (!handle.isPending() || handle.cancellationRequested()) continue;
+            if (state.header().hasPanic()) require(switch (handle.operation().kind()) {
+                case REQUEST, TIMER, RECEIVE -> false;
+                default -> true;
+            });
             switch (handle.operation().kind()) {
                 case REQUEST, TIMER, RECEIVE -> require(registrations.contains(handle.getId()));
                 default -> { }
@@ -236,6 +270,7 @@ final class ManagedInbox {
     }
 
     private static void validate(Inbox inbox) {
+        require(inbox.hasManifestSize() && inbox.getManifestSize() > 0 && inbox.getManifestSha256().size() == 32);
         require(FORMAT.equals(inbox.getFormat()) && !inbox.getExecutionId().isBlank() && !inbox.getBuild().isBlank()
                 && UUID.fromString(inbox.getNamespace()).toString().equals(inbox.getNamespace()) && inbox.hasPrevious());
         var previous = inbox.getPrevious();
@@ -261,6 +296,17 @@ final class ManagedInbox {
                     && (pending.input().event() instanceof Start) != ledger.hasPosition());
             events.add(pending.input().eventId());
             sources.add(pending.sourceId());
+        }
+        var operations = new HashSet<String>();
+        for (var receipt : receipts(ledger)) require(operations.add(receipt.operationId()));
+        for (var input : ledger.getRetainedList()) {
+            var retained = ticket(inbox, input);
+            require(ledger.hasPosition() && ledger.hasPending() && input.hasAcceptedAt() && !input.getParked()
+                    && (retained.input().event() instanceof Confirmed
+                    || retained.input().event() instanceof TimerFired tick && tick.firedAt() == retained.acceptedAt()
+                    && operations.add(tick.operationId()))
+                    && retained.input().executionId().equals(inbox.getExecutionId())
+                    && events.add(retained.input().eventId()) && sources.add(retained.sourceId()));
         }
         for (var entry : ledger.getConsumedList()) {
             var record = ticket(inbox, entry.getInput());

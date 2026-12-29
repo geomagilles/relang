@@ -111,8 +111,10 @@ public class NativeInterpreterTest {
         var failed = runRelang(input, "--state-in", state.toString());
         assertEquals(EX_ERROR, failed.exitCode(), failed.stderr());
         assertTrue(failed.stderr().contains("error[RL3001]"), failed.stderr());
-        assertTrue(failed.stderr().contains("fault.re:2:18\n"), failed.stderr());
-        assertTrue(failed.stderr().contains("  | " + " ".repeat(17) + "^^^^^\n"), failed.stderr());
+        assertTrue(failed.stderr().contains("Panicked p1.") && failed.stderr().contains("INTEGER_ZERO_DIVISOR"),
+                failed.stderr());
+        assertTrue(failed.stderr().contains("fault.re:2:20\n"), failed.stderr());
+        assertTrue(failed.stderr().contains("  | " + " ".repeat(19) + "^\n"), failed.stderr());
     }
 
     @Test

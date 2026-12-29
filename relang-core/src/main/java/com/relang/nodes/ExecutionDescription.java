@@ -7,7 +7,9 @@ import java.util.List;
 public record ExecutionDescription(String executionId, String parentId, long createdAt, String codeVersion,
                                    long revision, String state, List<String> blockers, List<String> waitIds,
                                    List<Decision> decisions, List<Work> outstanding, List<Work> history,
-                                   List<String> causeIds) {
+                                   List<String> causeIds, String panicId, List<Blocker> blockerDetails) {
+    public record Blocker(String id, String reason, String operationId, String deliveryId,
+                          com.relang.proto.StepProtos.ResourceDiagnostic diagnostic) {}
     public record Decision(String id, String kind, List<String> children, String winner, String outcome) {}
     public record Attempt(String id, long startedAt, String outcome) {}
     public record Work(String id, String kind, long ordinal, boolean cancellationRequested, String outcome,
@@ -24,14 +26,24 @@ public record ExecutionDescription(String executionId, String parentId, long cre
             case "InvalidPolicy" -> "Repair the deployment policy and revalidate it before resuming.";
             case "OutcomeUnknown" -> "Reconcile the uncertain provider attempt before resuming.";
             case "Wait" -> "The awaited operation is pending.";
+            case "PROGRAM_FAILED", "INTEGRITY_FAULT", "TRANSPORT_LIMIT" ->
+                    "The execution is quarantined. Inspect the retained input before cancellation.";
             default -> throw new IllegalStateException("Unknown suspension reason");
         }).toList();
     }
 
     static ExecutionDescription from(ResumableState saved, String codeVersion) {
+        return from(saved, codeVersion, List.of(), java.util.Set.of());
+    }
+
+    static ExecutionDescription from(ResumableState saved, String codeVersion, List<Blocker> details,
+                                     java.util.Set<String> retained) {
         var header = saved.header();
         var table = saved.getAwaitableTable();
         var reasons = new ArrayList<>(header.getHostBlockersList());
+        for (var detail : details) {
+            if (!detail.reason().equals("OutcomeUnknown") && !reasons.contains(detail.reason())) reasons.add(detail.reason());
+        }
         var waits = new ArrayList<String>();
         if (!saved.closed()) {
             var awaited = saved.getAwaitedHandleId();
@@ -39,12 +51,15 @@ public record ExecutionDescription(String executionId, String parentId, long cre
                 reasons.add("Wait");
                 waits.add(awaited);
             }
-            if (table.blocked()) reasons.add("OutcomeUnknown");
+            if (table.getAll().values().stream().anyMatch(h -> h.operation().uncertain() && !retained.contains(h.getId()))) {
+                reasons.add("OutcomeUnknown");
+            }
         }
         var state = switch (header.getLifecycle()) {
             case "COMPLETED" -> "Completed";
             case "FAILED" -> "Failed";
             case "CANCELED" -> "Canceled";
+            case "PANICKED" -> "Panicked";
             default -> reasons.isEmpty() ? "Running" : "Suspended";
         };
         var decisions = new ArrayList<Decision>();
@@ -54,17 +69,23 @@ public record ExecutionDescription(String executionId, String parentId, long cre
             var op = handle.operation();
             var released = saved.closed() && handle.isPending()
                     && (op.kind() == Operation.Kind.TIMER || op.kind() == Operation.Kind.RECEIVE);
-            var outcome = released ? "Released" : op.uncertain() ? "OutcomeUnknown" : handle.getStatus().name();
+            var canceled = saved.closed() && handle.isPending() && handle.cancellationRequested()
+                    && op.kind() == Operation.Kind.REQUEST;
+            var verified = retained.contains(handle.getId());
+            var outcome = released ? "Released" : verified ? "Retained" : op.uncertain() ? "OutcomeUnknown"
+                    : canceled ? "ActionCanceled" : handle.getStatus().name();
             if (!op.children().isEmpty()) {
                 if (!handle.isPending()) decisions.add(new Decision(handle.getId(), op.kind().name(),
                         op.children(), op.winner(), outcome));
                 continue;
             }
             var attempts = op.attempts().stream()
-                    .map(a -> new Attempt(a.id(), a.startedAt(), a.outcome().name())).toList();
+                    .map(a -> new Attempt(a.id(), a.startedAt(),
+                            verified && a.outcome() == Operation.Outcome.UNKNOWN ? "CONFIRMED" : a.outcome().name())).toList();
             var work = new Work(handle.getId(), op.kind().name(), handle.sequence(), handle.cancellationRequested(),
                     outcome, op.deadline(), op.maxAttempts(), attempts, causes(handle.getResult()));
-            if (handle.isPending() && (!saved.closed() || op.kind() == Operation.Kind.REQUEST)) {
+            if (handle.isPending() && (!saved.closed()
+                    || op.kind() == Operation.Kind.REQUEST && (!handle.cancellationRequested() || op.uncertain()))) {
                 outstanding.add(work);
             } else {
                 history.add(work);
@@ -72,7 +93,8 @@ public record ExecutionDescription(String executionId, String parentId, long cre
         }
         return new ExecutionDescription(header.getExecutionId(), header.hasParentExecutionId() ? header.getParentExecutionId() : null,
                 header.getCreatedAt(), codeVersion, header.getStateVersion(), state, List.copyOf(reasons),
-                List.copyOf(waits), List.copyOf(decisions), List.copyOf(outstanding), List.copyOf(history), causes(saved.terminalResult()));
+                List.copyOf(waits), List.copyOf(decisions), List.copyOf(outstanding), List.copyOf(history),
+                causes(saved.terminalResult()), header.hasPanic() ? header.getPanic().getPanicId() : null, List.copyOf(details));
     }
 
     public static List<String> causes(Object value) {

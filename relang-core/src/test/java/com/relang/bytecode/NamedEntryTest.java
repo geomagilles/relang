@@ -2,10 +2,13 @@ package com.relang.bytecode;
 
 import com.relang.diagnostics.ReLangDiagnostic;
 import com.relang.module.ModuleLaunch;
+import com.relang.nodes.IntegerLimits;
+import com.relang.nodes.ManagedProtocol;
 import com.relang.nodes.StateValueCodec;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.ResumableStateProtos.RecordField;
 import com.relang.proto.ResumableStateProtos.RecordValue;
+import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import com.relang.proto.StepProtos.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -58,7 +61,7 @@ class NamedEntryTest {
         assertNotEquals(program.id(), other.id());
         assertNotEquals(program.id(), StepProgram.load(StepProgram.compileModule("orders", SOURCE, "orders.total")).id());
         for (var input : List.of("[]", "[39]")) {
-            var step = StepResponse.parseFrom(program.step(start(input).toByteArray()));
+            var step = StepWire.response(program.step(StepWire.request(start(input))));
             assertTrue(step.getState().hasCheckpoint());
             assertEquals(1, step.getCommandsCount());
             var gate = step.getCommands(0);
@@ -129,9 +132,71 @@ class NamedEntryTest {
         assertEquals("$notAVariable", program.step(args).getState().getResult().getStringValue());
         rejected(program, start("[{\"$type\":\"Box\",\"xs\":[1.0]},\"a\"]"));
         rejected(program, start("[{\"$type\":\"Box\",\"xs\":[],\"n\":0},\"a\"]"));
-        for (var input : List.of("true", "[1,]", "[1] false", "[9223372036854775808]", "[1e900]",
+        for (var input : List.of("true", "[1,]", "[1] false", "[1e900]", "[01]", "[1-2]", "[3.]", "[+4]", "[2e]",
                 "[{\"$type\":\"Box\",\"xs\":[],\"xs\":[]}]")) {
             assertThrows(IllegalArgumentException.class, () -> ModuleLaunch.arguments(input), input);
+        }
+    }
+
+    @Test
+    void checksRawNumericInputsAtTheirOriginalPaths() {
+        var profile = IntegerLimits.defaults().toBuilder().setNumericInputBytes(1).build();
+        var breach = assertThrows(IntegerLimits.Breach.class, () ->
+                IntegerLimits.evaluate(profile, () -> ModuleLaunch.arguments("[12]")));
+        assertEquals(IntegerLimits.diagnostic("input", 1, "arguments[0]", "reject"), breach.diagnostic());
+        for (var raw : List.of("-0", "-1", "1.0", "1e+000", "1E900", "8".repeat(4096))) {
+            var json = "[\"escaped \\\" 123\",{\"$type\":\"Box\",\"items\":[0," + raw + "]}]";
+            var issue = assertThrows(IntegerLimits.Breach.class, () ->
+                    IntegerLimits.evaluate(profile, () -> ModuleLaunch.arguments(json)), raw);
+            assertEquals(IntegerLimits.diagnostic("input", 1, "arguments[1].items[1]", "reject"), issue.diagnostic());
+        }
+        var allowed = profile.toBuilder().setNumericInputBytes(6).build();
+        assertEquals(List.of("12", 1.0, -1L), IntegerLimits.evaluate(allowed,
+                () -> ModuleLaunch.arguments("[\"12\",1e+000,-1]")));
+    }
+
+    @Test
+    void replayUsesTheStoredProfileAndIgnoresTheCurrentDefault() {
+        var initial = ResumableStateProto.newBuilder();
+        var header = initial.getHeaderBuilder().setExecutionId("job").setStartEntry("orders.f").setStartArguments("[12]");
+        var small = IntegerLimits.defaults().toBuilder().setNumericInputBytes(1).build();
+        var exact = small.toBuilder().setNumericInputBytes(2).build();
+        header.setIntegerProfile(small);
+        var issue = assertThrows(IntegerLimits.Breach.class, () -> ManagedProtocol.start(initial.build()));
+        assertEquals(IntegerLimits.diagnostic("input", 1, "arguments[0]", "reject"), issue.diagnostic());
+        header.setIntegerProfile(exact);
+        var event = IntegerLimits.evaluate(small, () -> ManagedProtocol.start(initial.build()));
+        assertEquals(12, event.arguments().getFirst().getLongValue());
+    }
+
+    @Test
+    void rejectsBothSignsBeyondTheMagnitudeBoundBeforeBinding() {
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(64).build();
+        for (var number : List.of("18446744073709551616", "-18446744073709551616")) {
+            var json = "[0,{\"$type\":\"Box\",\"items\":[" + number + "]}]";
+            var breach = assertThrows(IntegerLimits.Breach.class, () -> IntegerLimits.evaluate(profile,
+                    () -> ModuleLaunch.prepare("orders", "type Box { items: [Int] } fn f(i: Int, b: Box): Int = i",
+                            "orders.f", json)));
+            assertEquals(IntegerLimits.diagnostic("bits", 64, "arguments[1].items[0]", "reject"), breach.diagnostic());
+        }
+        var product = "[{\"$type\":\"$product\",\"value\":[0,18446744073709551616]}]";
+        var breach = assertThrows(IntegerLimits.Breach.class, () ->
+                IntegerLimits.evaluate(profile, () -> ModuleLaunch.arguments(product)));
+        assertEquals(IntegerLimits.diagnostic("bits", 64, "arguments[0][1]", "reject"), breach.diagnostic());
+    }
+
+    @Test
+    void admitsExactWideArgumentsIncludingNumbersBeyondTheJsonReaderBuffer() throws Exception {
+        var program = StepProgram.load(compile("fn identity(n: Int): Int = n", "identity"));
+        for (var literal : List.of("18446744073709551615", "1" + "0".repeat(2048))) {
+            var args = "[" + literal + "]";
+            var exact = new java.math.BigInteger(literal);
+            var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(exact.bitLength())
+                    .setNumericInputBytes(literal.length()).build();
+            var request = IntegerLimits.evaluate(profile, () -> start(args)).toBuilder().setIntegerProfile(profile).build();
+            var result = program.step(request).getState().getResult();
+            assertTrue(result.hasBigIntegerValue());
+            assertEquals(exact, new java.math.BigInteger(result.getBigIntegerValue().toByteArray()));
         }
     }
 

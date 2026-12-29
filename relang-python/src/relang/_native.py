@@ -8,6 +8,8 @@ import re
 import sys
 import threading
 
+from .outcomes import IntegerProfile
+
 
 class NativeError(RuntimeError):
     def __init__(self, code: int, message: str):
@@ -27,6 +29,7 @@ class ClosedError(NativeError):
 
 _PACKAGE = Path(__file__).resolve().parent
 _LIMIT = 16 * 1024 * 1024
+_TRANSPORT_LIMIT = (1 << 31) - 1
 _PTR, _HANDLE, _INT = C.c_void_p, C.c_longlong, C.c_int
 _INPUT = (C.c_char_p, _INT)
 _OUTPUT = (_PTR, _INT)
@@ -58,6 +61,7 @@ def _library(path):
     bind("relang_load", _HANDLE, _PTR, *_INPUT)
     bind("relang_unload", _INT, _PTR, _HANDLE)
     bind("relang_step", _INT, _PTR, _HANDLE, *_INPUT, *_OUTPUT)
+    bind("relang_step_result", _INT, _PTR, _HANDLE, *_OUTPUT)
     bind("relang_validate", _INT, _PTR, _HANDLE, *_INPUT)
     bind("relang_runner_abi_version", _INT, _PTR)
     bind("relang_runner_open", _HANDLE, _PTR, *_INPUT)
@@ -128,8 +132,8 @@ class Native:
         try:
             step = lib.relang_abi_version(thread)
             runner = lib.relang_runner_abi_version(thread)
-            if step != 1 or runner != 1:
-                raise LibraryError(f"Expected ABI 1, got step ABI {step} and runner ABI {runner}")
+            if step != 2 or runner != 2:
+                raise LibraryError(f"Expected ABI 2, got step ABI {step} and runner ABI {runner}")
             version = _read(lib.relang_runtime_version, thread)
             if not re.fullmatch(rb"0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version):
                 raise LibraryError(f"Invalid librelang runtime version {version!r}")
@@ -187,17 +191,17 @@ class Native:
 
     def validate(self, handle: int, data: bytes):
         self._check()
-        self._checked(self._lib.relang_validate(self._thread, _handle(handle), *_input(data, _LIMIT, -6)))
+        self._checked(self._lib.relang_validate(self._thread, _handle(handle), *_input(data, _TRANSPORT_LIMIT, -8)))
 
     def step(self, handle: int, data: bytes) -> bytes:
         self._check()
-        args = self._thread, _handle(handle), *_input(data, 2 * _LIMIT, -6)
+        args = self._thread, _handle(handle), *_input(data, _TRANSPORT_LIMIT, -8)
         output = C.create_string_buffer(65536)
         size = self._checked(self._lib.relang_step(*args, output, len(output)))
         if size > len(output):
-            # Stateless step calls accept the same input again on a short buffer.
+            # Retrieve the buffered response without evaluating the event twice.
             output = C.create_string_buffer(size)
-            if self._checked(self._lib.relang_step(*args, output, size)) != size:
+            if self._checked(self._lib.relang_step_result(self._thread, handle, output, size)) != size:
                 raise LibraryError("Inconsistent step response length")
         return output[:size]
 
@@ -206,7 +210,8 @@ class Native:
         if not isinstance(config, dict):
             raise NativeError(-2, "Expected a runner configuration object")
         options = dict(config)
-        options.setdefault("abi", 1)
+        options.setdefault("abi", 2)
+        options.setdefault("integerProfile", IntegerProfile()._json())
         options.setdefault("semantics", self.semantics)
         return self._checked(self._lib.relang_runner_open(self._thread, *_json(options)), managed=True)
 
