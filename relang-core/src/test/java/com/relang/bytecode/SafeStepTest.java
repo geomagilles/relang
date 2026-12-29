@@ -15,12 +15,63 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SafeStepTest {
     @ParameterizedTest
+    @ValueSource(strings = {"(x & (y *? 2))", "((y *? 2) & x)"})
+    void flattenedReplyCannotHideAnInvalidTypedEdge(String initial) throws IOException {
+        var bytes = StepProgram.compile("""
+                let x = await dispatch("r", (1 & 2));
+                let y = await dispatch("s", 3);
+                var result = %s;
+                result = await dispatch("invalid", ("bad" & 2 & "bad"));
+                result
+                """.formatted(initial));
+        var program = StepProgram.load(bytes);
+        var step = program.step(StepRequest.newBuilder().setStart("safe").build());
+        for (int i = 0; i < 2; i++) {
+            var cmd = step.getCommands(0);
+            var echo = new Completion(cmd.getOperationId(), cmd.getArgument());
+            step = program.step(StepProtocol.request(step.getState(), echo, 10));
+        }
+        var invalid = step.getCommands(0);
+        var reply = new Completion(invalid.getOperationId(), invalid.getArgument());
+        var request = StepProtocol.request(step.getState(), reply, 11);
+        assertEquals(StepException.Kind.PROGRAM_FAILED, assertThrows(StepException.class, () -> program.step(request)).kind());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "var r = (x & x); r = (x & 1); r|3|1",
+            "var r = (x & 3); r = (x & x); r|4|2",
+            "var r = (x & (y *? 2)); r = (x & 4); r|3|4",
+            "var r = ((y *? 2) & x); r = (4 & x); r|3|2"
+    })
+    void assignmentsPreserveProductReplies(String body, int size, int last) throws IOException {
+        var bytes = StepProgram.compile("""
+                let x = await dispatch("r", (1 & 2));
+                let y = await dispatch("s", 3);
+                """ + body);
+        var step = StepProgram.load(bytes).step(StepRequest.newBuilder().setStart("safe").build());
+        for (var action : java.util.List.of("r", "s")) {
+            assertEquals(1, step.getCommandsCount());
+            var cmd = step.getCommands(0);
+            assertEquals(action, cmd.getAction());
+            var saved = StepState.parseFrom(step.getState().toByteArray());
+            var echo = new Completion(cmd.getOperationId(), cmd.getArgument());
+            step = StepProgram.load(bytes).step(StepProtocol.request(saved, echo, 10));
+        }
+        var result = step.getState().getResult().getProductValue();
+        assertEquals(size, result.getComponentsCount());
+        assertEquals(last, result.getComponents(size - 1).getLongValue());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"var r = x *? 3; r = \"text\";", "var r = x *? 3; r = 1.5;",
             "var r = [x *? 3]; r = [\"text\"];", "var r = x *? 3; r = now() +? x;"})
     void deferredAssignmentsRejectIncompatibleValues(String body) {
         var error = assertThrows(com.relang.parser.ReLangTypeCheckException.class, () ->
                 StepProgram.compile("let x = await dispatch(\"r\", 2); " + body + " r"));
         assertTrue(error.getMessage().contains("RL2001"), error.getMessage());
+        assertTrue(error.getMessage().contains("Int | Duration"), error.getMessage());
+        assertFalse(error.getMessage().contains("Unknown"), error.getMessage());
     }
 
     @ParameterizedTest

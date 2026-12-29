@@ -46,7 +46,8 @@ public record ValueTypeCheck(Map<String, UserTypeInfo> declarations, boolean all
             case ReLangType.ProductType product -> value instanceof ReLangProduct p && acceptsProduct(product, p);
             case ReLangType.OptionalType optional -> value instanceof ReLangNone || accepts(optional.inner(), value);
             case ReLangType.UnionType union -> union.alternatives().stream().anyMatch(t -> accepts(t, value));
-            case ReLangType.UnknownType ignored -> allowHandles;
+            case ReLangType.UnknownType(var candidates) -> allowHandles
+                    && (candidates.isEmpty() || candidates.stream().anyMatch(t -> accepts(t, value)));
         };
     }
 
@@ -65,10 +66,28 @@ public record ValueTypeCheck(Map<String, UserTypeInfo> declarations, boolean all
     // A join returned through a call or branch can lose its operation kind.
     // Adjacent joins flatten, while a race winner keeps its product intact.
     // Track possible end offsets so both layouts check every leaf in order.
+    private static boolean canFlattenReply(ReLangType type) {
+        return switch (type) {
+            case ReLangType.UnknownType(var candidates) -> candidates.isEmpty();
+            case ReLangType.OptionalType optional -> canFlattenReply(optional.inner());
+            case ReLangType.UnionType union -> union.alternatives().stream().anyMatch(ValueTypeCheck::canFlattenReply);
+            default -> false;
+        };
+    }
+
     private Set<Integer> joinOffsets(ReLangType.ProductType product, ReLangProduct value, Set<Integer> starts) {
         var offsets = starts;
         for (var component : product.components()) {
             var next = new HashSet<Integer>();
+            // An unrestricted reply may be a product flattened by &. It contributes
+            // at least one leaf. Keep every possible end so later typed fields still match.
+            if (canFlattenReply(component)) {
+                int firstEnd = java.util.Collections.min(offsets) + 1;
+                for (int end = firstEnd; end <= value.size(); end++) next.add(end);
+                if (next.isEmpty()) return next;
+                offsets = next;
+                continue;
+            }
             for (var offset : offsets) {
                 if (offset < value.size() && accepts(component, value.get(offset))) next.add(offset + 1);
             }

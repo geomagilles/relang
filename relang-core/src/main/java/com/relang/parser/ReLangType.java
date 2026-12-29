@@ -233,6 +233,8 @@ public sealed interface ReLangType
         public UnknownType() { this(java.util.List.of()); }
         public UnknownType { candidates = java.util.List.copyOf(candidates); }
         static final UnknownType INSTANCE = new UnknownType();
-        @Override public String displayName() { return "Unknown"; }
+        @Override public String displayName() {
+            return candidates.isEmpty() ? "Unknown" : "(" + new UnionType(candidates).displayName() + ")";
+        }
     }
 }

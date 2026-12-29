@@ -64,3 +64,17 @@ On `1528dea` plus fixes (838 input digest
 passed 1,730 core, 48 LSP and 18 compiler tests with no skips. Both
 independent follow-up reviews cleared the fixes. Hosted review and final
 verification remain pending.
+
+## 2026-12-29 · Review of c289dc2
+
+Four product assignments and four diagnostic assertions failed in the
+focused suite before correction. An unrestricted reply can contribute
+multiple leaves in the flat product representation used through 014.
+Keep checking typed components on both sides. Report bounded candidates
+by their names. Both independent reviews cleared the fixes.
+
+On `c289dc2` plus fixes (838 input digest
+`ebb5db376893d06e7a12c993ce88484b92230f6e1872f6ced6006a562ab92973`),
+`./gradlew --continue :relang-core:test :relang-lsp:test :relang-compiler:test :relang-runner:test --tests '*.SafeRecoveryTest'`
+passed 1,736 core, 48 LSP, 18 compiler and four worker recovery tests
+with no skips. Final checks and hosted review remain open.
