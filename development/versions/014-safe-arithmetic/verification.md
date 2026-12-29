@@ -92,3 +92,37 @@ On `97060d2` plus fixes (838 input digest
 `./gradlew --continue :relang-core:test :relang-runner:test --tests '*.SafeRecoveryTest' --tests '*Product*Test'`
 passed 1,741 core and four runner recovery tests without skips. Hosted
 review and final verification remain open.
+
+## 2026-12-29 · Final qualification
+
+Tested [6461e08](https://github.com/geomagilles/relang/commit/6461e08a9893f1f3f62c66d49899c6d9a5756500)
+against `7c5097c` on macOS arm64 with the Gradle wrapper, JDK 21 and
+GraalVM Community 25.6.5.1. The input digest stayed unchanged before and
+after both runs (838 paths outside development and specs,
+`532d0d5b81c146df5dd1ba093fc214048248e819c6676cfd98dbb50aec8f8e8f`).
+This section closes the pending local checks above. The final development
+records go through hosted verification and review on their own commit.
+
+- `./gradlew --continue verifyAll` passed in 7m37s. 35 tasks ran and 58
+  reused outputs. All 2,420 JUnit tests passed without skips (1,741 core,
+  508 runner, 18 compiler, 48 LSP, 17 IntelliJ, 88 docs). Core and IntelliJ
+  reused matching results. All 159 JVM cases, 13 adapter checks and 40 Python
+  tests passed. TextMate, VS Code client tests and unpacked and installed
+  hosts passed. Both extension hosts exited zero despite MCP discovery warnings.
+  Writerside built the site and search index. Both archives contain the new
+  parsing section. IntelliJ skipped the conditional configuration-error check
+  and three searchable-options tasks. These do not run editor tests.
+- All seven findings on [PR #74](https://github.com/geomagilles/relang/pull/74)
+  have regressions and were resolved. Review and hosted Verification cleared
+  the implementation before native qualification.
+- `./gradlew --continue --parallel --max-workers=4 :relang-native:runnerTest verifyNative`
+  passed in 9m14s. 23 tasks ran and 36 reused outputs. All 50 native JUnit
+  tests passed without skips (22 interpreter, 15 runner bytecode, 13 compiled
+  programs). All 159 native cases, the standalone compiler fixtures, external
+  JVM reference host, managed C runner and 71 installed Python wheel tests
+  passed. The reference host exercises both 014 value and recovery fixtures.
+- Both skill audits, 28 script checks, specification fingerprint and branch
+  history checks passed. No saved format, tag or specification change. This
+  qualifies the current build on this host. Release qualification and legacy
+  upgrade testing are outside this increment. Product flattening remains
+  until 015. Decimal text syntax is the choice recorded in the plan.

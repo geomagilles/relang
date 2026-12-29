@@ -11,4 +11,4 @@ leaves valid integer text unspecified. No new saved fields or runtime tags.
 - [x] Test both signs beyond 64 bits, leading zeros against input byte limits and safe arithmetic crossing the magnitude budget. Distinguish host diagnostics from absence.
 - [x] Type optional operands and lower one guard per operator. Preserve evaluated operands across restart. Pin precedence, new-line unary minus and Float infinity tests.
 - [x] Run `./gradlew :relang-core:test --tests '*.ExecutionSemanticsTest'` and the new focused tests.
-- [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+- [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
