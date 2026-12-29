@@ -10,6 +10,7 @@ The [v0.1 specification](specs/v0.1/README.md) defines the target.
 
 Embed [librelang](relang-native/README.md#managed-runner) to drive compiled steps or
 run a script with managed local recovery through the same shared library.
+The [Python SDK](relang-python/README.md) bundles both APIs in a platform wheel.
 
 ## Quick Start
 
@@ -240,6 +241,7 @@ relang/
 ├── relang-runner/      # Managed JVM worker, file journal and CLI
 ├── relang-core/        # Language implementation (Truffle Bytecode DSL, parser, runtime)
 ├── relang-lsp/         # Standalone LSP server launcher
+├── relang-python/      # Direct steps and async managed execution
 ├── relang-native/      # Native image build for `relang` interpreter
 ├── relang-compiler/    # Compiler (`relangc`) to produce native executables
 ├── relang-textmate/    # TextMate grammar for syntax highlighting
@@ -341,9 +343,10 @@ the snapshot. See [durable execution](relang-core/README.md#durable-execution).
 
 ### Verification
 
-`./gradlew verifyFast` runs JVM tests, [conformance cases](conformance/),
+`./gradlew verifyFast` runs JVM and Python unit tests, [conformance cases](conformance/),
 language server tests, documentation examples, TextMate validation and VS Code
-lint, tests and compilation. Install JDK 21, Python 3.9+ and Node.js 24 with npm.
+lint, tests and compilation. Install JDK 21, Python 3.9–3.13 with pip and venv, and Node.js 24 with npm.
+The SDK tests install their build dependencies in a temporary environment.
 The task runs `npm ci` in `relang-vscode`, replacing its installed dependencies.
 
 `./gradlew verifyAll` adds module builds, JVM compiler validation, IDE packaging and
@@ -352,7 +355,7 @@ Use JDK 21, Docker with Linux amd64 container support and a display. On headless
 Linux, use `xvfb-run -a ./gradlew --continue verifyAll`.
 
 Use `$native` or `./gradlew --continue verifyNative` on demand for the native interpreter,
-compiled programs, native recovery, shared library and external runner. Use the
+compiled programs, native recovery, shared library, installed Python wheel and external runner. Use the
 [native environment](#building-native-executables) alongside JDK 21.
 Before publishing a release, pass `./gradlew --continue verifyRelease` on the
 release revision. This runs both `verifyAll` and `verifyNative`.

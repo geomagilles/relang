@@ -1,0 +1,4 @@
+setuptools==80.9.0
+wheel==0.45.1
+grpcio-tools==1.76.0
+protobuf==6.33.5

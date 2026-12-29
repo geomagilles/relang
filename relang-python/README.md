@@ -1,0 +1,108 @@
+# ReLang for Python
+
+Use [relang.core](examples/direct.py) to supply individual events to a compiled
+program. Use [relang.runner](examples/managed.py) to drive a script with a
+file-backed journal and async Python actions. Both use the same packaged
+[librelang](../relang-native/README.md). No Java process runs in the host.
+
+## Build and install
+
+Use CPython 3.9–3.13 with venv and pip on macOS arm64 or Linux x86-64.
+Build on the target platform with the [native toolchain](../README.md#building-native-executables).
+The wheel targets the build platform. Linux wheels assume the same system
+libraries as the build host. This is a local development build.
+
+```sh
+./gradlew pythonWheel
+python3 -m venv .venv
+.venv/bin/python -m pip install --force-reinstall "$(cat relang-python/build/wheel-path)"
+.venv/bin/python relang-python/examples/direct.py relang-python/build/fixtures/queued.rbc
+.venv/bin/python relang-python/examples/managed.py
+```
+
+Both examples print 705. The host needs only the matching wheel and its
+protobuf dependency. Copy the wheel, examples and queued.rbc to run them
+elsewhere. Reinstall after rebuilding because local wheels reuse a development
+version. To compile another step script with the same build, run from the root
+after building the wheel.
+
+```sh
+host=relang-python/build/compiler
+"$GRAALVM_HOME/bin/java" -cp "$host:$(cat "$host/cp")" \
+    com.relang.bytecode.Compile conformance/events/queued/program.re queued.rbc
+```
+
+Only load trusted programs, states and libraries. Pass `library=path` to
+either constructor to replace the bundled binary explicitly. An override
+never falls back to another library. Missing symbols, unsupported ABIs or
+mismatched language identity raise `LibraryError` before dispatch.
+`NativeError.code` carries the [API-specific error](../relang-native/README.md#managed-runner).
+Use context managers to release handles and isolates. Reopen in each new
+process. Do not share open handles across a fork.
+
+## Drive a step
+
+Create `Module(bytecode)` on its owner thread. Start once with a unique
+execution ID. Supply arguments and initial blockers only at start.
+Pass the original UTC event time as `now_millis` on every step, including
+replay. Omitting it supplies epoch zero. A deferred start or cleared blocker
+requires a separate resume.
+
+Commit `response.state` and the ordered `response.commands` together before
+publishing commands. Retain the operation IDs and pending work across restarts.
+Reload the matching bytecode, call `module.validate(state)`, then supply
+one completion, resume, cancellation or blocker update per call. Check
+`response.position` to distinguish a result of None from a suspension.
+The caller owns persistence and dispatch. The direct example keeps them
+in memory. [Restart tests](tests/test_restart.py) show recovery in another process.
+
+## Drive a managed execution
+
+Open `Runner(source, path, bindings)` in an async context. Use an absolute
+writable path per execution and a stable identifier for your action contracts.
+The native runner owns event time, revision checks and the journal. Keep the
+store, inbox and locking files together. Managed ABI 1 accepts scripts, without
+named module starts or signal ingress.
+
+Register an async handler by name. Call `start()` once or `status()` on restart.
+Pass a current status and one of its requests to `deliver`. Only newly polled work
+invokes a handler. Deduplicate externally with `request.command_key`. Record
+`attempt_id` and a durable receipt at the provider. A terminal result can
+coexist with outstanding work. Closing the context releases resources.
+Use `cancel(state)` to cancel the execution.
+
+- Return a value for success. Raise `ActionFailure` only for a definitive
+  failure. Use `values.Failure` for direct step replies and decoded output.
+  Managed success rejects failures even inside collections. Raise
+  `ActionFailure` or call `runner.failure` with evidence. Unexpected exceptions,
+  encoding errors, failed confirmations and task cancellation can leave
+  delivery uncertain. Check status and the provider receipt before recovery.
+- After interruption, read status. For a request with an attempt ID, use
+  `success` or `failure` with the recorded evidence. Use `reconcile` only with
+  proof of no effect and a fence against delayed sends. Never rerun an action
+  to discover what happened.
+- Follow `state.recovery` first. Use `start` for START, `resume` for RESUME and
+  `cancel` for CANCEL. After a guest failure (−6) inspect status. If a failed
+  start left no execution (−4), report the original error.
+- When `next_wake_at` is set, `wake(state)` asynchronously waits for this
+  deadline and resumes once. Keep servicing competing timers during a slow
+  action. Refresh status after a stale revision. Run native calls through
+  the runner's dedicated thread and keep blocking provider I/O off the event loop.
+  If a timer or cancellation advanced the revision during a handler, the SDK
+  retries the receipt or pre-send expiry proof once for the same outstanding
+  attempt. It never
+  repeats the handler to resolve a conflict.
+
+## Values and verification
+
+Use Python bool, signed 64-bit int, float, str, bytes, None, list and tuple
+(products of at least two elements). [relang.values](src/relang/values.py)
+also provides UNIT, Duration and Timestamp in milliseconds, Json text,
+Record and Failure. Managed output may contain an opaque HandleRef local to
+that execution. It cannot be supplied as an argument or reply.
+
+`./gradlew pythonTest` exercises Python logic without a native image.
+`./gradlew pythonNativeTest` builds and installs the wheel in a temporary
+environment outside the checkout, removes Java from the host environment
+and runs the whole suite and both examples. These run under `verifyFast`
+and `verifyNative` respectively.

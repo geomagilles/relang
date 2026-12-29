@@ -2,6 +2,8 @@
 
 Build the `relang` interpreter and `librelang` with its independent step and managed APIs.
 
+The [Python wheel](../relang-python/README.md) packages the production library with both APIs.
+
 ## Overview
 
 This module uses GraalVM Native Image to compile the ReLang interpreter into a standalone native executable. The resulting binary:

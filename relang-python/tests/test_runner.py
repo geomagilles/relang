@@ -1,0 +1,491 @@
+import asyncio
+import json
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+from relang.runner import ActionFailure, ClosedError, LibraryError, NativeError, Runner
+from relang.values import Failure
+
+
+FIXTURES = os.environ.get("RELANG_FIXTURES")
+SCRIPT = 'await request("echo", 42, 2, 1h);'
+
+
+def snapshot(revision, *, attempt=False):
+    request = {
+        "operationId": "op", "commandKey": "store:key", "name": "echo",
+        "argument": "CCo=", "deadline": "4102444800000",
+    }
+    state = {
+        "executionId": "root", "revision": str(revision), "createdAt": "1",
+        "lifecycle": "WAITING", "requests": [request],
+    }
+    if attempt:
+        request["attemptId"] = "send-1"
+        state["work"] = dict(request)
+    return state
+
+
+class RunnerTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        mocked = patch("relang.runner.Native")
+        self.factory = mocked.start()
+        self.addCleanup(mocked.stop)
+        self.native = self.factory.return_value
+        self.native.runner_open.return_value = 7
+        self.runner = Runner(SCRIPT, "test.pb", "echo-v1")
+        self.addAsyncCleanup(self.runner.close)
+
+    async def test_native_calls_run_on_one_thread_while_loop_can_progress(self):
+        loop = asyncio.get_running_loop()
+        threads = []
+
+        def observe(*args):
+            threads.append(threading.get_ident())
+
+        def blocked_status(handle, request):
+            observe()
+            progressed = threading.Event()
+            loop.call_soon_threadsafe(progressed.set)
+            self.assertTrue(progressed.wait(3), "native call blocked the event loop")
+            return snapshot(1)
+
+        self.native.runner_open.side_effect = lambda _: observe() or 7
+        self.native.runner_call.side_effect = blocked_status
+        self.native.runner_close.side_effect = observe
+        self.native.close.side_effect = observe
+        async with self.runner as runner:
+            self.assertEqual((await runner.status()).requests[0].argument, 42)
+        await self.runner.close()
+        self.assertEqual(len(threads), 4)
+        self.assertEqual(len(set(threads)), 1)
+        self.assertNotIn(threading.get_ident(), threads)
+        self.native.runner_close.assert_called_once_with(7)
+        self.native.close.assert_called_once()
+        with self.assertRaises(ClosedError):
+            await self.runner.status()
+
+    async def test_cancel_during_open_still_releases_handle_on_owner_thread(self):
+        loop = asyncio.get_running_loop()
+        started = asyncio.Event()
+        release = threading.Event()
+        owners = []
+
+        def opening(config):
+            owners.append(threading.get_ident())
+            loop.call_soon_threadsafe(started.set)
+            self.assertTrue(release.wait(3))
+            return 8
+
+        self.native.runner_open.side_effect = opening
+        self.native.runner_close.side_effect = lambda handle: owners.append(threading.get_ident())
+        self.native.close.side_effect = lambda: owners.append(threading.get_ident())
+        task = asyncio.create_task(self.runner.open())
+        try:
+            await asyncio.wait_for(started.wait(), 3)
+            task.cancel()
+        finally:
+            release.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.native.runner_close.assert_called_once_with(8)
+        self.assertEqual(owners, [owners[0]] * 3)
+
+    async def test_inherited_runner_rejected_before_touching_executor(self):
+        async with self.runner as runner:
+            with patch("relang.runner.os.getpid", return_value=os.getpid() + 1):
+                for call in (runner.status, runner.close):
+                    with self.assertRaisesRegex(ClosedError, "fork"):
+                        await call()
+                self.native.runner_call.assert_not_called()
+                self.native.runner_close.assert_not_called()
+            self.native.runner_call.return_value = snapshot(1)
+            self.assertEqual((await runner.status()).revision, 1)
+        self.native.runner_close.assert_called_once_with(7)
+
+    async def test_unrelated_store_does_not_wait_for_busy_store(self):
+        loop = asyncio.get_running_loop()
+        entered = asyncio.Event()
+        released = threading.Event()
+
+        def call(handle, request):
+            if handle == 7:
+                loop.call_soon_threadsafe(entered.set)
+                self.assertTrue(released.wait(3))
+            return snapshot(1)
+
+        self.native.runner_open.side_effect = [7, 8]
+        self.native.runner_call.side_effect = call
+        async with self.runner as runner:
+            task = asyncio.create_task(runner.status())
+            try:
+                await asyncio.wait_for(entered.wait(), 3)
+                async with Runner(SCRIPT, "another.pb", "v1") as other:
+                    self.assertEqual((await other.status()).revision, 1)
+            finally:
+                released.set()
+                await task
+
+    async def test_receipt_retry_requires_exact_attempt_and_only_retries_once(self):
+        handler = AsyncMock(return_value=42)
+        self.runner.register("echo", handler)
+        async with self.runner as runner:
+            for field in ("executionId", "operationId", "commandKey", "attemptId", None):
+                current = snapshot(3, attempt=True)
+                del current["work"]
+                if field:
+                    target = current if field == "executionId" else current["requests"][0]
+                    target[field] = "changed"
+                self.native.runner_call.reset_mock()
+                handler.reset_mock()
+                self.native.runner_call.side_effect = [
+                    snapshot(1), snapshot(2, attempt=True), NativeError(-4, "stale"), current,
+                    NativeError(-4, "stale again"),
+                ]
+                state = await runner.start()
+                with self.assertRaises(NativeError):
+                    await runner.deliver(state, state.requests[0])
+                calls = [call.args[1] for call in self.native.runner_call.call_args_list]
+                self.assertEqual([item["op"] for item in calls],
+                                 ["start", "poll", "success", "status"] + ([] if field else ["success"]))
+                if not field:
+                    self.assertEqual(calls[-1], {**calls[2], "revision": "3"})
+                handler.assert_awaited_once()
+
+    async def test_open_error_releases_only_the_isolate(self):
+        self.native.runner_open.side_effect = LibraryError("wrong build")
+        with self.assertRaises(LibraryError):
+            await self.runner.open()
+        self.native.runner_close.assert_not_called()
+        self.native.close.assert_called_once()
+
+    async def test_registration_and_missing_handler_cannot_claim_work(self):
+        with self.assertRaises(TypeError):
+            self.runner.register("echo", lambda work: 42)
+        self.native.runner_call.return_value = snapshot(1)
+        async with self.runner as runner:
+            state = await runner.start()
+            with self.assertRaises(KeyError):
+                await runner.deliver(state, state.requests[0])
+            runner.register("echo", AsyncMock())
+            with self.assertRaises(ValueError):
+                runner.register("echo", AsyncMock())
+        self.native.runner_call.assert_called_once_with(7, {"op": "start"})
+
+    async def test_status_never_authorizes_a_send_if_poll_lacks_matching_work(self):
+        handler = AsyncMock()
+        self.runner.register("echo", handler)
+        missing = snapshot(2, attempt=True)
+        del missing["work"]
+        wrong = snapshot(2, attempt=True)
+        wrong["work"]["commandKey"] = "another-store"
+        self.native.runner_call.side_effect = [snapshot(1), missing, wrong]
+        async with self.runner as runner:
+            state = await runner.start()
+            for _ in range(2):
+                with self.assertRaises(LibraryError):
+                    await runner.deliver(state, state.requests[0])
+        handler.assert_not_called()
+
+    async def test_cancel_during_poll_never_invokes_handler_or_invents_a_receipt(self):
+        handler = AsyncMock()
+        self.runner.register("echo", handler)
+        loop = asyncio.get_running_loop()
+        polling = asyncio.Event()
+        release = threading.Event()
+
+        def call(handle, request):
+            if request["op"] == "start":
+                return snapshot(1)
+            state = snapshot(2, attempt=True)
+            if request["op"] == "poll":
+                loop.call_soon_threadsafe(polling.set)
+                self.assertTrue(release.wait(3))
+            else:
+                del state["work"]
+            return state
+
+        self.native.runner_call.side_effect = call
+        async with self.runner as runner:
+            initial = await runner.start()
+            task = asyncio.create_task(runner.deliver(initial, initial.requests[0]))
+            try:
+                await asyncio.wait_for(polling.wait(), 3)
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+            finally:
+                release.set()
+            pending = await runner.status()
+            self.assertEqual(pending.requests[0].attempt_id, "send-1")
+            with self.assertRaises(NativeError):
+                await runner.deliver(pending, pending.requests[0])
+        self.assertEqual([call.args[1]["op"] for call in self.native.runner_call.call_args_list],
+                         ["start", "poll", "status"])
+        handler.assert_not_called()
+
+    async def test_deadline_rechecked_after_poll_before_handler_entry(self):
+        handler = AsyncMock()
+        self.runner.register("echo", handler)
+        self.native.runner_call.side_effect = [snapshot(1), snapshot(2, attempt=True), snapshot(3)]
+        async with self.runner as runner:
+            state = await runner.start()
+            with patch("relang.runner.time") as clock:
+                clock.time_ns.return_value = state.requests[0].deadline * 1_000_000
+                await runner.deliver(state, state.requests[0])
+        handler.assert_not_called()
+        reply = self.native.runner_call.call_args.args[1]
+        self.assertEqual(reply["op"], "reconcile")
+        self.assertEqual(reply["revision"], "2")
+        self.assertEqual(reply["attemptId"], "send-1")
+        self.assertTrue(reply["noEffect"] and reply["fenced"])
+
+    async def test_expired_before_send_retains_proof_across_revision_change(self):
+        handler = AsyncMock()
+        self.runner.register("echo", handler)
+        self.native.runner_call.side_effect = [
+            snapshot(1), snapshot(2, attempt=True), NativeError(-4, "Stale"),
+            snapshot(3, attempt=True), snapshot(4)]
+        async with self.runner as runner:
+            state = await runner.start()
+            with patch("relang.runner.time") as clock:
+                clock.time_ns.return_value = state.requests[0].deadline * 1_000_000
+                self.assertEqual(4, (await runner.deliver(state, state.requests[0])).revision)
+        handler.assert_not_called()
+        calls = [call.args[1] for call in self.native.runner_call.call_args_list]
+        self.assertEqual([c["op"] for c in calls], ["start", "poll", "reconcile", "status", "reconcile"])
+        self.assertEqual(calls[-1], dict(calls[2], revision="3"))
+
+    async def test_unexpected_error_is_never_reported_as_a_provider_verdict(self):
+        handler = AsyncMock(side_effect=asyncio.TimeoutError())
+        self.runner.register("echo", handler)
+        self.native.runner_call.side_effect = [snapshot(1), snapshot(2, attempt=True)]
+        async with self.runner as runner:
+            state = await runner.start()
+            with self.assertRaises(asyncio.TimeoutError):
+                await runner.deliver(state, state.requests[0])
+        self.assertEqual([call.args[1]["op"] for call in self.native.runner_call.call_args_list],
+                         ["start", "poll"])
+
+
+@unittest.skipUnless(FIXTURES, "requires installed wheel with native runner")
+class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "execution.pb"
+
+    async def test_live_cancellation_preserves_success_and_definitive_failure(self):
+        for result in ("success", "failure"):
+            attempts = []
+            entered = asyncio.Event()
+            release = asyncio.Event()
+
+            async def echo(request):
+                attempts.append(request)
+                entered.set()
+                await release.wait()
+                if result == "failure":
+                    raise ActionFailure("declined", evidence="rejected")
+                return request.argument
+
+            path = self.path.with_suffix("." + result)
+            async with Runner(SCRIPT, path, "v1", actions={"echo": echo}) as runner:
+                state = await runner.start()
+                task = asyncio.create_task(runner.deliver(state, state.requests[0]))
+                try:
+                    await asyncio.wait_for(entered.wait(), 3)
+                    canceled = await runner.cancel(await runner.status())
+                    self.assertEqual(canceled.requests, tuple(attempts))
+                finally:
+                    release.set()
+                closed = await task
+                self.assertEqual(len(attempts), 1)
+                self.assertEqual(closed.lifecycle, "CANCELED")
+                self.assertFalse(closed.requests)
+                if result == "failure":
+                    replay = await runner.failure(closed, attempts[0], "declined", evidence="rejected")
+                else:
+                    replay = await runner.success(closed, attempts[0], 42, evidence="handler returned")
+                self.assertEqual(closed, replay)
+
+    async def test_live_timer_advance_during_action_preserves_receipt(self):
+        source = 'let h = request("echo", 42, 2, 1h); await timer(0ms); await h;'
+        sends = []
+
+        async def echo(work):
+            sends.append(work)
+            waiting = await runner.status()
+            fired = await runner.wake(waiting)
+            self.assertGreater(fired.revision, waiting.revision)
+            return work.argument
+
+        async with Runner(source, self.path, "v1", actions={"echo": echo}) as runner:
+            state = await runner.start()
+            done = await runner.deliver(state, state.requests[0])
+            self.assertEqual(len(sends), 1)
+            self.assertEqual((done.lifecycle, done.result), ("COMPLETED", 42))
+
+    async def test_competing_isolates_cannot_publish_the_same_work(self):
+        calls = []
+
+        async def echo(work):
+            calls.append(work)
+            return work.argument
+
+        async with Runner(SCRIPT, self.path, "v1", actions={"echo": echo}) as one:
+            state = await one.start()
+            async with Runner(SCRIPT, self.path, "v1", actions={"echo": echo}) as two:
+                results = await asyncio.gather(
+                    one.deliver(state, state.requests[0]), two.deliver(state, state.requests[0]),
+                    return_exceptions=True)
+                self.assertEqual(len(calls), 1, results)
+                errors = [r for r in results if isinstance(r, NativeError)]
+                self.assertEqual([e.code for e in errors], [-4], results)
+                self.assertEqual((await two.status()).result, 42)
+
+    async def test_queued_orders_against_native_fixtures(self):
+        fixtures = Path(FIXTURES)
+        source = (fixtures / "worker.re").read_text(encoding="utf-8")
+        scenario = json.loads((fixtures / "scenario.json").read_text(encoding="utf-8"))
+        for index, order in enumerate(scenario["orders"]):
+            observed = []
+
+            async def echo(request):
+                observed.append(request)
+                return request.argument
+
+            path = self.path.with_suffix(f".{index}")
+            async with Runner(source, path, "echo-v1") as runner:
+                state = await runner.start()
+            self.assertEqual([r.argument for r in state.requests], scenario["initial"])
+            for event in order:
+                async with Runner(source, path, "echo-v1", actions={"echo": echo}) as runner:
+                    self.assertEqual(state, await runner.status())
+                    selected = next(r for r in state.requests if r.argument == event["deliver"])
+                    state = await runner.deliver(state, selected)
+                    self.assertEqual([r.argument for r in state.requests], event["pending"])
+                    self.assertEqual(state.result, event.get("result"))
+                    self.assertEqual(observed[-1].command_key, selected.command_key)
+                    self.assertEqual(observed[-1].operation_id, selected.operation_id)
+                    self.assertEqual(observed[-1].execution_id, selected.execution_id)
+            self.assertEqual([r.argument for r in observed], [e["deliver"] for e in order])
+            self.assertEqual(len({r.command_key for r in observed}), 3)
+            self.assertEqual(len({r.attempt_id for r in observed}), 3)
+            self.assertEqual((state.lifecycle, state.result), ("COMPLETED", 705))
+
+    async def test_task_cancel_leaves_uncertainty_and_exact_receipt_is_idempotent(self):
+        entered = asyncio.Event()
+        sent = []
+
+        async def echo(work):
+            sent.append(work)
+            entered.set()
+            await asyncio.Event().wait()
+
+        async with Runner(SCRIPT, self.path, "v1", actions={"echo": echo}) as runner:
+            state = await runner.start()
+            task = asyncio.create_task(runner.deliver(state, state.requests[0]))
+            await asyncio.wait_for(entered.wait(), 3)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        async with Runner(SCRIPT, self.path, "v1", actions={"echo": echo}) as runner:
+            pending = await runner.status()
+            self.assertEqual(pending.requests, tuple(sent))
+            work = pending.requests[0]
+            self.assertTrue(work.attempt_id)
+            for stale in (state, pending):
+                with self.assertRaises(NativeError) as error:
+                    await runner.deliver(stale, stale.requests[0])
+                self.assertEqual(error.exception.code, -4)
+            self.assertEqual(len(sent), 1)
+            done = await runner.success(pending, work, 42, evidence="provider receipt")
+            self.assertEqual(done.result, 42)
+            self.assertEqual(done, await runner.success(done, work, 42, evidence="provider receipt"))
+            with self.assertRaises(NativeError) as conflict:
+                await runner.success(done, work, 41, evidence="provider receipt")
+            self.assertEqual(conflict.exception.code, -4)
+            self.assertEqual(done, await runner.status())
+
+    async def test_fenced_retry_preserves_command_key_and_failure_is_definitive(self):
+        attempts = []
+
+        async def provider(work):
+            attempts.append(work)
+            if len(attempts) == 1:
+                raise asyncio.TimeoutError()
+            raise ActionFailure("declined", evidence="rejection 2")
+
+        async with Runner(SCRIPT, self.path, "v1", actions={"echo": provider}) as runner:
+            state = await runner.start()
+            with self.assertRaises(asyncio.TimeoutError):
+                await runner.deliver(state, state.requests[0])
+            pending = await runner.status()
+            request = pending.requests[0]
+            with self.assertRaises(ValueError):
+                await runner.reconcile(pending, request, evidence="unknown", no_effect=True, fenced=False)
+            self.assertEqual(pending, await runner.status())
+            retry = await runner.reconcile(pending, request, evidence="fenced at provider",
+                                           no_effect=True, fenced=True)
+            failed = await runner.deliver(retry, retry.requests[0])
+            self.assertEqual(attempts[0].command_key, attempts[1].command_key)
+            self.assertNotEqual(attempts[0].attempt_id, attempts[1].attempt_id)
+            self.assertEqual((failed.lifecycle, failed.result), ("FAILED", Failure("declined")))
+            self.assertFalse(failed.requests)
+
+    async def test_cancel_fences_new_sends_but_accepts_late_evidence(self):
+        async with Runner(SCRIPT, self.path, "v1",
+                          actions={"echo": AsyncMock(side_effect=asyncio.TimeoutError())}) as runner:
+            state = await runner.start()
+            with self.assertRaises(asyncio.TimeoutError):
+                await runner.deliver(state, state.requests[0])
+            pending = await runner.status()
+            canceled = await runner.cancel(pending)
+            closed = await runner.success(canceled, pending.requests[0], 42, evidence="late")
+            self.assertEqual(closed.lifecycle, "CANCELED")
+            self.assertFalse(closed.requests)
+
+    async def test_timer_and_parked_guest_recovery(self):
+        source = "await timer(0ms); let n = 0; 1 / n;"
+        async with Runner(source, self.path, "v1") as runner:
+            state = await runner.start()
+            self.assertEqual(state.next_wake_at, state.created_at)
+            with self.assertRaises(NativeError) as error:
+                await runner.wake(state)
+            self.assertEqual(error.exception.code, -6)
+            parked = await runner.status()
+            self.assertEqual(parked.recovery, "CANCEL")
+            self.assertIsNone(parked.next_wake_at)
+            self.assertEqual((await runner.cancel(parked)).lifecycle, "CANCELED")
+
+    async def test_failure_inside_success_requires_provider_evidence(self):
+        async def invalid(work):
+            return [Failure("declined")]
+
+        async with Runner(SCRIPT, self.path, "v1", actions={"echo": invalid}) as runner:
+            state = await runner.start()
+            with self.assertRaises(NativeError) as error:
+                await runner.deliver(state, state.requests[0])
+            self.assertEqual(-2, error.exception.code)
+            pending = await runner.status()
+            request, = pending.requests
+            self.assertTrue(request.attempt_id)
+            done = await runner.failure(pending, request, "declined", evidence="provider receipt")
+            self.assertEqual(Failure("declined"), done.result)
+
+    async def test_wrong_build_rejected_before_action(self):
+        action = AsyncMock()
+        async with Runner(SCRIPT, self.path, "v1") as runner:
+            state = await runner.start()
+        with self.assertRaises(NativeError) as mismatch:
+            async with Runner(SCRIPT, self.path, "v2", actions={"echo": action}):
+                self.fail("opened with different bindings")
+        self.assertEqual(mismatch.exception.code, -3)
+        async with Runner(SCRIPT, self.path, "v1") as runner:
+            self.assertEqual(state, await runner.status())
+        action.assert_not_called()
