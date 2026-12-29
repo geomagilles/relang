@@ -78,7 +78,7 @@ final class ManagedInbox {
     }
 
     static Prepared prepare(Inbox inbox, Revision target, Ticket ticket, List<Issued> commands,
-                            boolean correction, boolean closed, boolean canceled) {
+                            boolean correction, boolean closed, boolean supersede) {
         var ledger = inbox.getPrevious();
         var change = Prepared.newBuilder().setTarget(position(target));
         if (ticket != null) {
@@ -97,10 +97,25 @@ final class ManagedInbox {
                 return change.setAction(CONSUME).build();
             }
             require(closed || isControl(ticket.input().event()));
+            if (ledger.hasPending()) {
+                var prior = evidenceTarget(ticket(inbox, ledger.getPending()).input().event());
+                if (prior != null && prior.equals(evidenceTarget(ticket.input().event()))) {
+                    throw new IllegalStateException("Another verdict for the operation is already pending");
+                }
+            }
         } else {
             require(commands.isEmpty());
         }
-        return change.setAction(canceled && ledger.hasPending() ? SUPERSEDE : REBIND).build();
+        return change.setAction(supersede && ledger.hasPending() ? SUPERSEDE : REBIND).build();
+    }
+
+    private static String evidenceTarget(Event event) {
+        return switch (event) {
+            case Confirmed e -> e.operationId();
+            case Invalidated e -> e.operationId();
+            case Withdrawn e -> e.operationId();
+            default -> null;
+        };
     }
 
     private static boolean isControl(Event event) {

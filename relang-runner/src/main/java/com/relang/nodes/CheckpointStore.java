@@ -168,6 +168,10 @@ public final class CheckpointStore {
         });
     }
 
+    static final class Occupied extends IllegalStateException {
+        Occupied() { super("Another input is pending"); }
+    }
+
     public Ticket admit(Revision expected, Ticket proposed) throws IOException {
         return locked(current -> {
             current.fence(expected);
@@ -177,7 +181,7 @@ public final class CheckpointStore {
             var prior = current.pending();
             if (prior != null) {
                 if (matches(prior, proposed)) return prior;
-                throw new IllegalStateException("Another input is pending");
+                throw new Occupied();
             }
             if (proposed.parked()) throw new IllegalArgumentException("Cannot admit a parked input");
             setPending(inbox, proposed, "admit");
@@ -189,6 +193,23 @@ public final class CheckpointStore {
         var result = inbox.toBuilder();
         result.getPreviousBuilder().setPending(input(next));
         persist(result.build(), phase);
+    }
+
+    /** A deterministic guest error before the first checkpoint leaves no execution to resume. */
+    void releaseFailedStart(Ticket original) throws IOException {
+        locked(current -> {
+            current.fence(null);
+            if (!(original.input().event() instanceof Start start) || start.deferred() || original.parked()
+                    || !original.equals(current.pending()) || current.inbox().hasPrepared()) {
+                throw new SnapshotException(null, "Stale or ineligible start claim");
+            }
+        }, current -> {
+            hook.accept("before-release");
+            Files.delete(journal);
+            syncDirectory();
+            hook.accept("after-release");
+            return null;
+        });
     }
 
     public void park(Revision expected, Ticket ticket) throws IOException {
@@ -248,7 +269,7 @@ public final class CheckpointStore {
                 throw new IllegalStateException("Stale correction");
             }
             var change = prepare(inbox, target, ticket, commands, original != null, current.saved() != null && current.saved().state().closed(),
-                    next.header().getLifecycle().equals("CANCELED"));
+                    superseded(current.pending(), next));
             if (target.equals(expected) && ticket != null && commands.isEmpty()) {
                 // A no-op needs only one atomic consumption write. Identical checkpoint positions
                 // could not disambiguate a prepared replacement after a crash.
@@ -261,6 +282,17 @@ public final class CheckpointStore {
             }
             return target;
         });
+    }
+
+    private static boolean superseded(Ticket pending, ResumableState next) {
+        if (pending == null) return false;
+        if (next.closed()) return true;
+        if (!(pending.input().event() instanceof SignalMatched match)) return false;
+        // A verdict can withdraw a receive or make the continuation ready before a scheduled
+        // match commits. Retire only that scheduling decision. The accepted signal stays queued.
+        var table = next.getAwaitableTable();
+        var wait = next.getAwaitedHandleId();
+        return wait != null && !table.get(wait).isPending() || !match.equals(ManagedTransition.nextMatch(table));
     }
 
     private void replace(Inbox inbox, Prepared change, ResumableState next) throws IOException {
@@ -357,6 +389,12 @@ public final class CheckpointStore {
         write(journal, ManagedInbox.encode(inbox), phase);
     }
 
+    private void syncDirectory() throws IOException {
+        try (var parent = FileChannel.open(file.getParent(), READ)) {
+            parent.force(true);
+        }
+    }
+
     private void write(Path destination, byte[] bytes, String phase) throws IOException {
         hook.accept("before-" + phase);
         var directory = file.getParent();
@@ -368,9 +406,7 @@ public final class CheckpointStore {
                 output.force(true);
             }
             Files.move(temp, destination, ATOMIC_MOVE, REPLACE_EXISTING);
-            try (var parent = FileChannel.open(directory, READ)) {
-                parent.force(true);
-            }
+            syncDirectory();
         } finally {
             Files.deleteIfExists(temp);
         }

@@ -59,6 +59,12 @@ public final class ManagedTransition {
     /** Validate on a private graph. The host can durably admit the input before invoking guest code. */
     static Supplier<Decision> prepare(Source source, String bindings, ResumableStateProto before, Envelope input,
                                       Context.Builder builder) {
+        return prepare(source, bindings, before, input, builder, false);
+    }
+
+    /** Evidence can settle a handle while a different guest input owns the next evaluation. */
+    static Supplier<Decision> prepare(Source source, String bindings, ResumableStateProto before, Envelope input,
+                                      Context.Builder builder, boolean deferGuest) {
         if (bindings.isBlank()) throw new IllegalArgumentException("Binding version required");
         var event = input.event();
         if (before == null) {
@@ -166,7 +172,7 @@ public final class ManagedTransition {
             }
         };
         if (trigger == null) return () -> unchanged(before);
-        return () -> TransitionEngine.advance(table, state.getAwaitedHandleId(), state.closed(), state.hostBlocked(), trigger,
+        return () -> TransitionEngine.advance(table, state.getAwaitedHandleId(), state.closed(), state.hostBlocked() || deferGuest, trigger,
                 () -> execute(source, bindings, before, input, state, table, builder),
                 () -> {
                     if (trigger == Trigger.RESUME) return unchanged(before);

@@ -40,3 +40,17 @@ The corrected candidate (748 inputs, `77d8344c406a1d6411752446a9838dda36cba8d5b2
 passed `./gradlew --continue verifyFast` in 2m49s with 17 executed tasks, 28 up-to-date,
 the same JUnit totals, zero skips or failures and 150 passing JVM cases. Packaged native checks,
 full verification and the new hosted review remain pending.
+
+## Evidence and retry review
+
+Native qualification on `566a63b` passed 150 conformance cases, 13 compiled tests and
+22 interpreter tests. The aggregate stopped when new review tests appeared after the
+main classes had compiled. This run does not qualify the revised implementation.
+
+The review batch covers parked guest events during provider reconciliation, an
+interrupted match and a conflicting verdict, rejected first starts, timer replay
+and journal size during idle polling. The 60 selected tests passed with no skips.
+`./gradlew --continue verifyFast` passed in 2m51s, 15 tasks executed and 30 up-to-date.
+750 inputs before and after the run, digest `0fdb5c2acb3762b49413c846347bc0cf6c5e857670081315bff607b9a345d33a`.
+Runner 348, core 1570, docs 71, LSP 48, no JUnit failures or skips. JVM conformance 150/150.
+Both structural audits and 28 Python tests passed. Full and native checks remain open.

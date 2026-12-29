@@ -193,6 +193,14 @@ public final class DurableWorker {
         var build = build(source, bindings);
         var pending = store.pending(revision, build);
         if (pending != null && pending.input().event().equals(input.event())) return replay(loaded, pending, builder);
+        if (pending == null && loaded != null && input.event() instanceof Resume) {
+            var state = loaded.state();
+            var table = state.getAwaitableTable();
+            if (state.closed() || state.hostBlocked() || table.blocked()
+                    || state.getAwaitedHandleId() != null && table.get(state.getAwaitedHandleId()).isPending()) {
+                return loaded;
+            }
+        }
         var ticket = new Ticket("internal/" + input.eventId(), input.timestamp(), input, build, false);
         return evaluate(loaded, ticket, builder, hostChange(input.event(), loaded));
     }
@@ -252,15 +260,25 @@ public final class DurableWorker {
         var revision = loaded == null ? null : loaded.revision();
         var before = loaded == null ? null : loaded.state().toProto();
         var input = ticket.input();
+        var event = input.event();
         var evaluation = ManagedTransition.prepare(source, bindings, before, input, builder);
         boolean admit = !control && original == null;
         if (admit) {
-            var admitted = store.admit(revision, ticket);
-            if (admitted == null) return loaded;
-            if (admitted.parked()) throw new IllegalStateException("Input requires explicit retry");
-            if (!ticket.equals(admitted)) return replay(loaded, admitted, builder);
+            try {
+                var admitted = store.admit(revision, ticket);
+                if (admitted == null) return loaded;
+                if (admitted.parked()) throw new IllegalStateException("Input requires explicit retry");
+                if (!ticket.equals(admitted)) return replay(loaded, admitted, builder);
+            } catch (CheckpointStore.Occupied occupied) {
+                if (!(event instanceof Confirmed || event instanceof Invalidated || event instanceof Withdrawn)) {
+                    throw occupied;
+                }
+                // The verified verdict is a host write. Rebind the existing input at commit without
+                // letting this evidence run guest code ahead of it.
+                evaluation = ManagedTransition.prepare(source, bindings, before, input, builder, true);
+                admit = false;
+            }
         }
-        var event = input.event();
         boolean resolution = event instanceof Completion || event instanceof Confirmed || event instanceof Invalidated
                 || event instanceof Withdrawn || event instanceof SignalMatched || event instanceof TimerFired;
         if (resolution) hook.accept(Boundary.BEFORE_RESOLUTION);
@@ -268,7 +286,10 @@ public final class DurableWorker {
         try {
             decision = evaluation.get();
         } catch (PolyglotException failure) {
-            if (admit && failure.isGuestException() && !failure.isInternalError()) store.park(revision, ticket);
+            if (admit && failure.isGuestException() && !failure.isInternalError()) {
+                if (revision == null) store.releaseFailedStart(ticket);
+                else store.park(revision, ticket);
+            }
             throw failure;
         }
         if (admit && !decision.result().consumesInput()) store.park(revision, ticket);
@@ -331,6 +352,8 @@ public final class DurableWorker {
     /** Deliver the next due timer or request deadline in registration order. */
     public Loaded fireTimers() throws IOException {
         var loaded = load();
+        var pending = interruptedTimer(loaded, null);
+        if (pending != null) return replay(loaded, pending, contextBuilder());
         var time = clock.getAsLong();
         var event = dueTimer(loaded.state(), time);
         return event == null ? loaded : submit(loaded, envelope(loaded, event, time), contextBuilder());
@@ -339,10 +362,19 @@ public final class DurableWorker {
     /** The scheduler may explicitly select a firing when several timers are due. */
     public Loaded fireTimer(String id) throws IOException {
         var loaded = load();
+        var pending = interruptedTimer(loaded, Objects.requireNonNull(id));
+        if (pending != null) return replay(loaded, pending, contextBuilder());
         var time = clock.getAsLong();
         var h = ManagedTransition.timer(loaded.state().getAwaitableTable(), id);
         if (!due(loaded.state(), h, time)) return loaded;
         return submit(loaded, envelope(loaded, new TimerFired(id, time), time), contextBuilder());
+    }
+
+    private Ticket interruptedTimer(Loaded loaded, String operationId) throws IOException {
+        var pending = store.pending(loaded.revision(), loaded.state().header().getCodeVersion());
+        if (pending != null && pending.input().event() instanceof TimerFired timer
+                && (operationId == null || operationId.equals(timer.operationId()))) return pending;
+        return null;
     }
 
     public Loaded cancel(String id) throws IOException { return submit(target(id), new Cancel()); }

@@ -26,7 +26,10 @@ and command namespace but the locks on the two paths are independent.
 Use `worker.load()` to inspect the last committed checkpoint. Opening reconciles interrupted
 writes without entering guest code. Call `worker.run(loaded)` to replay an admitted event before scheduling
 more work. After interruption before the first checkpoint, repeat the original start with the same build.
-A parked input requires explicit correction or cancellation. A changed build, binding or unrelated
+A deterministic guest error before the first script checkpoint releases the uncommitted start.
+Fix the source and start again at that path. An interrupted start instead retains its original identity.
+A parked input requires explicit correction or cancellation. Verified provider evidence can still commit
+while the input is parked, without advancing guest code. A changed build, binding or unrelated
 checkpoint and journal pair fails before publishing commands.
 
 For external events, call `deliver(sourceId, acceptedAt, envelope)` with a stable producer-scoped
