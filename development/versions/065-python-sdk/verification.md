@@ -125,3 +125,20 @@ in 2m22s with 15 tasks executed, 78 reused and a fresh documentation suite.
 Counts and skips match the prior full run. Digest before and after
 `47a4ffb45b78f66d29dd5f787b1f6455af4dbf9559b3be5461f68849e6a64563`.
 The native inputs remain identical to `523a8f0`.
+
+## 2026-12-29 · Reproducing the six boundary checks
+
+Hosted Verification passed on `0190400`. The local input digest on this
+commit matches the corrected guide run above. For each row substitute
+`E` with `"[" * n + "1" + "]" * n` using Python, compile each script
+separately with `com.relang.bytecode.Compile`, open the resulting bytes
+in a fresh `core.Module` and call `start("example")` once.
+
+| Script template | Readable n | LibraryError n |
+| --- | ---: | ---: |
+| `let x = E; await dispatch("echo", 1); x;` | 47 | 48 |
+| `await dispatch("echo", E);` | 48 | 49 |
+| `E;` | 49 | 50 |
+
+No host action is needed to reproduce any row. These thresholds apply to
+the specific message shapes and protobuf version above.
