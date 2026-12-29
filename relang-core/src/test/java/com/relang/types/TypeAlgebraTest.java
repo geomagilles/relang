@@ -193,7 +193,51 @@ class TypeAlgebraTest {
     }
 
     @Test
+    void declaredProductUnionsSupplyTheirOwnEmptyListContext() {
+        var row = "type Row = [Int] & Int | [String] & Bool ";
+        for (var expr : List.of("if b { ([] & 1) } else { ([\"s\"] & true) }",
+                "match b { true -> ([\"s\"] & true), _ -> ([] & 1) }")) {
+            for (var code : List.of("fn f(b: Bool): Row = " + expr,
+                    "fn f(b: Bool): Row { let value = " + expr + "; value }",
+                    "fn accept(r: Row): Row = r; let b = true; accept(" + expr + ")",
+                    "let b = true; let r: Row = " + expr,
+                    "let b = true; let value = " + expr + "; let r: Row = value")) {
+                check(row + code);
+                rejects("RL2001", row + code.replace("[]", "[false]"));
+            }
+        }
+        for (var rows : List.of("[([] & 1), ([\"s\"] & true)]", "[([\"s\"] & true), ([] & 1)]")) {
+            check(row + "let rs: [Row] = " + rows);
+            check(row + "let xs = " + rows + "; let rs: [Row] = xs");
+            rejects("RL2001", row + "let xs = " + rows.replace("[]", "[\"s\"]") + "; let rs: [Row] = xs");
+        }
+    }
+
+    @Test
+    void skippedUnknownSiblingsNeitherEraseKnownChoicesNorWidenTheirOwnSlots() {
+        for (var pair : List.of("if true { (1 & []) } else { (\"s\" & []) }",
+                "if false { (\"s\" & []) } else { (1 & [1]) }",
+                "match { true -> (1 & [1]), _ -> (\"s\" & []) }",
+                "if true { (1 & [1]) } else { (\"s\" & await request(\"echo\", 1, 1, 1h)) }")) {
+            var init = "var (x & y) = " + pair + "; ";
+            check(init + "let n = x + 1; x = \"s\"; x");
+            rejects("RL2001", init + "x = false");
+        }
+        var rows = "if true { (1 & [1]) } else { (\"s\" & []) }";
+        rejects("RL2001", "var (x & y) = " + rows + "; x = \"s\"; y = [false]");
+        rejects("RL2001", "var p = " + rows + "; p = (\"s\" & [false])");
+        check("var (a & (x & y)) = (1 & (" + rows + ")); x = \"s\"; x");
+    }
+
+    @Test
     void writtenLeavesRetainSkippedAlternativesAndNarrowInitialReads() {
+        for (var rows : List.of("if true { ([] & 2) } else { ([1] & 3) }",
+                "if false { ([1] & 3) } else { ([] & 2) }")) {
+            var init = "var (x & y) = " + rows + "; ";
+            check(init + "x = [2]; for i in x { let n: Int = i; n + y }");
+            rejects("RL2001", init + "x = 2");
+            rejects("RL2001", init + "x = [2]; for i in x { let n: Bool = i }");
+        }
         var pair = "if true { (1 & 2) } else { (\"s\" & true) }";
         var declaration = "var (x & y) = " + pair + "; ";
         check(declaration + "let original = x + y; x = \"s\"; y + 1");

@@ -113,3 +113,20 @@ untouched second component after module and checkpoint reload.
 `./gradlew --continue :relang-core:test :relang-lsp:test :relang-runner:installDist`
 passed. The JVM launcher also summed the filled columns to 7.
 New-head review, CI, full and native checks remain open.
+
+## 2026-12-29 · Fifth review fixes
+
+On top of `3bb155e`, 854 files using the same method,
+`d9b0665d7334cb7dd7d87148b6ca317a8b2e22242fac3cd3b8e8df81cbef2a8c`.
+The new OrderedProductTest initially reported two RL2001 errors.
+A sibling row overrode the declared element type of an empty list.
+A written component also retained a union of lists that could not
+be iterated. Preserve context on expressions and project alternatives
+before applying ordinary mutable binding rules. Test declared returns,
+calls, match arms, lists, annotations, incompatible rows and skipped
+branches with partially known products. The compiled reload test now
+checks the original empty list, the reassigned list and iteration count.
+`./gradlew --continue :relang-core:test :relang-lsp:test :relang-runner:installDist`
+passed. Arithmetic on an uncertain list element still needs a typed
+local, as for ordinary variables.
+New-head review, CI, full and native checks remain open.

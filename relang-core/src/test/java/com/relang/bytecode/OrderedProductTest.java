@@ -41,6 +41,32 @@ class OrderedProductTest {
     }
 
     @Test
+    void declaredRowAndInferredListKeepDifferentElementTypesAcrossReload() throws IOException {
+        var bytes = StepProgram.compile("""
+                type Row = [Int] & Int | [String] & Bool
+                fn row(b: Bool): Row = if b { ([] & 1) } else { (["s"] & true) }
+                let saved: Row = row(true);
+                var (xs & n) = if true { ([] & 2) } else { ([1] & 3) };
+                xs = [2];
+                await dispatch("gate", n);
+                var total = 0;
+                for item in xs { total = total + 1 }
+                (saved & (xs & total))
+                """);
+        var first = StepProgram.load(bytes).step(START);
+        assertEquals(number(2), first.getCommands(0).getArgument());
+        var saved = StepState.parseFrom(first.getState().toByteArray());
+        var result = answer(StepProgram.load(bytes), saved, number(0)).getState().getResult().getProductValue();
+        var right = result.getComponents(1).getProductValue();
+        assertEquals(List.of(number(2)), right.getComponents(0).getListValue().getElementsList());
+        assertEquals(number(1), right.getComponents(1));
+        var row = result.getComponents(0).getProductValue();
+        assertTrue(row.getComponents(0).hasListValue());
+        assertEquals(0, row.getComponents(0).getListValue().getElementsCount());
+        assertEquals(number(1), row.getComponents(1));
+    }
+
+    @Test
     void matchesTheSameProductTreeAfterResume() throws IOException {
         var bytes = StepProgram.compile("""
                 let row = (1 & (2 & 3));

@@ -60,7 +60,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private final Map<SourceRange, ReLangParser.ConstantContext> constants = new HashMap<>();
     private final Scope moduleScope = new Scope(null);
     private final Map<ParserRuleContext, ReLangType> types = new IdentityHashMap<>();
-    private final Map<ParserRuleContext, ReLangType> inferredBindingTypes = new IdentityHashMap<>();
+    private final Map<ParserRuleContext, ReLangType> bindingAlternativesBySource = new IdentityHashMap<>();
     private record Local(String name, ReLangParser.StatementLetContext owner) {}
     private final Map<SourceRange, Local> locals = new LinkedHashMap<>();
     private final Map<SourceRange, Integer> firstBindingWrites = new HashMap<>();
@@ -489,7 +489,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         warningCalls.clear();
         invalid.clear();
         nonCompleting.clear();
-        inferredBindingTypes.clear();
+        bindingAlternativesBySource.clear();
         locals.clear();
         firstBindingWrites.clear();
         executionFields.clear();
@@ -528,7 +528,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
         // Pass 2: check function bodies
         nonCompleting.clear();
-        inferredBindingTypes.clear();
+        bindingAlternativesBySource.clear();
         initialReadTypes.clear();
         legacyDynamicValues.clear();
         legacyDynamicBindings.clear();
@@ -867,7 +867,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         unresolvedBindings.clear();
         outOfScopeDeclarations.clear();
         types.clear();
-        inferredBindingTypes.clear();
+        bindingAlternativesBySource.clear();
         initialReadTypes.clear();
         shapes.clear();
         inferredShapes.clear();
@@ -1620,22 +1620,20 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             contextualEmptyValues.add(ctx);
             element = ReLangType.UnknownType.INSTANCE;
         }
-        return new ReLangType.ListType(contextualizeRows(element, ctx.expr()));
+        return new ReLangType.ListType(element);
     }
 
-    // Fill empty lists while rows are still correlated, before their type becomes an assignment
-    // target. A dynamic reply at the same position is not evidence of an empty list.
-    private ReLangType contextualizeRows(ReLangType type, List<? extends ParserRuleContext> inputs) {
+    // Infer only at a projection or a writable slot. Keep empty rows polymorphic on
+    // expressions and immutable aliases so a declared destination can supply its own context.
+    private ReLangType contextualizeRows(ReLangType type, ParserRuleContext source) {
         if (type instanceof ReLangType.ListType list) {
-            var element = contextualizeRows(list.element(), inputs);
+            var element = contextualizeRows(list.element(), source);
             return element == list.element() ? list : new ReLangType.ListType(element);
         }
         if (!(type instanceof ReLangType.UnionType union) || !hasUnknownValue(type) || productShape(type) == null) {
             return type;
         }
-        var origins = inputs.stream().filter(input -> hasUnknownValue(types.get(input)))
-                .map(this::emptyParts).reduce(EmptyParts.Leaf.EMPTY, EmptyParts::common);
-        var rows = fillListPositions(union.alternatives(), origins);
+        var rows = fillListPositions(union.alternatives(), emptyParts(source));
         return TypeExpansionLimit.inferred(ReLangType.union(rows));
     }
 
@@ -2325,11 +2323,18 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             var range = sourceRangeFromToken(item.start, name);
             if (!loop && firstBindingWrites.containsKey(range) && !nonCompleting.contains(source)
                     && source.getParent() instanceof ReLangParser.StatementLetContext local && local.typeRef() == null) {
-                var alternative = projectedAlternative(inferredBindingType(source, types.get(source)), position);
-                if (alternative != null && !alternative.equals(component)) {
-                    rememberInitialRead(range, component, alternative);
-                    component = alternative;
-                    types.put(item, component);
+                var actual = types.get(source);
+                var inferred = inferredBindingType(source, actual, true);
+                if (!inferred.equals(actual)) {
+                    var projection = projectedAlternative(inferred, position);
+                    if (projection != null) {
+                        // Merge the projected alternatives as for an ordinary variable, including
+                        // list element types. Never merge the rows themselves component by component.
+                        var bindingType = addBindingAlternative(component, projection, false);
+                        rememberInitialRead(range, component, bindingType);
+                        component = bindingType;
+                        types.put(item, component);
+                    }
                 }
             }
             scope.define(name, component, range);
@@ -2356,7 +2361,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     public ReLangType visitStatementLet(ReLangParser.StatementLetContext ctx) {
         var rhsType = visit(ctx.expr());
         if (ctx.productBinding() != null) {
-            var target = ctx.typeRef() == null ? rhsType : resolveType(ctx.typeRef());
+            var target = ctx.typeRef() == null ? contextualizeRows(rhsType, ctx.expr()) : resolveType(ctx.typeRef());
             if (ctx.typeRef() != null && !fitsCheckedSlot(ctx.expr(), rhsType, target)) {
                 addMismatch(ctx.expr(), target, TypeDiagnostics::declaredAssignmentMismatch,
                         declarationNote("Declared type " + target.displayName(), rangeOf(ctx.typeRef())));
@@ -2378,7 +2383,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         } else {
             var range = sourceRangeFromToken(ctx.ID().getSymbol(), varName);
             var bindingType = firstBindingWrites.containsKey(range) && !nonCompleting.contains(ctx.expr())
-                    ? inferredBindingType(ctx.expr(), rhsType) : rhsType;
+                    ? contextualizeRows(inferredBindingType(ctx.expr(), rhsType, false), ctx.expr()) : rhsType;
             TypeExpansionLimit.inferred(bindingType);
             types.put(ctx, bindingType);
             currentScope.define(varName, bindingType, range);
@@ -2615,7 +2620,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var declaration = variable == null ? null : sourceRangeFromToken(variable, variable.getText());
         ReLangType element = ReLangType.UnknownType.INSTANCE;
         if (input instanceof ReLangType.ListType list) {
-            element = list.element();
+            element = contextualizeRows(list.element(), ctx.expr());
             if (variable != null) intInputs.elements(declaration, ctx.expr());
             if (variable != null && hasUnknownValue(element) && legacyDynamicValues.contains(ctx.expr())) {
                 legacyDynamicBindings.add(declaration);
@@ -2758,7 +2763,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                     && !(test instanceof ReLangParser.ExprFalseContext && i == 0);
             var type = reachable ? visitBlock(branch) : visitUnreachable(branch);
             if (!nonCompleting.contains(branch)) {
-                bindingAlternatives = addBindingAlternative(bindingAlternatives, inferredBindingType(branch, type));
+                bindingAlternatives = addBindingAlternative(bindingAlternatives, inferredBindingType(branch, type, true), true);
                 if (reachable) {
                     results.add(type);
                     resultBranches.add(branch);
@@ -2772,7 +2777,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             if (test instanceof ReLangParser.ExprTrueContext && results.isEmpty()) nonCompleting.add(owner);
             return ReLangType.UnitType.INSTANCE;
         }
-        var type = joinResults(owner, results, unreachableHints, resultBranches);
+        var type = joinResults(owner, results, unreachableHints);
         rememberInferredBindingType(owner, type, bindingAlternatives);
         inheritLegacyDynamic(owner, type, resultBranches);
         return type;
@@ -2829,7 +2834,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             var reachable = canReach && choice != MatchChoice.NEVER;
             var type = reachable ? visit(body) : visitUnreachable(body);
             if (!nonCompleting.contains(body)) {
-                bindingAlternatives = addBindingAlternative(bindingAlternatives, inferredBindingType(body, type));
+                bindingAlternatives = addBindingAlternative(bindingAlternatives, inferredBindingType(body, type, true), true);
                 if (reachable) {
                     results.add(type);
                     resultBodies.add(body);
@@ -2840,7 +2845,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             if (!reachable) nonCompleting.add(body);
             if (choice == MatchChoice.ALWAYS) canReach = false;
         }
-        var type = joinResults(owner, results, unreachableHints, resultBodies);
+        var type = joinResults(owner, results, unreachableHints);
         rememberInferredBindingType(owner, type, bindingAlternatives);
         inheritLegacyDynamic(owner, type, resultBodies);
         return type;
@@ -2848,54 +2853,59 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     private void rememberInferredBindingType(ParserRuleContext owner, ReLangType type, ReLangType alternatives) {
         if (alternatives == null || nonCompleting.contains(owner)) return;
-        var bindingType = unifyTypes(type, alternatives);
-        if (!bindingType.equals(type)) inferredBindingTypes.put(owner, bindingType);
+        if (!alternatives.equals(type)) bindingAlternativesBySource.put(owner, alternatives);
     }
 
-    private ReLangType addBindingAlternative(ReLangType inferred, ReLangType alternative) {
+    private ReLangType addBindingAlternative(ReLangType inferred, ReLangType alternative, boolean beforeProjection) {
         if (alternative instanceof ReLangType.UnionType union) {
-            for (var option : union.alternatives()) inferred = addBindingAlternative(inferred, option);
+            for (var option : union.alternatives()) inferred = addBindingAlternative(inferred, option, beforeProjection);
             return inferred;
         }
-        // A skipped opaque value cannot establish a trusted dynamic assignment slot.
-        if (hasUnknownValue(alternative)) return inferred;
+        // Keep partially known rows until projection. A skipped opaque leaf cannot
+        // open a dynamic slot, but it does not invalidate its known siblings.
+        if (hasUnknownValue(alternative) && !(beforeProjection && alternative instanceof ReLangType.ProductType)) {
+            return inferred;
+        }
         return inferred == null ? alternative : unifyTypes(inferred, alternative);
     }
 
-    private ReLangType inferredBindingType(ParserRuleContext source, ReLangType actual) {
+    private ReLangType inferredBindingType(ParserRuleContext source, ReLangType actual, boolean beforeProjection) {
         return switch (source) {
-            case ReLangParser.ExprParenContext group -> inferredBindingType(group.expr(), actual);
+            case ReLangParser.ExprParenContext group -> inferredBindingType(group.expr(), actual, beforeProjection);
             case ReLangParser.BlockContext block when !block.statement().isEmpty() ->
-                    inferredBindingType(block.statement().getLast(), actual);
-            case ReLangParser.StatementExprContext statement -> inferredBindingType(statement.expr(), actual);
+                    inferredBindingType(block.statement().getLast(), actual, beforeProjection);
+            case ReLangParser.StatementExprContext statement -> inferredBindingType(statement.expr(), actual, beforeProjection);
             case ReLangParser.MatchBodyContext body ->
-                    inferredBindingType(body.block() == null ? body.expr() : body.block(), actual);
+                    inferredBindingType(body.block() == null ? body.expr() : body.block(), actual, beforeProjection);
             case ReLangParser.ExprProductContext pair when actual instanceof ReLangType.ProductType product ->
                     TypeExpansionLimit.inferred(new ReLangType.ProductType(List.of(
-                            inferredBindingType(pair.left, product.components().getFirst()),
-                            inferredBindingType(pair.right, product.components().getLast()))));
+                            inferredBindingType(pair.left, product.components().getFirst(), beforeProjection),
+                            inferredBindingType(pair.right, product.components().getLast(), beforeProjection))));
             case ReLangParser.ExprListContext list when actual instanceof ReLangType.ListType type -> {
                 var element = type.element();
                 for (var item : list.expr()) {
                     if (nonCompleting.contains(item)) break;
                     var itemType = types.get(item);
-                    var alternative = inferredBindingType(item, itemType);
-                    if (!alternative.equals(itemType)) element = addBindingAlternative(element, alternative);
+                    var alternative = inferredBindingType(item, itemType, false);
+                    if (!alternative.equals(itemType)) element = addBindingAlternative(element, alternative, false);
                 }
                 yield element.equals(type.element()) ? actual : new ReLangType.ListType(element);
             }
-            default -> inferredBindingTypes.getOrDefault(source, actual);
+            default -> {
+                var alternatives = bindingAlternativesBySource.get(source);
+                yield alternatives == null ? actual : addBindingAlternative(actual, alternatives, beforeProjection);
+            }
         };
     }
 
     private ReLangType joinResults(ParserRuleContext owner, List<ReLangType> results,
-                                   List<ReLangType> unreachableHints, List<? extends ParserRuleContext> inputs) {
+                                   List<ReLangType> unreachableHints) {
         if (results.isEmpty()) {
             nonCompleting.add(owner);
             // Keep operand typing metadata for the compiler without treating dead branches as results.
             return unreachableHints.stream().reduce(this::unifyTypes).orElse(ReLangType.UnitType.INSTANCE);
         }
-        return contextualizeRows(results.stream().reduce(this::unifyTypes).orElseThrow(), inputs);
+        return results.stream().reduce(this::unifyTypes).orElseThrow();
     }
 
     @Override
