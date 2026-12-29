@@ -99,8 +99,8 @@ class EngineReplayTest {
     }
 
     @Test
-    void losingTimerCannotResolveAfterItsRelease() {
-        var script = Source.create("relang", "let a = timer(1s); let b = timer(2s); await (a or b); await pending();");
+    void ownerClosureReleasesTheLosingTimer() {
+        var script = Source.create("relang", "let a = timer(1s); let b = timer(2s); await (a or b); 42;");
         var waiting = applied(ManagedTransition.apply(script, "v1", null, START));
         var a = waiting.commands().getFirst().operationId();
         var b = waiting.commands().getLast().operationId();
@@ -112,13 +112,35 @@ class EngineReplayTest {
     }
 
     @Test
-    void aliasOfReleasedTimerObservesEffectiveCancellation() {
+    void aliasOfLosingTimerObservesItsOwnFiring() {
         var script = Source.create("relang", "let a = timer(1s); let b = timer(2s); await (a or b); await b;");
         var waiting = applied(ManagedTransition.apply(script, "v1", null, START));
         var a = waiting.commands().getFirst().operationId();
         var winner = new Envelope("job", "win", 1100, new TimerFired(a, 1100));
         var next = applied(ManagedTransition.apply(script, "v1", waiting.state(), winner));
-        assertEquals("ActionCanceled", next.state().getTerminalResult().getFailure().getTypeName());
+        assertEquals(List.of(), next.commands());
+        var b = waiting.commands().getLast().operationId();
+        assertEquals(b, next.state().getAwaitedHandleId());
+        var late = new Envelope("job", "late", 2100, new TimerFired(b, 2100));
+        var done = applied(ManagedTransition.apply(script, "v1", next.state(), late));
+        assertEquals(2100, done.state().getTerminalResult().getTimestampMillis());
         assertEquals(next, ManagedTransition.apply(script, "v1", waiting.state(), winner));
+    }
+
+    @Test
+    void losingJoinCannotWithdrawItsTimerThroughReceiveCancellation() {
+        var script = Source.create("relang", """
+                signal Go { n: Int }
+                let t = timer(2s);
+                let g = receive<Go>() and t;
+                await (g or resolved(1));
+                await t;
+                """);
+        var waiting = applied(ManagedTransition.apply(script, "v1", null, START));
+        var timer = assertInstanceOf(RegisterTimer.class, waiting.commands().getFirst());
+        assertEquals(timer.operationId(), waiting.state().getAwaitedHandleId());
+        var event = new Envelope("job", "due", 2100, new TimerFired(timer.operationId(), 2100));
+        var done = applied(ManagedTransition.apply(script, "v1", waiting.state(), event));
+        assertEquals(2100, done.state().getTerminalResult().getTimestampMillis());
     }
 }

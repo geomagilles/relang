@@ -104,6 +104,10 @@ public final class ManagedTransition {
             case SignalMatched match -> {
                 if (table.signals().stream().anyMatch(s -> s.id().equals(match.signalId())
                         && !s.consumedBy().isEmpty() && s.consumedBy().equals(match.operationId()))) yield null;
+                var awaited = state.getAwaitedHandleId();
+                if (awaited != null && !table.get(awaited).isPending()) {
+                    throw new IllegalStateException("Resume the ready continuation before matching another signal");
+                }
                 if (state.closed() || !match.equals(nextMatch(table)) || !table.matchSignal()) {
                     throw new IllegalArgumentException("Expected the first eligible signal and receive");
                 }

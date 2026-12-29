@@ -310,13 +310,15 @@ public class AwaitableTable implements Serializable {
                 var child = get(id);
                 if (!child.isPending() || child.cancellationRequested()) continue;
                 if (parents.get(id).stream().anyMatch(other -> stillNeeded(other, parent))) continue;
-                child.requestCancellation();
                 var kind = child.operation().kind();
-                if (kind == RECEIVE || kind == TIMER) {
+                // A timer stays live through composite propagation, including a failed
+                // join nested in a losing branch. Only owner closure releases it.
+                if (kind == TIMER) continue;
+                child.requestCancellation();
+                if (kind == RECEIVE) {
                     var time = now();
                     child.fail(ReLangFailure.create("ActionCanceled", executionId(), id, time, Map.of(
-                            "actionType", kind == TIMER ? "timer" : "receive",
-                            "actionName", kind == TIMER ? ReLangNone.SINGLETON : child.operation().name(),
+                            "actionType", "receive", "actionName", child.operation().name(),
                             "canceledAt", new ReLangTimestamp(time),
                             "reason", new ReLangRecord("CancellationReason", Map.of("code", "sibling")))));
                 }

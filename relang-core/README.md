@@ -117,8 +117,10 @@ names one event, the resulting snapshot and newly issued commands.
 worker transitions. Both entry points use [TransitionEngine](src/main/java/com/relang/nodes/TransitionEngine.java)
 to decide whether guest execution may advance. A resolution propagates through
 aliases and composite waits before the engine checks the awaited handle.
-The losing timer of a settled race is released. Its aliases observe
-`ActionCanceled` and the scheduler ignores later firings.
+A timer that loses an `or` race stays registered while the owner is live.
+An alias can await its own firing. Closure releases remaining local timers.
+When reconciliation blocks an otherwise ready wait, the engine accepts
+incoming signals and defers matching until the continuation runs or closes.
 A manual checkpoint needs Resume. Closed executions, host blockers and
 uncertain attempts prevent guest evaluation. A verified late reply can
 still update the operation ledger.

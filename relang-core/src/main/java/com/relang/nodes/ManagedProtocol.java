@@ -100,7 +100,8 @@ public final class ManagedProtocol {
                     && prior.values().stream().allMatch(h -> {
                         var next = handles.get(h.getId());
                         return next != null && h.getOperation().getAttemptsList().equals(next.getOperation().getAttemptsList())
-                                && (h.hasResult() == next.hasResult() || next.getCancellationRequested());
+                                && (h.hasResult() == next.hasResult() || next.getCancellationRequested()
+                                    || settledByChildren(h, next, after));
                     });
             case Cancel ignored -> unchanged ? canceled || after.hasTerminalResult() : canceled && !wasCanceled;
             case SetBlockers e -> after.getHeader().getHostBlockersList().equals(e.blockers())
@@ -141,6 +142,21 @@ public final class ManagedProtocol {
             case Invalidated e -> e.noEffect() && e.fenced()
                     && (unchanged || verdict(prior.get(e.operationId()), e.attemptId(), "UNKNOWN", ""))
                     && verdict(handles.get(e.operationId()), e.attemptId(), "INVALIDATED", e.evidence());
+        };
+    }
+
+    // A resumed expression may withdraw inputs shared with an older composite.
+    // The composite then settles by propagation without a new external completion.
+    private static boolean settledByChildren(AwaitableHandleProto prior, AwaitableHandleProto next,
+                                             ResumableStateProto after) {
+        if (prior.hasResult() || !next.hasResult()) return false;
+        var children = prior.getOperation().getChildrenList().stream().map(after::getAwaitablesOrThrow);
+        return switch (prior.getOperation().getKind()) {
+            case "OR" -> next.getResult().getFailure().getTypeName().equals("OrFailed")
+                    && children.allMatch(child -> child.getResult().hasFailure() || child.getResult().hasFailureMessage());
+            case "AND" -> next.getResult().getFailure().getTypeName().equals("AndFailed")
+                    && children.anyMatch(child -> child.getResult().hasFailure() || child.getResult().hasFailureMessage());
+            default -> false;
         };
     }
 

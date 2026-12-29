@@ -28,9 +28,8 @@ tests check all of the following.
   and checks that every clock read uses the event timestamp. It rejects
   malformed replies, a changed source, a non-head match and early firing.
 - Replaying a delayed timer reports the observed firing time while awakened
-  code sees emission time. A losing timer resolves as ActionCanceled,
-  including through an alias. The equal-deadline restart test now checks
-  this effective cancellation under §6.7. An unsent request with cancellation
+  code sees emission time. The initial candidate incorrectly canceled
+  losing timers. The review below supersedes that result. An unsent request with cancellation
   requested cannot dispatch but can time out while the owner is live.
 - ManagedProtocolTest checks byte-preserving confirmation redelivery in
   both orders of the queued scenario. Only 7 issues 700 and both yield 705.
@@ -53,3 +52,30 @@ pending. No new syntax, typing, lowering, persisted fields, tags or ABI.
 Current-build checkpoints only. Durable envelopes and publication keys
 belong to 063. The §8.1 clock discrepancy in RFC 008 still needs separate
 specification review.
+
+## 2026-12-29 — Review after 5c4c169
+
+`./gradlew --continue verifyNative` passed on 5c4c169 with GraalVM Community
+25.6.5.1, including 150 native cases, 13 compiled program tests, 15 bytecode
+tests, 21 interpreter tests, native compiler launches and byte-identical
+runner transitions. New core inputs require a new qualification.
+
+Nine failing cases in ManagedProtocolTest and EngineReplayTest reproduced
+the review findings. The [timer rule](../../../specs/v0.1/relang-timers-proposal.md)
+keeps the losing timer live after an `or` race. Its alias receives the real
+timestamp. Closing the owner still releases pending timers. The worker now
+resumes an earlier composite settled through withdrawn receives. It can
+accept signals while a ready wait is blocked on an unknown delivery but
+cannot match them before that continuation runs. Both codecs passed.
+The focused `:relang-core:test` run with StepProtocolTest, StepProgramTest,
+ManagedProtocolTest, EngineReplayTest, ManagedTransitionTest, DurableWorkerTest,
+WorkerLifecycleTest, DeterministicTableTest and TransitionEngineTest passed
+239 tests with no skips.
+
+Two more counterexamples extended coverage to a timer inside a losing
+join and matching after policy revalidation but before Resume. Both
+failed on the intermediate build. With the guards in place the same
+focused suites passed 240 cases using isolated core outputs. A clean
+invocation of `./gradlew --continue verifyFast` passed with 1,853 core
+tests and 150 JVM cases. No failures or skips. Digest of the 737 inputs
+`3e0b753710520ab55be1d68bcd1dcec09932ae440b003e8cd3e396c7e3aa1201`.

@@ -1040,8 +1040,7 @@ class DurableWorkerTest {
             assertEquals(children.get(index), table.get(id).operation().winner());
             var released = table.get(children.get(1 - index));
             assertTrue(released.cancellationRequested());
-            assertTrue(released.isFailed());
-            assertEquals("ActionCanceled", ((ReLangFailure) released.getResult()).getMessage());
+            assertTrue(released.isPending());
         }
     }
 
