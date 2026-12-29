@@ -96,10 +96,10 @@ class ScopeTest(unittest.TestCase):
             git("commit", "-qm", "Add documentation")
 
             output = root / "output"
-            def selected(event, ref, previous):
+            def selected(event, ref, previous, specification="false"):
                 output.write_text("")
                 subprocess.run([sys.executable, ci_scope.__file__], cwd=root, check=True, env={
-                    **os.environ, "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref, "BASE_SHA": previous,
+                    **os.environ, "SPECIFICATION_PR": specification, "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref, "BASE_SHA": previous,
                     "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(root / "summary"),
                 })
                 return output.read_text()
@@ -107,8 +107,9 @@ class ScopeTest(unittest.TestCase):
             expected = "tasks=verifyAll\n"
             self.assertEqual(selected("push", "refs/heads/specs", base), expected)
             self.assertEqual(selected("push", "refs/heads/specs", base_after_move), "tasks=\n")
+            guard = "check_history=true\n"
             merge_ref = "refs/pull/1/merge"
-            self.assertEqual(selected("pull_request", merge_ref, base), "tasks=verifyAll\n")
+            self.assertEqual(selected("pull_request", merge_ref, base), guard + expected)
 
             # The target gained a platform change after the PR branched off.
             topic = git("rev-parse", "HEAD")
@@ -121,9 +122,15 @@ class ScopeTest(unittest.TestCase):
             git("merge", "-q", "--no-ff", "-m", "Test merge", topic)
             for stale_base in [base, ""]:
                 with self.subTest(stale_base=stale_base):
-                    self.assertEqual(selected("pull_request", merge_ref, stale_base), "tasks=\n")
+                    self.assertEqual(selected("pull_request", merge_ref, stale_base), guard + "tasks=\n")
+
+            # Labeling a dedicated specification PR forces full checks even for a
+            # documentation-only diff. Removing the label restores the guard.
+            self.assertEqual(selected("pull_request", merge_ref, target, "true"), expected)
+            self.assertEqual(selected("pull_request", merge_ref, target), guard + "tasks=\n")
+            self.assertEqual(selected("push", "refs/tags/v1", "", "true"), "tasks=verifyRelease\n")
 
             # Reverse the parents so the platform change now belongs to the PR.
             git("checkout", "-q", "--detach", topic)
             git("merge", "-q", "--no-ff", "-m", "Platform PR", target)
-            self.assertEqual(selected("pull_request", merge_ref, target), "tasks=verifyAll\n")
+            self.assertEqual(selected("pull_request", merge_ref, target), guard + expected)

@@ -149,6 +149,11 @@ development records and Python audit tests. PRs also check `specs/` across
 the commit history and the merge diff. A newer PR run cancels the previous one.
 Language increments still require local `verifyAll` before merge.
 
+For an explicitly requested, separate canonical specification PR, a maintainer
+applies the `specification` label. This reruns CI with Ubuntu `verifyAll` and
+exempts only the development history guard. Removing the label reruns the
+guard. Keep development PRs unlabeled with respect to this exception.
+
 [CI selection](.github/scripts/ci_scope.py) adds Ubuntu `verifyAll` for builds,
 CI scripts and workflows, platform scripts, native bindings, packaging manifests,
 unknown top-level paths and unavailable comparisons. PRs compare the tested merge

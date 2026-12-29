@@ -63,13 +63,19 @@ def select(event: str, ref: str, base: str, native: bool = False) -> list[str]:
 
 
 if __name__ == "__main__":
-    selected = select(
-        os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"], os.getenv("BASE_SHA", ""),
+    event = os.environ["GITHUB_EVENT_NAME"]
+    specification = event == "pull_request" and os.getenv("SPECIFICATION_PR") == "true"
+    selected = ["verifyAll"] if specification else select(
+        event, os.environ["GITHUB_REF"], os.getenv("BASE_SHA", ""),
         native=os.getenv("VERIFY_NATIVE") == "true",
     )
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+        if event == "pull_request" and not specification:
+            print("check_history=true", file=output)
         print("tasks=" + " ".join(selected), file=output)
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as summary:
         print("### Verification\n\n- Repository structure and Python tests", file=summary)
+        if specification:
+            print("- Specification PR (development history guard exempted)", file=summary)
         for task in selected:
             print(f"- `{task}`", file=summary)
