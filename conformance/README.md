@@ -11,6 +11,10 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 | `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued), [minutes](primitives/minutes-separated) and [conversion recovery](durability/int-to-float) |
 | `./gradlew :relang-lsp:test testVSCodeHost` | Shared [type error](diagnostics/type), [minute overflow](diagnostics/minute-overflow) and live edits |
 
+The [closed family](types/sealed-variants) has a fieldless and a data-bearing member.
+[Restore the second member](durability/sealed-variants) after a timer and
+[retain its module identity](modules/sealed-variants) through an imported alias.
+
 The [constructor cases](types/constructor-calls) check field names, omitted values and loop bindings.
 [Two waits](durability/constructor-defaults) separate arguments from defaults.
 The [import case](modules/constructor-alias) calls a constructor under a local alias.

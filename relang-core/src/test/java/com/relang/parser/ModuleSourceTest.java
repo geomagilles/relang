@@ -19,6 +19,13 @@ class ModuleSourceTest {
     }
 
     @Test
+    void standaloneModuleChecksPrivateVariantsBeforeExportingAliases() {
+        var declarations = "private sealed type S = A private type A: S {} private type Internal = A ";
+        check(declarations + "fn local(): S = Internal()");
+        assertEquals("Alias", rejects("RL2020", declarations + "type Alias = Internal").sourceSnippet());
+    }
+
+    @Test
     void publicEntryCanUsePrivateMembersDeclaredLater() {
         var text = """
                 fn total(): Int = helper()
@@ -118,7 +125,7 @@ class ModuleSourceTest {
             rejects("RL2020", "type " + name + " { h: *Int }");
         }
         rejects("RL2020", "private signal Int { h: *Int }");
-        rejects("RL2020", "private sealed Int");
+        rejects("RL2020", "private sealed type Int = I private type I: Int {}");
         check("type Product { h: Int } fn read(p: Product) = p.h");
         ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang",
                 "type Int { h: Int } let x: Int = 1; Int(h: x)", "script.re").build());

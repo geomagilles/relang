@@ -71,6 +71,48 @@ final class TypeDiagnostics {
                 "Match the order and nesting of the product components.");
     }
 
+    static Spec privateFamilyAlias(String name, String target) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                "Public alias '" + name + "' exposes private sealed type or variant '" + target + "'",
+                "Make the alias private or expose the entire sealed family.");
+    }
+
+    static Spec invalidParent(String name, boolean known) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                known ? "Parent type '" + name + "' is not sealed" : "Unknown parent type '" + name + "'",
+                "Use a sealed type declared in this module or remove the parent.");
+    }
+
+    static Spec missingVariant(String name, String family) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                "Missing record declaration for variant '" + name + "' of sealed type '" + family + "'",
+                "Declare the record in this module or remove it from the list.");
+    }
+
+    static Spec signalVariant(String name, String family) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                "Signal '" + name + "' cannot be a variant of sealed type '" + family + "'",
+                "Declare a record with 'type' instead of 'signal'.");
+    }
+
+    static Spec wrongVariantParent(String name, String family) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                "Record '" + name + "' does not declare sealed type '" + family + "' as its parent",
+                "Correct the parent in the record declaration or remove the record from this list.");
+    }
+
+    static Spec variantVisibility(String name, String family) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                "Record '" + name + "' and sealed type '" + family + "' have different visibility",
+                "Make the entire family public or private.");
+    }
+
+    static Spec unlistedVariant(String name, String family) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                "Sealed type '" + family + "' does not list record '" + name + "'",
+                "Add the record to the list of variants or remove its parent.");
+    }
+
     static Spec duplicateDeclaration(String kind, String name) {
         return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, kind + " '" + name + "' is already defined",
                 "Choose a unique name for this declaration.");

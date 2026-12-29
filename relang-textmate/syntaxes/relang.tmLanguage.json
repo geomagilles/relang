@@ -113,11 +113,8 @@
           }
         },
         {
-          "match": "(sealed)\\s+([A-Z][a-zA-Z0-9_]*)",
-          "captures": {
-            "1": { "name": "keyword.declaration.type.relang" },
-            "2": { "name": "entity.name.type.relang" }
-          }
+          "name": "keyword.declaration.type.relang",
+          "match": "sealed\\b"
         }
       ]
     },

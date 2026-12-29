@@ -46,6 +46,7 @@ class ReLangLspSessionTest {
             assertEquals(1, caps.getAsJsonObject("textDocumentSync").get("change").getAsInt());
             assertTrue(caps.get("codeActionProvider").getAsBoolean());
             assertTrue(caps.get("hoverProvider").getAsBoolean());
+            assertTrue(caps.has("completionProvider"));
             send("initialized", null, Map.of());
             send("textDocument/didOpen", null, Map.of("textDocument",
                     Map.of("uri", URI, "version", 1, "languageId", "relang", "text", "let n = 1")));
@@ -245,6 +246,20 @@ class ReLangLspSessionTest {
             }
 
             checkConstructors();
+            var variants = Files.readString(Path.of("../relang-textmate/test/variants.re")).strip();
+            change(67, "sealed type Decision = Approved |");
+            assertTrue(diagnostics(67).getFirst().get("code").getAsString().startsWith("RL1"));
+            var repeated = "type Icon { value: String = \"😀\" } " + variants.replace("| Declined", "| Approved | Declined");
+            change(68, repeated);
+            var duplicateMember = diagnostics(68).getFirst();
+            assertEquals("RL2020", duplicateMember.get("code").getAsString());
+            assertEquals(range(0, repeated.indexOf("| Approved") + 2, 8), duplicateMember.get("range"));
+            assertTrue(actions(duplicateMember).isEmpty());
+            change(69, variants);
+            assertTrue(diagnostics(69).isEmpty());
+            assertEquals(java.util.List.of("Approved", "Declined"), completions(URI, 0, variants.indexOf("Approved(")));
+            assertEquals("let choice: Decision", hover(variants.indexOf("choice")).getAsJsonObject()
+                    .getAsJsonObject("contents").get("value").getAsString());
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -358,6 +373,21 @@ class ReLangLspSessionTest {
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", virtual)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertFalse(diagnostics(uri, 4).isEmpty());
+
+            var choices = Files.readString(fixture.resolve("choices.relang"));
+            Files.copy(fixture.resolve("decisions.relang"), root.resolve("decisions.relang"));
+            change(uri, 5, choices);
+            assertTrue(diagnostics(uri, 5).isEmpty());
+            int imported = choices.lines().toList().get(2).indexOf("Allow(");
+            int qualified = choices.lines().toList().get(3).indexOf("Declined(");
+            assertEquals(java.util.List.of("Allow"), completions(uri, 2, imported));
+            assertEquals(java.util.List.of("Approved", "Declined"), completions(uri, 3, qualified));
+            var original = definition(uri, 2, imported);
+            assertEquals(root.resolve("decisions.relang").toUri().toString(), original.get("uri").getAsString());
+            assertEquals(range(1, 5, 8), original.get("range"));
+            change(uri, 6, choices.replace("D.Declined(reason: \"no\")", "D.De"));
+            assertFalse(diagnostics(uri, 6).isEmpty());
+            assertEquals(java.util.List.of("Declined"), completions(uri, 3, qualified + 2));
             send("shutdown", 3, Map.of());
             assertTrue(receive().get("result").isJsonNull());
             send("exit", null, Map.of());
@@ -367,6 +397,17 @@ class ReLangLspSessionTest {
 
     private void open(String uri, String source) throws IOException {
         send("textDocument/didOpen", null, Map.of("textDocument", Map.of("uri", uri, "version", 1, "text", source)));
+    }
+
+    private java.util.List<String> completions(String uri, int line, int column) throws IOException {
+        send("textDocument/completion", 10, Map.of("textDocument", Map.of("uri", uri),
+                "position", Map.of("line", line, "character", column)));
+        var items = receive().getAsJsonArray("result");
+        return items.asList().stream().map(item -> {
+            var choice = item.getAsJsonObject();
+            assertEquals(4, choice.get("kind").getAsInt());
+            return choice.get("label").getAsString();
+        }).toList();
     }
 
     private JsonObject definition(String uri, int line, int column) throws IOException {

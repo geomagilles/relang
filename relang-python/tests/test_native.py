@@ -82,6 +82,22 @@ class NativeTests(unittest.TestCase):
         self.addCleanup(self.native.close)
         self.module = self.native.load((self.fixtures / "queued.rbc").read_bytes())
 
+    def test_sealed_result_keeps_its_member_tag_after_reopen(self):
+        source = """sealed type Status = Pending | Paid
+                    type Pending: Status {}
+                    type Paid: Status { id: Int }
+                    let receipt: Status = Paid(42);
+                    receipt"""
+        with TemporaryDirectory() as directory:
+            config = dict(source=source, bindings="v1", path=str(Path(directory) / "receipt"))
+            for op in ("start", "status"):
+                runner = self.native.runner_open(config)
+                try:
+                    result = self.native.runner_call(runner, {"op": op})["result"]
+                    self.assertEqual(values.Record("Paid", {"id": 42}), values.decode(base64.b64decode(result)))
+                finally:
+                    self.native.runner_close(runner)
+
     def test_native_product_reply_preserves_grouping_across_reopen(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)

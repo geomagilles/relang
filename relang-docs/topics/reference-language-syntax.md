@@ -680,9 +680,27 @@ Keep braces for declarations and bindings. `Order { id: 42 }` is invalid.
 `Order { id }` in expression position supplies a trailing lambda, which a
 constructor cannot accept.
 
-A `sealed` declaration names a family. A declaration such as `type Paid: Status { id: Int }`
-belongs to the previously declared `sealed Status` family. Use `signal` to declare
-a signal record for the worker.
+A sealed family lists every record that can be used as a value of that type.
+Declare each member once in the same module, with the same visibility as the family.
+Other modules can import public members and call their constructors. They cannot
+add new members. Construct a member such as `Pending()` or `Paid(42)`. The family
+itself has no constructor.
+
+When you re-export a family or one of its members, expose the family and every
+member together. Exporting the whole module under a namespace also works.
+A type alias is public by default and counts as a re-export of its target.
+For a local shortcut after importing `Paid`, write `private type Receipt = Paid`.
+
+```relang
+sealed type Status = Pending | Paid
+type Pending: Status {}
+type Paid: Status { id: Int }
+let payment: Status = Paid(42);
+payment
+// Result: Paid { id: 42 }
+```
+
+Use `signal` to declare a signal record for the worker.
 
 ```relang
 type Order { id: Int, quantity: Int = 1, note: String? }

@@ -229,7 +229,7 @@ class DurableWorkerTest {
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void acceptsDeclaredVariantsAndBuiltinSignalValues(String format) throws Exception {
         var code = """
-                sealed R
+                sealed type R = Ok
                 type Ok : R { n: Int }
                 type Other { n: Int }
                 signal Reply { r: R, error: Failure?, amount: Float, done: Unit, missing: None }

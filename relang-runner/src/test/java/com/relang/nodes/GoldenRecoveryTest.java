@@ -150,6 +150,33 @@ class GoldenRecoveryTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresConcreteTagsThroughSealedBindingsInAFreshProcess(String format) throws Exception {
+        Files.writeString(temp.resolve("worker.re"), """
+                sealed type S = A | B
+                type A : S {}
+                type B : S { n: Int }
+                let empty: S = A();
+                let saved: S = B(42);
+                await request("echo", 1, 1, 1h);
+                (empty & saved)
+                """);
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var before = store.read().state();
+        var id = before.getAwaitedHandleId();
+        var a = new ReLangRecord("A", java.util.Map.of());
+        var b = new ReLangRecord("B", java.util.Map.of("n", 42L));
+        var locals = before.peekFrame().getLocals();
+        assertEquals(a, locals.get("empty"));
+        assertEquals(b, locals.get("saved"));
+        run(EchoProcess.class, temp, format, id, 0);
+        assertEquals(ReLangProduct.combine(a, b), store.read().state().terminalResult());
+        for (var trace : List.of("sends", "effects", "acks")) {
+            assertEquals(List.of(id), Files.readAllLines(temp.resolve(trace)));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void restoresRecordFieldNamesAndOmittedDefaultsAcrossReplies(String format) throws Exception {
         Files.writeString(temp.resolve("worker.re"), """
                 type Line { price: Int, quantity: Int, total: Int = load(price * quantity), note: String? }

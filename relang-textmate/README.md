@@ -73,7 +73,11 @@ dollar signs literal.
 | Pattern | Scope |
 |---------|-------|
 | `type Name` | type name → `entity.name.type.relang` |
-| `sealed Name` | type name → `entity.name.type.relang` |
+| `sealed type Decision = Approved \| Declined` | `sealed` and `type` → `keyword.declaration.type.relang`, `Decision` → `entity.name.type.relang` |
+
+In the [closed family example](test/variants.re), each member has its own
+`type` declaration. `Approved()` uses the ordinary call scope. The language
+server checks the membership and visibility of each variant.
 
 ### Identifiers
 

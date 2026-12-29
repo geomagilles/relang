@@ -54,3 +54,6 @@ checks. The LSP and VS Code tests use the original emoji.
 The plugin has no built-in LSP client. A separate client such as LSP4IJ requires
 manual configuration for `.re` and `.relang` files and the [ReLang TCP server](../relang-lsp/README.md)
 at `127.0.0.1:8123`. The plugin tests cover local editor features only.
+The [variant fixture](../relang-textmate/test/variants.re) checks highlighting
+of `sealed type`, the family name, the separator and a constructor call.
+Variant completion requires a configured language client.

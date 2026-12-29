@@ -1,0 +1,7 @@
+import Status from payments
+import Paid as Receipt from payments
+fn main(): Status {
+    let saved: Status = Receipt(42);
+    await timer(0ms);
+    return saved
+}

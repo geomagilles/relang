@@ -81,7 +81,13 @@ Connecting an external LSP client there requires separate setup.
   over `x` in `let Point { x }` or `y` in `for Point { y }` to see the
   declared field type. In a module, Go to Definition on a constructor
   follows its import alias to the type declaration.
-- Completion and document symbols are unavailable. Definition requests use
+- Completion suggests visible sealed variant constructors by prefix, including
+  transparent aliases. In [choices.relang](../relang-textmate/test/modules/choices.relang),
+  request completion at `Al` to see `Allow` or after `D.` to see `Approved` and
+  `Declined`. Supply the constructor arguments yourself. Partial identifiers
+  work when the surrounding declarations and imports resolve and the rest of
+  the file parses.
+- Document symbols are unavailable. Definition requests use
   module bindings. They do not resolve local variables or script references.
 
 ## Testing the LSP

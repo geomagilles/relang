@@ -248,6 +248,22 @@ exports.run = async () => {
         const text = await executionHover(doc.getText().indexOf('{ ' + name + ' }') + 2);
         assert.ok(text.some(value => value.includes(expected)), JSON.stringify(text));
     }
+    await replace('sealed type Decision = Approved |');
+    await expectDiagnostics(/^RL1/);
+    const variants = syntaxFixture('variants.re');
+    const repeatedMember = 'type Icon { value: String = "😀" } ' + variants.replace('| Declined', '| Approved | Declined');
+    await replace(repeatedMember);
+    const repeatedAt = repeatedMember.indexOf('| Approved') + 2;
+    const duplicateMember = await expectDiagnostics(/^RL2020$/, new vscode.Range(0, repeatedAt, 0, repeatedAt + 8));
+    assert.ok(!(await actionsAt(duplicateMember)).some(action => action.edit || action.isPreferred));
+    await checkScopes('variants.re', {
+        'keyword.declaration.type': ['sealed', 'type', 'type', 'type'],
+        'entity.name.type': ['Decision', 'Approved', 'Declined'],
+        'keyword.operator.union': ['|'],
+        'meta.function.call.relang entity.name.function.call': ['Approved'],
+    });
+    const choice = await executionHover(variants.indexOf('choice'));
+    assert.ok(choice.some(value => value.includes('let choice: Decision')), JSON.stringify(choice));
     await checkScopes('bindings.re', {'keyword.declaration': ['let', 'var']});
     const bindings = 'let smile = "😀"; ' + doc.getText();
     const keyword = bindings.indexOf('var');
@@ -355,6 +371,28 @@ exports.run = async () => {
         editor = await vscode.window.showTextDocument(doc);
         assert.equal(doc.languageId, 'relang');
     }
+    await switchFile('choices.relang');
+    const choices = doc.getText();
+    async function constructorsAt(offset) {
+        const list = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider',
+            doc.uri, doc.positionAt(offset));
+        return list.items.filter(item => item.kind === vscode.CompletionItemKind.Constructor)
+            .map(item => typeof item.label === 'string' ? item.label : item.label.label).sort();
+    }
+    const allow = choices.indexOf('Allow(');
+    const decisions = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', doc.uri, doc.positionAt(allow));
+    assert.equal(decisions.length, 1);
+    assert.equal((decisions[0].uri ?? decisions[0].targetUri).toString(),
+        vscode.Uri.joinPath(root, 'decisions.relang').toString());
+    assert.deepEqual(await constructorsAt(allow), ['Allow']);
+    const declined = choices.indexOf('Declined(');
+    assert.deepEqual(await constructorsAt(declined), ['Approved', 'Declined']);
+    await replace(choices.replace('D.Declined(reason: "no")', 'D.De'));
+    await expectDiagnostics(/^RL2/);
+    assert.deepEqual(await constructorsAt(declined + 2), ['Declined']);
+    await replace(choices);
+    await expectDiagnostics(null);
+    await doc.save();
     await switchFile('orders.relang');
     const moduleSource = doc.getText();
     const tokens = await vscode.commands.executeCommand('_workbench.captureSyntaxTokens', doc.uri);

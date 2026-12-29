@@ -76,7 +76,11 @@ final class ReLangDiagnosticsEngine {
     }
 
     // Merged code-point positions must first be projected to a file, then converted using that file's text.
-    record Graph(String module, Map<String, Buffer> files, ModuleLinker.Locations locations, CheckedSource checked) {
+    record Graph(String module, Map<String, Buffer> files, ModuleLinker.Locations locations, ModuleLinker.Linked linked) {
+        CheckedSource checked() {
+            return linked == null ? null : linked.checked();
+        }
+
         boolean local(SourceRange range) {
             return module.equals(locations.at(range).module());
         }
@@ -96,12 +100,16 @@ final class ReLangDiagnosticsEngine {
             return target == null ? null : location(target);
         }
 
-        boolean validates(String corrected) {
+        Map<String, String> sourcesWith(String corrected) {
             var sources = new HashMap<String, String>();
             files.forEach((name, file) -> sources.put(name, file.text()));
             sources.put(module, corrected);
+            return sources;
+        }
+
+        boolean validates(String corrected) {
             try {
-                ModuleLinker.link(module, sources, List.of());
+                ModuleLinker.link(module, sourcesWith(corrected), List.of());
                 return true;
             } catch (IllegalArgumentException | ReLangSyntaxException | ReLangTypeCheckException failed) {
                 return false;
@@ -136,7 +144,7 @@ final class ReLangDiagnosticsEngine {
         });
         try {
             var linked = ModuleLinker.link(module, bundle.sources(), List.of());
-            var graph = new Graph(module, files, linked.locations(), linked.checked());
+            var graph = new Graph(module, files, linked.locations(), linked);
             return new Analysis(source, linked.checked().warnings(), graph);
         } catch (ModuleLinker.LinkException failure) {
             var graph = new Graph(module, files, failure.locations(), null);

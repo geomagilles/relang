@@ -3,10 +3,9 @@ package com.relang.bytecode;
 import com.oracle.truffle.api.source.SourceSection;
 import com.relang.bytecode.BytecodePlan.Slot;
 import com.relang.diagnostics.DiagnosticCodes;
-import com.relang.parser.CheckedSource;
 import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeCheckException;
-import com.relang.parser.ReLangTypeChecker;
+import com.relang.parser.ReLangTypeChecker.DeclarationKind;
 import com.relang.parser.ReLangTypeChecker.UserTypeInfo;
 import com.relang.parser.TypeError;
 
@@ -19,12 +18,12 @@ import java.util.Set;
 final class StepValidator {
     private final Map<String, UserTypeInfo> declarations;
 
-    private StepValidator(CheckedSource checked) {
-        declarations = new ReLangTypeChecker().collectTypes(checked.tree());
+    private StepValidator(BytecodePlan plan) {
+        declarations = plan.declarations();
     }
 
-    static void validate(CheckedSource checked, BytecodePlan plan) {
-        var validator = new StepValidator(checked);
+    static void validate(BytecodePlan plan) {
+        var validator = new StepValidator(plan);
         for (var function : plan.functions()) {
             // Loop bodies are nested inside Repeat operations.
             var ops = BytecodePlan.operations(function.body()).toList();
@@ -87,9 +86,16 @@ final class StepValidator {
             case ReLangType.ListType list -> holdsAwaitable(list.element(), visited);
             case ReLangType.ProductType product -> product.components().stream().anyMatch(t -> holdsAwaitable(t, visited));
             case ReLangType.UnionType union -> union.alternatives().stream().anyMatch(t -> holdsAwaitable(t, visited));
-            // A recursive record adds nothing on its second visit.
-            case ReLangType.UserType user -> visited.add(user.name()) && declarations.containsKey(user.name())
-                    && declarations.get(user.name()).fields().values().stream().anyMatch(t -> holdsAwaitable(t, visited));
+            case ReLangType.UserType user -> {
+                var info = declarations.get(user.name());
+                if (info == null || !visited.add(user.name())) yield false;
+                // The selected variant can change after resume. Check the entire declared group.
+                if (info.kind() == DeclarationKind.SEALED) {
+                    yield declarations.values().stream().filter(v -> user.name().equals(v.sealedParent()))
+                            .anyMatch(v -> holdsAwaitable(new ReLangType.UserType(v.name()), visited));
+                }
+                yield info.fields().values().stream().anyMatch(t -> holdsAwaitable(t, visited));
+            }
             default -> false;
         };
     }
