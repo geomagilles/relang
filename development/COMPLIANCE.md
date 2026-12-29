@@ -5,6 +5,7 @@
 The [inventory](LANGUAGE.md) defines the scope of each behavior. See the [000 verification
 record](versions/000-baseline/verification.md) for the revision, commands and observed failures.
 The [001 verification record](versions/001-duration-minutes/verification.md) adds duration evidence.
+The [013 verification record](versions/013-integer-panic/verification.md) covers exact integers, quota handling and panic recovery.
 Each cell describes the examples exercised at that boundary.
 
 - PASS means the corresponding checks exercised the behavior. PARTIAL means a subset has evidence.

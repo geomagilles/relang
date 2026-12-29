@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### 2026-12-29 — 013 Exact integers and terminal panic
+
+- Compute signed integers exactly within the selected resource profile. Convert
+  Int to Float explicitly for mixed arithmetic. Time stays in signed 64-bit milliseconds.
+- Commit a single located panic for evaluated integer division or remainder by zero,
+  time division by zero and time overflow. Stop new sends while retaining provider evidence.
+- Check numeric inputs, integer magnitude and checkpoint size. Retain oversized
+  receipts and replay the original event after a sufficient profile increase.
+- Rebuild modules and use matching SDK and native ABI 2 artifacts. See
+  [formats and recovery checks](versions/013-integer-panic/verification.md).
+
 ### 2026-12-29 — 065 Python SDK
 
 - Build one platform wheel with the production library. Use `relang.core`

@@ -110,3 +110,37 @@ operation until replay. Independent dispatch remains eligible.
   `./gradlew --continue :relang-runner:test --tests '*.WorkerJournalReviewTest' --tests '*.WorkerQuotaTest'`
   passed 88 tests without skips. Independent follow-up review cleared the retry race.
   Full standard and native checks await review. Native qualification also awaits CI.
+
+## 2026-12-29 · Final candidate f651d49
+
+Tested `f651d4923841038ae368be6db16437691a9c692b` on macOS arm64 with the Gradle wrapper,
+JDK 21 and GraalVM Community 25.6.5.1+2.1. The 813 input paths outside development and specs
+had identical SHA-256 digest `0242d7a4f8ab9215f34382b27b136bef1ce18f9e7225bd1c22f871e60e881cb1`
+before and after qualification. CI and signed review of the implementation passed on
+[PR 71](https://github.com/geomagilles/relang/pull/71). The evidence commit changes only development records.
+
+- `./gradlew --continue verifyAll` passed in 7m31s. 38 tasks ran and 55 reused outputs.
+  2,343 JUnit tests passed with no skips (1,683 core, 504 runner, 18 compiler, 48 LSP,
+  74 docs, 16 IntelliJ). All 155 JVM cases and 40 fast Python tests passed.
+  TextMate, unpacked and freshly installed VSIX host checks, IntelliJ packaging, examples,
+  Writerside webHelpRL2-all.zip and 30 inspections passed. The conditional Kotlin configuration
+  and three searchable-options tasks were skipped. Unrelated MCP discovery, XDG runtime
+  and Gradle deprecation warnings did not fail the hosts.
+- `./gradlew --continue --parallel --max-workers=4 :relang-native:runnerTest verifyNative`
+  passed in 8m41s. 24 tasks ran and 35 reused outputs. All 50 native JUnit tests
+  passed without skips (22 interpreter, 15 runner bytecode, 13 compiled programs).
+  The native compiler and standalone fixtures, all 155 native cases, external JVM host,
+  managed C client and 71 installed Python wheel tests passed. Both queued orders
+  returned 705 with three unique command keys.
+- [007](../../decisions/007-arbitrary-integer-snapshots.md) and
+  [010](../../decisions/010-panic-record.md) recovery checks passed. Both worker codecs,
+  the compiled reference host and the managed native API cover interrupted commits.
+  Reopening a panic preserves its identity and location, fences unsent work and permits
+  independent reconciliation. CheckManifest exits before and after panic commit and
+  verifies recovery and a second reopen. CheckJournal covers late evidence after quarantine
+  and the framed reply boundary. Incompatible code, invalid stored values and a tampered
+  runtime pin fail closed. Restore the exact build and matching store together.
+- Legacy upgrade testing and release publication do not apply. This qualifies the local
+  platform only. Safe reclamation of old manifests and blobs remains assigned to 060.
+  Canonical contract edits require a separate specification PR. The specification fingerprint
+  remained unchanged. Earlier intermediate failures and pending checks above are superseded.

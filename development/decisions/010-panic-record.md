@@ -1,6 +1,6 @@
 # 010 — Terminal panic and retained host diagnostics
 
-**2026-12-29 · Conditionally approved by the maintainer for 013, subject to passing crash recovery tests**
+**2026-12-29 · Accepted for 013 after the [required crash recovery tests](../versions/013-integer-panic/verification.md) passed**
 
 Follow v0.1 [§§3.2–3.6, 4.1, 6.7 and 9.1–9.4 at 3195b86](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#36-panic), [the snapshot policy](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md) and [007](007-arbitrary-integer-snapshots.md).
 Amend [contract 08](../../specs/v0.1/contracts/08-snapshot-v1.md) and [contract 10](../../specs/v0.1/contracts/10-runtime-compatibility.md) for the exact-integer line only. Keep the module /7, worker 3, step snapshot 4, ReLang-host/1, runner /5 and ABI 2 allocations from 007. Checked at 065 commit `a98a20f`. Current worker 2, step snapshot 3, module /6, runner /4 and both version 1 APIs precede these allocations. LocalValue ends at 16, StepState at 11 and SnapshotHeader at 15. Reserve the profile fields in 007 first.
