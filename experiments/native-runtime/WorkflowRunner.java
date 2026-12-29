@@ -361,7 +361,7 @@ public final class WorkflowRunner implements AutoCloseable {
         var reasons = new java.util.ArrayList<>(state.getBlockersList());
         var checkpoint = state.getCheckpoint();
         var waits = checkpoint.hasAwaitedHandleId() ? List.of(checkpoint.getAwaitedHandleId()) : List.<String>of();
-        if (state.hasCheckpoint()) reasons.add(waits.isEmpty() ? "Checkpoint" : "Wait");
+        if (state.hasCheckpoint()) reasons.add("Wait");
         var status = switch (state.getPositionCase()) {
             case CANCELED -> "Canceled";
             case RESULT -> state.getResult().hasFailure() || state.getResult().hasFailureMessage() ? "Failed" : "Completed";

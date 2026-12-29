@@ -56,7 +56,7 @@ public final class StepProgram {
     public static final int MAX_REQUEST_BYTES = 2 * MAX_STATE_BYTES;
     private static final List<String> HOST_BLOCKERS = List.of("ResourceLimit", "InvalidPolicy");
 
-    // Dispatch, pending and resolved handles all use local operations in the step protocol.
+    // Dispatch handles use local operations in the step protocol.
     private static final OperationProto LOCAL = OperationProto.newBuilder().setKind("LOCAL").build();
     private final ModuleFile module;
 
@@ -345,6 +345,7 @@ public final class StepProgram {
         var canceling = TransitionEngine.cancelExternal(state.hasCanceled(), state.getResult());
         var operations = new HashMap<String, StepOperation>();
         var orders = new HashSet<Long>();
+        // Guest failures also allocate IDs, so command ordinals can have gaps.
         long previous = -1;
         long pending = 0;
         for (var operation : state.getOperationsList()) {
@@ -374,18 +375,13 @@ public final class StepProgram {
                 throw new IllegalArgumentException("Invalid operation resolution");
             }
         }
-        if (state.getResolutionCount() < 0 || state.getResolutionCount() > state.getNextOperation() - pending) {
+        if (state.getResolutionCount() != operations.size() - pending) {
             throw new IllegalArgumentException("Invalid resolution count");
         }
         for (var handle : live.values()) {
             var operation = operations.get(handle.getId());
             var order = handle.getResolutionOrder();
-            if (operation == null) {
-                // A local resolved() value is never an external completion target.
-                if (order <= 0 || order > state.getResolutionCount() || !orders.add(order)) {
-                    throw new IllegalArgumentException("Invalid local resolution");
-                }
-            } else if (handle.getCreatedAt() != operation.getCreatedAt() || order != operation.getResolutionOrder()
+            if (operation == null || handle.getCreatedAt() != operation.getCreatedAt() || order != operation.getResolutionOrder()
                     || handle.getStatus().equals("FAILED") != operation.getFailed()
                     || handle.hasResult() && !operation.getReplyDigest().equals(replyDigest(handle.getResult()))) {
                 throw new IllegalArgumentException("Operation does not match live handle");
@@ -574,12 +570,6 @@ public final class StepProgram {
                     .setArgument(external(StateValueCodec.toProto(argument), PROGRAM_FAILED));
             operations.add(StepOperation.newBuilder().setCommand(command).setOrdinal(ordinal)
                     .setCreatedAt(handle.getCreatedAt()).build());
-            return handle;
-        }
-
-        AwaitableHandle resolved(Object value) {
-            var handle = handles.pending();
-            TransitionEngine.resolve(handle, value);
             return handle;
         }
     }

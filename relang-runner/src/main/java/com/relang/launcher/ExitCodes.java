@@ -13,6 +13,6 @@ public final class ExitCodes {
     /** Runtime or parse error. */
     public static final int ERROR = 1;
 
-    /** Suspended at checkpoint (temporary failure, state saved). */
+    /** Execution suspended. Saving requires --state-out. */
     public static final int SUSPENDED = 75;
 }

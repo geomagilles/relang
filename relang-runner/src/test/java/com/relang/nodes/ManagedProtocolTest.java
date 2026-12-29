@@ -230,8 +230,8 @@ class ManagedProtocolTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
-    void correlatesFiringsInvalidationsAndLocalCompletions(String format) throws Exception {
-        var host = worker("await timer(1s); request(\"send\", 7, 2, 10s); await pending(); 42;",
+    void correlatesFiringsInvalidationsAndProviderCompletions(String format) throws Exception {
+        var host = worker("await timer(1s); await request(\"send\", 7, 2, 10s); 42;",
                 new CheckpointStore(temp.resolve("state"), format));
         var waiting = snapshot(host.run(null));
         var timer = waiting.getAwaitedHandleId();
@@ -251,9 +251,10 @@ class ManagedProtocolTest {
         var invalidated = snapshot(host.invalidate(request, proof));
         var event = new Invalidated(request, proof.attemptId(), proof.evidence(), true, true);
         assertEquals(new Applied<>(invalidated, List.of()), project(intent, event, invalidated));
-        var local = invalidated.getAwaitedHandleId();
-        var done = snapshot(host.resolve(local, 3L));
-        assertEquals(new Applied<>(done, List.of()), project(invalidated, new Completion(local, toProto(3L)), done));
+        var retry = interrupted(host, request);
+        var attempt = attempt(retry, request);
+        var done = snapshot(host.confirm(request, attempt, 3L, "receipt"));
+        assertEquals(new Applied<>(done, List.of()), project(retry, new Confirmed(request, attempt, toProto(3L), "receipt"), done));
         assertEquals(toProto(42L), done.getTerminalResult());
     }
 
@@ -352,9 +353,8 @@ class ManagedProtocolTest {
         for (boolean guestError : List.of(false, true)) {
             var code = """
                     request("a", 7, 2, 10s);
-                    await pending();
-                    request("c", 9, 1, 10s);
-                    """ + (guestError ? "let zero = 0; 1 / zero;" : "await pending();");
+                    await timer(0ms);
+                    """ + (guestError ? "request(\"c\", 9, 1, 10s); let zero = 0; 1 / zero;" : "await request(\"c\", 9, 1, 10s);");
             var store = new CheckpointStore(temp.resolve("state-" + guestError), format);
             var host = worker(code, store);
             var root = host.run(null).state();
@@ -366,7 +366,7 @@ class ManagedProtocolTest {
             var raced = new AtomicReference<ResumableStateProto>();
             var sender = new DurableWorker(store, Source.create("relang", code), "v1", time::get, boundary -> {
                 if (boundary == DurableWorker.Boundary.BEFORE_DISPATCH) {
-                    raced.set(assertDoesNotThrow(() -> snapshot(host.resolve(local, 3L))));
+                    raced.set(assertDoesNotThrow(() -> snapshot(host.fireTimer(local))));
                 }
             });
             var error = assertThrows(RuntimeException.class, () -> sender.dispatch(id, req -> fail("stale send")));
@@ -443,13 +443,19 @@ class ManagedProtocolTest {
                     let b = %s;
                     let g = a or b;
                     let k = g and timer(9s);
-                    checkpoint;
-                    await (g or resolved(1));
+                    let ready = timer(0ms);
+                    await ready;
+                    await (g or ready);
                     42;
                     """.formatted(child, child);
             var store = new CheckpointStore(Files.createTempDirectory(temp, "resume").resolve("state"), format);
-            var prior = worker(code, store).run(null);
-            var done = worker(code, store).run(prior);
+            var host = worker(code, store);
+            var initial = host.run(null);
+            var id = initial.revision().executionId();
+            host.suspend(id, DurableWorker.HostBlocker.InvalidPolicy);
+            host.fireTimers();
+            var prior = host.revalidatePolicy(id);
+            var done = worker(code, store).resume(id);
             assertEquals(42L, worker(code, store).load().state().terminalResult());
             assertInstanceOf(Applied.class, project(snapshot(prior), new Resume(), snapshot(done)));
             if (child.startsWith("receive")) {

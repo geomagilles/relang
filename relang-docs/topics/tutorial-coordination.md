@@ -1,14 +1,15 @@
 # Combine two handles
 
-Use the [file launcher](howto-run-programs.md) to compare a join with a race.
+Use a [worker](tutorial-awaitables.md) that sends each `echo` request in creation
+order and returns its argument. Both waits begin with two requests.
 
 ## Wait for both results
 
 ```relang
-let price = resolved(21);
-let count = resolved(2);
+let price = request("echo", 21, 1, 5s);
+let count = request("echo", 2, 1, 5s);
 await (price and count)
-// Result: (21 & 2)
+// After 2 resumes: (21 & 2)
 ```
 
 On success, `and` returns a product in operand order. If a child fails, the join
@@ -18,13 +19,13 @@ already dispatched for other children.
 ## Take the first success
 
 ```relang
-let primary = resolved(21);
-let backup = resolved(22);
+let primary = request("echo", 21, 1, 5s);
+let backup = request("echo", 22, 1, 5s);
 await (primary or backup)
-// Result: 21
+// After resume: 21
 ```
 
-The primary result was already available before the backup. A failure in one arm
+The primary reply arrives first. A failure in one arm
 leaves the others eligible. If all children fail, the race produces `OrFailed`.
 In the durable worker, the winning outcome follows the recorded resolution order.
 A cancellation request cannot undo an effect.

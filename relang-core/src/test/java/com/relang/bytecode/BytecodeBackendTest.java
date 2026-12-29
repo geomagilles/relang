@@ -20,16 +20,20 @@ class BytecodeBackendTest {
                 var result: Int | String = 0;
                 for i in 0..1 {
                     while true {
-                        let value: Int | String = await resolved("dynamic");
+                        let value: Int | String = await request("echo", "dynamic", 1, 5s);
                         result = value;
                         break;
                     }
-                    checkpoint;
+                    await request("gate", 1, 1, 5s);
                 }
                 result;
                 """);
         try (var context = context()) {
+            SuspendedResult input = context.eval(source).asHostObject();
+            resolve(input, "dynamic");
+            context.getPolyglotBindings().putMember("resumeState", input);
             SuspendedResult suspended = context.eval(source).asHostObject();
+            resolve(suspended, 1L);
             context.getPolyglotBindings().putMember("resumeState", suspended);
             assertEquals("dynamic", context.eval(source).asString());
         }
@@ -60,11 +64,12 @@ class BytecodeBackendTest {
                 let value = if true { let n = 1; n } else { let n = 2; n };
                 var x = 0;
                 let other = if true { x = 3; x } else { x = 4; x };
-                checkpoint;
+                await request("gate", 1, 1, 5s);
                 value + other;
                 """);
         try (var context = context()) {
             SuspendedResult suspended = context.eval(source).asHostObject();
+            resolve(suspended, 1L);
             context.getPolyglotBindings().putMember("resumeState", suspended);
             assertEquals(4L, context.eval(source).asLong());
         }
@@ -72,12 +77,36 @@ class BytecodeBackendTest {
 
     @Test
     void dispatchesUnknownLogicalOperandsAtRuntime() {
-        try (var context = context()) {
-            var handle = "let h = await resolved(resolved(1)); ";
-            assertEquals("(1 & 2)", context.eval("relang", handle + "await (h and resolved(2));").toString());
-            assertEquals(1L, context.eval("relang", handle + "await (h or resolved(2));").asLong());
-            assertFalse(context.eval("relang", "await resolved(false) and await pending();").asBoolean());
-            assertTrue(context.eval("relang", "await resolved(true) or await pending();").asBoolean());
+        var code = """
+                var h = await request("input", 1, 1, 5s);
+                h = request("first", 1, 1, 5s);
+                let other = request("second", 2, 1, 5s);
+                await (h %s other)
+                """;
+        for (var op : List.of("and", "or")) {
+            try (var context = context()) {
+                var source = Source.create("relang", code.formatted(op));
+                SuspendedResult input = context.eval(source).asHostObject();
+                resolve(input, 1L);
+                context.getPolyglotBindings().putMember("resumeState", input);
+                SuspendedResult wait = context.eval(source).asHostObject();
+                var table = wait.state().getAwaitableTable();
+                var children = table.get(wait.state().getAwaitedHandleId()).operation().children();
+                table.get(children.getFirst()).resolve(1L);
+                if (op.equals("and")) table.get(children.getLast()).resolve(2L);
+                context.getPolyglotBindings().putMember("resumeState", wait);
+                assertEquals(op.equals("and") ? "(1 & 2)" : "1", context.eval(source).toString());
+            }
+        }
+        for (var value : List.of(false, true)) {
+            try (var context = context()) {
+                var source = Source.create("relang", "await request(\"flag\", 1, 1, 5s) "
+                        + (value ? "or" : "and") + " await request(\"unused\", 2, 1, 5s);");
+                SuspendedResult input = context.eval(source).asHostObject();
+                resolve(input, value);
+                context.getPolyglotBindings().putMember("resumeState", input);
+                assertEquals(value, context.eval(source).asBoolean());
+            }
         }
     }
 
@@ -87,7 +116,7 @@ class BytecodeBackendTest {
                 fn inc(x: Int): Int = x + 1;
                 fn chain(x: Int): Int = inc(inc(x));
                 fn readClock() { return now(); }
-                fn waitHere(x: Int = await pending()): Int = x;
+                fn waitHere(x: Int = await request("load", 1, 1, 5s)): Int = x;
                 fn recursive(n: Int): Int {
                     if (n == 0) { return 0; }
                     return recursive(n - 1);
@@ -109,7 +138,7 @@ class BytecodeBackendTest {
     private static final String TWO_AWAITS = """
             fn twice(x: Int): Int { return x * 2; }
             fn work(n: Int): Int {
-                return twice(n + await pending()) + await pending();
+                return twice(n + await request("load", 1, 1, 5s)) + await request("load", 1, 1, 5s);
             }
             fn outer(n: Int): Int { return work(n) + 1; }
             outer(10);
@@ -117,10 +146,11 @@ class BytecodeBackendTest {
 
     @Test
     void storesTheGeneratedResumeSite() {
-        var source = Source.create("relang", "checkpoint; 42;");
+        var source = Source.create("relang", "await request(\"gate\", 1, 1, 5s); 42;");
         try (var context = context()) {
             SuspendedResult suspended = context.eval(source).asHostObject();
-            assertEquals(List.of(BytecodeProgram.FRAME_VERSION, 1), suspended.state().peekFrame().getExecutionPath());
+            assertEquals(List.of(BytecodeProgram.FRAME_VERSION, 2), suspended.state().peekFrame().getExecutionPath());
+            resolve(suspended, 1L);
             context.getPolyglotBindings().putMember("resumeState", suspended);
             assertEquals(42L, context.eval(source).asLong());
         }
@@ -132,16 +162,17 @@ class BytecodeBackendTest {
         assertError("let a = 1;\nawait a;", "RL2008", "2:1");
         assertError("fn f(n: Int): Int { return n; }\nf(true);", "RL2001", "2:3");
         assertError("fn f(n) { return n; }\nf(42);", "RL2005", "1:6");
-        assertError("checkpoint;\neffect(1);", "RL2004", "2:1");
+        assertError("await request(\"gate\", 1, 1, 5s);\neffect(1);", "RL2004", "2:1");
         assertError("let a = 1;\n\"x=${missing}\";", "RL2002", "2:6");
     }
 
     @Test
     void reportsTheFailingExpressionInUtf16AfterRecovery() {
-        var code = "checkpoint;\r\nlet label = \"😀\"; (10 /\r\n0);";
+        var code = "await request(\"gate\", 1, 1, 5s);\r\nlet label = \"😀\"; (10 /\r\n0);";
         var source = Source.newBuilder("relang", code, "division.re").buildLiteral();
         try (var context = context()) {
             SuspendedResult suspended = context.eval(source).asHostObject();
+            resolve(suspended, 1L);
             context.getPolyglotBindings().putMember("resumeState", suspended);
             var error = assertThrows(PolyglotException.class, () -> context.eval(source));
             assertTrue(error.isGuestException());
@@ -153,9 +184,9 @@ class BytecodeBackendTest {
 
     @Test
     void validatesUnusedFunctionsBeforeAnEarlierAwaitCanRun() {
-        assertError("await pending();\nfn unused(x: Int = true): Int { return x; }", "RL2001", "2:");
-        assertError("await pending();\nfn unused(): Int { return missing; }", "RL2002", "2:");
-        assertError("await pending();\nfn now(): Int { return 1; }", "RL2020", "2:");
+        assertError("await request(\"load\", 1, 1, 5s);\nfn unused(x: Int = true): Int { return x; }", "RL2001", "2:");
+        assertError("await request(\"load\", 1, 1, 5s);\nfn unused(): Int { return missing; }", "RL2002", "2:");
+        assertError("await request(\"load\", 1, 1, 5s);\nfn now(): Int { return 1; }", "RL2020", "2:");
         assertError("fn f(x: Int, x: Int) = x;", "RL2020", "1:");
     }
 
@@ -197,8 +228,9 @@ class BytecodeBackendTest {
 
     @Test
     void countsDurableCallersAfterResuming() throws Exception {
-        var source = "fn f(): Int { checkpoint; return f(); } f();";
+        var source = "fn f(): Int { await request(\"gate\", 1, 1, 5s); return f(); } f();";
         var first = suspend(source, null);
+        resolve(first, 1L);
         try (var context = Context.newBuilder("relang").allowAllAccess(true)
                 .option("relang.MaxContinuationDepth", "1").build()) {
             context.getPolyglotBindings().putMember("resumeState", first);
@@ -217,9 +249,19 @@ class BytecodeBackendTest {
                 fn twice(x: Int) { return x * 2; }
                 var total: Int = 0;
                 for i in 1..=3 { total = total + sum(i); }
-                twice(await resolved(total)) + await resolved(22);
+                let a = request("echo", total, 1, 5s);
+                let b = request("echo", 22, 1, 5s);
+                await a;
+                await b;
+                twice(await a) + await b;
                 """;
         try (var context = context()) {
+            SuspendedResult first = context.eval("relang", source).asHostObject();
+            resolve(first, 10L);
+            context.getPolyglotBindings().putMember("resumeState", first);
+            SuspendedResult second = context.eval("relang", source).asHostObject();
+            resolve(second, 22L);
+            context.getPolyglotBindings().putMember("resumeState", second);
             assertEquals(42L, context.eval("relang", source).asLong());
         }
     }
@@ -356,7 +398,7 @@ class BytecodeBackendTest {
         }
     }
 
-    private static void resolve(SuspendedResult suspended, long value) {
+    private static void resolve(SuspendedResult suspended, Object value) {
         var state = suspended.state();
         var handle = state.getAwaitableTable().get(state.getAwaitedHandleId());
         assertTrue(handle.isPending());

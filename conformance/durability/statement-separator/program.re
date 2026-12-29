@@ -1,1 +1,1 @@
-var x = 1; if true { x = 2 }; checkpoint; x + 40;
+var x = 1; if true { x = 2 }; await timer(0ms); x + 40;

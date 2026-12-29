@@ -154,7 +154,8 @@ public class CompiledProgramTest {
         assertEquals(EX_OK, result.exitCode());
         assertTrue(result.stdout().contains("Compiled ReLang program"));
         assertTrue(result.stdout().contains("--state-in"));
-        assertTrue(result.stdout().contains("--state-out"));
+        assertTrue(result.stdout().contains("Save state when execution suspends"));
+        assertTrue(result.stdout().contains("use --state-out to save"));
         assertTrue(result.stdout().contains("Exit codes"));
     }
 
@@ -188,7 +189,7 @@ public class CompiledProgramTest {
         var resumeResult = runProgram(checkpointBinary, "--state-in", stateFile.toString());
 
         assertEquals(EX_OK, resumeResult.exitCode(), "Resume should complete successfully");
-        // process(5): result = 5*2 = 10, then checkpoint, then result = 10+10 = 20
+        // process(5): result = 5*2 = 10, then a timer fires, then result = 10+10 = 20
         assertTrue(resumeResult.stdout().contains("Result: " + expectedResult),
                 "Expected result 20 after resume, got: " + resumeResult.stdout());
     }
@@ -237,7 +238,10 @@ public class CompiledProgramTest {
         var start = runProgram(checkpointBinary, "--state-format", "protobuf", "--state-out", state.toString());
         assertEquals(EX_TEMPFAIL, start.exitCode(), start.stderr());
         var bytes = Files.readAllBytes(state);
-        assertEquals("bytecode", ResumableStateProto.parseFrom(bytes).getHeader().getBackend());
+        var waiting = ResumableStateProto.parseFrom(bytes);
+        assertEquals("bytecode", waiting.getHeader().getBackend());
+        assertEquals("WAITING", waiting.getHeader().getLifecycle());
+        assertEquals("TIMER", waiting.getAwaitablesOrThrow(waiting.getAwaitedHandleId()).getOperation().getKind());
         var resumed = runProgram(checkpointBinary, "--state-format", "protobuf", "--state-in", state.toString(),
                 "--state-out", state.toString());
         assertEquals(EX_OK, resumed.exitCode(), resumed.stderr());
@@ -287,7 +291,7 @@ public class CompiledProgramTest {
         var catalog = Files.writeString(tempDir.resolve("catalog.relang"), "export adjust as add from shop.items");
         var items = Files.writeString(shop.resolve("items.relang"), """
                 private const N = 3
-                fn adjust(n: Int): Int { checkpoint; n + N }
+                fn adjust(n: Int): Int { await timer(0ms); n + N }
                 """);
         var bytes = Files.readAllBytes(source);
         var catalogBytes = Files.readAllBytes(catalog);

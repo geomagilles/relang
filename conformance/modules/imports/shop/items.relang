@@ -1,2 +1,2 @@
 private const UNIT: Int = 21
-fn price(): Int { checkpoint; UNIT }
+fn price(): Int { await timer(0ms); UNIT }

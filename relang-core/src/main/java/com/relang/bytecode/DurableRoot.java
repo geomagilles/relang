@@ -25,7 +25,6 @@ import com.relang.nodes.ReLangProduct;
 import com.relang.nodes.ReLangRecord;
 import com.relang.nodes.ReLangTimestamp;
 import com.relang.nodes.ReLangTypeError;
-import com.relang.nodes.ReLangUnit;
 import com.relang.nodes.RuntimeDiagnostics;
 import com.relang.nodes.ValueTypeCheck;
 
@@ -67,8 +66,6 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     final Map<String, Integer> bindings(SourceSection section) {
         return scopes.getOrDefault(section.getCharIndex(), Map.of());
     }
-
-    enum Manual { INSTANCE }
 
     @Operation
     public static final class Receive {
@@ -127,7 +124,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     public static final class Suspended {
         @Specialization
         static boolean run(Object result) {
-            return result instanceof Waiting || result instanceof Call || result instanceof Manual
+            return result instanceof Waiting || result instanceof Call
                     || result instanceof ContinuationResult;
         }
     }

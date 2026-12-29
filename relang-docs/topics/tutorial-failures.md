@@ -1,14 +1,16 @@
 # Handle a failed result
 
 A failure can travel through a program as a value. A malformed program fails before
-execution. Run each example separately to see the difference.
+execution. The first two examples use a [worker](tutorial-awaitables.md) whose
+`stock` provider replies with `Failure("out of stock")`.
 
 ## Inspect a failed handle
 
 ```relang
-let outcome = resolved(Failure("out of stock"));
+let outcome = request("stock", 1, 1, 5s);
+await outcome;
 outcome.isFailed()
-// Result: true
+// After resume: true
 ```
 
 The implementation helper `Failure(message)` creates a simple failure. The durable worker
@@ -18,16 +20,16 @@ also creates structured failures with metadata, for example `AndFailed` and `OrF
 
 ```relang
 fn reserve() {
-    let stock = resolved(Failure("out of stock"));
+    let stock = request("stock", 1, 1, 5s);
     (await stock)!;
     return 42;
 }
 reserve()
-// Result: Failure("out of stock")
+// After resume: Failure("out of stock")
 ```
 
 The postfix `!` returns the failure from `reserve` before reaching the final return.
-Replace `Failure("out of stock")` with `7` to follow the successful path to 42.
+Have the provider return `7` to follow the successful path to 42.
 
 ## Recognize a diagnostic
 

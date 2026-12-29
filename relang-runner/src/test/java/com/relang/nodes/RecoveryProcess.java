@@ -20,8 +20,10 @@ public final class RecoveryProcess {
             }
             let receipt = pay(40);
             let approval = receive<Approval>();
+            let ready = timer(0ms);
             let vote = (await approval)!;
-            checkpoint;
+            // Advancing from one existing wait to the next exercises the continuation-only commit.
+            await ready;
             receipt + vote.amount;
             """;
 
@@ -85,7 +87,7 @@ public final class RecoveryProcess {
                     assertEquals(snapshot.revision(), worker.run(worker.load()).revision());
                     assertEquals(id, Files.readString(ack));
                     assertEquals(1, table.signals().size());
-                    assertEquals(2, table.getAll().size());
+                    assertEquals(3, table.getAll().size());
                     return;
                 }
                 if (snapshot.state().getAwaitedHandleId() != null

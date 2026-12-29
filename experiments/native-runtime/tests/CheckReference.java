@@ -103,6 +103,11 @@ public record CheckReference(Path store, String library) {
         var directory = Path.of("../../conformance", name);
         var expected = read(directory.resolve("expected.json"), Expected.class);
         var source = directory.resolve("program.re");
+        if (expected.suspensions() > 0) {
+            // The compiled host takes action replies instead of managed timer events.
+            var code = Files.readString(source).replace("await timer(0ms)", "await dispatch(\"echo\", 1)");
+            source = Files.writeString(store.resolve(name.replace('/', '-') + ".re"), code);
+        }
         if (expected.warnings() != null) {
             check(expected.warnings().isEmpty(), expected);
             var warnings = new ArrayList<ReLangDiagnostic>();
@@ -113,8 +118,9 @@ public record CheckReference(Path store, String library) {
         var current = cli(id, "start", source.toString(), library);
         check(expected.suspensions() >= 0, expected);
         for (int i = 0; i < expected.suspensions(); i++) {
-            check(current.getState().hasCheckpoint() && current.getCommandsCount() == 0, current);
-            current = cli(id, "resume");
+            check(current.getState().hasCheckpoint(), current);
+            pending(current, List.of(1L));
+            current = cli(id, "next");
         }
         var result = current.getState().getResult();
         check(current.getCommandsCount() == 0 && result.getValueCase() == type, current);
@@ -223,9 +229,10 @@ public record CheckReference(Path store, String library) {
         start("sequence", "let x = await dispatch(\"echo\", 2); await dispatch(\"echo\", x + 3);");
         pending(next("sequence"), List.of(5L));
         check(next("sequence").getState().getResult().getLongValue() == 5, "sequence");
-        var paused = start("paused", "checkpoint; 9;");
-        check(next("paused").equals(paused), paused);
-        check(cli("paused", "resume").getState().getResult().getLongValue() == 9, "resume");
+        var paused = start("paused", "await dispatch(\"echo\", 9);");
+        pending(paused, List.of(9L));
+        check(cli("paused", "resume").equals(paused), paused);
+        check(next("paused").getState().getResult().getLongValue() == 9, "next");
     }
 
     private static Completion echo(com.relang.proto.StepProtos.Dispatch action) {
@@ -344,11 +351,11 @@ public record CheckReference(Path store, String library) {
     private void namedEntry() throws Throwable {
         var file = store.resolve("orders.relang");
         var prices = Files.writeString(store.resolve("prices.relang"), """
-                private fn load(x: Int): Int { checkpoint; x + 2 }
+                private fn load(x: Int): Int { await dispatch("echo", x) + 2 }
                 fn add(x: Int): Int = load(x)
                 """);
         var taxes = Files.writeString(store.resolve("taxes.relang"), """
-                private fn load(): Int { checkpoint; 3 }
+                private fn load(): Int { await dispatch("echo", 3) }
                 fn amount(): Int = load()
                 """);
         Files.writeString(file, """
@@ -360,7 +367,8 @@ public record CheckReference(Path store, String library) {
         var path = file.toString();
         var root = store.toString();
         var pending = cli("orders", "start", path, library, root, "orders.total", "[37]");
-        check(pending.getState().hasCheckpoint() && pending.getCommandsCount() == 0, pending);
+        check(pending.getState().hasCheckpoint(), pending);
+        pending(pending, List.of(37L));
         var echo = cli("decimal", "start", path, library, root, "orders.log", "[42.0]");
         check(echo.getCommandsCount() == 1 && echo.getCommands(0).getArgument().hasDoubleValue(), echo);
         for (var entry : List.of("orders.total", "orders.log")) {
@@ -376,9 +384,10 @@ public record CheckReference(Path store, String library) {
         Files.delete(file);
         Files.delete(prices);
         Files.delete(taxes);
-        var second = cli("orders", "resume");
-        check(second.getState().hasCheckpoint() && second.getCommandsCount() == 0, second);
-        check(cli("orders", "resume").getState().getResult().getLongValue() == 42, pending);
+        var second = cli("orders", "next");
+        check(second.getState().hasCheckpoint(), second);
+        pending(second, List.of(3L));
+        check(cli("orders", "next").getState().getResult().getLongValue() == 42, pending);
         check(cli("decimal", "next").getState().getResult().getDoubleValue() == 42.0, echo);
     }
 

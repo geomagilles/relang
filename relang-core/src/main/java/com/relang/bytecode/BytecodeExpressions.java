@@ -97,10 +97,6 @@ final class BytecodeExpressions {
                 refs[a.handle().index()]++;
                 a.site().saved().forEach(slot -> refs[slot.index()]++);
             }
-            case Checkpoint c -> {
-                refs[c.target().index()]++;
-                c.site().saved().forEach(slot -> refs[slot.index()]++);
-            }
             case Return ret -> refs[ret.value().index()]++;
             case BranchUnless branch -> refs[branch.condition().index()]++;
             case Statement ignored -> {}

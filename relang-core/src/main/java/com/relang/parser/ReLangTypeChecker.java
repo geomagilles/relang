@@ -575,22 +575,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     private void registerBuiltins() {
-        // resolved(value) -> Awaitable<Unknown>
-        registerRuntime(new FunctionSignature(
-                "resolved",
-                List.of(new ParamSignature("value", ReLangType.UnknownType.INSTANCE, null)),
-                1,
-                new ReLangType.AwaitableType(ReLangType.UnknownType.INSTANCE),
-                null
-        ));
-        // pending() -> Awaitable<Unknown>
-        registerRuntime(new FunctionSignature(
-                "pending",
-                List.of(),
-                0,
-                new ReLangType.AwaitableType(ReLangType.UnknownType.INSTANCE),
-                null
-        ));
         registerRuntime(new FunctionSignature("timer",
                 List.of(new ParamSignature("d", ReLangType.DurationType.INSTANCE, null)), 1,
                 new ReLangType.AwaitableType(ReLangType.TimestampType.INSTANCE), null));
@@ -2357,11 +2341,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         } else {
             nonCompleting.add(ctx);
         }
-        return ReLangType.UnitType.INSTANCE;
-    }
-
-    @Override
-    public ReLangType visitStatementCheckpoint(ReLangParser.StatementCheckpointContext ctx) {
         return ReLangType.UnitType.INSTANCE;
     }
 

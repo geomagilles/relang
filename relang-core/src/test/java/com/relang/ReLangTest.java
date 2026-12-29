@@ -14,7 +14,7 @@ public class ReLangTest {
 
     @BeforeEach
     void setUp() {
-        context = Context.newBuilder().option("engine.WarnInterpreterOnly", "false").build();
+        context = Context.newBuilder().allowAllAccess(true).option("engine.WarnInterpreterOnly", "false").build();
     }
 
     @AfterEach
@@ -512,52 +512,51 @@ public class ReLangTest {
 
     @Test
     void testAwaitResolved() {
-        // resolved(42) creates a *Int already resolved to 42
-        assertEval("await resolved(42);", 42);
+        assertEquals(42, TestEvents.echo(context, "await request(\"echo\", 42, 1, 1h);", 1).asLong());
     }
 
     @Test
     void testAwaitResolvedString() {
-        assertEval("await resolved(\"hello\");", "hello");
+        assertEquals("hello", TestEvents.echo(context, "await request(\"echo\", \"hello\", 1, 1h);", 1).asString());
     }
 
     @Test
     void testAwaitResolvedBool() {
-        assertEval("await resolved(true);", true);
+        assertEquals(true, TestEvents.echo(context, "await request(\"echo\", true, 1, 1h);", 1).asBoolean());
     }
 
     @Test
     void testAwaitResolvedDouble() {
-        assertEval("await resolved(3.14);", 3.14);
+        assertEquals(3.14, TestEvents.echo(context, "await request(\"echo\", 3.14, 1, 1h);", 1).asDouble());
     }
 
     @Test
     void testAwaitInFunction() {
         var src = """
             fn work(): Int {
-                let x = await resolved(10);
-                let y = await resolved(20);
+                let x = await request("echo", 10, 1, 1h);
+                let y = await request("echo", 20, 1, 1h);
                 x + y
             }
             work();
         """;
-        assertEval(src, 30);
+        assertEquals(30, TestEvents.echo(context, src, 2).asLong());
     }
 
     @Test
     void testAwaitInExpression() {
-        assertEval("let x = await resolved(5); x * 2;", 10);
+        assertEquals(10, TestEvents.echo(context, "let x = await request(\"echo\", 5, 1, 1h); x * 2;", 1).asLong());
     }
 
     @Test
     void testAwaitChained() {
         var src = """
-            let a = await resolved(10);
-            let b = await resolved(20);
-            let c = await resolved(30);
+            let a = await request("echo", 10, 1, 1h);
+            let b = await request("echo", 20, 1, 1h);
+            let c = await request("echo", 30, 1, 1h);
             a + b + c;
         """;
-        assertEval(src, 60);
+        assertEquals(60, TestEvents.echo(context, src, 3).asLong());
     }
 
     private void assertEval(String source, long expected) {

@@ -171,6 +171,16 @@ class ReLangLspSessionTest {
 
             checkBindings(prefix);
             checkStatements(prefix);
+            change(39, prefix + "checkpoint");
+            assertError(39, "RL2002", prefix.length(), "checkpoint".length());
+            change(40, prefix + "checkpoint;");
+            assertError(40, "RL2002", prefix.length(), "checkpoint".length());
+            change(41, prefix + "resolved(1)");
+            assertError(41, "RL2004", prefix.length(), "resolved(1)".length());
+            change(42, prefix + "pending()");
+            assertError(42, "RL2004", prefix.length(), "pending()".length());
+            change(43, Files.readString(Path.of("../relang-textmate/test/identifiers.re")));
+            assertTrue(diagnostics(43).isEmpty());
 
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());

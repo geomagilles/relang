@@ -57,7 +57,7 @@
             },
             {
               "name": "invalid.illegal.interpolation.relang",
-              "match": "\\$(?:_|and|as|await|break|checkpoint|continue|else|false|fn|for|if|in|let|match|none|not|or|receive|return|sealed|signal|true|type|unit|var|while)(?![a-zA-Z0-9_])"
+              "match": "\\$(?:_|and|as|await|break|continue|else|false|fn|for|if|in|let|match|none|not|or|receive|return|sealed|signal|true|type|unit|var|while)(?![a-zA-Z0-9_])"
             },
             {
               "name": "meta.interpolation.relang",
@@ -173,10 +173,6 @@
         {
           "name": "keyword.declaration.relang",
           "match": "(let|var)\\b"
-        },
-        {
-          "name": "keyword.other.checkpoint.relang",
-          "match": "(checkpoint)\\b"
         }
       ]
     },

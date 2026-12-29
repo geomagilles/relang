@@ -36,20 +36,20 @@ exclude startup. Native throughput is outside this harness.
 - **Cold launch** covers starting the JVM or native executable, evaluating a
   function call that returns 42, and exiting. Peak RSS comes from `wait4`.
   Sizes are in bytes.
-- **Throughput** counts evaluations to the first explicit checkpoint in a warmed
+- **Throughput** counts evaluations to the first timer wait in a warmed
   JVM context. Each run creates fresh language state and captures its frames.
   After 20,000 warmups, take the median rate of five blocks of 2,000 evaluations
   by default. Exclude file persistence, host dispatch,
   external effects and filesystem synchronization.
 - **Restore p95** starts just before reading a Protobuf file and stops at the
   clock read inside `now()`, the first guest operation after the checkpoint.
-  It includes file I/O, decoding, validation, binding and frame restoration.
+  It includes file I/O, decoding, timer delivery, validation, binding and frame restoration.
   The source and context are warm and the file may be in the OS cache.
   Discard 20,000 restores, then take the nearest-rank 95th percentile of 2,000 samples
   in each process. The host clock records the first read before the next commit.
 - **Workloads** exercise 50 stack frames, 5,000 loop iterations, 48 pending
   handles, 48 synchronous calls, 48 locals with only one future read, and a
-  resume after 96 untaken checkpoint branches. Two additional cases cover
+  resume after 96 untaken timer branches. Two additional cases cover
   summing a range of 5,000 elements and evaluating 96 comparisons of a local
   variable with different constants. Frame and slot counts come from the captured continuation.
   The dispatch workload uses literal false conditions. The branches workload

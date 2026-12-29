@@ -17,7 +17,6 @@ import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ReLangJson;
 import com.relang.nodes.ReLangTimestamp;
 import com.relang.nodes.ReLangTypeError;
-import com.relang.nodes.ReLangUnit;
 import com.relang.nodes.ResumableState;
 import com.relang.nodes.RuntimeDiagnostics;
 import com.relang.nodes.SuspendedResult;
@@ -30,7 +29,7 @@ import java.util.Objects;
 
 /** One execution. Only the compiled roots and resume metadata are shared across evaluations. */
 public final class BytecodeProgram {
-    // Version 2 uses named bindings and module-wide site IDs, including manual checkpoints.
+    // Version 2 uses named bindings and module-wide site IDs.
     static final int FRAME_VERSION = -2;
     private final ArrayDeque<ContinuationResult> callers = new ArrayDeque<>();
     private String bindings = ResumableState.DEFAULT_BINDINGS;
@@ -118,8 +117,6 @@ public final class BytecodeProgram {
         return switch (name) {
             case "timer" -> handles.timer(args[2]);
             case "request" -> handles.request((String) args[2], args[3], (long) args[4], (ReLangDuration) args[5]);
-            case "pending" -> actions == null ? handles.pending() : actions.dispatch("pending", ReLangUnit.SINGLETON);
-            case "resolved" -> actions == null ? handles.resolved(args[2]) : actions.resolved(args[2]);
             case "now" -> new ReLangTimestamp(handles.now());
             case "json" -> new ReLangJson(args[2].toString());
             case "Failure" -> new ReLangFailure(args[2].toString());
@@ -198,7 +195,7 @@ public final class BytecodeProgram {
         for (var caller : callers) saveFrame(caller, state);
         callers.clear();
         var reason = saveFrame((ContinuationResult) pending, state);
-        state.setAwaitedHandleId(reason instanceof DurableRoot.Waiting wait ? wait.handle().getId() : null);
+        state.setAwaitedHandleId(((DurableRoot.Waiting) reason).handle().getId());
         // StepState carries the module identity and StepProgram saves only reachable handles.
         if (actions == null) state.capture(sourceHash, bindings, state.header(), handles, null);
         return state;
@@ -232,14 +229,11 @@ public final class BytecodeProgram {
         }
         if (state.closed()) throw new IllegalArgumentException("Execution already closed");
         if (handles.blocked()) return state;
-        Object result = ReLangUnit.SINGLETON;
-        if (state.getAwaitedHandleId() != null) {
-            var handle = handles.get(state.getAwaitedHandleId());
-            if (handle == null) throw new IllegalArgumentException("Missing awaited handle");
-            if (handle.isPending()) return state;
-            result = handle.observe();
-            if (result == null) throw new IllegalArgumentException("Missing await result");
-        }
+        var handle = handles.get(state.getAwaitedHandleId());
+        if (handle == null) throw new IllegalArgumentException("Missing awaited handle");
+        if (handle.isPending()) return state;
+        Object result = handle.observe();
+        if (result == null) throw new IllegalArgumentException("Missing await result");
         while (!state.isEmpty() && !(result instanceof ContinuationResult)) {
             var saved = state.popFrame();
             restoredCallers = state.getFrameCount();
@@ -267,7 +261,7 @@ public final class BytecodeProgram {
             if (point == null || !Objects.equals(point.callee(), callee)) {
                 throw new IllegalArgumentException("Invalid resume point for suspended call");
             }
-            if (callee == null && point.checkpoint() != (state.getAwaitedHandleId() == null)) {
+            if (callee == null && state.getAwaitedHandleId() == null) {
                 throw new IllegalArgumentException("Suspension reason does not match resume point");
             }
             if (callee != null && state.getFrameCount() - 1 > maxDepth) throw depthExceeded(point.site());

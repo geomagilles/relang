@@ -32,7 +32,7 @@ class StatementBoundaryTypingTest {
 
     @Test
     void separateConsecutiveStatementsInScriptsAndBlocks() {
-        for (var first : List.of("let x = 1", "x = 2", "foo()", "checkpoint", "return 3",
+        for (var first : List.of("let x = 1", "x = 2", "foo()", "await timer(0ms)", "return 3",
                 "if true { 1 }", "if false { 1 } else { 2 }", "while false {}", "for n in [1] {}")) {
             for (var template : List.of("%s", "fn f() { %s }", "while true { %s }")) {
                 var invalid = template.formatted(first + " next()");
@@ -169,7 +169,7 @@ class StatementBoundaryTypingTest {
         rejects("RL2001", "fn empty() = []; for n in empty() { n }");
         assertDoesNotThrow(() -> ReLangTypeChecker.parseAndCheck(
                 source("fn empty(): [Int] = []; for n in empty() { n + 1 }")));
-        assertEquals("Unit", inferred("for n in [await resolved(1)] { let x: Int = n }"));
+        assertEquals("Unit", inferred("for n in [await request(\"echo\", 1, 1, 1h)] { let x: Int = n }"));
         assertEquals("Int", inferred("for n in (if true { return 7 } else { [] }) { n }"));
     }
 
@@ -193,9 +193,9 @@ class StatementBoundaryTypingTest {
                 "type B { n: Int } for b in [B { n: 1 }] { b.n as Float }")) {
             assertDoesNotThrow(() -> ReLangTypeChecker.parseAndCheck(source(program)));
         }
-        rejects("RL2022", "fn xs(): [Int] = [await resolved(1)]; for n in xs() { n as Float }");
-        rejects("RL2022", "let rows: [[Int]] = [[await resolved(1)]]; for xs in rows { for n in xs { n as Float } }");
-        rejects("RL2022", "type B { n: Int } for b in [B { n: await resolved(1) }] { b.n as Float }");
+        rejects("RL2022", "fn xs(): [Int] = [await request(\"echo\", 1, 1, 1h)]; for n in xs() { n as Float }");
+        rejects("RL2022", "let rows: [[Int]] = [[await request(\"echo\", 1, 1, 1h)]]; for xs in rows { for n in xs { n as Float } }");
+        rejects("RL2022", "type B { n: Int } for b in [B { n: await request(\"echo\", 1, 1, 1h) }] { b.n as Float }");
     }
 
     @Test
@@ -208,8 +208,8 @@ class StatementBoundaryTypingTest {
                 "type B { xs: [Int] } for b in [B { xs: [1] }] { for n in b.xs { n as Float } }")) {
             assertDoesNotThrow(() -> ReLangTypeChecker.parseAndCheck(source(program)));
         }
-        rejects("RL2022", "type B { xs: [Int] } let b = B { xs: [await resolved(1)] }; for n in b.xs { n as Float }");
-        rejects("RL2022", "type B { xs: [Int] } for b in [B { xs: [await resolved(1)] }] { for n in b.xs { n as Float } }");
+        rejects("RL2022", "type B { xs: [Int] } let b = B { xs: [await request(\"echo\", 1, 1, 1h)] }; for n in b.xs { n as Float }");
+        rejects("RL2022", "type B { xs: [Int] } for b in [B { xs: [await request(\"echo\", 1, 1, 1h)] }] { for n in b.xs { n as Float } }");
     }
 
     @Test

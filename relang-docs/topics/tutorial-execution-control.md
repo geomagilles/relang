@@ -1,8 +1,7 @@
 # Control execution across a restart
 
-A manual checkpoint lets you observe recovery locally. This statement belongs to
-the current implementation. The target v0.1 language describes suspension at
-effect boundaries instead.
+Use a one-second timer to see how a worker saves an unfinished calculation.
+The wait suspends inside a function while its caller holds a subtotal.
 
 ## Pause inside a call
 
@@ -10,7 +9,7 @@ Save this program as `order.re`.
 
 ```relang
 fn shipping(): Int {
-    checkpoint;
+    await timer(1s);
     return 5;
 }
 let subtotal = 37;
@@ -24,7 +23,7 @@ and which operation will consume the return value.
 
 ## Resume in a fresh process
 
-The second process restores the function and returns 5. The caller adds it to 37
+Once the timer is due, the second process delivers its firing and `shipping` returns 5. The caller adds it to 37
 and the launcher prints `Result: 42`. Launching the same completed state again
 returns its recorded result.
 

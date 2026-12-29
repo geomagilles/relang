@@ -70,7 +70,10 @@ Connecting an external LSP client there requires separate setup.
 Run `./gradlew :relang-lsp:test`. The [module fixture](../relang-textmate/test/modules/main.relang)
 checks an alias through a re-export, including unsaved edits after emoji and
 CRLF, stale versions, closed documents and diagnostics from disk.
-The TCP test checks list loops, the range of an orphan `break` after an emoji,
+The [identifier fixture](../relang-textmate/test/identifiers.re) checks that local
+bindings and ordinary functions can use `checkpoint`, `pending` and `resolved`.
+The TCP test checks the UTF-16 diagnostic ranges for unbound uses of those names.
+It also checks list loops, the range of an orphan `break` after an emoji,
 and the inferred `Unit` result of a function ending in a declaration. It also checks
 that moving a return value back onto the `return` line clears a result type error.
 The test initializes a session, sends a

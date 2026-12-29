@@ -53,7 +53,7 @@ public class ReLangLauncher {
                   --args <json>         Module arguments as a JSON array (default: [])
                   --step <file>         Submit one protobuf StepRequest and write a StepResponse to stdout
                   --state-in <file>     Load execution state before running
-                  --state-out <file>    Save state when checkpoint is hit
+                  --state-out <file>    Save state when execution suspends
                   --state-format <fmt>  State format: json (default) | protobuf
                   --inspect             Enable Chrome DevTools debugger
                   --inspect.port <p>    Inspector port (default 4711, use 0 for a free port)
@@ -62,7 +62,7 @@ public class ReLangLauncher {
                 Exit codes:
                   0   Program completed or --step returned a response (including a wait)
                   1   Runtime or parse error
-                  75  Suspended at checkpoint outside --step mode (state saved)
+                  75  Execution suspended outside --step mode (use --state-out to save)
 
                 Examples:
                   relang --entry orders.total --args '[1,2.0]' orders.relang

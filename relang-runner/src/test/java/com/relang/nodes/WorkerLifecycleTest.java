@@ -25,7 +25,7 @@ class WorkerLifecycleTest {
         var bundle = new ModuleBundle("app", Map.of("app", """
                 fn main(secret: String): String {
                     request("send", secret, 1, 10s);
-                    checkpoint;
+                    await timer(0ms);
                     return secret;
                 }
                 """));
@@ -62,9 +62,9 @@ class WorkerLifecycleTest {
         assertTrue(restarted.describe(id).outstanding().isEmpty());
         var checkpoint = restarted.resume(id);
         assertEquals(root.createdAt(), checkpoint.state().getAwaitableTable().createdAt());
-        assertEquals(List.of("Checkpoint"), restarted.describe(id).blockers());
-        assertEquals(1, restarted.describe(id).outstanding().size());
-        var completed = DurableWorker.open(store, bundle).resume(id);
+        assertEquals(List.of("Wait"), restarted.describe(id).blockers());
+        assertEquals(2, restarted.describe(id).outstanding().size());
+        var completed = restarted.fireTimers();
         assertEquals("sensitive", completed.state().terminalResult());
         var done = restarted.describe(id);
         assertEquals(root.codeVersion(), done.codeVersion());
@@ -164,7 +164,7 @@ class WorkerLifecycleTest {
         var store = new CheckpointStore(dir.resolve("state"), format);
         var source = org.graalvm.polyglot.Source.create("relang", """
                 request("unsent", 1, 1, 10s);
-                checkpoint;
+                await timer(0ms);
                 42
                 """);
         var canceler = new DurableWorker(store, source);
@@ -174,7 +174,7 @@ class WorkerLifecycleTest {
                 boundary -> {
                     if (boundary == DurableWorker.Boundary.BEFORE_TERMINAL) assertDoesNotThrow(() -> canceler.cancel(id));
                 });
-        assertThrows(SnapshotException.class, () -> competing.resume(id));
+        assertThrows(SnapshotException.class, competing::fireTimers);
         var restarted = new DurableWorker(store, source);
         var description = restarted.describe(id);
         assertEquals("Canceled", description.state());

@@ -20,8 +20,8 @@ These pages document the interpreter in this checkout. The
 [ReLang v0.1 specification](https://github.com/geomagilles/relang/blob/specs/specs/v0.1/README.md)
 defines the target language. Some examples in that specification use typed match
 bindings, distributed `spawn` or HTTP bindings that this interpreter does not accept.
-The current file launcher executes top-level statements and supports an explicit
-`checkpoint;` statement. Both are implementation-specific.
+The current file launcher executes top-level statements and saves suspended
+waits when you supply `--state-out`.
 
 For the supported forms, see the [syntax reference](reference-language-syntax.md).
 For the distinction between persistence models, see [state formats](reference-state-format.md).

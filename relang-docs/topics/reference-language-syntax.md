@@ -344,12 +344,14 @@ An `Int` annotation checks a dynamic reply at runtime. The conversion checker
 can still reject `n as Float` when the reply reaches `n` through a binding,
 parameter or function result. For a reply checked as `Int`, use mixed
 arithmetic to produce a `Float`. The same binary64 rounding limits apply.
+Here the [worker](tutorial-awaitables.md) sends the request to an `echo` provider
+that returns its argument.
 
 ```relang
-let n: Int = await resolved(1);
+let n: Int = await request("echo", 1, 1, 5s);
 let f: Float = n * 1.0;
 f
-// Result: 1.0
+// After resume: 1.0
 ```
 
 ## Optional values
@@ -564,14 +566,13 @@ match count { 1 -> "single", _ -> "multiple" }
 
 ## Awaitables and failures
 
-- `await handle` reads the outcome and can suspend. `resolved(value)` and `pending()`
-  are implementation helpers. See [awaitables](tutorial-awaitables.md).
+- `await handle` reads the outcome and can suspend. See [awaitables](tutorial-awaitables.md).
 - With awaitables, `and` joins and `or` races. See [coordination](tutorial-coordination.md).
 - `(await handle)!` propagates a failure. See [failure handling](tutorial-failures.md).
 - In a worker, `timer(5s)`, `request("quote", 21, 1, 5s)` and `receive<Approval>()`
   require the host to advance time or deliver an event. A timeout can race a task
   with a timer. The core has no `retry` statement.
-- `checkpoint;` explicitly suspends in this implementation. See [checkpoint recovery](howto-suspend-resume.md).
+- The worker saves a checkpoint when an awaited result is unavailable. See [checkpoint recovery](howto-suspend-resume.md).
 - `dispatch` belongs to the [step compiler](reference-native-builds.md).
 
 ### Choosing a timer argument
@@ -583,8 +584,8 @@ If two branches produce different timer argument types, call `timer` inside
 each branch so each call has one argument type.
 
 ```relang
-let delay: Duration = await resolved(1ms);
-timer(delay);
+let delay: Duration = await request("echo", 1ms, 1, 5s);
+await timer(delay);
 1
-// Result: 1
+// After 2 resumes: 1
 ```

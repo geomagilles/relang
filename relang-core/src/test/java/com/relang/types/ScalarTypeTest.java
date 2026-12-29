@@ -21,13 +21,13 @@ class ScalarTypeTest {
             "var n = 1; n = none;",
             "let n: Int | String = none;",
             "let n: [[Int]] = [[1, none]];",
-            "let a: [Int] = [none, await resolved(1)]; a",
-            "let a: [Int] = [await resolved(1), none]; a",
+            "let a: [Int] = [none, await request(\"echo\", 1, 1, 1h)]; a",
+            "let a: [Int] = [await request(\"echo\", 1, 1, 1h), none]; a",
             "let a: [Int] = if true { [none] } else { [1] }; a",
             "fn f(): [Int] { if true { [none] } else { [1] } } f()",
             "let n: Int = match 1 { 1 -> none, 2 -> true, _ -> 3 }; n + 1",
             "let n: Int = match 1 { 1 -> true, 2 -> 3, _ -> none }; n",
-            "let n: Int = if true { none } else { await resolved(1) }; n",
+            "let n: Int = if true { none } else { await request(\"echo\", 1, 1, 1h) }; n",
             "let pair: Int & Bool = if true { none & true } else { 1 & false }; pair",
             "let p: Int & Bool & Int = 1 & true & none; p",
             "let p: Int & Bool & Int = none & true & 1; p",
@@ -52,15 +52,15 @@ class ScalarTypeTest {
             "let n: Int? | String = none;",
             "var n: Int? = 1; n = none; match n { none -> 0, _ -> 1 }",
             "let values: [Int?] = [none, 1, none];",
-            "let a: [Int?] = [none, await resolved(1), 2, none]; a",
+            "let a: [Int?] = [none, await request(\"echo\", 1, 1, 1h), 2, none]; a",
             "let p: [Int & Int?] = [1 & none, 2 & 3]; p",
-            "let x: Int = await pending(); x",
+            "let x: Int = await request(\"echo\", 0, 1, 1h); x",
             "let a: [[Int?]] = [[1], [none]]; a",
             "let a: [[Int?]] = [[none], [1]]; a",
             "let a: [Int?] = if true { [none] } else { [1] }; a",
             "let pair: Int? & Bool = if true { none & true } else { 1 & false }; pair",
             "let n: Int | Bool | None = match 1 { 1 -> none, 2 -> true, _ -> 3 }; n",
-            "let n: Int? = if true { none } else { await resolved(1) }; n",
+            "let n: Int? = if true { none } else { await request(\"echo\", 1, 1, 1h) }; n",
             "[1, 2].any { it as Float == 2.0 }",
             "let xs = [1, 2]; xs.any { it as Float == 2.0 }",
             "(match 1 { 1 -> 2, _ -> 3 }) as Float",
@@ -82,12 +82,12 @@ class ScalarTypeTest {
     @ValueSource(strings = {
             "true as Float", "42.0 as Float", "none as Float", "42 as Int", "42 as Float?",
             "let n: Int? = 2; n as Float",
-            "type Box { n: Int } Box { n: await pending() }.n as Float",
-            "let n: Int = await pending(); n as Float",
-            "var n = 1; n = await pending(); n as Float",
-            "fn f(n: Int) = n as Float; f(await pending())",
-            "fn f(n: Int = await pending()) = n as Float; f()",
-            "fn f(n: Int) = n as Float; fn g(m: Int) = f(m); g(await pending())"
+            "type Box { n: Int } Box { n: await request(\"echo\", 0, 1, 1h) }.n as Float",
+            "let n: Int = await request(\"echo\", 0, 1, 1h); n as Float",
+            "var n = 1; n = await request(\"echo\", 0, 1, 1h); n as Float",
+            "fn f(n: Int) = n as Float; f(await request(\"echo\", 0, 1, 1h))",
+            "fn f(n: Int = await request(\"echo\", 0, 1, 1h)) = n as Float; f()",
+            "fn f(n: Int) = n as Float; fn g(m: Int) = f(m); g(await request(\"echo\", 0, 1, 1h))"
     })
     void rejectsUnsupportedOrUnverifiedConversions(String code) {
         var error = assertThrows(ReLangTypeCheckException.class, () -> check(code)).getErrors().getFirst();
@@ -111,7 +111,7 @@ class ScalarTypeTest {
 
     @Test
     void carriesAbsenceThroughAnInferredLocalWithADynamicAlternative() {
-        var code = "let n = if true {none} else {await resolved(1)}; let x: Int = n; x + 1";
+        var code = "let n = if true {none} else {await request(\"echo\", 1, 1, 1h)}; let x: Int = n; x + 1";
         var error = assertThrows(ReLangTypeCheckException.class, () -> check(code)).getErrors().getFirst();
         assertEquals("RL2001", error.code());
         assertEquals(code.indexOf("n; x + 1"), error.column());
@@ -121,9 +121,9 @@ class ScalarTypeTest {
     @ValueSource(strings = {
             "let p: [Int & Int?] = [1 & none, true & none]; p",
             "let p: [Int & Int?] = [true & none, 1 & none]; p",
-            "let a: [Int?] = [none, await resolved(1), true]; a",
-            "let a: [Int?] = [await resolved(1), none, true]; a",
-            "let a: [Int?] = [none, true, await resolved(1)]; a"
+            "let a: [Int?] = [none, await request(\"echo\", 1, 1, 1h), true]; a",
+            "let a: [Int?] = [await request(\"echo\", 1, 1, 1h), none, true]; a",
+            "let a: [Int?] = [none, true, await request(\"echo\", 1, 1, 1h)]; a"
     })
     void preservesIncompatibleKnownComponentsWhenJoiningOptionalElements(String code) {
         var error = assertThrows(ReLangTypeCheckException.class, () -> check(code)).getErrors().getFirst();

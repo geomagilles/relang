@@ -27,7 +27,8 @@ class TransitionEngineTest {
     void aReadyWaitStillRequiresHostPermissionAndASettledAttempt() {
         var table = new AwaitableTable();
         table.beginManaged("execution", 100);
-        var wait = table.resolved(5L);
+        var wait = table.timer(new ReLangTimestamp(100));
+        assertTrue(table.fireDue(wait, 100));
         var request = table.request("send", 7L, 1, new ReLangDuration(200));
         var attempt = request.operation().begin(100, "attempt");
         assertFalse(advance(table, wait.getId(), false, false, Trigger.RESOLUTION,

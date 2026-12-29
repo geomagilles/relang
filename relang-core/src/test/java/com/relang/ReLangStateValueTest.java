@@ -58,7 +58,7 @@ public class ReLangStateValueTest {
         var src = """
                 type User { name: String, age: Int }
                 let user = User { name: "Ada", age: 36 };
-                checkpoint;
+                await timer(0ms);
                 user;
                 """;
         assertEquals("User { name: Ada, age: 36 }", display(format, src));
@@ -70,7 +70,7 @@ public class ReLangStateValueTest {
         var src = """
                 type User { name: String, age: Int }
                 let user = User { name: "Ada", age: 36 };
-                checkpoint;
+                await timer(0ms);
                 if user == User { name: "Ada", age: 36 } { user.age + 1 } else { 0 }
                 """;
         assertEquals("37", display(format, src));
@@ -83,7 +83,7 @@ public class ReLangStateValueTest {
                 type Retry { delay: Duration, body: Bytes }
                 type Job { id: Int, retry: Retry, ratio: Float, note: String? }
                 let job = Job { id: 7, retry: Retry { delay: 5min, body: b"ok" }, ratio: 2.0, note: none };
-                checkpoint;
+                await timer(0ms);
                 job;
                 """;
         assertEquals(
@@ -94,19 +94,19 @@ public class ReLangStateValueTest {
     @ParameterizedTest
     @EnumSource(Format.class)
     void testDuration(Format format) throws Exception {
-        assertEquals("1500ms", display(format, "let d = 1500ms; checkpoint; d;"));
+        assertEquals("1500ms", display(format, "let d = 1500ms; await timer(0ms); d;"));
     }
 
     @ParameterizedTest
     @EnumSource(Format.class)
     void testBytes(Format format) throws Exception {
-        assertEquals("b\"\\x00\\xff\\x41\"", display(format, "let b = b\"\\x00\\xffA\"; checkpoint; b;"));
+        assertEquals("b\"\\x00\\xff\\x41\"", display(format, "let b = b\"\\x00\\xffA\"; await timer(0ms); b;"));
     }
 
     @ParameterizedTest
     @EnumSource(Format.class)
     void testTimestamp(Format format) throws Exception {
-        var src = "let t = now(); checkpoint; t;";
+        var src = "let t = now(); await timer(0ms); t;";
         var suspended = suspend(src);
         var before = suspended.state().peekFrame().getLocals().get("t").toString();
         assertEquals(before, resume(src, format.roundTrip(suspended)));
@@ -115,25 +115,25 @@ public class ReLangStateValueTest {
     @ParameterizedTest
     @EnumSource(Format.class)
     void testJson(Format format) throws Exception {
-        assertEquals("[1, 2]", display(format, "let j = json(\"[1, 2]\"); checkpoint; j;"));
+        assertEquals("[1, 2]", display(format, "let j = json(\"[1, 2]\"); await timer(0ms); j;"));
     }
 
     @ParameterizedTest
     @EnumSource(Format.class)
     void testFailure(Format format) throws Exception {
-        assertEquals("Failure(\"boom\")", display(format, "let f = Failure(\"boom\"); checkpoint; f;"));
+        assertEquals("Failure(\"boom\")", display(format, "let f = Failure(\"boom\"); await timer(0ms); f;"));
     }
 
     @ParameterizedTest
     @EnumSource(Format.class)
     void testProduct(Format format) throws Exception {
-        assertEquals("(42 & ok & 2s)", display(format, "let p = (42 & \"ok\" & 2s); checkpoint; p;"));
+        assertEquals("(42 & ok & 2s)", display(format, "let p = (42 & \"ok\" & 2s); await timer(0ms); p;"));
     }
 
     @ParameterizedTest
     @EnumSource(Format.class)
     void testNoneAndUnit(Format format) throws Exception {
-        assertEquals("(none & unit)", display(format, "let n = none; let u = unit; checkpoint; (n & u);"));
+        assertEquals("(none & unit)", display(format, "let n = none; let u = unit; await timer(0ms); (n & u);"));
     }
 
     @ParameterizedTest
@@ -143,7 +143,7 @@ public class ReLangStateValueTest {
                 type Point { x: Int, y: Int }
                 fn inner(d: Duration): Duration {
                     let kept = d;
-                    checkpoint;
+                    await timer(0ms);
                     return kept;
                 }
                 fn outer(): Int {
@@ -161,8 +161,8 @@ public class ReLangStateValueTest {
     void testAwaitableResult(Format format) throws Exception {
         var src = """
                 type User { name: String, delay: Duration }
-                let a = resolved(User { name: "Ada", delay: 3h });
-                checkpoint;
+                let a = request("echo", User { name: "Ada", delay: 3h }, 1, 1h); await a;
+                await timer(0ms);
                 await a;
                 """;
         assertEquals("User { name: Ada, delay: 3h }", display(format, src));
@@ -171,7 +171,7 @@ public class ReLangStateValueTest {
     @ParameterizedTest
     @EnumSource(Format.class)
     void testAwaitableResolvedToNone(Format format) throws Exception {
-        assertEquals("none", display(format, "let a = resolved(none); checkpoint; await a;"));
+        assertEquals("none", display(format, "let a = request(\"echo\", none, 1, 1h); await a; await timer(0ms); await a;"));
     }
 
     @ParameterizedTest
@@ -179,8 +179,15 @@ public class ReLangStateValueTest {
     void testAwaitableResolvedToAwaitable(Format format) throws Exception {
         // Several levels, so that some handle is always restored before the one it refers to
         var src = """
-                let a = resolved(resolved(resolved(resolved(5s))));
-                checkpoint;
+                let inner = request("echo", 5s, 1, 1h);
+                await inner;
+                let second = request("echo", inner, 1, 1h);
+                await second;
+                let third = request("echo", second, 1, 1h);
+                await third;
+                let a = request("echo", third, 1, 1h);
+                await a;
+                await timer(0ms);
                 await await await await a;
                 """;
         assertEquals("5s", display(format, src));
@@ -190,9 +197,9 @@ public class ReLangStateValueTest {
     @EnumSource(Format.class)
     void testAwaitableInsideProductKeepsItsIdentity(Format format) throws Exception {
         var src = """
-                let a = pending();
+                let a = request("echo", 0, 1, 1h);
                 let p = (a & 1);
-                checkpoint;
+                await timer(0ms);
                 await a;
                 """;
         var restored = format.roundTrip(suspend(src));
@@ -205,7 +212,7 @@ public class ReLangStateValueTest {
     @ParameterizedTest
     @EnumSource(Format.class)
     void testNonFiniteFloat(Format format) throws Exception {
-        assertEquals("Infinity", display(format, "let x = 1.0e308 * 10.0; checkpoint; x;"));
+        assertEquals("Infinity", display(format, "let x = 1.0e308 * 10.0; await timer(0ms); x;"));
     }
 
     @Test
@@ -246,6 +253,14 @@ public class ReLangStateValueTest {
     private static SuspendedResult suspend(String src) {
         try (var context = newContext()) {
             Value result = context.eval("relang", src);
+            while (result.isHostObject() && result.asHostObject() instanceof SuspendedResult wait) {
+                var state = wait.state();
+                var h = state.getAwaitableTable().get(state.getAwaitedHandleId());
+                if (!"echo".equals(h.operation().name())) break;
+                h.resolve(h.operation().argument());
+                context.getPolyglotBindings().putMember("resumeState", wait);
+                result = context.eval("relang", src);
+            }
             assertTrue(result.isHostObject(), "Expected a SuspendedResult but got: " + result);
             return result.asHostObject();
         }
@@ -253,7 +268,7 @@ public class ReLangStateValueTest {
 
     private static String resume(String src, SuspendedResult state) {
         try (var context = newContext()) {
-            context.getPolyglotBindings().putMember("resumeState", state);
+            context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(state));
             var result = context.eval("relang", src);
             return result.isNumber() ? result.as(Number.class).toString() : result.toString();
         }

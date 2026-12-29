@@ -1,7 +1,7 @@
-// Basic checkpoint/resume showcasing v0.1 syntax
+// Basic checkpoint/resume at a timer wait
 fn process(x: Int): Int {
     let result = x * 2;
-    checkpoint;
+    await timer(0ms);
     result + 10
 }
 

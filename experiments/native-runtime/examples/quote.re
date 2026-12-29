@@ -1,5 +1,5 @@
 fn price(quantity: Int) {
-    return quantity * await pending();
+    return quantity * await dispatch("quote", quantity);
 }
 let subtotal = price(3);
-subtotal + await pending();
+subtotal + await dispatch("tax", subtotal);

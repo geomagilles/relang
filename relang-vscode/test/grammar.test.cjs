@@ -49,7 +49,7 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     for (const field of ['id', 'parentId', 'createdAt']) {
         expect(self, field, 'variable.other');
     }
-    for (const identifier of ['const', 'private', 'import', 'export', 'from']) {
+    for (const identifier of ['const', 'private', 'import', 'export', 'from', 'checkpoint', 'pending', 'resolved']) {
         expect('let ' + identifier + ' = 1', identifier, 'variable.other');
         expect('"$' + identifier + '"', identifier, 'variable.other');
         expect('fn ' + identifier + '() = 1', identifier, 'entity.name.function');

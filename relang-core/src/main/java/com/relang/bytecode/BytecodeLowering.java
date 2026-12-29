@@ -189,8 +189,6 @@ final class BytecodeLowering {
                 case StatementIfNoParensContext s -> branch(s.expr(), s.block(), target);
                 case StatementBreakContext ignored -> body.add(new Jump(loop.exit()));
                 case StatementContinueContext ignored -> body.add(new Jump(loop.advance()));
-                case StatementCheckpointContext s ->
-                        body.add(new Checkpoint(target == null ? temporary(UNIT) : target, site(s)));
                 default -> throw unsupported(statement);
             }
         }

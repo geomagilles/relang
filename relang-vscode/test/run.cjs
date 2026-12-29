@@ -86,6 +86,14 @@ exports.run = async () => {
     await inHostStep('updating the language server port', () => vscode.workspace.getConfiguration('relang').update(
         'lsp.port', Number(process.env.RELANG_TEST_PORT), vscode.ConfigurationTarget.Workspace));
     await checkMismatch(0, 13);
+    await replace('checkpoint;');
+    await expectDiagnostics(/^RL2002$/, new vscode.Range(0, 0, 0, 'checkpoint'.length));
+    for (const call of ['pending()', 'resolved(1)']) {
+        await replace(call);
+        await expectDiagnostics(/^RL2004$/, new vscode.Range(0, 0, 0, call.length));
+    }
+    await replace(fs.readFileSync(path.join(__dirname, '../../relang-textmate/test/identifiers.re'), 'utf8'));
+    await expectDiagnostics(null);
     await replace('let n = ');
     await expectDiagnostics(/^RL1/);
     await replace('let n: Int = 42;');

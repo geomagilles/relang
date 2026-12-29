@@ -30,6 +30,14 @@ class LauncherProcessTest {
     @TempDir Path temp;
 
     @Test
+    void helpDescribesAutomaticSuspension() throws Exception {
+        var help = launch(0, Path.of("--help"));
+        assertTrue(help.lines().anyMatch(line -> line.contains("--state-out <file>")
+                && line.contains("Save state when execution suspends")), help);
+        assertFalse(help.contains("Suspended at checkpoint"), help);
+    }
+
+    @Test
     void installedLauncherRunsFromARelocatedDistribution() throws Exception {
         var installation = Path.of(System.getProperty("relang.install"));
         var moved = temp.resolve("relocated runner");
@@ -96,7 +104,7 @@ class LauncherProcessTest {
 
     @Test
     void inputOnlyResumeCannotBypassPendingEvent() throws Exception {
-        var file = Files.writeString(temp.resolve("pending.re"), "checkpoint; 42");
+        var file = Files.writeString(temp.resolve("pending.re"), "await timer(0ms); 42");
         var checkpoint = temp.resolve("pending.pb");
         var store = new CheckpointStore(checkpoint, "protobuf");
         var worker = new DurableWorker(store, Source.newBuilder("relang", file.toFile()).build());
@@ -104,7 +112,8 @@ class LauncherProcessTest {
         var revision = saved.revision();
         var build = saved.state().header().getCodeVersion();
         var timestamp = saved.state().header().getCapturedAt() + 100;
-        var event = new ExecutionProtocol.Envelope(revision.executionId(), "retry", timestamp, new ExecutionProtocol.Resume());
+        var event = new ExecutionProtocol.Envelope(revision.executionId(), "retry", timestamp,
+                new ExecutionProtocol.TimerFired(saved.state().getAwaitedHandleId(), timestamp));
         var ticket = new CheckpointStore.Ticket("external/retry", timestamp, event, build, false);
         store.admit(revision, ticket);
         var log = launch(1, file, "--state-in", checkpoint.toString());
@@ -121,7 +130,7 @@ class LauncherProcessTest {
 
     @Test
     void inputOnlyResumeHonorsHostBlockers() throws Exception {
-        var file = Files.writeString(temp.resolve("blocked.re"), "checkpoint; 42");
+        var file = Files.writeString(temp.resolve("blocked.re"), "await timer(0ms); 42");
         var checkpoint = temp.resolve("blocked.pb");
         var store = new CheckpointStore(checkpoint, "protobuf");
         var worker = new DurableWorker(store, Source.newBuilder("relang", file.toFile()).build());
@@ -130,14 +139,15 @@ class LauncherProcessTest {
         var log = launch(75, file, "--state-in", checkpoint.toString());
         assertFalse(log.contains("Result:"), log);
         assertEquals(blocked.revision(), store.read().revision());
-        worker.revalidatePolicy(id);
+        var ready = worker.revalidatePolicy(id);
         assertTrue(launch(0, file, "--state-in", checkpoint.toString()).contains("Result: 42"));
+        assertEquals(ready.revision(), store.read().revision());
     }
 
     @Test
     void polyglotResumeHonorsHostBlockers() throws Exception {
         var store = new CheckpointStore(temp.resolve("blocked.json"), "json");
-        var source = Source.create("relang", "checkpoint; 42");
+        var source = Source.create("relang", "await timer(0ms); 42");
         var worker = new DurableWorker(store, source);
         var id = worker.run(null).revision().executionId();
         worker.suspend(id, DurableWorker.HostBlocker.ResourceLimit);
@@ -174,7 +184,7 @@ class LauncherProcessTest {
     @Test
     void launchesWithInspectorAndResumesWithoutIt() throws Exception {
         var file = temp.resolve("debug.re");
-        Files.writeString(file, "fn run(n: Int): Int { let x = n + 1; checkpoint; return x + 1; } run(40);");
+        Files.writeString(file, "fn run(n: Int): Int { let x = n + 1; await timer(0ms); return x + 1; } run(40);");
         var checkpoint = temp.resolve("run.pb");
         var log = launch(75, file, "--inspect", "--inspect.port", "0", "--state-out", checkpoint.toString());
         assertTrue(log.contains("Debugger listening on ws://127.0.0.1:"), log);

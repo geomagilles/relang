@@ -26,16 +26,19 @@ class EngineReplayTest {
 
     @Test
     void bothBackendsUseOneClockUntilTheNextEvent() throws IOException {
-        var code = "let saved = now(); checkpoint; self.createdAt & saved & now() & now();";
+        var code = "let saved = now(); await timer(1ms); self.createdAt & saved & now() & now();";
         var script = Source.create("relang", code);
-        var compiled = StepProgram.load(StepProgram.compile(code));
+        var compiled = StepProgram.load(StepProgram.compile(code.replace("timer(1ms)", "dispatch(\"tick\", 1)")));
         var managed = applied(ManagedTransition.apply(script, "v1", null, START)).state();
-        var step = applied(StepProtocol.step(compiled, null, START)).state();
-        var resume = new Envelope("job", "next", 777, new Resume());
+        var started = applied(StepProtocol.step(compiled, null, START));
+        var step = started.state();
+        var resume = new Envelope("job", "next", 777, new TimerFired(managed.getAwaitedHandleId(), 777));
+        var answer = new Envelope("job", "next", 777, new Completion(
+                started.commands().getFirst().operationId(), StateValueCodec.toProto(1L)));
         var first = applied(ManagedTransition.apply(script, "v1", managed, resume));
-        var second = applied(StepProtocol.step(compiled, step, resume));
+        var second = applied(StepProtocol.step(compiled, step, answer));
         assertEquals(first, ManagedTransition.apply(script, "v1", ResumableStateProto.parseFrom(managed.toByteArray()), resume));
-        assertEquals(second, StepProtocol.step(compiled, StepState.parseFrom(step.toByteArray()), resume));
+        assertEquals(second, StepProtocol.step(compiled, StepState.parseFrom(step.toByteArray()), answer));
         assertEquals(first.state().getTerminalResult(), second.state().getResult());
         var values = second.state().getResult().getProductValue().getComponentsList();
         assertEquals(List.of(100L, 100L, 777L, 777L), values.stream().map(v -> v.getTimestampMillis()).toList());
@@ -62,7 +65,7 @@ class EngineReplayTest {
 
     @Test
     void malformedRepliesAndLossySnapshotsCannotRunGuestCode() {
-        var script = Source.create("relang", "await pending(); 42;");
+        var script = Source.create("relang", "await timer(1ms); 42;");
         var waiting = applied(ManagedTransition.apply(script, "v1", null, START)).state();
         var id = waiting.getAwaitedHandleId();
         var malformed = LocalValue.newBuilder();
@@ -72,13 +75,28 @@ class EngineReplayTest {
 
         var extra = UnknownFieldSet.newBuilder().mergeVarintField(999, 42).build();
         var unsupported = waiting.toBuilder().setUnknownFields(extra).build();
-        var valid = new Envelope("job", "reply", 200, new Completion(id, StateValueCodec.toProto(7L)));
+        var valid = new Envelope("job", "reply", 200, new TimerFired(id, 200));
         assertInstanceOf(Rejected.class, ManagedTransition.apply(script, "v1", unsupported, valid));
         assertInstanceOf(Rejected.class, ManagedTransition.apply(script, "other", waiting, valid));
-        var changed = Source.create("relang", "await pending(); 43;");
+        var changed = Source.create("relang", "await timer(1ms); 43;");
         var rejection = assertInstanceOf(Rejected.class, ManagedTransition.apply(changed, "v1", waiting, valid));
         assertTrue(rejection.diagnostic().contains("RL3006"));
         assertEquals(42, applied(ManagedTransition.apply(script, "v1", waiting, valid)).state().getTerminalResult().getLongValue());
+    }
+
+    @Test
+    void rejectsReservedManualLifecycleEvenWithAValidChecksum() {
+        var source = Source.create("relang", "await timer(1s); 42;");
+        var waiting = applied(ManagedTransition.apply(source, "v1", null, START)).state();
+        var manual = waiting.toBuilder().clearAwaitedHandleId().clearChecksum();
+        manual.getHeaderBuilder().setLifecycle("CHECKPOINT");
+        var continuation = ResumableStateProto.newBuilder().addAllFrames(waiting.getFramesList()).build();
+        manual.getHeaderBuilder().setContinuationHash(SnapshotCodec.checksum(continuation));
+        manual.setChecksum(SnapshotCodec.checksum(manual.build()));
+        var rejected = assertThrows(SnapshotException.class, () -> ResumableState.fromProto(manual.build()));
+        assertTrue(rejected.getMessage().contains("Invalid lifecycle"), rejected::getMessage);
+        assertInstanceOf(Rejected.class, ManagedTransition.apply(source, "v1", manual.build(),
+                new Envelope("job", "resume", 2000, new Resume())));
     }
 
     @Test
@@ -133,11 +151,15 @@ class EngineReplayTest {
                 signal Go { n: Int }
                 let t = timer(2s);
                 let g = receive<Go>() and t;
-                await (g or resolved(1));
+                let ready = timer(1ms);
+                await ready;
+                await (g or ready);
                 await t;
                 """);
         var waiting = applied(ManagedTransition.apply(script, "v1", null, START));
         var timer = assertInstanceOf(RegisterTimer.class, waiting.commands().getFirst());
+        var first = new TimerFired(waiting.state().getAwaitedHandleId(), 101);
+        waiting = applied(ManagedTransition.apply(script, "v1", waiting.state(), new Envelope("job", "first", 101, first)));
         assertEquals(timer.operationId(), waiting.state().getAwaitedHandleId());
         var event = new Envelope("job", "due", 2100, new TimerFired(timer.operationId(), 2100));
         var done = applied(ManagedTransition.apply(script, "v1", waiting.state(), event));

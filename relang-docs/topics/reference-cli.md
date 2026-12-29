@@ -92,7 +92,7 @@ This implementation-specific mode uses [the step protocol](https://github.com/ge
 Supply a unique execution ID on start. Put module arguments in the start
 request. Keep the same source, selected entry and build across invocations.
 Each subsequent request carries the previous state and one event. Resume a ready
-start or checkpoint, deliver a completion, set host blockers or cancel the owner. The host must commit the entire response
+start, deliver a completion, set host blockers or cancel the owner. The host must commit the entire response
 before dispatching its commands. Use a fresh output path to preserve the
 previous commit if a request fails.
 
@@ -109,7 +109,7 @@ The following codes apply to ordinary file execution.
 | --- | --- |
 | 0 | Evaluation finished. An ordinary result can itself be a failure value. |
 | 1 | An error prevented completion, for example a parse error, invalid state or missing file. |
-| 75 | Execution suspended at a checkpoint or unresolved wait. The launcher saves progress only with `--state-out`. |
+| 75 | Execution suspended at an unresolved wait. The launcher saves progress only with `--state-out`. |
 
 See [Run a program](howto-run-programs.md) and [Save and resume a checkpoint](howto-suspend-resume.md).
 

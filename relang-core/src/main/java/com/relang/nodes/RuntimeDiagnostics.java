@@ -42,7 +42,7 @@ public final class RuntimeDiagnostics {
         return new Spec(
                 DiagnosticCodes.RUNTIME_INVALID_OPERATION,
                 "await requires an Awaitable value, got " + typeName(value) + ".",
-                "Wrap a value with `resolved(...)` or use an existing Awaitable."
+                "Use an Awaitable returned by an operation such as timer."
         );
     }
 

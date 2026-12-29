@@ -23,6 +23,7 @@ components. Leave the full delivery suites to the reviewed final candidate.
 ## ReLang Tests (JUnit 5)
 
 **Location & Naming:**
+- Test worker recovery in `relang-runner` with `./gradlew :relang-runner:test`. Use a real wait and deliver its event. Check both the pending handle and the settled result.
 - Location for this fixture: `relang-core/src/test/java/com/relang/nodes/`
 - Run: `./gradlew :relang-core:test`
 - Debug: `./gradlew :relang-core:test --tests "com.relang.nodes.YourFeatureTest" --info`

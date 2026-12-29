@@ -158,12 +158,6 @@ public class AwaitableTable implements Serializable {
 
     public AwaitableHandle pending() { return create(Operation.local()); }
 
-    public AwaitableHandle resolved(Object value) {
-        var handle = pending();
-        handle.resolve(value);
-        return handle;
-    }
-
     public AwaitableHandle request(String name, Object argument, long attempts, ReLangDuration timeout) {
         if (name.isBlank() || attempts <= 0 || timeout.toMillis() <= 0) throw new IllegalArgumentException("Invalid request policy");
         var createdAt = now();

@@ -46,7 +46,7 @@ public class ReLangResumabilityTest {
     void testSimpleCheckpoint() {
         String src = """
                 let x = 10;
-                checkpoint;
+                await timer(0ms);
                 x + 20;
                 """;
 
@@ -58,7 +58,7 @@ public class ReLangResumabilityTest {
         assertNotNull(suspended.state());
 
         // Resume by passing state back via polyglot bindings
-        context.getPolyglotBindings().putMember("resumeState", suspended);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(suspended));
         Value result2 = context.eval("relang", src);
 
         assertEquals(30, result2.asLong());
@@ -69,7 +69,7 @@ public class ReLangResumabilityTest {
         String src = """
                 fn work(): Int {
                     let x = 10;
-                    checkpoint;
+                    await timer(0ms);
                     return x + 20;
                 }
                 work();
@@ -82,7 +82,7 @@ public class ReLangResumabilityTest {
         SuspendedResult suspended = result1.asHostObject();
 
         // Resume
-        context.getPolyglotBindings().putMember("resumeState", suspended);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(suspended));
         Value result2 = context.eval("relang", src);
 
         assertEquals(30, result2.asLong());
@@ -93,7 +93,7 @@ public class ReLangResumabilityTest {
         String src = """
                 fn inner(): Int {
                     let y = 5;
-                    checkpoint;
+                    await timer(0ms);
                     return y * 2;
                 }
                 fn outer(): Int {
@@ -115,7 +115,7 @@ public class ReLangResumabilityTest {
         assertFalse(state.isEmpty(), "State should have captured frames");
 
         // Resume
-        context.getPolyglotBindings().putMember("resumeState", suspended);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(suspended));
         Value result2 = context.eval("relang", src);
 
         // inner() returns 5*2=10, outer() returns 10+10=20
@@ -126,9 +126,9 @@ public class ReLangResumabilityTest {
     void testMultipleCheckpoints() {
         String src = """
                 var x = 1;
-                checkpoint;
+                await timer(0ms);
                 x = x + 10;
-                checkpoint;
+                await timer(0ms);
                 x = x + 100;
                 x;
                 """;
@@ -139,13 +139,13 @@ public class ReLangResumabilityTest {
         SuspendedResult suspended1 = result1.asHostObject();
 
         // Resume to second checkpoint
-        context.getPolyglotBindings().putMember("resumeState", suspended1);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(suspended1));
         Value result2 = context.eval("relang", src);
         assertTrue(result2.isHostObject());
         SuspendedResult suspended2 = result2.asHostObject();
 
         // Resume to completion
-        context.getPolyglotBindings().putMember("resumeState", suspended2);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(suspended2));
         Value result3 = context.eval("relang", src);
 
         assertEquals(111, result3.asLong());
@@ -157,7 +157,7 @@ public class ReLangResumabilityTest {
                 let a = 1;
                 let b = 2;
                 let c = 3;
-                checkpoint;
+                await timer(0ms);
                 a + b + c;
                 """;
 
@@ -165,7 +165,7 @@ public class ReLangResumabilityTest {
         assertTrue(result1.isHostObject());
         SuspendedResult suspended = result1.asHostObject();
 
-        context.getPolyglotBindings().putMember("resumeState", suspended);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(suspended));
         Value result2 = context.eval("relang", src);
 
         assertEquals(6, result2.asLong());
@@ -177,7 +177,7 @@ public class ReLangResumabilityTest {
                 fn compute(): Int {
                     let x = 42;
                     let y = 100;
-                    checkpoint;
+                    await timer(0ms);
                     return x + y;
                 }
                 compute();
@@ -210,7 +210,7 @@ public class ReLangResumabilityTest {
         assertFalse(deserialized.state().isEmpty());
 
         // Resume with deserialized state
-        context.getPolyglotBindings().putMember("resumeState", deserialized);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(deserialized));
         Value result2 = context.eval("relang", src);
 
         assertEquals(142, result2.asLong());
@@ -221,7 +221,7 @@ public class ReLangResumabilityTest {
         String src = """
                 fn inner(): Int {
                     let a = 10;
-                    checkpoint;
+                    await timer(0ms);
                     return a * 3;
                 }
                 fn outer(): Int {
@@ -252,7 +252,7 @@ public class ReLangResumabilityTest {
         }
 
         // Resume with deserialized state
-        context.getPolyglotBindings().putMember("resumeState", deserialized);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(deserialized));
         Value result2 = context.eval("relang", src);
 
         // inner() returns 10*3=30, outer() returns 5+30=35
@@ -263,7 +263,7 @@ public class ReLangResumabilityTest {
     void testJsonStructureSimple() {
         String src = """
                 let x = 42;
-                checkpoint;
+                await timer(0ms);
                 x;
                 """;
 
@@ -297,7 +297,7 @@ public class ReLangResumabilityTest {
 
         // Verify round-trip works
         SuspendedResult deserialized = SuspendedResult.fromJson(json);
-        context.getPolyglotBindings().putMember("resumeState", deserialized);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(deserialized));
         assertEquals(42, context.eval("relang", src).asLong());
     }
 
@@ -306,7 +306,7 @@ public class ReLangResumabilityTest {
         String src = """
                 var x = 1;
                 let flag = 1 < 2;
-                checkpoint;
+                await timer(0ms);
                 if (flag) { x = x + 100; }
                 x;
                 """;
@@ -334,7 +334,7 @@ public class ReLangResumabilityTest {
 
         // Verify round-trip preserves types and execution works
         SuspendedResult deserialized = SuspendedResult.fromJson(json);
-        context.getPolyglotBindings().putMember("resumeState", deserialized);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(deserialized));
         assertEquals(101, context.eval("relang", src).asLong());
     }
 
@@ -343,7 +343,7 @@ public class ReLangResumabilityTest {
         String src = """
                 fn inner(): Int {
                     let a = 10;
-                    checkpoint;
+                    await timer(0ms);
                     return a * 3;
                 }
                 fn outer(): Int {
@@ -393,7 +393,7 @@ public class ReLangResumabilityTest {
 
         // Verify round-trip works
         SuspendedResult deserialized = SuspendedResult.fromJson(json);
-        context.getPolyglotBindings().putMember("resumeState", deserialized);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(deserialized));
         assertEquals(35, context.eval("relang", src).asLong());
     }
 
@@ -405,7 +405,7 @@ public class ReLangResumabilityTest {
                 let c = 3;
                 let d = 4;
                 let e = 5;
-                checkpoint;
+                await timer(0ms);
                 a + b + c + d + e;
                 """;
 
@@ -429,7 +429,7 @@ public class ReLangResumabilityTest {
 
         // Verify round-trip
         SuspendedResult deserialized = SuspendedResult.fromJson(json);
-        context.getPolyglotBindings().putMember("resumeState", deserialized);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(deserialized));
         assertEquals(15, context.eval("relang", src).asLong());
     }
 
@@ -439,7 +439,7 @@ public class ReLangResumabilityTest {
                 var x = 1;
                 x = x + 1;
                 x = x + 1;
-                checkpoint;
+                await timer(0ms);
                 x = x + 1;
                 x;
                 """;
@@ -460,11 +460,11 @@ public class ReLangResumabilityTest {
                     "Path element " + i + " should be a number");
         }
 
-        assertEquals(JsonParser.parseString("[-2, 1]"), path, "First bytecode suspension site");
+        assertEquals(JsonParser.parseString("[-2, 2]"), path, "Await site after timer creation");
 
         // Verify round-trip
         SuspendedResult deserialized = SuspendedResult.fromJson(json);
-        context.getPolyglotBindings().putMember("resumeState", deserialized);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(deserialized));
         assertEquals(4, context.eval("relang", src).asLong());
     }
 
@@ -472,7 +472,7 @@ public class ReLangResumabilityTest {
     void testJsonPrettyPrinted() {
         String src = """
                 let myVar = 42;
-                checkpoint;
+                await timer(0ms);
                 myVar;
                 """;
 
@@ -498,7 +498,7 @@ public class ReLangResumabilityTest {
                 fn compute(): Int {
                     let x = 42;
                     let y = 100;
-                    checkpoint;
+                    await timer(0ms);
                     return x + y;
                 }
                 compute();
@@ -515,9 +515,11 @@ public class ReLangResumabilityTest {
         var proto = original.toProto();
         assertEquals(2, proto.getHeader().getSnapshotVersion());
         assertEquals(32, proto.getChecksum().size());
-        assertTrue(proto.toBuilder().clearHeader().clearChecksum().build().getSerializedSize() < 200,
+        assertTrue(proto.toBuilder().clearHeader().clearChecksum().clearAwaitables().clearAwaitedHandleId()
+                .build().getSerializedSize() < 200,
                 "The original frame and source payload should remain compact");
-        assertTrue(protoBytes.length < 420, "Bound the complete v2 snapshot including identity and checksums");
+        assertEquals(1, proto.getAwaitablesCount());
+        assertTrue(protoBytes.length < 620, "Bound the v2 snapshot including the timer and its ID: " + protoBytes.length);
 
         // Deserialize from protobuf bytes
         SuspendedResult deserialized = SuspendedResult.fromProtoBytes(protoBytes);
@@ -527,7 +529,7 @@ public class ReLangResumabilityTest {
         assertEquals(original.state().getFrameCount(), deserialized.state().getFrameCount());
 
         // Resume with deserialized state
-        context.getPolyglotBindings().putMember("resumeState", deserialized);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(deserialized));
         Value result2 = context.eval("relang", src);
 
         assertEquals(142, result2.asLong());
@@ -538,7 +540,7 @@ public class ReLangResumabilityTest {
         String src = """
                 let x = 42;
                 let flag = 1 < 2;
-                checkpoint;
+                await timer(0ms);
                 x;
                 """;
 
@@ -570,7 +572,7 @@ public class ReLangResumabilityTest {
 
         // Verify round-trip works
         SuspendedResult deserialized = SuspendedResult.fromProto(proto);
-        context.getPolyglotBindings().putMember("resumeState", deserialized);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(deserialized));
         assertEquals(42, context.eval("relang", src).asLong());
     }
 
@@ -579,7 +581,7 @@ public class ReLangResumabilityTest {
         String src = """
                 fn inner(): Int {
                     let a = 10;
-                    checkpoint;
+                    await timer(0ms);
                     return a * 3;
                 }
                 fn outer(): Int {
@@ -618,7 +620,7 @@ public class ReLangResumabilityTest {
 
         // Verify round-trip works
         SuspendedResult deserialized = SuspendedResult.fromProtoBytes(protoBytes);
-        context.getPolyglotBindings().putMember("resumeState", deserialized);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(deserialized));
         assertEquals(35, context.eval("relang", src).asLong());
     }
 
@@ -630,7 +632,7 @@ public class ReLangResumabilityTest {
                 let c = 3;
                 let d = 4;
                 let e = 5;
-                checkpoint;
+                await timer(0ms);
                 a + b + c + d + e;
                 """;
 
@@ -656,7 +658,7 @@ public class ReLangResumabilityTest {
                 fn work(): Int {
                     let x = 123;
                     let flag = 1 == 1;
-                    checkpoint;
+                    await timer(0ms);
                     if (flag) { return x * 2; }
                     return 0;
                 }
@@ -675,10 +677,10 @@ public class ReLangResumabilityTest {
         SuspendedResult fromProto = SuspendedResult.fromProtoBytes(protoBytes);
 
         // Both should produce the same result when resumed
-        context.getPolyglotBindings().putMember("resumeState", fromJson);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(fromJson));
         long jsonResult = context.eval("relang", src).asLong();
 
-        context.getPolyglotBindings().putMember("resumeState", fromProto);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(fromProto));
         long protoResult = context.eval("relang", src).asLong();
 
         assertEquals(246, jsonResult);
@@ -692,7 +694,7 @@ public class ReLangResumabilityTest {
     void testSourceHashIncludedInState() {
         String src = """
                 let x = 42;
-                checkpoint;
+                await timer(0ms);
                 x;
                 """;
 
@@ -709,7 +711,7 @@ public class ReLangResumabilityTest {
     void testSourceHashInJson() {
         String src = """
                 let x = 42;
-                checkpoint;
+                await timer(0ms);
                 x;
                 """;
 
@@ -733,7 +735,7 @@ public class ReLangResumabilityTest {
     void testSourceHashInProto() throws Exception {
         String src = """
                 let x = 42;
-                checkpoint;
+                await timer(0ms);
                 x;
                 """;
 
@@ -756,7 +758,7 @@ public class ReLangResumabilityTest {
     void testSameCodeProducesSameHash() {
         String src = """
                 let x = 42;
-                checkpoint;
+                await timer(0ms);
                 x;
                 """;
 
@@ -766,7 +768,7 @@ public class ReLangResumabilityTest {
         String hash1 = suspended1.state().getSourceHash();
 
         // Resume first, then run again
-        context.getPolyglotBindings().putMember("resumeState", suspended1);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(suspended1));
         context.eval("relang", src);
 
         // Clear and run fresh
@@ -782,13 +784,13 @@ public class ReLangResumabilityTest {
     void testDifferentCodeProducesDifferentHash() {
         String src1 = """
                 let x = 42;
-                checkpoint;
+                await timer(0ms);
                 x;
                 """;
 
         String src2 = """
                 let x = 43;
-                checkpoint;
+                await timer(0ms);
                 x;
                 """;
 
@@ -796,7 +798,7 @@ public class ReLangResumabilityTest {
         SuspendedResult suspended1 = result1.asHostObject();
 
         // Resume to clear state
-        context.getPolyglotBindings().putMember("resumeState", suspended1);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(suspended1));
         context.eval("relang", src1);
         context.getPolyglotBindings().removeMember("resumeState");
 
@@ -814,14 +816,14 @@ public class ReLangResumabilityTest {
     void testResumeWithChangedCodeFails() {
         String srcOriginal = """
                 let x = 42;
-                checkpoint;
+                await timer(0ms);
                 x + 10;
                 """;
 
         String srcModified = """
                 let x = 42;
                 let y = 1;
-                checkpoint;
+                await timer(0ms);
                 x + 10;
                 """;
 
@@ -830,7 +832,7 @@ public class ReLangResumabilityTest {
         SuspendedResult suspended = result1.asHostObject();
 
         // Try to resume with modified code - should fail
-        context.getPolyglotBindings().putMember("resumeState", suspended);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(suspended));
 
         // Truffle wraps exceptions in PolyglotException
         PolyglotException ex = assertThrows(
@@ -847,7 +849,7 @@ public class ReLangResumabilityTest {
     void testResumeWithSameCodeSucceeds() {
         String src = """
                 let x = 42;
-                checkpoint;
+                await timer(0ms);
                 x + 10;
                 """;
 
@@ -856,7 +858,7 @@ public class ReLangResumabilityTest {
         SuspendedResult suspended = result1.asHostObject();
 
         // Resume with same code - should succeed
-        context.getPolyglotBindings().putMember("resumeState", suspended);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(suspended));
         Value result2 = context.eval("relang", src);
 
         assertEquals(52, result2.asLong());
@@ -868,7 +870,7 @@ public class ReLangResumabilityTest {
     void testAwaitPendingSuspends() {
         String src = """
                 let x = 10;
-                let handle = pending();
+                let handle = request("echo", 0, 1, 1h);
                 let result = await handle;
                 x + result;
                 """;
@@ -897,8 +899,8 @@ public class ReLangResumabilityTest {
 
     @Test
     void testAwaitResolvedDoesNotSuspend() {
-        String src = "await resolved(42);";
-        Value result = context.eval("relang", src);
+        String src = "let h = request(\"echo\", 42, 1, 1h); let alias = h; await h; await alias;";
+        Value result = TestEvents.echo(context, src, 1);
         assertFalse(result.isHostObject(), "Should NOT suspend on resolved await");
         assertEquals(42, result.asLong());
     }
@@ -906,8 +908,8 @@ public class ReLangResumabilityTest {
     @Test
     void testMultipleAwaitsSequential() {
         String src = """
-                let a = pending();
-                let b = pending();
+                let a = request("echo", 0, 1, 1h);
+                let b = request("echo", 0, 1, 1h);
                 let x = await a;
                 let y = await b;
                 x + y;
@@ -937,9 +939,9 @@ public class ReLangResumabilityTest {
     @Test
     void testResolvedAwaitableNotReplayedOnResume() {
         String src = """
-                let a = pending();
+                let a = request("echo", 0, 1, 1h);
                 let x = await a;
-                let b = pending();
+                let b = request("echo", 0, 1, 1h);
                 let y = await b;
                 x + y;
                 """;
@@ -976,7 +978,7 @@ public class ReLangResumabilityTest {
     @Test
     void testAwaitableTableJsonRoundTrip() {
         String src = """
-                let h = pending();
+                let h = request("echo", 0, 1, 1h);
                 let x = await h;
                 x;
                 """;
@@ -999,7 +1001,7 @@ public class ReLangResumabilityTest {
     @Test
     void testAwaitableTableProtoRoundTrip() throws Exception {
         String src = """
-                let h = pending();
+                let h = request("echo", 0, 1, 1h);
                 let x = await h;
                 x;
                 """;
@@ -1026,7 +1028,7 @@ public class ReLangResumabilityTest {
                 let x = 3.14;
                 let s = "hello";
                 let n = none;
-                checkpoint;
+                await timer(0ms);
                 x;
                 """;
 
@@ -1037,7 +1039,7 @@ public class ReLangResumabilityTest {
         // Verify JSON round-trip
         String json = suspended.toJson();
         SuspendedResult restored = SuspendedResult.fromJson(json);
-        context.getPolyglotBindings().putMember("resumeState", restored);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(restored));
         Value result2 = context.eval("relang", src);
         assertEquals(3.14, result2.asDouble(), 0.001);
     }
@@ -1048,7 +1050,7 @@ public class ReLangResumabilityTest {
                 let x = 3.14;
                 let s = "hello";
                 let n = none;
-                checkpoint;
+                await timer(0ms);
                 x;
                 """;
 
@@ -1059,7 +1061,7 @@ public class ReLangResumabilityTest {
         // Verify protobuf round-trip
         byte[] protoBytes = suspended.toProtoBytes();
         SuspendedResult restored = SuspendedResult.fromProtoBytes(protoBytes);
-        context.getPolyglotBindings().putMember("resumeState", restored);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(restored));
         Value result2 = context.eval("relang", src);
         assertEquals(3.14, result2.asDouble(), 0.001);
     }
@@ -1068,7 +1070,7 @@ public class ReLangResumabilityTest {
     void testAwaitInNestedFunction() {
         String src = """
                 fn inner() {
-                    let h = pending();
+                    let h = request("echo", 0, 1, 1h);
                     return await h;
                 }
                 fn outer() {
@@ -1096,11 +1098,11 @@ public class ReLangResumabilityTest {
 
     @Test
     void testMixedCheckpointAndAwait() {
-        // A program with both a manual checkpoint and an await
+        // A program with both a timer followed by a request
         String src = """
                 let x = 10;
-                checkpoint;
-                let h = pending();
+                await timer(0ms);
+                let h = request("echo", 0, 1, 1h);
                 let y = await h;
                 x + y;
                 """;
@@ -1111,7 +1113,7 @@ public class ReLangResumabilityTest {
         SuspendedResult suspended1 = result1.asHostObject();
 
         // Resume past checkpoint -> second suspension: await pending
-        context.getPolyglotBindings().putMember("resumeState", suspended1);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(suspended1));
         Value result2 = context.eval("relang", src);
         assertTrue(result2.isHostObject(), "Should suspend at await");
         SuspendedResult suspended2 = result2.asHostObject();
@@ -1128,13 +1130,13 @@ public class ReLangResumabilityTest {
     void testHashValidationWorksAcrossSerializationFormats() throws Exception {
         String srcOriginal = """
                 let x = 42;
-                checkpoint;
+                await timer(0ms);
                 x;
                 """;
 
         String srcModified = """
                 let x = 99;
-                checkpoint;
+                await timer(0ms);
                 x;
                 """;
 
@@ -1146,7 +1148,7 @@ public class ReLangResumabilityTest {
 
         // Deserialize from JSON and try to resume with different code
         SuspendedResult fromJson = SuspendedResult.fromJson(json);
-        context.getPolyglotBindings().putMember("resumeState", fromJson);
+        context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(fromJson));
         PolyglotException jsonEx = assertThrows(
                 PolyglotException.class,
                 () -> context.eval("relang", srcModified),

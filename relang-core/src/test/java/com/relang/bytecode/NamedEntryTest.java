@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class NamedEntryTest {
     private static final String SOURCE = """
             const N = 3
-            fn total(x: Int = N): Int { checkpoint; x + N }
+            fn total(x: Int = N): Int { await dispatch("echo", x); x + N }
             fn log(x: Float): Float { return await dispatch("echo", x); }
             """;
 
@@ -60,8 +60,11 @@ class NamedEntryTest {
         for (var input : List.of("[]", "[39]")) {
             var step = StepResponse.parseFrom(program.step(start(input).toByteArray()));
             assertTrue(step.getState().hasCheckpoint());
-            assertEquals(0, step.getCommandsCount());
-            var resume = StepRequest.newBuilder().setState(step.getState()).setResume(Continue.getDefaultInstance()).build();
+            assertEquals(1, step.getCommandsCount());
+            var gate = step.getCommands(0);
+            assertEquals(input.equals("[]") ? 3 : 39, gate.getArgument().getLongValue());
+            var resume = StepRequest.newBuilder().setState(step.getState()).setCompletion(
+                    Completion.newBuilder().setOperationId(gate.getOperationId()).setValue(gate.getArgument())).build();
             rejected(program, resume.toBuilder().addArguments(LocalValue.newBuilder().setLongValue(39)).build());
             assertEquals(StepException.Kind.WRONG_MODULE, assertThrows(StepException.class, () -> other.step(resume)).kind());
             var done = StepProgram.load(bytes).step(resume);
@@ -110,12 +113,12 @@ class NamedEntryTest {
     @Test
     void unsafeSignaturesAreRejectedEvenForEmptyOrUnusedAlternatives() {
         for (var source : List.of("fn f(x: [*Int]): Int = 1", "fn f(x: Int | *Int): Int = 1",
-                "type Box { h: *Int } fn f(x: Box): Int = 1", "fn f() = resolved(1)",
+                "type Box { h: *Int } fn f(x: Box): Int = 1", "fn f() = timer(1s)",
                 "private fn f(): Int = 1")) {
             assertThrows(IllegalArgumentException.class, () -> compile(source, "f"), source);
             assertThrows(IllegalArgumentException.class, () -> ModuleLaunch.prepare("orders", source, "orders.f", "[[]]"));
         }
-        assertDoesNotThrow(() -> compile("fn f(): Int { let h = resolved(1); await h }", "f"));
+        assertDoesNotThrow(() -> compile("fn f(): Int { let h = dispatch(\"echo\", 1); await h }", "f"));
     }
 
     @Test

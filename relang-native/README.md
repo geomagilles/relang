@@ -161,7 +161,7 @@ Options:
 Exit codes:
   0   Program completed successfully
   1   Runtime or parse error
-  75  Suspended at checkpoint
+  75  Execution suspended
 ```
 
 ## Build Configuration

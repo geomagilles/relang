@@ -148,7 +148,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                 out.writeInt(entry.getKey());
                 out.writeUTF(point.function());
                 out.writeUTF(point.callee() == null ? "" : point.callee());
-                out.writeBoolean(point.checkpoint());
+                out.writeBoolean(false); // Reserved manual-stop bit in ReLang-step/6.
                 writeLocation(out, point.site().location());
                 out.writeInt(point.site().saved().size());
                 for (var slot : point.site().saved()) {
@@ -213,7 +213,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             var id = in.readInt();
             var fn = in.readUTF();
             var callee = in.readUTF();
-            var checkpoint = in.readBoolean();
+            if (in.readBoolean()) throw new IOException("Manual resume point is reserved");
             var location = readLocation(in, files);
             var slots = new ArrayList<Slot>();
             for (int j = readCount(in); j > 0; j--) {
@@ -222,7 +222,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                 slots.add(new Slot(index, name.isEmpty() ? null : name, readType(in)));
             }
             var site = new Site(id, location, List.copyOf(slots));
-            var point = new BytecodeCompiler.ResumePoint(fn, callee.isEmpty() ? null : callee, site, checkpoint);
+            var point = new BytecodeCompiler.ResumePoint(fn, callee.isEmpty() ? null : callee, site);
             if (id <= 0 || !roots.containsKey(fn) || (!callee.isEmpty() && !roots.containsKey(callee))
                     || points.put(id, point) != null) throw new IOException("Invalid resume point");
         }
@@ -238,7 +238,6 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
     private static void writeConstant(DataOutput out, Object value) throws IOException {
         switch (value) {
             case Integer i -> { out.writeByte(1); out.writeInt(i); }
-            case DurableRoot.Manual ignored -> out.writeByte(2);
             case Operator op -> { out.writeByte(3); out.writeUTF(op.name()); }
             case BinaryOperator op -> {
                 out.writeByte(4);
@@ -261,10 +260,10 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
         }
     }
 
-    private static Object readConstant(DataInput in, Map<String, Source> files) throws IOException {
+    static Object readConstant(DataInput in, Map<String, Source> files) throws IOException {
         return switch (in.readUnsignedByte()) {
             case 1 -> in.readInt();
-            case 2 -> DurableRoot.Manual.INSTANCE;
+            case 2 -> throw new IOException("Manual suspension constant is reserved");
             case 3 -> Operator.valueOf(in.readUTF());
             case 4 -> new BinaryOperator(BinaryKind.valueOf(in.readUTF()), in.readBoolean() ? readLocation(in, files) : null);
             case 5 -> readLocation(in, files);

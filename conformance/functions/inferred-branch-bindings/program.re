@@ -59,9 +59,11 @@ var embedded = if true { 1 } else { "a" };
 let replacement = "inside";
 "${if true { embedded = replacement; 0 } else { 0 }}";
 
-let opaqueSkipped = if true { 7 } else { await resolved("opaque") };
+let opaqueSkipped = if true { 7 } else { await request("echo", "opaque", 1, 1h) };
 let exact: Int = opaqueSkipped;
-let dynamic = if true { await resolved(8) } else { 9 };
+let done = timer(0ms);
+await done;
+let dynamic = if done.isResolved() { 8 } else { await request("echo", 9, 1, 1h) };
 let validated: Int = dynamic;
 
 let bindings = "$text, $optional, $matched, $skippedGuard, $inverse, $nested, $values, $original/$prewrite, $embedded";

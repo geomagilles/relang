@@ -6,14 +6,13 @@ what happened outside the process.
 
 ## Where the program stopped
 
-At an explicit `checkpoint;` or a blocked `await`, the interpreter can yield a
+At a blocked `await`, the interpreter can yield a
 continuation. Each saved frame identifies its suspension site and live local values.
 The [shipping tutorial](tutorial-execution-control.md) pauses in a function while a
 caller holds the left operand of an addition.
 
 After validating the snapshot, the runtime resumes the innermost frame first. Its
-return value flows back into the caller. A manual checkpoint can continue immediately.
-A blocked handle needs a resolution. The saved awaitable table lets subsequent reads
+return value flows back into the caller. A blocked handle needs a resolution. The saved awaitable table lets subsequent reads
 observe the recorded outcome.
 
 ## What happened outside the process
