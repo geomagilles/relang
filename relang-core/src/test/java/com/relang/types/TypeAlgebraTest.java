@@ -166,6 +166,9 @@ class TypeAlgebraTest {
     @Test
     void reassignmentPreservesEachUnfilledListInAnInitiallyEmptyProduct() {
         for (var item : List.of("await request(\"echo\", 1, 1, 1h)", "1")) {
+            var rows = "var ps = [([] & [])]; ps = [([] & [" + item + "])]; for (xs & ys) in ps { ";
+            check(rows + "for item in ys { let typed: Int = item } }");
+            assertEquals("xs", rejects("RL2001", rows + "for item in xs { item } }").sourceSnippet());
             var prefix = "var p = ([] & []); p = ([] & [" + item + "]); ";
             var bind = "let (xs & ys) = p; ";
             for (var extra : List.of("", "p = ([] & []); ")) {

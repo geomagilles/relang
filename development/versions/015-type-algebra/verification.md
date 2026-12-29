@@ -75,3 +75,14 @@ three issues and a question about product equality in match arms.
   types, modules and durability ordered-pairs. The earlier focused runner
   run passed ModuleLauncherTest, DurableWorkerTest and RunnerSessionTest.
   Full, native and new-head remote gates remain open.
+
+## 2026-12-29 · Second review fix
+
+On top of `49cea3c`, 854 files using the same method,
+`d2f4b7cccff0c519d4b6a551de6bda53b8070cfa448fb6b1b114d41a0b65bee2`.
+The extended TypeAlgebraTest.reassignmentPreservesEachUnfilledListInAnInitiallyEmptyProduct
+failed with RL2001 on the populated list in `[([] & [1])]`.
+Descend through list elements before checking each product position.
+After the fix `./gradlew --continue :relang-core:test :relang-lsp:test :relang-runner:installDist`
+passed. Both concrete and dynamic cases preserve the diagnostic on the
+empty sibling. New-head review, CI, full and native checks remain open.

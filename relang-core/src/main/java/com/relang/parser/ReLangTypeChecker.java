@@ -1163,6 +1163,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     // A contextual assignment can still fill one previously empty list with concrete elements.
     private static EmptyParts assignedContext(ReLangType slot, ReLangType value) {
+        if (slot instanceof ReLangType.ListType target && value instanceof ReLangType.ListType list) {
+            return assignedContext(target.element(), list.element());
+        }
         if (slot instanceof ReLangType.ProductType target && value instanceof ReLangType.ProductType pair) {
             var left = assignedContext(target.components().getFirst(), pair.components().getFirst());
             var right = assignedContext(target.components().getLast(), pair.components().getLast());
