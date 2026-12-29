@@ -44,6 +44,7 @@ public final class DiagnosticCodes {
     public static final DiagnosticCode TYPE_AMBIGUOUS_CALL = new DiagnosticCode("RL2025", DiagnosticCategory.TYPE, "Ambiguous function call");
     public static final DiagnosticCode TYPE_IMMUTABLE_BINDING = new DiagnosticCode("RL2026", DiagnosticCategory.TYPE, "Immutable binding reassignment");
     public static final DiagnosticCode TYPE_NEVER_REASSIGNED = new DiagnosticCode("RL2027", DiagnosticCategory.TYPE, "Mutable binding never reassigned");
+    public static final DiagnosticCode TYPE_INCOMPLETE_MATCH = new DiagnosticCode("RL2028", DiagnosticCategory.TYPE, "Incomplete match");
 
     // RL3xxx: runtime diagnostics
     public static final DiagnosticCode RUNTIME_GENERIC = new DiagnosticCode("RL3000", DiagnosticCategory.RUNTIME, "Runtime error");
@@ -89,6 +90,7 @@ public final class DiagnosticCodes {
             TYPE_AMBIGUOUS_CALL,
             TYPE_IMMUTABLE_BINDING,
             TYPE_NEVER_REASSIGNED,
+            TYPE_INCOMPLETE_MATCH,
             RUNTIME_GENERIC,
             RUNTIME_INVALID_OPERATION,
             RUNTIME_UNKNOWN_FUNCTION,

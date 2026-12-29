@@ -1,3 +1,41 @@
 # 018 — Verification
 
-Not run. Record the date, implementation revision, environment, commands, results, skips and artifacts for the [plan](plan.md).
+## 2026-12-29 · Baseline
+
+On macOS arm64 with the installed 017 JVM launcher (base `6100b1c`),
+`match 1 { 2 -> 0 }` still reached runtime RL3003. A typed arm on
+`Int | String` failed parsing with RL1001 and `let x = 1; x is not String` failed
+with RL1002. Native execution is scheduled for the final 025 candidate.
+
+## 2026-12-29 · Integrated checks
+
+Base `6100b1c` plus 931 inputs, SHA-256
+`8ea47636046d65edcee40a0e78249dc84601660d2373bb42239077e990a1dc09`.
+Hash sorted tracked and non-ignored untracked paths outside development and
+specs, each path followed by NUL and the binary SHA-256 of its contents.
+Use the link target for symlinks. Local macOS arm64, JDK 21 and GraalVM 25.
+
+- The installed JVM CLI reproduced audit 31. With A and B the explicit arms
+  returned 42. Adding C produced RL2028 listing only C. The whole-family
+  fallback still returned 42. For audit 32 a computed record bound before
+  field extraction returned 42. Top-level and nested field patterns both
+  produced RL2015. The module linker also checks coverage after a member is added.
+- The two-suspension product test exposed a lost binding after restart.
+  The restored values 40 and 2 now sum to 42. Tests cover loop and guard
+  writes, exits inside interpolated patterns, sibling refinements, dynamic
+  list elements and ambiguous empty lists and handles. Whole-union tests
+  remain valid when no payload distinction is needed.
+- The old RL3003 fallthrough can no longer reach execution. The guest-failure
+  tests now exercise a dynamic field value rejected by an Int guard.
+  Compiling and running RunnerFixtures with the installed JVM jars also
+  produced fault.rbc. See 026 for the transitional Failure constructor.
+- The first verifyFast run caught the changed RL1001 position on a braced
+  constructor (opening brace at 2:3) and compiled the new nested-list regression
+  against pre-fix classes. Updated the expected span and repeated on fixed inputs.
+- A parallel verifyFast rerun passed the tests but failed the Gradle graph
+  check because the compiler classpath lacked an exclusive lock.
+  With the same inputs `./gradlew --continue verifyFast` passed in 1m45s
+  (36 tasks up to date), including 191 CLI cases, 13 adapter checks, 43 Python
+  checks, 1,870 core, 526 runner, 57 LSP and 112 documentation tests.
+  No JUnit skips in those suites. Full checks follow PR review. The maintainer
+  scheduled native qualification once at 025. See its plan for registered cases.

@@ -15,3 +15,8 @@
 - [ ] Compare contiguous, explicitly nested and previously bound composite operands in live causes. Preserve the boundary of a previously named operation, even under a hidden source annotation. Encode edges by direct identity and reject unsupported legacy graphs through the compatibility process.
 - [ ] Run `./gradlew :relang-runner:test --tests '*.DurableWorkerTest'` and the new focused tests.
 - [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+
+- [ ] Replace the dynamic guest-error fixture from 018 (`Failure("bad").cause`
+  checked as Int) in runner tests, RunnerFixtures.java and Python's parked timer
+  test when removing user-created failures. Retain the distinction between an
+  uncommitted guest error and a committed panic.

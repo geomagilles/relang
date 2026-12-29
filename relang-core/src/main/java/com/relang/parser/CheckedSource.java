@@ -20,11 +20,13 @@ public record CheckedSource(Source source, ReLangParser.SourceContext tree,
                             Map<ReLangParser.ExprIdContext, ReLangParser.ExprContext> constantReads,
                             Set<ReLangParser.ExprFieldAccessContext> executionFields,
                             Set<ReLangParser.ExprPropagateContext> propagatesFailure,
+                            Map<ReLangParser.MatchPatternContext, ReLangType> patternSources,
                             Map<ReLangParser.ExprContext, String> flattenedJoins,
                             List<ReLangDiagnostic> warnings) {
     public CheckedSource {
         warnings = List.copyOf(warnings);
         propagatesFailure = Set.copyOf(propagatesFailure);
+        patternSources = Map.copyOf(patternSources);
         flattenedJoins = Map.copyOf(flattenedJoins);
         executionFields = Set.copyOf(executionFields);
         constantReads = Map.copyOf(constantReads);

@@ -57,6 +57,22 @@ package com.relang.parser;
         return true;
     }
 
+    static final String UNGROUPED_TEST = "A type test needs parentheses before this operator.";
+
+    // testExpr permits one type test, after equality. Left-recursive operators are
+    // folded into a single expression call, so check the spine built by this call.
+    private void checkTestOperand(ExprContext expression) {
+        while (expression.getChild(0) instanceof ExprContext left) {
+            if (left instanceof ExprIsContext && !(expression instanceof ExprAndContext
+                    || expression instanceof ExprOrContext || expression instanceof ExprProductContext)
+                    && expression.getChild(1) instanceof org.antlr.v4.runtime.tree.TerminalNode operator) {
+                notifyErrorListeners(operator.getSymbol(), UNGROUPED_TEST, null);
+                return;
+            }
+            expression = left;
+        }
+    }
+
     private boolean binarySign() {
         return !_input.LT(1).getText().startsWith("-") || sameLine(-1, 1);
     }
@@ -121,7 +137,7 @@ typedParam
 
 typeRef : productType ('|' productType)* ;
 productType : typeRefAtom ('&' typeRefAtom)* ;
-typeRefAtom : '*'* (ID | '[' typeRef ']' | '(' typeRef ')') '?'? ;
+typeRefAtom : ('*'|'!')* (ID | '[' typeRef ']' | '(' typeRef ')') '?'? ;
 
 binding : ID | productBinding | recordBinding ;
 recordBinding : name=ID '{' fields+=ID (',' fields+=ID)* '}' ;
@@ -156,6 +172,7 @@ assignment
     ;
 
 expr
+@after {checkTestOperand($ctx);}
     : 'await' expr                                               # ExprAwait
     | receiver=expr '.' method=ID '{' (item=ID '->')? predicate=expr '}'   # ExprTraversal
     | '[' (expr (',' expr)* ','?)? ']'                           # ExprList
@@ -171,14 +188,15 @@ expr
     | left=expr op=('*'|'/'|'%'|'*?'|'/?'|'%?') right=expr      # ExprBinary
     | left=expr {binarySign()}? op=('+'|'-'|'+?'|'-?') right=expr # ExprBinary
     | left=expr op=('<'|'<='|'>'|'>='|'=='|'!=') right=expr     # ExprBinary
+    | expr 'is' negated='not'? typeRefAtom                       # ExprIs
     | left=expr 'and' right=expr                                 # ExprAnd
     | left=expr 'or' right=expr                                  # ExprOr
-    | left=expr amp='&' right=expr
+    | left=expr {!(_ctx.getParent() instanceof MatchPatternContext)}? amp='&' right=expr
         {if (!($ctx.getParent() instanceof ExprParenContext))
             notifyErrorListeners($amp, UNGROUPED_PRODUCT, null);} # ExprProduct
     | 'if' expr block 'else' block                               # ExprIfElse
-    | 'match' expr '{' matchArm (',' matchArm)* ','? '}'         # ExprMatchSubject
-    | 'match' '{' matchArm (',' matchArm)* ','? '}'              # ExprMatchSubjectless
+    | 'match' expr '{' matchArm[false]+ '}'         # ExprMatchSubject
+    | 'match' '{' matchArm[true]+ '}'              # ExprMatchSubjectless
     | {intParseCall()}? ID '.' ID '(' callArguments? ')'         # ExprIntParse
     | {sameLine(1, 2)}? ID '(' callArguments? ')'                  # ExprCall
     | {allowsTrailingLambda()}? ID ({sameLine(-1, 1)}? '(' callArguments? ')')? trailingLambda # ExprTrailingLambda
@@ -195,18 +213,23 @@ expr
     | '(' expr ')'                                                # ExprParen
     ;
 
-matchArm
-    : matchPattern '->' matchBody
+matchArm[boolean subjectless]
+    : matchPattern[$subjectless] '->' matchBody ','?
     ;
 
-matchPattern
+matchPattern[boolean subjectless]
     : '_'                                                         # PatternWildcard
-    | 'none'                                                      # PatternNone
+    | {!$subjectless}? 'none'                                    # PatternNone
+    | {!$subjectless}? 'is' typeRefAtom                          # PatternIs
+    | {!$subjectless}? ID (':' typeRefAtom)?                     # PatternBinding
+    | {!$subjectless}? '(' matchPattern[false] ('&' matchPattern[false])+ ')' # PatternProduct
     | expr                                                        # PatternExpr
     ;
 
 matchBody
     : block
+    | {"return".equals(_input.LT(1).getText()) || "break".equals(_input.LT(1).getText())
+        || "continue".equals(_input.LT(1).getText())}? statement
     | expr
     ;
 

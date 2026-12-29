@@ -81,6 +81,11 @@ Connecting an external LSP client there requires separate setup.
   over `x` in `let Point { x }` or `y` in `for Point { y }` to see the
   declared field type. In a module, Go to Definition on a constructor
   follows its import alias to the type declaration.
+- In the [match fixture](../relang-textmate/test/match.re), hover over
+  `rejection: Declined` to see the whole variant binding. Hover over the field
+  binding `reason` inside its arm to see `let reason: String`. If you remove
+  the second arm, `RL2028` highlights `match` and names `Declined`. The server
+  leaves the choice of handling future variants with `_` to you.
 - Completion suggests visible sealed variant constructors by prefix, including
   transparent aliases. In [choices.relang](../relang-textmate/test/modules/choices.relang),
   request completion at `Al` to see `Allow` or after `D.` to see `Approved` and

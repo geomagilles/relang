@@ -79,6 +79,11 @@ tasks.register('compiledProgramTest', Test) {
     def variants = rootProject.file('conformance/durability/sealed-variants')
     inputs.dir(variants)
     systemProperty 'relang.sealed-variants', variants
+    ['typed-match', 'product-pattern'].each { name ->
+        def fixture = rootProject.file("conformance/durability/$name")
+        inputs.dir(fixture)
+        systemProperty "relang.$name", fixture
+    }
 }
 
 graalvmNative {
@@ -176,6 +181,9 @@ tasks.register('nativeCompilerTest', Exec) {
         "$1" "${13}" -o ./variants
         actual=$(./variants)
         test "$actual" = 'Result: Pending {  }/Paid { id: 42 }'
+        "$1" "${14}" -o ./matching
+        actual=$(./matching)
+        test "$actual" = 'Result: true/later/1/ok/missing/later'
         "$1" "$7" -o ./divide
         if ./divide 2>divide.log; then
             echo 'Unexpectedly divided by zero' >&2
@@ -212,5 +220,6 @@ tasks.register('nativeCompilerTest', Exec) {
             rootProject.file('conformance/types/ordered-pairs/program.re'),
             rootProject.file('conformance/primitives/numeric-casts/program.re'),
             rootProject.file('conformance/types/constructor-calls/program.re'),
-            rootProject.file('conformance/types/sealed-variants/program.re')
+            rootProject.file('conformance/types/sealed-variants/program.re'),
+            rootProject.file('conformance/control/typed-match/program.re')
 }

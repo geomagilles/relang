@@ -556,8 +556,26 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await runner.status(), closed)
             self.assertEqual(await runner.status(), closed)
 
+    async def test_typed_arm_retains_its_binding_when_reopened(self):
+        source = """sealed type Decision = Approved | Declined
+                    type Approved: Decision {}
+                    type Declined: Decision { reason: String }
+                    let value: Decision = Declined("later");
+                    match value {
+                        is Approved -> "ok",
+                        d: Declined -> { await timer(0ms); d.reason }
+                    }"""
+        async with Runner(source, self.path, "v1") as runner:
+            waiting = await runner.start()
+            self.assertEqual(waiting.next_wake_at, waiting.created_at)
+        async with Runner(source, self.path, "v1") as runner:
+            self.assertEqual(await runner.status(), waiting)
+            done = await runner.wake(waiting)
+            self.assertEqual(done.lifecycle, "COMPLETED")
+            self.assertEqual(done.result, "later")
+
     async def test_timer_and_parked_guest_recovery(self):
-        source = "await timer(0ms); match 1 { 2 -> 0 };"
+        source = 'await timer(0ms); let bad: Int = Failure("bad").cause; bad;'
         async with Runner(source, self.path, "v1") as runner:
             state = await runner.start()
             self.assertEqual(state.next_wake_at, state.created_at)

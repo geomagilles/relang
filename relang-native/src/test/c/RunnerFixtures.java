@@ -1,4 +1,5 @@
 import com.relang.RuntimeIdentity;
+import com.relang.bytecode.StepException;
 import com.relang.bytecode.StepProgram;
 import com.relang.bytecode.StepWire;
 import com.relang.conformance.EventScenario;
@@ -20,7 +21,14 @@ public final class RunnerFixtures {
         var response = StepWire.step(StepProgram.load(panic), start);
         if (!StepWire.response(response).getState().hasPanic()) throw new AssertionError("Expected terminal panic");
         Files.write(out.resolve("panic.output"), response);
-        Files.write(out.resolve("fault.rbc"), StepProgram.compile("match 1 { 2 -> 0 };"));
+        var fault = StepProgram.compile("let bad: Int = Failure(\"bad\").cause; bad;");
+        try {
+            StepWire.step(StepProgram.load(fault), start);
+            throw new AssertionError("Expected a rejected step rather than a terminal panic");
+        } catch (StepException expected) {
+            if (expected.kind() != StepException.Kind.PROGRAM_FAILED) throw expected;
+        }
+        Files.write(out.resolve("fault.rbc"), fault);
         Files.write(out.resolve("queued.rbc"), StepProgram.compile(Files.readString(queued.directory().resolve("program.re"))));
         // A named entry that must persist its argument across the first wait.
         Files.write(out.resolve("linked.rbc"), StepProgram.compileModule("linked", """

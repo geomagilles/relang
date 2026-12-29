@@ -165,6 +165,7 @@ final class ReLangDiagnosticsEngine {
             var binding = entry.getKey();
             var name = switch (binding) {
                 case ReLangParser.StatementLetContext local when local.ID() != null -> local.ID().getSymbol();
+                case ReLangParser.PatternBindingContext pattern -> pattern.ID().getSymbol();
                 case ReLangParser.BindingContext component when component.ID() != null -> component.ID().getSymbol();
                 case ReLangParser.RecordBindingContext record -> record.fields.stream()
                         .filter(token -> token.getLine() == line + 1 && token.getCharPositionInLine() <= offset
@@ -198,6 +199,7 @@ final class ReLangDiagnosticsEngine {
             }
             var prefix = switch (owner) {
                 case ReLangParser.ConstantContext ignored -> "const ";
+                case ReLangParser.PatternBindingContext ignored -> "match ";
                 case ReLangParser.ExprFieldAccessContext ignored -> "self.";
                 default -> owner.start.getText() + " ";
             };

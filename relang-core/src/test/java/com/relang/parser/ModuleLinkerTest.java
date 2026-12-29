@@ -149,6 +149,35 @@ class ModuleLinkerTest {
     }
 
     @Test
+    void addingAVariantRequiresClientsToRecheckTheirArms() {
+        var client = """
+                import * as D from lib
+                import Denied as No from lib
+                fn info(x: D.Decision): String = match x {
+                    is D.Approved -> x.name
+                    denied: No -> denied.reason
+                }
+                """;
+        var lib = """
+                sealed type Decision = Approved | Declined
+                type Approved: Decision { name: String }
+                type Declined: Decision { reason: String }
+                type Denied = Declined
+                """;
+        ModuleLinker.link("main", Map.of("main", client, "lib", lib), List.of());
+        var changed = lib.replace("| Declined", "| Declined | Pending") + "type Pending: Decision {}";
+        var failure = rejects(Map.of("main", client, "lib", changed));
+        var error = failure.diagnostics().getFirst();
+        assertEquals("RL2028", error.code().value());
+        assertTrue(error.message().contains("lib.Pending"), error::message);
+        assertEquals("main", failure.locations().at(error.primaryRange()).module());
+        for (var fallback : List.of("_", "is D.Decision", "is D.Pending")) {
+            var updated = client.replace("}", fallback + " -> \"later\" }");
+            ModuleLinker.link("main", Map.of("main", updated, "lib", changed), List.of());
+        }
+    }
+
+    @Test
     void sealedVariantsStayInOneFileWithTheSameVisibility() {
         rejects(Map.of("main", "import T from shared\ntype V: T {}", "shared", "sealed type T = Native\ntype Native: T {}"));
         var mismatch = rejects(Map.of("main", "private sealed type T = V\ntype V: T {}"));

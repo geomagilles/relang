@@ -143,7 +143,7 @@ class DurableContinuationTest {
     }
 
     @Test
-    void restoresNamedArgumentsDefaultsRecordsAndMatchPatterns() throws Exception {
+    void restoresNamedArgumentsDefaultsRecordsAndOrderedConditions() throws Exception {
         check("""
                 type Box { a: Int, b: Int }
                 fn make(x: Int, delta: Int = effect(2) + await request("quote", 1, 1, 1h), extra: Int = effect(99)): Int {
@@ -151,11 +151,13 @@ class DurableContinuationTest {
                 }
                 let value = make(extra: effect(1), x: effect(3));
                 let box = Box(a: effect(value), b: effect(4) + await request("quote", 1, 1, 1h));
-                match box.a {
-                    effect(7) + await request("quote", 1, 1, 1h) -> effect(box.a + box.b),
+                let subject = effect(box.a);
+                match {
+                    subject == effect(7) + (await request("quote", 1, 1, 1h)) -> effect(box.a + box.b),
+                    effect(98) == subject -> 0,
                     _ -> effect(99)
                 };
-                """, List.of(5L, 6L, 4L), List.of(2, 1, 1), 21, List.of(1, 3, 2, 11, 4, 7, 21));
+                """, List.of(5L, 6L, 4L), List.of(2, 1, 1), 21, List.of(1, 3, 2, 11, 4, 11, 7, 21));
     }
 
     @Test

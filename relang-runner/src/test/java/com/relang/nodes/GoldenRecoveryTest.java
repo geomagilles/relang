@@ -150,6 +150,40 @@ class GoldenRecoveryTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresSelectedMatchArmWithoutCallingTheSubjectAgain(String format) throws Exception {
+        Files.writeString(temp.resolve("worker.re"), """
+                sealed type Decision = Approved | Declined
+                type Approved : Decision {}
+                type Declined : Decision { reason: Int }
+                fn decide(): Decision = Declined(await request("echo", 40, 1, 1h));
+                match decide() {
+                    is Approved -> 0,
+                    d: Declined -> {
+                        let Declined { reason } = d;
+                        let delta: Int = await request("echo", 2, 1, 1h);
+                        (d & reason + delta)
+                    }
+                }
+                """);
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var first = store.read().state().getAwaitedHandleId();
+        run(EchoProcess.class, temp, format, first, 0);
+        var selected = store.read().state();
+        var second = selected.getAwaitedHandleId();
+        assertNotEquals(first, second);
+        var locals = selected.peekFrame().getLocals();
+        var decision = new ReLangRecord("Declined", java.util.Map.of("reason", 40L));
+        assertEquals(decision, locals.get("d"));
+        assertEquals(40L, locals.get("reason"));
+        run(EchoProcess.class, temp, format, second, 0);
+        assertEquals(ReLangProduct.combine(decision, 42L), store.read().state().terminalResult());
+        for (var trace : List.of("sends", "effects", "acks")) {
+            assertEquals(List.of(first, second), Files.readAllLines(temp.resolve(trace)));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void restoresConcreteTagsThroughSealedBindingsInAFreshProcess(String format) throws Exception {
         Files.writeString(temp.resolve("worker.re"), """
                 sealed type S = A | B

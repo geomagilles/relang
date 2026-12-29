@@ -1,0 +1,8 @@
+import * as Pay from payments
+fn main(): String {
+    let choice: Pay.Decision = Pay.Declined("retry");
+    return match choice {
+        is Pay.Approved -> "ok"
+        d: Pay.Declined -> d.reason
+    }
+}

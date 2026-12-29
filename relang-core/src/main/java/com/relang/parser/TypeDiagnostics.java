@@ -443,6 +443,29 @@ final class TypeDiagnostics {
         ).types(ReLangType.IntType.INSTANCE, boundType);
     }
 
+    static Spec incompleteMatch(List<String> missing) {
+        return new Spec(DiagnosticCodes.TYPE_INCOMPLETE_MATCH,
+                missing.isEmpty() ? "Subjectless match requires a final wildcard"
+                        : "Non-exhaustive match. Missing: " + String.join(", ", missing),
+                missing.isEmpty() ? "End the conditions with an explicit '_' arm."
+                        : "Handle each missing case or choose a final '_' arm.");
+    }
+
+    static Spec ambiguousTypeTest() {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_MATCH_PATTERN, "This test cannot distinguish the possible payload types",
+                "Use one known handle or list type. Pending handles and empty lists do not reveal their payload type.");
+    }
+
+    static Spec invalidPattern() {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_MATCH_PATTERN, "Expected a literal, binding, type test or product pattern",
+                "Bind the complete value with 'name: Type' and destructure it in the arm body. Use a subjectless match for conditions.");
+    }
+
+    static Spec misplacedWildcard() {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_MATCH_PATTERN, "The wildcard must be the last match arm",
+                "Move this arm after the other cases.");
+    }
+
     static Spec invalidSubjectlessMatchPattern(ReLangType patternType) {
         return new Spec(
                 DiagnosticCodes.TYPE_INVALID_MATCH_PATTERN,

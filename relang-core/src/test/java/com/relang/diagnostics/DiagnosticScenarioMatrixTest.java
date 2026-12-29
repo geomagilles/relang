@@ -50,7 +50,7 @@ class DiagnosticScenarioMatrixTest {
             Scenario.exact("immutable parameter", "fn f(x: Int): Int { x = 2; return x; } f(1);", "RL2012"),
             Scenario.exact("invalid if condition", "if 1 { 1; }", "RL2013"),
             Scenario.exact("invalid while condition", "while \"x\" { break; }", "RL2013"),
-            Scenario.exact("invalid subjectless match pattern", "match { 1 -> 1 };", "RL2015"),
+            Scenario.exact("invalid subjectless match pattern", "match { 1 -> 1, _ -> 0 };", "RL2015"),
             Scenario.exact("invalid for-range start", "for i in 1.0..2 { i; }", "RL2001"),
             Scenario.exact("invalid for-range end", "for i in 1..\"2\" { i; }", "RL2001"),
             Scenario.exact("unknown named argument", "fn add(a: Int, b: Int): Int = a + b; add(a: 1, c: 2);", "RL2016"),

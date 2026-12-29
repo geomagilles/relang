@@ -143,11 +143,18 @@ public sealed interface ReLangType
 
     static ReLangType resolveAtom(ReLangParser.TypeRefAtomContext atom,
                                           Function<ReLangParser.TypeRefAtomContext, ReLangType> lookup) {
-        int stars = 0;
-        while (atom.getChild(stars).getText().equals("*")) stars++;
+        int prefixes = 0;
+        while (atom.getChild(prefixes).getText().equals("*") || atom.getChild(prefixes).getText().equals("!")) prefixes++;
         var base = atom.ID() != null ? lookup.apply(atom) : resolve(atom.typeRef(), lookup);
-        if (atom.getChild(stars).getText().equals("[")) base = new ListType(base);
-        for (int i = 0; i < stars; i++) base = new AwaitableType(base);
+        if (atom.getChild(prefixes).getText().equals("[")) base = new ListType(base);
+        for (int i = prefixes - 1; i >= 0; i--) {
+            if (atom.getChild(i).getText().equals("*")) base = new AwaitableType(base);
+            else {
+                var fallible = List.of(base, FailureType.INSTANCE);
+                TypeExpansionLimit.check(fallible);
+                base = union(fallible);
+            }
+        }
         if (!atom.stop.getText().equals("?")) return base;
         var choices = List.of(base, NoneType.INSTANCE);
         TypeExpansionLimit.check(choices);

@@ -32,6 +32,19 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testMatchPatternsAndTypeTests() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/match.re").readText().trim()
+            .replace("😀", "ok")
+        myFixture.configureByText("match.re", source)
+        assertScope(source.indexOf("is not"), "is", "keyword.operator.type-test")
+        assertScope(source.indexOf("not"), "not", "keyword.operator.logical")
+        assertScope(source.indexOf("match"), "match", "keyword.control")
+        assertScope(source.indexOf("is Approved"), "is", "keyword.operator.type-test")
+        assertScope(source.indexOf("->"), "->", "keyword.operator.arrow")
+        assertScope(source.indexOf("rejection:"), "rejection", "variable.other")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testSealedFamilyAndVariantConstructor() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/variants.re").readText().trim()
         myFixture.configureByText("variants.re", source)

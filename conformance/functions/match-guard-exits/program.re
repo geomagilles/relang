@@ -3,7 +3,8 @@ fn subjectless(): Int {
 }
 
 fn subjectPattern(): Int {
-    match 1 { if true { return 3 } else { return 4 } -> true, _ -> false }
+    let subject = 1;
+    match { subject == (if true { return 3 } else { return 4 }) -> true, _ -> false }
 }
 
 fn earlierFalseGuard(): Int {
@@ -19,8 +20,9 @@ fn earlierPossibleArm(flag: Bool): Int {
 }
 
 fn nonePatterns(): Int {
-    let subjectless = match { none -> 11, _ -> false };
-    let subject = match 1 { none -> 20, _ -> 2 };
+    let subjectless = match { true -> 11, _ -> false };
+    let present: Int? = 1;
+    let subject = match present { none -> 20, _ -> 2 };
     subjectless + subject
 }
 

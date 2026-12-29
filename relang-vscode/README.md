@@ -62,6 +62,19 @@ On the next line, type `fn main(): D.Decision = D.` to see `Approved` and
 `Declined`. Variant completion inserts the name. Add `()` for `Approved`
 or supply a reason as in `D.Declined(reason: "no")`.
 
+Add a function to `decisions.relang` and hover over the binding `rejection`.
+
+```relang
+fn describe(value: Decision): String = match value {
+    is Approved -> "yes",
+    rejection: Declined -> rejection.reason
+}
+```
+
+Remove the second arm to see `RL2028` on
+`match` in the Problems panel. Restore the arm to cover `Declined`. The
+extension offers no automatic wildcard edit.
+
 Open the module source root as your workspace. In
 `import price as cost from catalog`, use **Go to Definition** on `cost` to
 follow the alias and any re-exports. Changes to an open module refresh

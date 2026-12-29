@@ -211,6 +211,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
         static Object run(BytecodePlan.Operator op, Object value, SourceSection location) {
             Object result = switch (op) {
                 case IS_HANDLE -> value instanceof AwaitableHandle;
+                case IS_PRODUCT -> value instanceof ReLangProduct;
                 case PRODUCT_LEFT, PRODUCT_RIGHT -> {
                     if (!(value instanceof ReLangProduct pair)) {
                         throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidTypedBinding("a product", value));
@@ -326,7 +327,9 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             if (safe && (left == ReLangNone.SINGLETON || right == ReLangNone.SINGLETON)) {
                 return ReLangNone.SINGLETON;
             }
-            if (op == BinaryKind.CHECK_BINDING) return checkBinding(operator.location(), left, (String) right);
+            if (op == BinaryKind.IS_TYPE || op == BinaryKind.CHECK_BINDING) {
+                return checkBinding(operator, left, (String) right);
+            }
             if (op == BinaryKind.ELEMENT) return ((ReLangList) left).elements().get(Math.toIntExact((long) right));
             if (op == BinaryKind.AND || op == BinaryKind.OR) {
                 if (left instanceof AwaitableHandle a) {
@@ -402,10 +405,14 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
         }
 
         @TruffleBoundary
-        private static Object checkBinding(SourceSection location, Object value, String description) {
+        private static Object checkBinding(BytecodePlan.BinaryOperator op, Object value, String description) {
             var expected = ModuleFile.decodeBindingType(description);
-            if (new ValueTypeCheck(expected.declarations(), true).accepts(expected.type(), value)) return value;
-            throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidTypedBinding(expected.type().displayName(), value));
+            boolean test = op.kind() == BinaryKind.IS_TYPE;
+            // Testing a handle must not depend on whether a reply has arrived.
+            boolean matches = new ValueTypeCheck(expected.declarations(), true, test).accepts(expected.type(), value);
+            if (test) return matches;
+            if (matches) return value;
+            throw ReLangTypeError.at(op.location(), RuntimeDiagnostics.invalidTypedBinding(expected.type().displayName(), value));
         }
 
         private static boolean comparable(Object left, Object right) {
@@ -481,11 +488,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     }
 
     private static boolean valuesEqual(Object a, Object b) {
-        if (a instanceof ReLangProduct product && b instanceof ReLangProduct) return product.equals(b);
-        if (WideInt.isInt(a) && WideInt.isInt(b)) return a.equals(b);
         if (a instanceof Double da && b instanceof Double db) return da.doubleValue() == db.doubleValue();
-        if (a instanceof Boolean ba && b instanceof Boolean bb) return ba.booleanValue() == bb.booleanValue();
-        if (a instanceof String sa && b instanceof String sb) return sa.equals(sb);
-        return a instanceof ReLangNone && b instanceof ReLangNone;
+        return a.equals(b);
     }
 }
