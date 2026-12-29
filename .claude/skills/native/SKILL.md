@@ -5,7 +5,11 @@ description: Implement or validate ReLang native embedding, the GraalVM interpre
 
 # Verify native execution paths
 
-Use this skill for on-demand native verification. Match the toolchain in
+During delivery, follow the [merge candidate rules](../deliver/SKILL.md#verify-the-final-candidate).
+Run the full suite after review and CI clear. An explicit on-demand request can
+select a different time or a narrower scope.
+
+Match the toolchain in
 [`relang-native/README.md`](../../../relang-native/README.md), check `native-image --version`
 and keep JDK 21 available for the Gradle toolchain. From the repository root, run
 `./gradlew --continue verifyNative` for the whole native suite. Use the tasks below

@@ -72,8 +72,8 @@ need a maintainer early enough for review to proceed alongside independent work.
   Apply the pre-release rule in AGENTS.md to older roadmap checklists and review feedback.
   Record why a legacy-only request is out of scope. Cover each confirmed defect with a regression test.
   Implement the whole path from source through execution and diagnostics.
-- Apply `$durability`, `$runner` and `$tooling` to affected paths. Run native builds
-  through `$native` on request or to qualify native behavior. Use the feature synchronization
+- Apply `$durability`, `$runner` and `$tooling` to affected paths. Plan applicable native cases now.
+  Defer native qualification to the [final candidate](#verify-the-final-candidate). Use the feature synchronization
   mode of `$docs`. Include unchanged consumers in the checks.
 - Use independent implementation agents where tasks can be separated. Give each a
   disjoint file scope, the same pin and protection rules. Give each shared file one owner
@@ -182,8 +182,19 @@ and resumed PRs. Fix confirmed in-scope issues without waiting for another promp
 Once the current review is complete and no implementation changes are pending,
 run `$verify full` once on the integrated candidate before merge or ready-for-merge
 handoff. This can overlap pending CI. Follow the [verification reuse rules](../verify/SKILL.md)
-for later changes. Run any required native qualification separately. Apply the
-[Definition of Done](../../../AGENTS.md#definition-of-done) and
+for later changes.
+
+Use `$native` on request or to qualify native behavior. Reserve the full native
+suite for the merge candidate. Start only after
+review of the current head is clear, required CI has passed and the PR is otherwise
+ready to merge. Before then, use a focused native probe only when needed to
+reproduce or verify a specific defect. Never chain the native suite to fast checks
+or launch it speculatively during review. If qualification exposes a defect, add a
+regression, fix it, push and repeat the review loop. Recheck the affected gates
+on the reviewed head using the verification reuse rules. An explicit request for
+an earlier native run takes precedence. Release checks remain mandatory.
+
+Apply the [Definition of Done](../../../AGENTS.md#definition-of-done) and
 [cross-component checks](../../../development/ROADMAP.md#every-increment).
 Inspect reports and artifacts. Missing, skipped, placeholder or failing required checks
 keep delivery open. Fix failures, run targeted regressions and repeat affected gates.
