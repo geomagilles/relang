@@ -53,6 +53,24 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
         expect(access, '.', 'punctuation.accessor');
         expect(access, 'None', 'variable.other');
     }
+    const optionals = fs.readFileSync(path.join(shared, 'test/optionals.re'), 'utf8').trim();
+    expect(optionals, '?.', 'keyword.operator.optional-access');
+    expect(optionals, '??', 'keyword.operator.coalesce');
+    expect(optionals, 'as?', 'keyword.operator.cast');
+    assert.equal(tokenizer.tokenizeLine(optionals, INITIAL).tokens.filter(t =>
+        t.scopes.includes('keyword.operator.optional.relang')).length, 3);
+    for (const access of ['x?.None', 'x?. None', 'x?.\tNone']) {
+        expect(access, '?.', 'keyword.operator.optional-access');
+        expect(access, 'None', 'variable.other');
+    }
+    expect('x as? Int??0', '??', 'keyword.operator.coalesce');
+    expect('x as? Int??0', 'as?', 'keyword.operator.cast');
+    expect('1+?2??0', '+?', 'keyword.operator.arithmetic');
+    expect('1+?2??0', '??', 'keyword.operator.coalesce');
+    expect('"x?.name ?? y"', 'x?.name ?? y', 'string.quoted.double');
+    expect('// x?.name ?? y', '// x?.name ?? y', 'comment.line.double-slash');
+    expect('"${x?.name ?? y}"', '?.', 'keyword.operator.optional-access');
+    expect('"${x?.name ?? y}"', '??', 'keyword.operator.coalesce');
     const self = fs.readFileSync(path.join(shared, 'test/self.re'), 'utf8').trim();
     const selfTokens = tokenizer.tokenizeLine(self, INITIAL).tokens;
     const scoped = scope => selfTokens.filter(t => t.scopes.includes(scope + '.relang'))

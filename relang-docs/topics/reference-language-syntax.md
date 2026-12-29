@@ -546,7 +546,56 @@ count
 // Error: RL2001
 ```
 
-Handle absence in a separate match arm.
+Use `?.` for each field access that can start from an absent value. The
+receiver runs once. If it is `none`, that step returns `none`. The compiler
+still checks the field name. A field that was already optional stays optional.
+
+Use `??` to supply a default. Only `none` selects the right operand. Values
+such as `0`, `false` and an empty string pass through unchanged. The compiler
+checks both sides even when it knows which one will run. Write `a ?? b ?? c`
+for `a ?? (b ?? c)`. Boolean `or` binds more tightly than `??`.
+
+```relang
+type Address { city: String? }
+type Person { address: Address? }
+fn city(person: Person?, backup: String? = none): String =
+    person?.address?.city ?? backup ?? "unknown"
+let home = city(Person(Address("Lyon")));
+let away = city(Person(), "Paris");
+let absent = city(none);
+"$home/$away/$absent"
+// Result: Lyon/Paris/unknown
+```
+
+A fallback can suspend. In this example only the second call needs to wait.
+After resumption, evaluation continues inside the selected fallback.
+
+```relang
+fn backup(): Int {
+    await timer(0ms);
+    return 42
+}
+fn count(value: Int?): Int = value ?? backup()
+let first = count(0);
+let second = count(none);
+(first & second)
+// After resume: (0 & 42)
+```
+
+Compare an optional with `none` in either order. The present branch can use
+the value directly. A write that can make the value absent again ends that
+guarantee. Test the new value before using it as a required operand.
+
+```relang
+fn increment(n: Int?): Int {
+    if none == n { return 0 }
+    n + 1
+}
+(increment(41) & increment(none))
+// Result: (42 & 0)
+```
+
+You can also handle absence in a separate match arm.
 
 ```relang
 let count: Int? = none;

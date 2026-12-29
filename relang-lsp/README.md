@@ -45,6 +45,11 @@ Connecting an external LSP client there requires separate setup.
   `relatedInformation`. The message includes any help text. The diagnostic
   `data` object carries `relangHelp`, `relangExpected` and `relangActual` when available.
   Use the guidance to choose a declaration, argument or conversion yourself.
+- In the [optional access fixture](../relang-textmate/test/optionals.re),
+  hover over `score` to see `Float?` even though both the receiver and its
+  field are optional. The safe cast and fallback in `score as? Int ?? 0`
+  give `total` type `Int`. Changing `amount` in `reading?.amount` to an
+  unknown field puts `RL2010` on that field alone.
 - For [numeric casts](../relang-textmate/test/casts.re), hover over the
   declared name in `let n = 1.5 as? Int` to see `let n: Int?`. The checker
   rejects unsupported pairs with `RL2022`. Whether a supported cast yields

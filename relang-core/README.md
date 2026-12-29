@@ -24,6 +24,18 @@ first matching pattern. The checker reports missing cases before execution.
 The [restart example](../conformance/durability/typed-match/program.re)
 keeps the original subject and its bindings across suspension.
 
+## Optional values
+
+Read a field through `person?.name` and supply a lazy default with `??`.
+The [optional example](../conformance/types/optional-navigation/program.re)
+preserves zero and false. The [restart example](../conformance/durability/optional-navigation/program.re)
+waits once in the lookup, once in the selected fallback and once after a presence guard.
+
+At a suspension point, the checker supplies the known presence or absence of
+optional bindings to the continuation validator. For example, replacing a
+guarded integer with `none` fails validation before a resumed dispatch.
+The saved frame still uses the existing slot keys and value format.
+
 ## Building
 
 ```bash

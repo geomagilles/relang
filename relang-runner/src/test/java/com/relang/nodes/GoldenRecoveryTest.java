@@ -150,6 +150,32 @@ class GoldenRecoveryTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresAnOptionalGuardAndSuspendedFallback(String format) throws Exception {
+        Files.writeString(temp.resolve("worker.re"), """
+                type Box { value: Int? }
+                fn load(): Box? = Box(await request("echo", 40, 1, 1h))
+                fn fallback(n: Int): Int = await request("echo", n, 1, 1h)
+                let saved: Int? = load()?.value ?? fallback(99);
+                let absent: Box? = none;
+                if saved != none {
+                    let delta = absent?.value ?? fallback(2);
+                    saved + delta
+                } else { 0 }
+                """);
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var first = store.read().state().getAwaitedHandleId();
+        run(EchoProcess.class, temp, format, first, 0);
+        var second = store.read().state().getAwaitedHandleId();
+        assertNotEquals(first, second);
+        run(EchoProcess.class, temp, format, second, 0);
+        assertEquals(42L, store.read().state().terminalResult());
+        for (var trace : List.of("sends", "effects", "acks")) {
+            assertEquals(List.of(first, second), Files.readAllLines(temp.resolve(trace)));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void restoresSelectedMatchArmWithoutCallingTheSubjectAgain(String format) throws Exception {
         Files.writeString(temp.resolve("worker.re"), """
                 sealed type Decision = Approved | Declined

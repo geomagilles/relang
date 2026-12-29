@@ -280,6 +280,24 @@ exports.run = async () => {
         const text = await executionHover(matchSource.indexOf(declaration));
         assert.ok(text.some(value => value.includes(expected)), JSON.stringify(text));
     }
+    const optionalSource = syntaxFixture('optionals.re');
+    const memberAt = optionalSource.indexOf('?.') + 2;
+    await replace(optionalSource.slice(0, memberAt));
+    await expectDiagnostics(/^RL1/);
+    await replace(optionalSource.slice(0, memberAt) + 'missing');
+    const missingMember = await expectDiagnostics(/^RL2010$/, new vscode.Range(0, memberAt, 0, memberAt + 7));
+    assert.equal(doc.getText(missingMember.range), 'missing');
+    assert.ok(!(await actionsAt(missingMember)).some(action => action.edit || action.isPreferred));
+    await checkScopes('optionals.re', {
+        'keyword.operator.optional': ['?', '?', '?'],
+        'keyword.operator.optional-access': ['?.'],
+        'keyword.operator.cast': ['as?'],
+        'keyword.operator.coalesce': ['??'],
+    });
+    for (const [name, expected] of [['score', 'let score: Float?'], ['total', 'let total: Int']]) {
+        const text = await executionHover(optionalSource.indexOf(name));
+        assert.ok(text.some(value => value.includes(expected)), JSON.stringify(text));
+    }
     await checkScopes('bindings.re', {'keyword.declaration': ['let', 'var']});
     const bindings = 'let smile = "😀"; ' + doc.getText();
     const keyword = bindings.indexOf('var');

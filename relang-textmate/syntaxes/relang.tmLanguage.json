@@ -180,6 +180,13 @@
     "type-names": {
       "patterns": [
         {
+          "match": "([?]\\.)\\s*(None)\\b",
+          "captures": {
+            "1": { "name": "keyword.operator.optional-access.relang" },
+            "2": { "name": "variable.other.relang" }
+          }
+        },
+        {
           "match": "(\\.)\\s*(None)\\b",
           "captures": {
             "1": { "name": "punctuation.accessor.relang" },
@@ -248,6 +255,14 @@
         {
           "name": "keyword.operator.propagate.relang",
           "match": "!"
+        },
+        {
+          "name": "keyword.operator.coalesce.relang",
+          "match": "[?][?]"
+        },
+        {
+          "name": "keyword.operator.optional-access.relang",
+          "match": "[?]\\."
         },
         {
           "name": "keyword.operator.optional.relang",

@@ -1,0 +1,8 @@
+import Person as Guest from people
+import Maybe as Entry from people
+fn label(person: Entry): String = person?.name ?? "anonymous"
+fn main(): String {
+    let a = label(Guest("Ada"));
+    let b = label(none);
+    return "$a/$b"
+}

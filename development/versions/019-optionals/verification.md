@@ -1,3 +1,48 @@
 # 019 — Verification
 
-Not run. Record the date, implementation revision, environment, commands, results, skips and artifacts for the [plan](plan.md).
+## 2026-12-29 · Baseline
+
+With the installed JVM CLI on macOS arm64 at `24e6210`, `let x: Int? = none; x != none`
+failed with RL2006. Both `x ?? 42` and `x?.n` on a typed optional record produced
+RL1001 at the first question mark. The existing types/optional fixture uses match.
+
+## 2026-12-29 · Integration
+
+Base `24e6210` plus 948 inputs, SHA-256
+`9c6fe54da587300e44e9c4fee0fcced784ad0a935e3744d7e749a46c67a874b0`.
+Hash sorted tracked and non-ignored untracked paths outside development and
+specs, each path followed by NUL and the binary SHA-256 of its contents.
+Use the link target for symlinks. Local macOS arm64, JDK 21 and GraalVM 25.
+
+- The first focused run with `:relang-intellij:test testVSCodeHost` passed
+  23 IntelliJ tests and both unpacked and installed VS Code sessions. The
+  same build exposed a regression in ExecutionSelfTest after narrowing a
+  String compared with the optional parent ID. Restored that comparison.
+- A preliminary verifyFast run tested a just-added shadowing regression
+  against older classes and failed. On the integrated inputs,
+  `./gradlew --continue :relang-runner:installDist :relang-core:test --tests '*Optional*' --tests '*ExecutionSelfTest' --tests '*ModuleLinkerTest' :relang-lsp:test :relang-docs:checkExamples :relang-runner:test --tests '*.DurableContinuationTest' --tests '*.GoldenRecoveryTest.restoresAnOptional*'` passed with 114 core, 19 runner,
+  58 LSP and 115 documentation tests, no JUnit skips in those suites.
+- Ten installed JVM CLI probes checked both the original gaps and negative
+  controls. Zero skips a dividing fallback. Absent lists skip the predicate,
+  present lists still panic on division by zero. A missing field on one
+  alternative of a union with Failure now fails statically with RL2010.
+  A skipped expression with an invalid operator fails with RL2006.
+  OptionalNavigationTypeTest inspects the right-associated tree and the
+  precedence of Boolean or. The low-precedence await prefix belongs to 027.
+- GoldenRecoveryTest reopens both JSON and protobuf worker snapshots in fresh
+  processes. Only 40 and 2 reach the action handler. The result is 42.
+  DurableContinuationTest checks effect order including the skipped fallback.
+  OptionalExecutionTest reproduced a forged absent local reaching a dispatch.
+  Check the slot type proven at the resume point, including copied arguments,
+  typed dynamic replies and bindings hidden by a later declaration. A forged
+  absence now fails before dispatch. The original state resumes normally.
+  The same persisted keys and value codecs apply.
+- Loop analysis remains conservative about assignments in potentially skipped
+  expressions, except when the left side is a known present scalar literal.
+  Effectful map arguments follow in 021 and captured writes in 045.
+  Native qualification is scheduled once at 025 by maintainer request.
+- `./gradlew --continue verifyFast` passed in 8m04s. Gradle executed 12 tasks
+  and reused 34. The digest above matched before and after the run. All 197
+  JVM cases, 13 adapter checks, 43 Python unit tests, 1,913 core, 529 runner,
+  58 LSP and 115 documentation tests passed. No JUnit skips in those suites.
+  Full verification follows review.

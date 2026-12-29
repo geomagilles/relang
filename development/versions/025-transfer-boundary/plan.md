@@ -24,3 +24,8 @@
   and the match diagnostics across native and JVM launchers. Compare two waits
   and the selected arm in CheckReference and compiledProgramTest. Confirm that
   RunnerFixtures and the Python parked timer still provoke a recoverable guest error.
+
+- [ ] For 019, check types/optional-navigation, durability/optional-navigation,
+  modules/optional-navigation and static errors on both CLIs. Compare list-free
+  optional navigation and waits in CheckReference, compiledProgramTest and
+  the installed Python runner after reopen.

@@ -51,7 +51,7 @@ package com.relang.parser;
                     || parent instanceof StatementForRangeInclusiveContext || parent instanceof ExprIfElseContext
                     || parent instanceof ExprMatchSubjectContext) return false;
             if (!(parent instanceof ExprAndContext || parent instanceof ExprOrContext
-                    || parent instanceof ExprBinaryContext || parent instanceof ExprNotContext
+                    || parent instanceof ExprCoalesceContext || parent instanceof ExprBinaryContext || parent instanceof ExprNotContext
                     || parent instanceof ExprAwaitContext || parent instanceof ExprNegateContext)) return true;
         }
         return true;
@@ -64,12 +64,21 @@ package com.relang.parser;
     private void checkTestOperand(ExprContext expression) {
         while (expression.getChild(0) instanceof ExprContext left) {
             if (left instanceof ExprIsContext && !(expression instanceof ExprAndContext
-                    || expression instanceof ExprOrContext || expression instanceof ExprProductContext)
+                    || expression instanceof ExprOrContext || expression instanceof ExprCoalesceContext
+                    || expression instanceof ExprProductContext)
                     && expression.getChild(1) instanceof org.antlr.v4.runtime.tree.TerminalNode operator) {
                 notifyErrorListeners(operator.getSymbol(), UNGROUPED_TEST, null);
                 return;
             }
             expression = left;
+        }
+    }
+
+    static final String WAIT_MEMBER = "'wait' cannot be used as a member name.";
+
+    private void checkMember(Token name) {
+        if ("wait".equals(name.getText())) {
+            notifyErrorListeners(name, WAIT_MEMBER, null);
         }
     }
 
@@ -174,16 +183,17 @@ assignment
 expr
 @after {checkTestOperand($ctx);}
     : 'await' expr                                               # ExprAwait
-    | receiver=expr '.' method=ID '{' (item=ID '->')? predicate=expr '}'   # ExprTraversal
+    | receiver=expr op=('.'|'?.') method=ID {checkMember($method);} '{' (item=ID '->')? predicate=expr '}'   # ExprTraversal
     | '[' (expr (',' expr)* ','?)? ']'                           # ExprList
-    | expr {sameLine(2, 3)}? '.' ID '(' ')'                       # ExprHandleMethod
+    | expr {sameLine(2, 3)}? op=('.'|'?.') ID {checkMember($ID);} '(' ')'                       # ExprHandleMethod
     | expr '!'                                                  # ExprPropagate
     | 'receive' '<' ID '>' '(' ')'                              # ExprReceive
-    | expr '.' ID                                                # ExprFieldAccess
+    | expr op=('.'|'?.') ID {checkMember($ID);}                  # ExprFieldAccess
     | 'not' expr                                                 # ExprNot
     | ('-'|'-?') expr                                            # ExprNegate
     | expr op=('as'|'as?') typeRefAtom
-        {if ("!".equals(_input.LT(1).getText()) || ".".equals(_input.LT(1).getText()))
+        {if ("!".equals(_input.LT(1).getText()) || ".".equals(_input.LT(1).getText())
+                || "?.".equals(_input.LT(1).getText()))
             notifyErrorListeners(UNGROUPED_CAST);}              # ExprCast
     | left=expr op=('*'|'/'|'%'|'*?'|'/?'|'%?') right=expr      # ExprBinary
     | left=expr {binarySign()}? op=('+'|'-'|'+?'|'-?') right=expr # ExprBinary
@@ -191,6 +201,7 @@ expr
     | expr 'is' negated='not'? typeRefAtom                       # ExprIs
     | left=expr 'and' right=expr                                 # ExprAnd
     | left=expr 'or' right=expr                                  # ExprOr
+    | <assoc=right> left=expr '??' right=expr                     # ExprCoalesce
     | left=expr {!(_ctx.getParent() instanceof MatchPatternContext)}? amp='&' right=expr
         {if (!($ctx.getParent() instanceof ExprParenContext))
             notifyErrorListeners($amp, UNGROUPED_PRODUCT, null);} # ExprProduct

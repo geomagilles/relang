@@ -416,8 +416,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
         }
 
         private static boolean comparable(Object left, Object right) {
-            return left instanceof ReLangNone && (right instanceof ReLangNone || right instanceof String)
-                    || left instanceof String && right instanceof ReLangNone
+            return left instanceof ReLangNone || right instanceof ReLangNone
                     || left instanceof ReLangTimestamp && right instanceof ReLangTimestamp
                     || left instanceof String && right instanceof String
                     || left instanceof Boolean && right instanceof Boolean

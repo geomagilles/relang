@@ -20,6 +20,20 @@ class DurableContinuationTest {
     @TempDir Path dir;
 
     @Test
+    void restoresOptionalDefaultsAndGuardedReads() throws Exception {
+        check("""
+                type Box { value: Int? }
+                fn load(n: Int): Box? = if effect(n) == 0 { none } else { Box(n) }
+                fn fallback(n: Int): Int = await request("quote", n, 1, 1h)
+                let left: Int? = load(40)?.value ?? fallback(effect(99));
+                if left != none {
+                    let right = load(0)?.value ?? fallback(effect(2));
+                    effect(left + right)
+                } else { 0 }
+                """, List.of(2L), List.of(2), 42, List.of(40, 0, 2, 42));
+    }
+
+    @Test
     void inlineAwaitConsumesTheAnswerWithoutCreatingAnotherHandle() throws Exception {
         check("let x = await request(\"quote\", 1, 1, 1h); effect(x);", List.of(42L), List.of(1), 42, List.of(42));
     }
