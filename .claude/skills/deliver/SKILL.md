@@ -9,7 +9,7 @@ description: Deliver one planned ReLang increment through implementation, verifi
 
 Use the current session by default. Honor an explicit environment request and
 stop on a mismatch before selecting work or writing files. Check the
-[verification prerequisites](../../../README.md#verification) for the chosen
+[verification prerequisites](../../../CONTRIBUTING.md#verification) for the chosen
 environment. Report missing prerequisites and keep affected checks open.
 Environment setup or verification alone never authorizes delivery.
 

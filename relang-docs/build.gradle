@@ -10,6 +10,7 @@ dependencies {
 }
 
 def exampleSources = rootProject.fileTree('.') {
+    include 'SCRIPTING.md', 'examples/*.re', 'examples/*.relang'
     include 'README.md', 'relang-*/README.md', 'relang-docs/topics/**/*.md', 'experiments/native-runtime/README.md'
     include 'relang-*/src/test/resources/samples/**/*.re', 'relang-*/src/test/resources/samples/**/*.relang'
     include 'experiments/native-runtime/examples/**/*.re', 'experiments/native-runtime/examples/**/*.relang'
@@ -25,7 +26,7 @@ test {
 
 tasks.register('checkExamples') {
     group = 'verification'
-    description = 'Run the ReLang programs in Writerside topics and the root, core and compiler READMEs.'
+    description = 'Run standalone examples and ReLang programs in the guides, READMEs and Writerside topics.'
     dependsOn test
 }
 

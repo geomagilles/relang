@@ -4,7 +4,7 @@ See the [qualification results](qualification.md) for the architecture decision.
 The [loop and dispatch results](loop-dispatch.md) and [Phase 5 measurements](results.md)
 record the earlier interpreter-only experiments.
 
-Build both launchers with the [matching GraalVM](../README.md#prerequisites).
+Build both launchers with the [matching GraalVM](../CONTRIBUTING.md#prerequisites).
 Run from the repository root on macOS or Linux with Python 3.9+ and `java` and
 `javac` on your path. Keep other builds idle during measurement.
 

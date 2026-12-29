@@ -8,7 +8,7 @@ file-backed journal and async Python actions. Both use the same packaged
 ## Build and install
 
 Use CPython 3.9–3.13 with venv and pip on macOS arm64 or Linux x86-64.
-Build on the target platform with the [native toolchain](../README.md#building-native-executables).
+Build on the target platform with the [native toolchain](../CONTRIBUTING.md#building-native-executables).
 The wheel targets the build platform. Linux wheels assume the same system
 libraries as the build host. This is a local development build.
 

@@ -15,7 +15,7 @@ This module uses GraalVM Native Image to compile the ReLang interpreter into a s
 
 ## Prerequisites
 
-Use [GraalVM Community 25.6.5.1 with Native Image](../README.md#prerequisites) to match the project's Truffle libraries.
+Use [GraalVM Community 25.6.5.1 with Native Image](../CONTRIBUTING.md#prerequisites) to match the project's Truffle libraries.
 
 ## Building
 

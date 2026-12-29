@@ -47,7 +47,7 @@ the saved fields before publishing privately. Confirm the published configuratio
 is runnable. Full qualification is a separate `$cloud verify` request.
 
 Match the [Linux CI workflow](../../../../.github/workflows/ci.yml) and
-[build prerequisites](../../../../README.md#verification). Prepare these dependencies
+[build prerequisites](../../../../CONTRIBUTING.md#verification). Prepare these dependencies
 outside the repository and persist their paths for new tasks.
 
 - Use Linux x86-64, a JDK 21 toolchain at `TOOLCHAIN_21`, Node.js 24 with npm,
