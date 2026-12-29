@@ -147,19 +147,13 @@ public final class FileRunner {
                 System.out.println("Result: " + state.terminalResult());
                 return ExitCodes.OK;
             }
+            if (loaded != null) {
+                var state = new DurableWorker(sourceStore, source).preview(loaded, builder);
+                if (!state.closed()) return ExitCodes.SUSPENDED;
+                System.out.println("Result: " + state.terminalResult());
+                return ExitCodes.OK;
+            }
             try (var context = builder.build()) {
-                if (loaded != null) {
-                    var state = loaded.state();
-                    if (sourceStore.pending(loaded.revision(), state.header().getCodeVersion()) != null) {
-                        throw new IOException("Pending execution input requires --state-out to resume.");
-                    }
-                    if (state.closed()) {
-                        System.out.println("Result: " + state.terminalResult());
-                        return ExitCodes.OK;
-                    }
-                    if (state.hostBlocked() || state.getAwaitableTable().blocked()) return ExitCodes.SUSPENDED;
-                    context.getPolyglotBindings().putMember("resumeState", new SuspendedResult(state));
-                }
                 var result = context.eval(source);
                 if (result.isHostObject() && result.asHostObject() instanceof SuspendedResult) return ExitCodes.SUSPENDED;
                 if (!result.isNull()) System.out.println("Result: " + result);

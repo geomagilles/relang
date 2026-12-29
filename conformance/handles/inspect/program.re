@@ -1,2 +1,4 @@
-let outcome = resolved(Failure("out of stock"));
-outcome.isFailed()
+let outcome = request("stock", 1, 1, 1ms);
+let before = not (outcome.isResolved());
+await outcome;
+before and outcome.isFailed()

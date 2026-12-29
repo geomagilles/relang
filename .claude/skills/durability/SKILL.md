@@ -16,7 +16,7 @@ Run JVM restore checks in standard verification. Use [`$native`](../native/SKILL
 for native continuation, native interpreter and compiled program recovery checks.
 
 1. Establish a reference trace with fixed inputs, time and events. For mandatory suspension use ordinary in-memory continuation as the control.
-2. Exercise each relevant suspension boundary, including nested calls, partially evaluated arguments, branches, loop iterations and failure propagation. Use distinguishable values and effect counters to expose recomputation.
+2. Suspend on real operations. Use a timer with a controlled clock, a receive with a matching signal or a request with a test provider. In compiled steps, await a named dispatch. Deliver one event per transition and verify the saved wait ID before resuming. Exercise each relevant suspension boundary, including nested calls, partially evaluated arguments, branches, loop iterations and failure propagation. Use distinguishable values and effect counters to expose recomputation.
 3. Serialize through the public codec, discard live execution objects and restore in a fresh process. Repeat over multiple suspensions. Compare results, failures, locals observable after resume, command identities, order and effect counts with the control.
 4. For outstanding work, restore before event delivery and after a committed transition. Check correlation and duplicate handling under the documented delivery guarantees.
 5. Check malformed state and safe refusal of incompatible input. Exercise older fixtures only when the supported format policy or the user requires it. Preserve matching-build restart tests and follow the RFC process for persisted invariants.

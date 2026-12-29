@@ -25,7 +25,7 @@ class DebuggerTest {
                     let x = n + 2;
                     let inside = x + 3;
                 }
-                checkpoint;
+                await timer(0ms);
                 let answer = x + 1;
                 return answer;
             }
@@ -61,7 +61,7 @@ class DebuggerTest {
             assertEquals(3, stops.size(), stops.toString());
             assertEquals(new Stop("work", 4, 9, "let x = n + 2;", Map.of("n", "40", "x", "41")), stops.get(0));
             assertEquals(new Stop("work", 5, 9, "let inside = x + 3;", Map.of("n", "40", "x", "42")), stops.get(1));
-            assertEquals(new Stop("work", 7, 5, "checkpoint;", Map.of("n", "40", "x", "41")), stops.get(2));
+            assertEquals(new Stop("work", 7, 5, "await timer(0ms);", Map.of("n", "40", "x", "41")), stops.get(2));
         }
     }
 
@@ -78,7 +78,7 @@ class DebuggerTest {
                 }
                 let n = work(20);
                 n;
-                """.formatted(resumable ? "if (x < 0) { checkpoint; }; " : ""),
+                """.formatted(resumable ? "if (x < 0) { await timer(0ms); }; " : ""),
                 "calls.re").uri(URI.create("file:///calls.re")).buildLiteral();
         var stops = new ArrayList<Stop>();
         try (var context = context();
@@ -102,7 +102,7 @@ class DebuggerTest {
                 while n < 2 {
                     n = n + 1;
                     let x = n * 10 + 1;
-                    if n == 1 { checkpoint; }
+                    if n == 1 { await timer(0ms); }
                     let y = x + n;
                 }
                 n;
@@ -116,7 +116,7 @@ class DebuggerTest {
         try (var context = context();
              var session = Debugger.find(context.getEngine()).startSession(event -> stops.add(Stop.read(event)))) {
             session.install(Breakpoint.newBuilder(source.getURI()).lineIs(6).build());
-            context.getPolyglotBindings().putMember("resumeState", SuspendedResult.fromProtoBytes(bytes));
+            context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(SuspendedResult.fromProtoBytes(bytes)));
             assertEquals(2, context.eval(source).asInt());
         }
         assertEquals(2, stops.size(), stops.toString());
@@ -129,7 +129,7 @@ class DebuggerTest {
         var source = Source.newBuilder("relang", """
                 fn add(n: Int): Int {
                     if (n == 0) {
-                        return await pending();
+                        return await request("echo", 0, 1, 1h);
                     }
                     return 1 + add(n - 1);
                 }
@@ -194,7 +194,7 @@ class DebuggerTest {
                  if (stops.size() == 1) event.prepareStepInto(1);
              })) {
             session.install(Breakpoint.newBuilder(SOURCE.getURI()).lineIs(8).build());
-            context.getPolyglotBindings().putMember("resumeState", SuspendedResult.fromProtoBytes(bytes));
+            context.getPolyglotBindings().putMember("resumeState", TestEvents.fireTimer(SuspendedResult.fromProtoBytes(bytes)));
             assertEquals(42, context.eval(SOURCE).asInt());
             assertEquals(2, stops.size(), stops.toString());
             assertEquals(new Stop("work", 8, 5, "let answer = x + 1;", Map.of("n", "40", "x", "41")), stops.getFirst());

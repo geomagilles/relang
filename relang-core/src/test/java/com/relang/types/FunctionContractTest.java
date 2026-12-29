@@ -251,29 +251,29 @@ class FunctionContractTest {
 
     @Test
     void anUnverifiedFunctionResultCannotFillAnOrdinaryTypedSlot() {
-        var declarations = "fn read() = await pending()\nfn accept(n: Int): Int = n\n";
+        var declarations = "fn read() = await request(\"echo\", 0, 1, 1h)\nfn accept(n: Int): Int = n\n";
         for (var body : List.of("fn h(): Int = read()", "accept(read())",
                 "let value = read(); let n: Int = value",
-                "fn h(b: Bool): Int = if b { read() } else { await pending() }")) {
+                "fn h(b: Bool): Int = if b { read() } else { await request(\"echo\", 0, 1, 1h) }")) {
             assertEquals("RL2001", rejection(declarations + body).getFirst().code());
         }
-        assertDoesNotThrow(() -> check(declarations + "accept(await pending())"));
+        assertDoesNotThrow(() -> check(declarations + "accept(await request(\"echo\", 0, 1, 1h))"));
     }
 
     @Test
     void aggregateTypingDistinguishesUnverifiedValuesFromContextualEmptyListsAndLegacyInputs() {
         var declarations = """
-                fn read() = await pending()
+                fn read() = await request("echo", 0, 1, 1h)
                 fn list(n: [Int]): Int = 1
                 fn pair(n: Int & Int): Int = 1
                 fn empty() = []
                 """;
         for (var code : List.of("list([read()])", "list([read(), 1])", "list([1, read()])", "pair(1 & read())",
-                "list([read(), await pending()])", "let values = [read()]; list(values)")) {
+                "list([read(), await request(\"echo\", 0, 1, 1h)])", "let values = [read()]; list(values)")) {
             assertEquals("RL2001", rejection(declarations + code).getFirst().code(), code);
         }
         for (var code : List.of("list([])", "let values = []; list(values)", "list(empty())",
-                "list([await pending(), 1])", "pair(1 & await pending())")) {
+                "list([await request(\"echo\", 0, 1, 1h), 1])", "pair(1 & await request(\"echo\", 0, 1, 1h))")) {
             assertDoesNotThrow(() -> check(declarations + code), code);
         }
     }
@@ -382,10 +382,10 @@ class FunctionContractTest {
 
     @Test
     void coordinationAcceptsBranchesThatAlwaysProduceHandles() {
-        var declaration = "let a = if false { timer(1s) } else { resolved(2) };\n";
-        try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
-            assertEquals(2, context.eval("relang", declaration + "await (a or resolved(3))").asInt());
-            assertEquals("(2 & 3)", context.eval("relang", declaration + "await (a and resolved(3))").toString());
+        var declaration = "let a = if false { timer(1s) } else { request(\"echo\", 2, 1, 1h) };\n";
+        try (var context = Context.newBuilder("relang").allowAllAccess(true).option("engine.WarnInterpreterOnly", "false").build()) {
+            assertEquals(2, com.relang.TestEvents.echo(context, declaration + "await (a or request(\"echo\", 3, 1, 1h))", 1).asInt());
+            assertEquals("(2 & 3)", com.relang.TestEvents.echo(context, declaration + "await (a and request(\"echo\", 3, 1, 1h))", 2).toString());
         }
     }
 
@@ -424,7 +424,7 @@ class FunctionContractTest {
                 source("probe(1)"), List.of(asInt, runtime("other", new ReLangType.IntType()))));
         assertEquals("RL2025", ambiguous.getErrors().getFirst().code());
         var unknown = assertThrows(ReLangTypeCheckException.class, () -> ReLangTypeChecker.parseAndCheck(
-                source("probe(flag: await pending())"), builtins));
+                source("probe(flag: await request(\"echo\", 0, 1, 1h))"), builtins));
         assertEquals("RL2024", unknown.getErrors().getFirst().code());
 
         var floatList = runtime("value", new ReLangType.ListType(new ReLangType.FloatType()));

@@ -1,3 +1,12 @@
-fn fromBinding(): Int { let n: Int = await resolved(7); n }
-fn fromAssignment(): Int { var n: Int = 0; n = await resolved(8); n }
-fromBinding() + fromAssignment()
+fn fromBinding(): Bool {
+    let alarm = timer(0ms);
+    let n: Timestamp | Failure = await alarm;
+    "$n" == "${alarm.data()}"
+}
+fn fromAssignment(): Bool {
+    let alarm = timer(0ms);
+    var n: Timestamp | Failure = now();
+    n = await alarm;
+    "$n" == "${alarm.data()}"
+}
+fromBinding() and fromAssignment()

@@ -1,15 +1,26 @@
 dependencies {
     testImplementation project(':relang-runner')
     testImplementation libs.graalvm.polyglot
+    testImplementation libs.graalvm.truffle.api
+    testImplementation libs.antlr.runtime
+    testImplementation libs.gson
     testImplementation libs.protobuf.java
     testImplementation libs.junit.jupiter
     testRuntimeOnly libs.junit.platform.launcher
 }
 
+def exampleSources = rootProject.fileTree('.') {
+    include 'README.md', 'relang-*/README.md', 'relang-docs/topics/**/*.md', 'experiments/native-runtime/README.md'
+    include 'relang-*/src/test/resources/samples/**/*.re', 'relang-*/src/test/resources/samples/**/*.relang'
+    include 'experiments/native-runtime/examples/**/*.re', 'experiments/native-runtime/examples/**/*.relang'
+    include 'relang-textmate/test/**/*.re', 'relang-textmate/test/**/*.relang'
+    include 'relang-*/snippets/**/*.json', 'relang-*/**/*.code-snippets'
+    exclude '**/build/**', '**/node_modules/**'
+}
+
 test {
-    inputs.files(fileTree('topics') { include '**/*.md' },
-            rootProject.file('README.md'), rootProject.file('relang-core/README.md'),
-            rootProject.file('relang-compiler/README.md'))
+    inputs.files(exampleSources)
+    systemProperty 'relang.examples', exampleSources.files.sort().join('\n')
 }
 
 tasks.register('checkExamples') {

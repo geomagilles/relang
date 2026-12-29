@@ -17,8 +17,10 @@ class ExecutionSemanticsTest {
         assertValue("-9223372036854775808", "-9_223_372_036_854_775_808;");
         assertValue("9223372036854775807ms", "9223372036854775807ms;");
         assertValue("-1.0E30 / 1.0E30 / 42.0", "\"${-1e30} / ${1e30} / ${42.0}\";");
-        var source = "let n = -9223372036854775808; checkpoint; n;";
-        assertEquals("-9223372036854775808", resume(source, suspend(source)));
+        var source = "let n = -9223372036854775808; await timer(0ms); n;";
+        var wait = suspend(source);
+        fireTimer(wait);
+        assertEquals("-9223372036854775808", resume(source, wait));
     }
 
     @Test
@@ -61,22 +63,25 @@ class ExecutionSemanticsTest {
     void dispatchesBeforeInsideAndAfterSiblingLoops() throws Exception {
         var source = """
                 var n = 0;
-                checkpoint;
+                await timer(0ms);
                 while n < 2 {
-                    if false { checkpoint; }
+                    if false { await timer(0ms); }
                     n = n + 1;
-                    checkpoint;
+                    await timer(0ms);
                     continue;
                 }
                 for i in 1..=2 {
-                    checkpoint;
+                    await timer(0ms);
                     n = n + i;
                 }
-                checkpoint;
+                await timer(0ms);
                 n;
                 """;
         SuspendedResult paused = null;
-        for (int i = 0; i < 6; i++) paused = next(source, paused);
+        for (int i = 0; i < 6; i++) {
+            paused = next(source, paused);
+            fireTimer(paused);
+        }
         assertEquals("5", resume(source, paused));
     }
 
@@ -107,7 +112,7 @@ class ExecutionSemanticsTest {
                         a: if true { i = i + 1; i; } else { 0; });
                 """);
         assertValue("true", "false and (1 / 0 == 1) or true or (1 / 0 == 1);");
-        assertValue("true", "true or (await pending());");
+        assertValue("true", "true or (await request(\"load\", 1, 1, 5s));");
     }
 
     @Test
@@ -133,41 +138,41 @@ class ExecutionSemanticsTest {
     void reportsRuntimeDiagnostics() {
         assertFailure("let x = 1;\nmatch x { 2 -> 0 };", "RL3003");
         assertFailure("match { false -> 0 };", "RL3003");
-        assertFailure("if (await resolved(1)) { 1; }", "RL3005");
-        assertFailure("await await resolved(1);", "RL3001");
+        assertFailure("if (await request(\"echo\", 1, 1, 5s)) { 1; }", "RL3005");
+        assertFailure("await await request(\"echo\", 1, 1, 5s);", "RL3001");
         assertFailure("1 / 0;", "RL3001");
         assertFailure("1 % 0;", "RL3001");
     }
 
     @Test
     void reportsDynamicOperandErrorsAtTheFailingStatement() {
-        assertFailure("let x = await resolved(1);\nx + \"foo\";", "RL3001");
-        assertFailure("not await resolved(1);", "RL3001");
-        assertFailure("-(await resolved(\"hello\"));", "RL3001");
-        assertFailure("(await resolved(true)) == 1;", "RL3001");
-        assertFailure("await resolved(1.0) % 2;", "RL3001");
-        assertFailure("type R { a: Int } let x = await resolved(R { a: 1 });\nx.missing;", "RL3001");
-        assertFailure("let h = await resolved(resolved(1));\nh.xyz;", "RL3001");
-        assertFailure("let x: [Int] = await resolved(1);", "RL3001");
-        assertFailure("let x = 1;\nwhile (await resolved(x)) { break; }", "RL3005");
-        assertFailure("let x = 1;\nmatch { await resolved(x) -> 4, _ -> 2 };", "RL3005");
+        assertFailure("let x = await request(\"echo\", 1, 1, 5s);\nx + \"foo\";", "RL3001");
+        assertFailure("not await request(\"echo\", 1, 1, 5s);", "RL3001");
+        assertFailure("-(await request(\"echo\", \"hello\", 1, 5s));", "RL3001");
+        assertFailure("(await request(\"echo\", true, 1, 5s)) == 1;", "RL3001");
+        assertFailure("await request(\"echo\", 1.0, 1, 5s) % 2;", "RL3001");
+        assertFailure("type R { a: Int } let x = await request(\"echo\", R { a: 1 }, 1, 5s);\nx.missing;", "RL3001");
+        assertFailure("var h = await request(\"echo\", 1, 1, 5s);\nh = timer(1s); h.xyz;", "RL3001");
+        assertFailure("let x: [Int] = await request(\"echo\", 1, 1, 5s);", "RL3001");
+        assertFailure("let x = 1;\nwhile (await request(\"echo\", x, 1, 5s)) { break; }", "RL3005");
+        assertFailure("let x = 1;\nmatch { await request(\"echo\", x, 1, 5s) -> 4, _ -> 2 };", "RL3005");
     }
 
     @Test
     void reportsOnlyTheInvalidDynamicLogicalOperand() {
         for (var op : List.of("and", "or")) {
-            var first = "let x = await resolved(1); x " + op + " x;";
+            var first = "let x = await request(\"echo\", 1, 1, 5s); x " + op + " x;";
             assertLogicalError(first, first.indexOf("; x") + 2, "x", "Bool");
-            var second = (op.equals("and") ? "true " : "false ") + op + " (await resolved(1));";
-            assertLogicalError(second, second.indexOf('('), "(await resolved(1))", "Bool");
-            var handle = "let x = await resolved(resolved(1)); x " + op + " 1;";
+            var second = (op.equals("and") ? "true " : "false ") + op + " (await request(\"echo\", 1, 1, 5s));";
+            assertLogicalError(second, second.indexOf('('), "(await request(\"echo\", 1, 1, 5s))", "Bool");
+            var handle = "var x = await request(\"echo\", 1, 1, 5s); x = timer(1s); x " + op + " 1;";
             assertLogicalError(handle, handle.lastIndexOf('1'), "1", "Awaitable");
         }
     }
 
     private static void assertLogicalError(String code, int offset, String operand, String expected) {
         try (var context = context()) {
-            var error = assertThrows(PolyglotException.class, () -> context.eval("relang", code));
+            var error = assertThrows(PolyglotException.class, () -> evaluateWithEcho(context, Source.create("relang", code)));
             assertTrue(error.getMessage().contains("RL3001"), error::getMessage);
             assertTrue(error.getMessage().contains("must be " + expected + ", got Int"), error::getMessage);
             assertEquals(offset, error.getSourceLocation().getCharIndex());
@@ -177,29 +182,34 @@ class ExecutionSemanticsTest {
 
     @Test
     void evaluatesBothBoundsBeforeReportingAnInvalidRange() throws Exception {
-        var source = "for i in await resolved(\"bad\")..await pending() { i; }";
-        var pending = suspend(source);
+        var source = "for i in await request(\"echo\", \"bad\", 1, 5s)..await request(\"load\", 1, 1, 5s) { i; }";
+        var first = suspend(source);
+        resolve(first, "bad");
+        var pending = next(source, first);
         resolve(pending, 3L);
         var error = assertThrows(PolyglotException.class, () -> resume(source, pending));
         assertTrue(error.getMessage().contains("Range start must be Int"), error.getMessage());
-        assertEquals("await resolved(\"bad\")", error.getSourceLocation().getCharacters().toString());
+        assertEquals("await request(\"echo\", \"bad\", 1, 5s)", error.getSourceLocation().getCharacters().toString());
     }
 
     @Test
     void resumesInAHelperWithoutRecreatingTheEarlierHandle() throws Exception {
         var code = """
                 fn get(n: Int): Int {
-                    let wait = pending();
+                    let wait = request("load", 1, 1, 5s);
                     let value = await wait;
                     return value + n;
                 }
-                let first = resolved(5);
+                let first = request("echo", 5, 1, 5s);
                 let second = get(7);
                 (await first) + second;
                 """;
         var pending = suspend(code);
         assertEquals(2, pending.state().getFrameCount());
         assertEquals(2, pending.state().getAwaitableTable().getAll().size());
+        var first = pending.state().getAwaitableTable().getAll().values().stream()
+                .filter(h -> h.operation().name().equals("echo")).findFirst().orElseThrow();
+        first.resolve(5L);
         resolve(pending, 30L);
         assertEquals("42", resume(code, pending));
     }
@@ -216,15 +226,15 @@ class ExecutionSemanticsTest {
                         n = n + 1;
                         if n == 1 { continue; }
                         if n == 3 { break; }
-                        checkpoint;
-                        total = total + i + await pending();
+                        await timer(0ms);
+                        total = total + i + await request("load", 1, 1, 5s);
                     }
                 }
                 total;
                 """;
         var snapshot = suspend(code);
         for (long answer : new long[]{10, 28}) {
-            assertNull(snapshot.state().getAwaitedHandleId());
+            fireTimer(snapshot);
             snapshot = next(code, snapshot);
             resolve(snapshot, answer);
             if (answer == 10) snapshot = next(code, snapshot);
@@ -235,11 +245,13 @@ class ExecutionSemanticsTest {
     @Test
     void preservesEarlierEffectsAcrossInlineAwaitsAndNestedCalls() throws Exception {
         var code = """
-                fn plus(n: Int, extra: Int = await pending()): Int = n + extra;
-                let x = plus(await resolved(3)) + await pending();
+                fn plus(n: Int, extra: Int = await request("load", 1, 1, 5s)): Int = n + extra;
+                let x = plus(await request("echo", 3, 1, 5s)) + await request("load", 1, 1, 5s);
                 x;
                 """;
-        var first = suspend(code);
+        var input = suspend(code);
+        resolve(input, 3L);
+        var first = next(code, input);
         assertEquals(2, first.state().getAwaitableTable().getAll().size());
         resolve(first, 9L);
         var second = next(code, first);
@@ -250,7 +262,7 @@ class ExecutionSemanticsTest {
 
     @Test
     void resumesInlineWaitWithoutRecreatingTheHandle() throws Exception {
-        for (var code : List.of("let x = await pending(); x;", "let h = pending(); let x = await h; x;")) {
+        for (var code : List.of("let x = await request(\"load\", 1, 1, 5s); x;", "let h = request(\"load\", 1, 1, 5s); let x = await h; x;")) {
             var suspended = suspend(code);
             resolve(suspended, 42L);
             assertEquals("42", resume(code, suspended));
@@ -261,9 +273,9 @@ class ExecutionSemanticsTest {
     void restoresStringAnswersRecordsAndProductsBetweenWaits() throws Exception {
         var source = """
                 type Label { text: String }
-                let label = Label { text: await pending() };
+                let label = Label { text: await request("load", 1, 1, 5s) };
                 let pair = label & 2s;
-                let suffix = await pending();
+                let suffix = await request("load", 1, 1, 5s);
                 if pair == (label & 2s) { label.text + suffix; } else { "wrong"; };
                 """;
         var first = suspend(source);
@@ -275,15 +287,20 @@ class ExecutionSemanticsTest {
 
     @Test
     void restoresFlattenedProductsOfDynamicallyTypedOperands() throws Exception {
-        var source = "let p = (await resolved(1 & 2)) & 3; checkpoint; p == (1 & 2 & 3);";
-        assertEquals("true", resume(source, suspend(source)));
+        var source = "let p = (await request(\"echo\", 1 & 2, 1, 5s)) & 3; await timer(0ms); p == (1 & 2 & 3);";
+        var input = suspend(source);
+        var state = input.state();
+        resolve(input, state.getAwaitableTable().get(state.getAwaitedHandleId()).operation().argument());
+        var wait = next(source, input);
+        fireTimer(wait);
+        assertEquals("true", resume(source, wait));
     }
 
     @Test
     void usesHeapFramesForDeepRecursionAndDurableReturns() throws Exception {
         var code = """
                 fn sum(n: Int): Int {
-                    if n == 0 { return await pending(); }
+                    if n == 0 { return await request("load", 1, 1, 5s); }
                     return n + sum(n - 1);
                 }
                 sum(3000);
@@ -292,6 +309,22 @@ class ExecutionSemanticsTest {
         assertEquals(3002, snapshot.state().getFrameCount());
         resolve(snapshot, 1L);
         assertEquals("4501501", resume(code, snapshot));
+    }
+
+    private static void fireTimer(SuspendedResult wait) {
+        assertTrue(wait.state().getAwaitableTable().fireDue());
+    }
+
+    private static void evaluateWithEcho(Context context, Source source) {
+        var result = context.eval(source);
+        if (!result.isHostObject()) return;
+        SuspendedResult input = result.asHostObject();
+        var state = input.state();
+        var operation = state.getAwaitableTable().get(state.getAwaitedHandleId()).operation();
+        assertEquals("echo", operation.name());
+        resolve(input, operation.argument());
+        context.getPolyglotBindings().putMember("resumeState", input);
+        context.eval(source);
     }
 
     private static Context context() {
@@ -308,7 +341,7 @@ class ExecutionSemanticsTest {
     private static void assertFailure(String code, String expected) {
         var source = Source.newBuilder("relang", code, "semantics.re").buildLiteral();
         try (var context = context()) {
-            var failure = assertThrows(PolyglotException.class, () -> context.eval(source));
+            var failure = assertThrows(PolyglotException.class, () -> evaluateWithEcho(context, source));
             assertTrue(failure.getMessage().contains(expected), failure.getMessage());
             if (expected.startsWith("RL")) {
                 assertFalse(failure.isInternalError(), code);

@@ -19,13 +19,16 @@ the same runtime build, source and host bindings. A plain Gradle `run` task trea
 
 ## Continue in another process
 
+Wait at least one second so that the timer is due when the worker restarts.
+
 ```bash
+sleep 1
 "$bin" order.re --state-in run.json --state-out run.json
 echo "$?"
 ```
 
 Expect `Result: 42` and exit code 0. The file now records completion. For a program
-with more manual checkpoints, repeat this second command after each pause.
+with more timers, repeat the resume command when each timer becomes due.
 
 If a program waits on an unresolved operation, the host must deliver the event first.
 Repeatedly restarting a blocked program can leave it waiting indefinitely.

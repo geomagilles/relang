@@ -10,8 +10,12 @@ The native step library still uses core directly.
 relang-runner/build/install/relang-core/bin/relang-core program.re --state-out run.pb --state-format protobuf
 ```
 
-Exit 75 indicates suspension. To advance the same execution, supply both
+Exit 75 indicates suspension. Waiting for an operation automatically saves the current
+continuation when you supply `--state-out`. To advance the saved execution, supply both
 `--state-in run.pb` and `--state-out run.pb` with the original format and program.
+With only `--state-in`, the launcher can preview one transition, including a due timer
+or buffered signal, without committing the result. A pending journal input requires
+`--state-out` for recovery.
 See [embedding and provider examples](../relang-core/README.md#durable-execution).
 
 ## Recovery

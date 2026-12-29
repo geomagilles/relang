@@ -24,7 +24,6 @@ public record ExecutionDescription(String executionId, String parentId, long cre
             case "InvalidPolicy" -> "Repair the deployment policy and revalidate it before resuming.";
             case "OutcomeUnknown" -> "Reconcile the uncertain provider attempt before resuming.";
             case "Wait" -> "The awaited operation is pending.";
-            case "Checkpoint" -> "An explicit resume is required.";
             default -> throw new IllegalStateException("Unknown suspension reason");
         }).toList();
     }
@@ -40,7 +39,6 @@ public record ExecutionDescription(String executionId, String parentId, long cre
                 reasons.add("Wait");
                 waits.add(awaited);
             }
-            if (header.getLifecycle().equals("CHECKPOINT")) reasons.add("Checkpoint");
             if (table.blocked()) reasons.add("OutcomeUnknown");
         }
         var state = switch (header.getLifecycle()) {

@@ -1,18 +1,19 @@
 # Work with an awaitable
 
 An awaitable is a handle to an outcome. You can create a handle now and read the outcome
-later. In this example the outcome is already available, so you need no external service.
+later. The first example uses a worker with an `echo` provider that returns its argument.
 
 ## Read the result
 
-Run this as a [source file](howto-run-programs.md).
+The worker saves the wait before sending the request. When the reply arrives,
+the program multiplies the returned price by the quantity.
 
 ```relang
-let price = resolved(21);
+let price = request("echo", 21, 1, 5s);
 let quantity = 2;
-let amount = await price;
+let amount: Int = await price;
 amount * quantity
-// Result: 42
+// After resume: 42
 ```
 
 `price` is the handle. `amount` holds the value obtained by `await`. Waiting on the
@@ -21,20 +22,22 @@ same resolved handle a second time returns its saved outcome.
 ## Inspect a handle
 
 ```relang
-let price = resolved(21);
-price.isResolved() and price.isSucceeded()
-// Result: true
+let alarm = timer(5s);
+let alias = alarm;
+let waiting = not (alarm.isResolved());
+await alarm;
+await alias;
+waiting and alias.isResolved() and alias.isSucceeded()
+// After resume: true
 ```
 
-Status methods let you inspect a handle without waiting for it to change. In a durable
-worker, observations can cause the runtime to persist information before continuing.
+Run this example with the [checkpoint commands](howto-suspend-resume.md), waiting
+five seconds before resuming. The two names refer to the same timer. The worker
+delivers one firing and the second `await` uses the recorded result.
 
 ## When the result comes later
 
-The implementation also provides `pending()` for an unresolved handle. The expression
-`await pending()` suspends. Reloading the snapshot alone cannot deliver a reply.
-
-A host using `DurableWorker` can resolve a pending handle or dispatch a request. For example,
+A host using `DurableWorker` can dispatch a request. For example,
 `request("quote", 21, 1, 5s)` describes a provider request with argument 21, a single
 attempt and a five-second timeout. The host supplies the provider. The launcher does not
 contact a service named `quote`.

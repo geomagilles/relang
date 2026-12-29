@@ -32,6 +32,18 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testOrdinaryIdentifiers() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/identifiers.re").readText()
+        myFixture.configureByText("identifiers.re", source)
+        for (name in listOf("pending", "resolved")) {
+            assertScope(source.indexOf(name), name, "entity.name.function")
+            assertScope(source.lastIndexOf(name), name, "entity.name.function.call")
+        }
+        assertScope(source.indexOf("checkpoint"), "checkpoint", "variable.other")
+        assertScope(source.lastIndexOf("checkpoint"), "checkpoint", "variable.other")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testModuleImportScopes() {
         val dir = Path.of(System.getProperty("relang.grammar"), "test/modules")
         val source = dir.resolve("main.relang").readText().trim()

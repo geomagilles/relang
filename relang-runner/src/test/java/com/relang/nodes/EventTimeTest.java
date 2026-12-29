@@ -82,18 +82,18 @@ class EventTimeTest {
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void recoveryOnEitherSideOfCommitKeepsTheOriginalAbsoluteDeadline(String format, @TempDir Path temp)
             throws Exception {
-        var source = Source.create("relang", "await pending(); await timer(3600s);");
+        var source = Source.create("relang", "await timer(0ms); await timer(3600s);");
         var file = temp.resolve("live");
         var clock = new AtomicLong(RECEIVED);
         var initial = new DurableWorker(new CheckpointStore(file, format), source, "v1", clock::get, ignored -> {});
         var prior = initial.run(null).state().toProto();
         var execution = prior.getHeader().getExecutionId();
-        var reply = new Completion(prior.getAwaitedHandleId(), toProto(7L));
+        var reply = new TimerFired(prior.getAwaitedHandleId(), EMITTED);
         clock.set(EMITTED);
         var event = new Envelope(execution, "reply", clock.get(), reply);
         var replayFile = Files.copy(file, temp.resolve("before-commit"));
         Files.copy(temp.resolve("live.inbox"), temp.resolve("before-commit.inbox"));
-        var waiting = initial.resolve(reply.operationId(), 7L).state().toProto();
+        var waiting = initial.fireTimer(reply.operationId()).state().toProto();
         var timer = waiting.getAwaitedHandleId();
         var registration = new RegisterTimer(timer, DEADLINE);
         assertEquals(new Applied<>(waiting, List.of(registration)), ManagedProtocol.project(prior, event, waiting));
@@ -105,7 +105,7 @@ class EventTimeTest {
         clock.set(RECOVERED);
         // Recreate the worker with the saved envelope clock, independently of the current scheduler time.
         var replay = new DurableWorker(new CheckpointStore(replayFile, format), source, "v1", event::timestamp, ignored -> {});
-        var retried = replay.resolve(reply.operationId(), 7L).state().toProto();
+        var retried = replay.fireTimer(reply.operationId()).state().toProto();
         assertEquals(timer, retried.getAwaitedHandleId());
         assertEquals(new Applied<>(retried, List.of(registration)), ManagedProtocol.project(prior, event, retried));
 

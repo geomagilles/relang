@@ -1,7 +1,7 @@
 # ReLang
 
-ReLang is an experimental language built on GraalVM Truffle. At a manual checkpoint
-or a blocked wait, the interpreter can save live values and suspended calls. A
+ReLang is an experimental language built on GraalVM Truffle. At a blocked
+wait, the interpreter can save live values and suspended calls. A
 compatible process can continue the same computation later.
 
 Start with the [tutorial](relang-docs/topics/tutorial-getting-started.md). The
@@ -110,7 +110,7 @@ Replace repeated separators such as `1__0` with `1_0`.
 
 Use `42.0` or `42 as Float` for a `Float` parameter, binding or return value.
 If an integer comes from a host reply, assigning it directly to a `Float`
-now fails with `RL2001`. Even after `let n: Int = await resolved(1)`,
+now fails with `RL2001`. Even after `let n: Int = await reply`,
 `n as Float` can fail with `RL2022`. Use `let f: Float = n * 1.0` in this
 build. See [converting an integer to Float](relang-docs/topics/reference-language-syntax.md#converting-an-integer-to-float).
 
@@ -118,12 +118,14 @@ An untyped value can come from a host reply or a `Failure` field such as
 `message`. If a helper returns one, a typed caller can report `RL2001`
 because the inferred result is `Unknown`. Declare the helper's result type
 so the runtime checks the value before returning it to the caller.
+The following examples use a [worker](relang-runner/README.md) with an
+`echo` provider that returns its argument.
 
 ```relang
-fn read(): Int = await resolved(1)
+fn read(): Int = await request("echo", 1, 1, 5s)
 let n: Int = read();
 n
-// Result: 1
+// After resume: 1
 ```
 
 When an `if`, a `match` or a list combines known and untyped values,
@@ -135,9 +137,9 @@ reply would fail at the binding with `RL3001`.
 
 ```relang
 let cached = 1 == 2;
-let x: Int = if cached { 1 } else { await resolved(2) };
+let x: Int = if cached { 1 } else { await request("echo", 2, 1, 5s) };
 x + 1
-// Result: 3
+// After resume: 3
 ```
 
 For a failure message, annotate the helper or the binding that selects
@@ -149,13 +151,13 @@ fn describe(f: Failure): String = f.message
 let f = Failure("q");
 let ok = 1 == 2;
 let text: String = if ok { "ok" } else { f.message };
-let xs: [Int] = [1, await resolved(2)];
+let xs: [Int] = [1, await request("echo", 2, 1, 5s)];
 text == describe(f) and xs.any { it > 1 }
-// Result: true
+// After resume: true
 ```
 
 If `timer` reports `RL2024` for a reply, give the argument a static type.
-For example, use `let d: Duration = await resolved(1ms); timer(d)`.
+For example, use `let d: Duration = await reply; timer(d)`.
 The label `d:` alone cannot establish the type. For an absolute deadline,
 declare the value as `Timestamp`.
 
@@ -196,11 +198,11 @@ for examples. Keep the matching build for executions already in progress.
 
 ### Checkpoint and Resume
 
-Save this program as `order.re`. Manual checkpoints are specific to this implementation.
+Save this program as `order.re`. The worker saves the suspended call while the timer is pending.
 
 ```relang
 fn shipping(): Int {
-    checkpoint;
+    await timer(1s);
     return 5;
 }
 let subtotal = 37;
@@ -215,7 +217,8 @@ The launcher returns 75 at suspension, which Gradle `run` treats as a build fail
 # Suspends with exit code 75
 relang order.re --state-out order.json
 
-# Completes with exit code 0 and prints "Result: 42"
+sleep 1
+# Delivers the due timer, completes with exit code 0 and prints "Result: 42"
 relang order.re --state-in order.json --state-out order.json
 ```
 
@@ -324,7 +327,7 @@ Source Code (.re)
 
 ### Resumability
 
-On a checkpoint or unresolved wait, the interpreter yields the current site and
+On an unresolved wait, the interpreter yields the current site and
 saved slots. It records the callers, handle table and execution metadata in JSON
 or Protobuf. The [runner](relang-runner/README.md) keeps a sibling `.inbox` journal with the checkpoint. Preserve both files together. The launcher exits with code 75. On resume, it validates the source,
 build and saved state, then enters the innermost suspended function at its saved

@@ -44,11 +44,11 @@ fn literalBranch(): Int {
 }
 
 fn eagerRace(flag: Bool): Int {
-    resolved(1) or resolved("${if flag { return 17 } else { return 18 }}")
+    timer(0ms) or request("echo", "${if flag { return 17 } else { return 18 }}", 1, 1h)
 }
 
 fn eagerJoin(flag: Bool): Int {
-    resolved(1) and resolved("${if flag { return 19 } else { return 20 }}")
+    timer(0ms) and request("echo", "${if flag { return 19 } else { return 20 }}", 1, 1h)
 }
 
 fn boolAnd(flag: Bool): Int {

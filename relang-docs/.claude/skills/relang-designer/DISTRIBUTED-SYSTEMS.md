@@ -89,12 +89,10 @@ Since resumption loads state directly (not replaying events), checkpoint state m
 
 ### Checkpoint Boundaries
 
-State is captured at explicit checkpoint points:
-- After awaitable resolution
-- At explicit `checkpoint` statements
-- At workflow suspension points
-
-Between checkpoints, execution need not be deterministic — only the checkpointed state matters.
+The host commits a checkpoint when an awaited result is unavailable. Handle
+creation and observation stay in the current transaction. A transition applies
+one event and commits the resulting state and commands together. Replay after
+interruption must preserve the event identity and its original emission time.
 
 ## Resume Considerations
 

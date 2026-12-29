@@ -65,7 +65,7 @@ public class EmbeddedRunner {
         System.out.println("  --args <json>         Module arguments as a JSON array (default: [])");
         System.out.println("  --step <file>         Submit one protobuf StepRequest to a step program");
         System.out.println("  --state-in <file>     Load execution state before running");
-        System.out.println("  --state-out <file>    Save state when checkpoint is hit");
+        System.out.println("  --state-out <file>    Save state when execution suspends");
         System.out.println("  --state-format <fmt>  State format: json (default) | protobuf");
         System.out.println("  --help, -h            Show this help");
         System.out.println();

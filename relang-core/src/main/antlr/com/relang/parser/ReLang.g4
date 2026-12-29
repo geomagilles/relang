@@ -111,7 +111,6 @@ statement
     | 'return' ({sameLine(-1, 1)}? expr | {bareReturn()}?) ';'?  # StatementReturn
     | 'break' ';'?                                               # StatementBreak
     | 'continue' ';'?                                            # StatementContinue
-    | 'checkpoint' ';'?                                          # StatementCheckpoint
     ;
 
 block

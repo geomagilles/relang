@@ -1,6 +1,6 @@
 fn process(x: Int): Int {
     var result = x * 2;
-    checkpoint;
+    await timer(0ms);
     result = result + 10;
     return result;
 }

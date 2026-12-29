@@ -104,7 +104,7 @@ public class NativeInterpreterTest {
 
     @Test
     void reportsTheFaultingExpressionAfterRestart(@TempDir Path tempDir) throws Exception {
-        var input = Files.writeString(tempDir.resolve("fault.re"), "checkpoint;\r\nlet tag = \"😀\"; (1 % 0);");
+        var input = Files.writeString(tempDir.resolve("fault.re"), "await timer(0ms);\r\nlet tag = \"😀\"; (1 % 0);");
         var state = tempDir.resolve("fault.json");
         var paused = runRelang(input, "--state-out", state.toString());
         assertEquals(EX_TEMPFAIL, paused.exitCode(), paused.stderr());
@@ -135,7 +135,7 @@ public class NativeInterpreterTest {
     void testCheckpointResume(@TempDir Path tempDir) throws Exception {
         var stateFile = tempDir.resolve("state.json");
 
-        // First run: hits checkpoint and suspends
+        // First run waits for the timer
         var suspendResult = runRelang(samplesDir.resolve("checkpoint.re"),
                 "--state-out", stateFile.toString());
 
@@ -147,7 +147,7 @@ public class NativeInterpreterTest {
                 "--state-in", stateFile.toString());
 
         assertEquals(EX_OK, resumeResult.exitCode(), "Resume should complete successfully");
-        // process(5): result = 5*2 = 10, then checkpoint, then result = 10+10 = 20
+        // process(5): result = 5*2 = 10, then a timer fires, then result = 10+10 = 20
         assertTrue(resumeResult.stdout().contains("Result: 20"),
                 "Expected result 20 after resume, got: " + resumeResult.stdout());
     }
@@ -166,6 +166,10 @@ public class NativeInterpreterTest {
 
         var state = ResumableStateProto.parseFrom(Files.readAllBytes(stateFile));
         assertEquals("bytecode", state.getHeader().getBackend());
+        assertEquals("WAITING", state.getHeader().getLifecycle());
+        var timer = state.getAwaitablesOrThrow(state.getAwaitedHandleId());
+        assertEquals("TIMER", timer.getOperation().getKind());
+        assertEquals("PENDING", timer.getStatus());
         assertEquals(-2, state.getFrames(0).getExecutionPath(0));
 
         // Resume with protobuf format
@@ -195,9 +199,12 @@ public class NativeInterpreterTest {
     void resumesTypedBytecodeInFreshNativeProcesses(@TempDir Path tempDir) throws Exception {
         var program = tempDir.resolve("two-awaits.re");
         Files.writeString(program, """
+                signal Answer { value: Int }
                 fn twice(x: Int): Int { return x * 2; }
-                fn work(n: Int): Int { return twice(n + await pending()) + await pending(); }
-                fn outer(n: Int): Int { return work(n) + 1; }
+                fn work(n: Int): Int | Failure {
+                    return twice(n + (await receive<Answer>())!.value) + (await receive<Answer>())!.value;
+                }
+                fn outer(n: Int): Int | Failure { return work(n)! + 1; }
                 outer(10);
                 """);
         var file = tempDir.resolve("state.pb");
@@ -213,7 +220,8 @@ public class NativeInterpreterTest {
             assertEquals("PENDING", handle.getStatus());
             var source = Source.create("relang", Files.readString(program));
             var host = new DurableWorker(new CheckpointStore(file, "protobuf"), source);
-            host.resolve(id, answer);
+            assertEquals("RECEIVE", handle.getOperation().getKind());
+            host.signal("reply-" + waits, "Answer", new ReLangRecord("Answer", Map.of("value", answer)));
             step = runRelang(program.toString(), "--state-format", "protobuf",
                     "--state-in", file.toString(), "--state-out", file.toString());
         }
@@ -230,7 +238,6 @@ public class NativeInterpreterTest {
                     let t = timer(at: now());
                     let approval = receive<Approval>();
                     let answer = (await approval)!;
-                    checkpoint;
                     let fired = (await t)!;
                     return n + answer.amount;
                 }
@@ -247,12 +254,13 @@ public class NativeInterpreterTest {
         var step = runRelang(program, "--state-in", file.toString(), "--state-out", file.toString());
         assertEquals(EX_TEMPFAIL, step.exitCode(), step.stderr());
         var checkpoint = host.load();
-        assertEquals("CHECKPOINT", checkpoint.state().header().getLifecycle());
+        assertEquals("WAITING", checkpoint.state().header().getLifecycle());
+        assertNotEquals(waiting, checkpoint.state().getAwaitedHandleId());
         assertEquals(checkpoint.revision(), host.signal("A", "Approval", approval).revision());
         var table = checkpoint.state().getAwaitableTable();
         assertEquals(2, table.getAll().size());
         assertEquals(waiting, table.signals().getFirst().consumedBy());
-        var completed = host.run(host.fireTimers());
+        var completed = host.fireTimers();
         assertEquals(42L, completed.state().terminalResult());
         var replay = runRelang(program, "--state-in", file.toString(), "--state-out", file.toString());
         assertEquals(EX_OK, replay.exitCode(), replay.stderr());

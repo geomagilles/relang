@@ -3,7 +3,7 @@ package com.relang.bytecode;
 import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
 import com.relang.nodes.StateValueCodec;
-import com.relang.proto.StepProtos.Continue;
+import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.StepRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,7 +25,7 @@ class LinkedEntryTest {
             """;
     private static final String LEFT = """
             // 🍋
-            private fn load(): Int { checkpoint; 20 }
+            private fn load(): Int { await dispatch("gate", 1); 20 }
             fn read(): Int = load()
             """;
     private static final String RIGHT = LEFT.replace("20", "22");
@@ -37,9 +37,12 @@ class LinkedEntryTest {
 
     private static StepRequest advance(byte[] bytes, StepRequest request) throws Exception {
         var response = StepProgram.load(bytes).step(request);
-        assertEquals(0, response.getCommandsCount());
+        assertEquals(1, response.getCommandsCount());
+        var gate = response.getCommands(0);
+        assertEquals("gate", gate.getAction());
         assertTrue(response.getState().hasCheckpoint());
-        return StepRequest.newBuilder().setState(response.getState()).setResume(Continue.getDefaultInstance()).build();
+        return StepRequest.newBuilder().setState(response.getState()).setCompletion(
+                Completion.newBuilder().setOperationId(gate.getOperationId()).setValue(gate.getArgument())).build();
     }
 
     @Test
@@ -54,14 +57,14 @@ class LinkedEntryTest {
         for (var prefix : java.util.List.of("import g from lib\r", "// 🍋\r\r\nimport g from lib\n")) {
             var bundle = new ModuleBundle("main", Map.of(
                     "main", prefix + "fn main(): Int { g() }",
-                    "lib", "// x\nfn g(): Int { checkpoint; 1 / 1 }"));
+                    "lib", "// x\nfn g(): Int { await dispatch(\"gate\", 1); 1 / 1 }"));
             var bytes = StepProgram.compileModule(bundle, "main.main");
             var point = ModuleFile.decode(bytes).program().points().values().stream()
-                    .filter(BytecodeCompiler.ResumePoint::checkpoint).findFirst().orElseThrow();
+                    .filter(pointInfo -> pointInfo.callee() == null).findFirst().orElseThrow();
             var section = point.site().location();
             assertEquals("lib.relang", section.getSource().getName());
             assertEquals(2, section.getStartLine());
-            assertEquals("checkpoint;", section.getCharacters().toString());
+            assertEquals("await dispatch(\"gate\", 1)", section.getCharacters().toString());
             var next = advance(bytes, start("[]"));
             assertEquals(1, StepProgram.load(bytes).step(next).getState().getResult().getLongValue());
         }
@@ -74,11 +77,11 @@ class LinkedEntryTest {
         var bytes = StepProgram.compileModule(bundle, "orders.main");
         assertArrayEquals(bytes, StepProgram.compileModule(ModuleBundle.decode(bundle.encode()), "orders.main"));
         var points = ModuleFile.decode(bytes).program().points().values();
-        var paths = points.stream().filter(point -> point.function().endsWith(".load") && point.checkpoint())
+        var paths = points.stream().filter(point -> point.function().endsWith(".load") && point.callee() == null)
                 .map(point -> {
                     var location = point.site().location();
                     assertEquals(2, location.getStartLine());
-                    assertTrue(location.getCharacters().toString().contains("checkpoint"));
+                    assertTrue(location.getCharacters().toString().contains("await dispatch"));
                     return location.getSource().getName();
                 }).collect(Collectors.toSet());
         assertEquals(Set.of("left.relang", "right.relang"), paths);
@@ -126,7 +129,7 @@ class LinkedEntryTest {
     @Test
     void importPathSegmentsAreCaseSensitive(@TempDir Path root) throws Exception {
         var file = root.resolve("orders.relang");
-        Files.writeString(Files.createDirectory(root.resolve("Shop")).resolve("Items.relang"), LEFT);
+        Files.writeString(Files.createDirectory(root.resolve("Shop")).resolve("Items.relang"), "fn read(): Int = 20");
         for (var module : java.util.List.of("shop.Items", "Shop.items", "Shop.Items")) {
             Files.writeString(file, "import read from " + module + "\nfn main(): Int = read()");
             var bundle = ModuleBundle.load(root, file, Map.of());

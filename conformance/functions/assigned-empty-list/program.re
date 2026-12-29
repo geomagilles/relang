@@ -13,7 +13,7 @@ for i in 0..3 { loopAssigned = [i] }
 var reset = [];
 reset = [4];
 reset = [];
-checkpoint;
+await timer(0ms);
 let fromDirect: [Int] = direct;
 let fromLoop = pass(loopAssigned);
 let fromBeforeLoop = pass(beforeLoop);

@@ -1,9 +1,9 @@
 fn items(): [Int] {
-    checkpoint;
+    await timer(0ms);
     [1, 1, 2, 3, 4]
 }
 fn read(x: Int): Int {
-    checkpoint;
+    await timer(0ms);
     x
 }
 var total = 0;

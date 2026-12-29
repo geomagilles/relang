@@ -26,6 +26,15 @@ public class CheckVersions {
         return completion(execution.response().getState().getCheckpoint().getAwaitedHandleId(), value);
     }
 
+    private static void command(WorkflowRunner.Execution execution, String action, long value) {
+        var response = execution.response();
+        check(response.getCommandsCount() == 1);
+        var command = response.getCommands(0);
+        check(command.getAction().equals(action) && command.getArgument().hasLongValue());
+        check(command.getArgument().getLongValue() == value);
+        check(command.getOperationId().equals(response.getState().getCheckpoint().getAwaitedHandleId()));
+    }
+
     /** Publish the only outstanding command, then deliver its result. */
     private static WorkflowRunner.Execution complete(WorkflowRunner runner, String id, long value, long now)
             throws Throwable {
@@ -49,13 +58,14 @@ public class CheckVersions {
             Files.copy(modules.resolve("quote.rbc"), deployment);
             runner.setDefaultRuntime(oldLib);
             var first = runner.start("A", deployment, 1);
-            var manual = root.resolve("manual.rbc");
+            command(first, "quote", 3);
+            var linked = root.resolve("linked.rbc");
             var bundle = new ModuleBundle("orders", Map.of(
                     "orders", "import load from shop.items\nfn main(): Int = load()",
-                    "shop.items", "fn load(): Int { checkpoint; 42 }"));
-            Files.write(manual, StepProgram.compileModule(bundle, "orders.main"));
-            runner.start("manual", manual, 1);
-            Files.delete(manual);
+                    "shop.items", "fn load(): Int { await dispatch(\"load\", 42) }"));
+            Files.write(linked, StepProgram.compileModule(bundle, "orders.main"));
+            runner.start("linked", linked, 1);
+            Files.delete(linked);
             // The first handle stays reachable, so the core accepts its reply again.
             var repeated = root.resolve("repeated.rbc");
             Files.write(repeated, StepProgram.compile("""
@@ -71,6 +81,7 @@ public class CheckVersions {
             // Same bytecode on both runtimes. A module digest alone cannot distinguish them.
             runner.setDefaultRuntime(newLib);
             var second = runner.start("B", deployment, 2);
+            command(second, "quote", 3);
             if (futureLib != null) {
                 runner.setDefaultRuntime(futureLib);
                 var future = runner.start("other-line", deployment, 2);
@@ -88,6 +99,7 @@ public class CheckVersions {
             var identity = store.read("A").identity();
             check(identity.equals(store.read("B").identity()));
             var next = complete(runner, "A", 4, 3);
+            command(next, "tax", 12);
             check(identity.equals(store.read("A").identity()));
             var expectedRuntime = oldVersion.equals(newVersion) ? first.runtime() : second.runtime();
             check(next.runtime().equals(expectedRuntime) && next.equals(runner.read("A")));
@@ -200,13 +212,15 @@ public class CheckVersions {
             // Load in the opposite order, with a different default and a newly deployed module.
             runner.setDefaultRuntime(newLib);
             var c = runner.start("C", modules.resolve("quote-v2.rbc"), 6);
+            command(c, "quote", 4);
             check(c.runtime().equals(b.runtime()));
             var store = new WorkflowStore(root);
             check(!store.read("B").identity().codeVersion().equals(store.read("C").identity().codeVersion()));
             var next = complete(runner, "B", 10, 7);
+            command(next, "tax", 30);
             check(next.runtime().equals(b.runtime()));
             done(complete(runner, "A", 2, 8), a.runtime(), 14);
-            complete(runner, "C", 4, 10);
+            command(complete(runner, "C", 4, 10), "tax", 16);
             done(complete(runner, "C", 2, 11), b.runtime(), 18);
             System.out.println("New default and reversed runtime load order passed.");
         }
@@ -218,16 +232,17 @@ public class CheckVersions {
             done(complete(runner, "B", 3, 12), b.runtime(), 33);
             var a = runner.read("A");
             done(a, a.runtime(), 14);
-            var manual = runner.read("manual");
-            check(manual.runtime().equals(a.startedWith()));
+            var linked = runner.read("linked");
+            check(linked.runtime().equals(a.startedWith()));
             var store = new WorkflowStore(root);
-            var identity = store.read("manual").identity();
-            var resumed = runner.resume("manual", 13);
-            check(identity.equals(store.read("manual").identity()));
-            check(resumed.startedWith().equals(manual.runtime()));
+            var identity = store.read("linked").identity();
+            command(linked, "load", 42);
+            var resumed = complete(runner, "linked", 42, 13);
+            check(identity.equals(store.read("linked").identity()));
+            check(resumed.startedWith().equals(linked.runtime()));
             done(resumed, a.runtime(), 42);
             System.out.printf("Archive-only recovery across JVMs, no default: %s -> %s%n",
-                    manual.runtime().version(), resumed.runtime().version());
+                    linked.runtime().version(), resumed.runtime().version());
         }
     }
 

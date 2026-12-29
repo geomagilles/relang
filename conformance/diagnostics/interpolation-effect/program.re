@@ -1,2 +1,2 @@
-fn first(): Int { checkpoint; return 1; }
+fn first(): Int { await timer(0ms); return 1; }
 "😀${first()@}"

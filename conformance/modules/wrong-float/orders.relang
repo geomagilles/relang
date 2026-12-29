@@ -1,1 +1,1 @@
-fn main(n: Float): Float { checkpoint; return n }
+fn main(n: Float): Float { await timer(0ms); return n }

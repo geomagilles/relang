@@ -57,7 +57,7 @@ Use `create` with the same arguments as `start` to commit a checked entry
 before running any code. Use `describe` for a payload-free JSON summary.
 Restrict `status` and the other raw command outputs to trusted callers.
 Use `cancel` to close a running or suspended owner and fence sends. A late
-reply can still settle work. Use `resume` for a ready start or explicit `checkpoint`.
+reply can still settle work. Use `resume` for a ready start.
 A pending wait or host blocker stays suspended. The Java API accepts initial
 blockers in `create`. Call `setBlockers` to replace them after policy review.
 A resource limit cannot be cleared in this step host. Host blockers pause guest
@@ -122,7 +122,7 @@ try (var runner = new WorkflowRunner(store)) {
   binary until a strictly newer patch is available. The first registered digest for a patch
   stays the automatic upgrade target for older workflows. A same-label rebuild can be selected
   explicitly for new starts. Use a higher qualified patch to change the upgrade target.
-- `complete` supplies an action result. `resume` advances an explicit checkpoint. `read` returns the last
+- `complete` supplies an action result. `resume` runs a ready start. `read` returns the last
   saved response for inspection. Use `ready(id)` before invoking a handler. It checks
   the archived artifacts, binding manifest and continuation even for cached modules.
   Resumes require no default and never consult the original
@@ -221,7 +221,7 @@ Each benchmark prints the path of a fresh results directory under `build/`. Raw 
 
 The benchmark variants add `relang_step_long` and `relang_step_bytes` to the shared library.
 Both translate the single-wait [C driver](bodies.c) and [Java driver](BodyBench.java) inputs to the core step API.
-They support the benchmark programs, which issue one `pending()` action per wait and return an integer.
+They support the benchmark programs, which issue one named action per wait and return an integer. The price examples request a `quote` for the quantity and `tax` on the subtotal. The payload examples request a `body` and send numbered `advance` requests.
 Tag 1 precedes a 36-byte operation ID and a serialized `StepState`. Tag 0 precedes the final big-endian signed 64-bit result.
 
 [SnapshotHandles](../../relang-core/src/main/java/com/relang/bytecode/SnapshotHandles.java) collects outstanding operations

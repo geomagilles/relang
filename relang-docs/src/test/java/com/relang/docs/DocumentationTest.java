@@ -7,6 +7,8 @@ import com.relang.parser.ModuleSource;
 import com.relang.nodes.CheckpointStore;
 import com.relang.nodes.DurableWorker;
 import com.relang.nodes.StateValueCodec;
+import com.relang.nodes.Operation;
+import com.relang.nodes.ReLangFailure;
 import com.relang.proto.StepProtos.Continue;
 import com.relang.proto.StepProtos.Dispatch;
 import com.relang.proto.StepProtos.StepState;
@@ -26,6 +28,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -152,15 +155,18 @@ class DocumentationTest {
             else {
                 assertTrue(state.hasCheckpoint());
                 var checkpoint = state.getCheckpoint();
-                if (checkpoint.hasAwaitedHandleId()) {
-                    var awaited = checkpoint.getAwaitedHandleId();
-                    var command = commands.stream().filter(c -> c.getOperationId().equals(awaited)).findFirst().orElseThrow();
-                    trace.add("wait=" + commands.indexOf(command));
-                } else trace.add("checkpoint");
+                assertTrue(checkpoint.hasAwaitedHandleId(), "Suspension needs a wait");
+                var awaited = checkpoint.getAwaitedHandleId();
+                var command = commands.stream().filter(c -> c.getOperationId().equals(awaited)).findFirst().orElseThrow();
+                trace.add("wait=" + commands.indexOf(command));
             }
             assertEquals(event[2], String.join(" ", trace), line);
         }
         assertTrue(state.hasResult() || state.hasCanceled(), "Incomplete trace");
+    }
+
+    private static DurableWorker worker(Path path, Source source, AtomicLong clock) {
+        return new DurableWorker(new CheckpointStore(path, "json"), source, "docs", clock::get, ignored -> {});
     }
 
     private void verify(String source, String expectation) throws IOException {
@@ -174,13 +180,28 @@ class DocumentationTest {
             int count = resumes.group(1) == null ? 1 : Integer.parseInt(resumes.group(1));
             assertTrue(count > 0);
             var directory = Files.createTempDirectory(temp, "checkpoint");
-            var store = new CheckpointStore(directory.resolve("run.json"), "json");
-            var run = new DurableWorker(store, program).run(null);
+            var file = directory.resolve("run.json");
+            var clock = new AtomicLong(1000);
+            var run = worker(file, program, clock).run(null);
             for (int i = 0; i < count; i++) {
                 assertFalse(run.state().closed());
-                assertNull(run.state().getAwaitedHandleId());
-                var restarted = new DurableWorker(store, program);
-                run = restarted.run(restarted.load());
+                assertNotNull(run.state().getAwaitedHandleId());
+                var restarted = worker(file, program, clock);
+                var state = restarted.load().state();
+                var next = state.getAwaitableTable().getAll().values().stream()
+                        .filter(h -> h.isPending() && (h.operation().kind() == Operation.Kind.REQUEST
+                                || h.operation().kind() == Operation.Kind.TIMER))
+                        .findFirst().orElseThrow();
+                if (next.operation().kind() == Operation.Kind.TIMER) {
+                    clock.accumulateAndGet(next.operation().deadline(), Math::max);
+                    run = restarted.fireTimer(next.getId());
+                } else {
+                    run = restarted.dispatch(next.getId(), request -> switch (request.name()) {
+                        case "echo" -> request.argument();
+                        case "stock" -> new ReLangFailure("out of stock");
+                        default -> fail("No example provider for " + request.name());
+                    });
+                }
             }
             assertTrue(run.state().closed());
             assertEquals(resumes.group(2), String.valueOf(run.state().terminalResult()));

@@ -27,11 +27,21 @@ class RuntimeDiagnosticsTest {
                 new Example("unit", "Int", "Unit"),
                 new Example("Note { amount: 1 }", "Int", "record Note"),
                 new Example("Int { amount: 1 }", "Int", "record Int"));
-        try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
+        try (var context = Context.newBuilder("relang").allowAllAccess(true).option("engine.WarnInterpreterOnly", "false").build()) {
             for (var example : examples) {
-                var code = "type Note { amount: Int } type Int { amount: Int } let r = resolved("
-                        + example.value() + "); let t: " + example.expected() + " = await r; t";
-                var error = assertThrows(PolyglotException.class, () -> context.eval("relang", code));
+                var code = "type Note { amount: Int } type Int { amount: Int } let r = request(\"echo\", "
+                        + example.value() + ", 1, 1s); let t: " + example.expected() + " = await r; t";
+                var result = context.eval("relang", code);
+                var state = ((SuspendedResult) result.asHostObject()).state();
+                var handle = state.getAwaitableTable().get(state.getAwaitedHandleId());
+                handle.resolve(handle.operation().argument());
+                context.getPolyglotBindings().putMember("resumeState", new SuspendedResult(state));
+                PolyglotException error;
+                try {
+                    error = assertThrows(PolyglotException.class, () -> context.eval("relang", code));
+                } finally {
+                    context.getPolyglotBindings().removeMember("resumeState");
+                }
                 assertTrue(error.getMessage().contains("error[RL3001]: A typed binding requires " + example.expected()
                         + ", got " + example.actual() + "."), error::getMessage);
                 assertEquals("await r", error.getSourceLocation().getCharacters().toString());

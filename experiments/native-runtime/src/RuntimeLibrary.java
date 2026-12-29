@@ -101,8 +101,19 @@ public final class RuntimeLibrary {
             byte[] data;
             if (nextState.hasCheckpoint()) {
                 var awaited = nextState.getCheckpoint().getAwaitedHandleId();
-                if (response.getCommandsCount() != 1 || !response.getCommands(0).getAction().equals("pending")
-                        || !response.getCommands(0).getOperationId().equals(awaited)) return -4;
+                if (response.getCommandsCount() != 1) return -4;
+                var command = response.getCommands(0);
+                if (!command.getOperationId().equals(awaited) || !command.getArgument().hasLongValue()) return -4;
+                var argument = command.getArgument().getLongValue();
+                var ordinal = nextState.getNextOperation() - 1;
+                boolean valid = switch (command.getAction()) {
+                    case "quote" -> ordinal == 0 && (argument == 3 || argument == 4);
+                    case "tax" -> ordinal == 1;
+                    case "body" -> ordinal == 0 && argument == 0;
+                    case "advance" -> ordinal > 0 && argument == ordinal;
+                    default -> false;
+                };
+                if (!valid) return -4;
                 var id = awaited.getBytes(StandardCharsets.US_ASCII);
                 if (id.length != 36) return -4;
                 if (PROFILE) encodeStart = System.nanoTime();

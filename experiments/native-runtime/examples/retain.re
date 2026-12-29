@@ -1,10 +1,10 @@
 fn responseSize() {
-    let body = await pending();
-    await pending();
-    await pending();
+    let body = await dispatch("body", 0);
+    await dispatch("advance", 1);
+    await dispatch("advance", 2);
     return bodySize(body);
 }
 let n = responseSize();
-await pending();
-await pending();
+await dispatch("advance", 3);
+await dispatch("advance", 4);
 n;

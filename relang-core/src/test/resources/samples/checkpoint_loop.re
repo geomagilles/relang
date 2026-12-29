@@ -1,9 +1,9 @@
-// Checkpoint inside a loop showcasing v0.1 syntax
+// Checkpoint inside a loop at a timer wait
 fn sum_with_checkpoints(n: Int): Int {
     var total = 0;
     for i in 1..=n {
         total = total + i;
-        checkpoint;
+        await timer(0ms);
     }
     total
 }

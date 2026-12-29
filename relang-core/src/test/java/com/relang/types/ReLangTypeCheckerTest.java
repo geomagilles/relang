@@ -17,7 +17,7 @@ public class ReLangTypeCheckerTest {
 
     @BeforeEach
     void setUp() {
-        context = Context.newBuilder().option("engine.WarnInterpreterOnly", "false").build();
+        context = Context.newBuilder().allowAllAccess(true).option("engine.WarnInterpreterOnly", "false").build();
     }
 
     @AfterEach
@@ -750,9 +750,9 @@ public class ReLangTypeCheckerTest {
         }
 
         @Test
-        @DisplayName("await resolved works")
+        @DisplayName("await resumes with the reply")
         void testAwaitResolved() {
-            assertEval("await resolved(42);", 42);
+            assertEquals(42, com.relang.TestEvents.echo(context, "await request(\"echo\", 42, 1, 1h);", 1).asLong());
         }
 
         @Test

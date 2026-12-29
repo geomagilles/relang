@@ -23,6 +23,10 @@ relang-textmate/
 
 The grammar uses the scope `source.relang` and defines highlighting for:
 
+The [identifier fixture](test/identifiers.re) uses `checkpoint` as a local name
+and string interpolation reference. It declares `pending` and `resolved` as
+ordinary functions. Both editors use the shared scopes for these identifiers.
+
 ### Keywords
 
 | Token | Scope |
@@ -34,7 +38,6 @@ The grammar uses the scope `source.relang` and defines highlighting for:
 | Import wildcard `*` | `keyword.operator.wildcard.relang` |
 | Module path in `from shop.items` | `entity.name.namespace.relang` |
 | `type`, `signal`, `sealed` | `keyword.declaration.type.relang` |
-| `checkpoint` | `keyword.other.checkpoint.relang` |
 
 ### Type Names
 

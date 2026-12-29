@@ -5,8 +5,6 @@ import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.source.Source;
 import com.relang.nodes.AwaitableTable;
-import com.relang.nodes.CheckpointStore;
-import com.relang.nodes.DurableWorker;
 import com.relang.nodes.ResumableState;
 import com.relang.parser.ReLangTypeChecker;
 
@@ -25,16 +23,14 @@ public final class BytecodeRunner {
         var file = dir.resolve("state.pb");
         boolean start = args[1].equals("start");
         var source = Files.readString(dir.resolve("program.re"));
-        var store = new CheckpointStore(file, "protobuf");
-        var worker = new DurableWorker(store, org.graalvm.polyglot.Source.create("relang", source));
-        var loaded = start ? null : worker.load();
+        // The instrumented probe owns its effect trace and exercises the semantic codec directly.
+        var state = start ? new ResumableState() : ResumableState.fromProtoBytes(Files.readAllBytes(file));
         if (!start) {
-            // The probe must resume its instrumented function in this same transaction.
-            loaded = store.read();
-            var state = loaded.state();
-            state.getAwaitableTable().get(state.getAwaitedHandleId()).resolve(Long.parseLong(args[1]));
+            state.verify(source, ResumableState.DEFAULT_BINDINGS);
+            var handle = state.getAwaitableTable().get(state.getAwaitedHandleId());
+            if (!handle.operation().name().equals("quote")) throw new IllegalStateException("Unexpected operation");
+            handle.resolve(Long.parseLong(args[1]));
         }
-        var state = start ? new ResumableState() : loaded.state();
         var program = probe(source, state, value -> {
             try {
                 Files.writeString(dir.resolve("effects.log"), value + "\n",
@@ -45,7 +41,7 @@ public final class BytecodeRunner {
         });
         var result = start ? program.start() : program.resume(state);
         if (result instanceof ContinuationResult) {
-            store.commit(start ? null : loaded.revision(), program.capture(result, state));
+            Files.write(file, program.capture(result, state).toProtoBytes());
         } else {
             Files.writeString(dir.resolve("result"), result.toString());
         }

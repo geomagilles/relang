@@ -177,13 +177,14 @@ class GoldenRecoveryTest {
         var caller = saved.framesInnermostFirst().getLast().getLocals();
         assertEquals(1L, caller.get("effects"));
         assertTrue(caller.containsValue("1 + "), caller::toString);
-        assertTrue(saved.getAwaitableTable().getAll().isEmpty());
+        assertTrue(saved.getAwaitableTable().get(saved.getAwaitedHandleId()).isPending());
 
         run(InterpolationProcess.class, temp, format, "resume", 0);
         var done = worker.load().state();
         assertTrue(done.closed());
         assertEquals("1 + 2 = 3, count=1", done.terminalResult());
-        assertTrue(done.getAwaitableTable().getAll().isEmpty());
+        assertEquals(1, done.getAwaitableTable().getAll().size());
+        assertTrue(done.getAwaitableTable().getAll().values().iterator().next().isResolved());
 
         var control = interpolationWorker(Files.createDirectory(temp.resolve("control")), format);
         assertEquals(done.terminalResult(), control.run(control.run(null)).state().terminalResult());
@@ -203,7 +204,7 @@ class GoldenRecoveryTest {
                 let rounded = (if true { evaluations = evaluations + 1; original } else { 0 }) as Float;
                 let cursor = 9007199254740992.0;
                 let tiny = 4.9e-32_4;
-                checkpoint;
+                await timer(0ms);
                 original & rounded & cursor & tiny & (rounded > cursor) & evaluations
                 """);
         return new DurableWorker(new CheckpointStore(dir.resolve("state"), format), source);
@@ -220,12 +221,13 @@ class GoldenRecoveryTest {
         assertEquals(9_007_199_254_740_992.0, locals.get("rounded"));
         assertEquals(Double.MIN_VALUE, locals.get("tiny"));
         assertEquals(1L, locals.get("evaluations"));
-        assertTrue(saved.getAwaitableTable().getAll().isEmpty());
+        assertTrue(saved.getAwaitableTable().get(saved.getAwaitedHandleId()).isPending());
 
         run(ScalarProcess.class, temp, format, "resume", 0);
         var done = worker.load().state();
         assertTrue(done.closed());
-        assertTrue(done.getAwaitableTable().getAll().isEmpty());
+        assertEquals(1, done.getAwaitableTable().getAll().size());
+        assertTrue(done.getAwaitableTable().getAll().values().iterator().next().isResolved());
         var result = assertInstanceOf(ReLangProduct.class, done.terminalResult());
         assertEquals(9_007_199_254_740_993L, result.get(0));
         assertEquals(9_007_199_254_740_992.0, result.get(1));

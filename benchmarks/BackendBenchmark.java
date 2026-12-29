@@ -18,7 +18,7 @@ public final class BackendBenchmark {
         return switch (name) {
             case "recursive" -> """
                     fn sum(n: Int): Int {
-                        if (n == 0) { checkpoint; now(); return 1; }
+                        if (n == 0) { await timer(0ms); now(); return 1; }
                         return n + sum(n - 1);
                     }
                     sum(48);
@@ -26,25 +26,25 @@ public final class BackendBenchmark {
             case "loop" -> """
                     var n = 0;
                     while (n < 5000) { n = n + 1; }
-                    checkpoint;
+                    await timer(0ms);
                     now();
                     n;
                     """;
             case "range" -> """
                     var total = 0;
                     for i in 0..5000 { total = total + i; }
-                    checkpoint;
+                    await timer(0ms);
                     now();
                     total;
                     """;
-            case "handles" -> bindings("pending()") + "checkpoint; now(); " +
+            case "handles" -> bindings("timer(1h)") + "await timer(0ms); now(); " +
                     IntStream.range(0, 48).mapToObj(i -> "x" + i + ".isResolved()").collect(Collectors.joining(" or ")) + ";";
-            case "calls" -> "fn inc(x: Int): Int = x + 1; var n = 0; " + "n = inc(n); ".repeat(48) + "checkpoint; now(); n;";
-            case "dispatch" -> "if (false) { checkpoint; }; ".repeat(96) + "checkpoint; now(); 42;";
+            case "calls" -> "fn inc(x: Int): Int = x + 1; var n = 0; " + "n = inc(n); ".repeat(48) + "await timer(0ms); now(); n;";
+            case "dispatch" -> "if (false) { await timer(0ms); }; ".repeat(96) + "await timer(0ms); now(); 42;";
             case "branches" -> "let n = 96; " + IntStream.range(0, 96)
-                    .mapToObj(i -> "if (n == " + i + ") { checkpoint; }; ").collect(Collectors.joining())
-                    + "checkpoint; now(); n;";
-            case "locals" -> bindings("42") + "checkpoint; now(); x47;";
+                    .mapToObj(i -> "if (n == " + i + ") { await timer(0ms); }; ").collect(Collectors.joining())
+                    + "await timer(0ms); now(); n;";
+            case "locals" -> bindings("42") + "await timer(0ms); now(); x47;";
             default -> throw new IllegalArgumentException(name);
         };
     }
@@ -78,6 +78,7 @@ public final class BackendBenchmark {
                 long[] reached = {0};
                 var begin = System.nanoTime();
                 var restored = SuspendedResult.fromProtoBytes(Files.readAllBytes(file));
+                if (!restored.state().getAwaitableTable().fireDue()) throw new AssertionError("Missing timer");
                 // Stop timing at the first resumed guest operation, before the workload finishes.
                 restored.state().getAwaitableTable().manage(() -> {
                     if (reached[0] == 0) reached[0] = System.nanoTime();

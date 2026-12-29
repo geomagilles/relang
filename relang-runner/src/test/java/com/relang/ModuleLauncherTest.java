@@ -41,7 +41,7 @@ class ModuleLauncherTest {
                 """);
         Files.writeString(root.resolve("catalog.relang"), "export price as cost from shop.items");
         var items = Files.writeString(Files.createDirectory(root.resolve("shop")).resolve("items.relang"),
-                "fn price(): Int { checkpoint; 41 }");
+                "fn price(): Int { await timer(0ms); 41 }");
         var original = Files.readString(items);
         var alias = Files.createLink(root.resolve("alias"), items);
         for (var output : List.of(items, alias)) {
@@ -67,7 +67,7 @@ class ModuleLauncherTest {
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void checksOriginalBuildBeforeLinkingChangedSignatures(String format) throws Exception {
         var main = Files.writeString(root.resolve("main.relang"), "import read from lib\nfn main(): Int = read(42)");
-        var lib = Files.writeString(root.resolve("lib.relang"), "fn read(x: Int): Int { checkpoint; x }");
+        var lib = Files.writeString(root.resolve("lib.relang"), "fn read(x: Int): Int { await timer(0ms); x }");
         var original = Files.readString(lib);
         var state = root.resolve("state");
         var copy = root.resolve("copy");
@@ -85,9 +85,9 @@ class ModuleLauncherTest {
     @Test
     void rejectsWrongTagsAndUnsafeSignaturesBeforePublishing() throws Exception {
         var file = Files.writeString(root.resolve("orders.relang"), """
-                fn total(n: Int, price: Float): Int { checkpoint; n }
-                fn handles(xs: [*Int]): Int { checkpoint; 3 }
-                fn mixed(x: Int | *Int): Int { checkpoint; 3 }
+                fn total(n: Int, price: Float): Int { await timer(0ms); n }
+                fn handles(xs: [*Int]): Int { await timer(0ms); 3 }
+                fn mixed(x: Int | *Int): Int { await timer(0ms); 3 }
                 """);
         var state = root.resolve("state.json");
         for (var values : List.of("[42.0,42.0]", "[42,42]", "[null,42.0]", "[]", "not-json")) {
@@ -103,8 +103,8 @@ class ModuleLauncherTest {
     @Test
     void verifiesEntryAndInputsBeforeResumingOrCopyingState() throws Exception {
         var file = Files.writeString(root.resolve("orders.relang"), """
-                fn total(n: Int): Int { checkpoint; n + 1 }
-                fn other(n: Int): Int { checkpoint; n + 2 }
+                fn total(n: Int): Int { await timer(0ms); n + 1 }
+                fn other(n: Int): Int { await timer(0ms); n + 2 }
                 """);
         var state = root.resolve("state.json");
         var copy = root.resolve("copy.json");
@@ -122,7 +122,7 @@ class ModuleLauncherTest {
 
     @Test
     void stateOutputPreservesSourcesAndLinksOnStartAndResume() throws Exception {
-        var file = Files.writeString(root.resolve("orders.relang"), "fn main(): Int { checkpoint; 3 }");
+        var file = Files.writeString(root.resolve("orders.relang"), "fn main(): Int { await timer(0ms); 3 }");
         var original = Files.readAllBytes(file);
         var dangling = Files.createSymbolicLink(root.resolve("dangling"), root.resolve("missing"));
         var state = root.resolve("orders.json");

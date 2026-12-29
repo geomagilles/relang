@@ -195,7 +195,7 @@ fn count(limit: Int): Int {
     var x = 0
     while (x < limit) {
         x = x + 1
-        checkpoint
+        await timer(0ms)
     }
     return x
 }
@@ -213,7 +213,7 @@ on the destination filesystem to avoid overwriting a file created during compila
 ./gradlew :relang-compiler:run --args="--entry counter.count $PWD/counter.relang -o $PWD/counter"
 ```
 
-Use a new state file. The first run pauses at 1. Four more runs pause at
+Use a new state file. Each run delivers one due timer event. The first run pauses at 1. Four more runs pause at
 2 through 5. The final resume prints `Result: 5` and exits with status 0.
 
 ```bash

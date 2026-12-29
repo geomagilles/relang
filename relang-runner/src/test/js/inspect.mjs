@@ -68,7 +68,7 @@ try {
     return n * 2;
 }
 fn work(x: Int): Int {
-    if (x < 0) { checkpoint; }
+    if (x < 0) { await timer(0ms); }
     let result = twice(x);
     return result + 2;
 }

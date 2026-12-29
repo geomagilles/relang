@@ -1,6 +1,7 @@
 fn reserve() {
-    let stock = resolved(Failure("out of stock"));
+    let stock = request("stock", 1, 1, 1ms);
     (await stock)!;
     return 42;
 }
-reserve()
+let result = reserve();
+result.variant

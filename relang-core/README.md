@@ -40,6 +40,7 @@ Use the installed launcher to observe exit code 75 at suspension.
 bin=./relang-runner/build/install/relang-core/bin/relang-core
 "$bin" hello.re
 "$bin" order.re --state-out order.json
+sleep 1
 "$bin" order.re --state-in order.json --state-out order.json
 ```
 
@@ -68,12 +69,12 @@ named records and values that need a type tag.
 
 Use `var` for a local that receives a new value and `let` for a fixed
 binding. A restored worker continues with the last assigned value.
-The first increment below runs once, before the pause.
+The first increment runs once, before the wait. Resume when the timer is due.
 
 ```relang
 var count = 40;
 count = count + 1;
-checkpoint;
+await timer(1s);
 count = count + 1;
 count
 // After resume: 42
@@ -121,7 +122,7 @@ A timer that loses an `or` race stays registered while the owner is live.
 An alias can await its own firing. Closure releases remaining local timers.
 When reconciliation blocks an otherwise ready wait, the engine accepts
 incoming signals and defers matching until the continuation runs or closes.
-A manual checkpoint needs Resume. Closed executions, host blockers and
+Resume can start a deferred entry. Closed executions, host blockers and
 uncertain attempts prevent guest evaluation. A verified late reply can
 still update the operation ledger.
 
@@ -272,8 +273,8 @@ The [tests](src/test/java/com/relang/bytecode/StepProgramTest.java) show both re
 | A returns 10 | None | Result 30 |
 
 - Use `defer_start` to persist a validated entry before the first instruction. A blocked start retains its inputs. Keep replies queued while the host is blocked. A resume with an unresolved wait or host blocker leaves state unchanged. A cancellation commits a terminal position and requests cancellation of pending operations.
-- Each step runs until an unresolved await, an explicit `checkpoint` or completion. Send `resume` for a checkpoint without an awaited ID. Supply the host clock in milliseconds for `now()` and handle creation.
-- A dispatch creates its command immediately. A step can return commands alongside a final result. `pending()` dispatches the action `pending` with a unit argument. `resolved(value)` stays local.
+- Each step runs until an unresolved await or completion. Deliver a matching reply to wake the wait. Supply the host clock in milliseconds for `now()` and handle creation.
+- A dispatch creates its command immediately. A step can return commands alongside a final result. Use a named action such as `dispatch("quote", 21)` and return its operation ID with the reply.
 - Arguments, replies and terminal results use [LocalValue](src/main/proto/resumable_state.proto). Use products or records for structured data and `failure_message` for an action failure. These values must contain no awaitable references. The step compiler rejects a program whose result or action argument has an awaitable type. A final declaration such as `let h = dispatch("load", 1)` yields `unit` and retains the command. Ending with a separate read of `h` would expose the handle as the result and fail compilation.
 - Persist the entire `StepState` and enqueue new commands in one transaction, for example with an outbox. Serialize updates per execution or retry a failed compare-and-set against the latest state. Run workers only after commit. The raw step API exposes operation IDs for dispatch retries. Hosts using the [logical protocol](#event-time-and-delivery-identities) retain the original command key for each send and correlate replies by operation ID.
 - Retrying an identical request reproduces its commands. The ordered operation table keeps pending arguments, creation ordinals and timestamps. On resolution it replaces the argument with its digest and records the reply digest and resolution order. The host retains any unacknowledged command in its outbox. Command history counts toward the state size limit. An identical completion has no effect. Foreign IDs and conflicting replies are rejected. A late reply for pending work can update its evidence after closure without changing the terminal result.
@@ -325,7 +326,7 @@ or `cancel(id)` to close an active execution. The guest reads `self.id` (String)
 `self.createdAt` (UTC Timestamp) and `self.parentId` (String?, absent for roots).
 
 Keep the checkpoint and its sibling `.inbox` together. See [managed recovery](../relang-runner/README.md). Use a new local file for each execution. Resume with the same input and output path to
-commit further progress. The CLI returns 75 at a manual checkpoint or pending wait.
+commit further progress. The CLI returns 75 when an awaited operation is pending.
 Using only `--state-in` does not commit progress and requires an empty pending slot. Avoid copying an execution to
 several writable paths, since the revision check applies to one file.
 
@@ -335,8 +336,8 @@ relang program.re --state-format protobuf --state-in run.pb --state-out run.pb
 ```
 
 [DurableWorker](../relang-runner/src/main/java/com/relang/nodes/DurableWorker.java) owns the durable
-protocol. A start or an event that wakes a wait runs to the next blocked await,
-explicit checkpoint or terminal result. One revision commits that outcome with
+protocol. A start or an event that wakes a wait runs to the next blocked await
+or terminal result. One revision commits that outcome with
 the event and the entire batch of new intents. Creating handles and reading status
 stay inside the same transaction. This example delivers a controlled response.
 
@@ -417,7 +418,7 @@ for examples checked against the interpreter.
 try (var context = Context.newBuilder("relang").build()) {
     var result = context.eval("relang", """
             fn scale(x: Int, by: Int = 2): Int = x * by;
-            scale(x: await resolved(20)) + await resolved(2);
+            scale(x: 20) + 2;
             """);
     System.out.println(result.asLong()); // 42
 }
@@ -425,8 +426,7 @@ try (var context = Context.newBuilder("relang").build()) {
 
 The interpreter supports both function forms, named and default arguments, lexical
 scope, loops, lazy boolean operators, string interpolation, records, products, pattern
-matching and builtins. Both `await` and manual `checkpoint` statements can suspend inside
-nested calls.
+matching and builtins. An `await` can suspend inside nested calls.
 
 For [string interpolation](../relang-docs/topics/reference-language-syntax.md#string-interpolation),
 the checker resolves both `$name` and `${expression}` in the surrounding scope.
@@ -434,13 +434,11 @@ If an embedded call suspends, the saved state retains the prefix already compute
 The [recovery example](../conformance/durability/interpolation/program.re) increments
 a counter in the first expression and resumes the second with the counter still at one.
 
-For a pending wait, use the existing host protocol with polyglot bindings enabled.
-[BytecodeBackendTest](src/test/java/com/relang/bytecode/BytecodeBackendTest.java) shows how
-to persist a `SuspendedResult`, resolve the awaited handle with a Java `long`, then pass
-the result back through `resumeState` in a fresh context. An unresolved handle leaves the
-checkpoint pending. A manual checkpoint resumes without a handle. Use the same source
-and compiler build throughout the execution. The [execution tests](src/test/java/com/relang/bytecode/ExecutionSemanticsTest.java)
-also show how to restore a string result and keep records and products across waits.
+For a pending wait, the [managed worker](#durable-execution) records the suspended
+frames and awaited handle. On restart, use the same source, bindings and compiler
+build. Deliver the matching timer, signal or provider event to resume the program.
+The [execution tests](src/test/java/com/relang/bytecode/ExecutionSemanticsTest.java)
+exercise saved operands across waits.
 
 ```bash
 # JVM checkpoint and recovery tests
@@ -454,8 +452,7 @@ For Native Image tests, use the [matching GraalVM JDK](../README.md#prerequisite
 The native runner is a separate test executable in `relang-runner/build/native/bytecodePoc/`.
 
 The [lowering pass](src/main/java/com/relang/bytecode/BytecodeLowering.java) turns checked
-expressions into typed operations in evaluation order. For each resumable call, `await`
-and checkpoint, the [compiler](src/main/java/com/relang/bytecode/BytecodeCompiler.java)
+expressions into typed operations in evaluation order. For each resumable call or `await`, the [compiler](src/main/java/com/relang/bytecode/BytecodeCompiler.java)
 pairs a yield with a restore label using a module-wide site ID. A heap stack holds caller continuations. The
 yield saves in-scope variables, earlier operands, arguments and loop counters. The matching
 branch restores those slots and consumes the resume value as the result of the suspended
@@ -500,7 +497,7 @@ A real provider must support reconciliation for uncertain external outcomes.
 Sample programs are in `src/test/resources/samples/`:
 - `factorial.re` - Recursive factorial
 - `fibonacci.re` - Fibonacci sequence
-- `checkpoint_loop.re` - Checkpoint in a loop
+- `checkpoint_loop.re` - One timer wait per iteration
 
 ## LSP Server
 
@@ -542,7 +539,7 @@ To add a new runtime type (e.g. `Regex`) that works with the LSP hover, debugger
    if (value instanceof MyJavaPrimitive) return new ReLangLanguageView(value, ReLangMetaType.MY_TYPE);
    ```
 
-4. **Update serialization** — make the type `Serializable` and add it to `StateValueCodec` and to `LocalValue` in `resumable_state.proto`. Otherwise `checkpoint` and `await` fail when a variable holds a value of this type. Cover it in `ReLangStateValueTest`.
+4. **Update serialization** — make the type `Serializable` and add it to `StateValueCodec` and to `LocalValue` in `resumable_state.proto`. Otherwise a suspended `await` fails when a variable holds a value of this type. Cover it in `ReLangStateValueTest`.
 
 Without steps 1-2, hovering over a value of the new type in VS Code / IntelliJ will show no type information.
 

@@ -156,7 +156,7 @@ public final class DurableWorker {
         return run(previous, contextBuilder());
     }
 
-    /** Start, resume an explicit checkpoint or consume one eligible local event. */
+    /** Start, resume a ready execution or consume one eligible local event. */
     public Loaded run(Loaded previous, Context.Builder builder) throws IOException {
         if (previous != null) verify(previous);
         var pending = store.pending(previous == null ? null : previous.revision(), build(source, bindings));
@@ -166,10 +166,30 @@ public final class DurableWorker {
             var id = UUID.randomUUID().toString();
             return submit(null, new Envelope(id, "start", clock.getAsLong(), new Start(id, List.of(), List.of(), false)), builder);
         }
-        var state = verify(current).state();
+        verify(current);
+        return submit(current, nextInput(current), builder);
+    }
+
+    /** Evaluate an input-only CLI resume without changing the saved execution or publishing work. */
+    public ResumableState preview(Loaded loaded, Context.Builder builder) throws IOException {
+        var state = verify(loaded).state();
+        if (store.pending(loaded.revision(), state.header().getCodeVersion()) != null) {
+            throw new IOException("Pending execution input requires --state-out to resume.");
+        }
+        if (state.closed() || state.hostBlocked() || state.getAwaitableTable().blocked()) return state;
+        var decision = ManagedTransition.evaluate(source, bindings, state.toProto(), nextInput(loaded), builder);
+        if (decision.error() != null) throw decision.error();
+        if (decision.result() instanceof Applied<ResumableStateProto> applied) {
+            return ResumableState.fromProto(applied.state());
+        }
+        throw new IllegalStateException("Resume requires --state-out");
+    }
+
+    private Envelope nextInput(Loaded current) {
+        var state = current.state();
         var time = clock.getAsLong();
         Event event = new Resume();
-        // The convenience runner schedules one buffered signal or due timer before manual resume.
+        // A buffered signal or due timer advances one pending wait.
         if (!state.closed() && !state.hostBlocked() && state.getAwaitedHandleId() != null
                 && state.getAwaitableTable().get(state.getAwaitedHandleId()).isPending()) {
             var match = ManagedTransition.nextMatch(state.getAwaitableTable());
@@ -177,7 +197,7 @@ public final class DurableWorker {
             if (match != null) event = match;
             else if (due != null) event = due;
         }
-        return submit(current, envelope(current, event, time), builder);
+        return envelope(current, event, time);
     }
 
     private static Envelope envelope(Loaded loaded, Event event, long time) {

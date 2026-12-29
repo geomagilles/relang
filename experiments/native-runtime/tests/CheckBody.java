@@ -8,7 +8,13 @@ public class CheckBody {
     }
 
     private static void verify(Runner.Waiting wait, byte[] body, int expectedSize) throws Exception {
-        var state = StepState.parseFrom(wait.snapshot()).getCheckpoint();
+        var saved = StepState.parseFrom(wait.snapshot());
+        var state = saved.getCheckpoint();
+        var ordinal = saved.getOperationsCount() - 1;
+        var command = saved.getOperations(ordinal).getCommand();
+        check(command.getAction().equals(ordinal == 0 ? "body" : "advance"));
+        check(command.getArgument().hasLongValue() && command.getArgument().getLongValue() == ordinal);
+        check(command.getOperationId().equals(wait.operationId()));
         check(state.getAwaitedHandleId().equals(wait.operationId()));
         check(state.getAwaitablesCount() == 1);
         var pending = state.getAwaitablesOrThrow(wait.operationId());

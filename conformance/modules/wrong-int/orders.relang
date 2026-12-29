@@ -1,1 +1,1 @@
-fn main(n: Int): Int { checkpoint; return n }
+fn main(n: Int): Int { await timer(0ms); return n }

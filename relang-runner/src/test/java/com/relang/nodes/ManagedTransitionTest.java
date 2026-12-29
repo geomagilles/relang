@@ -30,7 +30,7 @@ class ManagedTransitionTest {
         var bundle = new ModuleBundle("app", Map.of("app", """
                 fn main(): Timestamp & Timestamp & Timestamp & Timestamp {
                     let before = now();
-                    await pending();
+                    await timer(0ms);
                     return self.createdAt & before & now() & now();
                 }
                 """));
@@ -42,7 +42,7 @@ class ManagedTransitionTest {
         var wait = host.resume(id);
         assertEquals(102, clock.get());
         var restarted = DurableWorker.open(store, bundle, "v1", clock::getAndIncrement);
-        var result = restarted.resolve(wait.state().getAwaitedHandleId(), 1L);
+        var result = restarted.fireTimer(wait.state().getAwaitedHandleId());
         assertEquals(103, clock.get());
         assertEquals(102, result.state().header().getCapturedAt());
         assertEquals(new ReLangProduct(new Object[]{new ReLangTimestamp(100), new ReLangTimestamp(101),
@@ -116,7 +116,7 @@ class ManagedTransitionTest {
     void withdrawingAnUnsentAttemptReplaysOnlyVerifiedCleanup(String format) throws Exception {
         var source = Source.create("relang", """
                 request("notify", 7, 1, 10s);
-                await pending();
+                await timer(0ms);
                 request("speculative", 9, 1, 10s);
                 let zero = 0;
                 1 / zero;
@@ -130,7 +130,7 @@ class ManagedTransitionTest {
             if (boundary == DurableWorker.Boundary.BEFORE_DISPATCH) throw new IllegalStateException("interrupted");
         });
         assertThrows(IllegalStateException.class, () -> sender.dispatch(request, req -> fail("sent")));
-        var before = host.resolve(waiting.state().getAwaitedHandleId(), 3L).state().toProto();
+        var before = host.fireTimer(waiting.state().getAwaitedHandleId()).state().toProto();
         var attempt = before.getAwaitablesOrThrow(request).getOperation().getAttemptsList().getLast().getId();
         var input = new Envelope(waiting.revision().executionId(), "withdraw", 110, new Withdrawn(request, attempt));
         var result = ManagedTransition.apply(source, "v1", before, input);

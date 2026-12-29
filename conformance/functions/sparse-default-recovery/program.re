@@ -1,4 +1,4 @@
-fn pause(value: Int): Int { checkpoint; return value; }
+fn pause(value: Int): Int { await timer(0ms); return value; }
 fn sum(a: Int = pause(1), depth: Int, b: Int = pause(a + 1), tail: Int): Int {
     let value = a * 1000 + depth * 100 + b * 10 + tail;
     if depth == 0 { return value; }

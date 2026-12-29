@@ -21,7 +21,7 @@ public class VariableScopeTest {
 
     @BeforeEach
     void setUp() {
-        context = Context.newBuilder().option("engine.WarnInterpreterOnly", "false").build();
+        context = Context.newBuilder().allowAllAccess(true).option("engine.WarnInterpreterOnly", "false").build();
     }
 
     @AfterEach
@@ -168,22 +168,22 @@ public class VariableScopeTest {
         @DisplayName("await result bound to variable")
         void testAwaitLetBinding() {
             var src = """
-                let task = resolved(42);
+                let task = request("echo", 42, 1, 1h);
                 let result = await task;
                 result;
             """;
-            assertEval(src, 42);
+            assertEquals(42, com.relang.TestEvents.echo(context, src, 1).asLong());
         }
 
         @Test
         @DisplayName("multiple await bindings")
         void testMultipleAwaitBindings() {
             var src = """
-                let a = await resolved(10);
-                let b = await resolved(20);
+                let a = await request("echo", 10, 1, 1h);
+                let b = await request("echo", 20, 1, 1h);
                 a + b;
             """;
-            assertEval(src, 30);
+            assertEquals(30, com.relang.TestEvents.echo(context, src, 2).asLong());
         }
     }
 

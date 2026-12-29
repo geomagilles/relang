@@ -1,5 +1,5 @@
 fn identity(): String = self.id
-fn restored(): String { checkpoint; return identity(); }
+fn restored(): String { await timer(0ms); return identity(); }
 let started: Timestamp = self.createdAt;
 let parent: String? = self.parentId;
 let same = self.id == restored();

@@ -2,7 +2,7 @@ type Item { rank: Int }
 
 fn positive(n: Int): Bool = n > 0;
 fn empty(values: [Int]): Bool = not (values.any { true });
-fn yes() = await resolved(true);
+fn yes() { let t = timer(0ms); await t; t.isResolved() }
 
 fn first() {
     var values = [];
@@ -19,7 +19,7 @@ let all = values.all { item -> positive(item) };
 let found: Int? = values.find { yes() };
 let fromFirst: Int? = first();
 let nested = [[]].any { item -> empty(item) };
-let host = [await resolved(3)];
+let host = [if yes() { 3 } else { await request("echo", 3, 1, 1h) }];
 let legacy = host.any { positive(it) };
 let known = [4].any { positive(it) };
 var records = [];

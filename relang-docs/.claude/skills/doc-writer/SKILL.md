@@ -25,6 +25,8 @@ Use explicit `await`, coordinate timeouts with `task or timer(d)`, and distingui
 language from runtime-specific checkpoint behavior. Core v0.1 has no retry construct.
 Treat older examples in local templates and concept notes as historical material.
 Use templates for structure only. Verify each example against its intended language version.
+For runnable worker examples, use a real timer or provider request and specify
+the expected event count as described in [the example harness](../../../README.md#check-the-examples).
 
 ## Workflow
 

@@ -32,16 +32,23 @@ End it with an expectation on its own line.
 | --- | --- |
 | `// Result: 42` | Evaluate in a fresh JVM polyglot context and compare its displayed result |
 | `// Error: RL2001` | Require the named diagnostic |
-| `// After resume: 42` | Save a manual checkpoint and complete it using a new worker and the stored JSON |
-| `// After 5 resumes: 5` | Require exactly five manual suspensions and restart from disk each time |
+| `// After resume: 42` | Reopen the saved worker files and deliver one event |
+| `// After 5 resumes: 5` | Require five suspensions and restart from disk for each event |
 | `// Event: 789 0=10 result=30` | Check the final event in a step trace |
+
+The worker examples process pending operations in creation order. The test clock
+advances to the next timer deadline. The example provider returns the argument
+for `echo` and a failure with message `out of stock` for `stock`.
 
 Start a step example with `// Step script` or `// Step module: orders.notify [7]`.
 End with one line per event. Give the clock in UTC milliseconds, then `start`,
 `resume`, `cancel` or a zero-based command index and JSON reply joined by `=`.
-List new commands in order and the expected wait index, checkpoint or terminal outcome.
+List new commands in order and the expected wait index or terminal outcome.
 See [state formats](topics/reference-state-format.md).
 
+[ExampleSurfaceTest](src/test/java/com/relang/docs/ExampleSurfaceTest.java)
+also scans ReLang fences, resource samples, native runner examples, TextMate
+fixtures and editor snippet bodies for manual pauses and synthetic handles.
 The test report identifies examples by path and starting line. Shell commands and
 host-language integration snippets are outside this source example test.
 

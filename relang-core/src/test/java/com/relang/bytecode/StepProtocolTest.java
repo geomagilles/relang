@@ -80,11 +80,11 @@ class StepProtocolTest {
     }
 
     @Test
-    void replayPreservesEventTimeAliasesAndTheManualCheckpoint() throws IOException {
+    void replayPreservesEventTimeAliasesAndTheOutstandingWait() throws IOException {
         var bytes = StepProgram.compile("""
                 let h = dispatch("echo", self.createdAt & now());
                 let alias = h;
-                checkpoint;
+                await dispatch("gate", 1);
                 let result = await alias;
                 dispatch("notify", h.resolvedAt() & now());
                 result
@@ -107,17 +107,18 @@ class StepProtocolTest {
         var parked = replay(bytes, cleared.state(), reply);
         assertTrue(parked.commands().isEmpty());
         assertTrue(parked.state().hasCheckpoint());
-        assertFalse(parked.state().getCheckpoint().hasAwaitedHandleId());
+        var gate = echo(start.commands().get(1));
+        assertEquals(gate.operationId(), parked.state().getCheckpoint().getAwaitedHandleId());
         assertEquals(parked, step(program, parked.state(), reply));
 
-        var done = replay(bytes, parked.state(), new Envelope("job", "resume", 23, new Resume()));
+        var done = replay(bytes, parked.state(), new Envelope("job", "gate", 23, gate));
         assertEquals(number(42), done.state().getResult());
         var observed = assertInstanceOf(Dispatch.class, done.commands().getFirst()).argument().getProductValue();
         assertEquals(17, observed.getComponents(0).getTimestampMillis());
         assertEquals(23, observed.getComponents(1).getTimestampMillis());
         var late = replay(bytes, done.state(), new Envelope("job", "late", 30, echo(done.commands().getFirst())));
         assertEquals(done.state().getResult(), late.state().getResult());
-        assertEquals(2, late.state().getResolutionCount());
+        assertEquals(3, late.state().getResolutionCount());
         assertTrue(late.commands().isEmpty());
         assertEquals(late, step(program, late.state(), reply));
     }
@@ -216,7 +217,7 @@ class StepProtocolTest {
 
     @Test
     void compiledEventsNeverSilentlyDiscardUnsupportedData() throws IOException {
-        var program = StepProgram.load(StepProgram.compile("await pending();"));
+        var program = StepProgram.load(StepProgram.compile("await dispatch(\"load\", 1);"));
         var saved = apply(program, null, START, 0).state();
         for (var unsupported : List.<Event>of(new TimerFired("op", 1), new SignalAccepted("id", "Ok", number(1)),
                 new SignalMatched("op", "id"), new Confirmed("op", "a", number(1), "receipt"),

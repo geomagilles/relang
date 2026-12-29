@@ -73,12 +73,14 @@ public class ResumableState implements Serializable {
 
     public void capture(String sourceDigest, String bindings, SnapshotHeader previous,
                         AwaitableTable table, Object terminal) {
+        require(terminal != null || awaitedHandleId != null || isEmpty() && previous == null,
+                "Suspension requires an awaited operation");
         sourceHash = sourceDigest;
         terminalResult = terminal;
         awaitableTable = table;
         var time = table.now();
         var lifecycle = terminal instanceof ReLangFailure ? "FAILED" : terminal != null ? "COMPLETED"
-                : awaitedHandleId == null ? "CHECKPOINT" : "WAITING";
+                : awaitedHandleId == null ? "RUNNING" : "WAITING";
         var builder = previous == null ? SnapshotHeader.newBuilder().setSnapshotVersion(SNAPSHOT_VERSION)
                 .setBackend(BACKEND).setFrameLayout(FRAME_LAYOUT).setBindingVersion(bindings)
                 .setCodeVersion(codeVersion(sourceDigest, bindings)).setExecutionId(table.executionId()).setCreatedAt(table.createdAt())
@@ -157,7 +159,7 @@ public class ResumableState implements Serializable {
             case "RUNNING" -> header.hasStartEntry() && awaitedHandleId == null && isEmpty()
                     && awaitableTable.getAll().isEmpty() && !closed();
             case "WAITING" -> awaitedHandleId != null && awaitableTable.get(awaitedHandleId) != null && !isEmpty() && !closed();
-            case "CHECKPOINT" -> awaitedHandleId == null && !isEmpty() && !closed();
+            case "CHECKPOINT" -> false; // Reserved by contract 08. Only operation waits can have saved frames.
             case "COMPLETED" -> isEmpty() && terminalResult != null && !(terminalResult instanceof ReLangFailure);
             case "FAILED" -> isEmpty() && terminalResult instanceof ReLangFailure;
             case "CANCELED" -> terminalResult == null;

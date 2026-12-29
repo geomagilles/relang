@@ -30,7 +30,7 @@ public final class TransitionEngine {
                                 Trigger trigger, Supplier<T> evaluate, Supplier<T> parked) {
         if (closed || hostBlocked || trigger == Trigger.DEFER || table.blocked()) return parked.get();
         if (awaited == null) {
-            // A reply cannot resume an explicit checkpoint.
+            // A reply cannot start an execution without an awaited handle.
             if (trigger == Trigger.RESOLUTION) return parked.get();
         } else {
             var wait = table.get(awaited);

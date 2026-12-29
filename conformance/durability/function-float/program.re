@@ -1,5 +1,5 @@
 fn delayed(n: Int): Float {
-    checkpoint;
+    await timer(0ms);
     return n as Float;
 }
 
