@@ -66,3 +66,26 @@ both examples and 155 JVM conformance cases. No failures or skips.
 The 789 inputs retained digest
 `ab24777f568910c58e1f4c023ac42fe97dee129f9ac677ddbb404b8e47866b75`.
 Full, native and hosted rechecks pending.
+
+## 2026-12-29 · Final candidate
+
+On `523a8f0` with the toolchain above, review and hosted checks passed.
+The 789 non-tracker inputs outside specs retained digest
+`ab24777f568910c58e1f4c023ac42fe97dee129f9ac677ddbb404b8e47866b75`
+before and after both suites.
+
+- `./gradlew --continue verifyAll` passed in 2m28s, 23 tasks executed,
+  70 reused. Core 1573, runner 398, compiler 18, LSP 48, IntelliJ 16 and
+  docs 75. Fast Python SDK 26 and JVM conformance 155/155. VS Code host and
+  Writerside completed. Gradle skipped the IntelliJ Kotlin configuration
+  diagnostic and three searchable options tasks.
+- `./gradlew --continue verifyNative` passed in 4m04s, 9 tasks executed,
+  50 reused. Compiled programs 13, interpreter 22, bytecode runner 15 and
+  native conformance 155/155. Both C clients, the reference runner and
+  all 52 installed Python tests passed. Both examples returned 705.
+  The wheel under `relang-python/build/dist/` measured 10,533,236 bytes.
+  No JUnit or SDK test skips, failures or errors in either suite.
+- A direct program can still construct an output deeper than the step
+  transport can parse. The input check bounds host-supplied values only.
+  Retain the last accepted state on a direct API error. Earlier platform
+  limits still apply. No release suite or package publication.
