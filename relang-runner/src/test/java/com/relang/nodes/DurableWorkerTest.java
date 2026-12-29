@@ -543,13 +543,13 @@ class DurableWorkerTest {
                 let r: Int | Failure = await h;
                 let n = r!;
                 request("speculative", n, 1, 10s);
-                match n { 0 -> 0 };
+                let bad: Int = Failure("bad").cause; bad;
                 """;
         var host = worker(code, format);
         var waiting = host.run(null);
         var id = waiting.state().getAwaitedHandleId();
         var error = assertThrows(PolyglotException.class, () -> host.dispatch(id, DurableWorker.Request::argument));
-        assertTrue(error.getMessage().contains("RL3003"), error::getMessage);
+        assertTrue(error.getMessage().contains("RL3001"), error::getMessage);
         var restarted = worker(code, format);
         var saved = restarted.load();
         assertEquals(waiting.revision().version() + 2, saved.revision().version());
@@ -575,7 +575,7 @@ class DurableWorkerTest {
                 let h = request("pay", 7, 1, 10s);
                 let r: Int | Failure = await h;
                 request("speculative", 8, 1, 10s);
-                match 1 { 2 -> 0 };
+                let bad: Int = Failure("bad").cause; bad;
                 """;
         var host = worker(code, format);
         var waiting = host.run(null);
@@ -590,7 +590,7 @@ class DurableWorkerTest {
             var proof = new DurableWorker.Invalidation(attempt.id(), "provider fence", true, true);
             error = assertThrows(PolyglotException.class, () -> host.invalidate(id, proof));
         }
-        assertTrue(error.getMessage().contains("RL3003"), error::getMessage);
+        assertTrue(error.getMessage().contains("RL3001"), error::getMessage);
         var restarted = worker(code, format);
         var saved = restarted.load();
         assertEquals(waiting.revision().version() + 2, saved.revision().version());

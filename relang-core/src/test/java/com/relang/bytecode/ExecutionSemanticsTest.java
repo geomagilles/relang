@@ -1,6 +1,7 @@
 package com.relang.bytecode;
 
 import com.relang.nodes.SuspendedResult;
+import com.relang.parser.ReLangTypeCheckException;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
@@ -175,9 +176,36 @@ class ExecutionSemanticsTest {
     }
 
     @Test
+    void reportsIncompleteMatchBeforeExecution() {
+        for (var code : List.of("let x = 1;\nmatch x { 2 -> 0 };", "match { false -> 0 };")) {
+            var failure = assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile(code));
+            assertTrue(failure.getMessage().contains("RL2028"), failure.getMessage());
+        }
+    }
+
+    @Test
+    void emptyListsAndPendingHandlesKeepTheirCheckedTypes() throws Exception {
+        var source = """
+                let h = timer(0ms);
+                let xs: [Int] = [];
+                let pair: (*Timestamp & [Int]) | String = (h & xs);
+                let before = h is *Timestamp and h is not *String and xs is [Int] and xs is not [String]
+                    and pair is (*Timestamp & [Int]) and pair is not (*String & [Int]);
+                let marker = match (h & xs) {
+                    (_ & is [String]) -> 0,
+                    (is *String & _) -> 1,
+                    _ -> 2
+                };
+                await h;
+                before and marker == 2 and h is *Timestamp and h is not *String
+                """;
+        var wait = suspend(source);
+        fireTimer(wait);
+        assertEquals("true", resume(source, wait));
+    }
+
+    @Test
     void reportsRuntimeDiagnostics() {
-        assertFailure("let x = 1;\nmatch x { 2 -> 0 };", "RL3003");
-        assertFailure("match { false -> 0 };", "RL3003");
         assertFailure("if (await request(\"echo\", 1, 1, 5s)) { 1; }", "RL3005");
         assertFailure("await await request(\"echo\", 1, 1, 5s);", "RL3001");
         assertFailure("1 / 0;", "RL3001");

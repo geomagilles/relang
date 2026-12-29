@@ -74,6 +74,18 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect(diagnosticLine('type-unicode'), 'oops', 'string.quoted.double');
     expect(diagnosticLine('interpolation-effect'), '@', 'invalid.illegal.interpolation');
     expect('signal Approval { ok: Bool }', 'signal', 'keyword.declaration.type');
+    const match = fs.readFileSync(path.join(shared, 'test/match.re'), 'utf8').trim();
+    expect(match, 'match', 'keyword.control');
+    expect(match, 'is', 'keyword.operator.type-test');
+    expect(match, 'not', 'keyword.operator.logical');
+    expect(match, 'rejection', 'variable.other');
+    expect(match, '->', 'keyword.operator.arrow');
+    expect('match { true -> 1, _ -> 2 }', '_', 'constant.language.wildcard');
+    expect('let island = 1', 'island', 'variable.other');
+    expect('"is not"', 'is not', 'string.quoted.double');
+    expect('"$is"', '$is', 'invalid.illegal.interpolation');
+    expect('"$island"', 'island', 'variable.other');
+    expect('"${value is Int}"', 'is', 'keyword.operator.type-test');
     const variants = fs.readFileSync(path.join(shared, 'test/variants.re'), 'utf8').trim();
     expect(variants, 'sealed', 'keyword.declaration.type');
     expect(variants, 'Decision', 'entity.name.type');

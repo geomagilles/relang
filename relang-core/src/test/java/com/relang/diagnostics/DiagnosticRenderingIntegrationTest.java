@@ -48,10 +48,10 @@ class DiagnosticRenderingIntegrationTest {
     }
 
     @Test
-    @DisplayName("Non-exhaustive match emits RL3003 runtime diagnostic code")
-    void runtimeNonExhaustiveMatchCode() {
+    @DisplayName("Non-exhaustive match emits RL2028 before execution")
+    void compileTimeNonExhaustiveMatchCode() {
         var ex = expectFailure("match 1 { 2 -> 2 };");
-        assertTrue(ex.getMessage().contains("RL3003"), "Expected RL3003 in message, got: " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("RL2028"), "Expected RL2028 in message, got: " + ex.getMessage());
         assertTrue(ex.getMessage().contains("help:"), "Expected help hint in message, got: " + ex.getMessage());
     }
 

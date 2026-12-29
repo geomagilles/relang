@@ -41,7 +41,7 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
     enum Operator {
         IS_HANDLE, SIZE, TO_FLOAT, SAFE_TO_FLOAT, TO_INT, SAFE_TO_INT, PARSE_INT, NEGATE, SAFE_NEGATE,
         NOT, STRING, CONDITION, AND, OR, GUARD,
-        RANGE_START, RANGE_END, NO_MATCH, NO_GUARD, PRODUCT_LEFT, PRODUCT_RIGHT
+        RANGE_START, RANGE_END, NO_MATCH, NO_GUARD, IS_PRODUCT, PRODUCT_LEFT, PRODUCT_RIGHT
     }
     record Unary(Slot target, Operator operator, Slot input, SourceSection location) implements Value {}
     record RecordShape(String name, List<String> fields) {}
@@ -52,7 +52,7 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
         SAFE_ADD(ADD), SAFE_SUB(SUB), SAFE_MUL(MUL), SAFE_DIV(DIV), SAFE_MOD(MOD),
         LT("<"), LE("<="), GT(">"), GE(">="), EQ("=="), NE("!="),
         CURSOR_NEXT("cursorNext"), ELEMENT("element"), MATCHES("matches"), AND("and"), OR("or"), PRODUCT("&"),
-        CHECK_BINDING("checkBinding");
+        IS_TYPE("is"), CHECK_BINDING("checkBinding");
 
         final String symbol;
         final BinaryKind strict;

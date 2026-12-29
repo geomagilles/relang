@@ -554,10 +554,9 @@ match count { none -> 0, _ -> 1 }
 // Result: 0
 ```
 
-This match tests whether a count exists. Inside the `_` arm, `count` still has
-type `Int?`, so `count + 1` fails with `RL2006`. Use
-[safe arithmetic](#parsing-integers-and-safe-arithmetic) such as `count +? 1`
-to preserve absence. If the first step should produce a specific value,
+This match tests whether a count exists. Use `n: Int -> n + 1` for a present
+count, or use [safe arithmetic](#parsing-integers-and-safe-arithmetic)
+such as `count +? 1` to preserve absence. If the first step should produce a specific value,
 track whether the counter has started with a separate `Bool`.
 
 For example, the first item has index zero. After processing item zero,
@@ -782,13 +781,92 @@ sum
 // Result: 4
 ```
 
-A `match` can compare a subject with expressions or `none`, or evaluate conditions
-without a subject. Use `_` as a fallback. Typed pattern bindings are outside this build.
+### Matching values
+
+A `match` evaluates its subject once and takes the first matching arm.
+Use literals, `none`, type tests or bindings. A final `_` accepts anything
+left over. A bare name binds any value, even if the name also denotes a type.
+Use `is Approved` to test a variant. A bare `Approved` hides every following
+arm and triggers warning `RL2029`. The same warning applies when a product
+of bindings and wildcards accepts every possible subject. An empty arm body `{}` yields `unit`.
+
+The compiler reports `RL2028` if an alternative is missing. Cover all members
+of a sealed family, including any you add later. A family arm covers its
+remaining members. Count absence separately for an optional value and
+include `Failure` when matching a fallible value such as `!Decision`.
 
 ```relang
 let count = 2;
 match count { 1 -> "single", _ -> "multiple" }
 // Result: multiple
+```
+
+Group a type test before another test or comparison, as in `(value is Int) == true`.
+The compiler rejects tests that would need to distinguish `[Int]` from `[String]`
+in a union by inspecting an empty list. The same restriction applies to pending
+handles such as `*Int | *String`. Testing a narrower payload, for example
+`xs is [Int]` for `xs: [Int | String]`, also fails with `RL2015`. Use distinct named records to tell the cases apart.
+
+Use `is` and `is not` to test a value. In a match on a named subject,
+`is Declined` makes its fields available inside that arm.
+
+```relang
+sealed type Decision = Approved | Declined
+type Approved: Decision {}
+type Declined: Decision { reason: String }
+let reply: Decision = Declined("late");
+let denied = reply is not Approved;
+let message = match reply {
+    is Declined -> reply.reason,
+    is Approved -> "ok"
+};
+"$denied/$message"
+// Result: true/late
+```
+
+For a computed subject, bind the whole record as `d: Declined`. Extract
+fields with a separate `let` in the arm body. Field destructuring directly
+in a pattern is invalid. The following program waits to get the decision,
+then waits again with the selected record and its field still in scope.
+
+```relang
+sealed type Decision = Approved | Declined
+type Approved: Decision {}
+type Declined: Decision { reason: String }
+fn decide(): Decision {
+    await timer(0ms);
+    return Declined("late")
+}
+match decide() {
+    is Approved -> "ok",
+    d: Declined -> {
+        let Declined { reason } = d;
+        await timer(0ms);
+        "$reason/${d.reason}"
+    }
+}
+// After 2 resumes: late/late
+```
+
+Product patterns preserve order and grouping. A binding is local to its arm.
+
+```relang
+let item = (7 & ("apples" & true));
+match item {
+    (n: Int & (name: String & true)) -> "$n $name",
+    _ -> "unavailable"
+}
+// Result: 7 apples
+```
+
+For computed conditions, omit the subject and finish with `_`. Conditions
+run in order until one is true. To compare several expressions with a single
+expensive result, save that result in a local first.
+
+```relang
+let count = 2;
+match { count == 0 -> "empty", count == 1 -> "single", _ -> "many" }
+// Result: many
 ```
 
 ## Awaitables and failures

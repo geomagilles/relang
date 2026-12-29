@@ -58,8 +58,12 @@ For all other cases, `expected.json` describes one of these outcomes.
   In module cases, a note defaults to the entry file. Supply its own `file` field for
   [a declaration in another module](modules/import-note). Scripts use line and column only.
   Compare [type](diagnostics/type) with [type after CRLF and an emoji](diagnostics/type-unicode).
-- [Division by zero](diagnostics/divide-zero) and [incomplete match](diagnostics/match)
-  check the runtime code, location, caret width and exit 1.
+- [Division by zero](diagnostics/divide-zero) checks a runtime error.
+  [Incomplete match](diagnostics/match) and [missing variant](diagnostics/missing-variant)
+  check static coverage at the match keyword. [Typed arms](control/typed-match)
+  bind nested values. [Two waits](durability/typed-match) surround selection
+  and field extraction. [Pattern recovery](durability/product-pattern) retains adjacent
+  product components while interpolated literals wait. [Qualified patterns](modules/typed-match) use an imported family.
 
 Run `python3 -B -m unittest discover -s conformance` to test the diagnostic matcher.
 The adapters check displayed values. JVM unit tests also check types. The compiler builds a binary

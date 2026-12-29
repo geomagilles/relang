@@ -91,7 +91,7 @@ class ManagedTransitionTest {
         var source = Source.create("relang", """
                 await request("echo", 7, 1, 10s);
                 request("speculative", 9, 1, 10s);
-                match 1 { 2 -> 0 };
+                let bad: Int = Failure("bad").cause; bad;
                 """);
         var store = new CheckpointStore(path, format);
         var host = new DurableWorker(store, source);
@@ -117,7 +117,7 @@ class ManagedTransitionTest {
                 request("notify", 7, 1, 10s);
                 await timer(0ms);
                 request("speculative", 9, 1, 10s);
-                match 1 { 2 -> 0 };
+                let bad: Int = Failure("bad").cause; bad;
                 """);
         var store = new CheckpointStore(temp.resolve("state"), format);
         var host = new DurableWorker(store, source, "v1", () -> 100, ignored -> {});
@@ -134,7 +134,7 @@ class ManagedTransitionTest {
         var result = ManagedTransition.apply(source, "v1", before, input);
         if (!(result instanceof EvidenceCommitted<ResumableStateProto> evidence)) fail(result.toString());
         else {
-            assertTrue(evidence.diagnostic().contains("RL3003"));
+            assertTrue(evidence.diagnostic().contains("RL3001"));
             assertEquals(List.of(), evidence.cleanup());
             assertEquals(before.getFramesList(), evidence.state().getFramesList());
             assertEquals(before.getAwaitablesMap().keySet(), evidence.state().getAwaitablesMap().keySet());

@@ -600,10 +600,10 @@ class RunnerSessionTest {
 
     @Test
     void guestFailureBeforeFirstCheckpointLeavesNoExecution() {
-        var session = RunnerSession.open(bytes(options("match 1 { 2 -> 0 };")));
+        var session = RunnerSession.open(bytes(options("let bad: Int = Failure(\"bad\").cause; bad;")));
         var error = assertThrows(RunnerSession.Fault.class, () -> call(session, op("start", null)));
         assertEquals(-6, error.code());
-        assertTrue(error.getMessage().contains("RL3003"));
+        assertTrue(error.getMessage().contains("RL3001"));
         fault(-4, () -> call(session, op("status", null)));
         assertFalse(Files.exists(temp.resolve("state.inbox")));
     }
@@ -649,7 +649,7 @@ class RunnerSessionTest {
 
     @Test
     void parkedTimerFencesAPollThatAlreadyReadTheSameRevision() throws Exception {
-        var script = "let h = request(\"b\", 2, 2, 1h); await timer(0ms); match 1 { 2 -> 0 };";
+        var script = "let h = request(\"b\", 2, 2, 1h); await timer(0ms); let bad: Int = Failure(\"bad\").cause; bad;";
         var session = RunnerSession.open(bytes(options(script)));
         var state = call(session, op("start", null));
         var store = new CheckpointStore(temp.resolve("state"), "protobuf");

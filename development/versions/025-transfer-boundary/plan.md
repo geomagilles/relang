@@ -19,3 +19,8 @@
   durability/sealed-variants and modules/sealed-variants against the JVM results.
   Verify both constructors, the concrete tag after suspension, the imported alias
   and the installed Python runner's result after reopen.
+
+- [ ] For 018, check control/typed-match, durability/typed-match, durability/product-pattern, modules/typed-match
+  and the match diagnostics across native and JVM launchers. Compare two waits
+  and the selected arm in CheckReference and compiledProgramTest. Confirm that
+  RunnerFixtures and the Python parked timer still provoke a recoverable guest error.

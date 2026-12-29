@@ -26,6 +26,7 @@ import org.antlr.v4.runtime.ParserRuleContext;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
@@ -423,6 +424,12 @@ final class BytecodeLowering {
                 if (safe) operand = checkValue(type, operand, n.expr());
                 body.add(new Unary(result, safe ? SAFE_NEGATE : NEGATE, operand, operatorLocation(n.start)));
             }
+            case ExprIsContext test -> {
+                var value = expression(test.expr());
+                var matches = test.negated == null ? result : temporary(BoolType.INSTANCE);
+                typeTest(matches, value, checked.typeOf(test.expr()), test.typeRefAtom());
+                if (test.negated != null) body.add(new Unary(result, NOT, matches, location(test)));
+            }
             case ExprNotContext n -> body.add(new Unary(result, NOT, expression(n.expr()), location(n)));
             case ExprBinaryContext b -> binary(result, b.op.getText(), b.left, b.right);
             case ExprProductContext p -> binary(result, "&", p.left, p.right);
@@ -630,19 +637,16 @@ final class BytecodeLowering {
         var end = label();
         for (var arm : arms) {
             var next = label();
-            var pattern = arm.matchPattern();
-            if (pattern instanceof PatternExprContext p) {
-                var matches = value == null ? test(p.expr(), GUARD) : temporary(BoolType.INSTANCE);
-                if (value != null) body.add(new Binary(matches, "matches", value, expression(p.expr())));
-                body.add(new BranchUnless(matches, next, span(pattern)));
-            } else if (value != null && pattern instanceof PatternNoneContext) {
-                var matches = temporary(BoolType.INSTANCE);
-                body.add(new Binary(matches, "matches", value, constant(ReLangNone.SINGLETON, new ReLangType.NoneType())));
-                body.add(new BranchUnless(matches, next, span(pattern)));
-            }
+            var outer = new HashMap<>(variables);
+            int base = locals.size();
+            pattern(arm.matchPattern(), value, next);
             var action = arm.matchBody();
             if (action.block() != null) block(action.block(), result);
+            else if (action.statement() != null) statements(List.of(action.statement()), result);
             else body.add(new Copy(result, expression(action.expr())));
+            locals.subList(base, locals.size()).clear();
+            variables.clear();
+            variables.putAll(outer);
             body.add(new Jump(end));
             body.add(next);
         }
@@ -650,6 +654,99 @@ final class BytecodeLowering {
         var input = value == null ? constant(ReLangUnit.SINGLETON, UNIT) : value;
         body.add(new Unary(result, value == null ? NO_GUARD : NO_MATCH, input, location(expr)));
         body.add(end);
+    }
+
+    private void typeTest(Slot result, Slot value, ReLangType source, TypeRefAtomContext target) {
+        var type = testableType(source, checked.typeOf(target));
+        if (type == null) {
+            body.add(new Constant(result, false));
+            return;
+        }
+        var descriptor = ModuleFile.encodeBindingType(type, declarationsByType);
+        body.add(new Binary(result, "is", value, constant(descriptor, STRING_TYPE)));
+    }
+
+    // Empty lists and pending handles carry no runtime element type. Exclude incompatible
+    // alternatives using the checked source before inspecting the value, even inside a pair.
+    private ReLangType testableType(ReLangType source, ReLangType target) {
+        var inputs = new LinkedHashSet<ReLangType>();
+        ReLangType.collectAlternatives(source, inputs);
+        var alternatives = new LinkedHashSet<ReLangType>();
+        ReLangType.collectAlternatives(target, alternatives);
+        var possible = new ArrayList<ReLangType>();
+        for (var candidate : alternatives) {
+            if (candidate instanceof ReLangType.ListType || candidate instanceof ReLangType.AwaitableType) {
+                if (inputs.stream().noneMatch(input ->
+                        ReLangTypeChecker.fitsTypeTest(input, candidate, declarationsByType))) continue;
+            } else if (candidate instanceof ReLangType.ProductType product) {
+                var pairs = inputs.stream().filter(ReLangType.ProductType.class::isInstance)
+                        .map(ReLangType.ProductType.class::cast).toList();
+                if (pairs.isEmpty() || inputs.stream().anyMatch(ReLangType.UnknownType.class::isInstance)) {
+                    possible.add(candidate);
+                    continue;
+                }
+                var heads = ReLangType.union(pairs.stream().map(p -> p.components().getFirst()).toList());
+                var tails = ReLangType.union(pairs.stream().map(p -> p.components().getLast()).toList());
+                var left = testableType(heads, product.components().getFirst());
+                var right = testableType(tails, product.components().getLast());
+                if (left != null && right != null) possible.add(ReLangType.product(List.of(left, right)));
+                continue;
+            }
+            possible.add(candidate);
+        }
+        return possible.isEmpty() ? null : ReLangType.union(possible);
+    }
+
+    private void pattern(MatchPatternContext pattern, Slot value, Label next) {
+        switch (pattern) {
+            case PatternWildcardContext ignored -> {}
+            case PatternExprContext p -> {
+                var matches = value == null ? test(p.expr(), GUARD) : temporary(BoolType.INSTANCE);
+                if (value != null) body.add(new Binary(matches, "matches", value, expression(p.expr())));
+                body.add(new BranchUnless(matches, next, span(p)));
+            }
+            case PatternNoneContext p -> {
+                var matches = temporary(BoolType.INSTANCE);
+                body.add(new Binary(matches, "matches", value, constant(ReLangNone.SINGLETON, new ReLangType.NoneType())));
+                body.add(new BranchUnless(matches, next, span(p)));
+            }
+            case PatternIsContext p -> requireType(value, p, p.typeRefAtom(), next);
+            case PatternBindingContext p -> {
+                if (p.typeRefAtom() != null) requireType(value, p, p.typeRefAtom(), next);
+                body.add(new Copy(declare(p.ID().getText(), checked.typeOf(p)), value));
+            }
+            case PatternProductContext p -> productPattern(p, value, next);
+            default -> throw unsupported(pattern);
+        }
+    }
+
+    private void requireType(Slot value, MatchPatternContext pattern, TypeRefAtomContext target, Label next) {
+        var matches = temporary(BoolType.INSTANCE);
+        typeTest(matches, value, checked.patternSources().get(pattern), target);
+        body.add(new BranchUnless(matches, next, span(target)));
+    }
+
+    private void productPattern(PatternProductContext pattern, Slot value, Label next) {
+        // A non-product alternative or a differently grouped pair falls through to the next arm.
+        var parts = pattern.matchPattern();
+        // An interpolated literal can suspend. Keep the untested children on the
+        // operand stack in reverse order so each is live through its own pattern.
+        for (int i = parts.size() - 1; i > 0; i--) {
+            var pair = temporary(BoolType.INSTANCE);
+            body.add(new Unary(pair, IS_PRODUCT, value, location(pattern)));
+            body.add(new BranchUnless(pair, next, span(pattern)));
+            var left = temporary(new ReLangType.UnknownType());
+            var right = temporary(new ReLangType.UnknownType());
+            body.add(new Unary(left, PRODUCT_LEFT, value, location(pattern)));
+            body.add(new Unary(right, PRODUCT_RIGHT, value, location(pattern)));
+            operands.add(right);
+            value = left;
+        }
+        operands.add(value);
+        for (var part : parts) {
+            pattern(part, operands.getLast(), next);
+            operands.removeLast();
+        }
     }
 
     private void invoke(ExprCallContext call, Slot result) {

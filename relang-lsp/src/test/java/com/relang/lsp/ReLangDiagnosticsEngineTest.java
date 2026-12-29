@@ -54,7 +54,8 @@ class ReLangDiagnosticsEngineTest {
     void completesAliasTargetsAndFieldTypes(@TempDir Path root) throws IOException {
         var family = "sealed type Choice = Yes | No type Yes : Choice {} type No : Choice {} ";
         for (var file : List.of("main.re", "main.relang")) {
-            for (var slot : List.of("type X = ", "type P { x: ", "type X = No | ", "type P { x: Int | ")) {
+            for (var slot : List.of("type X = ", "type P { x: ", "type X = No | ", "type P { x: Int | ",
+                    "type X = !", "type P { x: !")) {
                 var prefix = family + slot;
                 var suffix = slot.contains("{") ? " }" : "";
                 assertEquals(List.of("No", "Yes"), variants(root, file, prefix, 0, prefix.length()));
@@ -71,7 +72,7 @@ class ReLangDiagnosticsEngineTest {
         var last = "type X = D.Ap";
         assertEquals(List.of("Approved"), variants(root, "main.relang", group + last, 3, last.length()));
         for (var slot : List.of("type X = D.", "type P { x: D.", "type X = D.Approved | D.",
-                "type P { x: Int | D.", "type X = Int & D.")) {
+                "type P { x: Int | D.", "type X = Int & D.", "type X = !D.", "type P { x: !D.")) {
             var suffix = slot.contains("{") ? " }" : "";
             assertEquals(List.of("Approved", "Declined"),
                     variants(root, "main.relang", imports + slot + suffix, 1, slot.length()));
@@ -135,6 +136,23 @@ class ReLangDiagnosticsEngineTest {
             assertEquals("const N: Int", hover.getAsJsonObject("contents").get("value").getAsString());
             var errors = ReLangDiagnosticsEngine.analyze(uri, "fn main(): Int = \"s\"", root);
             assertEquals(List.of("RL2001"), errors.stream().map(d -> d.code().value()).toList(), uri);
+        }
+    }
+
+    @Test
+    void hoversNestedPatternDeclarationsInScriptsAndModules(@TempDir Path root) {
+        var source = "fn read(): Int = match (1 & (2 & true)) { (first & (count: Int & true)) -> first + count, _ -> 0 }";
+        for (var file : List.of("main.re", "main.relang")) {
+            var buffer = new ReLangDiagnosticsEngine.Buffer(root.resolve(file).toUri().toString(), source);
+            var analysis = ReLangDiagnosticsEngine.inspect(buffer, root, Map.of());
+            assertTrue(analysis.local().isEmpty(), analysis.local().toString());
+            for (var name : List.of("first", "count")) {
+                var hover = analysis.hover(0, source.indexOf(name));
+                assertNotNull(hover, name);
+                assertEquals("match " + name + ": Int", hover.getAsJsonObject("contents").get("value").getAsString());
+                assertNull(analysis.hover(0, source.lastIndexOf(name)));
+            }
+            assertNull(analysis.hover(0, source.indexOf("_")));
         }
     }
 

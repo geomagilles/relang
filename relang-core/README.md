@@ -19,6 +19,11 @@ This module contains:
 The [executable example](../conformance/types/sealed-variants/program.re) constructs
 both records. A suspended family value retains its concrete record name.
 
+[Typed match arms](../conformance/control/typed-match/program.re) select the
+first matching pattern. The checker reports missing cases before execution.
+The [restart example](../conformance/durability/typed-match/program.re)
+keeps the original subject and its bindings across suspension.
+
 ## Building
 
 ```bash

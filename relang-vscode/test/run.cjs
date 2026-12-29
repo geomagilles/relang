@@ -264,6 +264,22 @@ exports.run = async () => {
     });
     const choice = await executionHover(variants.indexOf('choice'));
     assert.ok(choice.some(value => value.includes('let choice: Decision')), JSON.stringify(choice));
+    const matchSource = syntaxFixture('match.re');
+    await replace(matchSource.slice(0, matchSource.indexOf(', rejection:')) + ' }');
+    const matchAt = matchSource.indexOf('match');
+    const uncovered = await expectDiagnostics(/^RL2028$/, new vscode.Range(0, matchAt, 0, matchAt + 5));
+    assert.match(uncovered.message, /Declined/);
+    assert.ok(!(await actionsAt(uncovered)).some(action => action.edit || action.isPreferred));
+    await checkScopes('match.re', {
+        'keyword.control': ['match'],
+        'keyword.operator.type-test': ['is', 'is'],
+        'keyword.operator.logical': ['not'],
+        'keyword.operator.arrow': ['->', '->'],
+    });
+    for (const [declaration, expected] of [['rejection:', 'match rejection: Declined'], ['reason }', 'let reason: String']]) {
+        const text = await executionHover(matchSource.indexOf(declaration));
+        assert.ok(text.some(value => value.includes(expected)), JSON.stringify(text));
+    }
     await checkScopes('bindings.re', {'keyword.declaration': ['let', 'var']});
     const bindings = 'let smile = "😀"; ' + doc.getText();
     const keyword = bindings.indexOf('var');

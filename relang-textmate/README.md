@@ -91,6 +91,9 @@ server checks the membership and visibility of each variant.
 named arguments such as `Point(x: 1)`. Braces still delimit declarations,
 field bindings such as `let Point { x } = point` and loop bodies.
 
+A pattern binding such as `rejection: Declined` uses the variable scope.
+The language server checks coverage and reports the missing variants.
+
 In the [product fixture](test/products.re), the grammar highlights the alias
 declaration `Pair` as a type name, `None` as a built-in type and `none`
 as a literal. After a dot, as in `ShellOutputMode.None`, `None` is a member.
@@ -106,7 +109,8 @@ as a literal. After a dot, as in `ShellOutputMode.None`, `None` is a member.
 | `?` | `keyword.operator.optional.relang` |
 | `!` | `keyword.operator.propagate.relang` |
 | `=` | `keyword.operator.assignment.relang` |
-| `and`, `or`, `not` | `keyword.operator.logical.relang` |
+| `is` in [match arms and type tests](test/match.re) | `keyword.operator.type-test.relang` |
+| `and`, `or`, `not` (including `is not`) | `keyword.operator.logical.relang` |
 | `..`, `..=` | `keyword.operator.range.relang` |
 | `->` | `keyword.operator.arrow.relang` |
 | `&` | `keyword.operator.product.relang` |

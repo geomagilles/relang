@@ -260,6 +260,31 @@ class ReLangLspSessionTest {
             assertEquals(java.util.List.of("Approved", "Declined"), completions(URI, 0, variants.indexOf("Approved(")));
             assertEquals("let choice: Decision", hover(variants.indexOf("choice")).getAsJsonObject()
                     .getAsJsonObject("contents").get("value").getAsString());
+            var match = Files.readString(Path.of("../relang-textmate/test/match.re")).strip();
+            change(70, match.substring(0, match.indexOf(", rejection:")) + " }");
+            var uncovered = diagnostics(70).getFirst();
+            assertEquals("RL2028", uncovered.get("code").getAsString());
+            assertEquals(range(0, match.indexOf("match"), 5), uncovered.get("range"));
+            assertTrue(uncovered.get("message").getAsString().contains("Declined"));
+            assertTrue(actions(uncovered).isEmpty());
+            change(71, "match { true -> 1 }");
+            var condition = diagnostics(71).getFirst();
+            assertEquals("RL2028", condition.get("code").getAsString());
+            assertTrue(actions(condition).isEmpty());
+            change(72, match);
+            assertTrue(diagnostics(72).isEmpty());
+            int rejection = match.indexOf("rejection:");
+            var pattern = hover(rejection).getAsJsonObject();
+            assertEquals(range(0, rejection, "rejection".length()), pattern.get("range"));
+            assertEquals("match rejection: Declined", pattern.getAsJsonObject("contents").get("value").getAsString());
+            assertEquals("let reason: String", hover(match.indexOf("reason }")).getAsJsonObject()
+                    .getAsJsonObject("contents").get("value").getAsString());
+            change(73, "match 2 { n -> n, _ -> 0 }");
+            var catchAll = diagnostics(73).getFirst();
+            assertEquals("RL2029", catchAll.get("code").getAsString());
+            assertEquals(2, catchAll.get("severity").getAsInt());
+            assertEquals(range(0, 10, 1), catchAll.get("range"));
+            assertTrue(actions(catchAll).isEmpty());
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());

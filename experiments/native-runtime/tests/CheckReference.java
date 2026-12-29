@@ -400,6 +400,9 @@ public record CheckReference(Path store, String library) {
         host.lifecycle();
         host.lateBeforeAck();
         new CheckIdentity(host.store().resolve("identity"), host.library()).verify(args[1]);
+        host.fixture("durability/product-pattern", LocalValue.ValueCase.LONG_VALUE);
+        host.fixture("control/typed-match", LocalValue.ValueCase.STRING_VALUE);
+        host.fixture("durability/typed-match", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("types/sealed-variants", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/sealed-variants", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("types/constructor-calls", LocalValue.ValueCase.STRING_VALUE);

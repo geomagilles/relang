@@ -57,7 +57,7 @@ final class VariantCompletion {
                     && tokens.get(i - 1).getText().equals("=");
             boolean field = i >= 2 && tokens.get(i - 1).getText().equals(":");
             boolean nested = i > 0 && switch (tokens.get(i - 1).getText()) {
-                case "|", "&", "[", "(", "*" -> true;
+                case "|", "&", "[", "(", "*", "!" -> true;
                 default -> false;
             };
             if (!alias && !field && !nested) return List.of();

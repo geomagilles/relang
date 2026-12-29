@@ -21,6 +21,9 @@ The [record fixture](../relang-textmate/test/records.re) checks
 constructor calls and field bindings in local declarations and loops.
 The [record and lambda fixture](../relang-textmate/test/record-fields.re)
 also checks braces beside a constructor and a binding in a match arm.
+The [match fixture](../relang-textmate/test/match.re) checks `is not`, `is`
+in an arm, the typed binding and the arm arrow. This local scope test uses
+`ok` in place of the emoji for the offset limitation described below.
 The [diagnostic fixture](../conformance/diagnostics/type-unicode/program.re)
 checks the type scope and the exact range of a delimiter typed after an emoji.
 The editor normalizes CRLF to LF. A [nested expression](../conformance/diagnostics/interpolation-effect/program.re)
