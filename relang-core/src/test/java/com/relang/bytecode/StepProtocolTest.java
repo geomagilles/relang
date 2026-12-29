@@ -58,9 +58,11 @@ class StepProtocolTest {
         var prior = start.state();
         assertInstanceOf(Rejected.class, step(program, prior, START, 2));
         assertInstanceOf(Rejected.class, step(program, prior, new Completion("unknown", number(7)), 2));
-        var first = apply(program, prior, fiveFirst ? five : seven, 10);
+        var first = replay(module, prior, new Envelope("job", "first", 10, fiveFirst ? five : seven));
         var restored = StepState.parseFrom(first.state().toByteArray());
-        var second = apply(StepProgram.load(module), restored, fiveFirst ? seven : five, 11);
+        var second = replay(module, restored, new Envelope("job", "second", 11, fiveFirst ? seven : five));
+        assertEquals(fiveFirst ? 2 : 1, second.state().getOperations(0).getResolutionOrder());
+        assertEquals(fiveFirst ? 1 : 2, second.state().getOperations(1).getResolutionOrder());
         assertEquals(2, prior.getOperationsCount());
         assertTrue((fiveFirst ? first : second).commands().isEmpty());
         var emitted = (fiveFirst ? second : first).commands();
@@ -72,9 +74,65 @@ class StepProtocolTest {
         assertEquals(new Applied<>(second.state(), List.of()), duplicate);
         var conflict = new Completion(seven.operationId(), number(8));
         assertInstanceOf(Rejected.class, step(program, duplicate.state(), conflict, 13));
-        var done = apply(program, duplicate.state(), third, 14);
+        var done = replay(module, duplicate.state(), new Envelope("job", "third", 14, third));
         assertEquals(number(705), done.state().getResult());
         assertTrue(done.commands().isEmpty());
+    }
+
+    @Test
+    void replayPreservesEventTimeAliasesAndTheManualCheckpoint() throws IOException {
+        var bytes = StepProgram.compile("""
+                let h = dispatch("echo", self.createdAt & now());
+                let alias = h;
+                checkpoint;
+                let result = await alias;
+                dispatch("notify", h.resolvedAt() & now());
+                result
+                """);
+        var program = StepProgram.load(bytes);
+        var blocked = apply(program, null, new Start("job", List.of(), List.of("InvalidPolicy"), false), 3);
+        assertEquals(blocked, apply(program, blocked.state(), new Resume(), 9));
+        var ready = apply(program, blocked.state(), new SetBlockers(List.of()), 10);
+        var start = replay(bytes, ready.state(), new Envelope("job", "run", 11, new Resume()));
+        var command = assertInstanceOf(Dispatch.class, start.commands().getFirst());
+        var clocks = command.argument().getProductValue();
+        assertEquals(3, clocks.getComponents(0).getTimestampMillis());
+        assertEquals(11, clocks.getComponents(1).getTimestampMillis());
+
+        var reply = new Envelope("job", "reply", 17, new Completion(command.operationId(), number(42)));
+        var suspended = apply(program, start.state(), new SetBlockers(List.of("InvalidPolicy")), 12);
+        var rejection = assertInstanceOf(Rejected.class, step(program, suspended.state(), reply));
+        assertFalse(rejection.consumesInput());
+        var cleared = apply(program, suspended.state(), new SetBlockers(List.of()), 19);
+        var parked = replay(bytes, cleared.state(), reply);
+        assertTrue(parked.commands().isEmpty());
+        assertTrue(parked.state().hasCheckpoint());
+        assertFalse(parked.state().getCheckpoint().hasAwaitedHandleId());
+        assertEquals(parked, step(program, parked.state(), reply));
+
+        var done = replay(bytes, parked.state(), new Envelope("job", "resume", 23, new Resume()));
+        assertEquals(number(42), done.state().getResult());
+        var observed = assertInstanceOf(Dispatch.class, done.commands().getFirst()).argument().getProductValue();
+        assertEquals(17, observed.getComponents(0).getTimestampMillis());
+        assertEquals(23, observed.getComponents(1).getTimestampMillis());
+        var late = replay(bytes, done.state(), new Envelope("job", "late", 30, echo(done.commands().getFirst())));
+        assertEquals(done.state().getResult(), late.state().getResult());
+        assertEquals(2, late.state().getResolutionCount());
+        assertTrue(late.commands().isEmpty());
+        assertEquals(late, step(program, late.state(), reply));
+    }
+
+    private static Applied<StepState> replay(byte[] module, StepState previous, Envelope input) throws IOException {
+        var original = previous.toByteArray();
+        var result = step(StepProgram.load(module), previous, input);
+        assertArrayEquals(original, previous.toByteArray());
+        var retry = step(StepProgram.load(module), StepState.parseFrom(original), input);
+        assertEquals(result, retry);
+        if (result instanceof Applied<StepState> applied && retry instanceof Applied<StepState> replayed) {
+            assertArrayEquals(applied.state().toByteArray(), replayed.state().toByteArray());
+            return applied;
+        }
+        return fail(result.toString());
     }
 
     @Test

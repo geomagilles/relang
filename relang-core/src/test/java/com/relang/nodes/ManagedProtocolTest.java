@@ -71,10 +71,11 @@ class ManagedProtocolTest {
                         var event = new Confirmed(id, attempt(intent, id), reply.getValue(), "receipt");
                         state = snapshot(host.confirm(id, event.attemptId(), reply.getValue().getLongValue(), event.receipt()));
                         assertEquals(new Applied<>(state, List.copyOf(commands)), project(intent, event, state));
-                        // The logical duplicate is a no-op. The current worker still rejects repeated receipts.
+                        // A fresh worker must acknowledge an identical receipt without rewriting the store.
                         var committed = Files.readAllBytes(file);
-                        assertThrows(IllegalStateException.class, () -> host.confirm(id, event.attemptId(),
-                                reply.getValue().getLongValue(), event.receipt()));
+                        var duplicate = worker(code, store).confirm(id, event.attemptId(),
+                                reply.getValue().getLongValue(), event.receipt());
+                        assertEquals(state, snapshot(duplicate));
                         assertArrayEquals(committed, Files.readAllBytes(file));
                         assertEquals(new Applied<>(state, List.of()), project(state, event, snapshot(store.read())));
                         if (previous != null) assertInstanceOf(Rejected.class, project(intent, previous, state));
@@ -391,5 +392,42 @@ class ManagedProtocolTest {
                 assertInstanceOf(Rejected.class, project(saved, event, saved));
             }
         }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restartSkipsReleasedTimerAndFindsTheNextLiveDeadline(String format) throws Exception {
+        var file = temp.resolve("state");
+        var store = new CheckpointStore(file, format);
+        var code = "let a = timer(1s); let b = timer(2s); await (a or b); await timer(3s); 42;";
+        var host = worker(code, store);
+        var initial = host.run(null);
+        var ids = List.copyOf(initial.state().getAwaitableTable().getAll().keySet());
+        time.set(1100);
+        var winner = host.fireTimer(ids.getFirst());
+        var bytes = Files.readAllBytes(file);
+        var reopened = worker(code, new CheckpointStore(file, format));
+        time.set(2100);
+        assertEquals(winner.revision(), reopened.fireTimer(ids.get(1)).revision());
+        assertEquals(winner.revision(), reopened.fireTimers().revision());
+        assertArrayEquals(bytes, Files.readAllBytes(file));
+        time.set(4100);
+        assertEquals(42L, reopened.fireTimers().state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void liveOwnerCanObserveDeadlineOfAnUnsentRequestAfterARace(String format) throws Exception {
+        var file = temp.resolve("state");
+        var code = "let a = request(\"pay\", 7, 1, 2s); await (a or timer(1s)); await a;";
+        var host = worker(code, new CheckpointStore(file, format));
+        host.run(null);
+        time.set(1100);
+        var waiting = host.fireTimers();
+        var id = waiting.state().getAwaitedHandleId();
+        assertTrue(waiting.state().getAwaitableTable().get(id).cancellationRequested());
+        var reopened = worker(code, new CheckpointStore(file, format));
+        assertThrows(IllegalStateException.class, () -> reopened.dispatch(id, req -> fail("sent")));
+        time.set(2100);
+        var done = reopened.fireTimers();
+        assertEquals("ActionTimedOut", assertInstanceOf(ReLangFailure.class, done.state().terminalResult()).getMessage());
     }
 }

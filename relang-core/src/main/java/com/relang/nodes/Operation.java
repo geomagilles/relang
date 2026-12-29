@@ -3,7 +3,6 @@ package com.relang.nodes;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /** Recovery data belongs to the logical handle. Each physical send has a different attempt ID. */
 public final class Operation implements Serializable {
@@ -48,11 +47,14 @@ public final class Operation implements Serializable {
         return !attempts.isEmpty() && attempts.getLast().outcome() == Outcome.UNKNOWN;
     }
 
-    Attempt begin(long now) {
+    Attempt begin(long now, String attemptId) {
+        if (attemptId.isBlank() || attempts.stream().anyMatch(a -> a.id().equals(attemptId))) {
+            throw new IllegalArgumentException("Missing or repeated attempt ID");
+        }
         if (kind != Kind.REQUEST || uncertain() || attempts.size() >= maxAttempts || now >= deadline) {
             throw new IllegalStateException("Request cannot be dispatched");
         }
-        var attempt = new Attempt(UUID.randomUUID().toString(), now, Outcome.UNKNOWN, "");
+        var attempt = new Attempt(attemptId, now, Outcome.UNKNOWN, "");
         attempts.add(attempt);
         return attempt;
     }

@@ -114,7 +114,14 @@ The JVM [ExecutionProtocol](src/main/java/com/relang/execution/ExecutionProtocol
 names one event, the resulting snapshot and newly issued commands.
 [StepProtocol](src/main/java/com/relang/bytecode/StepProtocol.java) adapts a compiled program.
 [ManagedProtocol](src/main/java/com/relang/nodes/ManagedProtocol.java) projects committed
-worker transitions. The existing worker and step entry points still drive execution.
+worker transitions. Both entry points use [TransitionEngine](src/main/java/com/relang/nodes/TransitionEngine.java)
+to decide whether guest execution may advance. A resolution propagates through
+aliases and composite waits before the engine checks the awaited handle.
+The losing timer of a settled race is released. Its aliases observe
+`ActionCanceled` and the scheduler ignores later firings.
+A manual checkpoint needs Resume. Closed executions, host blockers and
+uncertain attempts prevent guest evaluation. A verified late reply can
+still update the operation ledger.
 
 | Input or output | Compiled adapter | Managed worker |
 | --- | --- | --- |
@@ -136,9 +143,10 @@ A verified verdict or sender proof of non-invocation can yield
 EvidenceCommitted after guest failure. For Withdrawn, save the attempt
 removal without storing a verdict. Reject a repeated withdrawal as stale
 because its identity is gone. Report the guest error after saving the change
-and any sibling releases or cancellation requests. The existing worker rejects a repeated confirmation as stale, even
-when identical. The adapter models the unchanged duplicate as a logical no-op.
-061 leaves that worker API discrepancy for 062. A Blocked result distinguishes a retained
+and any sibling releases or cancellation requests. An identical confirmation
+of the same attempt, receipt and value is a no-op, including after restart.
+A conflicting confirmation cannot replace the original evidence.
+A Blocked result distinguishes a retained
 event from a consumed Start whose saved record can be resumed. The resource
 breach traces model a future policy decision without enforcing numeric limits. Only blocker names persist in
 the current schemas. Describe regenerates generic text. Persisting a specific
@@ -177,7 +185,7 @@ recover an omitted event timestamp or verify every guest clock read.
 | Boundary | Current representation and limit |
 | --- | --- |
 | Step | StepState.created_at holds creation time. The request has one clock. The reference Journal reuses the accepted reply clock for retry and correctNext. It lacks a distinct first-emission timestamp, general source IDs and per-command keys. |
-| Worker | SnapshotHeader holds creation and capture times. OperationProto carries absolute deadlines. The observed firing time is in the timer result or timeout metadata. The worker samples the supplied clock during execution. There is no durable general event envelope yet. |
+| Worker | SnapshotHeader holds creation and capture times. OperationProto carries absolute deadlines. The observed firing time is in the timer result or timeout metadata. The worker supplies one fixed emission timestamp to core per event. There is no durable general event envelope yet. |
 | Recovery | Logical fixtures model source deduplication and keyed publication. Neither existing codec retains general input consumption records, original command keys or consumer receipts. See the [063 journal amendment](../development/decisions/008-unified-execution.md#managed-journal-amendment-for-063). |
 
 Core detects intermediate resource and deadline errors. The encoder detects
