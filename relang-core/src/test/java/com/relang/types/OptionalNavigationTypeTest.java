@@ -15,6 +15,22 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class OptionalNavigationTypeTest {
+    @Test
+    void breakDiscardsHeaderProofForWrittenBindingsOnly() {
+        var prefix = """
+                fn f(stop: Bool): Int {
+                    var x: Int? = 1
+                    let y: Int? = 2
+                    if y == none { return 0 }
+                    while (x ?? if true { return 0 } else { return 0 }) > 0 {
+                        if stop { x = none; break }
+                    }
+                """;
+        rejects("RL2006", prefix + "x + 1 }");
+        rejects("RL2001", prefix + "x }");
+        check(prefix + "y + 1 }");
+    }
+
     private static CheckedSource check(String text) {
         return ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", text, "optionals.re").build());
     }
@@ -219,6 +235,38 @@ class OptionalNavigationTypeTest {
         for (var code : List.of("1 != none", "none == unit", "[none] == none", "(1 & none) != none")) {
             rejects("RL2006", code);
         }
+    }
+
+    @Test
+    void eagerOperandsRetainFactsProvedOnEveryContinuingPath() {
+        var start = "fn f(x: Int?, absent: None): Int { let n = 1; ";
+        var guard = " (if x is None { return 0 } else { 1 }); x + 1 }";
+        for (var operator : List.of("n ==", "(n) !=", "1 ==", "none ??", "absent ??")) {
+            check(start + operator + guard);
+        }
+        for (var operator : List.of("true and", "false or")) {
+            check(start + operator + guard.replace("{ 1 }", "{ true }"));
+        }
+        check("fn f(x: Int?, y: Int?): Int { if y != none { return 0 }; y ??" + guard);
+    }
+
+    @Test
+    void potentiallySkippedOperandsCannotEstablishAPresenceGuard() {
+        var start = "fn f(x: Int?, y: Int?, b: Bool): Int { ";
+        var guard = " (if x == none { return 0 } else { 1 }); x + 1 }";
+        for (var operator : List.of("1 ??", "y ??", "b and", "b or", "false and", "true or")) {
+            var tail = operator.endsWith("??") ? guard : guard.replace("{ 1 }", "{ true }");
+            assertEquals("x + 1", rejects("RL2006", start + operator + tail).sourceSnippet());
+        }
+    }
+
+    @Test
+    void anEagerWriteInvalidatesAnOldFactBeforeApplyingTheNewGuard() {
+        var start = "fn f(value: Int?): Int { var x: Int? = 1; let n = 1; if x == none { return 0 }; ";
+        var write = "n == (if true { x = value; ";
+        var tail = " } else { 0 }); x + 1 }";
+        rejects("RL2006", start + write + "1" + tail);
+        check(start + write + "if x == none { return 0 }; 1" + tail);
     }
 
     @Test

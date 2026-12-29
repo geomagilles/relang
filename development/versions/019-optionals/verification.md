@@ -46,3 +46,21 @@ Use the link target for symlinks. Local macOS arm64, JDK 21 and GraalVM 25.
   JVM cases, 13 adapter checks, 43 Python unit tests, 1,913 core, 529 runner,
   58 LSP and 115 documentation tests passed. No JUnit skips in those suites.
   Full verification follows review.
+
+## 2026-12-30 · PR #82
+
+Over `d3de022`, 948 inputs, SHA-256
+`88ad4dfbba7a973a48e53bd9fa1fbd8f05ca48da8bd5761e675f73f22d69fec2` before and after.
+Repeated the integration command with 124 focused core, 19 runner, 58 LSP
+and 115 documentation tests, no failures or skips in these suites.
+
+- An implicit traversal item now uses the same declaration range during
+  analysis and lowering. A forged absent item fails validation in any, all
+  and find. Explicit bindings and ordinary resumption also pass.
+- Eager equality passes on facts from its right operand. The CLI reproducer
+  returned 42 and 0 after previously failing with RL2006. A skipped fallback
+  still cannot prove presence and the negative control reports RL2006.
+- Three regressions failed before the loop correction. Two unmodified checkpoints
+  failed validation after a break bypassed the condition. Both now resume with
+  result 7. The checker rejects an unguarded addition and returning the absent
+  local as Int while retaining the proof for an unrelated binding.

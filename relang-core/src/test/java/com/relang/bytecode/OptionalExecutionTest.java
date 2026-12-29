@@ -8,12 +8,35 @@ import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
 import com.relang.proto.StepProtos.StepState;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class OptionalExecutionTest {
+    @ParameterizedTest
+    @ValueSource(strings = {"(x ?? if true { return 0 } else { return 0 }) > 0",
+            "if x is None { return 0 } else { true }"})
+    void breakBypassesTheNextPresenceCheck(String condition) throws IOException {
+        var module = StepProgram.compile("""
+                fn f(stop: Bool): Int {
+                    var x: Int? = 1
+                    while %s {
+                        if stop { x = none; break }
+                    }
+                    await dispatch("gate", 1)
+                    x ?? 7
+                }
+                f(true)
+                """.formatted(condition));
+        var waiting = start(module);
+        StepProgram.load(module).validate(waiting.getState());
+        done(7L, resume(module, waiting, "gate", 1));
+    }
+
     private static StepResponse start(byte[] module) throws IOException {
         return StepProgram.load(module).step(StepRequest.newBuilder().setStart("optional").build());
     }
@@ -204,6 +227,28 @@ class OptionalExecutionTest {
         assertThrows(StepException.class, () -> program.validate(forged.build()));
         var second = resume(module, first, "gate", 1);
         done(40L, resume(module, second, "send", 40));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"any,it", "all,it", "find,it", "any,item"})
+    void rejectsForgedAbsenceInASuspendedTraversal(String method, String name) throws IOException {
+        var module = StepProgram.compile("""
+                fn pause(): Bool {
+                    await dispatch("gate", 1);
+                    true
+                }
+                let xs: [Int?] = [42];
+                xs.%s { %s%s != none and pause() and %s > 0 }
+                """.formatted(method, name.equals("it") ? "" : name + " -> ", name, name));
+        var first = start(module);
+        var forged = first.getState().toBuilder();
+        var caller = forged.getCheckpointBuilder().getFramesBuilder(0);
+        assertEquals(StateValueCodec.toProto(42L), caller.getLocalsOrThrow(name));
+        caller.putLocals(name, StateValueCodec.toProto(ReLangNone.SINGLETON));
+        var program = StepProgram.load(module);
+        assertEquals(StepException.Kind.INVALID_REQUEST,
+                assertThrows(StepException.class, () -> program.validate(forged.build())).kind());
+        done(method.equals("find") ? 42L : true, resume(module, first, "gate", 1));
     }
 
     @Test

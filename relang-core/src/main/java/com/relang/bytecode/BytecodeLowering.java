@@ -550,7 +550,7 @@ final class BytecodeLowering {
         var element = checked.typeOf(receiver).unwrapOptional() instanceof ReLangType.ListType list
                 ? list.element() : new ReLangType.UnknownType();
         var item = binding != null ? declare(binding, element)
-                : owner instanceof ExprTraversalContext traversal ? declare("it", element, declaration(traversal.method))
+                : owner instanceof ExprTraversalContext traversal ? declare(traversal.method, "it", element)
                 : temporary(element);
         int startIndex = body.size();
         var exit = label();
@@ -840,12 +840,13 @@ final class BytecodeLowering {
         return slot;
     }
 
-    private static SourceRange declaration(Token token) {
-        return SourceRange.fromSnippet(token.getLine(), token.getCharPositionInLine(), token.getText());
+    private Slot declare(Token token, ReLangType type) {
+        return declare(token, token.getText(), type);
     }
 
-    private Slot declare(Token token, ReLangType type) {
-        return declare(token.getText(), type, declaration(token));
+    private Slot declare(Token token, String name, ReLangType type) {
+        // The checker anchors implicit "it" at the method token but uses the binding's length.
+        return declare(name, type, SourceRange.fromSnippet(token.getLine(), token.getCharPositionInLine(), name));
     }
 
     private Slot declare(String name, ReLangType type, SourceRange declaration) {

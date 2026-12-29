@@ -1670,7 +1670,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var op = ctx.op.getText();
         // Equality may compare a saved local to a None-producing expression that reassigns it.
         var rightType = (op.equals("==") || op.equals("!=")) && withoutParens(ctx.left) instanceof ReLangParser.ExprIdContext
-                ? visitOperand(ctx.right, false, () -> {}) : visit(ctx.right);
+                ? visitOperand(ctx.right, OperandExecution.ALWAYS, () -> {}) : visit(ctx.right);
 
         if (nonCompleting.contains(ctx.right)) return ReLangType.UnknownType.INSTANCE;
         if (op.endsWith("?") && (invalid.contains(ctx.left) || invalid.contains(ctx.right))) {
@@ -1816,10 +1816,13 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     @Override
     public ReLangType visitExprCoalesce(ReLangParser.ExprCoalesceContext ctx) {
         var left = visit(ctx.left);
-        var skipped = nonCompleting.contains(ctx.left) || !admitsAbsence(left);
-        var right = visitOperand(ctx.right, skipped, () -> refineSubject(ctx.left, ReLangType.NoneType.INSTANCE, true));
-        if (skipped) return left;
-        if (left instanceof ReLangType.NoneType) return right;
+        if (nonCompleting.contains(ctx.left) || !admitsAbsence(left)) {
+            visitUnreachable(ctx.right);
+            return left;
+        }
+        if (left instanceof ReLangType.NoneType) return visit(ctx.right);
+        var right = visitOperand(ctx.right, OperandExecution.CONDITIONAL,
+                () -> refineSubject(ctx.left, ReLangType.NoneType.INSTANCE, true));
         if (nonCompleting.contains(ctx.right)) {
             // Only a present left operand can continue past a terminating fallback.
             refineSubject(ctx.left, ReLangType.NoneType.INSTANCE, false);
@@ -1846,17 +1849,22 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return visitLogical(ctx, ctx.left, ctx.right, "or");
     }
 
-    /** Keep operand-local facts local. Only writes on continuing paths invalidate an outer fact. */
-    private ReLangType visitOperand(ReLangParser.ExprContext expression, boolean skipped, Runnable refine) {
+    private enum OperandExecution { ALWAYS, CONDITIONAL, NEVER }
+
+    private ReLangType visitOperand(ReLangParser.ExprContext expression, OperandExecution execution, Runnable refine) {
         var outer = currentScope;
-        currentScope = new Scope(outer);
+        var operand = new Scope(outer);
+        currentScope = operand;
         refine.run();
-        currentScope.branchWrites = new HashSet<>();
-        var type = skipped ? visitUnreachable(expression) : visit(expression);
-        var changes = skipped || nonCompleting.contains(expression) ? Set.<SourceRange>of() : currentScope.branchWrites;
-        writes.put(expression, changes);
+        operand.branchWrites = new HashSet<>();
+        var type = execution == OperandExecution.NEVER ? visitUnreachable(expression) : visit(expression);
         currentScope = outer;
+        var continues = execution != OperandExecution.NEVER && !nonCompleting.contains(expression);
+        var changes = continues ? operand.branchWrites : Set.<SourceRange>of();
+        writes.put(expression, changes);
         changes.forEach(outer::invalidate);
+        // A possible write invalidates an old fact. A new fact requires every continuing path.
+        if (continues && execution == OperandExecution.ALWAYS) outer.refinements.putAll(operand.refinements);
         return type;
     }
 
@@ -1867,10 +1875,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             visitUnreachable(rightExpr);
             return ReLangType.UnknownType.INSTANCE;
         }
-        var skipped = operator.equals("and") ? withoutParens(leftExpr) instanceof ReLangParser.ExprFalseContext
-                : isLiteralTrue(leftExpr);
-        var right = visitOperand(rightExpr, skipped, () -> refineCondition(withoutParens(leftExpr), operator.equals("and")));
         var a = awaitableShape(left);
+        var and = operator.equals("and");
+        var execution = switch (withoutParens(leftExpr)) {
+            case ReLangParser.ExprTrueContext ignored -> and ? OperandExecution.ALWAYS : OperandExecution.NEVER;
+            case ReLangParser.ExprFalseContext ignored -> and ? OperandExecution.NEVER : OperandExecution.ALWAYS;
+            default -> a != null ? OperandExecution.ALWAYS : OperandExecution.CONDITIONAL;
+        };
+        var right = visitOperand(rightExpr, execution, () -> refineCondition(withoutParens(leftExpr), and));
         var b = awaitableShape(right);
         if (a != null && nonCompleting.contains(rightExpr)) return a;
         if (a != null && b != null) {
@@ -2854,7 +2866,12 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
         currentScope = outer;
         insideLoop = savedInsideLoop;
-        if (nonCompleting.contains(condition) || isLiteralTrue(condition) && !containsBreak(body)) {
+        // A break can bypass the next header evaluation after changing a
+        // binding that the condition had proved present.
+        boolean exitsByBreak = !nonCompleting.contains(condition)
+                && !(withoutParens(condition) instanceof ReLangParser.ExprFalseContext) && containsBreak(body);
+        if (exitsByBreak) invalidateLoopWrites(body);
+        if (nonCompleting.contains(condition) || isLiteralTrue(condition) && !exitsByBreak) {
             nonCompleting.add(owner);
         }
         return ReLangType.UnitType.INSTANCE;
