@@ -1,0 +1,181 @@
+package com.relang.bytecode;
+
+import com.google.protobuf.UnknownFieldSet;
+import com.relang.execution.ExecutionProtocol.*;
+import com.relang.proto.ResumableStateProtos.LocalValue;
+import com.relang.proto.StepProtos.Continue;
+import com.relang.proto.StepProtos.StepRequest;
+import com.relang.proto.StepProtos.StepState;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static com.relang.bytecode.StepProtocol.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class StepProtocolTest {
+    private static final Start START = new Start("job", List.of(), List.of(), false);
+    private static final Path QUEUED = Path.of("../conformance/events/queued/program.re");
+
+    private static LocalValue number(long n) {
+        return LocalValue.newBuilder().setLongValue(n).build();
+    }
+
+    private static Applied<StepState> apply(StepProgram program, StepState previous, Event event, long time)
+            throws IOException {
+        assertTrue(supports(event));
+        var bytes = request(previous, event, time).toByteArray();
+        var parsed = StepRequest.parseFrom(bytes);
+        assertEquals(event, event(parsed));
+        assertArrayEquals(bytes, request(parsed.hasState() ? parsed.getState() : null, event(parsed),
+                parsed.getNowMillis()).toByteArray());
+        var result = step(program, previous, event, time);
+        if (result instanceof Applied<StepState> applied) return applied;
+        return fail(result.toString());
+    }
+
+    private static Completion echo(Command command) {
+        var dispatch = assertInstanceOf(Dispatch.class, command);
+        return new Completion(dispatch.operationId(), dispatch.argument());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void onlySevenIssuesTheThirdCommandInEitherReplyOrder(boolean fiveFirst) throws IOException {
+        var module = StepProgram.compile(Files.readString(QUEUED));
+        var program = StepProgram.load(module);
+        var start = apply(program, null, START, 1);
+        var seven = echo(start.commands().get(0));
+        var five = echo(start.commands().get(1));
+        assertEquals(List.of(new Dispatch(seven.operationId(), "echo", number(7), new External()),
+                new Dispatch(five.operationId(), "echo", number(5), new External())), start.commands());
+
+        var prior = start.state();
+        assertInstanceOf(Rejected.class, step(program, prior, START, 2));
+        assertInstanceOf(Rejected.class, step(program, prior, new Completion("unknown", number(7)), 2));
+        var first = apply(program, prior, fiveFirst ? five : seven, 10);
+        var restored = StepState.parseFrom(first.state().toByteArray());
+        var second = apply(StepProgram.load(module), restored, fiveFirst ? seven : five, 11);
+        assertEquals(2, prior.getOperationsCount());
+        assertTrue((fiveFirst ? first : second).commands().isEmpty());
+        var emitted = (fiveFirst ? second : first).commands();
+        var third = echo(emitted.getFirst());
+        assertEquals(List.of(new Dispatch(third.operationId(), "echo", number(700), new External())), emitted);
+        assertEquals(fiveFirst ? 11 : 10, second.state().getOperations(2).getCreatedAt());
+
+        var duplicate = apply(program, second.state(), seven, 12);
+        assertEquals(new Applied<>(second.state(), List.of()), duplicate);
+        var conflict = new Completion(seven.operationId(), number(8));
+        assertInstanceOf(Rejected.class, step(program, duplicate.state(), conflict, 13));
+        var done = apply(program, duplicate.state(), third, 14);
+        assertEquals(number(705), done.state().getResult());
+        assertTrue(done.commands().isEmpty());
+    }
+
+    @Test
+    void mistypedCustomReplyIsCorrectableAtItsOriginalClock() throws IOException {
+        var module = StepProgram.compile(Files.readString(QUEUED).replace("\"echo\"", "\"remote\""));
+        var program = StepProgram.load(module);
+        var start = apply(program, null, START, 0);
+        var original = start.state().toByteArray();
+        var valid = echo(start.commands().getFirst());
+        var wrong = new Completion(valid.operationId(), LocalValue.newBuilder().setStringValue("wrong").build());
+        var raw = request(start.state(), wrong, 10).toByteArray();
+        var failure = assertThrows(StepException.class, () -> program.step(raw));
+        assertEquals(StepException.Kind.PROGRAM_FAILED, failure.kind());
+        var rejection = assertInstanceOf(Rejected.class, step(program, start.state(), wrong, 10));
+        assertFalse(rejection.consumesInput());
+        assertTrue(rejection.diagnostic().startsWith("PROGRAM_FAILED"));
+        assertArrayEquals(original, start.state().toByteArray());
+
+        var fixed = apply(StepProgram.load(module), StepState.parseFrom(original), valid, 10);
+        assertEquals(10, fixed.state().getOperations(2).getCreatedAt());
+        assertEquals(number(700), echo(fixed.commands().getFirst()).value());
+        var next = echo(start.commands().get(1));
+        assertEquals(next.operationId(), fixed.state().getCheckpoint().getAwaitedHandleId());
+        assertTrue(apply(program, fixed.state(), next, 11).commands().isEmpty());
+    }
+
+    @Test
+    void deferredStartAndBlockerUpdatesPreserveTheNamedEntry() throws IOException {
+        var module = StepProgram.compileModule("shop", "fn load(x: Int): Int = x;", "shop.load");
+        var program = StepProgram.load(module);
+        var start = new Start("shop-1", List.of(number(17)), List.of("InvalidPolicy", "ResourceLimit"), true);
+        var saved = apply(program, null, start, 3);
+        assertTrue(saved.commands().isEmpty());
+        var state = StepState.parseFrom(saved.state().toByteArray());
+        assertEquals(start.arguments(), state.getStart().getArgumentsList());
+        assertEquals(start.executionId(), state.getExecutionId());
+        assertEquals(program.id(), state.getModuleId());
+        assertEquals(3, state.getCreatedAt());
+        var update = new SetBlockers(List.of("ResourceLimit"));
+        var blocked = apply(StepProgram.load(module), state, update, 5);
+        assertEquals(update.blockers(), blocked.state().getBlockersList());
+        assertTrue(blocked.commands().isEmpty());
+        assertEquals(blocked, apply(program, blocked.state(), new Resume(), 6));
+        assertTrue(apply(program, blocked.state(), new Cancel(), 7).state().hasCanceled());
+
+        var deferred = apply(program, null, new Start("shop-2", start.arguments(), List.of(), true), 8);
+        assertTrue(deferred.state().hasStart());
+        assertEquals(number(17), apply(program, deferred.state(), new Resume(), 9).state().getResult());
+    }
+
+    @Test
+    void neverPublishWorkWithdrawnDuringTheCreatingStep() throws IOException {
+        var failed = StepProgram.load(StepProgram.compile("""
+                fn fail() { return none!; }
+                dispatch("notify", 1);
+                fail();
+                """));
+        var result = apply(failed, null, START, 0);
+        assertTrue(result.state().getOperations(0).getCancellationRequested());
+        assertEquals(List.of(), result.commands());
+        var completed = StepProgram.load(StepProgram.compile("dispatch(\"notify\", 1); 7;"));
+        var success = apply(completed, null, START, 0);
+        assertEquals(number(7), success.state().getResult());
+        assertEquals(1, success.commands().size());
+        assertEquals(number(1), echo(success.commands().getFirst()).value());
+    }
+
+    @Test
+    void cancellationIsProjectedOnceAndLateEvidenceLeavesTheOwnerClosed() throws IOException {
+        var program = StepProgram.load(StepProgram.compile(Files.readString(QUEUED)));
+        var start = apply(program, null, START, 0);
+        var canceled = apply(program, start.state(), new Cancel(), 1);
+        assertEquals(start.commands().stream().map(c -> new RequestCancellation(c.operationId())).toList(),
+                canceled.commands());
+        assertTrue(apply(program, canceled.state(), new Cancel(), 2).commands().isEmpty());
+        var late = apply(program, canceled.state(), echo(start.commands().getFirst()), 3);
+        assertTrue(late.state().hasCanceled());
+        assertTrue(late.commands().isEmpty());
+        assertFalse(late.state().getOperations(0).getReplyDigest().isEmpty());
+    }
+
+    @Test
+    void compiledEventsNeverSilentlyDiscardUnsupportedData() throws IOException {
+        var program = StepProgram.load(StepProgram.compile("await pending();"));
+        var saved = apply(program, null, START, 0).state();
+        for (var unsupported : List.<Event>of(new TimerFired("op", 1), new SignalAccepted("id", "Ok", number(1)),
+                new SignalMatched("op", "id"), new Confirmed("op", "a", number(1), "receipt"),
+                new Invalidated("op", "a", "proof", true, true), new Withdrawn("op", "a"))) {
+            assertFalse(supports(unsupported));
+            assertInstanceOf(Rejected.class, step(program, saved, unsupported, 1));
+        }
+
+        var unknown = UnknownFieldSet.newBuilder().mergeVarintField(50, 1).build();
+        var resume = request(saved, new Resume(), 1);
+        for (var malformed : List.of(StepRequest.getDefaultInstance(), resume.toBuilder().clearState().build(),
+                resume.toBuilder().setStart("second").build(), resume.toBuilder().setDeferStart(true).build(),
+                resume.toBuilder().addArguments(number(1)).build(), resume.toBuilder().addBlockers("InvalidPolicy").build(),
+                resume.toBuilder().setUnknownFields(unknown).build(),
+                resume.toBuilder().setResume(Continue.newBuilder().setUnknownFields(unknown)).build())) {
+            assertEquals(StepException.Kind.INVALID_REQUEST,
+                    assertThrows(StepException.class, () -> event(malformed)).kind());
+        }
+    }
+}

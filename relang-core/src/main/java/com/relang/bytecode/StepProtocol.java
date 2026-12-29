@@ -1,0 +1,100 @@
+package com.relang.bytecode;
+
+import com.relang.execution.ExecutionProtocol.*;
+import com.relang.proto.StepProtos;
+import com.relang.proto.StepProtos.Continue;
+import com.relang.proto.StepProtos.StepRequest;
+import com.relang.proto.StepProtos.StepState;
+
+import java.util.ArrayList;
+
+import static com.relang.bytecode.StepException.Kind.INVALID_REQUEST;
+
+/** Logical events over the compiled step API. Entry selection is pinned by the loaded module. */
+public final class StepProtocol {
+    private StepProtocol() {}
+
+    public static boolean supports(Event event) {
+        return event instanceof Start || event instanceof Resume || event instanceof SetBlockers
+                || event instanceof Cancel || event instanceof Completion;
+    }
+
+    /** Project a parsed request without dropping unknown fields or silently accepting misplaced start data.
+     * Raw byte streams still go through StepProgram.step(byte[]) to detect repeated oneof fields. */
+    public static Event event(StepRequest request) {
+        Event event = switch (request.getEventCase()) {
+            case START -> new Start(request.getStart(), request.getArgumentsList(), request.getBlockersList(),
+                    request.getDeferStart());
+            case RESUME -> new Resume();
+            case CANCEL -> new Cancel();
+            case SET_BLOCKERS -> new SetBlockers(request.getSetBlockers().getBlockersList());
+            case COMPLETION -> {
+                var reply = request.getCompletion();
+                StepProgram.validateCompletion(reply);
+                yield new Completion(reply.getOperationId(), reply.getValue());
+            }
+            case EVENT_NOT_SET -> throw new StepException(INVALID_REQUEST, "Missing step event");
+        };
+        var previous = request.hasState() ? request.getState() : null;
+        if (!request(previous, event, request.getNowMillis()).equals(request)) {
+            throw new StepException(INVALID_REQUEST, "Unsupported step request fields");
+        }
+        return event;
+    }
+
+    /** Pass null only for a new root. StepProgram performs module, state and value checks before evaluation. */
+    public static StepRequest request(StepState previous, Event event, long nowMillis) {
+        if ((previous == null) != (event instanceof Start)) {
+            throw new StepException(INVALID_REQUEST, "Expected a start without state or an event with state");
+        }
+        var request = StepRequest.newBuilder().setNowMillis(nowMillis);
+        if (previous != null) request.setState(previous);
+        switch (event) {
+            case Start start -> request.setStart(start.executionId()).addAllArguments(start.arguments())
+                    .addAllBlockers(start.blockers()).setDeferStart(start.deferred());
+            case Resume ignored -> request.setResume(Continue.getDefaultInstance());
+            case Cancel ignored -> request.setCancel(Continue.getDefaultInstance());
+            case SetBlockers update -> request.setSetBlockers(
+                    StepProtos.SetBlockers.newBuilder().addAllBlockers(update.blockers()));
+            case Completion reply -> request.setCompletion(StepProtos.Completion.newBuilder()
+                    .setOperationId(reply.operationId()).setValue(reply.value()));
+            default -> throw new StepException(INVALID_REQUEST, "Unsupported compiled event");
+        }
+        return request.build();
+    }
+
+    /** The runner retains the envelope. The existing wire request carries just its observation time. */
+    public static Result<StepState> step(StepProgram program, StepState previous, Envelope input) {
+        if (previous != null && !previous.getExecutionId().equals(input.executionId())) {
+            return new Rejected<>("Event belongs to another execution");
+        }
+        return step(program, previous, input.event(), input.timestamp());
+    }
+
+    /** Raw completions carry no verified receipt. On rejection the host retains the event and previous state. */
+    public static Result<StepState> step(StepProgram program, StepState previous, Event event, long nowMillis) {
+        try {
+            var response = program.step(request(previous, event, nowMillis));
+            var commands = new ArrayList<Command>();
+            // The raw response lists even work withdrawn by a same-step failure.
+            // Compare the append-only table so only previously live work needs cancellation.
+            var next = response.getState();
+            int existing = previous == null ? 0 : previous.getOperationsCount();
+            for (int i = 0; i < next.getOperationsCount(); i++) {
+                var operation = next.getOperations(i);
+                var dispatch = operation.getCommand();
+                if (i < existing) {
+                    if (operation.getCancellationRequested() && !previous.getOperations(i).getCancellationRequested()) {
+                        commands.add(new RequestCancellation(dispatch.getOperationId()));
+                    }
+                } else if (!operation.getCancellationRequested()) {
+                    commands.add(new Dispatch(dispatch.getOperationId(), dispatch.getAction(),
+                            dispatch.getArgument(), new External()));
+                }
+            }
+            return new Applied<>(next, commands);
+        } catch (StepException rejected) {
+            return new Rejected<>(rejected.kind() + ": " + rejected.getMessage());
+        }
+    }
+}

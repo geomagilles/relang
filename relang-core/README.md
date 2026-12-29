@@ -110,6 +110,88 @@ node relang-core/src/test/js/inspect.mjs
 
 ## Event-driven execution
 
+The JVM [ExecutionProtocol](src/main/java/com/relang/execution/ExecutionProtocol.java)
+names one event, the resulting snapshot and newly issued commands.
+[StepProtocol](src/main/java/com/relang/bytecode/StepProtocol.java) adapts a compiled program.
+[ManagedProtocol](src/main/java/com/relang/nodes/ManagedProtocol.java) projects committed
+worker transitions. The existing worker and step entry points still drive execution.
+
+| Input or output | Compiled adapter | Managed worker |
+| --- | --- | --- |
+| Start | StepRequest.start and positional LocalValue arguments. Module digest pins the entry. | SnapshotHeader carries entry, checked argument text, execution ID, creation time and binding. |
+| Resume, Cancel, SetBlockers | One request event with prior StepState. | Resume, cancel, suspend and revalidatePolicy calls. ResourceLimit remains sticky. |
+| Completion | Operation ID and value with StepRequest.now_millis. Journal.inbox saves each reply's clock and order. | Local resolution only. |
+| Confirmed, Invalidated, Withdrawn | Unsupported. The journal tracks publication, writer and revision outside the guest state. | OperationProto records attempts and evidence. Withdrawn removes the last unsent attempt and can enable a continuation. |
+| TimerFired, SignalAccepted, SignalMatched | Unsupported. | Saved deadline, FIFO signal IDs and consumed_by. Acceptance and matching are separate events. |
+| Dispatch | StepResponse.commands contains new work. StepState.operations retains history. The external host owns policy. | Requests carry the saved binding, deadline and attempt budget. |
+| Registration, release and cancellation | Cancellation flags in the operation table. No timer or receive support. | Ordered handle changes identify new registrations and withdrawals. |
+
+Project only eligible new commands. An intent created and canceled in one
+step stays in the operation history without a logical dispatch. The raw
+StepResponse still lists created commands. Check their cancellation flags
+before publication.
+
+Commit an Applied batch together. Keep a Rejected reply available for correction.
+A verified verdict or sender proof of non-invocation can yield
+EvidenceCommitted after guest failure. For Withdrawn, save the attempt
+removal without storing a verdict. Reject a repeated withdrawal as stale
+because its identity is gone. Report the guest error after saving the change
+and any sibling releases or cancellation requests. The existing worker rejects a repeated confirmation as stale, even
+when identical. The adapter models the unchanged duplicate as a logical no-op.
+061 leaves that worker API discrepancy for 062. A Blocked result distinguishes a retained
+event from a consumed Start whose saved record can be resumed. The resource
+breach traces model a future policy decision without enforcing numeric limits. Only blocker names persist in
+the current schemas. Describe regenerates generic text. Persisting a specific
+diagnostic needs a reviewed allocation before 013.
+
+### Event time and delivery identities
+
+The logical `Envelope` binds execution ID, event ID, first emission time in
+UTC milliseconds and the typed input. `StepProtocol.step` passes that timestamp
+as `now_millis`. Reuse it for the same event, even after restart or correction.
+Set `self.createdAt` to the first emission time of Start, including for a
+deferred root. A request received at 13:30 and emitted at 14:00 creates
+the root at 14:00. Later events preserve that value.
+A relative timer uses checked addition to the emission time. An absolute
+deadline stays fixed. TimerFired carries the observed firing time separately.
+
+Call `ExecutionProtocol.commands(envelope, result)` on the complete logical
+result before routing. Each command keeps its zero-based position in the batch
+for that execution and event. Its operation ID identifies the target through
+retries and cancellation. A new cancellation has its own command key.
+
+The runner reserves each execution ID permanently within its namespace.
+Event IDs span all producers and event kinds within an execution. Persist
+the identity and first emission time before evaluation. Keep the namespace
+on failover and include it in provider keys when local IDs can overlap.
+The [runner identity fixtures](src/test/java/com/relang/execution/RunnerIdentityTest.java)
+model these requirements in memory.
+
+Use the envelope overloads of `ManagedProtocol.project` and
+`ManagedProtocol.guestError` to check execution ownership. Projection rejects a
+root created at a different time from Start emission and new handles
+created at a different time from their event.
+The adapter checks observable snapshot data after the worker call. It cannot
+recover an omitted event timestamp or verify every guest clock read.
+
+| Boundary | Current representation and limit |
+| --- | --- |
+| Step | StepState.created_at holds creation time. The request has one clock. The reference Journal reuses the accepted reply clock for retry and correctNext. It lacks a distinct first-emission timestamp, general source IDs and per-command keys. |
+| Worker | SnapshotHeader holds creation and capture times. OperationProto carries absolute deadlines. The observed firing time is in the timer result or timeout metadata. The worker samples the supplied clock during execution. There is no durable general event envelope yet. |
+| Recovery | Logical fixtures model source deduplication and keyed publication. Neither existing codec retains general input consumption records, original command keys or consumer receipts. See the [063 journal amendment](../development/decisions/008-unified-execution.md#managed-journal-amendment-for-063). |
+
+Core detects intermediate resource and deadline errors. The encoder detects
+size exhaustion. The runner must record ResourceLimit for exhaustion and
+InvalidPolicy for invalid deployment settings, and revalidate each independently.
+Unknown provider outcomes require runner reconciliation. Core preserves winners
+while guest execution is blocked. Budget and deployment enforcement beyond
+current support are modeled in fixtures.
+
+The [queued examples](../conformance/events/queued/scenario.json) issue 7 and 5.
+Only the reply to 7 issues 700. Both reply orders finish with 705. See
+[the protocol tests](src/test/java/com/relang/execution/ExecutionProtocolTest.java)
+and [RFC 008](../development/decisions/008-unified-execution.md).
+
 For one event per process, run
 `relang-core --step request.pb conformance/events/queued/program.re > response.pb`
 from the repository root with a binary `StepRequest`. An accepted transition
@@ -183,7 +265,7 @@ The [tests](src/test/java/com/relang/bytecode/StepProgramTest.java) show both re
 - Each step runs until an unresolved await, an explicit `checkpoint` or completion. Send `resume` for a checkpoint without an awaited ID. Supply the host clock in milliseconds for `now()` and handle creation.
 - A dispatch creates its command immediately. A step can return commands alongside a final result. `pending()` dispatches the action `pending` with a unit argument. `resolved(value)` stays local.
 - Arguments, replies and terminal results use [LocalValue](src/main/proto/resumable_state.proto). Use products or records for structured data and `failure_message` for an action failure. These values must contain no awaitable references. The step compiler rejects a program whose result or action argument has an awaitable type. A final declaration such as `let h = dispatch("load", 1)` yields `unit` and retains the command. Ending with a separate read of `h` would expose the handle as the result and fail compilation.
-- Persist the entire `StepState` and enqueue new commands in one transaction, for example with an outbox. Serialize updates per execution or retry a failed compare-and-set against the latest state. Run workers only after commit. Use operation IDs as idempotency keys.
+- Persist the entire `StepState` and enqueue new commands in one transaction, for example with an outbox. Serialize updates per execution or retry a failed compare-and-set against the latest state. Run workers only after commit. The raw step API exposes operation IDs for dispatch retries. Hosts using the [logical protocol](#event-time-and-delivery-identities) retain the original command key for each send and correlate replies by operation ID.
 - Retrying an identical request reproduces its commands. The ordered operation table keeps pending arguments, creation ordinals and timestamps. On resolution it replaces the argument with its digest and records the reply digest and resolution order. The host retains any unacknowledged command in its outbox. Command history counts toward the state size limit. An identical completion has no effect. Foreign IDs and conflicting replies are rejected. A late reply for pending work can update its evidence after closure without changing the terminal result.
 - A rejected step throws [StepException](src/main/java/com/relang/bytecode/StepException.java) and returns no new state, so the previous state stays usable. `PROGRAM_FAILED` means the guest program raised an error and the same request fails again. The other kinds describe a request the host can correct.
 - A `StepState` is limited to 16 MiB and a `StepRequest` to 32 MiB, so an accepted state always has room for a reply of nearly 16 MiB. Live positions reserve space for both host blockers. A step whose next state would exceed the limit fails with `TOO_LARGE`. A smaller reply or failure may help if the payload caused the overflow. If retained operation metadata alone exhausts the limit, no smaller reply can recover the execution. Bound the number of operations per run.
