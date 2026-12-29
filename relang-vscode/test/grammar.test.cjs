@@ -139,7 +139,14 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect('1_2.3_4e-5_6', '1_2.3_4e-5_6', 'constant.numeric.float');
     expect('42e0', '42e0', 'constant.numeric.float');
     expect('1..2', '..', 'keyword.operator.range');
+    const casts = fs.readFileSync(path.join(shared, 'test/casts.re'), 'utf8').trim();
+    expect(casts, 'as?', 'keyword.operator.cast');
+    expect(casts, 'as', 'keyword.operator.cast');
     expect('42as Float', 'as', 'keyword.operator.cast');
+    expect('42.0as?Int', 'as?', 'keyword.operator.cast');
+    expect('let aside = 3', 'aside', 'variable.other');
+    expect('"as?"', 'as?', 'string.quoted.double');
+    expect('// as?', '// as?', 'comment.line.double-slash');
     expect('1 as! Float', 'as!', 'invalid.illegal.cast');
     expect('let alias = 0', 'alias', 'variable.other');
     expect('let assert = 0', 'assert', 'variable.other');

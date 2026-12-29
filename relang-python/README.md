@@ -90,7 +90,9 @@ Inspect `response.position` before using the returned state.
 - `panic` provides a stable `response.panic.panic_id`, code, module and half-open
   UTF-16 source span. If the terminal snapshot exceeds the limit, `state` is None.
   Commit the terminal record and settlements, fence the prior checkpoint and
-  stop dispatching.
+  stop dispatching. For example, `1.5 as Int` returns a terminal
+  `INVALID_NUMERIC_CAST` panic. With `1.5 as? Int`, execution completes
+  successfully and `response.result` is Python `None`.
 - `resource_limit`, `invalid_policy`, `event_refused` and `invalid_reply` each
   expose a field of the same name and return no new state. Preserve any prior
   checkpoint. Follow the diagnostic disposition or refusal reason. The SDK

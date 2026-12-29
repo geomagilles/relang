@@ -80,8 +80,7 @@ class ScalarTypeTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "true as Float", "42.0 as Float", "none as Float", "42 as Int", "42 as Float?",
-            "let n: Int? = 2; n as Float",
+            "42.0 as Float", "42 as Int",
             "type Box { n: Int } Box { n: await request(\"echo\", 0, 1, 1h) }.n as Float",
             "let n: Int = await request(\"echo\", 0, 1, 1h); n as Float",
             "var n = 1; n = await request(\"echo\", 0, 1, 1h); n as Float",
@@ -89,7 +88,18 @@ class ScalarTypeTest {
             "fn f(n: Int = await request(\"echo\", 0, 1, 1h)) = n as Float; f()",
             "fn f(n: Int) = n as Float; fn g(m: Int) = f(m); g(await request(\"echo\", 0, 1, 1h))"
     })
-    void rejectsUnsupportedOrUnverifiedConversions(String code) {
+    void acceptsCastsAtRuntimeCheckedBoundaries(String code) {
+        check(code);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "true as Float", "none as Float", "42 as Float?", "none as? Int",
+            "let n: Int? = 2; n as Float",
+            "let n = await request(\"echo\", 0, 1, 1h); n as Float",
+            "let n = await request(\"echo\", 0, 1, 1h); n as? Int"
+    })
+    void rejectsUnsupportedOrUnknownConversions(String code) {
         var error = assertThrows(ReLangTypeCheckException.class, () -> check(code)).getErrors().getFirst();
         assertEquals("RL2022", error.code(), error::message);
     }
@@ -205,7 +215,7 @@ class ScalarTypeTest {
 
     @Test
     void includesWhitespaceInOperandRange() {
-        var error = assertThrows(ReLangTypeCheckException.class, () -> check("(1.0 + 2.0) as Float"));
+        var error = assertThrows(ReLangTypeCheckException.class, () -> check("(1.0 < 2.0) as Float"));
         assertEquals(new SourceRange(1, 0, 1, 11), error.getDiagnostics().getFirst().primaryRange());
     }
 }

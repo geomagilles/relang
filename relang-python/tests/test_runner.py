@@ -521,6 +521,28 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(closed.result, 1 << 64)
             self.assertIs(type(closed.result), int)
 
+    async def test_numeric_cast_panic_survives_restart_at_operator(self):
+        prefix = 'let label = "😀"; await timer(0ms); 1.5 '
+        source = prefix + "as Int;"
+        start = len(prefix.encode("utf-16-le")) // 2
+        async with Runner(source, self.path, "v1") as runner:
+            waiting = await runner.start()
+            closed = await runner.wake(waiting)
+            self.assertEqual(closed.lifecycle, "PANICKED")
+            self.assertEqual(closed.panic.code, "INVALID_NUMERIC_CAST")
+            self.assertEqual((closed.panic.start_utf16, closed.panic.end_utf16), (start, start + 2))
+            self.assertFalse(closed.requests)
+        async with Runner(source, self.path, "v1") as runner:
+            self.assertEqual(await runner.status(), closed)
+
+    async def test_exact_and_optional_casts_are_successful_results(self):
+        async with Runner("(1e30 as Int & 1.5 as? Int);", self.path, "v1") as runner:
+            closed = await runner.start()
+            self.assertEqual(closed.lifecycle, "COMPLETED")
+            self.assertIsNone(closed.panic)
+            self.assertEqual(closed.result, (1000000000000000019884624838656, None))
+            self.assertIs(type(closed.result[0]), int)
+
     async def test_panic_after_timer_is_terminal_on_reopen(self):
         source = "await timer(0ms); let n = 0; 1 / n;"
         async with Runner(source, self.path, "v1") as runner:

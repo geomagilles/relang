@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 2026-12-29 — 023 Strict and optional numeric casts
+
+- Convert a finite integral Float to the exact stored integer with `as Int`. Use `as? Int` for absence on fractional or nonfinite inputs. A resource limit still blocks execution.
+- Identity casts preserve the value. `as Float` rounds large integers. Casts accept typed replies after validation. Group the cast before using a postfix operation.
+- Invalid strict conversions persist `INVALID_NUMERIC_CAST` with the operator location. See [RFC 010](decisions/010-panic-record.md#numeric-casts-in-023) and [verification](versions/023-numeric-casts/verification.md). No format or ABI bump.
+
 ### 2026-12-29 — 015 Aliases, unions and ordered products
 
 - Name a type with `type Row = Int & Int`. Use `None` for the type of `none`. Unions remove duplicate alternatives and preserve distinct numeric tags.

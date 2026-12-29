@@ -36,3 +36,18 @@ Test each API against incorrect versions and mismatched builds. Exercise lost wr
 A catchable Failure would change language control flow. A process-local exception loses identity on restart. A separate unfenced log permits disagreement with the committed outcome.
 
 Test strict division, remainder and time bounds, unexecuted branches, inline calls and post-wait failures. Check JSON, protobuf, step, managed JVM, native and Python results, both queued orders and late evidence. Force exit before and after the terminal commit, including a full S, blocked first step, uncertain send and competing cancellation. Verify one immutable outcome, identical ID, accurate operator location and zero new dispatches. Test missing and incompatible versions in both directions and malformed terminal combinations before effects. Validate current build, reject mismatches and roll back matching stores and binaries together. No automatic migration or panic repair.
+
+## Numeric casts in 023
+
+2026-12-29 · Accepted by delegation after [023 recovery checks](../versions/023-numeric-casts/verification.md).
+Under [§4.7 at 3195b86](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions),
+extend the initial code set with `INVALID_NUMERIC_CAST` for a reached strict conversion
+from a fractional or nonfinite Float to Int. Record the two UTF-16 units of `as`.
+A generic fault would incorrectly allow retry. Optional conversion yields absence
+on these value failures. A magnitude limit remains a host diagnostic in either form.
+
+Use the current 015 formats and existing string fields. Validate the code in the worker,
+step API and SDK. Reject unknown codes and unsupported compiled operations.
+Qualify both checkpoint codecs, the standalone and shared runtimes, reopening a terminal
+worker with the same panic ID and resuming a blocked optional conversion. Deploy and
+roll back matching binaries, SDK, artifacts and stores together under 004.

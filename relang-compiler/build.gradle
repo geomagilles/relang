@@ -70,6 +70,9 @@ tasks.register('compiledProgramTest', Test) {
     def pairs = rootProject.file('conformance/durability/ordered-pairs')
     inputs.dir(pairs)
     systemProperty 'relang.ordered-pairs', pairs
+    def casts = rootProject.file('conformance/durability/numeric-casts')
+    inputs.dir(casts)
+    systemProperty 'relang.numeric-casts', casts
 }
 
 graalvmNative {
@@ -158,6 +161,9 @@ tasks.register('nativeCompilerTest', Exec) {
         actual=$(./pairs)
         echo "$actual"
         test "$actual" = 'Result: nested/((1 & 2) & 3)/(1 & (2 & 3))/false/1/2/3/2/7'
+        "$1" "${11}" -o ./casts
+        actual=$(./casts)
+        test "$actual" = 'Result: 42/0/1000000000000000019884624838656/none/none/42.0'
         "$1" "$7" -o ./divide
         if ./divide 2>divide.log; then
             echo 'Unexpectedly divided by zero' >&2
@@ -191,5 +197,6 @@ tasks.register('nativeCompilerTest', Exec) {
             rootProject.file('conformance/diagnostics/divide-zero/program.re'),
             rootProject.file('conformance/diagnostics/type/program.re'),
             rootProject.file('conformance/primitives/safe-arithmetic/program.re'),
-            rootProject.file('conformance/types/ordered-pairs/program.re')
+            rootProject.file('conformance/types/ordered-pairs/program.re'),
+            rootProject.file('conformance/primitives/numeric-casts/program.re')
 }

@@ -8,7 +8,7 @@ import com.relang.proto.ResumableStateProtos.PanicRecord;
 
 /** Non-catchable guest termination. Only the code and checked source span cross the host boundary. */
 public final class GuestPanic extends ReLangTypeError {
-    public enum Code { INTEGER_ZERO_DIVISOR, TIME_ZERO_DIVISOR, TIME_OVERFLOW, INVALID_REQUEST, NONFINITE_JSON }
+    public enum Code { INTEGER_ZERO_DIVISOR, TIME_ZERO_DIVISOR, TIME_OVERFLOW, INVALID_REQUEST, NONFINITE_JSON, INVALID_NUMERIC_CAST }
 
     private final Code code;
     private final SourceSection section;
@@ -35,6 +35,7 @@ public final class GuestPanic extends ReLangTypeError {
             case TIME_ZERO_DIVISOR -> "Duration division requires a nonzero divisor.";
             case TIME_OVERFLOW -> "Time result is outside the signed 64-bit millisecond range.";
             case INVALID_REQUEST -> "Invalid request policy. Use a nonblank name, 1 to 2147483647 attempts and a positive timeout.";
+            case INVALID_NUMERIC_CAST -> "Cannot convert Float to Int. The Float must be finite and integral.";
             case NONFINITE_JSON -> "Cannot insert a nonfinite Float into Json.";
             case INTEGER_ZERO_DIVISOR -> throw new IllegalArgumentException("Expected an integer operator");
         };

@@ -12,6 +12,7 @@ import org.antlr.v4.runtime.Token;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /** Shared literal decoding. Interpolations retain their checked expression trees. */
 public final class Literals {
@@ -121,10 +122,34 @@ public final class Literals {
 
     static List<Part> string(ReLangParser.ExprStringContext ctx, ModuleLinker.Unit unit) {
         var position = new StringPosition(ctx.start);
+        var segments = new ArrayList<Part>();
+        scan(position, segments::add, (text, start, braced) ->
+                segments.add(new Embedded(interpolation(position, text, start, braced, unit))));
+        return List.copyOf(segments);
+    }
+
+    /** Source offsets are in code points, as in the outer lexer. No module linking is needed. */
+    public record Interpolation(String text, int start) {}
+
+    public static List<Interpolation> bracedInterpolations(Token token) {
+        var position = new StringPosition(token);
+        var expressions = new ArrayList<Interpolation>();
+        scan(position, ignored -> {}, (text, start, braced) -> {
+            if (braced) {
+                position.advanceTo(start);
+                expressions.add(new Interpolation(text, token.getStartIndex() + position.points));
+            }
+        });
+        return expressions;
+    }
+
+    private interface ExpressionSink {
+        void accept(String text, int start, boolean braced);
+    }
+
+    private static void scan(StringPosition position, Consumer<Text> literal, ExpressionSink expression) {
         var raw = position.raw;
         var inner = raw.substring(1, raw.length() - 1);
-        // Parse interpolation segments
-        var segments = new ArrayList<Part>();
         var sb = new StringBuilder();
         int i = 0;
         while (i < inner.length()) {
@@ -142,7 +167,7 @@ public final class Literals {
                 }
             } else if (c == '$') {
                 if (!sb.isEmpty()) {
-                    segments.add(new Text(sb.toString()));
+                    literal.accept(new Text(sb.toString()));
                     sb.setLength(0);
                 }
                 var start = i + 1;
@@ -172,7 +197,7 @@ public final class Literals {
                     while (end < inner.length() && identifierPart(inner.charAt(end))) end++;
                     i = end;
                 }
-                segments.add(new Embedded(interpolation(position, inner.substring(start, end), start + 1, braced, unit)));
+                expression.accept(inner.substring(start, end), start + 1, braced);
             } else {
                 sb.append(c);
                 i++;
@@ -180,10 +205,8 @@ public final class Literals {
         }
         // Flush remaining text
         if (!sb.isEmpty()) {
-            segments.add(new Text(sb.toString()));
+            literal.accept(new Text(sb.toString()));
         }
-
-        return List.copyOf(segments);
     }
 
     private static boolean identifierStart(char c) {

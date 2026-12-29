@@ -106,6 +106,17 @@ class ReLangEditorTest : BasePlatformTestCase() {
         }
     }
 
+    fun testNumericCastScopes() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/casts.re").readText().trim()
+        myFixture.configureByText("casts.re", source)
+        assertScope(source.indexOf("as?"), "as?", "keyword.operator.cast")
+        assertScope(source.indexOf("as Whole"), "as", "keyword.operator.cast")
+        assertScope(source.indexOf("1e30"), "1e30", "constant.numeric.float")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+        myFixture.configureByText("removed.re", "42 as! Int")
+        assertScope(3, "as!", "invalid.illegal.cast")
+    }
+
     fun testScalarScopes() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/scalars.re").readText().trim()
         myFixture.configureByText("scalars.re", source)

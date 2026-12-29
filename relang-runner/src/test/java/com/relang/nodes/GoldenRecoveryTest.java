@@ -11,6 +11,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -228,8 +229,11 @@ class GoldenRecoveryTest {
                 let rounded = (if true { evaluations = evaluations + 1; original } else { 0 }) as Float;
                 let cursor = 9007199254740992.0;
                 let tiny = 4.9e-32_4;
+                let stored = 1e30;
+                let exact = stored as Int;
+                let absent = tiny as? Int;
                 await timer(0ms);
-                (original & rounded & cursor & tiny & (rounded > cursor) & evaluations)
+                (original & rounded & cursor & tiny & (rounded > cursor) & evaluations & stored & exact & absent)
                 """);
         return new DurableWorker(new CheckpointStore(dir.resolve("state"), format), source);
     }
@@ -244,6 +248,10 @@ class GoldenRecoveryTest {
         assertEquals(9_007_199_254_740_993L, locals.get("original"));
         assertEquals(9_007_199_254_740_992.0, locals.get("rounded"));
         assertEquals(Double.MIN_VALUE, locals.get("tiny"));
+        var exact = new WideInt(new BigInteger("1000000000000000019884624838656"));
+        assertEquals(1e30, locals.get("stored"));
+        assertEquals(exact, locals.get("exact"));
+        assertSame(ReLangNone.SINGLETON, locals.get("absent"));
         assertEquals(1L, locals.get("evaluations"));
         assertTrue(saved.getAwaitableTable().get(saved.getAwaitedHandleId()).isPending());
 
@@ -254,7 +262,8 @@ class GoldenRecoveryTest {
         assertTrue(done.getAwaitableTable().getAll().values().iterator().next().isResolved());
         var result = assertInstanceOf(ReLangProduct.class, done.terminalResult());
         assertEquals(ReLangProduct.fold(List.of(9_007_199_254_740_993L, 9_007_199_254_740_992.0,
-                9_007_199_254_740_992.0, Double.longBitsToDouble(1), false, 1L)), result);
+                9_007_199_254_740_992.0, Double.longBitsToDouble(1), false, 1L, 1e30, exact,
+                ReLangNone.SINGLETON)), result);
     }
 
     static class ScalarProcess {

@@ -14,14 +14,18 @@ final class TypeDiagnostics {
         // Utility class
     }
 
-    static Spec invalidCastOperand() {
-        return new Spec(DiagnosticCodes.TYPE_INVALID_CAST, "Conversion to Float requires a proven Int operand",
-                "Use an Int literal or a calculation with verified Int inputs.");
-    }
-
-    static Spec unsupportedCast(String target) {
-        return new Spec(DiagnosticCodes.TYPE_INVALID_CAST, "Unsupported conversion to " + target,
-                "Only conversion from Int to Float is supported.");
+    static Spec unsupportedCast(ReLangType operand, String operator, ReLangType target) {
+        String help;
+        if (operator.equals("as") && operand instanceof ReLangType.OptionalType optional
+                && (optional.inner().equals(target) || optional.inner().isNumeric() && target.isNumeric())) {
+            help = "Use `as?` to convert an optional operand.";
+        } else if (ReLangTypeChecker.hasUnknownValue(operand)) {
+            help = "Give the operand a checked type before converting it.";
+        } else {
+            help = "Use the same type or convert between Int and Float.";
+        }
+        return new Spec(DiagnosticCodes.TYPE_INVALID_CAST,
+                "Unsupported conversion: " + operand.displayName() + " " + operator + " " + target.displayName(), help);
     }
 
     static Spec literalOutOfRange(String type) {

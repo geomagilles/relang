@@ -1,1 +1,1 @@
-42 as Int
+42 as Bool

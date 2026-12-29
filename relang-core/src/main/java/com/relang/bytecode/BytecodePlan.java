@@ -39,7 +39,8 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
     record Constant(Slot target, Object value) implements Value {}
     record Copy(Slot target, Slot value) implements Value {}
     enum Operator {
-        IS_HANDLE, SIZE, TO_FLOAT, PARSE_INT, NEGATE, SAFE_NEGATE, NOT, STRING, CONDITION, AND, OR, GUARD,
+        IS_HANDLE, SIZE, TO_FLOAT, SAFE_TO_FLOAT, TO_INT, SAFE_TO_INT, PARSE_INT, NEGATE, SAFE_NEGATE,
+        NOT, STRING, CONDITION, AND, OR, GUARD,
         RANGE_START, RANGE_END, NO_MATCH, NO_GUARD, PRODUCT_LEFT, PRODUCT_RIGHT
     }
     record Unary(Slot target, Operator operator, Slot input, SourceSection location) implements Value {}

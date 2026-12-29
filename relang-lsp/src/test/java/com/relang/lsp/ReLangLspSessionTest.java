@@ -93,7 +93,7 @@ class ReLangLspSessionTest {
             change(13, Files.readString(Path.of("../conformance/diagnostics/byte-escape/program.re")));
             assertError(13, "RL1001", 0, 7);
             change(14, Files.readString(Path.of("../conformance/diagnostics/cast-target/program.re")));
-            assertError(14, "RL2022", 6, 3);
+            assertError(14, "RL2022", 6, 4);
             change(15, Files.readString(Path.of("../relang-textmate/test/scalars.re")));
             assertTrue(diagnostics(15).isEmpty());
 
@@ -226,6 +226,23 @@ class ReLangLspSessionTest {
                 assertEquals(entry.getValue(), leaf.getAsJsonObject("contents").get("value").getAsString());
             }
             assertTrue(hover(products.indexOf("(left")).isJsonNull());
+
+            change(58, "42 as?");
+            assertTrue(diagnostics(58).getFirst().get("code").getAsString().startsWith("RL1"));
+            change(59, prefix + "42 as! Int");
+            assertError(59, "RL1001", prefix.length() + 3, 3);
+            change(60, prefix + "1.5 as? Bool");
+            assertError(60, "RL2022", prefix.length() + 8, 4);
+            var casts = Files.readString(Path.of("../relang-textmate/test/casts.re")).strip();
+            change(61, casts);
+            assertTrue(diagnostics(61).isEmpty());
+            for (var entry : Map.of("measured", "Int?", "precise", "Int", "optional", "Int?", "fixed", "Int").entrySet()) {
+                var column = casts.indexOf(entry.getKey());
+                var result = hover(column).getAsJsonObject();
+                assertEquals(range(0, column, entry.getKey().length()), result.get("range"));
+                assertEquals("let " + entry.getKey() + ": " + entry.getValue(),
+                        result.getAsJsonObject("contents").get("value").getAsString());
+            }
 
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());

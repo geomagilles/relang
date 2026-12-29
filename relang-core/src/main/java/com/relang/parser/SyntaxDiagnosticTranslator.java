@@ -26,6 +26,10 @@ final class SyntaxDiagnosticTranslator {
         }
 
         var message = antlrMessage.trim();
+        if (message.equals(ReLangParser.UNGROUPED_CAST)) {
+            return new Result(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, message,
+                    "Group the cast first, for example (value as? Int)! or (record as Box).field.");
+        }
         if (message.equals(ReLangParser.UNGROUPED_PRODUCT)) {
             return new Result(DiagnosticCodes.SYNTAX_MISSING_TOKEN, message, "Write a product as (a & b).");
         }
