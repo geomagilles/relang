@@ -58,6 +58,12 @@ public final class Literals {
         return com.relang.nodes.WideInt.compact(new BigInteger(ctx.getText().replace("_", "")));
     }
 
+    /** A guarded negation is an operation on the positive literal, never part of its spelling. */
+    public static boolean hasStrictMinus(org.antlr.v4.runtime.ParserRuleContext literal) {
+        return literal.getParent() instanceof ReLangParser.ExprNegateContext negate
+                && "-".equals(negate.start.getText());
+    }
+
     public static long durationMillis(ReLangParser.ExprDurationContext ctx) {
         var text = ctx.DURATION().getText().replace("_", "");
         var end = 0;
@@ -68,7 +74,7 @@ public final class Literals {
         while (first < end - 1 && text.charAt(first) == '0') first++;
         if (end - first > 19) throw new ArithmeticException("Duration literal out of range");
         var magnitude = new BigInteger(text.substring(first, end));
-        var signed = ctx.getParent() instanceof ReLangParser.ExprNegateContext ? magnitude.negate() : magnitude;
+        var signed = hasStrictMinus(ctx) ? magnitude.negate() : magnitude;
         var scale = switch (text.substring(end)) {
             case "ms" -> 1;
             case "s" -> 1_000;

@@ -32,6 +32,7 @@ import java.util.function.BiConsumer;
 import static com.relang.bytecode.BytecodePlan.Operator.*;
 import static com.relang.parser.ReLangType.BoolType;
 import static com.relang.parser.ReLangType.IntType;
+import static com.relang.parser.ReLangTypeChecker.dynamicallyTyped;
 
 /** Lower checked syntax to ordered operations. Every yield has a complete list of live values. */
 final class BytecodeLowering {
@@ -210,18 +211,6 @@ final class BytecodeLowering {
         return !dynamicallyTyped(expected) && dynamicallyTyped(value.type());
     }
 
-    private static boolean dynamicallyTyped(ReLangType type) {
-        return switch (type) {
-            case ReLangType.UnknownType ignored -> true;
-            case ReLangType.OptionalType optional -> dynamicallyTyped(optional.inner());
-            case ReLangType.AwaitableType awaitable -> dynamicallyTyped(awaitable.inner());
-            case ReLangType.ListType list -> dynamicallyTyped(list.element());
-            case ReLangType.ProductType product -> product.components().stream().anyMatch(BytecodeLowering::dynamicallyTyped);
-            case ReLangType.UnionType union -> union.alternatives().stream().anyMatch(BytecodeLowering::dynamicallyTyped);
-            default -> false;
-        };
-    }
-
     private void emitCheck(Slot binding, Slot value, ParserRuleContext expr) {
         var descriptor = ModuleFile.encodeBindingType(binding.type(), declarationsByType);
         body.add(new Binary(binding, new BinaryOperator(BinaryKind.CHECK_BINDING, location(expr)),
@@ -324,7 +313,8 @@ final class BytecodeLowering {
     private Slot expression(ExprContext expr) {
         if (expr instanceof ExprParenContext paren) return expression(paren.expr());
         // The literal decoder already includes a directly applied minus in the range check.
-        if (expr instanceof ExprNegateContext n && n.expr() instanceof ExprDurationContext d) return expression(d);
+        if (expr instanceof ExprNegateContext n && n.start.getText().equals("-")
+                && n.expr() instanceof ExprDurationContext d) return expression(d);
         if (expr instanceof ExprIdContext name) {
             var constant = checked.constantReads().get(name);
             return constant == null ? variables.get(name.ID().getText()) : expression(constant);
@@ -342,7 +332,16 @@ final class BytecodeLowering {
             case ExprBytesContext b -> body.add(new Constant(result, new ReLangBytes(Literals.bytes(b))));
             case ExprStringContext s -> string(s, result);
             case ExprCastContext c -> body.add(new Unary(result, TO_FLOAT, expression(c.expr()), location(c)));
-            case ExprNegateContext n -> body.add(new Unary(result, NEGATE, expression(n.expr()), operatorLocation(n.start)));
+            case ExprIntParseContext p -> {
+                var argument = p.callArguments().callArg(0).getRuleContext(ExprContext.class, 0);
+                body.add(new Unary(result, PARSE_INT, expression(argument), location(p)));
+            }
+            case ExprNegateContext n -> {
+                var safe = n.start.getText().equals("-?");
+                var operand = expression(n.expr());
+                if (safe) operand = checkValue(type, operand, n.expr());
+                body.add(new Unary(result, safe ? SAFE_NEGATE : NEGATE, operand, operatorLocation(n.start)));
+            }
             case ExprNotContext n -> body.add(new Unary(result, NOT, expression(n.expr()), location(n)));
             case ExprBinaryContext b -> binary(result, b.op.getText(), b.left, b.right);
             case ExprProductContext p -> binary(result, "&", p.left, p.right);
@@ -473,7 +472,20 @@ final class BytecodeLowering {
         var first = retain(left);
         var second = expression(right);
         operands.removeLast();
-        var section = left.getParent() instanceof ExprBinaryContext binary && "+-*/%".contains(operator)
+        if (operator.endsWith("?")) {
+            // Validate dynamic replies only after both expressions run, before absence can mask a mismatch.
+            var leftType = checked.typeOf(left);
+            var rightType = checked.typeOf(right);
+            if (dynamicallyTyped(leftType) || dynamicallyTyped(rightType)) {
+                var guards = ReLangTypeChecker.safeOperands(operator, leftType, rightType);
+                if (guards != null) {
+                    first = checkValue(guards.left(), first, left);
+                    second = checkValue(guards.right(), second, right);
+                }
+            }
+        }
+        var section = left.getParent() instanceof ExprBinaryContext binary
+                && ("+-*/%".contains(operator) || operator.endsWith("?"))
                 ? operatorLocation(binary.op) : location(left.getParent());
         body.add(new Binary(result, new BinaryOperator(operator, section), first, second));
     }

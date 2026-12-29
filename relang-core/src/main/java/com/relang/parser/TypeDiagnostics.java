@@ -74,6 +74,14 @@ final class TypeDiagnostics {
         );
     }
 
+    static Spec invalidSafeNegation(ReLangType operand) {
+        return new Spec(
+                DiagnosticCodes.TYPE_INVALID_OPERATOR,
+                "Operator '-?' cannot infer a single negatable type from " + operand.displayName(),
+                "Use Int, Float, Duration or an optional of one of those types."
+        );
+    }
+
     static Spec invalidNotOperand(ReLangType operand) {
         return new Spec(
                 DiagnosticCodes.TYPE_INVALID_OPERATOR,

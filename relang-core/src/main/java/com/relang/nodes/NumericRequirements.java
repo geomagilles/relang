@@ -46,7 +46,7 @@ public record NumericRequirements(List<Literal> literals) {
     }
 
     private static Token first(ParserRuleContext node) {
-        return node.getParent() instanceof ReLangParser.ExprNegateContext ? node.getParent().start : node.start;
+        return Literals.hasStrictMinus(node) ? node.getParent().start : node.start;
     }
 
     private static NumericRequirements collect(CheckedSource checked, ModuleBundle bundle, long inputLimit) {

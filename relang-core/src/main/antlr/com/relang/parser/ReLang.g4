@@ -32,7 +32,13 @@ package com.relang.parser;
     }
 
     private boolean binarySign() {
-        return !"-".equals(_input.LT(1).getText()) || sameLine(-1, 1);
+        return !_input.LT(1).getText().startsWith("-") || sameLine(-1, 1);
+    }
+
+    // Keep Int and parse available as identifiers, including in namespace imports.
+    private boolean intParseCall() {
+        return "Int".equals(_input.LT(1).getText()) && "parse".equals(_input.LT(3).getText())
+                && sameLine(3, 4);
     }
 
     // A same-line if must supply a value. Do not recover it as a new statement after a bare return.
@@ -124,16 +130,16 @@ assignment
 expr
     : 'await' expr                                               # ExprAwait
     | 'not' expr                                                 # ExprNot
-    | '-' expr                                                   # ExprNegate
     | receiver=expr '.' method=ID '{' (item=ID '->')? predicate=expr '}'   # ExprTraversal
     | '[' (expr (',' expr)* ','?)? ']'                           # ExprList
     | expr {sameLine(2, 3)}? '.' ID '(' ')'                       # ExprHandleMethod
     | expr '!'                                                  # ExprPropagate
     | 'receive' '<' ID '>' '(' ')'                              # ExprReceive
     | expr '.' ID                                                # ExprFieldAccess
+    | ('-'|'-?') expr                                            # ExprNegate
     | expr 'as' typeRefAtom                                     # ExprCast
-    | left=expr op=('*'|'/'|'%') right=expr                     # ExprBinary
-    | left=expr {binarySign()}? op=('+'|'-') right=expr          # ExprBinary
+    | left=expr op=('*'|'/'|'%'|'*?'|'/?'|'%?') right=expr      # ExprBinary
+    | left=expr {binarySign()}? op=('+'|'-'|'+?'|'-?') right=expr # ExprBinary
     | left=expr op=('<'|'<='|'>'|'>='|'=='|'!=') right=expr     # ExprBinary
     | left=expr 'and' right=expr                                 # ExprAnd
     | left=expr 'or' right=expr                                  # ExprOr
@@ -141,6 +147,7 @@ expr
     | 'if' expr block 'else' block                               # ExprIfElse
     | 'match' expr '{' matchArm (',' matchArm)* ','? '}'         # ExprMatchSubject
     | 'match' '{' matchArm (',' matchArm)* ','? '}'              # ExprMatchSubjectless
+    | {intParseCall()}? ID '.' ID '(' callArguments? ')'         # ExprIntParse
     | {sameLine(1, 2)}? ID '(' callArguments? ')'                  # ExprCall
     | ID '{' fieldInit (',' fieldInit)* ','? '}'                 # ExprConstruct
     | ID                                                          # ExprId

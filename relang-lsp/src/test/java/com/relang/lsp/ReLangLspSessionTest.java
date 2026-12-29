@@ -189,6 +189,20 @@ class ReLangLspSessionTest {
             assertError(46, "RL2021", prefix.length(), "-9223372036854775809ms".length());
             change(47, prefix + "let d = -9223372036854775808ms; 18446744073709551616");
             assertTrue(diagnostics(47).isEmpty());
+            change(48, prefix + "Int.parse(");
+            assertTrue(diagnostics(48).getFirst().get("code").getAsString().startsWith("RL1"));
+            var mixed = "Int.parse(\"4\") +? 2.0";
+            change(49, prefix + mixed);
+            assertError(49, "RL2006", prefix.length(), mixed.length());
+            var arithmetic = Files.readString(Path.of("../relang-textmate/test/arithmetic.re")).strip();
+            change(50, prefix + "Int.parse(42)");
+            assertError(50, "RL2001", prefix.length() + "Int.parse(".length(), 2);
+            change(51, arithmetic);
+            assertTrue(diagnostics(51).isEmpty());
+            for (var binding : java.util.List.of("parsed", "total")) {
+                assertEquals("let " + binding + ": Int?", hover(arithmetic.indexOf(binding)).getAsJsonObject()
+                        .getAsJsonObject("contents").get("value").getAsString());
+            }
 
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());

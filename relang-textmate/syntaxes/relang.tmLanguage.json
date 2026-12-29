@@ -251,7 +251,7 @@
         },
         {
           "name": "keyword.operator.arithmetic.relang",
-          "match": "[+\\-*/%]"
+          "match": "[+\\-*/%][?]?"
         },
         {
           "name": "keyword.operator.product.relang",

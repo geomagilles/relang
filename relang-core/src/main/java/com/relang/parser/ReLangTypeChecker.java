@@ -1235,7 +1235,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         try {
             Literals.durationMillis(ctx);
         } catch (NumberFormatException | ArithmeticException e) {
-            var literal = ctx.getParent() instanceof ReLangParser.ExprNegateContext negative ? negative : ctx;
+            var literal = Literals.hasStrictMinus(ctx) ? ctx.getParent() : ctx;
             addError(literal, TypeDiagnostics.literalOutOfRange("Duration"));
         }
         return ReLangType.DurationType.INSTANCE;
@@ -1266,6 +1266,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     public ReLangType visitExprNegate(ReLangParser.ExprNegateContext ctx) {
         var operand = visit(ctx.expr());
         if (operand instanceof ReLangType.UnknownType) return ReLangType.UnknownType.INSTANCE;
+        if ("-?".equals(ctx.start.getText())) {
+            if (nonCompleting.contains(ctx.expr())) return ReLangType.UnknownType.INSTANCE;
+            var choices = NEGATABLE.stream().filter(base -> operand.isAssignableTo(optional(base))).toList();
+            if (choices.size() == 1) return optional(choices.getFirst());
+            if (!choices.isEmpty() && dynamicallyTyped(operand)) return ReLangType.UnknownType.INSTANCE;
+            addError(ctx, TypeDiagnostics.invalidSafeNegation(operand));
+            return ReLangType.UnknownType.INSTANCE;
+        }
         if (isNumericValue(operand) || operand instanceof ReLangType.DurationType) return operand;
         if (!nonCompleting.contains(ctx.expr())) addError(ctx, TypeDiagnostics.invalidNegationOperand(operand));
         return ReLangType.UnknownType.INSTANCE;
@@ -1292,14 +1300,15 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
         var rightType = visit(ctx.right);
 
-        if (nonCompleting.contains(ctx.right) || leftType instanceof ReLangType.UnknownType
-                || rightType instanceof ReLangType.UnknownType) {
+        if (nonCompleting.contains(ctx.right)) return ReLangType.UnknownType.INSTANCE;
+        var op = ctx.op.getText();
+        if (leftType instanceof ReLangType.UnknownType || rightType instanceof ReLangType.UnknownType) {
+            if (op.endsWith("?")) return checkArithmetic(op, leftType, rightType, ctx);
             return ReLangType.UnknownType.INSTANCE;
         }
 
-        var op = ctx.op.getText();
         return switch (op) {
-            case "+", "-", "*", "/" -> checkArithmetic(op, leftType, rightType, ctx);
+            case "+", "-", "*", "/", "+?", "-?", "*?", "/?", "%?" -> checkArithmetic(op, leftType, rightType, ctx);
             case "%" -> checkModulo(leftType, rightType, ctx);
             case "<", "<=", ">", ">=" -> checkOrdering(op, leftType, rightType, ctx);
             case "==", "!=" -> checkEquality(op, leftType, rightType, ctx);
@@ -1310,15 +1319,67 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         };
     }
 
+    public static boolean dynamicallyTyped(ReLangType type) {
+        return switch (type) {
+            case ReLangType.UnknownType ignored -> true;
+            case ReLangType.OptionalType optional -> dynamicallyTyped(optional.inner());
+            case ReLangType.AwaitableType awaitable -> dynamicallyTyped(awaitable.inner());
+            case ReLangType.ListType list -> dynamicallyTyped(list.element());
+            case ReLangType.ProductType product -> product.components().stream().anyMatch(ReLangTypeChecker::dynamicallyTyped);
+            case ReLangType.UnionType union -> union.alternatives().stream().anyMatch(ReLangTypeChecker::dynamicallyTyped);
+            default -> false;
+        };
+    }
+
+    private static final ReLangType INT = ReLangType.IntType.INSTANCE;
+    private static final ReLangType FLOAT = ReLangType.FloatType.INSTANCE;
+    private static final ReLangType DURATION = ReLangType.DurationType.INSTANCE;
+    private static final ReLangType TIMESTAMP = ReLangType.TimestampType.INSTANCE;
+    private static final List<ReLangType> NEGATABLE = List.of(INT, FLOAT, DURATION);
+
+    private record Arithmetic(String operators, ReLangType left, ReLangType right, ReLangType result) {}
+    private static final List<Arithmetic> ARITHMETIC = List.of(
+            new Arithmetic("+-*/%", INT, INT, INT),
+            new Arithmetic("+-*/", FLOAT, FLOAT, FLOAT),
+            new Arithmetic("+-", DURATION, DURATION, DURATION),
+            new Arithmetic("*/", DURATION, INT, DURATION),
+            new Arithmetic("+-", TIMESTAMP, DURATION, TIMESTAMP),
+            new Arithmetic("-", TIMESTAMP, TIMESTAMP, DURATION));
+
+    private static List<Arithmetic> arithmeticSignatures(String op, ReLangType left, ReLangType right) {
+        boolean safe = op.endsWith("?");
+        return ARITHMETIC.stream().filter(s -> s.operators().indexOf(op.charAt(0)) >= 0)
+                .filter(s -> safe ? left.isAssignableTo(optional(s.left())) && right.isAssignableTo(optional(s.right()))
+                        : left.equals(s.left()) && right.equals(s.right()))
+                .toList();
+    }
+
+    /** Project both guards from the same signatures used to infer the result. */
+    public record SafeOperands(ReLangType left, ReLangType right) {}
+
+    public static SafeOperands safeOperands(String operator, ReLangType left, ReLangType right) {
+        var signatures = arithmeticSignatures(operator, left, right);
+        if (signatures.isEmpty()) return null;
+        return new SafeOperands(optional(normalizedUnion(signatures.stream().map(Arithmetic::left).toList())),
+                optional(normalizedUnion(signatures.stream().map(Arithmetic::right).toList())));
+    }
+
     private ReLangType checkArithmetic(String op, ReLangType left, ReLangType right, ReLangParser.ExprBinaryContext ctx) {
-        if (left.isNumeric() && left.equals(right)) return left;
-        if (left instanceof ReLangType.DurationType) {
-            if (right instanceof ReLangType.DurationType && (op.equals("+") || op.equals("-"))) return left;
-            if (right instanceof ReLangType.IntType && (op.equals("*") || op.equals("/"))) return left;
+        boolean safe = op.endsWith("?");
+        var results = arithmeticSignatures(op, left, right).stream().map(Arithmetic::result).distinct().toList();
+        if (!safe && !results.isEmpty()) return results.getFirst();
+        if (results.size() == 1) return optional(results.getFirst());
+        if (!results.isEmpty()) {
+            if (dynamicallyTyped(left) || dynamicallyTyped(right)) return optional(normalizedUnion(List.copyOf(results)));
+            addError(ctx, TypeDiagnostics.invalidBinaryOperator(op, left, right,
+                    "Give an absent operand a concrete optional type to select a result type."));
+            return ReLangType.UnknownType.INSTANCE;
         }
-        if (left instanceof ReLangType.TimestampType) {
-            if (right instanceof ReLangType.DurationType && (op.equals("+") || op.equals("-"))) return left;
-            if (right instanceof ReLangType.TimestampType && op.equals("-")) return ReLangType.DurationType.INSTANCE;
+        if (safe) {
+            var help = op.equals("%?") ? "Use Int or Int? for each operand."
+                    : "Use the same numeric type for both operands, or a supported time operation. Either operand may be optional.";
+            addError(ctx, TypeDiagnostics.invalidBinaryOperator(op, left, right, help));
+            return ReLangType.UnknownType.INSTANCE;
         }
         if (op.equals("+") && left instanceof ReLangType.StringType && left.equals(right)) return left;
 
@@ -1681,6 +1742,46 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private record CallBinding(FunctionSignature signature, List<BoundArgument> arguments,
                                List<Integer> omittedDefaults, List<CallProblem> problems) {}
 
+    private static final FunctionSignature INT_PARSE = new FunctionSignature("Int.parse",
+            List.of(new ParamSignature("s", ReLangType.StringType.INSTANCE, null)), 1, optional(INT), null);
+
+    @Override
+    public ReLangType visitExprIntParse(ReLangParser.ExprIntParseContext ctx) {
+        visitArguments(ctx);
+        checkArguments(bindCall(ctx, INT_PARSE));
+        return INT_PARSE.returnType();
+    }
+
+    private void visitArguments(ReLangParser.ExprContext ctx) {
+        for (var argument : argumentExpressions(ctx)) {
+            if (nonCompleting.contains(ctx)) {
+                visitUnreachable(argument);
+            } else {
+                visit(argument);
+                if (nonCompleting.contains(argument)) nonCompleting.add(ctx);
+            }
+        }
+    }
+
+    private void checkArguments(CallBinding binding) {
+        var signature = binding.signature();
+        for (var problem : binding.problems()) addError(problem.source(), problem.diagnostic(), problem.notes());
+        for (var argument : binding.arguments()) {
+            var parameter = signature.params().get(argument.index());
+            var expression = argument.expression();
+            var actual = types.get(expression);
+            argumentIndices.put(argument.source(), argument.index());
+            intInputs.write(parameter.declarationRange(), expression);
+            if (!fitsCheckedSlot(expression, actual, parameter.type())) {
+                var label = argument.source() instanceof ReLangParser.CallArgNamedContext named
+                        ? "'" + named.ID().getText() + "'" : Integer.toString(argument.index() + 1);
+                addMismatch(expression, parameter.type(),
+                        (expected, observed) -> TypeDiagnostics.argumentTypeMismatch(signature.name(), label, expected, observed),
+                        declarationNote("Parameter declared here", parameter.declarationRange()));
+            }
+        }
+    }
+
     @Override
     public ReLangType visitExprCall(ReLangParser.ExprCallContext ctx) {
         var name = ctx.ID().getText();
@@ -1698,14 +1799,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             signature = functionSignatures.get(name);
         }
 
-        for (var argument : argumentExpressions(ctx)) {
-            if (nonCompleting.contains(ctx)) {
-                visitUnreachable(argument);
-            } else {
-                visit(argument);
-                if (nonCompleting.contains(argument)) nonCompleting.add(ctx);
-            }
-        }
+        visitArguments(ctx);
         var overloads = runtimeOverloads.get(name);
         var binding = overloads == null ? bindCall(ctx, signature) : selectOverload(ctx, overloads);
         if (binding == null) return ReLangType.UnknownType.INSTANCE;
@@ -1715,21 +1809,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var inferred = body != null && binding.problems().isEmpty()
                 ? resultWithDefaults(name, body, binding.omittedDefaults(), true) : body;
         var result = inferred == null ? signature.returnType() : inferred.type();
-        for (var problem : binding.problems()) addError(problem.source(), problem.diagnostic(), problem.notes());
-        for (var argument : binding.arguments()) {
-            var parameter = signature.params().get(argument.index());
-            var expression = argument.expression();
-            var actual = types.get(expression);
-            argumentIndices.put(argument.source(), argument.index());
-            intInputs.write(parameter.declarationRange(), expression);
-            if (!fitsCheckedSlot(expression, actual, parameter.type())) {
-                var label = argument.source() instanceof ReLangParser.CallArgNamedContext named
-                        ? "'" + named.ID().getText() + "'" : Integer.toString(argument.index() + 1);
-                addMismatch(expression, parameter.type(),
-                        (expected, observed) -> TypeDiagnostics.argumentTypeMismatch(name, label, expected, observed),
-                        declarationNote("Parameter declared here", parameter.declarationRange()));
-            }
-        }
+        checkArguments(binding);
         if (signature.declarationRange() != null && unresolvedBindings.contains(signature.declarationRange())) {
             markInvalid(ctx);
         }
@@ -1768,15 +1848,16 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return null;
     }
 
-    private static List<ReLangParser.CallArgContext> callArguments(ReLangParser.ExprCallContext ctx) {
-        return ctx.callArguments() == null ? List.of() : ctx.callArguments().callArg();
+    private static List<ReLangParser.CallArgContext> callArguments(ReLangParser.ExprContext ctx) {
+        var args = ctx.getRuleContext(ReLangParser.CallArgumentsContext.class, 0);
+        return args == null ? List.of() : args.callArg();
     }
 
-    private static List<ReLangParser.ExprContext> argumentExpressions(ReLangParser.ExprCallContext call) {
+    private static List<ReLangParser.ExprContext> argumentExpressions(ReLangParser.ExprContext call) {
         return callArguments(call).stream().map(arg -> arg.getRuleContext(ReLangParser.ExprContext.class, 0)).toList();
     }
 
-    private CallBinding bindCall(ReLangParser.ExprCallContext ctx, FunctionSignature signature) {
+    private CallBinding bindCall(ReLangParser.ExprContext ctx, FunctionSignature signature) {
         var problems = new ArrayList<CallProblem>();
         var arguments = new ArrayList<BoundArgument>();
         var supplied = callArguments(ctx);
@@ -2148,6 +2229,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (node instanceof ReLangParser.StatementBreakContext) return true;
         if (node instanceof ReLangParser.BlockContext block) return containsBreakInSequence(block.statement());
         if (node instanceof ReLangParser.ExprCallContext call) return containsBreakInSequence(argumentExpressions(call));
+        if (node instanceof ReLangParser.ExprIntParseContext parse) return containsBreakInSequence(argumentExpressions(parse));
         if (node instanceof ReLangParser.ExprAndContext and) {
             return !(withoutParens(and.left) instanceof ReLangParser.ExprFalseContext)
                     && containsBreakInSequence(List.of(and.left, and.right));

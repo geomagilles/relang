@@ -24,6 +24,46 @@ class ExecutionSemanticsTest {
     }
 
     @Test
+    void interpolatesSafeResultsAndStillExecutesTheRightOperandOnce() {
+        assertValue("18446744073709551616 / none / -3", """
+                let high = Int.parse("18446744073709551615");
+                "${high +? 1} / ${42 %? 0} / ${-? 3}";
+                """);
+        assertValue("none / 1", """
+                var calls = 0;
+                let missing = Int.parse("x") +? if true { calls = calls + 1; 42; } else { 0; };
+                "${missing} / ${calls}";
+                """);
+    }
+
+    @Test
+    void dynamicUnionUsesBothDeclaredOperandsToSelectGuards() {
+        var prefix = "let flag = true; let x = if flag { await request(\"echo\", %s, 1, 5s) } else { 1 }; ";
+        assertFailure(prefix.formatted("2ms") + "let bad: Int? = x *? 1; bad", "RL3001");
+        assertFailure(prefix.formatted("2.0") + "x +? none;", "RL3001");
+        assertFailure(prefix.formatted("2.0") + "none +? x;", "RL3001");
+    }
+
+    @Test
+    void safeNegationChecksDynamicOptionalAndUnionAfterResume() {
+        var prefix = "let h = request(\"echo\", 2.0, 1, 5s); await h; ";
+        assertFailure(prefix + "let bad: Int? = -?h.data(); bad", "RL3001");
+        assertFailure("let flag = true; let x = if flag { await request(\"echo\", 2.0, 1, 5s) } else { 1 }; "
+                + "let bad: Int? = -?x; bad", "RL3001");
+        try (var context = context()) {
+            evaluateWithEcho(context, Source.create("relang", prefix + "-?h.data() +? 1.0;"));
+        }
+    }
+
+    @Test
+    void safeOperatorsDoNotHideDynamicTypeErrors() {
+        assertFailure("-? (await request(\"echo\", \"bad\", 1, 5s));", "Unary '-?' requires Int, Float, Duration or none");
+        assertFailure("Int.parse(await request(\"echo\", 1, 1, 5s));", "RL3001");
+        assertFailure("Int.parse(\"x\") +? (await request(\"echo\", \"bad\", 1, 5s));", "RL3001");
+        assertFailure("(await request(\"echo\", 2.0, 1, 5s)) +? Int.parse(\"x\");", "RL3001");
+    }
+
+    @Test
     void optimizedGuardsPreserveLoopControlAndOperandOrder() {
         assertValue("42", """
                 var i = 0;

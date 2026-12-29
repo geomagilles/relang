@@ -48,6 +48,11 @@ For all other cases, `expected.json` describes one of these outcomes.
 Run `python3 -B -m unittest discover -s conformance` to test the diagnostic matcher.
 The adapters check displayed values. JVM unit tests also check types. The compiler builds a binary
 per source, so its focused tests reuse the nested case and cover additional standalone programs.
+The [safe arithmetic case](primitives/safe-arithmetic) checks wide integer parsing,
+integer remainder and guarded time arithmetic. Its [restart case](durability/safe-arithmetic)
+suspends after both an absent and a present left operand. The [nested panic](diagnostics/safe-inner-panic)
+checks the exact location of a strict division inside a safe expression. The [mixed operands](diagnostics/safe-mixed)
+case requires a static type diagnostic.
 The [pure conversion](primitives/int-to-float) checks the launcher's scientific notation.
 The [recovery case](durability/int-to-float) compares the original integer and the rounded
 float together using string interpolation after a restart.

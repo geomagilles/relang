@@ -177,6 +177,23 @@ exports.run = async () => {
     }
     const shadowed = await executionHover(self.indexOf('self.id') + 5);
     assert.ok(!shadowed.some(value => value.includes('self.id: String')), JSON.stringify(shadowed));
+    await replace(prefix + 'Int.parse(');
+    await expectDiagnostics(/^RL1/);
+    const mixed = 'Int.parse("4") +? 2.0';
+    await replace(prefix + mixed);
+    await expectDiagnostics(/^RL2006$/, new vscode.Range(0, prefix.length, 0, prefix.length + mixed.length));
+    await replace(prefix + 'Int.parse(42)');
+    const argument = prefix.length + 'Int.parse('.length;
+    await expectDiagnostics(/^RL2001$/, new vscode.Range(0, argument, 0, argument + 2));
+    await checkScopes('arithmetic.re', {
+        'keyword.operator.arithmetic': ['-?', '+?', '-?', '*?', '/?', '%?', '*?'],
+        'keyword.operator.optional': ['?'],
+        'support.type': ['Int', 'Duration'],
+    });
+    for (const binding of ['parsed', 'total']) {
+        const text = await executionHover(doc.getText().indexOf(binding));
+        assert.ok(text.some(value => value.includes('let ' + binding + ': Int?')), JSON.stringify(text));
+    }
     await checkScopes('bindings.re', {'keyword.declaration': ['let', 'var']});
     const bindings = 'let smile = "😀"; ' + doc.getText();
     const keyword = bindings.indexOf('var');

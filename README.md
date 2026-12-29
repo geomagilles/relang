@@ -97,6 +97,20 @@ See [lines and block results](relang-docs/topics/reference-language-syntax.md#li
 for the rule and [local bindings](relang-docs/topics/reference-language-syntax.md#local-bindings)
 for shadowing and the warning for a `var` that is never reassigned.
 
+### Parsing a count
+
+`Int.parse` returns an optional integer. Use `+?` to add one when parsing
+succeeds and preserve `none` when the text is invalid.
+
+```relang
+let count = Int.parse("1_999");
+count +? 1
+// Result: 2000
+```
+
+See [parsing integers and safe arithmetic](relang-docs/topics/reference-language-syntax.md#parsing-integers-and-safe-arithmetic)
+for the accepted text, evaluation order and resource limits.
+
 ### Upgrading scripts
 
 Separate statements on one line with `;`, including after a loop or conditional.
@@ -192,7 +206,7 @@ that input so both branches contribute to inference.
 If a counter starts at zero, replace `let count: Int = none` with
 `let count: Int = 0`. If absence is meaningful, see
 [optional values](relang-docs/topics/reference-language-syntax.md#optional-values)
-for how to track it separately when doing arithmetic.
+for how to preserve it during arithmetic or track it separately.
 
 Both `1m` and `1min` mean one minute. Before upgrading, check for numbers directly
 followed by identifiers, including numbers with digit separators such as `1_0m`.

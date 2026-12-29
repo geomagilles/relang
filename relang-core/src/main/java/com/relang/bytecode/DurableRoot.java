@@ -215,15 +215,24 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                     if (value instanceof ReLangList list) yield (long) list.elements().size();
                     throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidTraversalReceiver(value));
                 }
-                case NEGATE -> {
+                case PARSE_INT -> {
+                    if (value instanceof String text) yield IntegerLimits.parse(text, location);
+                    throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidIntParse(value));
+                }
+                case NEGATE, SAFE_NEGATE -> {
+                    boolean safe = op == BytecodePlan.Operator.SAFE_NEGATE;
+                    if (safe && value == ReLangNone.SINGLETON) yield value;
                     if (value instanceof Long n && n != Long.MIN_VALUE) yield -n;
                     if (WideInt.isInt(value)) yield WideInt.compact(WideInt.exact(value).negate());
                     if (value instanceof ReLangDuration d) {
-                        if (d.toMillis() == Long.MIN_VALUE) throw GuestPanic.at(location, GuestPanic.Code.TIME_OVERFLOW);
+                        if (d.toMillis() == Long.MIN_VALUE) {
+                            if (safe) yield ReLangNone.SINGLETON;
+                            throw GuestPanic.at(location, GuestPanic.Code.TIME_OVERFLOW);
+                        }
                         yield new ReLangDuration(ExactTime.negate(d.toMillis()));
                     }
                     if (value instanceof Double n) yield -n;
-                    throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidNegation(value));
+                    throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidNegation(value, safe));
                 }
                 case STRING -> value instanceof Double d ? formatDouble(d) : value.toString();
                 case RANGE_START, RANGE_END -> {
@@ -287,7 +296,12 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
         }
 
         private static Object evaluate(BytecodePlan.BinaryOperator operator, Object left, Object right) {
-            var op = operator.kind();
+            var op = operator.kind().strict;
+            boolean safe = op != operator.kind();
+            // Both operands have already run. Guard only this operation's domain errors.
+            if (safe && (left == ReLangNone.SINGLETON || right == ReLangNone.SINGLETON)) {
+                return ReLangNone.SINGLETON;
+            }
             if (op == BinaryKind.CHECK_BINDING) return checkBinding(operator.location(), left, (String) right);
             if (op == BinaryKind.ELEMENT) return ((ReLangList) left).elements().get(Math.toIntExact((long) right));
             if (op == BinaryKind.AND || op == BinaryKind.OR) {
@@ -304,6 +318,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             if (op == BinaryKind.MATCHES) return valuesEqual(left, right);
             if (WideInt.isInt(left) && WideInt.isInt(right)) {
                 if ((op == BinaryKind.DIV || op == BinaryKind.MOD) && right.equals(0L)) {
+                    if (safe) return ReLangNone.SINGLETON;
                     throw GuestPanic.integerZero(operator.location(), op.symbol);
                 }
                 if (left instanceof Long a && right instanceof Long b) {
@@ -332,7 +347,10 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                         Number n = right instanceof WideInt wide ? wide.value() : (Long) right;
                         if (op == BinaryKind.MUL) return new ReLangDuration(ExactTime.multiply(d.toMillis(), n));
                         if (op == BinaryKind.DIV) {
-                            if (right.equals(0L)) throw GuestPanic.at(operator.location(), GuestPanic.Code.TIME_ZERO_DIVISOR);
+                            if (right.equals(0L)) {
+                                if (safe) return ReLangNone.SINGLETON;
+                                throw GuestPanic.at(operator.location(), GuestPanic.Code.TIME_ZERO_DIVISOR);
+                            }
                             return new ReLangDuration(ExactTime.divide(d.toMillis(), n));
                         }
                     }
@@ -347,13 +365,14 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                     }
                 }
             } catch (ArithmeticException overflow) {
+                if (safe) return ReLangNone.SINGLETON;
                 throw GuestPanic.at(operator.location(), GuestPanic.Code.TIME_OVERFLOW);
             }
-            if (op == BinaryKind.ADD && left instanceof String a && right instanceof String b) return a + b;
+            if (!safe && op == BinaryKind.ADD && left instanceof String a && right instanceof String b) return a + b;
             if ((op == BinaryKind.EQ || op == BinaryKind.NE) && comparable(left, right)) {
                 return (op == BinaryKind.EQ) == left.equals(right);
             }
-            throw ReLangTypeError.at(operator.location(), RuntimeDiagnostics.invalidBinaryOperands(op.symbol, left, right));
+            throw ReLangTypeError.at(operator.location(), RuntimeDiagnostics.invalidBinaryOperands(operator.kind().symbol, left, right));
         }
 
         @TruffleBoundary

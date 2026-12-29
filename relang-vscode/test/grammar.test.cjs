@@ -69,6 +69,19 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     for (const token of ['for', 'in', 'if', 'continue', 'return']) {
         expect(statements, token, 'keyword.control');
     }
+    const arithmetic = fs.readFileSync(path.join(shared, 'test/arithmetic.re'), 'utf8').trim();
+    expect(arithmetic, 'Int', 'support.type');
+    expect(arithmetic, 'parse', 'entity.name.function.call');
+    expect(arithmetic, '?', 'keyword.operator.optional');
+    for (const op of ['+?', '-?', '*?', '/?', '%?']) {
+        expect(arithmetic, op, 'keyword.operator.arithmetic');
+        expect('"${1' + op + '2}"', op, 'keyword.operator.arithmetic');
+        for (const source of ['"1' + op + '2"', '// 1' + op + '2']) {
+            assert.ok(!tokenizer.tokenizeLine(source, INITIAL).tokens.some(t =>
+                t.scopes.includes('keyword.operator.arithmetic.relang')), source);
+        }
+    }
+    expect('let parse = 1', 'parse', 'variable.other');
     expect('-2', '-', 'keyword.operator.arithmetic');
     expect('7 -', '-', 'keyword.operator.arithmetic');
     expect(bindings, 'var', 'keyword.declaration');
