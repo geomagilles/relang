@@ -73,6 +73,24 @@ See [lines and block results](relang-docs/topics/reference-language-syntax.md#li
 for the rule and [local bindings](relang-docs/topics/reference-language-syntax.md#local-bindings)
 for shadowing and the warning for a `var` that is never reassigned.
 
+## Split a product into local names
+
+A type alias names an existing type. Here `PriceAndCount` keeps the price
+first and the quantity second. Use parentheses around a product value
+and around the names that receive its parts.
+
+```relang
+type PriceAndCount = Int & Int
+let line: PriceAndCount = (7 & 3);
+let (price & quantity) = line;
+price * quantity
+// Result: 21
+```
+
+Run `relang examples/line-items.re` to try the same binding in a loop.
+See [products and unions](relang-docs/topics/reference-language-syntax.md#products-and-unions)
+for nested pairs, optional values and grouping.
+
 ## Parsing a count
 
 `Int.parse` returns an optional integer. Use `+?` to add one when parsing

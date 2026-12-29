@@ -30,7 +30,7 @@ class LocatedDiagnosticTest {
             "var n = 1; n = if true { none } else { 1 }; | Cannot assign None to variable of type Int",
             "fn f(a: Int = if true { none } else { 1 }): Int = a; | Cannot assign None to variable of declared type Int",
             "let x: [Int] = [if true { none } else { 1 }]; | Cannot assign None to component of type Int",
-            "let p: Int & Bool = none & true; | Cannot assign None to component of type Int"
+            "let p: Int & Bool = (none & true); | Cannot assign None to component of type Int"
     })
     void keepsSlotContextAtTheBadBranch(String source, String message) {
         var error = diagnostics(source).getFirst();
@@ -113,7 +113,7 @@ class LocatedDiagnosticTest {
 
     @Test
     void numericAdviceFollowsTheHighlightedComponent() {
-        for (var text : List.of("let n: [Int] = [1.5];", "let n: Int & Int = 1 & 1.5;",
+        for (var text : List.of("let n: [Int] = [1.5];", "let n: Int & Int = (1 & 1.5);",
                 "let n: Int = if true { 1.5 } else { 2.5 };")) {
             var error = diagnostics(text).getFirst();
             assertEquals(text.indexOf("1.5"), error.primaryRange().startColumn());

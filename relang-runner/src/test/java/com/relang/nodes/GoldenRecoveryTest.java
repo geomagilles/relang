@@ -124,6 +124,30 @@ class GoldenRecoveryTest {
         }
     }
 
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresEarlierProductOperandsBeforeTheLastReply(String format) throws Exception {
+        Files.writeString(temp.resolve("worker.re"), """
+                type Pair = Int & Int
+                fn read(n: Int): Int = await request("echo", n, 1, 1h);
+                let earlier: Pair = (read(3) & 3);
+                let ((a & b) & c) = (earlier & read(7));
+                (a & (b & c))
+                """);
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var first = store.read().state().getAwaitedHandleId();
+        run(EchoProcess.class, temp, format, first, 0);
+        var second = store.read().state().getAwaitedHandleId();
+        assertNotEquals(first, second);
+        run(EchoProcess.class, temp, format, second, 0);
+        var result = store.read().state().terminalResult();
+        assertEquals(ReLangProduct.combine(3L, ReLangProduct.combine(3L, 7L)), result);
+        for (var trace : List.of("sends", "effects", "acks")) {
+            assertEquals(List.of(first, second), Files.readAllLines(temp.resolve(trace)));
+        }
+        assertEquals(2, new HashSet<>(Files.readAllLines(temp.resolve("keys"))).size());
+    }
+
     /** Reopen in a fresh VM before each delivery, with a durable independent provider trace. */
     static class EchoProcess {
         public static void main(String[] args) throws Exception {
@@ -205,7 +229,7 @@ class GoldenRecoveryTest {
                 let cursor = 9007199254740992.0;
                 let tiny = 4.9e-32_4;
                 await timer(0ms);
-                original & rounded & cursor & tiny & (rounded > cursor) & evaluations
+                (original & rounded & cursor & tiny & (rounded > cursor) & evaluations)
                 """);
         return new DurableWorker(new CheckpointStore(dir.resolve("state"), format), source);
     }
@@ -229,12 +253,8 @@ class GoldenRecoveryTest {
         assertEquals(1, done.getAwaitableTable().getAll().size());
         assertTrue(done.getAwaitableTable().getAll().values().iterator().next().isResolved());
         var result = assertInstanceOf(ReLangProduct.class, done.terminalResult());
-        assertEquals(9_007_199_254_740_993L, result.get(0));
-        assertEquals(9_007_199_254_740_992.0, result.get(1));
-        assertEquals(result.get(1), result.get(2));
-        assertEquals(1L, Double.doubleToRawLongBits(assertInstanceOf(Double.class, result.get(3))));
-        assertEquals(false, result.get(4));
-        assertEquals(1L, result.get(5));
+        assertEquals(ReLangProduct.fold(List.of(9_007_199_254_740_993L, 9_007_199_254_740_992.0,
+                9_007_199_254_740_992.0, Double.longBitsToDouble(1), false, 1L)), result);
     }
 
     static class ScalarProcess {
@@ -264,9 +284,8 @@ class GoldenRecoveryTest {
         assertEquals(1, done.getAwaitableTable().getAll().size());
         assertEquals(1, done.getAwaitableTable().get(id).observations());
         var result = assertInstanceOf(ReLangProduct.class, done.terminalResult());
-        assertEquals(new ReLangDuration(600_000), result.get(0));
-        assertEquals(new ReLangTimestamp(61_000), result.get(1));
-        assertEquals(new ReLangDuration(600_000), result.get(2));
+        assertEquals(ReLangProduct.fold(List.of(new ReLangDuration(600_000), new ReLangTimestamp(61_000),
+                new ReLangDuration(600_000))), result);
 
         var control = timerWorker(Files.createDirectory(temp.resolve("control")), format, "1min", clock);
         var pending = control.run(null);
@@ -280,7 +299,7 @@ class GoldenRecoveryTest {
         var code = """
                 let saved = %s;
                 let t = timer(%s);
-                saved & (await t) & saved;
+                (saved & (await t) & saved);
                 """.formatted(literal.equals("1min") ? "10min" : "1_0m", literal);
         return new DurableWorker(new CheckpointStore(dir.resolve("state"), format), Source.create("relang", code),
                 "test-binding", clock::get, ignored -> {});

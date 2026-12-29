@@ -7,8 +7,8 @@ import com.oracle.truffle.api.library.ExportMessage;
 
 import java.io.Serial;
 import java.io.Serializable;
-import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * Runtime representation of a product value (conjunction of values).
@@ -24,6 +24,9 @@ public final class ReLangProduct implements TruffleObject, Serializable {
     private final Object[] components;
 
     public ReLangProduct(Object[] components) {
+        if (components.length != 2 || components[0] == null || components[1] == null) {
+            throw new IllegalArgumentException("Expected two product components");
+        }
         this.components = components.clone();
     }
 
@@ -65,21 +68,18 @@ public final class ReLangProduct implements TruffleObject, Serializable {
 
     @Override
     public String toString() {
-        var sb = new StringBuilder("(");
-        for (int i = 0; i < components.length; i++) {
-            if (i > 0) sb.append(" & ");
-            sb.append(components[i]);
-        }
-        sb.append(")");
-        return sb.toString();
+        return "(" + components[0] + " & " + components[1] + ")";
     }
 
     public static ReLangProduct combine(Object left, Object right) {
-        var values = new ArrayList<>();
-        if (left instanceof ReLangProduct product) values.addAll(Arrays.asList(product.components));
-        else values.add(left);
-        if (right instanceof ReLangProduct product) values.addAll(Arrays.asList(product.components));
-        else values.add(right);
-        return new ReLangProduct(values.toArray());
+        return new ReLangProduct(new Object[]{left, right});
+    }
+
+    /** Join graphs retain their direct children. Their guest-visible product associates left. */
+    public static ReLangProduct fold(List<?> values) {
+        if (values.size() < 2) throw new IllegalArgumentException("Expected at least two join operands");
+        var result = combine(values.get(0), values.get(1));
+        for (int i = 2; i < values.size(); i++) result = combine(result, values.get(i));
+        return result;
     }
 }

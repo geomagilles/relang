@@ -17,7 +17,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
 
 /** Run the public CLI in a new JVM after each commit and compare its state to the JVM step API. */
 public record CheckReference(Path store, String library) {
@@ -99,6 +98,13 @@ public record CheckReference(Path store, String library) {
         pending(cli(id, "next", action.getOperationId()), List.of(5L, 700L));
     }
 
+    private static String floatProduct(LocalValue value) {
+        if (value.hasDoubleValue()) return Double.toString(value.getDoubleValue());
+        var pair = value.getProductValue();
+        check(pair.getComponentsCount() == 2, value);
+        return "(" + floatProduct(pair.getComponents(0)) + " & " + floatProduct(pair.getComponents(1)) + ")";
+    }
+
     private void fixture(String name, LocalValue.ValueCase type) throws Exception {
         var directory = Path.of("../../conformance", name);
         var expected = read(directory.resolve("expected.json"), Expected.class);
@@ -131,10 +137,7 @@ public record CheckReference(Path store, String library) {
                 yield Double.toString(result.getDoubleValue());
             }
             case STRING_VALUE -> result.getStringValue();
-            case PRODUCT_VALUE -> result.getProductValue().getComponentsList().stream().map(component -> {
-                check(component.hasDoubleValue(), component);
-                return Double.toString(component.getDoubleValue());
-            }).collect(Collectors.joining(" & ", "(", ")"));
+            case PRODUCT_VALUE -> floatProduct(result);
             case DURATION_MILLIS -> {
                 check(result.getDurationMillis() == 600_000L, current);
                 yield new ReLangDuration(result.getDurationMillis()).toString();
@@ -397,6 +400,8 @@ public record CheckReference(Path store, String library) {
         host.lifecycle();
         host.lateBeforeAck();
         new CheckIdentity(host.store().resolve("identity"), host.library()).verify(args[1]);
+        host.fixture("types/ordered-pairs", LocalValue.ValueCase.STRING_VALUE);
+        host.fixture("durability/ordered-pairs", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("primitives/safe-arithmetic", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/safe-arithmetic", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/nested", LocalValue.ValueCase.LONG_VALUE);

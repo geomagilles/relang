@@ -122,6 +122,21 @@ class ModuleLinkerTest {
                 "shared", "sealed T\ntype V: T {}"), List.of());
     }
     @Test
+    void aliasesCannotBypassSealedFamilyBoundariesOrSplitReexports() {
+        var declarations = "sealed Status\ntype S = Status\ntype Paid: S { id: Int }";
+        var linked = ModuleLinker.link("main", Map.of(
+                "main", "import Status, Paid from lib\nfn value(): Status = Paid { id: 1 }",
+                "lib", declarations), List.of());
+        var types = new ReLangTypeChecker().collectTypes(linked.checked().tree());
+        assertEquals("lib.Status", types.get("lib.Paid").sealedParent());
+        rejects(Map.of("main", "private sealed Status\ntype S = Status\ntype Paid: S { id: Int }"));
+        rejects(Map.of("main", "import Status from lib\ntype S = Status\ntype Paid: S { id: Int }",
+                "lib", "sealed Status"));
+        rejects(Map.of("main", "export S from lib", "lib", declarations));
+        ModuleLinker.link("main", Map.of("main", "export S, Paid from lib", "lib", declarations), List.of());
+    }
+
+    @Test
     void namespaceCannotCaptureRecordFieldsOfLocalBindings() {
         var linked = ModuleLinker.link("main", Map.of("main", """
                 import * as data from config

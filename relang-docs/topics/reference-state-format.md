@@ -2,7 +2,7 @@
 
 The same program can use different persistence protocols depending on its host.
 
-## Worker snapshot version 3
+## Worker snapshot version 4
 
 The file launcher, compiled executable and `DurableWorker` use a worker snapshot.
 JSON and Protobuf encode the same logical state. The file extension has no effect on the
@@ -20,6 +20,20 @@ chosen encoding. See the [launcher options](reference-cli.md).
 The pinned integer profile limits numeric input bytes, magnitude bits and snapshot bytes.
 A resource suspension retains the input. A terminal panic retains its ID, code and source span.
 A managed store can retain a blocked start before it has a checkpoint.
+
+A [product](reference-language-syntax.md#products-and-unions) stores exactly two
+ordered components. Both encodings preserve each nested pair. If execution
+pauses while computing the last component, the worker retains the earlier
+operands and their grouping.
+
+```relang
+fn quantity(): Int = await request("echo", 2, 1, 5s)
+let (label & (price & count)) = ("tea" & (7 & quantity()));
+price * count
+// After resume: 14
+```
+
+This example uses a worker with an `echo` provider that returns its argument.
 
 ## Managed worker journal
 
@@ -62,6 +76,11 @@ Cancellation fixes the owner's outcome and prevents further sends. A late reply
 can still update the operation history.
 
 ## Step protocol
+
+The compiled module tag is `ReLang-step/8`. The reference runner uses
+`ReLang-runner/6` and `snapshotFormat` 5. Each product in a step value
+also has two components. ABI 2 and the RLS2 frame layout are unchanged.
+See the [ordered products decision](https://github.com/geomagilles/relang/blob/specs/development/decisions/012-ordered-products.md).
 
 A runner using `StepProgram` or the native step library persists a Protobuf `StepState`
 and the immutable `.rbc` module. A checkpoint in this state identifies the module by

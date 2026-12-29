@@ -83,6 +83,10 @@ dollar signs literal.
 | Function call (`foo(`) | `entity.name.function.call.relang` |
 | Variable | `variable.other.relang` |
 
+In the [product fixture](test/products.re), the grammar highlights the alias
+declaration `Pair` as a type name, `None` as a built-in type and `none`
+as a literal. After a dot, as in `ShellOutputMode.None`, `None` is a member.
+
 ### Operators
 
 | Token | Scope |

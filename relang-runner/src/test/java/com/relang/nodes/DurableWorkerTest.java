@@ -136,7 +136,7 @@ class DurableWorkerTest {
         for (var invalid : List.of(
                 new ReLangRecord("Reply", Map.of("items", new ReLangList(List.of(false)), "pair", pair)),
                 new ReLangRecord("Reply", Map.of("items", items, "pair", new ReLangProduct(new Object[]{"ok", 1L}))),
-                new ReLangRecord("Reply", Map.of("items", items, "pair", new ReLangProduct(new Object[]{1L}))))) {
+                new ReLangRecord("Reply", Map.of("items", items, "pair", new ReLangProduct(new Object[]{1L, pair}))))) {
             assertThrows(IllegalArgumentException.class, () -> host.signal("A", "Reply", invalid));
         }
         host.signal("A", "Reply", reply);
@@ -166,7 +166,7 @@ class DurableWorkerTest {
                 let alias = t;
                 let before = alias.isResolved();
                 let first = await t;
-                before & alias.isResolved() & first & (await alias)
+                (before & alias.isResolved() & first & (await alias))
                 """;
         var waiting = worker(code, format).run(null);
         var store = new CheckpointStore(dir.resolve("state"), format);
@@ -177,7 +177,7 @@ class DurableWorkerTest {
         time.set(6000);
         var result = worker(code, format).fireTimer(id);
         var fired = new ReLangTimestamp(6000);
-        assertEquals(new ReLangProduct(new Object[]{false, true, fired, fired}), result.state().terminalResult());
+        assertEquals(ReLangProduct.fold(List.of(false, true, fired, fired)), result.state().terminalResult());
         assertEquals(2, result.state().getAwaitableTable().get(id).observations());
         assertEquals(result.revision(), worker(code, format).fireTimer(id).revision());
         assertEquals(batch, store.commands());
@@ -257,7 +257,7 @@ class DurableWorkerTest {
                 signal Reply { whole: Int, amount: Float, divisor: Float }
                 let reply = (await receive<Reply>())!;
                 await timer(0ms);
-                reply.whole & (reply.amount / reply.divisor);
+                (reply.whole & (reply.amount / reply.divisor));
                 """;
         var host = worker(code, format);
         var before = host.run(null);
@@ -506,7 +506,7 @@ class DurableWorkerTest {
                 let seen = b.isResolved();
                 let first = await a;
                 let c = request("echo", first, 1, 1s);
-                seen & (await b) & (await c)
+                (seen & (await b) & (await c))
                 """, format);
         var first = host.run(null);
         assertEquals(1, first.revision().version());
@@ -533,7 +533,7 @@ class DurableWorkerTest {
         assertEquals(committed.revision(), host.load().revision());
         host.dispatch(ids.getLast(), DurableWorker.Request::argument);
         var done = host.dispatch(commands.getLast().getId(), DurableWorker.Request::argument);
-        assertEquals(new ReLangProduct(new Object[]{false, 5L, 7L}), done.state().terminalResult());
+        assertEquals(ReLangProduct.fold(List.of(false, 5L, 7L)), done.state().terminalResult());
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
@@ -700,7 +700,7 @@ class DurableWorkerTest {
                 let next = receive<Go>();
                 let observed = next.isResolved();
                 let second = (await next)!;
-                first.n & observed & second.n
+                (first.n & observed & second.n)
                 """;
         var host = worker(code, format);
         var waiting = host.run(null);
@@ -719,7 +719,7 @@ class DurableWorkerTest {
         var terminal = restarted.run(restarted.load());
         assertEquals(resumed.revision().version() + 1, terminal.revision().version());
         assertEquals(secondId, terminal.state().getAwaitableTable().signals().getLast().consumedBy());
-        assertEquals(new ReLangProduct(new Object[]{7L, false, 5L}), terminal.state().terminalResult());
+        assertEquals(ReLangProduct.fold(List.of(7L, false, 5L)), terminal.state().terminalResult());
     }
 
     @Test
@@ -1073,7 +1073,7 @@ class DurableWorkerTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
-    void observesFlattenedTimerJoinAfterRestart(String format) throws Exception {
+    void observesGroupedTimerJoinAfterRestart(String format) throws Exception {
         var code = """
                 fn pair() = timer(1ms) and timer(2ms)
                 let group = pair() and timer(3ms);
@@ -1091,7 +1091,8 @@ class DurableWorkerTest {
         }
         var results = assertInstanceOf(ReLangList.class, host.run(host.load()).state().terminalResult());
         var joined = assertInstanceOf(ReLangProduct.class, results.elements().getFirst());
-        assertEquals(3, joined.size());
+        var stamp = new ReLangTimestamp(1003);
+        assertEquals(ReLangProduct.combine(ReLangProduct.combine(stamp, stamp), stamp), joined);
         assertEquals(joined, results.elements().get(1));
     }
 
@@ -1181,7 +1182,7 @@ class DurableWorkerTest {
                 let race = t or timer(2s);
                 let observed = t.isResolved();
                 let winner = await race;
-                observed & t.isResolved() & id & alias.id & race.awaitables() & winner;
+                (observed & t.isResolved() & id & alias.id & race.awaitables() & winner);
                 """;
         var host = worker(code, format);
         fault = event -> { if (event == AFTER_CREATION) throw new Crash(); };
@@ -1196,15 +1197,16 @@ class DurableWorkerTest {
         time.set(4000);
         host.fireTimers();
         var result = (ReLangProduct) host.run(host.load()).state().terminalResult();
-        assertEquals(false, result.get(0));
-        assertEquals(true, result.get(1));
-        assertEquals(result.get(2), result.get(3));
-        assertEquals(result.get(3), ((AwaitableHandle) result.get(4)).getId());
-        assertEquals(new ReLangTimestamp(2010), result.get(6));
+        assertEquals(new ReLangTimestamp(2010), result.get(1));
+        var prefix = assertInstanceOf(ReLangProduct.class, result.get(0));
+        var children = assertInstanceOf(ReLangProduct.class, prefix.get(1));
+        var firstId = assertInstanceOf(AwaitableHandle.class, children.get(0)).getId();
+        var secondId = assertInstanceOf(AwaitableHandle.class, children.get(1)).getId();
+        assertEquals(ReLangProduct.fold(List.of(false, true, firstId, firstId)), prefix.get(0));
         var race = host.load().state().getAwaitableTable().getAll().values().stream()
                 .filter(h -> h.operation().kind() == Operation.Kind.OR).findFirst().orElseThrow();
-        assertEquals(result.get(2), race.operation().winner());
-        assertEquals(List.of(result.get(2), ((AwaitableHandle) result.get(5)).getId()), race.operation().children());
+        assertEquals(firstId, race.operation().winner());
+        assertEquals(List.of(firstId, secondId), race.operation().children());
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})

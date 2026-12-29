@@ -28,10 +28,10 @@ class ScalarTypeTest {
             "let n: Int = match 1 { 1 -> none, 2 -> true, _ -> 3 }; n + 1",
             "let n: Int = match 1 { 1 -> true, 2 -> 3, _ -> none }; n",
             "let n: Int = if true { none } else { await request(\"echo\", 1, 1, 1h) }; n",
-            "let pair: Int & Bool = if true { none & true } else { 1 & false }; pair",
-            "let p: Int & Bool & Int = 1 & true & none; p",
-            "let p: Int & Bool & Int = none & true & 1; p",
-            "let p: Int & Bool & Int = 1 & (none & 1); p",
+            "let pair: Int & Bool = if true { (none & true) } else { (1 & false) }; pair",
+            "let p: Int & Bool & Int = (1 & true & none); p",
+            "let p: Int & Bool & Int = (none & true & 1); p",
+            "let p: Int & (Bool & Int) = (1 & (none & 1)); p",
             "fn f(n: Int = none): Int = n;",
             "fn f(n: Int): Int = n; f(n: none)",
             "type Box { n: Int } Box { n: none }",
@@ -53,12 +53,12 @@ class ScalarTypeTest {
             "var n: Int? = 1; n = none; match n { none -> 0, _ -> 1 }",
             "let values: [Int?] = [none, 1, none];",
             "let a: [Int?] = [none, await request(\"echo\", 1, 1, 1h), 2, none]; a",
-            "let p: [Int & Int?] = [1 & none, 2 & 3]; p",
+            "let p: [Int & Int?] = [(1 & none), (2 & 3)]; p",
             "let x: Int = await request(\"echo\", 0, 1, 1h); x",
             "let a: [[Int?]] = [[1], [none]]; a",
             "let a: [[Int?]] = [[none], [1]]; a",
             "let a: [Int?] = if true { [none] } else { [1] }; a",
-            "let pair: Int? & Bool = if true { none & true } else { 1 & false }; pair",
+            "let pair: Int? & Bool = if true { (none & true) } else { (1 & false) }; pair",
             "let n: Int | Bool | None = match 1 { 1 -> none, 2 -> true, _ -> 3 }; n",
             "let n: Int? = if true { none } else { await request(\"echo\", 1, 1, 1h) }; n",
             "[1, 2].any { it as Float == 2.0 }",
@@ -119,8 +119,8 @@ class ScalarTypeTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "let p: [Int & Int?] = [1 & none, true & none]; p",
-            "let p: [Int & Int?] = [true & none, 1 & none]; p",
+            "let p: [Int & Int?] = [(1 & none), (true & none)]; p",
+            "let p: [Int & Int?] = [(true & none), (1 & none)]; p",
             "let a: [Int?] = [none, await request(\"echo\", 1, 1, 1h), true]; a",
             "let a: [Int?] = [await request(\"echo\", 1, 1, 1h), none, true]; a",
             "let a: [Int?] = [none, true, await request(\"echo\", 1, 1, 1h)]; a"
@@ -156,7 +156,7 @@ class ScalarTypeTest {
         check(FAMILY + "let s: S = A { n: 1 }; let xs: [[S]] = [[s], [C { m: 2 }]]");
         check(FAMILY + "let s: S = A { n: 1 }; let xs: [[S]] = [[C { m: 2 }], [s]]");
         check(FAMILY + "let xs: [[S]] = [[A { n: 1 }], [C { m: 2 }]]");
-        check(FAMILY + "let xs: [S & Int] = [A { n: 1 } & 1, C { m: 2 } & 2]");
+        check(FAMILY + "let xs: [S & Int] = [(A { n: 1 } & 1), (C { m: 2 } & 2)]");
     }
 
     @ParameterizedTest
@@ -164,7 +164,7 @@ class ScalarTypeTest {
             "let s: S = none",
             "let xs: [S] = [A { n: 1 }, Other { n: 2 }]",
             "let xs: [[S]] = [[A { n: 1 }], [Other { n: 2 }]]",
-            "let xs = [A { n: 1 } & 1, C { m: 2 } & true]",
+            "let xs = [(A { n: 1 } & 1), (C { m: 2 } & true)]",
             "let s: S = Other { n: 1 }",
             "let s: S = A { n: 1 }; let a: A = s",
             "fn choose(b: Bool): S = if b { A { n: 1 } } else { Other { n: 2 } }"

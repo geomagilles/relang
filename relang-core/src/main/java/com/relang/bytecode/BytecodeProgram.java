@@ -19,6 +19,8 @@ import com.relang.nodes.ReLangBytes;
 import com.relang.nodes.ReLangDuration;
 import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ReLangJson;
+import com.relang.nodes.ReLangNone;
+import com.relang.nodes.ValueTypeCheck;
 import com.relang.nodes.ReLangTimestamp;
 import com.relang.nodes.ReLangTypeError;
 import com.relang.nodes.ResumableState;
@@ -300,12 +302,15 @@ public final class BytecodeProgram {
     }
 
     private void validateSlots(BytecodePlan.Site site, FrameState frame) {
-        // An annotation does not constrain values arriving through an await, return or field.
-        // Validate the frame layout and persistability here. verify() checks the saved digest.
+        var types = new ValueTypeCheck(program.declarations(), true, true);
         var slots = site.saved();
         if (slots.size() != frame.getLocals().size()) throw new IllegalArgumentException("Invalid slot count");
         for (var slot : slots) {
-            if (!handles.canPersist(frame.getLocals().get(slot.key()))) {
+            var value = frame.getLocals().get(slot.key());
+            // A missing parameter holds a sentinel while its own or an earlier default is suspended.
+            boolean omitted = value == ReLangNone.SINGLETON
+                    && Boolean.TRUE.equals(frame.getLocals().get("$omitted" + slot.index()));
+            if (!handles.canPersist(value) || !omitted && !types.accepts(slot.type(), value)) {
                 throw new IllegalArgumentException("Invalid saved slot " + slot.key() + " at line "
                         + site.location().getStartLine());
             }

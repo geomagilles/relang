@@ -160,8 +160,9 @@ Other timers can still win a pending race while that attempt is uncertain.
 Keep scheduling the reported wake-up during reconciliation.
 
 A managed success value can nest up to 96 protobuf messages (48 lists around
-a scalar). Each pending join on the reply path reserves two additional
-messages for its product, including after a successful owner returns.
+a scalar). Each pending join reserves two messages per product pair
+above the reply, including after a successful owner returns. A three-way
+join reserves four levels for the first two children and two for the last.
 Deeper replies return −2 before admission. If guest code wraps a
 valid value into an unreadable checkpoint, the runner returns −6 before
 replacing the checkpoint with that result. Inspect status for a retained

@@ -45,6 +45,28 @@ final class TypeDiagnostics {
                 "Declare a separate mutable local with `var`.");
     }
 
+    static Spec typeExpansionLimit() {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                "Expanded type exceeds " + TypeExpansionLimit.MAX_NODES + " nodes or " + TypeExpansionLimit.MAX_DEPTH + " levels",
+                "Reduce type nesting or repeated alias expansion.");
+    }
+
+    static Spec recursiveAlias(String name) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, "Recursive type alias '" + name + "'",
+                "Remove the cycle in the alias definitions.");
+    }
+
+    static Spec unknownProductBinding(boolean loop) {
+        return new Spec(DiagnosticCodes.TYPE_MISMATCH, "The product type of this value is unknown",
+                loop ? "Declare the list before the loop with an explicit element type, for example `let pairs: [Int & Int] = ...`."
+                        : "Annotate the binding with the expected product type, for example `let (a & b): Int & Int = ...`.");
+    }
+
+    static Spec invalidProductBinding(ReLangType type) {
+        return new Spec(DiagnosticCodes.TYPE_MISMATCH, "Product binding does not match " + type.displayName(),
+                "Match the order and nesting of the product components.");
+    }
+
     static Spec duplicateDeclaration(String kind, String name) {
         return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, kind + " '" + name + "' is already defined",
                 "Choose a unique name for this declaration.");

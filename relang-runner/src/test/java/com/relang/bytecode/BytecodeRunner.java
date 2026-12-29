@@ -62,7 +62,7 @@ public final class BytecodeRunner {
             }
         }.getCallTarget());
         var handles = state.getAwaitableTable();
-        return new BytecodeProgram(source, new BytecodeCompiler.Program(roots, program.points()),
+        return new BytecodeProgram(source, new BytecodeCompiler.Program(roots, program.points(), program.declarations()),
                 handles == null ? new AwaitableTable() : handles);
     }
 }

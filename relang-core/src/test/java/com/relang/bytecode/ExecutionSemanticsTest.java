@@ -160,9 +160,9 @@ class ExecutionSemanticsTest {
         assertValue("true", """
                 type Item { label: String, n: Int }
                 let item = Item { label: "item", n: 4 };
-                let pair = item & (item.label & 2s);
+                let pair = (item & (item.label & 2s));
                 let result = match item.n {
-                    4 -> pair == (item & "item" & 2s),
+                    4 -> pair == (item & ("item" & 2s)) and pair != (item & "item" & 2s),
                     _ -> 1 / 0 == 1
                 };
                 match { result -> true, _ -> false };
@@ -314,7 +314,7 @@ class ExecutionSemanticsTest {
         var source = """
                 type Label { text: String }
                 let label = Label { text: await request("load", 1, 1, 5s) };
-                let pair = label & 2s;
+                let pair = (label & 2s);
                 let suffix = await request("load", 1, 1, 5s);
                 if pair == (label & 2s) { label.text + suffix; } else { "wrong"; };
                 """;
@@ -326,8 +326,8 @@ class ExecutionSemanticsTest {
     }
 
     @Test
-    void restoresFlattenedProductsOfDynamicallyTypedOperands() throws Exception {
-        var source = "let p = (await request(\"echo\", 1 & 2, 1, 5s)) & 3; await timer(0ms); p == (1 & 2 & 3);";
+    void restoresLeftGroupedProductsOfDynamicallyTypedOperands() throws Exception {
+        var source = "let p = ((await request(\"echo\", (1 & 2), 1, 5s)) & 3); await timer(0ms); p == (1 & 2 & 3);";
         var input = suspend(source);
         var state = input.state();
         resolve(input, state.getAwaitableTable().get(state.getAwaitedHandleId()).operation().argument());

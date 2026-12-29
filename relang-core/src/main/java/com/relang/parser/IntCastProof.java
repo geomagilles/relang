@@ -24,6 +24,14 @@ final class IntCastProof {
     private final Map<SourceRange, ExprContext> collections = new HashMap<>();
     private final Map<String, List<ExprContext>> returns = new HashMap<>();
 
+    record Path(Path parent, int index) {}
+    private record Component(ExprContext source, boolean loop, Path path) {}
+    private final Map<SourceRange, Component> components = new HashMap<>();
+
+    void component(SourceRange name, ExprContext source, boolean loop, Path path) {
+        components.put(name, new Component(source, loop, path));
+    }
+
     void returns(String function, List<ExprContext> results) {
         returns.put(function, List.copyOf(results));
     }
@@ -42,7 +50,7 @@ final class IntCastProof {
 
     // Trace projections back to their source, consuming them in order at constructors and lists.
     // A field access selects a record field and a loop or predicate binding selects each element.
-    private record Projection(ExprContext site, Projection next) {
+    private record Projection(ExprContext site, int component, Projection next) {
         boolean contains(ExprContext expression) {
             for (var step = this; step != null; step = step.next) {
                 if (step.site == expression) return true;
@@ -54,7 +62,7 @@ final class IntCastProof {
     private record Input(ExprContext expr, Projection projection) {
         Input(ExprContext expr) { this(expr, null); }
         Input from(ExprContext origin) { return new Input(origin, projection); }
-        Input project(ExprContext origin) { return new Input(origin, new Projection(expr, projection)); }
+        Input project(ExprContext origin) { return new Input(origin, new Projection(expr, -1, projection)); }
     }
 
     boolean proven(ExprContext operand, Map<ParserRuleContext, ReLangType> types,
@@ -76,6 +84,15 @@ final class IntCastProof {
                 case ExprIdContext id -> {
                     var declaration = reads.get(id);
                     if (declaration == null) return false;
+                    var component = components.get(declaration);
+                    if (component != null) {
+                        var steps = projection;
+                        for (var path = component.path(); path != null; path = path.parent()) {
+                            steps = new Projection(expr, path.index(), steps);
+                        }
+                        if (component.loop()) steps = new Projection(expr, -1, steps);
+                        pending.push(new Input(component.source(), steps));
+                    }
                     var receiver = collections.get(declaration);
                     if (receiver != null) {
                         pending.push(input.project(receiver));
@@ -100,7 +117,9 @@ final class IntCastProof {
                         }
                     }
                 }
-                case ExprListContext list when !scalar && projection.site() instanceof ExprIdContext -> {
+                case ExprProductContext pair when !scalar && projection.component() >= 0 ->
+                        pending.push(new Input(projection.component() == 0 ? pair.left : pair.right, projection.next()));
+                case ExprListContext list when !scalar && projection.component() < 0 && projection.site() instanceof ExprIdContext -> {
                     for (var item : list.expr()) pending.push(new Input(item, projection.next()));
                 }
                 default -> {

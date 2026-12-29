@@ -32,6 +32,25 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testProductBindingsAndAbsence() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/products.re").readText().trim()
+        myFixture.configureByText("products.re", source + "<caret>")
+        assertScope(source.indexOf("Pair"), "Pair", "entity.name.type")
+        assertScope(source.indexOf("None"), "None", "support.type")
+        assertScope(source.indexOf("none"), "none", "constant.language")
+        assertScope(source.indexOf('|'), "|", "keyword.operator.union")
+        for (i in source.indices.filter { source[it] == '&' }) assertScope(i, "&", "keyword.operator.product")
+        for (name in listOf("left", "right", "price", "count")) {
+            assertScope(source.indexOf(name), name, "variable.other")
+        }
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+        for (access in listOf("ShellOutputMode.None", "x.None", "x. None")) {
+            myFixture.configureByText("qualified.re", access)
+            assertScope(access.indexOf('.'), ".", "punctuation.accessor")
+            assertScope(access.indexOf("None"), "None", "variable.other")
+        }
+    }
+
     fun testSafeArithmeticAndParseScopes() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/arithmetic.re").readText().trim()
         myFixture.configureByText("arithmetic.re", source + "<caret>")

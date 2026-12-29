@@ -649,8 +649,13 @@ public final class CheckpointStore {
                 .sorted(Comparator.comparingLong(AwaitableHandle::sequence).reversed()).toList();
         for (var parent : parents) {
             var op = parent.operation();
-            int depth = depths.getOrDefault(parent.getId(), 0) + (op.kind() == Operation.Kind.AND ? 2 : 0);
-            for (var id : op.children()) depths.merge(id, depth, Math::max);
+            int inherited = depths.getOrDefault(parent.getId(), 0);
+            var children = op.children();
+            for (int i = 0; i < children.size(); i++) {
+                // In ((a & b) & c), a and b need two pairs of protobuf wrappers, c only one.
+                int pairs = op.kind() == Operation.Kind.AND ? children.size() - Math.max(1, i) : 0;
+                depths.merge(children.get(i), inherited + 2 * pairs, Math::max);
+            }
         }
         return depths;
     }

@@ -82,11 +82,11 @@ class StepProtocolTest {
     @Test
     void replayPreservesEventTimeAliasesAndTheOutstandingWait() throws IOException {
         var bytes = StepProgram.compile("""
-                let h = dispatch("echo", self.createdAt & now());
+                let h = dispatch("echo", (self.createdAt & now()));
                 let alias = h;
                 await dispatch("gate", 1);
                 let result = await alias;
-                dispatch("notify", h.resolvedAt() & now());
+                dispatch("notify", (h.resolvedAt() & now()));
                 result
                 """);
         var program = StepProgram.load(bytes);

@@ -64,6 +64,8 @@ Connecting an external LSP client there requires separate setup.
   binding kind and type, for example `var count: Int`. In the
   [arithmetic fixture](../relang-textmate/test/arithmetic.re), hover over the
   declarations of `parsed` and `total` to see the inferred `Int?` type.
+  In the [product fixture](../relang-textmate/test/products.re), hover over
+  `left` or `price` in the binding to see `let left: Int` or `for price: Int`.
 - Completion and document symbols are unavailable. Definition requests use
   module bindings. They do not resolve local variables or script references.
 

@@ -11,6 +11,26 @@ from relang._proto.resumable_state_pb2 import LocalValue, PanicRecord
 
 
 class ValuesTest(unittest.TestCase):
+    def test_products_preserve_order_and_binary_grouping(self):
+        left = ((1, 2), 3)
+        right = (1, (2, 3))
+        self.assertNotEqual(values.encode(left), values.encode(right))
+        for pair in (left, right, ((1, 1), (None, None))):
+            for read in (values.decode, values._decode_managed):
+                self.assertEqual(pair, read(values.encode(pair)))
+
+    def test_rejects_nonbinary_products_in_both_directions(self):
+        for size in (0, 1, 3):
+            raw = LocalValue()
+            raw.product_value.SetInParent()
+            for index in range(size):
+                raw.product_value.components.add(long_value=index)
+            for read in (values.decode, values._decode_managed):
+                with self.subTest(size=size, read=read), self.assertRaises(ValueError):
+                    read(raw.SerializeToString())
+            with self.assertRaises(ValueError):
+                values.encode(tuple(range(size)))
+
     def test_round_trip_preserves_types_and_record_order(self):
         record = values.Record("Item", {"z": [1, False], "a": (None, values.UNIT)})
         for item in (None, values.UNIT, False, True, 0, -(1 << 63), (1 << 63) - 1, 0.0, -0.0,

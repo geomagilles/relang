@@ -210,6 +210,12 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
         static Object run(BytecodePlan.Operator op, Object value, SourceSection location) {
             Object result = switch (op) {
                 case IS_HANDLE -> value instanceof AwaitableHandle;
+                case PRODUCT_LEFT, PRODUCT_RIGHT -> {
+                    if (!(value instanceof ReLangProduct pair)) {
+                        throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidTypedBinding("a product", value));
+                    }
+                    yield pair.get(op == BytecodePlan.Operator.PRODUCT_LEFT ? 0 : 1);
+                }
                 case TO_FLOAT -> WideInt.exact(value).doubleValue();
                 case SIZE -> {
                     if (value instanceof ReLangList list) yield (long) list.elements().size();
@@ -306,7 +312,9 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             if (op == BinaryKind.ELEMENT) return ((ReLangList) left).elements().get(Math.toIntExact((long) right));
             if (op == BinaryKind.AND || op == BinaryKind.OR) {
                 if (left instanceof AwaitableHandle a) {
-                    if (right instanceof AwaitableHandle b) return a.owner().combine(op == BinaryKind.AND, a, b);
+                    if (right instanceof AwaitableHandle b) {
+                        return a.owner().combine(op == BinaryKind.AND, a, b, operator.flattenLeft(), operator.flattenRight());
+                    }
                     throw ReLangTypeError.at(operator.location(), RuntimeDiagnostics.logicalOperandMustBeAwaitable(op.symbol, right));
                 }
                 // A Boolean left operand reaches this operation only after the short-circuit test.
@@ -455,6 +463,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     }
 
     private static boolean valuesEqual(Object a, Object b) {
+        if (a instanceof ReLangProduct product && b instanceof ReLangProduct) return product.equals(b);
         if (WideInt.isInt(a) && WideInt.isInt(b)) return a.equals(b);
         if (a instanceof Double da && b instanceof Double db) return da.doubleValue() == db.doubleValue();
         if (a instanceof Boolean ba && b instanceof Boolean bb) return ba.booleanValue() == bb.booleanValue();

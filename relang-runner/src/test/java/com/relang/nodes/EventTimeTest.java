@@ -32,7 +32,7 @@ class EventTimeTest {
 
     @Test
     void resumeUsesItsOwnClockAfterAConsumedBlockedStart() throws Exception {
-        var program = StepProgram.load(StepProgram.compile("now() & now();"));
+        var program = StepProgram.load(StepProgram.compile("(now() & now());"));
         var start = new Start("job", List.of(), List.of("InvalidPolicy"), true);
         var admitted = apply(program, null, new Envelope("job", "start", RECEIVED, start));
         var cleared = apply(program, admitted.state(), new Envelope("job", "clear", EMITTED, new SetBlockers(List.of())));
@@ -49,7 +49,7 @@ class EventTimeTest {
         var module = StepProgram.compile("""
                 let reply: Int | Failure = await dispatch("remote", 7);
                 let n = reply!;
-                now() & now() & n;
+                (now() & now() & n);
                 """);
         var program = StepProgram.load(module);
         var start = new Start("job", List.of(), List.of(), false);
@@ -64,9 +64,9 @@ class EventTimeTest {
         var corrected = new Envelope(wrong.executionId(), wrong.eventId(), wrong.timestamp(),
                 new Completion(operation, toProto(7L)));
         var attempted = apply(program, waiting.state(), corrected);
-        var expectedTime = toProto(new ReLangTimestamp(EMITTED));
-        assertEquals(List.of(expectedTime, expectedTime, toProto(7L)),
-                attempted.state().getResult().getProductValue().getComponentsList());
+        var expectedTime = new ReLangTimestamp(EMITTED);
+        assertEquals(toProto(ReLangProduct.fold(List.of(expectedTime, expectedTime, 7L))),
+                attempted.state().getResult());
 
         // Model a retained input. Actual resource limit enforcement belongs to 013.
         var blocked = new Blocked<>(waiting.state().toBuilder().addBlockers("ResourceLimit").build(),

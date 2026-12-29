@@ -389,6 +389,29 @@ class RunnerSessionTest {
     }
 
     @Test
+    void threeWayJoinReservesDepthForEachProjectedPair() {
+        var config = bytes(options("""
+                let a = request("a", 1, 1, 1h);
+                let b = request("b", 2, 1, 1h);
+                let c = request("c", 3, 1, 1h);
+                await (a and b and c);
+                """));
+        var state = call(RunnerSession.open(config), op("start", null));
+        for (int limit : List.of(46, 46, 47)) {
+            var session = RunnerSession.open(config);
+            var polled = call(session, poll(state, 0));
+            var success = reply("success", polled);
+            success.addProperty("value", nested(limit + 1));
+            fault(-2, () -> call(session, success));
+            assertEquals(polled.get("revision"), call(RunnerSession.open(config), op("status", null)).get("revision"));
+            success.addProperty("value", nested(limit));
+            state = call(session, success);
+        }
+        assertEquals("COMPLETED", state.get("lifecycle").getAsString());
+        assertEquals(state, call(RunnerSession.open(config), op("status", null)));
+    }
+
+    @Test
     void reserveSpaceForSharedJoinsBeforeTheFirstChildSettles() {
         var config = bytes(options("""
                 let a = request("a", 1, 1, 1h);
@@ -727,7 +750,10 @@ class RunnerSessionTest {
         }
         fault(-2, () -> session.call(new byte[]{(byte) 0xff}));
         var reply = reply("success", polled);
-        for (var invalid : List.of("", "?", "CCo", "CCp=", "CCoIKA==", "AA==",
+        var flat = LocalValue.newBuilder();
+        for (int i = 1; i <= 3; i++) flat.getProductValueBuilder().addComponentsBuilder().setLongValue(i);
+        var triple = Base64.getEncoder().encodeToString(flat.build().toByteArray());
+        for (var invalid : List.of(triple, "", "?", "CCo", "CCp=", "CCoIKA==", "AA==",
                 "agQKAAoA", "ggECCgA=", "cg0KBEl0ZW0SBQoBbhIA", RunnerJson.encode(new ReLangFailure("bad")))) {
             reply.addProperty("value", invalid);
             fault(-2, () -> call(session, reply));

@@ -1,5 +1,11 @@
 package com.relang.parser;
 
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
+
 /**
  * Sealed type hierarchy for the ReLang static type checker.
  * Each concrete type is a record with a singleton INSTANCE for parameterless types.
@@ -88,41 +94,64 @@ public sealed interface ReLangType
         return this;
     }
 
-    /**
-     * Map a typeRef parse-tree context to a ReLangType.
-     * "Int" -> IntType, "Float" -> FloatType, etc.
-     * Suffix "?" wraps in OptionalType. Unknown names -> UnknownType.
-     */
-    static ReLangType fromTypeRef(ReLangParser.TypeRefContext ctx) {
-        if (ctx == null) return UnknownType.INSTANCE;
-        return switch (ctx) {
-            case ReLangParser.TypeRefListContext list -> new ListType(fromTypeRef(list.typeRef()));
-            case ReLangParser.TypeRefSimpleContext simple -> fromTypeRefAtom(simple.typeRefAtom());
-            case ReLangParser.TypeRefProductContext product -> {
-                var components = new java.util.ArrayList<ReLangType>();
-                for (var atom : product.typeRefAtom()) {
-                    components.add(fromTypeRefAtom(atom));
-                }
-                yield new ProductType(components);
-            }
-            case ReLangParser.TypeRefUnionContext union -> {
-                var alternatives = new java.util.ArrayList<ReLangType>();
-                for (var atom : union.typeRefAtom()) {
-                    alternatives.add(fromTypeRefAtom(atom));
-                }
-                yield new UnionType(alternatives);
-            }
-            default -> UnknownType.INSTANCE;
-        };
+    /** Preserve each binary product node, including an explicit group on the right. */
+    static ReLangType product(List<? extends ReLangType> components) {
+        ReLangType result = components.getFirst();
+        for (int i = 1; i < components.size(); i++) {
+            result = new ProductType(List.of(result, components.get(i)));
+        }
+        return result;
     }
 
-    static ReLangType fromTypeRefAtom(ReLangParser.TypeRefAtomContext ctx) {
+    /** Optionals use a compact representation for exactly one present alternative plus None. */
+    static ReLangType union(List<? extends ReLangType> alternatives) {
+        var unique = new LinkedHashSet<ReLangType>();
+        for (var type : alternatives) collectAlternatives(type, unique);
+        if (unique.size() == 1) return unique.getFirst();
+        if (unique.size() == 2 && unique.remove(NoneType.INSTANCE)) return new OptionalType(unique.getFirst());
+        return new UnionType(unique.stream().sorted(Comparator.comparing(ReLangType::displayName)).toList());
+    }
+
+    static void collectAlternatives(ReLangType type, Set<ReLangType> result) {
+        switch (type) {
+            case OptionalType optional -> {
+                collectAlternatives(optional.inner(), result);
+                result.add(NoneType.INSTANCE);
+            }
+            case UnionType union -> union.alternatives().forEach(t -> collectAlternatives(t, result));
+            default -> result.add(type);
+        }
+    }
+
+    static ReLangType fromTypeRef(ReLangParser.TypeRefContext ctx) {
+        return resolve(ctx, atom -> intrinsic(atom.ID().getText()));
+    }
+
+    static ReLangType resolve(ReLangParser.TypeRefContext ctx,
+                              Function<ReLangParser.TypeRefAtomContext, ReLangType> lookup) {
         if (ctx == null) return UnknownType.INSTANCE;
-        var name = ctx.ID().getText();
-        boolean optional = ctx.getText().endsWith("?");
-        var base = intrinsic(name);
-        if (ctx.getText().startsWith("*")) return new AwaitableType(base);
-        return optional ? new OptionalType(base) : base;
+        var choices = new java.util.ArrayList<ReLangType>();
+        for (var group : ctx.productType()) {
+            var components = new java.util.ArrayList<ReLangType>();
+            for (var atom : group.typeRefAtom()) components.add(resolveAtom(atom, lookup));
+            choices.add(product(components));
+        }
+        // Check before normalization hashes or renders any expanded alternative.
+        TypeExpansionLimit.check(choices);
+        return choices.size() == 1 ? choices.getFirst() : union(choices);
+    }
+
+    static ReLangType resolveAtom(ReLangParser.TypeRefAtomContext atom,
+                                          Function<ReLangParser.TypeRefAtomContext, ReLangType> lookup) {
+        int stars = 0;
+        while (atom.getChild(stars).getText().equals("*")) stars++;
+        var base = atom.ID() != null ? lookup.apply(atom) : resolve(atom.typeRef(), lookup);
+        if (atom.getChild(stars).getText().equals("[")) base = new ListType(base);
+        for (int i = 0; i < stars; i++) base = new AwaitableType(base);
+        if (!atom.stop.getText().equals("?")) return base;
+        var choices = List.of(base, NoneType.INSTANCE);
+        TypeExpansionLimit.check(choices);
+        return union(choices);
     }
 
     static ReLangType intrinsic(String name) {
@@ -200,7 +229,7 @@ public sealed interface ReLangType
     }
 
     record OptionalType(ReLangType inner) implements ReLangType {
-        @Override public String displayName() { return inner.displayName() + "?"; }
+        @Override public String displayName() { return (inner instanceof ProductType ? "(" + inner.displayName() + ")" : inner.displayName()) + "?"; }
     }
 
     record AwaitableType(ReLangType inner) implements ReLangType {
@@ -217,7 +246,13 @@ public sealed interface ReLangType
 
     record ProductType(java.util.List<ReLangType> components) implements ReLangType {
         @Override public String displayName() {
-            return components.stream().map(ReLangType::displayName).collect(java.util.stream.Collectors.joining(" & "));
+            var result = new java.util.StringJoiner(" & ");
+            for (int i = 0; i < components.size(); i++) {
+                var part = components.get(i);
+                boolean grouped = part instanceof UnionType || i > 0 && part instanceof ProductType;
+                result.add(grouped ? "(" + part.displayName() + ")" : part.displayName());
+            }
+            return result.toString();
         }
     }
 

@@ -63,7 +63,7 @@ class ReLangDiagnosticsEngineTest {
     @Test
     void hoversOnlyCheckedExecutionFieldsInScriptsAndModules(@TempDir Path root) {
         var fields = Map.of("id", "String", "parentId", "String?", "createdAt", "Timestamp");
-        var line = "fn identity() = \"😄\" & self.id & self.parentId & self.createdAt";
+        var line = "fn identity() = (\"😄\" & self.id & self.parentId & self.createdAt)";
         var shadow = "fn read(self: Item): Int = self.id";
         var source = "type Item { id: Int }\r\n" + line + "\r\n" + shadow;
         for (var file : List.of("main.re", "main.relang")) {

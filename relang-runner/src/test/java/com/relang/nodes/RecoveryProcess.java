@@ -18,13 +18,14 @@ public final class RecoveryProcess {
                 let alias = h;
                 return await alias;
             }
-            let receipt = pay(40);
+            let proof = ((2 & 3) & pay(40));
             let approval = receive<Approval>();
             let ready = timer(0ms);
             let vote = (await approval)!;
             // Advancing from one existing wait to the next exercises the continuation-only commit.
             await ready;
-            receipt + vote.amount;
+            let ((left & right) & receipt) = proof;
+            (left & (right & (receipt + vote.amount)));
             """;
 
     public static void main(String[] args) throws Exception {
@@ -83,7 +84,8 @@ public final class RecoveryProcess {
                 }
                 if (request.isResolved() && !Files.exists(ack)) worker.acknowledge(id, provider);
                 if (snapshot.state().closed()) {
-                    assertEquals(42L, snapshot.state().terminalResult());
+                    assertEquals(ReLangProduct.combine(2L, ReLangProduct.combine(3L, 42L)),
+                            snapshot.state().terminalResult());
                     assertEquals(snapshot.revision(), worker.run(worker.load()).revision());
                     assertEquals(id, Files.readString(ack));
                     assertEquals(1, table.signals().size());

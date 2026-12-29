@@ -14,5 +14,9 @@ let selected = if 1 == 1 { joined } else { joined };
 let branch = await (selected and c);
 let race = (a and b) or (b and c);
 let nested = await (race and c);
-let result = "$first/${three.data()}/$four/$branch/$nested";
-result == "($x & $y & $z)/($x & $y & $z)/($x & $y & $x & $y)/($x & $y & $z)/(($x & $y) & $z)"
+let bc = b and c;
+let grouped = await (a and (b and c));
+let named = await (a and bc);
+let chain = await (a and b and c);
+let result = "$grouped/$named/$chain/$first/${three.data()}/$four/$branch/$nested";
+result == "($x & ($y & $z))/($x & ($y & $z))/(($x & $y) & $z)/(($x & $y) & $z)/(($x & $y) & $z)/(($x & $y) & ($x & $y))/(($x & $y) & $z)/(($x & $y) & $z)"

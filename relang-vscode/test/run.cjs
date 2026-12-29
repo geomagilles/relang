@@ -194,6 +194,28 @@ exports.run = async () => {
         const text = await executionHover(doc.getText().indexOf(binding));
         assert.ok(text.some(value => value.includes('let ' + binding + ': Int?')), JSON.stringify(text));
     }
+    await replace('type Pair = Int &');
+    await expectDiagnostics(/^RL1/);
+    const absent = 'type Count = Int; ' + prefix + 'let n: Count = none;';
+    await replace(absent);
+    await expectDiagnostics(/^RL2001$/, new vscode.Range(0, absent.indexOf('none'), 0, absent.indexOf('none') + 4));
+    await replace('type None = Int');
+    await expectDiagnostics(/^RL2020$/, new vscode.Range(0, 5, 0, 9));
+    await replace('let ((x & y) & z) = (1 & (2 & 3)); x');
+    await expectDiagnostics(/^RL2001$/);
+    await replace(prefix + '1 & 2');
+    await expectDiagnostics(/^RL1002$/, new vscode.Range(0, prefix.length + 2, 0, prefix.length + 3));
+    await checkScopes('products.re', {
+        'entity.name.type': ['Pair'],
+        'keyword.operator.product': Array(7).fill('&'),
+        'keyword.operator.union': ['|'],
+        'support.type': ['Int', 'Int', 'String', 'None'],
+        'constant.language': ['none'],
+    });
+    for (const [name, expected] of [['left', 'let left: Int'], ['label', 'let label: String?'], ['price', 'for price: Int']]) {
+        const text = await executionHover(doc.getText().indexOf(name));
+        assert.ok(text.some(value => value.includes(expected)), JSON.stringify(text));
+    }
     await checkScopes('bindings.re', {'keyword.declaration': ['let', 'var']});
     const bindings = 'let smile = "😀"; ' + doc.getText();
     const keyword = bindings.indexOf('var');

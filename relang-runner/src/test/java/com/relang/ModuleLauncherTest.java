@@ -40,6 +40,32 @@ class ModuleLauncherTest {
         assertEquals(execution, store.read().revision().executionId());
     }
 
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void validatesImportedProductShapeBeforeCreatingANamedRoot(String format) throws Exception {
+        var path = root.resolve("state");
+        var store = new CheckpointStore(path, format, ignored -> {}, IntegerLimits.defaults());
+        var bundle = new ModuleBundle("app", Map.of(
+                "pairs", "type Pair = Int & Int?",
+                "app", """
+                        import Pair as Line from pairs
+                        fn main(row: Line & Int): Int {
+                            let ((x & y) & z) = row;
+                            return x + z
+                        }
+                        """));
+        var pair = "{\"$type\":\"$product\",\"value\":%s}";
+        for (var input : List.of("[1,null,3]", "[1," + pair.formatted("[2,3]") + "]",
+                "[" + pair.formatted("[null,2]") + ",3]")) {
+            var args = "[" + pair.formatted(input) + "]";
+            assertThrows(IllegalArgumentException.class, () -> DurableWorker.start(store, bundle, "app.main", args));
+            assertFalse(Files.exists(path));
+            assertFalse(Files.exists(root.resolve("state.inbox")));
+        }
+        var valid = "[" + pair.formatted("[" + pair.formatted("[1,null]") + ",3]") + "]";
+        var execution = DurableWorker.start(store, bundle, "app.main", valid);
+        assertEquals(execution, store.read().revision().executionId());
+    }
+
     @Test
     void resolvesDefaultAndQualifiedEntries() throws Exception {
         var file = Files.writeString(Files.createDirectory(root.resolve("shop")).resolve("orders.relang"), """
