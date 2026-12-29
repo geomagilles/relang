@@ -225,6 +225,24 @@ class ExhaustiveMatchTypeTest {
     }
 
     @Test
+    void completeFamilyTestsEliminateTheWholeAlternativeOnTheNegativePath() {
+        check(DECLARATIONS + """
+                fn listCase(x: [Decision] | Int): Int = if x is [Approved | Declined] { 0 } else { x + 1 }
+                fn handleCase(x: *Decision | Int): Int = if x is *(Approved | Declined) { 0 } else { x + 1 }
+                fn pairCase(x: (Decision & Int) | Int): Int =
+                    if x is ((Approved | Declined) & Int) { 0 } else { x + 1 }
+                fn negated(x: [Decision] | Int): Int = if x is not [Approved | Declined] { x + 1 } else { 0 }
+                fn shortCircuit(x: [Decision] | Int): Bool = x is [Approved | Declined] or x > 0
+                fn early(x: [Decision] | Int): Int {
+                    if x is [Approved | Declined] { return 0 }
+                    x + 1
+                }
+                """);
+        rejects("RL2006", DECLARATIONS +
+                "fn f(x: Decision | Int): Int = if x is Approved { 0 } else { x + 1 }");
+    }
+
+    @Test
     void testsIntersectRatherThanReplaceTheInputAlternatives() {
         check(DECLARATIONS + """
                 type Other { n: Int }

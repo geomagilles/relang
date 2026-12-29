@@ -73,8 +73,14 @@ class ExhaustiveMatchTest {
     void listTestsCoverSealedVariantsInProductElements() throws IOException {
         assertEquals(true, result(DECISIONS + """
                 fn accepts(xs: [Decision & Int]): Bool = xs is [(Approved | Declined) & Int]
-                accepts([]) and accepts([(Approved() & 1), (Declined(2) & 3)])
+                fn split(xs: [Decision & Int]): Bool = xs is [(Approved & Int) | (Declined & Int)]
+                let rows: [Decision & Int] = [(Approved() & 1), (Declined(2) & 3)];
+                accepts([]) and accepts(rows) and split([]) and split(rows)
                 """));
+        var failure = assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile(DECISIONS + """
+                fn partial(xs: [Decision & Int]): Bool = xs is [(Approved & Int) | (Declined & String)]
+                """));
+        assertTrue(failure.getMessage().contains("RL2015"), failure::getMessage);
     }
 
     @Test

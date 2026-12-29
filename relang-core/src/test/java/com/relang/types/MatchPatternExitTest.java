@@ -11,6 +11,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class MatchPatternExitTest {
     private static final String EXIT = "\"${if true { return 42 } else { 0 }}\"";
 
+    private static final String STATE = "sealed type S = A | B type A:S { n:Int } type B:S {} var x:S=A(1); ";
+    private static final String WRITE = "\"${if true { x = B(); 0 } else { 0 }}\"";
+
     private static CheckedSource check(String text) {
         return ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", text, "patterns.re").build());
     }
@@ -20,6 +23,33 @@ class MatchPatternExitTest {
         var first = failure.getErrors().getFirst();
         assertEquals("RL2001", first.code(), failure::getMessage);
         assertEquals(at, first.sourceSnippet(), failure::getMessage);
+    }
+
+    @Test
+    void skippedPatternWritesPreserveRefinements() {
+        var before = STATE + "if x is A { ";
+        check(STATE + "if x is A and (match 1 { n -> true, " + WRITE + " -> false, _ -> false }) { x.n }");
+        check(STATE + "if x is not A or (match 1 { n -> false, " + WRITE + " -> true, _ -> true }) {} else { x.n }");
+        assertThrows(ReLangTypeCheckException.class, () -> check(STATE +
+                "if x is A and (match 1 { " + WRITE + " -> true, _ -> true }) { x.n }"));
+        check(before + "match 1 { n -> 0, " + WRITE + " -> 0, _ -> 0 }; x.n }");
+        check(before + "match (1 & \"s\") { (is Bool & " + WRITE + ") -> 0, _ -> 0 }; x.n }");
+        check(before + "match (1 & (\"s\" & false)) { (is Bool & (" + WRITE + " & _)) -> 0, _ -> 0 }; x.n }");
+        check(before + "match { true -> 0, (if true { x=B(); true } else { false }) -> 0, _ -> 0 }; x.n }");
+        check(STATE + "match x { (" + WRITE + " & _) -> 0, is A -> x.n, is B -> 0 }");
+    }
+
+    @Test
+    void reachablePatternWritesInvalidateRefinementsInFallbacksAndAfterTheMatch() {
+        for (var body : new String[] {
+                "match \"s\" { " + WRITE + " -> 0, _ -> 0 }; x.n",
+                "match (1 & \"s\") { (is Int & " + WRITE + ") -> 0, _ -> 0 }; x.n",
+                "match (1 & \"s\") { (_ & " + WRITE + ") -> 0, _ -> x.n }"
+        }) {
+            var failure = assertThrows(ReLangTypeCheckException.class,
+                    () -> check(STATE + "if x is A { " + body + " }"), body);
+            assertEquals("RL2010", failure.getErrors().getFirst().code(), failure::getMessage);
+        }
     }
 
     @Test

@@ -29,6 +29,12 @@ final class MatchCoverage {
         this.fits = fits;
     }
 
+    /** Product domains expand into pairs here. The leaf predicate only recurses
+     * into smaller payloads, with the same subtraction budget for nested tests. */
+    boolean coversProduct(ReLangType.ProductType source, ReLangType target) {
+        return subtract(domain(source), domain(target)) == Atom.EMPTY;
+    }
+
     List<String> missing(ReLangType subject, List<MatchArmContext> arms) {
         Space remaining = domain(subject);
         for (var arm : arms) {

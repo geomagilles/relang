@@ -78,3 +78,15 @@ and verified the fixes and negative controls.
   product elements. Partial coverage still reports RL2015. The handle fixture
   initially omitted beginStep. After initializing the step it passed with both
   pending and resolved handles. Handle payloads require equivalence in both directions.
+
+## 2026-12-29 · Third review of #81
+
+Over `a76550e`, 932 inputs, SHA-256
+`bd21da329cacececb122fa4c015480832060f05ce8d61b3c84369c0209702126` before and after.
+Repeated the second review Gradle command. All 108 focused core, 57 LSP
+and 112 documentation tests passed with no skips. Four installed JVM CLI
+probes first failed with RL2006 twice, RL2015 and RL2010. After correction,
+both negative family guards returned 5, the split union of product elements
+covered the family and returned true, and the unreachable write left the
+reviewer field readable with value "ok". The negative controls preserve
+errors for partial coverage and invalidate facts after reachable writes.
