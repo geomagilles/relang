@@ -54,3 +54,15 @@ and journal size during idle polling. The 60 selected tests passed with no skips
 750 inputs before and after the run, digest `0fdb5c2acb3762b49413c846347bc0cf6c5e857670081315bff607b9a345d33a`.
 Runner 348, core 1570, docs 71, LSP 48, no JUnit failures or skips. JVM conformance 150/150.
 Both structural audits and 28 Python tests passed. Full and native checks remain open.
+
+## Publication fence review
+
+`./gradlew --continue verifyNative` passed on `a7a44ad` in 10m05s, 25 tasks executed and
+28 up-to-date. All 150 native conformance cases, 13 compiled, 22 interpreter and 15 bytecode
+recovery tests passed without skips. The reference runner and native compiler checks passed.
+
+After combining the key lookup and writer fence and protecting a pending withdrawal from
+sibling verdicts, the 27 focused tests and `./gradlew --continue verifyFast` passed.
+750 inputs, digest `215f5dadb706c6a0be4ddf00dd8b56d37d8640c380d59637b8bd80e8a4f4524a` before and after.
+2m49s, 11 tasks executed and 34 up-to-date. Runner 350, core 1570, docs 71, LSP 48,
+no JUnit failures or skips and 150 passing JVM cases. Native requalification and full checks pending.

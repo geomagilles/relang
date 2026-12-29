@@ -168,6 +168,39 @@ class WorkerJournalReviewTest {
         assertEquals(42L, host.run(host.load()).state().terminalResult());
     }
 
+    @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
+    void siblingVerdictCannotInvalidateAnAdmittedWithdrawal(String format) throws Exception {
+        var program = """
+                let a = request("first", 1, 1, 10s);
+                let b = request("second", 2, 1, 10s);
+                await (a or b);
+                42;
+                """;
+        var store = new CheckpointStore(directory.resolve("state"), format);
+        var host = worker(store, program, ignored -> {});
+        var root = host.run(null);
+        var state = root.state();
+        var table = state.getAwaitableTable();
+        var requests = table.getAll().values().stream()
+                .filter(h -> h.operation().kind() == Operation.Kind.REQUEST).toList();
+        var a = requests.getFirst();
+        var b = requests.getLast();
+        // Seed two in-flight sends under one revision, independently of the serial dispatch helper.
+        table.beginManaged(root.revision().executionId(), 1100, root.revision().version());
+        a.operation().begin(1100, "a");
+        b.operation().begin(1100, "b");
+        state.advanceRevision(false);
+        var revision = store.commit(root.revision(), state);
+        var event = new Envelope(revision.executionId(), "withdraw", 1200, new Withdrawn(a.getId(), "a"));
+        var ticket = new CheckpointStore.Ticket("sender", 1200, event, state.header().getCodeVersion(), false);
+        store.admit(revision, ticket);
+        assertThrows(IllegalStateException.class, () -> host.confirm(b.getId(), "b", 2L, "receipt"));
+        assertEquals(ticket, store.pending(revision, ticket.build()));
+        var recovered = host.run(host.load());
+        assertTrue(recovered.state().getAwaitableTable().get(a.getId()).operation().attempts().isEmpty());
+        assertEquals(42L, host.confirm(b.getId(), "b", 2L, "receipt").state().terminalResult());
+    }
+
     private static class Interrupted extends RuntimeException {}
 
     @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})

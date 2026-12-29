@@ -402,8 +402,9 @@ public final class DurableWorker {
         hook.accept(Boundary.BEFORE_DISPATCH);
         var time = clock.getAsLong();
         // Admit the send only after all host callbacks. Cancellation after this fence is best effort.
+        final String key;
         try {
-            store.checkCurrent(intent);
+            key = store.commandKey(intent.revision(), id);
         } catch (SnapshotException stale) {
             retireUnsent(load(), id, attempt, time, "Revision changed before provider invocation");
             throw stale;
@@ -411,7 +412,6 @@ public final class DurableWorker {
         if (time >= op.deadline()) {
             return retireUnsent(intent, id, attempt, time, "Expired before provider invocation");
         }
-        var key = store.commandKey(intent.revision(), id);
         var result = provider.send(new Request(id, attempt.id(), op.name(), op.argument(), op.deadline(), key));
         hook.accept(Boundary.AFTER_DISPATCH);
         var resolved = confirm(id, attempt.id(), result, "provider response");

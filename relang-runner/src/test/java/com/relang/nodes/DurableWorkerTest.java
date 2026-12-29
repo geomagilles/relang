@@ -742,6 +742,8 @@ class DurableWorkerTest {
         fault = ignored -> {};
         var restarted = worker(code, format);
         assertFalse(restarted.load().state().closed());
+        assertTrue(restarted.load().state().getAwaitableTable().get(id).operation().attempts().isEmpty(),
+                "Losing the command-key fence must retire the unsent attempt");
         var completed = restarted.dispatch(id, req -> {
             assertEquals(id, req.operationId());
             return req.argument();

@@ -98,8 +98,14 @@ final class ManagedInbox {
             }
             require(closed || isControl(ticket.input().event()));
             if (ledger.hasPending()) {
-                var prior = evidenceTarget(ticket(inbox, ledger.getPending()).input().event());
-                if (prior != null && prior.equals(evidenceTarget(ticket.input().event()))) {
+                var pending = ticket(inbox, ledger.getPending()).input().event();
+                var prior = evidenceTarget(pending);
+                var incoming = evidenceTarget(ticket.input().event());
+                // A sibling verdict can cancel a race loser and invalidate its no-send proof.
+                if (pending instanceof Withdrawn && incoming != null) {
+                    throw new IllegalStateException("Commit the pending withdrawal before another verdict");
+                }
+                if (prior != null && prior.equals(incoming)) {
                     throw new IllegalStateException("Another verdict for the operation is already pending");
                 }
             }
