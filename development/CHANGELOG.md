@@ -2,12 +2,6 @@
 
 ## Unreleased
 
-### 2026-12-30 — 019 Lazy defaults and optional navigation
-
-- Use `person?.name ?? backup()` to evaluate a fallback only for absence. A present zero, empty string or false value skips it.
-- Compare an optional with `none` in either order. A presence guard allows a required read until a possible write. Check the member name even if the receiver is absent.
-- Resume a guarded branch with the types proven at that suspension point. [Verification](versions/019-optionals/verification.md) covers JVM restarts and rejection of forged absence before dispatch. The persisted format is unchanged. Native checks follow in 025.
-
 ### 2026-12-29 — 018 Exhaustive match and type tests
 
 - Test expressions with `is` and `is not`. Use `is Type` and typed bindings in ordered match arms. A missing alternative now fails statically with RL2028. Subjectless conditions require a final wildcard. Bind whole records and extract fields in the body.

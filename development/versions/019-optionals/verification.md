@@ -81,3 +81,19 @@ after verification. The closing commit changes development records only.
   unit tests, both structure audits and 22 audit and workflow tests passed.
 - Native qualification remains scheduled for 025 by maintainer request.
   No native run, release, migration or automatic hosted CI was attempted.
+
+## 2026-12-30 · Review of the closing records
+
+The review of `56289de` identified a gap in the captured traversal receiver.
+The preceding full result applies to `0ea2990` only. Reopened 019 pending
+review and a fresh full run. Revised 948 inputs, SHA-256
+`0213f1e4427eff305229e63b5fc2048aab27a38bd0a6206181a7b278bccffcaa` before and after.
+
+Repeated the integration command. All 127 focused core, 19 runner, 58 LSP
+and 115 documentation tests passed with no skips. Two failing cases reproduced
+acceptance of an absent captured list inside a suspended predicate. The
+original optional local may be absent, but both a named and a computed
+receiver must retain the captured list. Both resume twice and return true.
+A third regression caught an intermediate change that discarded the checked
+type of a dynamic argument. Its forged absence is rejected and the genuine
+argument resumes with 40.

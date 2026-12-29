@@ -217,7 +217,19 @@ class OptionalExecutionTest {
                 let value: Int? = 40;
                 if value != none { send(value, await dispatch("gate", 1)) } else { 0 }
                 """);
-        var first = start(module);
+        checkCapturedArgument(module, start(module));
+    }
+
+    @Test
+    void keepsTheRequiredTypeOfAnAlreadyCheckedDynamicArgument() throws IOException {
+        var module = StepProgram.compile("""
+                fn send(x: Int, gate: Int): Int = await dispatch("send", x)
+                send(await dispatch("read", 40), await dispatch("gate", 1))
+                """);
+        checkCapturedArgument(module, resume(module, start(module), "read", 40));
+    }
+
+    private static void checkCapturedArgument(byte[] module, StepResponse first) throws IOException {
         var forged = first.getState().toBuilder();
         var frame = forged.getCheckpointBuilder().getFramesBuilder(0);
         var copy = frame.getLocalsMap().entrySet().stream().filter(e -> e.getKey().startsWith("$")
@@ -249,6 +261,32 @@ class OptionalExecutionTest {
         assertEquals(StepException.Kind.INVALID_REQUEST,
                 assertThrows(StepException.class, () -> program.validate(forged.build())).kind());
         done(method.equals("find") ? 42L : true, resume(module, first, "gate", 1));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"xs", "load()"})
+    void safeTraversalRequiresTheCapturedListAfterResume(String receiver) throws IOException {
+        var module = StepProgram.compile("""
+                fn load(): [Int]? = [1, 2]
+                fn pause(): Bool { await dispatch("gate", 1); true }
+                let xs: [Int]? = load();
+                %s?.all { pause() }
+                """.formatted(receiver));
+        var first = start(module);
+        var forged = first.getState().toBuilder();
+        var caller = forged.getCheckpointBuilder().getFramesBuilder(0);
+        var captured = caller.getLocalsMap().entrySet().stream()
+                .filter(e -> e.getKey().startsWith("$") && e.getValue().hasListValue())
+                .findFirst().orElseThrow().getKey();
+        var none = StateValueCodec.toProto(ReLangNone.SINGLETON);
+        caller.putLocals("xs", none);
+        var program = StepProgram.load(module);
+        program.validate(forged.build());
+        caller.putLocals(captured, none);
+        assertEquals(StepException.Kind.INVALID_REQUEST,
+                assertThrows(StepException.class, () -> program.validate(forged.build())).kind());
+        var second = resume(module, first, "gate", 1);
+        done(true, resume(module, second, "gate", 1));
     }
 
     @Test

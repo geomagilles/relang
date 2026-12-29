@@ -536,7 +536,10 @@ final class BytecodeLowering {
                              BiConsumer<Slot, Loop> emitBody) {
         int base = operands.size();
         // Keep the original list and cursor live even if the body replaces the source binding.
-        var input = retain(value, receiver);
+        // Safe navigation has already taken the present branch. The captured
+        // list stays present even if the original variable is reassigned.
+        var listType = checked.typeOf(receiver).unwrapOptional();
+        var input = retain(value, listType);
         var cursor = new Slot(slots.size(), "$cursor" + slots.size(), IntType.INSTANCE);
         slots.add(cursor);
         body.add(new Constant(cursor, 0L));
@@ -547,7 +550,7 @@ final class BytecodeLowering {
         operands.add(limit);
         var outer = new HashMap<>(variables);
         int localsBase = locals.size();
-        var element = checked.typeOf(receiver).unwrapOptional() instanceof ReLangType.ListType list
+        var element = listType instanceof ReLangType.ListType list
                 ? list.element() : new ReLangType.UnknownType();
         var item = binding != null ? declare(binding, element)
                 : owner instanceof ExprTraversalContext traversal ? declare(traversal.method, "it", element)
@@ -576,12 +579,20 @@ final class BytecodeLowering {
     }
 
     private Slot retain(Slot value, ExprContext read) {
+        // A temporary may already carry the destination type from a dynamic argument check.
+        return retain(value, value.name() == null ? value.type() : checked.typeOf(read));
+    }
+
+    private Slot retain(Slot value, ReLangType type) {
         if (value.name() != null) {
             // A captured argument must keep its own guard even if a later operand
             // reassigns the local before suspending.
-            var snapshot = temporary(checked.typeOf(read));
+            var snapshot = temporary(type);
             body.add(new Copy(snapshot, value));
             value = snapshot;
+        } else if (!value.type().equals(type)) {
+            // A computed receiver already owns a temporary. Keep its saved key.
+            value = new Slot(value.index(), null, type);
         }
         operands.add(value);
         return value;
