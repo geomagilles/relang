@@ -97,25 +97,29 @@ final class ManagedInbox {
                 return change.setAction(CONSUME).build();
             }
             require(closed || isControl(ticket.input().event()));
-            if (ledger.hasPending()) {
-                var pending = ticket(inbox, ledger.getPending()).input().event();
-                var prior = evidenceTarget(pending);
-                var incoming = evidenceTarget(ticket.input().event());
-                // A sibling verdict can cancel a race loser and invalidate its no-send proof.
-                if (pending instanceof Withdrawn && incoming != null) {
-                    throw new IllegalStateException("Commit the pending withdrawal before another verdict");
-                }
-                if (prior != null && prior.equals(incoming)) {
-                    throw new IllegalStateException("Another verdict for the operation is already pending");
-                }
-            }
+            checkVerdict(ledger, ticket.input().event());
         } else {
             require(commands.isEmpty());
         }
         return change.setAction(supersede && ledger.hasPending() ? SUPERSEDE : REBIND).build();
     }
 
-    private static String evidenceTarget(Event event) {
+    /** Apply the same fence before committing a verdict or retaining it for migration. */
+    static void checkVerdict(Ledger ledger, Event event) {
+        var incoming = evidenceTarget(event);
+        if (incoming == null) return;
+        for (var prior : verdicts(ledger)) {
+            // A sibling verdict can cancel a race loser and invalidate its no-send proof.
+            if (prior instanceof Withdrawn) {
+                throw new IllegalStateException("Commit the pending withdrawal before another verdict");
+            }
+            if (incoming.equals(evidenceTarget(prior))) {
+                throw new IllegalStateException("Another verdict for the operation is already pending");
+            }
+        }
+    }
+
+    static String evidenceTarget(Event event) {
         return switch (event) {
             case Confirmed e -> e.operationId();
             case Invalidated e -> e.operationId();
@@ -129,11 +133,15 @@ final class ManagedInbox {
                 || event instanceof Invalidated || event instanceof Withdrawn;
     }
 
-    static java.util.List<Confirmed> receipts(Ledger ledger) {
-        if (!ledger.hasPending()) return java.util.List.of();
+    static List<Event> verdicts(Ledger ledger) {
+        if (!ledger.hasPending()) return List.of();
         return java.util.stream.Stream.concat(java.util.stream.Stream.of(ledger.getPending()),
                 ledger.getRetainedList().stream()).map(input -> JournalCodec.envelope(input.getEnvelope()).event())
-                .filter(Confirmed.class::isInstance).map(Confirmed.class::cast).toList();
+                .filter(event -> evidenceTarget(event) != null).toList();
+    }
+
+    static List<Confirmed> receipts(Ledger ledger) {
+        return verdicts(ledger).stream().filter(Confirmed.class::isInstance).map(Confirmed.class::cast).toList();
     }
 
     static Ledger finish(Inbox inbox, Prepared change) {
@@ -298,7 +306,7 @@ final class ManagedInbox {
             sources.add(pending.sourceId());
         }
         var operations = new HashSet<String>();
-        for (var receipt : receipts(ledger)) require(operations.add(receipt.operationId()));
+        for (var verdict : verdicts(ledger)) require(operations.add(evidenceTarget(verdict)));
         for (var input : ledger.getRetainedList()) {
             var retained = ticket(inbox, input);
             require(ledger.hasPosition() && ledger.hasPending() && input.hasAcceptedAt() && !input.getParked()

@@ -167,6 +167,162 @@ class WorkerJournalReviewTest {
         assertEquals(42L, host.run(host.load()).state().terminalResult());
     }
 
+    @ParameterizedTest @CsvSource({"protobuf,true", "protobuf,false", "json,true", "json,false"})
+    void pendingInvalidationFencesEveryConflictingReply(String format, boolean hold) throws Exception {
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
+        var store = new CheckpointStore(directory.resolve("state"), format, ignored -> {}, profile);
+        var program = "await request(\"b\", 7, 2, 1h);";
+        var host = worker(store, program, ignored -> {});
+        var root = host.run(null);
+        var id = root.state().getAwaitedHandleId();
+        var intent = host.beginPoll(root, id);
+        var attempt = intent.state().getAwaitableTable().get(id).operation().attempts().getFirst().id();
+        if (hold) host.suspend(root.revision().executionId(), DurableWorker.HostBlocker.ResourceLimit);
+        var interrupted = new CheckpointStore(directory.resolve("state"), format, phase -> {
+            if (phase.equals("after-admit")) throw new Interrupted();
+        }, profile);
+        var proof = new DurableWorker.Invalidation(attempt, "fenced", true, true);
+        assertThrows(Interrupted.class, () -> worker(interrupted, program, ignored -> {}).invalidate(id, proof));
+        var admitted = store.manifest();
+        for (long value : new long[]{7, 32}) {
+            var failure = assertThrows(IllegalStateException.class, () -> host.confirm(id, attempt, value, "receipt"));
+            assertEquals("Another verdict for the operation is already pending", failure.getMessage());
+        }
+        assertThrows(IllegalStateException.class, () -> host.submit(host.load(), new Withdrawn(id, attempt)));
+        assertThrows(IllegalStateException.class, () ->
+                host.invalidate(id, new DurableWorker.Invalidation(attempt, "other", true, true)));
+        assertEquals(admitted, store.manifest());
+        var recovered = host.run(host.load());
+        var verdict = recovered.state().getAwaitableTable().get(id).operation().attempts().getFirst();
+        assertEquals(Operation.Outcome.INVALIDATED, verdict.outcome());
+        assertEquals("fenced", verdict.evidence());
+        assertEquals("CANCELED", host.cancel().state().header().getLifecycle());
+    }
+
+    @ParameterizedTest @CsvSource({"protobuf,true", "protobuf,false", "json,true", "json,false"})
+    void cancelPreservesAdmittedFencingButCannotInferWithdrawal(String format, boolean fenced) throws Exception {
+        var store = new CheckpointStore(directory.resolve("state"), format);
+        var program = "await request(\"b\", 7, 2, 1h);";
+        var host = worker(store, program, ignored -> {});
+        var root = host.run(null);
+        var id = root.state().getAwaitedHandleId();
+        var intent = host.beginPoll(root, id);
+        var attempt = intent.state().getAwaitableTable().get(id).operation().attempts().getFirst().id();
+        var interrupted = new CheckpointStore(directory.resolve("state"), format, phase -> {
+            if (phase.equals("after-admit")) throw new Interrupted();
+        });
+        Event verdict = fenced ? new Invalidated(id, attempt, "fenced", true, true) : new Withdrawn(id, attempt);
+        assertThrows(Interrupted.class, () -> worker(interrupted, program, ignored -> {}).submit(intent, verdict));
+        host.cancel();
+        var canceled = host.load();
+        assertEquals("CANCELED", canceled.state().header().getLifecycle());
+        var saved = canceled.state().getAwaitableTable().get(id).operation().attempts().getFirst();
+        var manifest = store.manifest();
+        var evidence = manifest.getAsJsonArray("ledger").asList().stream()
+                .map(item -> item.getAsJsonObject().get("kind").getAsString()).toList();
+        if (fenced) {
+            assertEquals(Operation.Outcome.INVALIDATED, saved.outcome());
+            assertEquals("fenced", saved.evidence());
+            assertTrue(evidence.contains("fenced"));
+            assertThrows(IllegalStateException.class, () -> host.confirm(id, attempt, 7L, "late"));
+            assertEquals(manifest, store.manifest());
+        } else {
+            assertEquals(Operation.Outcome.UNKNOWN, saved.outcome());
+            assertFalse(evidence.contains("withdrawn"));
+            assertEquals(7L, host.confirm(id, attempt, 7L, "late").state().getAwaitableTable().get(id).getResult());
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
+    void retainedReceiptArrivingDuringInvalidationWinsTheCommitFence(String format) throws Exception {
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
+        var store = new CheckpointStore(directory.resolve("state"), format, ignored -> {}, profile);
+        var program = "let a = request(\"a\", 7, 2, 1h); let b = request(\"b\", 3, 2, 1h); await a; await b;";
+        var host = worker(store, program, ignored -> {});
+        var root = host.run(null);
+        var ids = java.util.List.copyOf(root.state().getAwaitableTable().getAll().keySet());
+        assertThrows(IntegerLimits.Breach.class, () -> host.dispatch(ids.getFirst(), req -> 8L));
+        var id = ids.getLast();
+        var intent = host.beginPoll(host.load(), id);
+        var attempt = intent.state().getAwaitableTable().get(id).operation().attempts().getFirst().id();
+        var racing = worker(store, program, boundary -> {
+            if (boundary == DurableWorker.Boundary.BEFORE_RESOLUTION) {
+                assertThrows(IntegerLimits.Breach.class, () -> host.confirm(id, attempt, 32L, "receipt"));
+            }
+        });
+        var proof = new DurableWorker.Invalidation(attempt, "fenced", true, true);
+        assertThrows(IllegalStateException.class, () -> racing.invalidate(id, proof));
+        assertEquals(2, store.manifest().getAsJsonArray("blockers").size());
+        var canceled = host.cancel();
+        assertEquals(32L, canceled.state().getAwaitableTable().get(id).getResult());
+        assertTrue(store.acknowledged(canceled.revision(), id));
+    }
+
+    @ParameterizedTest @CsvSource({"protobuf,true", "protobuf,false", "json,true", "json,false"})
+    void cancellationCanReplayAnAdmittedDuplicateVerdict(String format, boolean fenced) throws Exception {
+        var store = new CheckpointStore(directory.resolve("state"), format);
+        var program = "let b = request(\"b\", 7, 2, 1h); await timer(1h); await b;";
+        var host = worker(store, program, ignored -> {});
+        var root = host.run(null);
+        var id = root.state().getAwaitableTable().getAll().keySet().iterator().next();
+        var intent = host.beginPoll(root, id);
+        var attempt = intent.state().getAwaitableTable().get(id).operation().attempts().getFirst().id();
+        Event verdict = fenced ? new Invalidated(id, attempt, "fenced", true, true)
+                : new Confirmed(id, attempt, StateValueCodec.toProto(7L), "receipt");
+        var committed = host.submit(intent, verdict);
+        var interrupted = new CheckpointStore(directory.resolve("state"), format, phase -> {
+            if (phase.equals("after-admit")) throw new Interrupted();
+        });
+        var duplicate = new Envelope(root.revision().executionId(), "duplicate", 1000, verdict);
+        assertThrows(Interrupted.class, () -> worker(interrupted, program, ignored -> {}).deliver("redelivery", 1000, duplicate));
+        if (fenced) {
+            var before = store.manifest();
+            var sends = new AtomicInteger();
+            assertThrows(IllegalStateException.class, () -> host.dispatch(id, req -> {
+                sends.incrementAndGet();
+                return 7L;
+            }));
+            assertEquals(0, sends.get());
+            assertEquals(before, store.manifest());
+        }
+        var canceled = host.cancel();
+        assertEquals("CANCELED", canceled.state().header().getLifecycle());
+        assertEquals(committed.state().getAwaitableTable().get(id).operation().attempts(),
+                canceled.state().getAwaitableTable().get(id).operation().attempts());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
+    void duplicateInvalidationAdmittedBeforeRetryIntentFencesOnlyThatOperation(String format) throws Exception {
+        var store = new CheckpointStore(directory.resolve("state"), format);
+        var program = "let a = request(\"a\", 7, 2, 1h); let b = request(\"b\", 3, 1, 1h); await a; await b;";
+        var host = worker(store, program, ignored -> {});
+        var root = host.run(null);
+        var ids = java.util.List.copyOf(root.state().getAwaitableTable().getAll().keySet());
+        var id = ids.getFirst();
+        var intent = host.beginPoll(root, id);
+        var attempt = intent.state().getAwaitableTable().get(id).operation().attempts().getFirst().id();
+        var proof = new DurableWorker.Invalidation(attempt, "fenced", true, true);
+        var invalidated = host.invalidate(id, proof);
+        var interrupted = new CheckpointStore(directory.resolve("state"), format, phase -> {
+            if (phase.equals("after-admit")) throw new Interrupted();
+        });
+        var racing = worker(store, program, boundary -> {
+            if (boundary == DurableWorker.Boundary.BEFORE_INTENT) {
+                assertThrows(Interrupted.class, () -> worker(interrupted, program, ignored -> {}).invalidate(id, proof));
+            }
+        });
+        assertThrows(IllegalStateException.class, () -> racing.dispatch(id, req -> fail("retry sent")));
+        assertEquals(invalidated.revision(), host.load().revision());
+        var independent = host.dispatch(ids.getLast(), DurableWorker.Request::argument);
+        assertEquals(3L, independent.state().getAwaitableTable().get(ids.getLast()).getResult());
+        assertTrue(ledger().hasPending());
+        host.run(host.load());
+        assertFalse(ledger().hasPending());
+        var completed = host.dispatch(id, DurableWorker.Request::argument);
+        assertEquals(3L, completed.state().terminalResult());
+        assertEquals(2, completed.state().getAwaitableTable().get(id).operation().attempts().size());
+    }
+
     @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
     void siblingVerdictCannotInvalidateAnAdmittedWithdrawal(String format) throws Exception {
         var program = """
@@ -175,7 +331,8 @@ class WorkerJournalReviewTest {
                 await (a or b);
                 42;
                 """;
-        var store = new CheckpointStore(directory.resolve("state"), format);
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(6).build();
+        var store = new CheckpointStore(directory.resolve("state"), format, ignored -> {}, profile);
         var host = worker(store, program, ignored -> {});
         var root = host.run(null);
         var state = root.state();
@@ -194,6 +351,8 @@ class WorkerJournalReviewTest {
         var ticket = new CheckpointStore.Ticket("sender", 1200, event, state.header().getCodeVersion(), false);
         store.admit(revision, ticket);
         assertThrows(IllegalStateException.class, () -> host.confirm(b.getId(), "b", 2L, "receipt"));
+        assertThrows(IllegalStateException.class, () -> host.confirm(b.getId(), "b", 128L, "receipt"));
+        assertThrows(IllegalStateException.class, () -> host.confirm(a.getId(), "a", 128L, "receipt"));
         assertEquals(ticket, store.pending(revision, ticket.build()));
         var recovered = host.run(host.load());
         assertTrue(recovered.state().getAwaitableTable().get(a.getId()).operation().attempts().isEmpty());

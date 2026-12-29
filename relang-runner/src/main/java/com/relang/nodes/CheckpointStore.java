@@ -322,10 +322,10 @@ public final class CheckpointStore {
         }, Current::pending);
     }
 
-    List<Confirmed> receiptsAt(Revision expected) throws IOException {
+    List<Event> verdictsAt(Revision expected) throws IOException {
         return locked(current -> {
             current.fence(expected);
-            return receipts(current.inbox().getPrevious());
+            return verdicts(current.inbox().getPrevious());
         });
     }
 
@@ -437,6 +437,19 @@ public final class CheckpointStore {
             current.fence(expected);
             // Admission and parking change the inbox without advancing the checkpoint revision.
             if (poll && current.pending() != null && !current.replayBlocked()) throw new Occupied();
+            // A duplicate invalidation can be admitted after dispatch reads the
+            // checkpoint. Keep its attempt current until that verdict is consumed.
+            if (ticket == null && current.saved() != null) {
+                for (var verdict : verdicts(current.inbox().getPrevious())) {
+                    var id = evidenceTarget(verdict);
+                    var prior = current.saved().state().getAwaitableTable().get(id);
+                    var proposed = next.getAwaitableTable().get(id);
+                    if (prior == null || proposed == null
+                            || !prior.operation().attempts().equals(proposed.operation().attempts())) {
+                        throw new Occupied();
+                    }
+                }
+            }
         }, current -> {
             var inbox = current.inbox() == null ? claim(target.executionId(), next.header().getCodeVersion()) : current.inbox();
             checkBuild(inbox, next.header().getCodeVersion());
@@ -457,8 +470,9 @@ public final class CheckpointStore {
             // Retention changes the inbox generation without advancing the checkpoint.
             // A concurrent cancellation must include every verdict accepted before its fence.
             if (next.closed() && current.pending() != null) {
-                for (var receipt : receipts(inbox.getPrevious())) {
-                    var handle = next.getAwaitableTable().get(receipt.operationId());
+                for (var verdict : verdicts(inbox.getPrevious())) {
+                    if (verdict instanceof Withdrawn) continue;
+                    var handle = next.getAwaitableTable().get(evidenceTarget(verdict));
                     require(handle != null && !handle.operation().uncertain());
                 }
             }
@@ -522,10 +536,8 @@ public final class CheckpointStore {
                 if (current.pending() == null || !(ticket.input().event() instanceof Confirmed receipt)) {
                     throw new SnapshotException(null, "Stale quota decision");
                 }
-                for (var retained : receipts(inbox.getPrevious())) {
-                    if (retained.equals(receipt)) return null;
-                    if (retained.operationId().equals(receipt.operationId())) throw new IllegalStateException("Conflicting verdict");
-                }
+                if (receipts(inbox.getPrevious()).contains(receipt)) return null;
+                checkVerdict(inbox.getPrevious(), receipt);
                 var queued = inbox.toBuilder();
                 queued.getPreviousBuilder().addRetained(input(ticket));
                 inbox = queued.build();

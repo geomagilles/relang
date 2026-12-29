@@ -419,14 +419,23 @@ public final class DurableWorker {
         };
         var state = ResumableState.fromProto(after);
         if (event instanceof Cancel && loaded != null && !loaded.state().closed()) {
-            for (var receipt : store.receiptsAt(revision)) {
-                // A verified verdict belongs to the provider ledger even when the
-                // continuation would exceed the execution limits. Never re-enter it.
-                var table = state.getAwaitableTable();
-                table.detachComposites();
-                var handle = table.get(receipt.operationId());
-                handle.operation().reconcile(receipt.attemptId(), CONFIRMED, receipt.receipt());
-                TransitionEngine.resolve(handle, ManagedTransition.decode(receipt.value()));
+            // Preserve admitted provider evidence without entering guest code.
+            // A provisional withdrawal has no committed proof of non-invocation.
+            var table = state.getAwaitableTable();
+            for (var verdict : store.verdictsAt(revision)) {
+                if (verdict instanceof Withdrawn) continue;
+                var handle = table.get(ManagedInbox.evidenceTarget(verdict));
+                // Redelivery under a fresh producer identity can itself be
+                // interrupted at admission after the original verdict committed.
+                if (!handle.operation().uncertain() && ManagedProtocol.project(before, verdict, before) instanceof Applied<?>) continue;
+                if (verdict instanceof Confirmed receipt) {
+                    table.detachComposites();
+                    handle.operation().reconcile(receipt.attemptId(), CONFIRMED, receipt.receipt());
+                    TransitionEngine.resolve(handle, ManagedTransition.decode(receipt.value()));
+                } else if (verdict instanceof Invalidated proof) {
+                    if (!proof.noEffect() || !proof.fenced()) throw new IllegalArgumentException("OutcomeUnknown");
+                    handle.operation().reconcile(proof.attemptId(), Operation.Outcome.INVALIDATED, proof.evidence());
+                }
             }
         }
         var commands = ExecutionProtocol.commands(input, decision.result());
@@ -650,10 +659,11 @@ public final class DurableWorker {
         if (!state.closed() && table.blocked()) {
             // A retained receipt is verified but cannot enter the guest graph yet.
             // It fences its own operation, not an independent committed dispatch.
-            var retained = store.receiptsAt(loaded.revision());
+            var retained = store.verdictsAt(loaded.revision());
             for (var candidate : table.getAll().values()) {
                 if (candidate.operation().uncertain() && (candidate.getId().equals(id)
-                        || retained.stream().noneMatch(r -> r.operationId().equals(candidate.getId())))) {
+                        || retained.stream().noneMatch(r -> r instanceof Confirmed receipt
+                        && receipt.operationId().equals(candidate.getId())))) {
                     throw new IllegalStateException("OutcomeUnknown");
                 }
             }

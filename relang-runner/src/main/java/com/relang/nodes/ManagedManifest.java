@@ -349,7 +349,8 @@ final class ManagedManifest {
             var event = JournalCodec.envelope(input.getEnvelope());
             if (event.event() instanceof Start) start = input;
             else if (!(event.event() instanceof Cancel || event.event() instanceof SetBlockers)) {
-                var status = entry.getSuperseded() && !(event.event() instanceof Confirmed) ? "rejected" : "consumed";
+                boolean verified = event.event() instanceof Confirmed || event.event() instanceof Invalidated;
+                var status = entry.getSuperseded() && !verified ? "rejected" : "consumed";
                 if (event.event() instanceof SignalAccepted signal && state != null
                         && state.getAwaitableTable().signals().stream()
                         .anyMatch(s -> s.id().equals(signal.id()) && s.consumedBy().isEmpty())) status = "buffered";
@@ -361,7 +362,7 @@ final class ManagedManifest {
                         ref(Integer.toString(history.ordinal(event)).getBytes(UTF_8)));
             } else if (event.event() instanceof Invalidated proof) {
                 evidence(ledger, proof.operationId(), proof.attemptId(), "fenced", ref(proof.evidence().getBytes(UTF_8)));
-            } else if (event.event() instanceof Withdrawn withdrawal) {
+            } else if (event.event() instanceof Withdrawn withdrawal && !entry.getSuperseded()) {
                 evidence(ledger, withdrawal.operationId(), withdrawal.attemptId(), "withdrawn", ref(input.getEnvelope().toByteArray()));
             }
             for (var publication : entry.getCommandsList()) {

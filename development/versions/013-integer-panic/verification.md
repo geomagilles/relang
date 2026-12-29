@@ -94,3 +94,19 @@ Recovery uses the same decision. No new persisted action.
 `./gradlew --continue :relang-runner:test --tests '*.HostHoldRecoveryTest' --tests '*.RunnerSessionTest' --tests '*.WorkerQuotaTest' --tests '*.CheckpointJournalTest' --tests '*.InboxCrashTest'`
 passed 139 tests without failures or skips. Independent review cleared both findings.
 Full verification awaits review. Native qualification also awaits CI.
+
+## 2026-12-29 · Conflicting evidence
+
+Based on `745595f`. Reproduced conflicting oversized confirmation and invalidation
+in both orders, with and without a hold. Cancellation preserves verified receipts
+and explicit fenced proofs. An interrupted withdrawal leaves uncertainty intact.
+A duplicate invalidation admitted before the intent commit now fences the same
+operation until replay. Independent dispatch remains eligible.
+
+- Intermediate digest `d729f5d1d316fcb95f2b2f953eff38fc90c1005e0e462c6207ce1f80acd9aa80`.
+  `./gradlew --continue :relang-runner:test --tests '*.HostHoldRecoveryTest' --tests '*.RunnerSessionTest' --tests '*.WorkerQuotaTest' --tests '*.CheckpointJournalTest' --tests '*.InboxCrashTest' --tests '*.WorkerJournalReviewTest'` passed 176 tests with no skips.
+- After four failing retry cases, the final 813 inputs had digest
+  `0242d7a4f8ab9215f34382b27b136bef1ce18f9e7225bd1c22f871e60e881cb1`.
+  `./gradlew --continue :relang-runner:test --tests '*.WorkerJournalReviewTest' --tests '*.WorkerQuotaTest'`
+  passed 88 tests without skips. Independent follow-up review cleared the retry race.
+  Full standard and native checks await review. Native qualification also awaits CI.

@@ -66,6 +66,16 @@ class WorkerQuotaTest {
         var reopened = store(format, profile);
         var recovered = worker(reopened, TWO_REQUESTS);
         assertThrows(IntegerLimits.Breach.class, () -> recovered.dispatch(ids.getLast(), req -> 32L));
+        var prior = recovered.load();
+        var last = ids.getLast();
+        var second = prior.state().getAwaitableTable().get(last).operation().attempts().getFirst().id();
+        var held = reopened.manifest();
+        assertEquals(prior.revision(), recovered.confirm(last, second, 32L, "provider response").revision());
+        assertThrows(IllegalStateException.class, () -> recovered.confirm(last, second, 32L, "other"));
+        assertThrows(IllegalStateException.class, () -> recovered.confirm(last, second, 7L, "provider response"));
+        assertThrows(IllegalStateException.class, () ->
+                recovered.invalidate(last, new DurableWorker.Invalidation(second, "fenced", true, true)));
+        assertEquals(held, reopened.manifest());
         var settled = recovered.run(recovered.load());
         assertEquals(7L, settled.state().getAwaitableTable().get(ids.getFirst()).getResult());
         assertEquals(manualHold, settled.state().hostBlocked());
