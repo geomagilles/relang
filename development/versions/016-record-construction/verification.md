@@ -43,7 +43,7 @@ The first grammar edit required a preview feature on Java 21. Using standard
 instance checks instead, `./gradlew --continue :relang-runner:installDist :relang-core:test :relang-lsp:test :relang-docs:test conformanceJvm`
 passed, including all 175 cases. Full and native checks remain pending.
 
-## 2026-12-29 · Final candidate
+## 2026-12-29 · First full qualification
 
 Qualified `e4fba50c0a8e21a2708694dc5965dbc93befc6a6` on macOS arm64 with Java 21
 and GraalVM Community 25.6.5.1. Before and after verification, the same method
@@ -67,3 +67,18 @@ The [review and CI](https://github.com/geomagilles/relang/pull/78) cleared both 
   encodings suffice. No format changes, release or older runtime comparison.
 - Both structure audits, 26 Python script tests, protected fingerprint, history and
   range checks passed. Later development-only edits retain the qualified inputs.
+
+## 2026-12-29 · Reopened after namespace review
+
+On `3670fe8`, a parameter named after an imported namespace triggered RL1001
+for `if xs.any { it == 1 } { return 1 }`. ModuleLinkerTest now exercises such
+a local traversal in both statement and expression headers and in a loop.
+The first parse keeps the predicate available until the shadowing pass.
+After the failing reproduction, `./gradlew --continue :relang-core:test --tests '*.ModuleLinkerTest' --tests '*.ControlHeaderParsingTest' --tests '*.RecordConstructionTypeTest' --tests '*.RecordConstructionTest' :relang-lsp:test`
+passed. Both full gates must run on the updated parser before closure.
+
+With both the collection and its item shadowing imports, a second reproduction
+read the imported false constant instead of the local true field. Both implicit
+and explicit parameters returned 0 before correction and 1 afterward.
+`./gradlew --continue :relang-runner:installDist :relang-core:test :relang-lsp:test conformanceJvm`
+passed all 176 cases, including modules/shadowed-traversal.

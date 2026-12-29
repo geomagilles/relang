@@ -378,6 +378,17 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }));
         }
 
+        @Override public Void visitTrailingLambda(ReLangParser.TrailingLambdaContext ctx) {
+            if (namespaceProbe == null) return visitChildren(ctx);
+            // During namespace discovery a folded xs.any may still be a local list
+            // traversal. Its item must shadow imports in the same pass as xs.
+            return withScope(scope, () -> {
+                if (ctx.lambdaParameter().isEmpty()) declare(ctx.start, "it");
+                for (var item : ctx.lambdaParameter()) declare(item.ID().getSymbol(), item.ID().getText());
+                ctx.statement().forEach(this::visit);
+            });
+        }
+
         @Override public Void visitExprTraversal(ReLangParser.ExprTraversalContext ctx) {
             visit(ctx.receiver);
             return withScope(scope, () -> withRepeatedEvaluation(() -> {

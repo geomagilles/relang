@@ -260,6 +260,9 @@ class ModuleLinkerTest {
                     "main", """
                             import * as xs from config
                             fn run(xs: [Int]): Bool = xs.any { it == 1 }
+                            fn branch(xs: [Int]): Int { if xs.any { it == 1 } { return 1 }; 0 }
+                            fn loop(xs: [Int]): Int { while xs.all { n -> n == 1 } { return 2 }; 0 }
+                            fn nested(xs: [Int]): Int = if xs.any { it == 1 } { 3 } else { 4 }
                             fn check(xs: [Int]) = xs.all { n -> n == 1 }
                             fn debug(xs: [Int]) = "${xs.any { it == 1 }}"
                             """, "config", body), List.of());
