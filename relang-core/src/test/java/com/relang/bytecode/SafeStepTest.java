@@ -42,7 +42,12 @@ class SafeStepTest {
             "var r = (x & x); r = (x & 1); r|3|1",
             "var r = (x & 3); r = (x & x); r|4|2",
             "var r = (x & (y *? 2)); r = (x & 4); r|3|4",
-            "var r = ((y *? 2) & x); r = (4 & x); r|3|2"
+            "var r = ((y *? 2) & x); r = (4 & x); r|3|2",
+            "let p = if (1 == 1) { (1 & 2) } else { none }; var r = (p & y); r = (p & (y *? 2)); r|3|6",
+            "let p = if (1 == 2) { (1 & 2) } else { none }; var r = (p & y); r = (p & (y *? 2)); r|2|6",
+            "let p = if (1 == 1) { (x & 2) } else { none }; var r = (p & 3); r = (p & y); r|4|3",
+            "let p = if (1 == 1) { (1 & 2) } else { none }; var r = (p & 3); r = (p & y); r|3|3",
+            "let p = if (1 == 1) { (1 & 2) } else { none }; var r = (3 & p); r = (y & p); r|3|2"
     })
     void assignmentsPreserveProductReplies(String body, int size, int last) throws IOException {
         var bytes = StepProgram.compile("""

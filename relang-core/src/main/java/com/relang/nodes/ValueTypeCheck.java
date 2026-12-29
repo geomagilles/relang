@@ -63,43 +63,34 @@ public record ValueTypeCheck(Map<String, UserTypeInfo> declarations, boolean all
         return true;
     }
 
-    // A join returned through a call or branch can lose its operation kind.
-    // Adjacent joins flatten, while a race winner keeps its product intact.
-    // Track possible end offsets so both layouts check every leaf in order.
-    private static boolean canFlattenReply(ReLangType type) {
-        return switch (type) {
-            case ReLangType.UnknownType(var candidates) -> candidates.isEmpty();
-            case ReLangType.OptionalType optional -> canFlattenReply(optional.inner());
-            case ReLangType.UnionType union -> union.alternatives().stream().anyMatch(ValueTypeCheck::canFlattenReply);
-            default -> false;
-        };
+    // A present product can flatten through optional and union alternatives.
+    // The ordinary one-value check below still handles none and intact products.
+    private void addFlattenedEnds(ReLangType type, ReLangProduct value, Set<Integer> starts, Set<Integer> ends) {
+        switch (type) {
+            case ReLangType.OptionalType optional -> addFlattenedEnds(optional.inner(), value, starts, ends);
+            case ReLangType.UnionType union -> {
+                for (var alternative : union.alternatives()) addFlattenedEnds(alternative, value, starts, ends);
+            }
+            case ReLangType.ProductType product -> ends.addAll(joinOffsets(product, value, starts));
+            case ReLangType.UnknownType(var candidates) when candidates.isEmpty() -> {
+                // An unrestricted reply contributes one or more leaves.
+                int firstEnd = java.util.Collections.min(starts) + 1;
+                for (int end = firstEnd; end <= value.size(); end++) ends.add(end);
+            }
+            default -> { }
+        }
     }
 
+    // Adjacent joins flatten, while a race winner keeps its product intact.
+    // Track possible end offsets so both layouts check every leaf in order.
     private Set<Integer> joinOffsets(ReLangType.ProductType product, ReLangProduct value, Set<Integer> starts) {
         var offsets = starts;
         for (var component : product.components()) {
             var next = new HashSet<Integer>();
-            // An unrestricted reply may be a product flattened by &. It contributes
-            // at least one leaf. Keep every possible end so later typed fields still match.
-            if (canFlattenReply(component)) {
-                int firstEnd = java.util.Collections.min(offsets) + 1;
-                for (int end = firstEnd; end <= value.size(); end++) next.add(end);
-                if (next.isEmpty()) return next;
-                offsets = next;
-                continue;
-            }
             for (var offset : offsets) {
                 if (offset < value.size() && accepts(component, value.get(offset))) next.add(offset + 1);
             }
-            if (component instanceof ReLangType.ProductType nested) {
-                next.addAll(joinOffsets(nested, value, offsets));
-            } else if (component instanceof ReLangType.UnionType union) {
-                for (var alternative : union.alternatives()) {
-                    if (alternative instanceof ReLangType.ProductType nested) {
-                        next.addAll(joinOffsets(nested, value, offsets));
-                    }
-                }
-            }
+            addFlattenedEnds(component, value, offsets, next);
             if (next.isEmpty()) return next;
             offsets = next;
         }

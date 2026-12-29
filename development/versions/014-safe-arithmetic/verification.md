@@ -78,3 +78,17 @@ On `c289dc2` plus fixes (838 input digest
 `./gradlew --continue :relang-core:test :relang-lsp:test :relang-compiler:test :relang-runner:test --tests '*.SafeRecoveryTest'`
 passed 1,736 core, 48 LSP, 18 compiler and four worker recovery tests
 with no skips. Final checks and hosted review remain open.
+
+## 2026-12-29 · Review of 97060d2
+
+Four new SafeStepTest cases reproduced the rejection of a present optional
+product after a dynamic reply. A fifth case checks absence. Use a comparison
+in the condition because a literal true or false removes the optional branch
+during checking. All 42 SafeStepTest cases now pass. Independent re-review
+cleared the fix.
+
+On `97060d2` plus fixes (838 input digest
+`532d0d5b81c146df5dd1ba093fc214048248e819c6676cfd98dbb50aec8f8e8f`),
+`./gradlew --continue :relang-core:test :relang-runner:test --tests '*.SafeRecoveryTest' --tests '*Product*Test'`
+passed 1,741 core and four runner recovery tests without skips. Hosted
+review and final verification remain open.
