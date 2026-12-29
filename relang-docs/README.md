@@ -18,6 +18,7 @@ From the repository root with the JDK 21 toolchain, run
 
 [DocumentationTest](src/test/java/com/relang/docs/DocumentationTest.java) runs each
 `relang` fenced program in `topics/`, the [root README](../README.md),
+the [script guide](../SCRIPTING.md), the standalone [examples](../examples/),
 the [core README](../relang-core/README.md) and the [compiler README](../relang-compiler/README.md).
 Write a complete program in each fence. Start a module with a comment such as
 `// Module: orders.total [2,3]` giving its qualified entry and optional positional

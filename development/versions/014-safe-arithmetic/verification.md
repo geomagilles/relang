@@ -41,3 +41,12 @@ checks across restore without a new wire field.
   `37186148d3bd7677b5eb004fdb5d85759fa92ab3c47d4a52a58f6fcb19cc8093`.
 - Independent follow-up found no remaining defect. Full verification, native
   qualification and hosted review of this revision are pending.
+
+## 2026-12-29 · Integrate the new scripting guide
+
+Merged the target at `7c5097c` into `7bb7bbf`. Kept the new project introduction
+and moved the 014 count example into SCRIPTING.md. On the combined tree
+(838 inputs outside development and specs, digest
+`37faa65edab29fb8d3aca664d225942dae58f68689522513e7a44cbcdc759ad8`),
+`./gradlew --continue :relang-docs:test` passed all 88 tests without skips.
+Review and final checks of the combined revision remain pending.

@@ -27,6 +27,16 @@ class ScopeTest(unittest.TestCase):
     def test_targeted_checks(self):
         cases = {
             "README.md": ["verifyDocs"],
+            "SCRIPTING.md": ["verifyDocs"],
+            "CONTRIBUTING.md": ["verifyDocs"],
+            "LICENSE": ["verifyDocs"],
+            "examples/README.md": ["verifyDocs"],
+            "examples/order.re": ["verifyDocs"],
+            "examples/orders.relang": ["verifyDocs"],
+            "assets/relang.png": ["verifyDocs"],
+            "assets/resume.gif": ["verifyDocs"],
+            "examples/build.sh": ["verifyAll"],
+            "examples/nested/order.re": ["verifyAll"],
             "relang-core/README.md": ["verifyDocs"],
             "relang-docs/topics/example.md": ["verifyDocs"],
             "relang-vscode/package-lock.json": ["verifyVSCode"],

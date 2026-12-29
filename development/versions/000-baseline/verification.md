@@ -98,7 +98,7 @@ errors or skips. Counts are executions and include parameterized and dynamic tes
 
 ### Reproduction and limits
 
-Use the [checkout prerequisites](../../../README.md#verification). Inspect each module's
+Use the [checkout prerequisites](../../../CONTRIBUTING.md#verification). Inspect each module's
 `build/test-results/<task>/TEST-*.xml` or `build/reports/tests/<task>/index.html`.
 The [CI workflow](../../../.github/workflows/ci.yml) archives reports. The full run was local
 on macOS arm64. Hosted Linux CI has yet to run. Local logs and generated artifacts are outside

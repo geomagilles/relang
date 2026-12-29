@@ -104,9 +104,9 @@ sealed hierarchies, text blocks and `var` when the type is clear.
 
 ## Project references
 
-- [Modules](README.md#project-structure), [architecture](README.md#architecture) and
+- [Modules](CONTRIBUTING.md#project-structure), [architecture](CONTRIBUTING.md#architecture) and
   [adding a language operation](relang-core/README.md#adding-a-language-operation)
-- [Build and test commands](README.md#build-commands) and [verification prerequisites](README.md#verification)
+- [Build and test commands](CONTRIBUTING.md#build-commands) and [verification prerequisites](CONTRIBUTING.md#verification)
 - [Shared conformance cases](conformance/README.md) and [reference runner](experiments/native-runtime/README.md)
 
 Test both uninterrupted execution and recovery after suspension, including partially evaluated operands.

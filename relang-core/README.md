@@ -32,24 +32,24 @@ This module contains:
 ## Running
 
 Run these commands from the repository root. Start with the
-[hello and order programs](../README.md#run-a-program) and a fresh `order.json`.
+[hello and order programs](../examples/) and a fresh `order.json`.
 Use the installed launcher to observe exit code 75 at suspension.
 
 ```bash
 ./gradlew :relang-runner:installDist
 bin=./relang-runner/build/install/relang-core/bin/relang-core
-"$bin" hello.re
-"$bin" order.re --state-out order.json
+"$bin" examples/hello.re
+"$bin" examples/order.re --state-out order.json
 sleep 1
-"$bin" order.re --state-in order.json --state-out order.json
+"$bin" examples/order.re --state-in order.json --state-out order.json
 ```
 
 Run `"$bin"` without a file for the REPL. See the [CLI reference](../relang-docs/topics/reference-cli.md).
 
 ### Module arguments
 
-Pass a positional JSON array to `--args`. For [the orders module](../README.md#run-a-named-function),
-run `"$bin" --entry orders.total --args '[4]' orders.relang`. Integers such as `4`
+Pass a positional JSON array to `--args`. For [the orders module](../examples/orders.relang),
+run `"$bin" --entry orders.total --args '[4]' examples/orders.relang`. Integers such as `4`
 supply `Int` and decimals such as `4.0` supply `Float`. Use JSON strings and booleans
 directly, nested arrays for lists and `null` for `none`. Use these object shapes for
 named records and values that need a type tag.
@@ -458,7 +458,7 @@ exercise saved operands across waits.
 ./gradlew :relang-native:nativeInterpreterTest :relang-runner:nativeBytecodeTest
 ```
 
-For Native Image tests, use the [matching GraalVM JDK](../README.md#prerequisites).
+For Native Image tests, use the [matching GraalVM JDK](../CONTRIBUTING.md#prerequisites).
 The native runner is a separate test executable in `relang-runner/build/native/bytecodePoc/`.
 
 The [lowering pass](src/main/java/com/relang/bytecode/BytecodeLowering.java) turns checked

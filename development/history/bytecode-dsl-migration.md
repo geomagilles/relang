@@ -25,7 +25,7 @@ The external effect probe stays in the test source set.
 | What gets rejected? | Tests reject modified source, legacy or future formats, wrong builds, bindings and backends, corrupt state and stale writes. | Each execution needs its original build. Host adapters must version their own bindings. |
 | What if a worker dies during a send? | Across 16 crash boundaries a controlled provider records one physical send, one effect and one result consumed. | Recovery can wait indefinitely if the provider cannot confirm a receipt or invalidate an attempt. |
 
-Run from the repository root with the [matching toolchain](../../README.md#prerequisites).
+Run from the repository root with the [matching toolchain](../../CONTRIBUTING.md#prerequisites).
 
 ```sh
 ./gradlew :relang-core:test :relang-native:test :relang-core:nativeBytecodeTest \

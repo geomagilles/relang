@@ -20,7 +20,9 @@ def tasks_for(paths: list[str]) -> list[str]:
         local = path.removeprefix("relang-docs/")
         if local in {"AGENTS.md", "CLAUDE.md", ".agents/skills"} or local.startswith(".claude/skills/"):
             continue
-        if path in {"README.md", "relang-core/README.md"} or path.startswith("relang-docs/"):
+        if (path in {"README.md", "SCRIPTING.md", "CONTRIBUTING.md", "LICENSE", "relang-core/README.md"}
+                or path.startswith("relang-docs/")
+                or re.fullmatch(r"examples/[^/]+[.](md|re|relang)|assets/[^/]+[.](png|gif)", path)):
             tasks.add("verifyDocs")
         elif path.startswith(("relang-vscode/", "relang-lsp/")):
             tasks.add("verifyVSCode")
