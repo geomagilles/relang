@@ -33,13 +33,18 @@ package com.relang.parser;
         }
     }
 
+    static final java.util.Set<String> LIST_TRAVERSALS = java.util.Set.of("any", "all", "find");
+
     // In a control header the block after the last operand belongs to the statement.
     // Stop at delimiters so nested arguments and grouped expressions keep their lambdas.
     private boolean allowsTrailingLambda() {
         // A folded path can still be a local traversal until ModuleLinker resolves shadowing.
         // Let the first parse recognize its predicate before the control body.
-        if (_input.LA(1) == ID && _input.LT(1).getText().contains(".")
-                && "{".equals(_input.LT(2).getText())) return true;
+        if (_input.LA(1) == ID && "{".equals(_input.LT(2).getText())) {
+            var name = _input.LT(1).getText();
+            int dot = name.lastIndexOf('.');
+            if (dot >= 0 && LIST_TRAVERSALS.contains(name.substring(dot + 1))) return true;
+        }
         for (var parent = _ctx.getParent(); parent != null; parent = parent.getParent()) {
             if (parent instanceof StatementIfNoParensContext || parent instanceof StatementWhileNoParensContext
                     || parent instanceof StatementForListContext || parent instanceof StatementForRangeContext

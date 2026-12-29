@@ -82,3 +82,10 @@ read the imported false constant instead of the local true field. Both implicit
 and explicit parameters returned 0 before correction and 1 afterward.
 `./gradlew --continue :relang-runner:installDist :relang-core:test :relang-lsp:test conformanceJvm`
 passed all 176 cases, including modules/shadowed-traversal.
+
+At `a88fc9b`, a folded `cfg.ok` header still triggered 7072 full-context
+lookahead operations on 833 input tokens. ControlHeaderParsingTest now models
+the folded ID and passes with the same bound as ordinary identifiers. Keep the
+exception for paths ending in any, all or find, which may be shadowed traversals.
+An imported constant ran at depth 40 with 2000 increments in 1.25s locally.
+The same core, LSP and JVM conformance command passed again (176 cases).

@@ -1763,7 +1763,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (invalid.contains(ctx.receiver) && input instanceof ReLangType.UnknownType) {
             return ReLangType.UnknownType.INSTANCE;
         }
-        if (!(input instanceof ReLangType.ListType list) || !Set.of("any", "all", "find").contains(method)) {
+        if (!(input instanceof ReLangType.ListType list) || !ReLangParser.LIST_TRAVERSALS.contains(method)) {
             addError(ctx, TypeDiagnostics.unknownFieldOnType(method, input));
             return ReLangType.UnknownType.INSTANCE;
         }

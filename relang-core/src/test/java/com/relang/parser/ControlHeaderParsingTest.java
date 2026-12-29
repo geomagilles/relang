@@ -1,6 +1,7 @@
 package com.relang.parser;
 
 import org.antlr.v4.runtime.CharStreams;
+import org.antlr.v4.runtime.CommonToken;
 import org.antlr.v4.runtime.CommonTokenStream;
 import org.antlr.v4.runtime.tree.Trees;
 import org.junit.jupiter.api.Test;
@@ -12,11 +13,18 @@ import static org.junit.jupiter.api.Assertions.*;
 class ControlHeaderParsingTest {
     @Test
     void nestedHeadersDoNotRescanTheirBodiesInFullContext() {
-        for (var header : List.of("if ok", "if yes()", "if ok and yes()", "while ok", "while yes()",
+        for (var header : List.of("if ok", "if cfg_ok", "if yes()", "if ok and yes()", "while ok", "while yes()",
                 "for x in xs", "for x in points()", "for x in 0 .. n", "for x in 0 ..= end()")) {
             int depth = 16;
             var text = (header + " {\n" + "n = 1;\n".repeat(12)).repeat(depth) + "}\n".repeat(depth);
             var tokens = new CommonTokenStream(new ReLangLexer(CharStreams.fromString(text)));
+            // The linker supplies a qualified path as one ID, including its dots.
+            tokens.fill();
+            for (var token : tokens.getTokens()) {
+                if (token.getText().equals("cfg_ok")) {
+                    ((CommonToken) token).setText("cfg.ok");
+                }
+            }
             var parser = new ReLangParser(tokens);
             parser.setProfile(true);
             parser.source();
