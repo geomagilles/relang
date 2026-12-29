@@ -1,10 +1,7 @@
 name: CI
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
-    branches: [specs]
     tags: ['**']
   workflow_dispatch:
     inputs:
@@ -16,39 +13,23 @@ on:
 permissions:
   contents: read
 
-# Only a newer run for the same PR covers all earlier changes.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
-
 jobs:
   verify:
     name: Verification
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      TASK: ${{ (github.event_name == 'push' || inputs.native) && 'verifyRelease' || 'verifyAll' }}
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
 
-      - name: Select verification tasks
-        id: scope
-        env:
-          SPECIFICATION_PR: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'specification') }}
-          BASE_SHA: ${{ github.event.before }}
-          VERIFY_NATIVE: ${{ inputs.native }}
-        run: python3 -B .github/scripts/ci_scope.py
-
-      - name: Protect specification history on development PRs
-        if: steps.scope.outputs.check_history == 'true'
-        run: python3 -B .claude/skills/spec-diff/scripts/spec_history.py HEAD^1
-
-      - name: Check skills, development records and CI selection
+      - name: Check skills, development records and workflow policy
         run: |
           python3 -m pip install PyYAML==6.0.5
           python3 -B .claude/skills/skill-audit/scripts/check.py
@@ -59,21 +40,19 @@ jobs:
           python3 -B -m unittest discover -s .github/scripts
 
       - uses: actions/setup-java@v6
-        if: steps.scope.outputs.tasks != ''
         with:
           distribution: temurin
           java-version: 21
           cache: gradle
 
       - uses: actions/setup-node@v6
-        if: steps.scope.outputs.tasks == 'verifyAll' || steps.scope.outputs.tasks == 'verifyRelease'
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: relang-vscode/package-lock.json
 
       - name: Install GraalVM Community and retain the Java 21 toolchain
-        if: steps.scope.outputs.tasks == 'verifyRelease'
+        if: env.TASK == 'verifyRelease'
         run: |
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 -o graal.tar.gz https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.6.5.1/graalvm-community-jdk-25i6-25.0.5.1_linux-x64_bin.tar.gz
@@ -87,19 +66,16 @@ jobs:
 
       - name: Run selected verification
         id: checks
-        if: steps.scope.outputs.tasks != ''
-        env:
-          TASKS: ${{ steps.scope.outputs.tasks }}
         run: |
-          read -ra tasks <<< "$TASKS"
+          echo "Running $TASK on $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           toolchain=()
           if [[ -n ${TOOLCHAIN_21:-} ]]; then
             toolchain+=("-Porg.gradle.java.installations.paths=$TOOLCHAIN_21")
           fi
-          xvfb-run -a ./gradlew --continue "${toolchain[@]}" "${tasks[@]}"
+          xvfb-run -a ./gradlew --continue "${toolchain[@]}" "$TASK"
 
       - name: Report durable recovery checks
-        if: always() && (steps.scope.outputs.tasks == 'verifyAll' || steps.scope.outputs.tasks == 'verifyRelease') && (steps.checks.outcome == 'success' || steps.checks.outcome == 'failure')
+        if: always() && (steps.checks.outcome == 'success' || steps.checks.outcome == 'failure')
         run: |
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           from pathlib import Path
@@ -123,7 +99,7 @@ jobs:
           PY
 
       - name: Upload verification reports
-        if: always() && steps.scope.outputs.tasks != ''
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: verification-reports

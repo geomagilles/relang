@@ -40,6 +40,8 @@ for native qualification, including reruns after native inputs change. Explicit 
 requests retain their requested scope. Before reusing local evidence, check that the suite's source,
 fixtures, build configuration, artifacts, toolchain and environment still match. Record the comparison
 and rerun if it cannot be established. For example, an editor-only test edit can retain applicable
-native results when native inputs match. A previous hosted check cannot qualify a new PR head.
+native results when native inputs match. Run the [local audits](../../../CONTRIBUTING.md#github-actions) before pushing.
+PRs and branch pushes do not start CI. For a required or requested hosted check,
+verify the run succeeded on the requested revision.
 
 Report scope, environment, commands, results, executed and skipped counts where available, artifact locations and specific blockers. Use the status definitions in the compliance skill without triggering a new audit. Never claim full success from a partial run, a placeholder, or an aggregate exit code alone.

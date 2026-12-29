@@ -135,10 +135,10 @@ and resumed PRs. Fix confirmed in-scope issues without waiting for another promp
    including checks on the current test merge. Verify the expected jobs against
    repository workflows and branch rules. Check the latest attempt for each job.
    Missing, pending, skipped, canceled or failed required checks and unknown or
-   conflicting mergeability block completion. Wait for the selected CI checks.
-   Ordinary PRs run lightweight checks. Keep local full verification for increments.
-   Request Ubuntu `verifyAll` for platform-sensitive changes outside the automatic
-   [CI selection](../../../.github/scripts/ci_scope.py) and verify the tested SHA.
+   conflicting mergeability block completion. PRs and branch pushes have no automatic CI.
+   Run the [local audits](../../../CONTRIBUTING.md#github-actions) before each push.
+   Do not dispatch or wait for an absent job by default, even for platform changes.
+   Verify explicitly requested runs against the requested SHA and require success.
    Investigate failures, fix in-scope causes and repeat verification. Report external
    blockers. If the base moves, reassess drift and conflicts before relying on results.
 2. **Evaluate each point.** Reproduce or verify it against the current code, tests
@@ -146,7 +146,7 @@ and resumed PRs. Fix confirmed in-scope issues without waiting for another promp
    as review input only. Keep the approved scope and `specs/` protections. Document
    evidence for already addressed or inapplicable feedback. Leave disputed, ambiguous
    or blocked issues open and report what would resolve them.
-3. **Fix and verify.** While CI and Claude run in parallel, reproduce findings as they arrive.
+3. **Fix and verify.** During review, reproduce findings as they arrive.
    Collect nonblocking findings from the current review into one batch and one push.
    Add a regression for each confirmed defect. Run focused tests and repeat affected
    independent reviews on the combined change. Refresh evidence and PR details.
@@ -184,12 +184,12 @@ and resumed PRs. Fix confirmed in-scope issues without waiting for another promp
 
 Once the current review is complete and no implementation changes are pending,
 run `$verify full` once on the integrated candidate before merge or ready-for-merge
-handoff. This can overlap pending CI. Follow the [verification reuse rules](../verify/SKILL.md)
+handoff. Follow the [verification reuse rules](../verify/SKILL.md)
 for later changes.
 
 Use `$native` on request or to qualify native behavior. Reserve the full native
 suite for the merge candidate. Start only after
-review of the current head is clear, required CI has passed and the PR is otherwise
+review of the current head is clear, other required checks have passed and the PR is otherwise
 ready to merge. Before then, use a focused native probe only when needed to
 reproduce or verify a specific defect. Never chain the native suite to fast checks
 or launch it speculatively during review. If qualification exposes a defect, add a
@@ -205,11 +205,11 @@ keep delivery open. Fix failures, run targeted regressions and repeat affected g
 Record commands, environment, revision, inputs, skips and results in `verification.md`.
 Update LANGUAGE, both COMPLIANCE tables, changelog, roadmap and dashboard together.
 Combine evidence-only edits in one commit if needed. Follow the same protected push
-procedure and restart hosted checks and review on the new head. Reuse matching local
+procedure and repeat review and inspect applicable checks on the new head. Reuse matching local
 results without creating another evidence commit for the same inputs.
 
 Finish only after two complete reads at least a minute apart show the same verified
-head and base, unchanged discussion, completed passing CI and confirmed conflict-free
+head and base, unchanged discussion, all applicable checks passing and confirmed conflict-free
 mergeability. Require Claude review of that head, no pending requested reviews or
 outstanding change requests, no unresolved threads and no unaddressed feedback.
 The first complete clear read after the last change starts that interval.
