@@ -287,6 +287,15 @@ public final class CheckpointStore {
     private static boolean superseded(Ticket pending, ResumableState next) {
         if (pending == null) return false;
         if (next.closed()) return true;
+        if (pending.input().event() instanceof TimerFired timer) {
+            // Admission changes the inbox without advancing the checkpoint revision. An intent
+            // on this request would make the admitted deadline impossible to replay.
+            var handle = next.getAwaitableTable().get(timer.operationId());
+            if (handle.operation().uncertain()) {
+                throw new SnapshotException(next.header(), "Deadline admitted before dispatch");
+            }
+            return !handle.isPending() || !ManagedTransition.eligible(next, handle);
+        }
         if (!(pending.input().event() instanceof SignalMatched match)) return false;
         // A verdict can withdraw a receive or make the continuation ready before a scheduled
         // match commits. Retire only that scheduling decision. The accepted signal stays queued.

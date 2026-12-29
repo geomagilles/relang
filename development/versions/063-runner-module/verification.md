@@ -66,3 +66,17 @@ sibling verdicts, the 27 focused tests and `./gradlew --continue verifyFast` pas
 750 inputs, digest `215f5dadb706c6a0be4ddf00dd8b56d37d8640c380d59637b8bd80e8a4f4524a` before and after.
 2m49s, 11 tasks executed and 34 up-to-date. Runner 350, core 1570, docs 71, LSP 48,
 no JUnit failures or skips and 150 passing JVM cases. Native requalification and full checks pending.
+
+## Deadline race review
+
+`./gradlew --continue verifyNative` passed on `6665164` in 9m30s, 20 tasks executed and
+33 up-to-date. All 150 native conformance cases, 13 compiled, 22 interpreter and 15 bytecode
+recovery tests passed without skips.
+
+The new sender cases failed on that revision at both 1500 and 2001 after admission at 2000.
+After checking the inbox under the writer lock, all 39 tests in WorkerJournalReviewTest and
+InboxCrashTest passed, including the opposite order in JSON and protobuf.
+`./gradlew --continue verifyFast` passed in 2m47s, 12 tasks executed and 33 up-to-date.
+750 inputs, digest `f41909ebb2cdff0f243180c942966728b0c1217559498059135b6fb2a2445146`
+before and after. Runner 354, core 1570, docs 71, LSP 48 with no failures or skips.
+Native requalification and full checks pending.

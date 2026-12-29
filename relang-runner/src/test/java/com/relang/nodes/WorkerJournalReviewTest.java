@@ -201,6 +201,55 @@ class WorkerJournalReviewTest {
         assertEquals(42L, host.confirm(b.getId(), "b", 2L, "receipt").state().terminalResult());
     }
 
+    @ParameterizedTest @ValueSource(longs = {1500, 2001})
+    void admittedDeadlineFencesAnIntentEvenWithoutARevisionChange(long senderTime) throws Exception {
+        var program = "await request(\"pay\", 42, 2, 1s);";
+        var host = worker(program);
+        var root = host.run(null);
+        var id = root.state().getAwaitedHandleId();
+        var interrupted = new CheckpointStore(directory.resolve("state"), "protobuf", phase -> {
+            if (phase.equals("after-admit")) throw new Interrupted();
+        });
+        var sender = worker(store(), program, boundary -> {
+            if (boundary != DurableWorker.Boundary.BEFORE_INTENT) return;
+            clock.set(2000);
+            assertThrows(Interrupted.class, () -> worker(interrupted, program, ignored -> {}).fireTimers());
+            clock.set(senderTime);
+        });
+        clock.set(1999);
+        var sends = new AtomicInteger();
+        assertThrows(SnapshotException.class, () -> sender.dispatch(id, request -> {
+            sends.incrementAndGet();
+            return 42L;
+        }));
+        assertEquals(0, sends.get());
+        assertEquals(root.revision(), host.load().revision());
+        assertEquals(new TimerFired(id, 2000), JournalCodec.envelope(ledger().getPending().getEnvelope()).event());
+        var result = host.fireTimers().state();
+        assertEquals("ActionTimedOut", assertInstanceOf(ReLangFailure.class, result.terminalResult()).getMessage());
+        assertTrue(result.getAwaitableTable().get(id).operation().attempts().isEmpty());
+        assertFalse(ledger().hasPending());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
+    void committedAttemptKeepsTheDeadlineFromOvertakingItsReceipt(String format) throws Exception {
+        var program = "await request(\"pay\", 42, 2, 1s);";
+        var store = new CheckpointStore(directory.resolve("state"), format);
+        var sender = worker(store, program, ignored -> {});
+        var id = sender.run(null).state().getAwaitedHandleId();
+        clock.set(1999);
+        var done = sender.dispatch(id, request -> {
+            clock.set(2001);
+            var scheduler = worker(store, program, ignored -> {});
+            assertEquals(scheduler.load().revision(), scheduler.fireTimer(id).revision());
+            assertFalse(ledger().hasPending());
+            return request.argument();
+        });
+        assertEquals(42L, done.state().terminalResult());
+        assertFalse(ledger().hasPending());
+        assertEquals(done.revision(), sender.run(sender.load()).revision());
+    }
+
     private static class Interrupted extends RuntimeException {}
 
     @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
