@@ -1,3 +1,3 @@
 type V { n: Int }
-let v = V { n: 7 }; v
+let v = V(n: 7); v
 .n

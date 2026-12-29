@@ -23,6 +23,6 @@ let host = [if yes() { 3 } else { await request("echo", 3, 1, 1h) }];
 let legacy = host.any { positive(it) };
 let known = [4].any { positive(it) };
 var records = [];
-records = [Item { rank: 5 }];
+records = [Item(rank: 5)];
 let field = records.any { positive(it.rank) };
 "$before, $literal, $any, $all, $found, $fromFirst, $nested, $legacy, $known, $field"

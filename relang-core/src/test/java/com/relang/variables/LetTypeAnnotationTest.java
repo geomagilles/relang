@@ -119,7 +119,7 @@ public class LetTypeAnnotationTest {
             assertTypeError("let x: Float = 40 + 2; x;", "Cannot assign");
             assertTypeError("var x: Float = 1.0; x = 1; x;", "Float");
             assertTypeError("let xs: [Float] = [1.0, 2]; xs;", "Float");
-            assertTypeError("type Box { n: Float } Box { n: 1 };", "Float");
+            assertTypeError("type Box { n: Float } Box(n: 1);", "Float");
         }
     }
 

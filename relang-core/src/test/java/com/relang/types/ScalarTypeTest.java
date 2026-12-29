@@ -34,7 +34,7 @@ class ScalarTypeTest {
             "let p: Int & (Bool & Int) = (1 & (none & 1)); p",
             "fn f(n: Int = none): Int = n;",
             "fn f(n: Int): Int = n; f(n: none)",
-            "type Box { n: Int } Box { n: none }",
+            "type Box { n: Int } Box(n: none)",
             "fn f(): Int = none;",
             "fn f(): Int { none }",
             "fn f(): Int { return none; }"
@@ -65,10 +65,10 @@ class ScalarTypeTest {
             "let xs = [1, 2]; xs.any { it as Float == 2.0 }",
             "(match 1 { 1 -> 2, _ -> 3 }) as Float",
             "(match { true -> { 1 }, _ -> 2 }) as Float",
-            "type Box { n: Int } Box { n: 1 }.n as Float",
-            "type Box { n: Int } let b = Box { n: 1 }; b.n as Float",
+            "type Box { n: Int } Box(n: 1).n as Float",
+            "type Box { n: Int } let b = Box(n: 1); b.n as Float",
             "fn f(n: Int? = none): Int? { return n; } f(none);",
-            "type Box { n: Int? } Box { n: none }",
+            "type Box { n: Int? } Box(n: none)",
             "var n = 1; n = n + 1; n as Float",
             "fn f(n: Int = 3): Float = (n * 2) as Float; f(); f(4)",
             "let x = if true { 1 } else { 2 }; x as Float",
@@ -81,7 +81,7 @@ class ScalarTypeTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "42.0 as Float", "42 as Int",
-            "type Box { n: Int } Box { n: await request(\"echo\", 0, 1, 1h) }.n as Float",
+            "type Box { n: Int } Box(n: await request(\"echo\", 0, 1, 1h)).n as Float",
             "let n: Int = await request(\"echo\", 0, 1, 1h); n as Float",
             "var n = 1; n = await request(\"echo\", 0, 1, 1h); n as Float",
             "fn f(n: Int) = n as Float; f(await request(\"echo\", 0, 1, 1h))",
@@ -156,28 +156,28 @@ class ScalarTypeTest {
             type C: S { m: Int }
             type Box { s: S? }
             """;
-    private static final String CHOICE = "match k { 0 -> none, 1 -> A { n: 1 }, _ -> C { m: 2 } }";
+    private static final String CHOICE = "match k { 0 -> none, 1 -> A(n: 1), _ -> C(m: 2) }";
 
     @Test
     void acceptsFamilyListsInEitherOrder() {
-        check(FAMILY + "let s: S = A { n: 1 }; let xs: [S] = [s, C { m: 2 }]");
-        check(FAMILY + "let s: S = A { n: 1 }; let xs: [S] = [C { m: 2 }, s]");
-        check(FAMILY + "let xs: [S] = [A { n: 1 }, C { m: 2 }]");
-        check(FAMILY + "let s: S = A { n: 1 }; let xs: [[S]] = [[s], [C { m: 2 }]]");
-        check(FAMILY + "let s: S = A { n: 1 }; let xs: [[S]] = [[C { m: 2 }], [s]]");
-        check(FAMILY + "let xs: [[S]] = [[A { n: 1 }], [C { m: 2 }]]");
-        check(FAMILY + "let xs: [S & Int] = [(A { n: 1 } & 1), (C { m: 2 } & 2)]");
+        check(FAMILY + "let s: S = A(n: 1); let xs: [S] = [s, C(m: 2)]");
+        check(FAMILY + "let s: S = A(n: 1); let xs: [S] = [C(m: 2), s]");
+        check(FAMILY + "let xs: [S] = [A(n: 1), C(m: 2)]");
+        check(FAMILY + "let s: S = A(n: 1); let xs: [[S]] = [[s], [C(m: 2)]]");
+        check(FAMILY + "let s: S = A(n: 1); let xs: [[S]] = [[C(m: 2)], [s]]");
+        check(FAMILY + "let xs: [[S]] = [[A(n: 1)], [C(m: 2)]]");
+        check(FAMILY + "let xs: [S & Int] = [(A(n: 1) & 1), (C(m: 2) & 2)]");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
             "let s: S = none",
-            "let xs: [S] = [A { n: 1 }, Other { n: 2 }]",
-            "let xs: [[S]] = [[A { n: 1 }], [Other { n: 2 }]]",
-            "let xs = [(A { n: 1 } & 1), (C { m: 2 } & true)]",
-            "let s: S = Other { n: 1 }",
-            "let s: S = A { n: 1 }; let a: A = s",
-            "fn choose(b: Bool): S = if b { A { n: 1 } } else { Other { n: 2 } }"
+            "let xs: [S] = [A(n: 1), Other(n: 2)]",
+            "let xs: [[S]] = [[A(n: 1)], [Other(n: 2)]]",
+            "let xs = [(A(n: 1) & 1), (C(m: 2) & true)]",
+            "let s: S = Other(n: 1)",
+            "let s: S = A(n: 1); let a: A = s",
+            "fn choose(b: Bool): S = if b { A(n: 1) } else { Other(n: 2) }"
     })
     void rejectsInvalidFamilyAssignments(String code) {
         var source = FAMILY + "type Other { n: Int }\n" + code;
@@ -192,20 +192,20 @@ class ScalarTypeTest {
         check(FAMILY + "let k = 1; let s: S? = " + CHOICE + "; s");
         check(FAMILY + "let k = 1; let v: A | C | None = " + CHOICE + "; v");
         check(FAMILY + "let k = 1; let v: S | None = match k { "
-                + "0 -> A { n: 1 }, 1 -> C { m: 2 }, _ -> none }; v");
-        check(FAMILY + "let s: S? = if true { A { n: 1 } } else { none }; s");
-        check(FAMILY + "let k = 2; Box { s: " + CHOICE + " }");
+                + "0 -> A(n: 1), 1 -> C(m: 2), _ -> none }; v");
+        check(FAMILY + "let s: S? = if true { A(n: 1) } else { none }; s");
+        check(FAMILY + "let k = 2; Box(s: " + CHOICE + ")");
         check(FAMILY + "fn take(s: S?): S? = s; let k = 0; take(" + CHOICE + ")");
         assertThrows(ReLangTypeCheckException.class, () -> check(FAMILY + "let k = 0; let s: S = " + CHOICE));
         assertThrows(ReLangTypeCheckException.class, () -> check(FAMILY + "let k = 1; let s: S? = "
-                + CHOICE.replace("C { m: 2 }", "true")));
+                + CHOICE.replace("C(m: 2)", "true")));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "match k { 0 -> A { n: 1 }, 1 -> true, _ -> none }",
-            "match k { 0 -> A { n: 1 }, 1 -> none, _ -> true }",
-            "match { k == 0 -> A { n: 1 }, k == 1 -> true, _ -> none }"
+            "match k { 0 -> A(n: 1), 1 -> true, _ -> none }",
+            "match k { 0 -> A(n: 1), 1 -> none, _ -> true }",
+            "match { k == 0 -> A(n: 1), k == 1 -> true, _ -> none }"
     })
     void rejectsUnrelatedVariantsRegardlessOfOrder(String choice) {
         var error = assertThrows(ReLangTypeCheckException.class,

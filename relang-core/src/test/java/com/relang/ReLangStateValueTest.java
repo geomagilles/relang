@@ -57,7 +57,7 @@ public class ReLangStateValueTest {
     void testRecord(Format format) throws Exception {
         var src = """
                 type User { name: String, age: Int }
-                let user = User { name: "Ada", age: 36 };
+                let user = User(name: "Ada", age: 36);
                 await timer(0ms);
                 user;
                 """;
@@ -69,9 +69,9 @@ public class ReLangStateValueTest {
     void testRestoredRecordSupportsFieldAccessAndEquality(Format format) throws Exception {
         var src = """
                 type User { name: String, age: Int }
-                let user = User { name: "Ada", age: 36 };
+                let user = User(name: "Ada", age: 36);
                 await timer(0ms);
-                if user == User { name: "Ada", age: 36 } { user.age + 1 } else { 0 }
+                if user == User(name: "Ada", age: 36) { user.age + 1 } else { 0 }
                 """;
         assertEquals("37", display(format, src));
     }
@@ -82,7 +82,7 @@ public class ReLangStateValueTest {
         var src = """
                 type Retry { delay: Duration, body: Bytes }
                 type Job { id: Int, retry: Retry, ratio: Float, note: String? }
-                let job = Job { id: 7, retry: Retry { delay: 5min, body: b"ok" }, ratio: 2.0, note: none };
+                let job = Job(id: 7, retry: Retry(delay: 5min, body: b"ok"), ratio: 2.0, note: none);
                 await timer(0ms);
                 job;
                 """;
@@ -147,7 +147,7 @@ public class ReLangStateValueTest {
                     return kept;
                 }
                 fn outer(): Int {
-                    let p = Point { x: 3, y: 4 };
+                    let p = Point(x: 3, y: 4);
                     let d = inner(10s);
                     return p.x + p.y;
                 }
@@ -161,7 +161,7 @@ public class ReLangStateValueTest {
     void testAwaitableResult(Format format) throws Exception {
         var src = """
                 type User { name: String, delay: Duration }
-                let a = request("echo", User { name: "Ada", delay: 3h }, 1, 1h); await a;
+                let a = request("echo", User(name: "Ada", delay: 3h), 1, 1h); await a;
                 await timer(0ms);
                 await a;
                 """;

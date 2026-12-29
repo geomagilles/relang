@@ -254,8 +254,7 @@ public final class ModuleLinker {
         if (unit.visible.values().stream().anyMatch(symbol -> symbol.namespace != null)) {
             unit.visit(unit.tree);
             ReLangTypeChecker.findShadowedNamespaces(unit.tree, unit);
-            unit.probing = false;
-            if (unit.possibleTraversal || !unit.shadowed.isEmpty()) {
+            if (!unit.shadowed.isEmpty()) {
                 unit.tree = ReLangTruffleParser.parseAntlr(file, unit);
                 unit.visit(unit.tree);
             }
@@ -307,8 +306,6 @@ public final class ModuleLinker {
         private ReLangParser.SourceContext tree;
         private final Map<String, Boolean> sealed = new HashMap<>();
         private final Map<String, Token> reexports = new LinkedHashMap<>();
-        private boolean probing = true;
-        private boolean possibleTraversal;
         final Set<Integer> shadowed = new HashSet<>();
 
         private Unit(String name) {
@@ -323,7 +320,8 @@ public final class ModuleLinker {
                 switch (node.getParent()) {
                     case ReLangParser.TypeRefAtomContext ignored -> {}
                     case ReLangParser.ExprCallContext ignored -> {}
-                    case ReLangParser.ExprConstructContext ignored -> {}
+                    case ReLangParser.ExprTrailingLambdaContext ignored -> {}
+                    case ReLangParser.RecordBindingContext binding when binding.name == token -> {}
                     case ReLangParser.ExprReceiveContext ignored -> {}
                     case ReLangParser.ExprIdContext ignored -> {}
                     case ReLangParser.AssignmentContext ignored -> {}
@@ -426,15 +424,10 @@ public final class ModuleLinker {
             all.fill();
             int offset = embedded ? 0 : codePointOffsets.get(name);
             var origin = new Pair<TokenSource, CharStream>(lexer, embedded ? input : text);
-            boolean returnType = false;
             for (int i = 0; i < all.size(); i++) {
                 var first = all.get(i);
                 var last = first;
                 var spelling = first.getText();
-                // Only a function return annotation starts with “):”. Its following brace
-                // opens the function body, even when the last type atom is a namespace path.
-                if (spelling.equals(":") && i > 0 && all.get(i - 1).getText().equals(")")) returnType = true;
-                if (spelling.equals("{") || spelling.equals("=")) returnType = false;
                 var member = visible.get(spelling);
                 int position = first.getStartIndex() + (embedded ? interpolationOffset : offset);
                 if (first.getType() == ReLangParser.ID && !shadowed.contains(position)
@@ -442,14 +435,6 @@ public final class ModuleLinker {
                         && !all.get(i - 1).getText().equals("."))) {
                     while (member != null && member.namespace != null && i + 2 < all.size()
                             && all.get(i + 1).getText().equals(".") && all.get(i + 2).getType() == ReLangParser.ID) {
-                        // xs.any { it == 1 } needs a receiver while discovering local shadowing.
-                        // A record constructor instead starts its body with a field label and colon.
-                        if (probing && !returnType && i + 3 < all.size() && all.get(i + 3).getText().equals("{")
-                                && !(i + 5 < all.size() && all.get(i + 4).getType() == ReLangParser.ID
-                                && all.get(i + 5).getText().equals(":"))) {
-                            possibleTraversal = true;
-                            break;
-                        }
                         i += 2;
                         last = all.get(i);
                         var child = member.namespace.exports.get(last.getText());

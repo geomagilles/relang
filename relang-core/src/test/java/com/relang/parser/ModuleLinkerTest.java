@@ -9,6 +9,40 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ModuleLinkerTest {
     @Test
+    void constructorsAndRecordBindingsResolveThroughImportsWithoutBecomingEntries() {
+        var lib = "private const BASE = 4\ntype Point { x: Int = BASE, y: Int = x }\ntype Alias = Point";
+        var linked = ModuleLinker.link("main", Map.of("main", """
+                import * as Geo from lib
+                import Alias as P from lib
+                fn viaAlias() = P(y: 2)
+                fn extract() { let Geo.Point { x } = P(); x }
+                fn loop() { for Geo.Alias { y } in [Geo.Point()] { y } }
+                fn nested() { let (Geo.Point { x } & n) = (P() & 1); x + n }
+                fn text() = "${Geo.Point().x}"
+                """, "lib", lib), List.of());
+        var checked = linked.checked();
+        var signature = checked.constructors().get("lib.Point");
+        assertEquals("lib.Point", checked.functions().get("main.viaAlias").returnType().displayName());
+        assertEquals("Int", checked.functions().get("main.extract").returnType().displayName());
+        assertTrue(checked.callSignatures().values().stream().allMatch(signature::equals));
+        assertThrows(IllegalArgumentException.class, () -> linked.entry("P"));
+        rejects(Map.of("main", "import Point as P from lib\nfn P() = 1", "lib", lib));
+        rejects(Map.of("main", "import * as Geo from lib\nfn f() = Geo.Secret()", "lib", "private type Secret {}"));
+        rejects(Map.of("main", "import * as Geo from lib\nfn f() { let Geo.Secret { n } = Geo.Point(); n }",
+                "lib", lib + "\nprivate type Secret { n: Int }"));
+    }
+
+    @Test
+    void localCollectionsCanShadowNamespacesInsideParenthesizedLambdas() {
+        var linked = ModuleLinker.link("main", Map.of("main", """
+                import * as data from config
+                fn local(data: [Int]) = (data.any { it == 1 })
+                type Box { data: [Int], ok: Bool = data.any { it == 1 } }
+                """, "config", "const n = 1"), List.of());
+        assertEquals("Bool", linked.checked().functions().get("main.local").returnType().displayName());
+    }
+
+    @Test
     void linksAliasesAndReexportsWithTheOriginalInferredType() {
         var sources = Map.of("main", "import price as cost from shop.items\nfn run() = cost()",
                 "shop.items", "export value as price from rates",
@@ -79,9 +113,9 @@ class ModuleLinkerTest {
         var linked = ModuleLinker.link("main", Map.of("main", """
                 import * as L from left
                 import * as R from right
-                fn sum() = L.load(L.Box { n: L.N }) + R.load(R.Box { n: true })
+                fn sum() = L.load(L.Box(n: L.N)) + R.load(R.Box(n: true))
                 fn use(x: L.Box) { let b: L.Box = x; L.load(b) }
-                fn text() = "${L.load(L.Box { n: 1 })}"
+                fn text() = "${L.load(L.Box(n: 1))}"
                 """, "left", """
                 type Box { n: Int }
                 const N = 1
@@ -125,7 +159,7 @@ class ModuleLinkerTest {
     void aliasesCannotBypassSealedFamilyBoundariesOrSplitReexports() {
         var declarations = "sealed Status\ntype S = Status\ntype Paid: S { id: Int }";
         var linked = ModuleLinker.link("main", Map.of(
-                "main", "import Status, Paid from lib\nfn value(): Status = Paid { id: 1 }",
+                "main", "import Status, Paid from lib\nfn value(): Status = Paid(id: 1)",
                 "lib", declarations), List.of());
         var types = new ReLangTypeChecker().collectTypes(linked.checked().tree());
         assertEquals("lib.Status", types.get("lib.Paid").sealedParent());
@@ -143,7 +177,7 @@ class ModuleLinkerTest {
                 type Box { n: Bool, local: Int }
                 fn pick(data: Box) = data.n
                 fn show(data: Box) = "${data.local}"
-                fn choose() { let data = Box { n: true, local: data.n }; data.n }
+                fn choose() { let data = Box(n: true, local: data.n); data.n }
                 fn global() = data.n
                 """, "config", "const n = 1"), List.of());
         for (var fn : List.of("pick", "choose")) {
@@ -226,6 +260,9 @@ class ModuleLinkerTest {
                     "main", """
                             import * as xs from config
                             fn run(xs: [Int]): Bool = xs.any { it == 1 }
+                            fn branch(xs: [Int]): Int { if xs.any { it == 1 } { return 1 }; 0 }
+                            fn loop(xs: [Int]): Int { while xs.all { n -> n == 1 } { return 2 }; 0 }
+                            fn nested(xs: [Int]): Int = if xs.any { it == 1 } { 3 } else { 4 }
                             fn check(xs: [Int]) = xs.all { n -> n == 1 }
                             fn debug(xs: [Int]) = "${xs.any { it == 1 }}"
                             """, "config", body), List.of());
@@ -258,7 +295,7 @@ class ModuleLinkerTest {
                         fn nested(): P.M.T { P.M.make() }
                         fn main(): Int = f().n
                         """,
-                "lib", "type T { n: Int }\nfn make() = T { n: 5 }",
+                "lib", "type T { n: Int }\nfn make() = T(n: 5)",
                 "proxy", "export * as M from lib"), List.of());
         var signatures = linked.checked().functions();
         assertEquals("lib.T", signatures.get("main.f").returnType().displayName());

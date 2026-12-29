@@ -55,7 +55,7 @@ class DurableWorkerTest {
                 type P { a: String }
                 fn g(x: String): String | Failure {
                     let l: [String] = [x];
-                    let p = P { a: x };
+                    let p = P(a: x);
                     let field = p.a;
                     let optional: String? = x;
                     let y = optional!;
@@ -436,7 +436,7 @@ class DurableWorkerTest {
                 let l: [Int | String] = [await request("echo", "s", 1, 10s)];
                 let x: String? = await request("echo", "s", 1, 10s);
                 let y = x!;
-                let p = P { a: await request("echo", "s", 1, 10s) };
+                let p = P(a: await request("echo", "s", 1, 10s));
                 let z = p.a;
                 g(await request("echo", "s", 1, 10s));
                 g(unwrap(none));

@@ -40,7 +40,7 @@ public class UserTypeTest {
         void testSimpleConstruction() {
             var src = """
                 type Point { x: Int, y: Int }
-                let p = Point { x: 1, y: 2 };
+                let p = Point(x: 1, y: 2);
                 p.x;
             """;
             Value result = context.eval("relang", src);
@@ -52,7 +52,7 @@ public class UserTypeTest {
         void testStringFields() {
             var src = """
                 type User { id: String, name: String }
-                let u = User { id: "u1", name: "Alice" };
+                let u = User(id: "u1", name: "Alice");
                 u.name;
             """;
             Value result = context.eval("relang", src);
@@ -64,7 +64,7 @@ public class UserTypeTest {
         void testOptionalFieldNone() {
             var src = """
                 type User { id: String, email: String? }
-                let u = User { id: "u1", email: none };
+                let u = User(id: "u1", email: none);
                 u.id;
             """;
             Value result = context.eval("relang", src);
@@ -76,7 +76,7 @@ public class UserTypeTest {
         void testOptionalFieldPresent() {
             var src = """
                 type User { id: String, email: String? }
-                let u = User { id: "u1", email: "alice@example.com" };
+                let u = User(id: "u1", email: "alice@example.com");
                 u.email;
             """;
             Value result = context.eval("relang", src);
@@ -93,7 +93,7 @@ public class UserTypeTest {
         void testAccessIntField() {
             var src = """
                 type Point { x: Int, y: Int }
-                let p = Point { x: 10, y: 20 };
+                let p = Point(x: 10, y: 20);
                 p.x;
             """;
             Value result = context.eval("relang", src);
@@ -105,7 +105,7 @@ public class UserTypeTest {
         void testAccessSecondField() {
             var src = """
                 type Point { x: Int, y: Int }
-                let p = Point { x: 10, y: 20 };
+                let p = Point(x: 10, y: 20);
                 p.y;
             """;
             Value result = context.eval("relang", src);
@@ -117,7 +117,7 @@ public class UserTypeTest {
         void testAccessStringField() {
             var src = """
                 type User { id: String, name: String }
-                let u = User { id: "u1", name: "Alice" };
+                let u = User(id: "u1", name: "Alice");
                 u.name;
             """;
             Value result = context.eval("relang", src);
@@ -130,7 +130,7 @@ public class UserTypeTest {
             var src = """
                 type Point { x: Int, y: Int }
                 fn getX(p: Point): Int = p.x;
-                getX(Point { x: 42, y: 0 });
+                getX(Point(x: 42, y: 0));
             """;
             Value result = context.eval("relang", src);
             assertEquals(42, result.asLong());
@@ -142,7 +142,7 @@ public class UserTypeTest {
             var src = """
                 type Inner { value: Int }
                 type Outer { inner: Inner }
-                let o = Outer { inner: Inner { value: 99 } };
+                let o = Outer(inner: Inner(value: 99));
                 o.inner.value;
             """;
             Value result = context.eval("relang", src);
@@ -154,7 +154,7 @@ public class UserTypeTest {
         void testFieldAccessInArithmetic() {
             var src = """
                 type Point { x: Int, y: Int }
-                let p = Point { x: 3, y: 4 };
+                let p = Point(x: 3, y: 4);
                 p.x + p.y;
             """;
             Value result = context.eval("relang", src);
@@ -171,7 +171,7 @@ public class UserTypeTest {
         void testEqualRecords() {
             var src = """
                 type Point { x: Int, y: Int }
-                Point { x: 1, y: 2 } == Point { x: 1, y: 2 };
+                Point(x: 1, y: 2) == Point(x: 1, y: 2);
             """;
             Value result = context.eval("relang", src);
             assertTrue(result.asBoolean());
@@ -182,7 +182,7 @@ public class UserTypeTest {
         void testDifferentRecords() {
             var src = """
                 type Point { x: Int, y: Int }
-                Point { x: 1, y: 2 } == Point { x: 1, y: 3 };
+                Point(x: 1, y: 2) == Point(x: 1, y: 3);
             """;
             Value result = context.eval("relang", src);
             assertFalse(result.asBoolean());
@@ -193,7 +193,7 @@ public class UserTypeTest {
         void testNotEqualsRecords() {
             var src = """
                 type Point { x: Int, y: Int }
-                Point { x: 1, y: 2 } != Point { x: 1, y: 3 };
+                Point(x: 1, y: 2) != Point(x: 1, y: 3);
             """;
             Value result = context.eval("relang", src);
             assertTrue(result.asBoolean());
@@ -204,8 +204,8 @@ public class UserTypeTest {
         void testEqualRecordsViaVariables() {
             var src = """
                 type Point { x: Int, y: Int }
-                let a = Point { x: 5, y: 10 };
-                let b = Point { x: 5, y: 10 };
+                let a = Point(x: 5, y: 10);
+                let b = Point(x: 5, y: 10);
                 a == b;
             """;
             Value result = context.eval("relang", src);
@@ -224,7 +224,7 @@ public class UserTypeTest {
                 sealed PaymentStatus
                 type Authorized : PaymentStatus { authId: String }
                 type Declined : PaymentStatus { reason: String }
-                let s = Authorized { authId: "auth-123" };
+                let s = Authorized(authId: "auth-123");
                 s.authId;
             """;
             Value result = context.eval("relang", src);
@@ -238,7 +238,7 @@ public class UserTypeTest {
                 sealed PaymentStatus
                 type Authorized : PaymentStatus { authId: String }
                 type Declined : PaymentStatus { reason: String }
-                let s = Declined { reason: "insufficient funds" };
+                let s = Declined(reason: "insufficient funds");
                 s.reason;
             """;
             Value result = context.eval("relang", src);
@@ -255,7 +255,7 @@ public class UserTypeTest {
         void testWrongFieldType() {
             var src = """
                 type Point { x: Int, y: Int }
-                let p = Point { x: "hello", y: 2 };
+                let p = Point(x: "hello", y: 2);
                 p;
             """;
             var ex = assertThrows(PolyglotException.class, () -> context.eval("relang", src));
@@ -267,7 +267,7 @@ public class UserTypeTest {
         void testMissingField() {
             var src = """
                 type Point { x: Int, y: Int }
-                let p = Point { x: 1 };
+                let p = Point(x: 1);
                 p;
             """;
             var ex = assertThrows(PolyglotException.class, () -> context.eval("relang", src));
@@ -279,7 +279,7 @@ public class UserTypeTest {
         void testUnknownField() {
             var src = """
                 type Point { x: Int, y: Int }
-                let p = Point { x: 1, y: 2, z: 3 };
+                let p = Point(x: 1, y: 2, z: 3);
                 p;
             """;
             var ex = assertThrows(PolyglotException.class, () -> context.eval("relang", src));
@@ -290,7 +290,7 @@ public class UserTypeTest {
         @DisplayName("unknown type name in construction")
         void testUnknownTypeName() {
             var src = """
-                let p = Nonexistent { x: 1 };
+                let p = Nonexistent(x: 1);
                 p;
             """;
             var ex = assertThrows(PolyglotException.class, () -> context.eval("relang", src));
@@ -313,7 +313,7 @@ public class UserTypeTest {
         void testAccessNonexistentField() {
             var src = """
                 type Point { x: Int, y: Int }
-                let p = Point { x: 1, y: 2 };
+                let p = Point(x: 1, y: 2);
                 p.z;
             """;
             var ex = assertThrows(PolyglotException.class, () -> context.eval("relang", src));

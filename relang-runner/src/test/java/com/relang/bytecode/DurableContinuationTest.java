@@ -150,12 +150,25 @@ class DurableContinuationTest {
                     return x + delta + extra;
                 }
                 let value = make(extra: effect(1), x: effect(3));
-                let box = Box { a: effect(value), b: effect(4) + await request("quote", 1, 1, 1h) };
+                let box = Box(a: effect(value), b: effect(4) + await request("quote", 1, 1, 1h));
                 match box.a {
                     effect(7) + await request("quote", 1, 1, 1h) -> effect(box.a + box.b),
                     _ -> effect(99)
                 };
                 """, List.of(5L, 6L, 4L), List.of(2, 1, 1), 21, List.of(1, 3, 2, 11, 4, 7, 21));
+    }
+
+    @Test
+    void restoresRecordArgumentsThenFieldDefaultsInDeclarationOrder() throws Exception {
+        check("""
+                type Quote {
+                    first: Int, second: Int,
+                    fee: Int = effect(first + 1) + await request("quote", 1, 1, 1h),
+                    total: Int = effect(fee + second)
+                }
+                let quote = Quote(second: effect(4), first: effect(2) + await request("quote", 1, 1, 1h));
+                effect(quote.first * 1000 + quote.second * 100 + quote.fee * 10 + quote.total);
+                """, List.of(1L, 2L), List.of(1, 2), 3470, List.of(4, 2, 4, 10, 3470));
     }
 
     @Test

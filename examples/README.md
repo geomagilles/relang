@@ -6,6 +6,7 @@ From the repository root, [build the launcher](../README.md#quick-start) and set
 | File | What to look for | Result |
 | --- | --- | --- |
 | [hello.re](hello.re) | A typed function inserts its argument into a string. | `Hello, ReLang!` |
+| [receipt.re](receipt.re) | A cart uses a default count and reads each field by name. | `22` |
 | [cart.re](cart.re) | A loop adds three prices to a mutable subtotal. | `37` |
 | [counts.re](counts.re) | A cast accepts whole counts and returns `none` for fractional or absent readings. | `((42 & none) & none)` |
 | [line-items.re](line-items.re) | A loop splits each price and quantity pair declared with a type alias. | `22` |
@@ -16,6 +17,7 @@ From the repository root, [build the launcher](../README.md#quick-start) and set
 ```sh
 "$bin" examples/hello.re
 "$bin" examples/cart.re
+"$bin" examples/receipt.re
 "$bin" examples/counts.re
 "$bin" examples/line-items.re
 "$bin" --entry orders.total --args '[4]' examples/orders.relang

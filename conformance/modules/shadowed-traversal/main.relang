@@ -1,0 +1,11 @@
+import * as xs from config
+import * as it from values
+import * as p from values
+type P { ok: Bool }
+fn run(xs: [P]): Int {
+    var count = 0;
+    if xs.any { it.ok } { count = count + 1 };
+    if xs.all { p -> p.ok } { count = count + 2 };
+    return count
+}
+fn main() = run([P(true)])

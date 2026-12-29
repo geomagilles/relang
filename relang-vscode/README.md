@@ -17,6 +17,12 @@ A `var` that is never reassigned produces warning `RL2027`. Use Quick Fix
 to change it to `let`. The server checks the corrected program for errors
 before offering either edit.
 
+Construct a record with parentheses, for example `Point(x: 1, y: 3)`.
+If a required field is missing, `RL2011` highlights the constructor name.
+If multiple positional arguments share a type, `RL2023` suggests labels
+for review. Choose the field values and labels yourself. Hover over `x`
+in `let Point { x } = point` to check its type.
+
 ## Installing the extension
 
 Use Node.js 24 and npm. From the repository root, run

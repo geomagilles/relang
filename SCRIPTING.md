@@ -73,6 +73,22 @@ See [lines and block results](relang-docs/topics/reference-language-syntax.md#li
 for the rule and [local bindings](relang-docs/topics/reference-language-syntax.md#local-bindings)
 for shadowing and the warning for a `var` that is never reassigned.
 
+## Construct a record
+
+Call the type name. Supply required fields once and name any arguments that
+come after a labeled argument. Defaults run after the supplied arguments.
+
+```relang
+type Line { price: Int, quantity: Int = 1 }
+let item = Line(7, quantity: 3);
+let Line { price, quantity } = item;
+price * quantity
+// Result: 21
+```
+
+See [records and lists](relang-docs/topics/reference-language-syntax.md#records-and-lists)
+for optional fields and loop bindings.
+
 ## Split a product into local names
 
 A type alias names an existing type. Here `PriceAndCount` keeps the price

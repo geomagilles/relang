@@ -33,6 +33,30 @@ package com.relang.parser;
         }
     }
 
+    static final java.util.Set<String> LIST_TRAVERSALS = java.util.Set.of("any", "all", "find");
+
+    // In a control header the block after the last operand belongs to the statement.
+    // Stop at delimiters so nested arguments and grouped expressions keep their lambdas.
+    private boolean allowsTrailingLambda() {
+        // A folded path can still be a local traversal until ModuleLinker resolves shadowing.
+        // Let the first parse recognize its predicate before the control body.
+        if (_input.LA(1) == ID && "{".equals(_input.LT(2).getText())) {
+            var name = _input.LT(1).getText();
+            int dot = name.lastIndexOf('.');
+            if (dot >= 0 && LIST_TRAVERSALS.contains(name.substring(dot + 1))) return true;
+        }
+        for (var parent = _ctx.getParent(); parent != null; parent = parent.getParent()) {
+            if (parent instanceof StatementIfNoParensContext || parent instanceof StatementWhileNoParensContext
+                    || parent instanceof StatementForListContext || parent instanceof StatementForRangeContext
+                    || parent instanceof StatementForRangeInclusiveContext || parent instanceof ExprIfElseContext
+                    || parent instanceof ExprMatchSubjectContext) return false;
+            if (!(parent instanceof ExprAndContext || parent instanceof ExprOrContext
+                    || parent instanceof ExprBinaryContext || parent instanceof ExprNotContext
+                    || parent instanceof ExprAwaitContext || parent instanceof ExprNegateContext)) return true;
+        }
+        return true;
+    }
+
     private boolean binarySign() {
         return !_input.LT(1).getText().startsWith("-") || sameLine(-1, 1);
     }
@@ -71,11 +95,11 @@ constant
 typeDecl
     : PRIVATE? 'type' ID '=' typeRef ';'?                            # DeclAlias
     | PRIVATE? 'sealed' ID                                              # DeclSealed
-    | PRIVATE? kind=('type' | 'signal') ID (':' ID)? '{' (fieldDecl (',' fieldDecl)* ','?)? '}'  # DeclType
+    | PRIVATE? kind=('type' | 'signal') ID (':' ID)? '{' (fieldDecl (','? fieldDecl)* ','?)? '}'  # DeclType
     ;
 
 fieldDecl
-    : ID ':' typeRef
+    : ID ':' typeRef ('=' expr)?
     ;
 
 function
@@ -95,7 +119,8 @@ typeRef : productType ('|' productType)* ;
 productType : typeRefAtom ('&' typeRefAtom)* ;
 typeRefAtom : '*'* (ID | '[' typeRef ']' | '(' typeRef ')') '?'? ;
 
-binding : ID | productBinding ;
+binding : ID | productBinding | recordBinding ;
+recordBinding : name=ID '{' fields+=ID (',' fields+=ID)* '}' ;
 productBinding : '(' binding ('&' binding)+ ')' ;
 
 command
@@ -103,7 +128,7 @@ command
     ;
 
 statement
-    : ('let' | 'var') (ID | productBinding) (':' typeRef)? '=' expr ';'?          # StatementLet
+    : ('let' | 'var') (ID | productBinding | recordBinding) (':' typeRef)? '=' expr ';'?          # StatementLet
     | assignment ';'?                                            # StatementAssignment
     | expr ';'?                                                  # StatementExpr
     | 'if' '(' expr ')' block ('else' block)? ';'?              # StatementIf
@@ -112,7 +137,7 @@ statement
     | 'while' expr block ';'?                                    # StatementWhileNoParens
     | 'for' ID 'in' expr '..' expr block ';'?                   # StatementForRange
     | 'for' ID 'in' expr '..=' expr block ';'?                  # StatementForRangeInclusive
-    | 'for' (ID | productBinding) 'in' expr block ';'?                             # StatementForList
+    | 'for' (ID | productBinding | recordBinding) 'in' expr block ';'?                             # StatementForList
     | 'return' ({sameLine(-1, 1)}? expr | {bareReturn()}?) ';'?  # StatementReturn
     | 'break' ';'?                                               # StatementBreak
     | 'continue' ';'?                                            # StatementContinue
@@ -152,7 +177,7 @@ expr
     | 'match' '{' matchArm (',' matchArm)* ','? '}'              # ExprMatchSubjectless
     | {intParseCall()}? ID '.' ID '(' callArguments? ')'         # ExprIntParse
     | {sameLine(1, 2)}? ID '(' callArguments? ')'                  # ExprCall
-    | ID '{' fieldInit (',' fieldInit)* ','? '}'                 # ExprConstruct
+    | {allowsTrailingLambda()}? ID ({sameLine(-1, 1)}? '(' callArguments? ')')? trailingLambda # ExprTrailingLambda
     | ID                                                          # ExprId
     | INT                                                         # ExprInt
     | FLOAT                                                       # ExprFloat
@@ -190,8 +215,12 @@ callArg
     | expr                                                        # CallArgPositional
     ;
 
-fieldInit
-    : ID ':' expr
+trailingLambda
+    : '{' (lambdaParameter (',' lambdaParameter)* '->')? statement+ '}'
+    ;
+
+lambdaParameter
+    : ID (':' typeRef)?
     ;
 
 // Lexer Rules

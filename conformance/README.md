@@ -11,6 +11,10 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 | `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued), [minutes](primitives/minutes-separated) and [conversion recovery](durability/int-to-float) |
 | `./gradlew :relang-lsp:test testVSCodeHost` | Shared [type error](diagnostics/type), [minute overflow](diagnostics/minute-overflow) and live edits |
 
+The [constructor cases](types/constructor-calls) check field names, omitted values and loop bindings.
+[Two waits](durability/constructor-defaults) separate arguments from defaults.
+The [import case](modules/constructor-alias) calls a constructor under a local alias.
+
 The [numeric cast cases](primitives/numeric-casts) cover identity, absence and exact binary64 conversion.
 The [recovery case](durability/numeric-casts) resumes a pending conversion and retains prior rounding.
 

@@ -156,7 +156,7 @@ class NumericCastTest {
             "fn f(n: Int = await dispatch(\"read\", 42)) = n as? Float; f()",
             "fn f(): Int = await dispatch(\"read\", 42); f() as Float",
             "fn f(): Int { await dispatch(\"read\", 42); } f() as? Float",
-            "type Box { n: Int } let b = Box { n: await dispatch(\"read\", 42) }; b.n as Float"
+            "type Box { n: Int } let b = Box(n: await dispatch(\"read\", 42)); b.n as Float"
     })
     void dynamicReplyMustSatisfyItsDeclaredSourceBeforeAnyCast(String source) throws IOException {
         var program = StepProgram.load(StepProgram.compile(source));

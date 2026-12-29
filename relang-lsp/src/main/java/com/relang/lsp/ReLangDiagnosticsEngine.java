@@ -12,6 +12,7 @@ import com.relang.parser.ModuleLinker;
 import com.relang.parser.ReLangParser;
 import com.relang.parser.ReLangSyntaxException;
 import com.relang.parser.ReLangTruffleParser;
+import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeCheckException;
 import com.relang.parser.ReLangTypeChecker;
 import com.relang.parser.TypeError;
@@ -150,12 +151,17 @@ final class ReLangDiagnosticsEngine {
     private static JsonObject bindingHover(String text, CheckedSource checked, int line, int column) {
         if (checked == null) return null;
         var lines = text.split("\\r?\\n", -1);
-        if (line < 0 || line >= lines.length) return null;
+        if (line < 0 || line >= lines.length || column < 0 || column >= lines[line].length()) return null;
+        int offset = lines[line].codePointCount(0, column);
         for (var entry : checked.types().entrySet()) {
             var binding = entry.getKey();
             var name = switch (binding) {
                 case ReLangParser.StatementLetContext local when local.ID() != null -> local.ID().getSymbol();
                 case ReLangParser.BindingContext component when component.ID() != null -> component.ID().getSymbol();
+                case ReLangParser.RecordBindingContext record -> record.fields.stream()
+                        .filter(token -> token.getLine() == line + 1 && token.getCharPositionInLine() <= offset
+                                && offset < token.getCharPositionInLine() + token.getText().length())
+                        .findFirst().orElse(null);
                 case ReLangParser.ConstantContext constant -> constant.ID().getSymbol();
                 case ReLangParser.ExprFieldAccessContext field when checked.executionFields().contains(field) ->
                         field.ID().getSymbol();
@@ -166,21 +172,28 @@ final class ReLangDiagnosticsEngine {
             var identifier = name.getText().substring(name.getText().lastIndexOf('.') + 1);
             var range = SourceRange.fromSnippet(name.getLine(), name.getCharPositionInLine(), identifier).toUtf16(lines);
             if (column < range.startColumn() || column >= range.endColumn()) continue;
+            var type = entry.getValue();
+            if (binding instanceof ReLangParser.RecordBindingContext) {
+                if (!(type instanceof ReLangType.UserType record)) return null;
+                var constructor = checked.constructors().get(record.name());
+                if (constructor == null) return null;
+                type = constructor.params().stream().filter(field -> field.name().equals(identifier))
+                        .map(ReLangTypeChecker.ParamSignature::type).findFirst().orElse(null);
+                if (type == null) return null;
+            }
             var contents = new JsonObject();
             contents.addProperty("kind", "plaintext");
-            var prefix = switch (binding) {
-                case ReLangParser.BindingContext component -> {
-                    var owner = component.getParent();
-                    while (owner instanceof ReLangParser.ProductBindingContext || owner instanceof ReLangParser.BindingContext) {
-                        owner = owner.getParent();
-                    }
-                    yield owner.getStart().getText() + " ";
-                }
+            var owner = binding;
+            while (owner instanceof ReLangParser.RecordBindingContext || owner instanceof ReLangParser.ProductBindingContext
+                    || owner instanceof ReLangParser.BindingContext) {
+                owner = owner.getParent();
+            }
+            var prefix = switch (owner) {
                 case ReLangParser.ConstantContext ignored -> "const ";
                 case ReLangParser.ExprFieldAccessContext ignored -> "self.";
-                default -> binding.start.getText() + " ";
+                default -> owner.start.getText() + " ";
             };
-            contents.addProperty("value", prefix + identifier + ": " + entry.getValue().displayName());
+            contents.addProperty("value", prefix + identifier + ": " + type.displayName());
             var hover = new JsonObject();
             hover.add("contents", contents);
             hover.add("range", LspDiagnosticMapper.toRange(range));

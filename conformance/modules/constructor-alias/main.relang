@@ -1,0 +1,6 @@
+import Item as Line from catalog
+fn main(): Int {
+    let order = Line(price: 21);
+    await timer(0ms);
+    return order.price * order.quantity
+}

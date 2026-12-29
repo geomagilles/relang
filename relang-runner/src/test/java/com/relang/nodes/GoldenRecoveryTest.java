@@ -149,6 +149,31 @@ class GoldenRecoveryTest {
         assertEquals(2, new HashSet<>(Files.readAllLines(temp.resolve("keys"))).size());
     }
 
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresRecordFieldNamesAndOmittedDefaultsAcrossReplies(String format) throws Exception {
+        Files.writeString(temp.resolve("worker.re"), """
+                type Line { price: Int, quantity: Int, total: Int = load(price * quantity), note: String? }
+                fn load(n: Int): Int = await request("echo", n, 1, 1h);
+                let line = Line(quantity: 3, price: load(7));
+                line
+                """);
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var first = store.read().state().getAwaitedHandleId();
+        run(EchoProcess.class, temp, format, first, 0);
+        var second = store.read().state().getAwaitedHandleId();
+        assertNotEquals(first, second);
+        run(EchoProcess.class, temp, format, second, 0);
+        var result = assertInstanceOf(ReLangRecord.class, store.read().state().terminalResult());
+        assertEquals("Line", result.getTypeName());
+        assertEquals(java.util.Map.of("price", 7L, "quantity", 3L, "total", 21L,
+                "note", ReLangNone.SINGLETON), result.getFields());
+        for (var trace : List.of("sends", "effects", "acks")) {
+            assertEquals(List.of(first, second), Files.readAllLines(temp.resolve(trace)));
+        }
+        assertEquals(2, new HashSet<>(Files.readAllLines(temp.resolve("keys"))).size());
+    }
+
     /** Reopen in a fresh VM before each delivery, with a durable independent provider trace. */
     static class EchoProcess {
         public static void main(String[] args) throws Exception {

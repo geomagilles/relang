@@ -1,0 +1,1 @@
+type Item { price: Int, quantity: Int = 2 }

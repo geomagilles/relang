@@ -17,6 +17,10 @@ The build targets IntelliJ IDEA Community 2024.3.7.1 and needs a Java 21 toolcha
 The test loads the plugin JAR from the unpacked ZIP and runs in the IntelliJ platform test application with TextMate enabled.
 It checks import and re-export aliases, module paths, list loop keywords, minus signs across lines, safe arithmetic, `Int.parse`, durations, numbers, byte escapes, casts and interpolation scopes and offsets
 in `.re` and `.relang` files. Separate cases check nested braces and UTF-16 offsets after an emoji.
+The [record fixture](../relang-textmate/test/records.re) checks
+constructor calls and field bindings in local declarations and loops.
+The [record and lambda fixture](../relang-textmate/test/record-fields.re)
+also checks braces beside a constructor and a binding in a match arm.
 The [diagnostic fixture](../conformance/diagnostics/type-unicode/program.re)
 checks the type scope and the exact range of a delimiter typed after an emoji.
 The editor normalizes CRLF to LF. A [nested expression](../conformance/diagnostics/interpolation-effect/program.re)
@@ -42,6 +46,8 @@ In the diagnostic fixture, IDEA reports the start of the `Int` token at
 offset 32 instead of 33 after newline normalization. The tests replace
 `😀` with `ok` for the TextMate checks on `Int` and `@`, preserving both
 UTF-16 offsets. The delimiter checks use the original emoji in both files.
+The record and lambda fixture uses the same substitution for local token
+checks. The LSP and VS Code tests use the original emoji.
 
 ## Optional language server
 

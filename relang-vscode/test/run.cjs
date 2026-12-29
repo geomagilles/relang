@@ -131,8 +131,11 @@ exports.run = async () => {
     await expectDiagnostics(null);
     await replace(fixture('diagnostics/minute-overflow'));
     await expectDiagnostics(/^RL2021$/, new vscode.Range(0, 0, 0, 16));
+    function syntaxFixture(name) {
+        return fs.readFileSync(path.join(__dirname, '../../relang-textmate/test', name), 'utf8').trim();
+    }
     async function checkScopes(name, expected) {
-        const source = fs.readFileSync(path.join(__dirname, '../../relang-textmate/test', name), 'utf8').trim();
+        const source = syntaxFixture(name);
         await replace(source);
         await expectDiagnostics(null);
         assert.ok(await inHostStep(`saving ${name}`, () => doc.save()));
@@ -214,6 +217,35 @@ exports.run = async () => {
     });
     for (const [name, expected] of [['left', 'let left: Int'], ['label', 'let label: String?'], ['price', 'for price: Int']]) {
         const text = await executionHover(doc.getText().indexOf(name));
+        assert.ok(text.some(value => value.includes(expected)), JSON.stringify(text));
+    }
+    await replace('type User { name: String } User(name:');
+    await expectDiagnostics(/^RL1/);
+    const incomplete = syntaxFixture('record-fields.re').replace(', age: 42', '');
+    await replace(incomplete);
+    const user = incomplete.indexOf('User(');
+    const required = await expectDiagnostics(/^RL2011$/, new vscode.Range(0, user, 0, user + 4));
+    assert.match(required.message, /age/);
+    assert.ok(!(await actionsAt(required)).some(action => action.edit || action.isPreferred));
+    assert.equal(doc.getText(), incomplete);
+    await checkScopes('record-fields.re', {
+        'meta.function.call.relang entity.name.function.call': ['User', 'work', 'User'],
+        'keyword.operator.arrow': ['->', '->', '->'],
+    });
+    const points = syntaxFixture('records.re').replace('1, y: 3', '1, 3');
+    await replace(points);
+    const call = points.indexOf('Point(');
+    const fields = await expectDiagnostics(/^RL2023$/, new vscode.Range(0, call, 0, call + 'Point(1, 3)'.length));
+    assert.deepEqual(fields.relatedInformation.map(note => doc.getText(note.location.range)), ['1', '3']);
+    assert.match(fields.message, /x: 1, y: 3/);
+    assert.ok(!(await actionsAt(fields)).some(action => action.edit || action.isPreferred));
+    await checkScopes('records.re', {
+        'entity.name.type': ['Point'],
+        'meta.function.call.relang entity.name.function.call': ['Point', 'Point'],
+        'keyword.control': ['for', 'in'],
+    });
+    for (const [name, expected] of [['x', 'let x: Int'], ['y', 'for y: Int']]) {
+        const text = await executionHover(doc.getText().indexOf('{ ' + name + ' }') + 2);
         assert.ok(text.some(value => value.includes(expected)), JSON.stringify(text));
     }
     await checkScopes('bindings.re', {'keyword.declaration': ['let', 'var']});

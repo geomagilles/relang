@@ -1,0 +1,1 @@
+type User { name: String, age: Int } fn work() = true; let s = "😀"; let ok = true; User(name: s, age: 42); if ok { work() }; [1].any { n -> n == 1 }; match ok { true -> { let User { name } = User(s, age: 2); name }, _ -> s }

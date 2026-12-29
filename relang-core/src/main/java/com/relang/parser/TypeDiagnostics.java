@@ -84,6 +84,12 @@ final class TypeDiagnostics {
         );
     }
 
+    static Spec fieldDefaultExit(String operation) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                "Cannot exit a field default with '" + operation + "'",
+                "Provide the field value directly or handle the early exit in a function.");
+    }
+
     static Spec returnTypeMismatch(ReLangType expected, ReLangType actual) {
         return new Spec(
                 DiagnosticCodes.TYPE_MISMATCH,
@@ -162,6 +168,17 @@ final class TypeDiagnostics {
                 "Variable '" + name + "' is out of scope",
                 "Move the declaration to an outer scope or use the variable inside its declaring block."
         );
+    }
+
+    static Spec sealedConstructor(String name) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, "Sealed group '" + name + "' has no fields or constructor",
+                "Use a concrete variant of this group.");
+    }
+
+    static Spec trailingLambda(String name, boolean constructor) {
+        return new Spec(DiagnosticCodes.UNSUPPORTED_CONSTRUCT, "A trailing lambda is not supported on '" + name + "'",
+                constructor ? "Construct the value with parentheses and pass fields as arguments."
+                        : "Only built-in operations with a lambda parameter accept a trailing lambda.");
     }
 
     static Spec unknownFunction(String functionName) {
