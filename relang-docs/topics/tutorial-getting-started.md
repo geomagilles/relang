@@ -7,7 +7,7 @@ dependencies on first use.
 ## Build the launcher
 
 ```bash
-./gradlew :relang-core:installDist
+./gradlew :relang-runner:installDist
 ```
 
 ## Write a program
@@ -34,7 +34,7 @@ function named `main` runs only if you call it.
 ## Run and change it
 
 ```bash
-./relang-core/build/install/relang-core/bin/relang-core hello.re
+./relang-runner/build/install/relang-core/bin/relang-core hello.re
 ```
 
 Look for `Result: Hello, ReLang`. Replace `"ReLang"` with your name and run the same

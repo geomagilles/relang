@@ -1,6 +1,7 @@
 package com.relang.nodes;
 
 import com.relang.conformance.EventScenario;
+import com.relang.execution.ExecutionProtocol.Dispatch;
 import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
@@ -13,6 +14,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -56,6 +59,8 @@ class GoldenRecoveryTest {
                 var initial = store.read();
                 assertEquals(1, initial.revision().version());
                 var trace = scenario.trace(order, initial.revision().executionId());
+                var namespace = ManagedInbox.decode(Files.readAllBytes(dir.resolve("state.inbox"))).getNamespace();
+                var keys = new HashMap<String, String>();
                 var sent = new java.util.ArrayList<String>();
                 var created = new java.util.ArrayList<String>();
                 for (var step : trace) {
@@ -67,11 +72,29 @@ class GoldenRecoveryTest {
                         assertEquals(sent, Files.readAllLines(dir.resolve("sends")));
                         assertEquals(sent, Files.readAllLines(dir.resolve("effects")));
                         assertEquals(sent, Files.readAllLines(dir.resolve("acks")));
+                        assertEquals(sent.stream().map(keys::get).toList(), Files.readAllLines(dir.resolve("keys")));
                     }
                     var loaded = store.read();
                     var state = loaded.state();
                     var handles = List.copyOf(state.getAwaitableTable().getAll().values());
                     for (var command : step.response().getCommandsList()) created.add(command.getOperationId());
+                    var inbox = ManagedInbox.decode(Files.readAllBytes(dir.resolve("state.inbox")));
+                    assertEquals(namespace, inbox.getNamespace());
+                    var dispatches = new java.util.ArrayList<String>();
+                    for (var entry : inbox.getPrevious().getConsumedList()) {
+                        for (var publication : entry.getCommandsList()) {
+                            var issued = JournalCodec.issued(publication.getIssued());
+                            if (!(issued.command() instanceof Dispatch dispatch)) continue;
+                            var id = dispatch.operationId();
+                            dispatches.add(id);
+                            assertEquals(sent.contains(id), publication.getAcknowledged());
+                            var key = store.commandKey(loaded.revision(), id);
+                            assertTrue(key.startsWith(namespace + "."));
+                            assertEquals(keys.computeIfAbsent(id, ignored -> key), key);
+                        }
+                    }
+                    assertEquals(created, dispatches);
+                    assertEquals(created.size(), new HashSet<>(keys.values()).size());
                     assertEquals(created, handles.stream().map(AwaitableHandle::getId).toList());
                     assertEquals(step.pending().stream().map(command -> command.getOperationId()).toList(),
                             handles.stream().filter(AwaitableHandle::isPending).map(AwaitableHandle::getId).toList());
@@ -88,6 +111,10 @@ class GoldenRecoveryTest {
                     assertEquals(expected.hasResult(), state.closed());
                     if (state.closed()) {
                         assertEquals(expected.getResult().getLongValue(), state.terminalResult());
+                        if (scenario.id().equals("queued")) {
+                            assertEquals(705L, state.terminalResult());
+                            assertEquals(3, keys.size());
+                        }
                         assertTrue(handles.stream().allMatch(h -> h.observations() == 1));
                     } else {
                         assertEquals(expected.getCheckpoint().getAwaitedHandleId(), state.getAwaitedHandleId());
@@ -116,6 +143,7 @@ class GoldenRecoveryTest {
                     assertTrue(committed.operation().uncertain());
                     assertEquals(committed.operation().attempts().getLast().id(), request.attemptId());
                     append("sends", request.operationId());
+                    append("keys", request.commandKey());
                     var result = assertInstanceOf(Long.class, request.argument());
                     append("effects", request.operationId());
                     return result;
@@ -270,7 +298,7 @@ class GoldenRecoveryTest {
         }
     }
 
-    private static void run(Class<?> entry, Path dir, String format, String argument, int expected) throws Exception {
+    static void run(Class<?> entry, Path dir, String format, String argument, int expected) throws Exception {
         var out = dir.resolve("worker.log");
         var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-ea", "-cp", System.getProperty("relang.test.classpath"), entry.getName(),

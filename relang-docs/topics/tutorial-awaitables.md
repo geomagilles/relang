@@ -45,6 +45,6 @@ set the deadline 60,000 milliseconds after timer creation.
 
 A worker can deliver records to `receive<Approval>()` after
 a corresponding `signal Approval` declaration. See the
-[worker integration example](https://github.com/geomagilles/relang/blob/specs/relang-core/README.md#durable-execution).
+[worker integration example](https://github.com/geomagilles/relang/blob/specs/relang-runner/README.md).
 
 Next, [combine two handles](tutorial-coordination.md).

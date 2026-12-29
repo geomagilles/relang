@@ -5,7 +5,7 @@ runtime finish the order? Start by identifying what saved the execution.
 
 | How you run the program | Where to look | What can resume it |
 |---|---|---|
-| The `relang` command (JVM or native), an executable built by `relangc`, or a host using `DurableWorker` | A JSON or Protobuf checkpoint file, specified with `--state-out` on the command line | A worker with the matching build, source and bindings |
+| The JVM launcher `relang-core`, the native interpreter `relang`, an executable built by `relangc`, or a host using `DurableWorker` | A JSON or Protobuf checkpoint and its sibling `.inbox` journal | A worker with the matching build, source and bindings |
 | The `WorkflowRunner` prototype in `experiments/native-runtime` | A store directory containing `runtimes/`, `modules/` and `executions/` | The last-used shared library or a compatible higher patch, with the original compiled module, language identity and action signatures |
 
 The next section covers the portable ReLang v0.1 rules. The worker and native
@@ -32,8 +32,8 @@ order to new application code.
 The current worker computes `codeVersion` from the runtime build fingerprint,
 source digest and binding version. A runtime source change can therefore
 invalidate an existing checkpoint even if the order program and release label
-stay the same. A version 1 checkpoint also requires the matching execution
-backend and frame layout.
+stay the same. The [worker checkpoint and journal](reference-state-format.md) must
+belong to the same execution. The worker also checks the backend and frame layout.
 
 Send new orders to the new build. Keep the original build, source and bindings
 available for existing orders until they finish. The worker has no automatic

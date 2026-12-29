@@ -99,7 +99,7 @@ jobs:
           from pathlib import Path
           from xml.etree import ElementTree
 
-          base = Path("relang-core/build/test-results/test")
+          base = Path("relang-runner/build/test-results/test")
           print("### Durable recovery\n\n| Suite | Passed | Failed | Skipped |\n|---|---:|---:|---:|")
           failed = False
           for suite in ["GoldenRecoveryTest", "DurableWorkerTest"]:

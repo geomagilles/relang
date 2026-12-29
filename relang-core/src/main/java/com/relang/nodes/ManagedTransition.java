@@ -10,6 +10,7 @@ import org.graalvm.polyglot.Source;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import static com.relang.nodes.Operation.Outcome.*;
 import static com.relang.nodes.TransitionEngine.Trigger;
@@ -52,6 +53,18 @@ public final class ManagedTransition {
 
     static Decision evaluate(Source source, String bindings, ResumableStateProto before, Envelope input,
                              Context.Builder builder) {
+        return prepare(source, bindings, before, input, builder).get();
+    }
+
+    /** Validate on a private graph. The host can durably admit the input before invoking guest code. */
+    static Supplier<Decision> prepare(Source source, String bindings, ResumableStateProto before, Envelope input,
+                                      Context.Builder builder) {
+        return prepare(source, bindings, before, input, builder, false);
+    }
+
+    /** Evidence can settle a handle while a different guest input owns the next evaluation. */
+    static Supplier<Decision> prepare(Source source, String bindings, ResumableStateProto before, Envelope input,
+                                      Context.Builder builder, boolean deferGuest) {
         if (bindings.isBlank()) throw new IllegalArgumentException("Binding version required");
         var event = input.event();
         if (before == null) {
@@ -59,7 +72,7 @@ public final class ManagedTransition {
                     || !start.blockers().isEmpty()) throw new IllegalArgumentException("Expected immediate start");
             var table = new AwaitableTable();
             table.beginManaged(input.executionId(), input.timestamp(), 0);
-            return TransitionEngine.advance(table, null, false, false, Trigger.START,
+            return () -> TransitionEngine.advance(table, null, false, false, Trigger.START,
                     () -> execute(source, bindings, null, input, null, table, builder),
                     () -> { throw new IllegalStateException("Start cannot be parked"); });
         }
@@ -158,8 +171,8 @@ public final class ManagedTransition {
                 yield Trigger.RESOLUTION;
             }
         };
-        if (trigger == null) return unchanged(before);
-        return TransitionEngine.advance(table, state.getAwaitedHandleId(), state.closed(), state.hostBlocked(), trigger,
+        if (trigger == null) return () -> unchanged(before);
+        return () -> TransitionEngine.advance(table, state.getAwaitedHandleId(), state.closed(), state.hostBlocked() || deferGuest, trigger,
                 () -> execute(source, bindings, before, input, state, table, builder),
                 () -> {
                     if (trigger == Trigger.RESUME) return unchanged(before);
@@ -173,7 +186,7 @@ public final class ManagedTransition {
         return new Decision(new Applied<>(before, List.of()), null, false);
     }
 
-    private static Object decode(LocalValue value) {
+    static Object decode(LocalValue value) {
         try {
             var decoded = StateValueCodec.fromProto(value, null);
             if (decoded == null || !StateValueCodec.toProto(decoded).equals(value)) {

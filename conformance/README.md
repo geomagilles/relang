@@ -79,7 +79,12 @@ binary `StepRequest` per process. Every `StepResponse` must match the JVM API
 including state, command order, operation IDs and result. The next process
 receives the previous response's state. Each launcher also exercises a blocked
 start, policy repair, wait, cancellation, repeated cancellation and late reply.
-The [identity case](events/identity) checks the root identity across a reply. The worker and
+The [identity case](events/identity) checks the root identity across a reply.
+[GoldenRecoveryTest](../relang-runner/src/test/java/com/relang/nodes/GoldenRecoveryTest.java)
+reopens the worker checkpoint and its `.inbox` journal in a fresh JVM for each
+delivery. It checks command keys and acknowledgments after each reply.
+Run it with `./gradlew :relang-runner:test --tests com.relang.nodes.GoldenRecoveryTest`.
+The managed worker and
 [CheckReference](../experiments/native-runtime/tests/CheckReference.java)
 use the same schedules. See [queued](events/queued) for both orders of the
 two initial replies and the final result 705.

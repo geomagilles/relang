@@ -21,7 +21,10 @@ observe the recorded outcome.
 Suppose a provider processed a payment just before a worker crashed. Sending it
 again may charge the customer twice. With `DurableWorker`, a recorded request intent
 and a missing receipt leave an uncertain outcome. The host can confirm a verified result
-or invalidate an attempt once the provider guarantees it cannot take effect. See
+or invalidate an attempt once the provider guarantees it had no effect and cannot
+take effect later. The provider can use `Request.commandKey()` to recognize a
+duplicate delivery across worker restarts. A new attempt of the same command
+keeps that key. See
 [runtime versioning and compatibility](explanation-runtime-versioning.md).
 
 For the [step protocol](reference-state-format.md), the host stores new commands

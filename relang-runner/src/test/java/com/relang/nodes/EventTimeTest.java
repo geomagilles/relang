@@ -92,6 +92,7 @@ class EventTimeTest {
         clock.set(EMITTED);
         var event = new Envelope(execution, "reply", clock.get(), reply);
         var replayFile = Files.copy(file, temp.resolve("before-commit"));
+        Files.copy(temp.resolve("live.inbox"), temp.resolve("before-commit.inbox"));
         var waiting = initial.resolve(reply.operationId(), 7L).state().toProto();
         var timer = waiting.getAwaitedHandleId();
         var registration = new RegisterTimer(timer, DEADLINE);

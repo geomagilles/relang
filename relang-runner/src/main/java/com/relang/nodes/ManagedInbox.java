@@ -1,0 +1,281 @@
+package com.relang.nodes;
+
+import com.google.protobuf.ByteString;
+import com.google.protobuf.InvalidProtocolBufferException;
+import com.relang.execution.ExecutionProtocol.*;
+import com.relang.nodes.CheckpointStore.Revision;
+import com.relang.nodes.CheckpointStore.Ticket;
+import com.relang.proto.ManagedInboxProtos.*;
+
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.UUID;
+
+import static com.relang.proto.ManagedInboxProtos.Prepared.Action.*;
+
+/** The predecessor remains intact until the checkpoint proves the prepared replacement committed. */
+final class ManagedInbox {
+    private static final String FORMAT = "ReLang-managed-inbox/1";
+
+    private ManagedInbox() {}
+
+    static Inbox claim(String executionId, String build) {
+        return Inbox.newBuilder().setFormat(FORMAT).setNamespace(UUID.randomUUID().toString())
+                .setExecutionId(executionId).setBuild(build).setPrevious(Ledger.getDefaultInstance()).build();
+    }
+
+    static Position position(Revision revision) {
+        return Position.newBuilder().setRevision(revision.version()).setCheckpointChecksum(revision.checksum()).build();
+    }
+
+    static Input input(Ticket ticket) {
+        return Input.newBuilder().setSourceId(ticket.sourceId()).setAcceptedAt(ticket.acceptedAt())
+                .setEnvelope(JournalCodec.encode(ticket.input())).setParked(ticket.parked()).build();
+    }
+
+    static Ticket ticket(Inbox inbox, Input input) {
+        var envelope = JournalCodec.envelope(input.getEnvelope());
+        switch (envelope.event()) {
+            case Start start -> start.arguments().forEach(ManagedTransition::decode);
+            case Completion reply -> ManagedTransition.decode(reply.value());
+            case Confirmed receipt -> ManagedTransition.decode(receipt.value());
+            case SignalAccepted signal -> ManagedTransition.decode(signal.value());
+            default -> { }
+        }
+        return new Ticket(input.getSourceId(), input.getAcceptedAt(), envelope, inbox.getBuild(), input.getParked());
+    }
+
+    static void require(boolean valid) {
+        if (!valid) throw new SnapshotException(null, "Inconsistent managed inbox");
+    }
+
+    static void checkBuild(Inbox inbox, String build) {
+        if (!inbox.getBuild().equals(build)) throw new SnapshotException(null, "IncompatibleCode: managed inbox build");
+    }
+
+    static boolean matches(Ticket prior, Ticket proposed) {
+        boolean source = prior.sourceId().equals(proposed.sourceId());
+        boolean event = prior.input().eventId().equals(proposed.input().eventId());
+        if (!source && !event) return false;
+        if (!source || !event || !prior.input().event().equals(proposed.input().event())
+                || !prior.input().executionId().equals(proposed.input().executionId())
+                || !prior.build().equals(proposed.build())) {
+            throw new IllegalStateException("Conflicting input identity");
+        }
+        // Receipt and emission times come from the first admission, even on a later delivery.
+        return true;
+    }
+
+    static boolean consumed(Inbox inbox, Ticket proposed) {
+        if (inbox == null) return false;
+        checkBuild(inbox, proposed.build());
+        require(inbox.getExecutionId().equals(proposed.input().executionId()));
+        for (var entry : inbox.getPrevious().getConsumedList()) {
+            if (matches(ticket(inbox, entry.getInput()), proposed)) return true;
+        }
+        return false;
+    }
+
+    static Prepared prepare(Inbox inbox, Revision target, Ticket ticket, List<Issued> commands,
+                            boolean correction, boolean closed, boolean supersede) {
+        var ledger = inbox.getPrevious();
+        var change = Prepared.newBuilder().setTarget(position(target));
+        if (ticket != null) {
+            if (consumed(inbox, ticket)) throw new IllegalStateException("Input already consumed");
+            var entry = Entry.newBuilder().setInput(input(ticket));
+            for (var command : commands) {
+                entry.addCommands(Publication.newBuilder().setIssued(JournalCodec.encode(command))
+                        .setAcknowledged(!(command.command() instanceof Dispatch)));
+            }
+            change.setEntry(entry);
+            if (correction) return change.setAction(CONSUME).build();
+            if (ledger.hasPending() && matches(ticket(inbox, ledger.getPending()), ticket)) {
+                if (!ledger.getPending().equals(entry.getInput()) || ticket.parked()) {
+                    throw new IllegalStateException("Stale or parked input");
+                }
+                return change.setAction(CONSUME).build();
+            }
+            require(closed || isControl(ticket.input().event()));
+            if (ledger.hasPending()) {
+                var pending = ticket(inbox, ledger.getPending()).input().event();
+                var prior = evidenceTarget(pending);
+                var incoming = evidenceTarget(ticket.input().event());
+                // A sibling verdict can cancel a race loser and invalidate its no-send proof.
+                if (pending instanceof Withdrawn && incoming != null) {
+                    throw new IllegalStateException("Commit the pending withdrawal before another verdict");
+                }
+                if (prior != null && prior.equals(incoming)) {
+                    throw new IllegalStateException("Another verdict for the operation is already pending");
+                }
+            }
+        } else {
+            require(commands.isEmpty());
+        }
+        return change.setAction(supersede && ledger.hasPending() ? SUPERSEDE : REBIND).build();
+    }
+
+    private static String evidenceTarget(Event event) {
+        return switch (event) {
+            case Confirmed e -> e.operationId();
+            case Invalidated e -> e.operationId();
+            case Withdrawn e -> e.operationId();
+            default -> null;
+        };
+    }
+
+    private static boolean isControl(Event event) {
+        return event instanceof Cancel || event instanceof SetBlockers || event instanceof Confirmed
+                || event instanceof Invalidated || event instanceof Withdrawn;
+    }
+
+    static Ledger finish(Inbox inbox, Prepared change) {
+        var previous = inbox.getPrevious();
+        var result = previous.toBuilder().setPosition(change.getTarget());
+        switch (change.getAction()) {
+            case CONSUME -> {
+                require(previous.hasPending());
+                var pending = previous.getPending();
+                var consumed = change.getEntry().getInput();
+                if (pending.getParked()) {
+                    var original = ticket(inbox, pending);
+                    require(input(CheckpointStore.correction(original, JournalCodec.envelope(consumed.getEnvelope()).event()))
+                            .equals(consumed));
+                } else require(pending.equals(consumed));
+                result.clearPending();
+            }
+            case SUPERSEDE -> {
+                require(previous.hasPending());
+                result.addConsumed(Entry.newBuilder().setInput(previous.getPending()).setSuperseded(true));
+                result.clearPending();
+            }
+            case REBIND -> { /* The pending envelope follows the new position. */ }
+            case RETAIN -> {
+                require(previous.hasPending() && !change.hasEntry());
+                result.getPendingBuilder().setParked(true);
+            }
+            case COPY -> {
+                require(previous.equals(Ledger.getDefaultInstance()) && change.hasImported()
+                        && change.getImported().getPosition().equals(change.getTarget()) && !change.hasEntry());
+                return change.getImported();
+            }
+            default -> throw new SnapshotException(null, "Unknown managed inbox action");
+        }
+        require(!change.hasImported());
+        if (change.hasEntry()) {
+            require(!change.getEntry().getSuperseded());
+            if (change.getAction() != CONSUME && previous.hasPending()) {
+                require(isControl(JournalCodec.envelope(change.getEntry().getInput().getEnvelope()).event()));
+            }
+            result.addConsumed(change.getEntry());
+        }
+        return result.build();
+    }
+
+    /** Join the publication ledger to the checkpoint before any recovery write or send. */
+    static void verifyCommands(Ledger ledger, ResumableState state) {
+        require(!state.closed() || !ledger.hasPending());
+        var table = state.getAwaitableTable();
+        var registrations = new HashSet<String>();
+        for (var entry : ledger.getConsumedList()) {
+            for (var publication : entry.getCommandsList()) {
+                var command = JournalCodec.issued(publication.getIssued()).command();
+                var handle = table.get(command.operationId());
+                require(handle != null);
+                var op = handle.operation();
+                switch (command) {
+                    case Dispatch d -> {
+                        require(registrations.add(d.operationId()) && op.kind() == Operation.Kind.REQUEST
+                                && d.action().equals(op.name()) && d.argument().equals(StateValueCodec.toProto(op.argument()))
+                                && d.policy().equals(new Managed(state.header().getBindingVersion(), op.maxAttempts(), op.deadline())));
+                        if (publication.getAcknowledged()) {
+                            require(!op.attempts().isEmpty() && op.attempts().getLast().outcome() == Operation.Outcome.CONFIRMED);
+                        }
+                    }
+                    case RegisterTimer t -> require(registrations.add(t.operationId()) && op.kind() == Operation.Kind.TIMER
+                            && t.deadline() == op.deadline());
+                    case RegisterReceive r -> require(registrations.add(r.operationId()) && op.kind() == Operation.Kind.RECEIVE
+                            && r.type().equals(op.name()));
+                    case Release release -> require(handle.cancellationRequested()
+                            && (op.kind() == Operation.Kind.TIMER || op.kind() == Operation.Kind.RECEIVE));
+                    case RequestCancellation cancellation -> require(handle.cancellationRequested()
+                            && op.kind() == Operation.Kind.REQUEST);
+                }
+            }
+        }
+        for (var handle : table.getAll().values()) {
+            if (!handle.isPending() || handle.cancellationRequested()) continue;
+            switch (handle.operation().kind()) {
+                case REQUEST, TIMER, RECEIVE -> require(registrations.contains(handle.getId()));
+                default -> { }
+            }
+        }
+    }
+
+    private static ByteString digest(Inbox inbox) {
+        return SnapshotCodec.checksum(inbox.toBuilder().clearChecksum().build());
+    }
+
+    static byte[] encode(Inbox inbox) {
+        validate(inbox);
+        return inbox.toBuilder().setChecksum(digest(inbox)).build().toByteArray();
+    }
+
+    static Inbox decode(byte[] bytes) {
+        try {
+            var inbox = Inbox.parseFrom(bytes);
+            require(inbox.getChecksum().equals(digest(inbox)) && Arrays.equals(bytes, inbox.toByteArray()));
+            JournalCodec.checkFields(inbox);
+            validate(inbox);
+            return inbox;
+        } catch (SnapshotException e) {
+            throw e;
+        } catch (InvalidProtocolBufferException | RuntimeException e) {
+            throw new SnapshotException(null, "Invalid managed inbox");
+        }
+    }
+
+    private static void validate(Inbox inbox) {
+        require(FORMAT.equals(inbox.getFormat()) && !inbox.getExecutionId().isBlank() && !inbox.getBuild().isBlank()
+                && UUID.fromString(inbox.getNamespace()).toString().equals(inbox.getNamespace()) && inbox.hasPrevious());
+        var previous = inbox.getPrevious();
+        validateLedger(inbox, previous);
+        if (inbox.hasPrepared()) {
+            var change = inbox.getPrepared();
+            require(change.hasTarget() && (!previous.hasPosition()
+                    || change.getTarget().getRevision() == Math.incrementExact(previous.getPosition().getRevision())));
+            validateLedger(inbox, finish(inbox, change));
+        }
+    }
+
+    private static void validateLedger(Inbox inbox, Ledger ledger) {
+        if (ledger.hasPosition()) {
+            require(ledger.getPosition().getRevision() > 0 && ledger.getPosition().getCheckpointChecksum().size() == 32);
+        } else require(ledger.getConsumedCount() == 0);
+        var events = new HashSet<String>();
+        var sources = new HashSet<String>();
+        var dispatches = new HashSet<String>();
+        if (ledger.hasPending()) {
+            var pending = ticket(inbox, ledger.getPending());
+            require(ledger.getPending().hasAcceptedAt() && pending.input().executionId().equals(inbox.getExecutionId())
+                    && (pending.input().event() instanceof Start) != ledger.hasPosition());
+            events.add(pending.input().eventId());
+            sources.add(pending.sourceId());
+        }
+        for (var entry : ledger.getConsumedList()) {
+            var record = ticket(inbox, entry.getInput());
+            var event = record.input();
+            require(entry.getInput().hasAcceptedAt() && event.executionId().equals(inbox.getExecutionId())
+                    && events.add(event.eventId()) && sources.add(record.sourceId())
+                    && (!record.parked() || entry.getSuperseded())
+                    && (!entry.getSuperseded() || entry.getCommandsCount() == 0));
+            int index = 0;
+            for (var publication : entry.getCommandsList()) {
+                var issued = JournalCodec.issued(publication.getIssued());
+                require(issued.id().equals(new CommandId(inbox.getExecutionId(), event.eventId(), index++)));
+                if (issued.command() instanceof Dispatch dispatch) require(dispatches.add(dispatch.operationId()));
+                else require(publication.getAcknowledged());
+            }
+        }
+    }
+}

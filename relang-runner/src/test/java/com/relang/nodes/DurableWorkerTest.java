@@ -1,6 +1,8 @@
 package com.relang.nodes;
 
 import com.google.gson.JsonParser;
+import com.relang.execution.ExecutionProtocol.Completion;
+import com.relang.execution.ExecutionProtocol.Envelope;
 import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
@@ -740,6 +742,8 @@ class DurableWorkerTest {
         fault = ignored -> {};
         var restarted = worker(code, format);
         assertFalse(restarted.load().state().closed());
+        assertTrue(restarted.load().state().getAwaitableTable().get(id).operation().attempts().isEmpty(),
+                "Losing the command-key fence must retire the unsent attempt");
         var completed = restarted.dispatch(id, req -> {
             assertEquals(id, req.operationId());
             return req.argument();
@@ -830,7 +834,20 @@ class DurableWorkerTest {
                 .filter(map -> map.containsKey("alias")).findFirst().orElseThrow();
         assertSame(locals.get("h"), locals.get("alias"));
         assertEquals(first.revision(), host.run(host.load()).revision());
-        host.resolve(id, 17L);
+        var execution = first.revision().executionId();
+        var bad = new Completion(id, StateValueCodec.toProto(false));
+        var input = new Envelope(execution, "reply", 1200, bad);
+        assertThrows(PolyglotException.class, () -> host.deliver("source", 1100, input));
+        var journal = dir.resolve("state.inbox");
+        var parked = Files.readAllBytes(journal);
+        assertThrows(PolyglotException.class, () -> host.correctNext("reply", new Completion(id, StateValueCodec.toProto(true))));
+        assertArrayEquals(parked, Files.readAllBytes(journal));
+        var correction = new Completion(id, StateValueCodec.toProto(17L));
+        host.suspend(execution, DurableWorker.HostBlocker.InvalidPolicy);
+        assertThrows(IllegalStateException.class, () -> host.correctNext("reply", correction));
+        host.revalidatePolicy(execution);
+        host.correctNext("reply", correction);
+        assertEquals(1200, host.load().state().header().getCapturedAt());
         assertThrows(SnapshotException.class, () -> host.run(stale));
         assertThrows(SnapshotException.class, () -> host.run(null));
         stale.state().advanceRevision(false);

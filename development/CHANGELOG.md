@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### 2026-12-29 — 063 Separate relang-runner module
+
+- Move the managed worker, file stores and launcher into `relang-runner`.
+  Embedders can still run the transition engine with `relang-core` alone.
+- Persist the event and its first emission time before evaluation. Recover
+  commands with their original keys and reconcile uncertain deliveries.
+  An admitted deadline prevents a competing send on the same request.
+- Keep the checkpoint and its new `ReLang-managed-inbox/1` sidecar together.
+  See the [crash and replay checks](versions/063-runner-module/verification.md).
+  The compiled module format and native step ABI are unchanged.
+
 ### 2026-12-29 — 062 Deterministic transition engine
 
 - Resolve aliases and decide whether to resume in one shared engine.

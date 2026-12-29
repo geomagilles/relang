@@ -11,7 +11,7 @@ This module contains:
 - **Bytecode DSL** - Emits Truffle operations and resume labels from a typed plan
 - **Runtime** - Manages continuations, host bindings and durable operations
 - **Resumability** - Checkpoint/resume state management
-- **Launcher** - CLI entry point with REPL and file execution
+- **[Runner](../relang-runner/README.md)** - separate module for the CLI, REPL and durable worker
 
 ## Building
 
@@ -36,8 +36,8 @@ Run these commands from the repository root. Start with the
 Use the installed launcher to observe exit code 75 at suspension.
 
 ```bash
-./gradlew :relang-core:installDist
-bin=./relang-core/build/install/relang-core/bin/relang-core
+./gradlew :relang-runner:installDist
+bin=./relang-runner/build/install/relang-core/bin/relang-core
 "$bin" hello.re
 "$bin" order.re --state-out order.json
 "$bin" order.re --state-in order.json --state-out order.json
@@ -89,8 +89,8 @@ to step through the source and inspect visible bindings. Use `--inspect.port 0`
 to select a free local port. The default is 4711.
 
 ```sh
-./gradlew :relang-core:installDist
-relang-core/build/install/relang-core/bin/relang-core --inspect --inspect.port 0 program.re
+./gradlew :relang-runner:installDist
+relang-runner/build/install/relang-core/bin/relang-core --inspect --inspect.port 0 program.re
 ```
 
 The native launcher accepts `relang --inspect program.re`.
@@ -104,8 +104,8 @@ GraalVM. It connects over loopback, steps over a nested call and reads the
 resulting local variable on both launchers.
 
 ```sh
-./gradlew :relang-core:installDist :relang-native:nativeCompile
-node relang-core/src/test/js/inspect.mjs
+./gradlew :relang-runner:installDist :relang-native:nativeCompile
+node relang-runner/src/test/js/inspect.mjs
 ```
 
 ## Event-driven execution
@@ -187,8 +187,8 @@ recover an omitted event timestamp or verify every guest clock read.
 | Boundary | Current representation and limit |
 | --- | --- |
 | Step | StepState.created_at holds creation time. The request has one clock. The reference Journal reuses the accepted reply clock for retry and correctNext. It lacks a distinct first-emission timestamp, general source IDs and per-command keys. |
-| Worker | SnapshotHeader holds creation and capture times. OperationProto carries absolute deadlines. The observed firing time is in the timer result or timeout metadata. The worker supplies one fixed emission timestamp to core per event. There is no durable general event envelope yet. |
-| Recovery | Logical fixtures model source deduplication and keyed publication. Neither existing codec retains general input consumption records, original command keys or consumer receipts. See the [063 journal amendment](../development/decisions/008-unified-execution.md#managed-journal-amendment-for-063). |
+| Worker | SnapshotHeader holds creation and capture times. OperationProto carries absolute deadlines. The observed firing time is in the timer result or timeout metadata. The worker supplies one fixed emission timestamp to core per event. The sibling inbox retains the original envelope and receipt time. |
+| Recovery | The [managed runner](../relang-runner/README.md) records consumption, command keys and acknowledgments. The reference step journal retains its own format. See the [063 journal amendment](../development/decisions/008-unified-execution.md#managed-journal-amendment-for-063). |
 
 Core detects intermediate resource and deadline errors. The encoder detects
 size exhaustion. The runner must record ResourceLimit for exhaustion and
@@ -324,9 +324,9 @@ Call `describe(id)` for a redacted view, `resume(id)` to run a ready continuatio
 or `cancel(id)` to close an active execution. The guest reads `self.id` (String),
 `self.createdAt` (UTC Timestamp) and `self.parentId` (String?, absent for roots).
 
-Use a new local file for each execution. Resume with the same input and output path to
+Keep the checkpoint and its sibling `.inbox` together. See [managed recovery](../relang-runner/README.md). Use a new local file for each execution. Resume with the same input and output path to
 commit further progress. The CLI returns 75 at a manual checkpoint or pending wait.
-Using only `--state-in` leaves the file unchanged. Avoid copying an execution to
+Using only `--state-in` does not commit progress and requires an empty pending slot. Avoid copying an execution to
 several writable paths, since the revision check applies to one file.
 
 ```sh
@@ -334,7 +334,7 @@ relang program.re --state-format protobuf --state-out run.pb
 relang program.re --state-format protobuf --state-in run.pb --state-out run.pb
 ```
 
-[DurableWorker](src/main/java/com/relang/nodes/DurableWorker.java) owns the durable
+[DurableWorker](../relang-runner/src/main/java/com/relang/nodes/DurableWorker.java) owns the durable
 protocol. A start or an event that wakes a wait runs to the next blocked await,
 explicit checkpoint or terminal result. One revision commits that outcome with
 the event and the entire batch of new intents. Creating handles and reading status
@@ -374,7 +374,7 @@ operation in registration order. Even at equal clock readings, the first
 committed firing determines a race. A single event that decides two branches
 breaks their tie by source position.
 
-[Recovery tests](src/test/java/com/relang/nodes/DurableWorkerTest.java) show both
+[Recovery tests](../relang-runner/src/test/java/com/relang/nodes/DurableWorkerTest.java) show both
 storage formats, failure propagation, signal deduplication and interrupted traversals.
 Direct polyglot evaluation exposes caller-managed snapshots. Use the worker when
 effects require atomic persistence.
@@ -444,14 +444,14 @@ also show how to restore a string result and keep records and products across wa
 
 ```bash
 # JVM checkpoint and recovery tests
-./gradlew :relang-core:test
+./gradlew :relang-core:test :relang-runner:test
 
 # On demand, check native interpreter recovery and mixed JVM and native restarts
-./gradlew :relang-native:nativeInterpreterTest :relang-core:nativeBytecodeTest
+./gradlew :relang-native:nativeInterpreterTest :relang-runner:nativeBytecodeTest
 ```
 
 For Native Image tests, use the [matching GraalVM JDK](../README.md#prerequisites).
-The native runner is a separate test executable in `build/native/bytecodePoc/`.
+The native runner is a separate test executable in `relang-runner/build/native/bytecodePoc/`.
 
 The [lowering pass](src/main/java/com/relang/bytecode/BytecodeLowering.java) turns checked
 expressions into typed operations in evaluation order. For each resumable call, `await`
@@ -481,7 +481,7 @@ saved operands retain their logical slots. The debugger uses a separate mapping
 to the compact Truffle locals. See the [benchmark guide](../benchmarks/README.md)
 to measure warmed guest execution and file restoration.
 
-The [test runner](src/test/java/com/relang/bytecode/DurableContinuationTest.java) compares
+The [test runner](../relang-runner/src/test/java/com/relang/bytecode/DurableContinuationTest.java) compares
 live continuations with a new process for each resume. The native task tests both native-only
 execution and alternating JVM and native processes sharing a Protobuf checkpoint.
 The test-only function `effect(x)` logs and returns its input. Tests compare the append-only
@@ -491,7 +491,7 @@ The [checkpoint adapter](src/main/java/com/relang/bytecode/BytecodeProgram.java)
 versioned Protobuf schema. Each frame stores a layout marker and a resume ID in its execution
 path. The current layout (`[-2, site]`) stores named slots and rejects earlier experimental
 snapshots (including `[-1, site]`) and AST paths before executing a restored frame.
-The [crash harness](src/test/java/com/relang/nodes/GoldenRecoveryTest.java) also
+The [crash harness](../relang-runner/src/test/java/com/relang/nodes/GoldenRecoveryTest.java) also
 restarts the managed worker at each commit, dispatch and acknowledgement boundary.
 A real provider must support reconciliation for uncertain external outcomes.
 

@@ -16,7 +16,7 @@ case "${1:-benchmark}" in
         ;;
     benchmark)
         ../../gradlew -p ../.. -I "$PWD/classpath.gradle" "-PdemoOutput=$out" :relang-native:demoClasspath
-        "$JAVA_HOME/bin/javac" -proc:none -cp "$(cat "$out/cp")" -d "$out/benchmark-classes" src/*.java
+        "$JAVA_HOME/bin/javac" -proc:none -cp "$(cat "$out/step-cp")" -d "$out/benchmark-classes" src/*.java
         ;;
     *) echo "Usage: ./build.sh [events|benchmark]" >&2; exit 1 ;;
 esac
@@ -35,7 +35,7 @@ if [ "${1:-benchmark}" = events ]; then
         "$JAVA_HOME/bin/native-image" --shared -Ob --parallelism=6 -J--enable-native-access=ALL-UNNAMED \
             -Drelang.runtime.version="$2" \
             --initialize-at-build-time=com.relang,org.antlr.v4.runtime,com.google.gson,com.google.protobuf \
-            -cp "$(cat "$out/cp")" -o "$out/$1/librelang"
+            -cp "$(cat "$out/step-cp")" -o "$out/$1/librelang"
     }
     line=${version%.*}
     build_test_runtime next "$line.$((${version##*.} + 1))"
@@ -49,7 +49,7 @@ build_library() {
     "$JAVA_HOME/bin/native-image" --shared -Ob --parallelism=6 -R:MaxHeapSize=1g \
         -J--enable-native-access=ALL-UNNAMED -Drelang.benchmark.variant="$1" -Drelang.runtime.version="$version" \
         --initialize-at-build-time=com.relang,org.antlr.v4.runtime,com.google.gson,com.google.protobuf \
-        -cp "$cp" -o "$out/$2"
+        -cp "$out/benchmark-classes:$(cat "$out/step-cp")" -o "$out/$2"
 }
 build_library reference runtime/librelang
 build_library bulk bulk/runtime/librelang

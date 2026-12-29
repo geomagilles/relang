@@ -1,6 +1,6 @@
 # 026 — Runtime-owned failures and root outcomes
 
-- [ ] Start from [DurableWorkerTest](../../../relang-core/src/test/java/com/relang/nodes/DurableWorkerTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
+- [ ] Start from [DurableWorkerTest](../../../relang-runner/src/test/java/com/relang/nodes/DurableWorkerTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
 - [ ] Use typed failed action fixtures from separate origins. Check each failure ID after fresh-process restoration. Keep the optional unwrap panic test separate.
 - [ ] Test all ten sealed variants in host fixtures and both codecs. Validate unique failure IDs, required sourceId, execution and failedAt. Preserve nested metadata. Keep telemetry outside user data.
 - [ ] Introduce the runtime-owned declarations and constructors, validate host ingress and classify explicit and implicit returns by their active alternative. Exercise a real failing request as well as fixtures for future producers.
@@ -13,5 +13,5 @@
 - [ ] Repeat the 010 refusal test for golden line 66 with a missing source deep inside a nested failure. Preserve the intact original bytes. Use typed host fixtures until 042 supplies real child reports.
 - [ ] Validate each present source against the originating operation and execution at creation, ingress and decoding. Test a substituted sibling or foreign source in a trace with known origins, a conflicting duplicate failure ID and a cycle. Refuse unsupported evidence before dispatch and preserve original bytes. Distinguish shared references from cycles. Repeat with live `x = a or a`, `y = x or x` in 035 and a swapped compensation call and correction source in 053.
 - [ ] Compare contiguous, explicitly nested and previously bound composite operands in live causes. Preserve the boundary of a previously named operation, even under a hidden source annotation. Encode edges by direct identity and reject unsupported legacy graphs through the compatibility process.
-- [ ] Run `./gradlew :relang-core:test --tests '*.DurableWorkerTest'` and the new focused tests.
+- [ ] Run `./gradlew :relang-runner:test --tests '*.DurableWorkerTest'` and the new focused tests.
 - [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).

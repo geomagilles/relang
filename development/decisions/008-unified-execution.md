@@ -5,7 +5,7 @@
 ## Why before 013
 
 Today [StepProgram](../../relang-core/src/main/java/com/relang/bytecode/StepProgram.java)
-accepts a step request and returns state and dispatches. [DurableWorker](../../relang-core/src/main/java/com/relang/nodes/DurableWorker.java)
+accepts a step request and returns state and dispatches. [DurableWorker](../../relang-runner/src/main/java/com/relang/nodes/DurableWorker.java)
 also decides when to resume, resolves handles and coordinates storage and providers.
 For example, the [queued case](../../conformance/events/queued/scenario.json) uses
 `dispatch` in the compiled program and `request` in the worker. A reply can arrive

@@ -56,6 +56,10 @@ public final class RecoveryProcess {
             }
         };
         var snapshot = Files.exists(file) ? worker.load() : null;
+        // An admitted verdict is already durable even when the checkpoint still shows an uncertain send.
+        if (snapshot != null && store.pending(snapshot.revision(), snapshot.state().header().getCodeVersion()) != null) {
+            snapshot = worker.run(snapshot);
+        }
         for (int step = 0; step < 12; step++) {
             if (snapshot != null) {
                 var table = snapshot.state().getAwaitableTable();

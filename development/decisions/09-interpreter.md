@@ -21,7 +21,7 @@ processes. In the AST implementation every control-flow construct had to record
 and replay a path through its nodes. The bytecode compiler instead describes
 the live operands and lexical slots once per site. The same description drives
 capture and restoration. The heap driver can preserve 3,002 frames without
-depending on that many host stack frames. The [restart suite](../../relang-core/src/test/java/com/relang/bytecode/DurableContinuationTest.java)
+depending on that many host stack frames. The [restart suite](../../relang-runner/src/test/java/com/relang/bytecode/DurableContinuationTest.java)
 compares each suspension and effect with an uninterrupted continuation.
 
 Keeping two implementations would require every new construct, error location

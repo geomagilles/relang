@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package relang.inbox;
+option java_package = "com.relang.proto";
+option java_outer_classname = "ManagedInboxProtos";
+
+// One namespace and non-reassignable execution claim per checkpoint. The frame
+// checksum covers the canonical message with checksum cleared.
+message Inbox {
+  string format = 1;
+  string namespace = 2;
+  string execution_id = 3;
+  string build = 4;
+  Ledger previous = 5;
+  Prepared prepared = 6;
+  bytes checksum = 7;
+}
+
+message Position {
+  int64 revision = 1;
+  bytes checkpoint_checksum = 2;
+}
+
+message Input {
+  string source_id = 1;
+  optional int64 accepted_at = 2;
+  bytes envelope = 3;
+  bool parked = 4;
+}
+
+message Publication {
+  bytes issued = 1;
+  bool acknowledged = 2;
+}
+
+message Entry {
+  Input input = 1;
+  repeated Publication commands = 2;
+  bool superseded = 3;
+}
+
+message Ledger {
+  // Absence denotes a missing root. Every pending input is bound to this position.
+  Position position = 1;
+  Input pending = 2;
+  repeated Entry consumed = 3;
+}
+
+message Prepared {
+  enum Action {
+    INVALID = 0;
+    CONSUME = 1;
+    REBIND = 2;
+    SUPERSEDE = 3;
+    RETAIN = 4;
+    COPY = 5;
+  }
+  Position target = 1;
+  Action action = 2;
+  Entry entry = 3;
+  Ledger imported = 4;
+}

@@ -125,7 +125,9 @@ public final class FileRunner {
     /** The native interpreter and compiled programs share the same fenced checkpoint protocol. */
     public static int execute(Source source, Context.Builder builder, String input, String output, String format) {
         try {
-            var loaded = input == null ? null : new CheckpointStore(Path.of(input), format).read();
+            var sourceStore = input == null ? null : new CheckpointStore(Path.of(input), format);
+            var loaded = sourceStore == null ? null : sourceStore.read(saved ->
+                    saved.state().verify(source.getCharacters().toString(), com.relang.nodes.ResumableState.DEFAULT_BINDINGS));
             if (output != null) {
                 var destination = stateOutput(Path.of(output));
                 var inPlace = loaded != null && Path.of(input).toAbsolutePath().normalize().equals(destination);
@@ -135,8 +137,7 @@ public final class FileRunner {
                 var store = new CheckpointStore(destination, format);
                 var worker = new DurableWorker(store, source);
                 if (loaded != null && !inPlace) {
-                    loaded.state().verify(source.getCharacters().toString(), com.relang.nodes.ResumableState.DEFAULT_BINDINGS);
-                    store.commit(null, loaded.state());
+                    sourceStore.copyTo(loaded.revision(), store);
                 }
                 var state = worker.run(loaded, builder).state();
                 if (!state.closed()) {
@@ -149,7 +150,9 @@ public final class FileRunner {
             try (var context = builder.build()) {
                 if (loaded != null) {
                     var state = loaded.state();
-                    state.verify(source.getCharacters().toString(), com.relang.nodes.ResumableState.DEFAULT_BINDINGS);
+                    if (sourceStore.pending(loaded.revision(), state.header().getCodeVersion()) != null) {
+                        throw new IOException("Pending execution input requires --state-out to resume.");
+                    }
                     if (state.closed()) {
                         System.out.println("Result: " + state.terminalResult());
                         return ExitCodes.OK;
@@ -175,8 +178,10 @@ public final class FileRunner {
             throw new IOException("Ambiguous state output directory: " + requested);
         }
         var destination = path.normalize();
-        if (Files.isSymbolicLink(destination) || Files.isSymbolicLink(destination.resolveSibling(destination.getFileName() + ".lock"))) {
-            throw new IOException("State output and lock must not be symbolic links: " + requested);
+        if (Files.isSymbolicLink(destination)
+                || Files.isSymbolicLink(destination.resolveSibling(destination.getFileName() + ".lock"))
+                || Files.isSymbolicLink(destination.resolveSibling(destination.getFileName() + ".inbox"))) {
+            throw new IOException("State output, inbox and lock must not be symbolic links: " + requested);
         }
         return destination;
     }

@@ -1,5 +1,5 @@
 dependencies {
-    testImplementation project(':relang-core')
+    testImplementation project(':relang-runner')
     testImplementation libs.graalvm.polyglot
     testImplementation libs.protobuf.java
     testImplementation libs.junit.jupiter

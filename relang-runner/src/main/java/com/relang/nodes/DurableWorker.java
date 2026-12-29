@@ -1,11 +1,14 @@
 package com.relang.nodes;
 
+import com.relang.execution.ExecutionProtocol;
 import com.relang.execution.ExecutionProtocol.*;
+import com.relang.nodes.CheckpointStore.Ticket;
 import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Source;
+import org.graalvm.polyglot.PolyglotException;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -29,7 +32,7 @@ public final class DurableWorker {
         BEFORE_SIGNAL, AFTER_SIGNAL, BEFORE_TERMINAL, AFTER_TERMINAL
     }
 
-    public record Request(String operationId, String attemptId, String name, Object argument, long deadline) {}
+    public record Request(String operationId, String attemptId, String name, Object argument, long deadline, String commandKey) {}
     public interface Provider {
         Object send(Request request) throws IOException;
         default void acknowledge(String operationId) throws IOException {}
@@ -66,12 +69,16 @@ public final class DurableWorker {
         if (bindings.isBlank()) throw new IllegalArgumentException("Binding version required");
         // Preserve the exact validated launch envelope used by the CLI and compiled hosts.
         var launch = ModuleLaunch.prepare(bundle, entry, argsJson);
-        var execution = UUID.randomUUID().toString();
+        var build = build(launch, bindings);
+        var pending = store.pending(null, build);
+        var execution = pending == null ? UUID.randomUUID().toString() : pending.input().executionId();
         var event = new Start(execution, ModuleLaunch.arguments(argsJson).stream().map(StateValueCodec::toProto).toList(),
                 Arrays.stream(blockers).map(Enum::name).distinct().toList(), true);
-        var input = new Envelope(execution, "start", clock.getAsLong(), event);
+        var time = pending == null ? clock.getAsLong() : pending.input().timestamp();
+        var input = new Envelope(execution, "start", time, event);
+        var ticket = store.admit(null, new Ticket("start", time, input, build, false));
         var root = ResumableState.fromProto(ManagedTransition.admit(launch, entry, argsJson, bindings, input));
-        return store.commit(null, root).executionId();
+        return store.commit(null, root, ticket, List.of()).executionId();
     }
 
     /** Rebind only to the same module closure. The caller cannot replace the entry or its arguments. */
@@ -81,13 +88,17 @@ public final class DurableWorker {
 
     public static DurableWorker open(CheckpointStore store, ModuleBundle bundle, String bindings,
                                      LongSupplier clock) throws IOException {
-        var current = store.read();
+        var current = store.read(saved -> {
+            var launch = resumeSource(bundle, saved);
+            saved.state().verify(launch.getCharacters().toString(), bindings);
+        });
+        return new DurableWorker(store, resumeSource(bundle, current), bindings, Objects.requireNonNull(clock), ignored -> {});
+    }
+
+    private static Source resumeSource(ModuleBundle bundle, Loaded current) {
         var header = current.state().header();
         if (!header.hasStartEntry()) throw new IllegalArgumentException("Expected a named root");
-        var launch = ModuleLaunch.resumeSource(bundle, header.getStartEntry(), header.getStartArguments());
-        var worker = new DurableWorker(store, launch, bindings, Objects.requireNonNull(clock), ignored -> {});
-        worker.verify(current);
-        return worker;
+        return ModuleLaunch.resumeSource(bundle, header.getStartEntry(), header.getStartArguments());
     }
 
     private Loaded target(String id) throws IOException {
@@ -129,7 +140,7 @@ public final class DurableWorker {
     }
 
     public Loaded load() throws IOException {
-        return verify(store.read());
+        return store.read(this::verify);
     }
 
     private Loaded verify(Loaded loaded) {
@@ -147,12 +158,14 @@ public final class DurableWorker {
 
     /** Start, resume an explicit checkpoint or consume one eligible local event. */
     public Loaded run(Loaded previous, Context.Builder builder) throws IOException {
+        if (previous != null) verify(previous);
+        var pending = store.pending(previous == null ? null : previous.revision(), build(source, bindings));
         var current = store.checkCurrent(previous);
+        if (pending != null) return replay(current, pending, builder);
         if (previous == null) {
             var id = UUID.randomUUID().toString();
             return submit(null, new Envelope(id, "start", clock.getAsLong(), new Start(id, List.of(), List.of(), false)), builder);
         }
-        verify(previous);
         var state = verify(current).state();
         var time = clock.getAsLong();
         Event event = new Resume();
@@ -176,32 +189,136 @@ public final class DurableWorker {
     }
 
     private Loaded submit(Loaded loaded, Envelope input, Context.Builder builder) throws IOException {
+        var revision = loaded == null ? null : loaded.revision();
+        var build = build(source, bindings);
+        var pending = store.pending(revision, build);
+        if (pending != null && pending.input().event().equals(input.event())) return replay(loaded, pending, builder);
+        if (pending == null && loaded != null && input.event() instanceof Resume) {
+            var state = loaded.state();
+            var table = state.getAwaitableTable();
+            if (state.closed() || state.hostBlocked() || table.blocked()
+                    || state.getAwaitedHandleId() != null && table.get(state.getAwaitedHandleId()).isPending()) {
+                return loaded;
+            }
+        }
+        var ticket = new Ticket("internal/" + input.eventId(), input.timestamp(), input, build, false);
+        return evaluate(loaded, ticket, builder, hostChange(input.event(), loaded));
+    }
+
+    private static String build(Source source, String bindings) {
+        return ResumableState.codeVersion(ResumableState.computeSourceHash(source.getCharacters().toString()), bindings);
+    }
+
+    private static boolean hostChange(Event event, Loaded loaded) {
+        return event instanceof Cancel || event instanceof SetBlockers
+                || loaded != null && loaded.state().closed();
+    }
+
+    /** A producer supplies stable identities. Receipt may precede the first emission to core. */
+    public Loaded deliver(String sourceId, long acceptedAt, Envelope input) throws IOException {
+        var current = target(input.executionId());
+        var ticket = new Ticket("external/" + sourceId, acceptedAt, input, build(source, bindings), false);
+        if (sourceId.isBlank()) throw new IllegalArgumentException("Missing delivery identity");
+        if (store.consumed(current.revision(), ticket)) return current;
+        return evaluate(current, ticket, contextBuilder(), hostChange(input.event(), current));
+    }
+
+    private Loaded replay(Loaded current, Ticket pending, Context.Builder builder) throws IOException {
+        if (pending.parked()) throw new IllegalStateException("Input requires correction or explicit retry");
+        return evaluate(current, pending, builder, false);
+    }
+
+    public Loaded correctNext(String eventId, Event replacement) throws IOException {
+        var current = load();
+        var pending = store.pending(current.revision(), build(source, bindings));
+        if (pending == null || !pending.parked() || !pending.input().eventId().equals(eventId)) {
+            throw new IllegalStateException("No matching rejected event");
+        }
+        var candidate = CheckpointStore.correction(pending, replacement);
+        if (!pending.input().event().equals(replacement)) {
+            // A policy change can make the original reply valid again. Only deterministic rejection
+            // authorizes substitution. Leave both files intact until the replacement commits.
+            try {
+                var retry = ManagedTransition.evaluate(source, bindings, current.state().toProto(),
+                        pending.input(), contextBuilder());
+                if (!(retry.result() instanceof Rejected<?>)) {
+                    throw new IllegalStateException("Original event no longer rejected");
+                }
+            } catch (PolyglotException error) {
+                if (!error.isGuestException() || error.isInternalError()) throw error;
+            }
+        }
+        return evaluate(current, candidate, contextBuilder(), false, pending);
+    }
+
+    private Loaded evaluate(Loaded loaded, Ticket ticket, Context.Builder builder, boolean control) throws IOException {
+        return evaluate(loaded, ticket, builder, control, null);
+    }
+
+    private Loaded evaluate(Loaded loaded, Ticket ticket, Context.Builder builder, boolean control, Ticket original)
+            throws IOException {
+        var revision = loaded == null ? null : loaded.revision();
         var before = loaded == null ? null : loaded.state().toProto();
+        var input = ticket.input();
         var event = input.event();
+        var evaluation = ManagedTransition.prepare(source, bindings, before, input, builder);
+        boolean admit = !control && original == null;
+        if (admit) {
+            try {
+                var admitted = store.admit(revision, ticket);
+                if (admitted == null) return loaded;
+                if (admitted.parked()) throw new IllegalStateException("Input requires explicit retry");
+                if (!ticket.equals(admitted)) return replay(loaded, admitted, builder);
+            } catch (CheckpointStore.Occupied occupied) {
+                if (!(event instanceof Confirmed || event instanceof Invalidated || event instanceof Withdrawn)) {
+                    throw occupied;
+                }
+                // The verified verdict is a host write. Rebind the existing input at commit without
+                // letting this evidence run guest code ahead of it.
+                evaluation = ManagedTransition.prepare(source, bindings, before, input, builder, true);
+                admit = false;
+            }
+        }
         boolean resolution = event instanceof Completion || event instanceof Confirmed || event instanceof Invalidated
                 || event instanceof Withdrawn || event instanceof SignalMatched || event instanceof TimerFired;
         if (resolution) hook.accept(Boundary.BEFORE_RESOLUTION);
-        var decision = ManagedTransition.evaluate(source, bindings, before, input, builder);
+        ManagedTransition.Decision decision;
+        try {
+            decision = evaluation.get();
+        } catch (PolyglotException failure) {
+            if (admit && failure.isGuestException() && !failure.isInternalError()) {
+                if (revision == null) store.releaseFailedStart(ticket);
+                else store.park(revision, ticket);
+            }
+            throw failure;
+        }
+        if (admit && !decision.result().consumesInput()) store.park(revision, ticket);
         var after = switch (decision.result()) {
             case Applied<ResumableStateProto> applied -> applied.state();
             case EvidenceCommitted<ResumableStateProto> evidence -> evidence.state();
             case Rejected<ResumableStateProto> rejected -> throw new IllegalStateException(rejected.diagnostic());
             case Blocked<ResumableStateProto> blocked -> throw new IllegalStateException(blocked.diagnostic());
         };
-        if (after.equals(before)) return loaded;
         var state = ResumableState.fromProto(after);
-        Loaded saved;
-        if (resolution && !decision.advanced()) {
-            saved = new Loaded(store.commit(loaded.revision(), state), state);
-        } else if (state.closed()) {
-            saved = commit(loaded, state, Boundary.BEFORE_TERMINAL, Boundary.AFTER_TERMINAL);
-        } else if (event instanceof SignalAccepted) {
-            saved = commit(loaded, state, Boundary.BEFORE_SIGNAL, Boundary.AFTER_SIGNAL);
-        } else if (after.getAwaitablesCount() > (before == null ? 0 : before.getAwaitablesCount())) {
-            saved = commit(loaded, state, Boundary.BEFORE_CREATION, Boundary.AFTER_CREATION);
-        } else {
-            saved = commit(loaded, state, Boundary.BEFORE_CONTINUATION, Boundary.AFTER_CONTINUATION);
+        var commands = ExecutionProtocol.commands(input, decision.result());
+        if (after.equals(before)) {
+            if (control && ticket.sourceId().startsWith("internal/")) return loaded;
+            store.commit(revision, state, ticket, commands, original);
+            return loaded;
         }
+        var boundary = resolution && !decision.advanced() ? null
+                : state.closed() ? Boundary.BEFORE_TERMINAL
+                : event instanceof SignalAccepted ? Boundary.BEFORE_SIGNAL
+                : after.getAwaitablesCount() > (before == null ? 0 : before.getAwaitablesCount())
+                    ? Boundary.BEFORE_CREATION : Boundary.BEFORE_CONTINUATION;
+        if (boundary != null) hook.accept(boundary);
+        var saved = new Loaded(store.commit(revision, state, ticket, commands, original), state);
+        if (boundary != null) hook.accept(switch (boundary) {
+            case BEFORE_TERMINAL -> Boundary.AFTER_TERMINAL;
+            case BEFORE_SIGNAL -> Boundary.AFTER_SIGNAL;
+            case BEFORE_CREATION -> Boundary.AFTER_CREATION;
+            default -> Boundary.AFTER_CONTINUATION;
+        });
         if (resolution) hook.accept(Boundary.AFTER_RESOLUTION);
         if (decision.error() != null) throw decision.error();
         return saved;
@@ -235,6 +352,8 @@ public final class DurableWorker {
     /** Deliver the next due timer or request deadline in registration order. */
     public Loaded fireTimers() throws IOException {
         var loaded = load();
+        var pending = interruptedTimer(loaded, null);
+        if (pending != null) return replay(loaded, pending, contextBuilder());
         var time = clock.getAsLong();
         var event = dueTimer(loaded.state(), time);
         return event == null ? loaded : submit(loaded, envelope(loaded, event, time), contextBuilder());
@@ -243,10 +362,19 @@ public final class DurableWorker {
     /** The scheduler may explicitly select a firing when several timers are due. */
     public Loaded fireTimer(String id) throws IOException {
         var loaded = load();
+        var pending = interruptedTimer(loaded, Objects.requireNonNull(id));
+        if (pending != null) return replay(loaded, pending, contextBuilder());
         var time = clock.getAsLong();
         var h = ManagedTransition.timer(loaded.state().getAwaitableTable(), id);
         if (!due(loaded.state(), h, time)) return loaded;
         return submit(loaded, envelope(loaded, new TimerFired(id, time), time), contextBuilder());
+    }
+
+    private Ticket interruptedTimer(Loaded loaded, String operationId) throws IOException {
+        var pending = store.pending(loaded.revision(), loaded.state().header().getCodeVersion());
+        if (pending != null && pending.input().event() instanceof TimerFired timer
+                && (operationId == null || operationId.equals(timer.operationId()))) return pending;
+        return null;
     }
 
     public Loaded cancel(String id) throws IOException { return submit(target(id), new Cancel()); }
@@ -274,8 +402,9 @@ public final class DurableWorker {
         hook.accept(Boundary.BEFORE_DISPATCH);
         var time = clock.getAsLong();
         // Admit the send only after all host callbacks. Cancellation after this fence is best effort.
+        final String key;
         try {
-            store.checkCurrent(intent);
+            key = store.commandKey(intent.revision(), id);
         } catch (SnapshotException stale) {
             retireUnsent(load(), id, attempt, time, "Revision changed before provider invocation");
             throw stale;
@@ -283,7 +412,7 @@ public final class DurableWorker {
         if (time >= op.deadline()) {
             return retireUnsent(intent, id, attempt, time, "Expired before provider invocation");
         }
-        var result = provider.send(new Request(id, attempt.id(), op.name(), op.argument(), op.deadline()));
+        var result = provider.send(new Request(id, attempt.id(), op.name(), op.argument(), op.deadline(), key));
         hook.accept(Boundary.AFTER_DISPATCH);
         var resolved = confirm(id, attempt.id(), result, "provider response");
         acknowledge(id, provider);
@@ -312,13 +441,16 @@ public final class DurableWorker {
 
     /** A lost acknowledgement can be repeated without invoking send again. */
     public void acknowledge(String id, Provider provider) throws IOException {
-        var handle = load().state().getAwaitableTable().get(id);
+        var current = load();
+        var handle = current.state().getAwaitableTable().get(id);
         if (handle == null || handle.isPending() || handle.operation().attempts().isEmpty()
                 || handle.operation().attempts().getLast().outcome() != CONFIRMED) {
             throw new IllegalStateException("No committed receipt");
         }
         hook.accept(Boundary.BEFORE_ACK);
+        store.checkCurrent(current);
         provider.acknowledge(id);
+        store.acknowledge(current.revision(), id);
         hook.accept(Boundary.AFTER_ACK);
     }
 

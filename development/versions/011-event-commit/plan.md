@@ -1,6 +1,6 @@
 # 011 — Commit one event and its whole command batch
 
-- [x] Start from [GoldenRecoveryTest](../../../relang-core/src/test/java/com/relang/nodes/GoldenRecoveryTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
+- [x] Start from [GoldenRecoveryTest](../../../relang-runner/src/test/java/com/relang/nodes/GoldenRecoveryTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
 - [x] Align DurableWorker and StepProgram with the ReferenceRunner outbox. Compare event order, typed slots, aliases, ordinals and effects after every injected restart.
 - [x] For existing managed receives, separate accepting an input from matching it. Creating a receive must not consume a buffered signal. Commit registration before delivery and resume between matches. Use a typed local queue fixture here. Reserve stable external acknowledgements and ingress checks for 041.
 - [x] Retire observable intermediate commits around creation, status reads and resolution. A wakes the caller, which queues C and suspends again before queued B. Crash before commit and retry A ahead of B with zero published C commands. Crash after commit and restore one C and the new continuation without reapplying A.

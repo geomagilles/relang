@@ -32,7 +32,7 @@ Run from the repository root with the [matching toolchain](../../README.md#prere
           :relang-lsp:test :relang-compiler:test
 ```
 
-The [restart suite](../../relang-core/src/test/java/com/relang/bytecode/DurableContinuationTest.java)
+The [restart suite](../../relang-runner/src/test/java/com/relang/bytecode/DurableContinuationTest.java)
 uses live `continueWith` calls as its reference. The separate `nativeBytecodeTest` task
 runs its 14 tests, including native-only and alternating JVM/native restarts. The
 [native interpreter suite](../../relang-native/src/test/java/com/relang/NativeInterpreterTest.java)
@@ -63,8 +63,8 @@ also checks checkpoint compatibility through the actual `relang` executable.
    [versioned Protobuf schema](../../relang-core/src/main/proto/resumable_state.proto)
    also stores the source hash, awaited handle ID, header, operation history, buffered
    signals, terminal result and integrity checksum. The
-   [runner](../../relang-core/src/test/java/com/relang/bytecode/BytecodeRunner.java)
-   commits `state.pb` via [CheckpointStore](../../relang-core/src/main/java/com/relang/nodes/CheckpointStore.java).
+   [runner](../../relang-runner/src/test/java/com/relang/bytecode/BytecodeRunner.java)
+   commits `state.pb` via [CheckpointStore](../../relang-runner/src/main/java/com/relang/nodes/CheckpointStore.java).
    The source stays in `program.re`.
    Truffle objects, bytecode, the effect log and the compiler's site table stay outside the snapshot.
 4. **Restore.** A new process recompiles the same source and decodes the snapshot.
@@ -168,11 +168,11 @@ and interpolations.
 - [RFC 08](../../specs/v0.1/contracts/08-snapshot-v1.md) defines the JSON and Protobuf contract.
   Keep earlier executions on their original builds. The worker refuses incompatible
   checkpoints before executing workflow code or sending a request.
-- [DurableWorker](../../relang-core/src/main/java/com/relang/nodes/DurableWorker.java)
+- [DurableWorker](../../relang-runner/src/main/java/com/relang/nodes/DurableWorker.java)
   atomically commits the pending operation and continuation, then a send intent.
   It commits a resolution before acknowledgement or consumption. Unresolved waits
   retain their revision. A stale writer must reload the authoritative file.
-- [Recovery tests](../../relang-core/src/test/java/com/relang/nodes/DurableWorkerTest.java)
+- [Recovery tests](../../relang-runner/src/test/java/com/relang/nodes/DurableWorkerTest.java)
   cover aliases, suspended predicates, failure propagation, deadlines, signals, ordered
   branches, committed observations and winners. An unknown outcome blocks the workflow
   even after another branch wins. Reconciliation can settle a canceled owner's request
@@ -183,8 +183,8 @@ with crashes before and after each commit, dispatch and acknowledgement. Count p
 attempts, provider effects and consumed results separately. Block release on duplicate
 committed effects, lost state, blind retries or silent acceptance of incompatible snapshots.
 
-**Local results.** The [crash harness](../../relang-core/src/test/java/com/relang/nodes/GoldenRecoveryTest.java)
-compares fresh JVMs against a [versioned trace](../../relang-core/src/test/resources/recovery/golden-v1.tsv).
+**Local results.** The [crash harness](../../relang-runner/src/test/java/com/relang/nodes/GoldenRecoveryTest.java)
+compares fresh JVMs against a [versioned trace](../../relang-runner/src/test/resources/recovery/golden-v1.tsv).
 It exercises a nested payment and an approval with a controlled clock. The test
 provider retains receipts and can fence delayed sends. Preserve a single authoritative
 file per execution. Review [S5](spec-delta-S5.md) and [S6](spec-delta-S6.md)

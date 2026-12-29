@@ -15,12 +15,15 @@ relang [options] [file.re | file.relang]
 | `--entry NAME` | Call a qualified module function. Defaults to `<module>.main`. |
 | `--args JSON` | Pass a positional JSON array to the module entry. Defaults to `[]`. |
 | `--step PATH` | Read one binary protobuf `StepRequest` and write a binary `StepResponse` to standard output. |
-| `--state-in PATH` | Read and verify a worker snapshot. Used alone, this leaves the input file unchanged. |
-| `--state-out PATH` | Save suspended or completed worker state. Use a new path when starting. To update an existing execution, supply the same path for both options. |
-| `--state-format FORMAT` | Select `json` (default) or `protobuf` for both state paths. |
+| `--state-in PATH` | Verify the checkpoint and its sibling `PATH.inbox`. A pending event also requires `--state-out` to resume. |
+| `--state-out PATH` | Save the checkpoint and its journal on suspension or completion. Use a new path when starting. To update an existing execution, supply the same path for both options. |
+| `--state-format FORMAT` | Select `json` (default) or `protobuf` for the checkpoint. The journal always uses Protobuf. |
 | `--inspect` | Enable the Chrome DevTools inspector. |
 | `--inspect.port N` | Choose the inspector port. The default is 4711. Use 0 for an available port. |
 | `-h`, `--help` | Print usage. |
+
+Keep the [checkpoint and journal](reference-state-format.md) together. Resume with the
+same build, source and host bindings. Using `--state-in` alone does not save execution progress.
 
 ## Module arguments
 
@@ -106,7 +109,7 @@ The following codes apply to ordinary file execution.
 | --- | --- |
 | 0 | Evaluation finished. An ordinary result can itself be a failure value. |
 | 1 | An error prevented completion, for example a parse error, invalid state or missing file. |
-| 75 | Execution suspended at a checkpoint or unresolved wait. A state file is written only with `--state-out`. |
+| 75 | Execution suspended at a checkpoint or unresolved wait. The launcher saves progress only with `--state-out`. |
 
 See [Run a program](howto-run-programs.md) and [Save and resume a checkpoint](howto-suspend-resume.md).
 

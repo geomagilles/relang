@@ -17,9 +17,19 @@ chosen encoding. See the [launcher options](reference-cli.md).
 | Awaitable table, operation history and signals | Preserve outcomes, pending work and delivery information |
 | Closed state and terminal result | Return a completed execution's result on subsequent loads |
 
-Keep the exact source, runtime build and host bindings. Protect snapshots like application data.
-A snapshot can include provider inputs and outcomes. Use the store's commit API for updates.
-Manual edits can invalidate the saved state.
+## Managed worker journal
+
+The `relang-runner` module stores a binary Protobuf journal beside each checkpoint.
+For example, `--state-out run.json` creates `run.json` and `run.json.inbox`.
+The journal format is `ReLang-managed-inbox/1`. It keeps the original event and
+its emission time, committed command identities and delivery acknowledgments.
+A restart can then use the original event time even when the host clock has advanced.
+
+Pass the checkpoint path to `--state-in`. The worker checks the journal against
+the checkpoint revision and checksum. Keep both files together with the matching
+source, runtime build and host bindings. Back up the pair while the worker is stopped.
+Protect both files as application data because they can contain provider inputs
+and outcomes. Use the store API for updates.
 
 ## Execution identity
 

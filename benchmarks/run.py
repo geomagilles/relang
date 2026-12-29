@@ -96,7 +96,7 @@ def run(args, work):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lib", type=Path, default=Path("relang-core/build/install/relang-core/lib"))
+    parser.add_argument("--lib", type=Path, default=Path("relang-runner/build/install/relang-core/lib"))
     parser.add_argument("--native", type=Path, default=Path("relang-native/build/native/nativeCompile/relang"))
     parser.add_argument("--samples", type=int, default=2000)
     parser.add_argument("--warmup", type=int, default=20000)
