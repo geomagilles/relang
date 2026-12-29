@@ -2818,13 +2818,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             if (nonCompleting.contains(subject)) return false;
         }
         for (var arm : arms) {
-            var pattern = arm.matchPattern();
-            if (containsBreak(pattern)) return true;
-            if (pattern instanceof ReLangParser.PatternExprContext expression
-                    && nonCompleting.contains(expression.expr())) return false;
-            var choice = matchChoice(pattern, subject == null);
-            if (choice != MatchChoice.NEVER && containsBreak(arm.matchBody())) return true;
-            if (choice == MatchChoice.ALWAYS) return false;
+            var flow = matchFlows.getOrDefault(arm, MatchFlow.CONDITIONAL);
+            if (flow.breaks() || flow.selects() && containsBreak(arm.matchBody())) return true;
+            if (!flow.fallsThrough()) return false;
         }
         return false;
     }
@@ -3072,19 +3068,47 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return visitMatch(ctx, null, ctx.matchArm());
     }
 
-    private enum MatchChoice { ALWAYS, NEVER, CONDITIONAL }
+    // A component may fail before a later one exits. In that case the arm body
+    // is unreachable but the next arm is still reachable.
+    private record MatchFlow(boolean selects, boolean fallsThrough, boolean breaks) {
+        static final MatchFlow ALWAYS = new MatchFlow(true, false, false);
+        static final MatchFlow NEVER = new MatchFlow(false, true, false);
+        static final MatchFlow CONDITIONAL = new MatchFlow(true, true, false);
 
-    private static MatchChoice matchChoice(ReLangParser.MatchPatternContext pattern, boolean subjectless) {
-        return switch (pattern) {
-            case ReLangParser.PatternWildcardContext ignored -> MatchChoice.ALWAYS;
-            case ReLangParser.PatternBindingContext binding when binding.typeRefAtom() == null -> MatchChoice.ALWAYS;
-            case ReLangParser.PatternExprContext expression when subjectless -> switch (withoutParens(expression.expr())) {
-                case ReLangParser.ExprTrueContext ignored -> MatchChoice.ALWAYS;
-                case ReLangParser.ExprFalseContext ignored -> MatchChoice.NEVER;
-                default -> MatchChoice.CONDITIONAL;
-            };
-            default -> MatchChoice.CONDITIONAL;
-        };
+        MatchFlow then(MatchFlow next) {
+            if (!selects) return this;
+            return new MatchFlow(next.selects, fallsThrough || next.fallsThrough, breaks || next.breaks);
+        }
+    }
+
+    private final Map<ReLangParser.MatchArmContext, MatchFlow> matchFlows = new IdentityHashMap<>();
+
+    private MatchFlow expressionFlow(ReLangParser.ExprContext expr, MatchFlow completed) {
+        boolean exits = nonCompleting.contains(expr);
+        return new MatchFlow(!exits && completed.selects(), !exits && completed.fallsThrough(),
+                insideLoop && containsBreak(expr));
+    }
+
+    private MatchFlow typeFlow(ReLangType input, ReLangType target) {
+        if (hasUnknownValue(input) || hasUnknownValue(target)) return MatchFlow.CONDITIONAL;
+        if (fitsTypeTest(input, target)) return MatchFlow.ALWAYS;
+        return intersection(input, target) == null ? MatchFlow.NEVER : MatchFlow.CONDITIONAL;
+    }
+
+    // Lowering checks the entire left-associated spine before testing its components.
+    private static MatchFlow productFlow(ReLangType input, int count) {
+        if (count == 1) return MatchFlow.ALWAYS;
+        boolean accepts = false;
+        boolean rejects = false;
+        for (var option : choices(input)) {
+            if (option instanceof ReLangType.UnknownType) return MatchFlow.CONDITIONAL;
+            if (option instanceof ReLangType.ProductType product) {
+                var prefix = productFlow(product.components().getFirst(), count - 1);
+                accepts |= prefix.selects();
+                rejects |= prefix.fallsThrough();
+            } else rejects = true;
+        }
+        return new MatchFlow(accepts, rejects, false);
     }
 
     @Override
@@ -3111,11 +3135,72 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return type instanceof ReLangType.ListType list ? list.element() : ((ReLangType.AwaitableType) type).inner();
     }
 
+    private boolean fitsTypeTest(ReLangType input, ReLangType target) {
+        return fitsTypeTest(input, target, userTypes);
+    }
+
+    /** Empty lists and pending handles do not reveal their payload. Compare their
+     * checked types, including sealed families nested within products. */
+    public static boolean fitsTypeTest(ReLangType input, ReLangType target, Map<String, UserTypeInfo> declarations) {
+        return new TypeTest(declarations).fits(input, target);
+    }
+
+    private static final class TypeTest {
+        private final Map<String, UserTypeInfo> declarations;
+        private final Map<ReLangType, Map<ReLangType, Boolean>> handles = new IdentityHashMap<>();
+
+        TypeTest(Map<String, UserTypeInfo> declarations) {
+            this.declarations = declarations;
+        }
+
+        boolean fits(ReLangType input, ReLangType target) {
+            if (input.isAssignableTo(target, (variant, family) -> {
+                var declaration = declarations.get(variant);
+                return declaration != null && family.equals(declaration.sealedParent());
+            })) return true;
+            if (input instanceof ReLangType.OptionalType || input instanceof ReLangType.UnionType) {
+                return choices(input).stream().allMatch(item -> fits(item, target));
+            }
+            if (input instanceof ReLangType.ListType list) {
+                return choices(target).stream().anyMatch(option -> option instanceof ReLangType.ListType candidate
+                        && fits(list.element(), candidate.element()));
+            }
+            if (input instanceof ReLangType.ProductType product) {
+                return choices(target).stream().anyMatch(option -> option instanceof ReLangType.ProductType candidate
+                        && fits(product.components().getFirst(), candidate.components().getFirst())
+                        && fits(product.components().getLast(), candidate.components().getLast()));
+            }
+            if (input instanceof ReLangType.AwaitableType handle) {
+                return choices(target).stream().anyMatch(option -> option instanceof ReLangType.AwaitableType candidate
+                        && equivalent(handle.inner(), candidate.inner()));
+            }
+            if (input instanceof ReLangType.UserType nominal) {
+                var declaration = declarations.get(nominal.name());
+                if (declaration != null && declaration.kind() == DeclarationKind.SEALED) {
+                    return declarations.values().stream().filter(info -> nominal.name().equals(info.sealedParent()))
+                            .allMatch(info -> fits(new ReLangType.UserType(info.name()), target));
+                }
+            }
+            return false;
+        }
+
+        // Handles are invariant. Cache both directions to avoid doubling the work at each nested handle.
+        private boolean equivalent(ReLangType a, ReLangType b) {
+            var known = handles.computeIfAbsent(a, ignored -> new IdentityHashMap<>());
+            var found = known.get(b);
+            if (found != null) return found;
+            boolean same = !hasUnknownValue(a) && !hasUnknownValue(b) && fits(a, b) && fits(b, a);
+            known.put(b, same);
+            handles.computeIfAbsent(b, ignored -> new IdentityHashMap<>()).put(a, same);
+            return same;
+        }
+    }
+
     private boolean ambiguousTypeTest(ReLangType input, ReLangType target) {
         var sources = choices(input);
         var targets = choices(target);
         // Whole-union tests need no runtime distinction between member payloads.
-        if (!hasUnknownValue(input) && fitsSlot(input, target)) return false;
+        if (!hasUnknownValue(input) && fitsTypeTest(input, target)) return false;
         // A pending handle and an empty list have no observable payload. Reject a test
         // that would have to distinguish two possible static types of the same kind.
         for (var kind : List.of(ReLangType.AwaitableType.class, ReLangType.ListType.class)) {
@@ -3123,7 +3208,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             var inputs = sources.stream().filter(kind::isInstance).toList();
             if (kind == ReLangType.AwaitableType.class && (sources.stream().anyMatch(ReLangType.UnknownType.class::isInstance)
                     || inputs.stream().anyMatch(ReLangTypeChecker::hasUnknownValue))) return true;
-            long accepted = inputs.stream().filter(value -> fitsSlot(value, target)).count();
+            long accepted = inputs.stream().filter(value -> fitsTypeTest(value, target)).count();
             if (accepted > 0 && accepted < inputs.size()) return true;
             if (accepted == 0) {
                 for (var source : inputs) {
@@ -3195,6 +3280,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             TypeExpansionLimit.check(alternatives);
             return ReLangType.union(alternatives);
         }
+        // An invariant handle can have two spellings for the same success type
+        // (a sealed group or the union of all its variants). Use the runtime test rule.
+        if (input instanceof ReLangType.AwaitableType && target instanceof ReLangType.AwaitableType) {
+            return fitsTypeTest(input, target) ? input : null;
+        }
         if (input instanceof ReLangType.ListType list && target instanceof ReLangType.ListType pattern) {
             var element = intersection(list.element(), pattern.element());
             return element == null ? null : TypeExpansionLimit.inferred(new ReLangType.ListType(element));
@@ -3256,7 +3346,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private void refineProductBindings(ReLangParser.PatternProductContext group, ReLangType input) {
         var rows = choices(input);
         if (rows.size() > 1 && rows.stream().noneMatch(ReLangType.UnknownType.class::isInstance)) {
-            var possible = new MatchCoverage(variants, types, this::fitsSlot).possibleRows(rows, group);
+            var possible = new MatchCoverage(variants, types, this::fitsTypeTest).possibleRows(rows, group);
             if (possible.isEmpty()) return;
             input = ReLangType.union(possible);
         }
@@ -3271,12 +3361,33 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
     }
 
-    private void checkPattern(ReLangParser.MatchPatternContext pattern, ReLangType source, Set<String> names) {
+    // Keep storage and test metadata tied to the original subject. Only reachability
+    // uses the alternatives that earlier type tests have not already consumed.
+    private ReLangType remainingAfterTest(ReLangType input, ReLangParser.MatchPatternContext pattern) {
+        if (!(pattern instanceof ReLangParser.PatternIsContext || pattern instanceof ReLangParser.PatternNoneContext
+                || pattern instanceof ReLangParser.PatternBindingContext binding && binding.typeRefAtom() != null)) {
+            return input;
+        }
+        var options = choices(input).stream().flatMap(option ->
+                option instanceof ReLangType.UserType nominal && variants.containsKey(nominal.name())
+                        ? variants.get(nominal.name()).stream() : java.util.stream.Stream.of(option)).distinct().toList();
+        var remaining = options.stream().filter(option -> hasUnknownValue(option)
+                || !fitsTypeTest(option, types.get(pattern))).toList();
+        TypeExpansionLimit.check(remaining);
+        return remaining.size() == options.size() || remaining.isEmpty() ? input : ReLangType.union(remaining);
+    }
+
+    private MatchFlow checkPattern(ReLangParser.MatchPatternContext pattern, ReLangType source,
+                                   ReLangType remaining, Set<String> names, boolean reachable) {
         patternSources.put(pattern, source);
         ReLangType type = source;
+        var flow = MatchFlow.ALWAYS;
         switch (pattern) {
             case ReLangParser.PatternBindingContext binding -> {
-                if (binding.typeRefAtom() != null) type = testType(binding.typeRefAtom(), source);
+                if (binding.typeRefAtom() != null) {
+                    type = testType(binding.typeRefAtom(), source);
+                    flow = typeFlow(remaining, type);
+                }
                 var token = binding.ID().getSymbol();
                 var name = token.getText();
                 if (!names.add(name)) addNameError(binding, token, TypeDiagnostics.duplicateDeclaration("Binding", name));
@@ -3285,12 +3396,23 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 patternBindings.add(range);
                 if (invalid.contains(binding)) unresolvedBindings.add(range);
             }
-            case ReLangParser.PatternIsContext test -> type = testType(test.typeRefAtom(), source);
-            case ReLangParser.PatternNoneContext ignored -> type = ReLangType.NoneType.INSTANCE;
+            case ReLangParser.PatternIsContext test -> {
+                type = testType(test.typeRefAtom(), source);
+                flow = typeFlow(remaining, type);
+            }
+            case ReLangParser.PatternNoneContext ignored -> {
+                type = ReLangType.NoneType.INSTANCE;
+                flow = typeFlow(remaining, type);
+            }
             case ReLangParser.PatternProductContext group -> {
                 var parts = group.matchPattern();
                 var values = patternParts(source, parts.size());
-                for (int i = 0; i < parts.size(); i++) checkPattern(parts.get(i), values[i], names);
+                var pending = remaining == source ? values : patternParts(remaining, parts.size());
+                flow = productFlow(remaining, parts.size());
+                for (int i = 0; i < parts.size(); i++) {
+                    var child = checkPattern(parts.get(i), values[i], pending[i], names, reachable && flow.selects());
+                    flow = flow.then(child);
+                }
             }
             case ReLangParser.PatternExprContext expression -> {
                 var literal = expression.expr();
@@ -3298,12 +3420,44 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                         || literal instanceof ReLangParser.ExprTrueContext || literal instanceof ReLangParser.ExprFalseContext
                         || literal instanceof ReLangParser.ExprStringContext || literal instanceof ReLangParser.ExprBytesContext
                         || literal instanceof ReLangParser.ExprDurationContext || literal instanceof ReLangParser.ExprUnitContext) {
-                    type = visit(literal);
+                    type = reachable ? visit(literal) : visitUnreachable(literal);
+                    var comparison = typeFlow(remaining, type);
+                    if (comparison == MatchFlow.ALWAYS && !(type instanceof ReLangType.UnitType)) {
+                        comparison = MatchFlow.CONDITIONAL;
+                    }
+                    flow = expressionFlow(literal, comparison);
                 } else addError(pattern, TypeDiagnostics.invalidPattern());
             }
             default -> {}
         }
         types.put(pattern, type);
+        return flow;
+    }
+
+    private static boolean onlyBindings(ReLangParser.MatchPatternContext pattern, List<String> names) {
+        return switch (pattern) {
+            case ReLangParser.PatternWildcardContext ignored -> true;
+            case ReLangParser.PatternBindingContext binding when binding.typeRefAtom() == null ->
+                    names.add(binding.ID().getText());
+            case ReLangParser.PatternProductContext product ->
+                    product.matchPattern().stream().allMatch(part -> onlyBindings(part, names));
+            default -> false;
+        };
+    }
+
+    private void warnCatchAllBinding(ReLangParser.MatchArmContext arm, ReLangType subject) {
+        var pattern = arm.matchPattern();
+        var names = new ArrayList<String>();
+        if (!onlyBindings(pattern, names) || names.isEmpty()) return;
+        // A pair of bindings still rejects non-pairs and differently grouped products.
+        if (pattern instanceof ReLangParser.PatternProductContext
+                && !new MatchCoverage(variants, types, this::fitsTypeTest).missing(subject, List.of(arm)).isEmpty()) return;
+        // A binding keeps its local spelling even when an imported type is renamed.
+        var tests = names.stream().map(name -> "'is " + name + "'").toList();
+        var help = "Move this arm last. If the names denote types, write " + String.join(" and ", tests) + ".";
+        warn(new ReLangDiagnostic(DiagnosticCodes.TYPE_CATCH_ALL_BINDING, DiagnosticSeverity.WARNING,
+                "This pattern binds every value and hides the following arms",
+                rangeOf(pattern), List.of(), help, List.of()));
     }
 
     private ReLangType visitMatch(ParserRuleContext owner, ReLangParser.ExprContext subject,
@@ -3314,6 +3468,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         ReLangType bindingAlternatives = null;
         var writesAtJoin = new HashSet<SourceRange>();
         var canReach = subject == null || !nonCompleting.contains(subject);
+        var remaining = subject == null ? null : types.get(subject);
         // The match retains its initial value even if an interpolated literal changes the local.
         var subjectBinding = subject != null && withoutParens(subject) instanceof ReLangParser.ExprIdContext id
                 ? currentScope.lookupDeclaration(id.ID().getText()) : null;
@@ -3323,18 +3478,13 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             var pattern = arm.matchPattern();
             if (pattern instanceof ReLangParser.PatternWildcardContext && arm != arms.getLast()) {
                 addError(pattern, TypeDiagnostics.misplacedWildcard());
-            } else if (pattern instanceof ReLangParser.PatternBindingContext binding
-                    && binding.typeRefAtom() == null && arm != arms.getLast() && inferring.isEmpty()) {
-                var name = binding.ID().getText();
-                var help = userTypes.containsKey(nominalName(name))
-                        ? "Use 'is " + name + "' to test the type, or move this binding to the last arm."
-                        : "Move this binding to the last arm or constrain it with a type.";
-                warn(new ReLangDiagnostic(DiagnosticCodes.TYPE_CATCH_ALL_BINDING, DiagnosticSeverity.WARNING,
-                        "Binding '" + name + "' accepts every value and hides the following arms",
-                        rangeOf(pattern), List.of(), help, List.of()));
             }
+            var flow = MatchFlow.ALWAYS;
             if (subject != null) {
-                checkPattern(pattern, types.get(subject), new HashSet<>());
+                flow = checkPattern(pattern, types.get(subject), remaining, new HashSet<>(), canReach);
+                if (arm != arms.getLast() && inferring.isEmpty() && !invalid.contains(pattern)) {
+                    warnCatchAllBinding(arm, types.get(subject));
+                }
                 if (subjectBinding != null && writes.getOrDefault(pattern, Set.of()).contains(subjectBinding)) {
                     subjectBinding = null;
                 }
@@ -3351,7 +3501,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                         && !(type instanceof ReLangType.UnknownType) && !(type instanceof ReLangType.BoolType)) {
                     addError(pattern, TypeDiagnostics.invalidSubjectlessMatchPattern(type));
                 }
-                if (nonCompleting.contains(test)) canReach = false;
+                flow = expressionFlow(test, switch (withoutParens(test)) {
+                    case ReLangParser.ExprTrueContext ignored -> MatchFlow.ALWAYS;
+                    case ReLangParser.ExprFalseContext ignored -> MatchFlow.NEVER;
+                    default -> MatchFlow.CONDITIONAL;
+                });
                 refineCondition(withoutParens(test), true);
             }
             if (invalid.contains(pattern)) {
@@ -3359,9 +3513,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 currentScope = outer;
                 continue;
             }
-            var choice = matchChoice(pattern, subject == null);
+            matchFlows.put(arm, flow);
             var body = arm.matchBody();
-            var reachable = canReach && choice != MatchChoice.NEVER;
+            var reachable = canReach && flow.selects();
             currentScope.branchWrites = new HashSet<>();
             var type = reachable ? visit(body) : visitUnreachable(body);
             if (reachable && !nonCompleting.contains(body)) writesAtJoin.addAll(currentScope.branchWrites);
@@ -3377,14 +3531,15 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 }
             }
             if (!reachable) nonCompleting.add(body);
-            if (choice == MatchChoice.ALWAYS) canReach = false;
+            canReach &= flow.fallsThrough();
+            if (canReach && subject != null) remaining = remainingAfterTest(remaining, pattern);
         }
         writesAtJoin.forEach(currentScope::invalidate);
         if (!(arms.getLast().matchPattern() instanceof ReLangParser.PatternWildcardContext)
                 && !invalid.contains(subject) && !nonCompleting.contains(subject)
                 && arms.stream().noneMatch(arm -> invalid.contains(arm.matchPattern()))) {
             var missing = subject == null ? List.<String>of()
-                    : new MatchCoverage(variants, types, this::fitsSlot).missing(types.get(subject), arms);
+                    : new MatchCoverage(variants, types, this::fitsTypeTest).missing(types.get(subject), arms);
             if (subject == null || !missing.isEmpty()) {
                 addNameError(owner, owner.start, TypeDiagnostics.incompleteMatch(missing));
             }

@@ -43,6 +43,18 @@ class ExhaustiveMatchTypeTest {
         assertTrue(warning.help().contains("is Approved"));
         assertTrue(warning.fixes().isEmpty());
         assertTrue(check("match 2 { 1 -> 0, n -> n }").warnings().isEmpty());
+        var product = check(DECLARATIONS + "fn f(a: Decision, b: Decision) = "
+                + "match (a & b) { (Approved & Declined) -> 1, _ -> 0 }").warnings();
+        assertEquals(1, product.size());
+        assertEquals("RL2029", product.getFirst().code().value());
+        assertTrue(product.getFirst().help().contains("is Approved"));
+        assertTrue(product.getFirst().help().contains("is Declined"));
+        var primitives = check("type Flag = Bool\nmatch (1 & true) { (Int & Flag) -> 1, _ -> 0 }");
+        assertTrue(primitives.warnings().getFirst().help().contains("is Int"));
+        assertTrue(primitives.warnings().getFirst().help().contains("is Flag"));
+        assertEquals(1, check("match (1 & (2 & 3)) { (_ & (x & _)) -> x, _ -> 0 }").warnings().size());
+        assertTrue(check("match (1 & 2) { (n & 2) -> n, _ -> 0 }").warnings().isEmpty());
+        assertTrue(check("fn f(x: (Int & Int) | Int) = match x { (a & b) -> a, _ -> 0 }").warnings().isEmpty());
         assertTrue(check("match { true -> 1, _ -> 0 }").warnings().isEmpty());
     }
 

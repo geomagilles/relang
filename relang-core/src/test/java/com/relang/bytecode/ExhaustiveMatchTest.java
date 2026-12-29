@@ -1,10 +1,12 @@
 package com.relang.bytecode;
 
 import com.relang.execution.ExecutionProtocol.Completion;
+import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.ReLangProduct;
 import com.relang.nodes.ReLangRecord;
 import com.relang.nodes.ReLangUnit;
 import com.relang.nodes.StateValueCodec;
+import com.relang.parser.ReLangTypeCheckException;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
 import com.relang.proto.StepProtos.StepState;
@@ -52,6 +54,49 @@ class ExhaustiveMatchTest {
                 let n: Int | Float = 42.0;
                 (n is Int & n is Float & n is (Bool | Float))
                 """));
+    }
+
+    @Test
+    void listTestsCoverTheWholeSealedFamilyEvenWhenEmpty() throws IOException {
+        assertEquals(true, result(DECISIONS + """
+                fn accepts(xs: [Decision]): Bool = xs is [Approved | Declined]
+                fn classify(xs: [Decision]): Bool = match xs { is [Declined | Approved] -> true }
+                accepts([]) and accepts([Approved()]) and accepts([Declined(2)])
+                    and classify([]) and classify([Approved(), Declined(42)])
+                """));
+        var failure = assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile(
+                DECISIONS + "fn partial(xs: [Decision]): Bool = xs is [Approved | String]"));
+        assertTrue(failure.getMessage().contains("RL2015"), failure::getMessage);
+    }
+
+    @Test
+    void listTestsCoverSealedVariantsInProductElements() throws IOException {
+        assertEquals(true, result(DECISIONS + """
+                fn accepts(xs: [Decision & Int]): Bool = xs is [(Approved | Declined) & Int]
+                accepts([]) and accepts([(Approved() & 1), (Declined(2) & 3)])
+                """));
+    }
+
+    @Test
+    void handleTestsRequireEquivalentPayloads() throws IOException {
+        var module = ModuleFile.decode(StepProgram.compile(DECISIONS + """
+                fn accepts(h: *Decision): Bool = h is *(Approved | Declined)
+                fn reverse(h: *(Approved | Declined)): Bool = h is *Decision
+                """));
+        var handles = new AwaitableTable();
+        handles.beginStep("match", 0);
+        var program = new BytecodeProgram(module, new StepProgram.Actions(handles));
+        var pending = handles.dispatch("decide", null);
+        var arguments = new Object[] {program, 0L, pending};
+        assertEquals(true, program.callDirect("accepts", arguments));
+        assertEquals(true, program.callDirect("reverse", arguments));
+        pending.resolve(new ReLangRecord("Approved", Map.of()));
+        assertEquals(true, program.callDirect("accepts", arguments));
+        for (var target : List.of("*Approved", "*(Approved | Declined | String)")) {
+            var failure = assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile(
+                    DECISIONS + "fn invalid(h: *Decision): Bool = h is " + target));
+            assertTrue(failure.getMessage().contains("RL2015"), failure::getMessage);
+        }
     }
 
     @Test

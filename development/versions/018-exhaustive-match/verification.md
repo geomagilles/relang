@@ -58,3 +58,23 @@ Over `0bd2db7`, 931 inputs, SHA-256
   later arms are hidden. The editor highlights the binding without an edit.
   A subjectless true condition still requires its final wildcard.
 - Both inventories distinguish JVM evidence from pending native qualification.
+
+## 2026-12-29 · Second review of #81
+
+Over `f1e58ff`, 932 inputs, SHA-256
+`1b9bb260bdf2e6987d254b6b134e78c538be5aa93ebd9cc1193473abf60d9db9`.
+`./gradlew --continue :relang-runner:installDist :relang-core:test --tests '*.ExhaustiveMatch*' --tests '*.TypeAlgebraTest' --tests '*.StatementBoundaryTypingTest' --tests '*.MatchPatternExitTest' --tests '*.ModuleLinkerTest' :relang-lsp:test :relang-docs:checkExamples` passed with 105 focused core,
+57 LSP and 112 documentation tests. No JUnit skips in those suites.
+Six installed JVM CLI probes reproduced the three findings before correction
+and verified the fixes and negative controls.
+
+- An interpolated pattern returning 42 excludes unreachable bodies. Earlier
+  components can still fail before the return. Check nesting, reachable breaks,
+  previous type arms and remaining sealed variants in MatchPatternExitTest.
+- RL2029 also covers binding products when the shape accepts the whole subject.
+  The hint preserves local names and is conditional. Testing both types explicitly
+  selects the fallback in the reversed decision example.
+- The complete family test returns true for empty and populated lists, including
+  product elements. Partial coverage still reports RL2015. The handle fixture
+  initially omitted beginStep. After initializing the step it passed with both
+  pending and resolved handles. Handle payloads require equivalence in both directions.

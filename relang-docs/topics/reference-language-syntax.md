@@ -787,7 +787,8 @@ A `match` evaluates its subject once and takes the first matching arm.
 Use literals, `none`, type tests or bindings. A final `_` accepts anything
 left over. A bare name binds any value, even if the name also denotes a type.
 Use `is Approved` to test a variant. A bare `Approved` hides every following
-arm and triggers warning `RL2029`. An empty arm body `{}` yields `unit`.
+arm and triggers warning `RL2029`. The same warning applies when a product
+of bindings and wildcards accepts every possible subject. An empty arm body `{}` yields `unit`.
 
 The compiler reports `RL2028` if an alternative is missing. Cover all members
 of a sealed family, including any you add later. A family arm covers its

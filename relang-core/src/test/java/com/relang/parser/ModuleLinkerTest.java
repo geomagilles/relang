@@ -9,6 +9,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ModuleLinkerTest {
     @Test
+    void catchAllHelpPreservesTheLocalSpellingOfAnImportedType() {
+        var checked = ModuleLinker.link("main", Map.of("main", """
+                import Flag as Enabled from lib
+                fn inspect() = match (1 & true) { (Int & Enabled) -> 1, _ -> 0 }
+                """, "lib", "type Flag = Bool"), List.of()).checked();
+        var warning = checked.warnings().getFirst();
+        assertEquals("RL2029", warning.code().value());
+        assertTrue(warning.help().contains("is Enabled"));
+    }
+
+    @Test
     void constructorsAndRecordBindingsResolveThroughImportsWithoutBecomingEntries() {
         var lib = "private const BASE = 4\ntype Point { x: Int = BASE, y: Int = x }\ntype Alias = Point";
         var linked = ModuleLinker.link("main", Map.of("main", """

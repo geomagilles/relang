@@ -676,10 +676,8 @@ final class BytecodeLowering {
         var possible = new ArrayList<ReLangType>();
         for (var candidate : alternatives) {
             if (candidate instanceof ReLangType.ListType || candidate instanceof ReLangType.AwaitableType) {
-                if (inputs.stream().noneMatch(input -> input.isAssignableTo(candidate, (variant, family) -> {
-                    var declaration = declarationsByType.get(variant);
-                    return declaration != null && family.equals(declaration.sealedParent());
-                }))) continue;
+                if (inputs.stream().noneMatch(input ->
+                        ReLangTypeChecker.fitsTypeTest(input, candidate, declarationsByType))) continue;
             } else if (candidate instanceof ReLangType.ProductType product) {
                 var pairs = inputs.stream().filter(ReLangType.ProductType.class::isInstance)
                         .map(ReLangType.ProductType.class::cast).toList();
