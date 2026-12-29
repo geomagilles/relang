@@ -184,7 +184,8 @@ run `$verify full` once on the integrated candidate before merge or ready-for-me
 handoff. This can overlap pending CI. Follow the [verification reuse rules](../verify/SKILL.md)
 for later changes.
 
-When native qualification is required, reserve it for the merge candidate. Start only after
+Use `$native` on request or to qualify native behavior. Reserve the full native
+suite for the merge candidate. Start only after
 review of the current head is clear, required CI has passed and the PR is otherwise
 ready to merge. Before then, use a focused native probe only when needed to
 reproduce or verify a specific defect. Never chain the native suite to fast checks
