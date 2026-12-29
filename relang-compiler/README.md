@@ -133,7 +133,7 @@ Use both state options to save progress or replay a pending event.
 |------|---------|
 | `0` | Program completed successfully |
 | `1` | Runtime or parse error |
-| `75` | Suspended at checkpoint (state saved) |
+| `75` | Execution suspended. Saving requires `--state-out`. |
 
 ## How It Works
 

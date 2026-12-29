@@ -32,3 +32,17 @@ outside development and specs had digest `d10d18128d5236c41a200b16fda0d153c9db35
   Restore the matching build and store together. No migration or release qualification.
 
 Native qualification, full verification and hosted review remain pending.
+
+## 2026-12-29 · Review fixes
+
+On `2ac6e26`, `./gradlew --continue verifyNative` passed in 10m07s (27 tasks executed,
+26 up-to-date). All 155 native conformance cases, 13 compiled, 22 interpreter and 15 bytecode
+recovery tests passed without skips. The reference runner and native compiler checks passed.
+
+Added coverage of reserved constant tag 2 and of both launchers' help text.
+The new LauncherProcessTest failed before correcting the help and passed afterward.
+The reserved tag test passed. After aligning the standalone help,
+`./gradlew --continue verifyFast` passed in 57s (11 tasks executed, 34 up-to-date).
+763 inputs, digest `e59140bc5f026da1fd551fd0fe27c8089c4f0d43183a6fa4eb4c4cadf69c4253`
+before and after. Core 1573, runner 359, docs 75 and LSP 48 with no failures or skips.
+JVM conformance passed 155/155. Native requalification including compiled help and full checks pending.

@@ -20,7 +20,7 @@ public class EmbeddedRunner {
     // Exit codes following sysexits.h conventions
     public static final int EX_OK = 0;
     public static final int EX_ERROR = 1;
-    public static final int EX_TEMPFAIL = 75;  // Suspended at checkpoint
+    public static final int EX_TEMPFAIL = 75;  // Execution suspended
 
     public static void main(String[] args) {
         try {
@@ -72,6 +72,6 @@ public class EmbeddedRunner {
         System.out.println("Exit codes:");
         System.out.println("  0   Program completed or --step returned a response (including a wait)");
         System.out.println("  1   Runtime or parse error");
-        System.out.println("  75  Suspended at checkpoint outside --step mode (state saved)");
+        System.out.println("  75  Execution suspended outside --step mode (use --state-out to save)");
     }
 }

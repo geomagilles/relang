@@ -30,6 +30,14 @@ class LauncherProcessTest {
     @TempDir Path temp;
 
     @Test
+    void helpDescribesAutomaticSuspension() throws Exception {
+        var help = launch(0, Path.of("--help"));
+        assertTrue(help.lines().anyMatch(line -> line.contains("--state-out <file>")
+                && line.contains("Save state when execution suspends")), help);
+        assertFalse(help.contains("Suspended at checkpoint"), help);
+    }
+
+    @Test
     void installedLauncherRunsFromARelocatedDistribution() throws Exception {
         var installation = Path.of(System.getProperty("relang.install"));
         var moved = temp.resolve("relocated runner");

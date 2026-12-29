@@ -27,7 +27,7 @@ public class NativeInterpreterTest {
 
     private static final int EX_OK = 0;
     private static final int EX_ERROR = 1;
-    private static final int EX_TEMPFAIL = 75;  // Suspended at checkpoint
+    private static final int EX_TEMPFAIL = 75;  // Execution suspended
 
     private static Path nativeBinary;
     private static Path samplesDir;

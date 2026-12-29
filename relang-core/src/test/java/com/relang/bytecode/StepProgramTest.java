@@ -46,6 +46,13 @@ class StepProgramTest {
     }
 
     @Test
+    void rejectsReservedManualSuspensionConstant() {
+        var input = new java.io.DataInputStream(new java.io.ByteArrayInputStream(new byte[]{2}));
+        var error = assertThrows(IOException.class, () -> ModuleFile.readConstant(input, java.util.Map.of()));
+        assertEquals("Manual suspension constant is reserved", error.getMessage());
+    }
+
+    @Test
     void rejectsForgedManualResumePointsBeforeDispatch() throws IOException {
         var bytes = StepProgram.compile("await dispatch(\"load\", 1); dispatch(\"save\", 2); 3");
         try (var in = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes))) {

@@ -260,7 +260,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
         }
     }
 
-    private static Object readConstant(DataInput in, Map<String, Source> files) throws IOException {
+    static Object readConstant(DataInput in, Map<String, Source> files) throws IOException {
         return switch (in.readUnsignedByte()) {
             case 1 -> in.readInt();
             case 2 -> throw new IOException("Manual suspension constant is reserved");

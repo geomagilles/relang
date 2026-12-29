@@ -154,7 +154,8 @@ public class CompiledProgramTest {
         assertEquals(EX_OK, result.exitCode());
         assertTrue(result.stdout().contains("Compiled ReLang program"));
         assertTrue(result.stdout().contains("--state-in"));
-        assertTrue(result.stdout().contains("--state-out"));
+        assertTrue(result.stdout().contains("Save state when execution suspends"));
+        assertTrue(result.stdout().contains("use --state-out to save"));
         assertTrue(result.stdout().contains("Exit codes"));
     }
 
