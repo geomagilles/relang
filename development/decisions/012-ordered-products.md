@@ -1,6 +1,6 @@
 # 012 — Ordered product snapshots
 
-**2026-12-29 · Accepted by delegation for 015 after recovery verification.**
+**2026-12-29 · Accepted by delegation for 015 subject to recovery verification.**
 
 Apply [v0.1 §§4.2, 4.4, 4.5 and 9.1 at 3195b86](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#44-products-and-unions)
 and the [snapshot policy](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md).

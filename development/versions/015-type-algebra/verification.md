@@ -158,7 +158,7 @@ a destructured read and rejection of incompatible reads after a write.
 passed.
 New-head review, CI, full and native checks remain open.
 
-## 2026-12-29 · Final candidate
+## 2026-12-29 · Initial qualification before direct standalone coverage
 
 Tested `4c8494796d5b1d6c08faec79a488603a0e2967f4` on macOS arm64,
 JDK 21 and GraalVM Community 25.6.5.1. The aggregate for the 854 files
@@ -205,3 +205,19 @@ development do not change these inputs.
   patterns and cross-type equality restrictions remain in 018 and 022.
   Historical 000 fixtures are not a compatibility guarantee. No change
   to specs, its conformance matrix, ABI 2 or RLS2.
+
+## 2026-12-29 · Standalone scope correction
+
+The review of `40e6697` identified a gap in the previous qualification.
+The standalone programs at `4c84947` did not exercise the new 015 forms.
+Their green result covered existing fixtures only. Reopen completion
+until the native compiler builds types/ordered-pairs and the JVM
+compiler builds durability/ordered-pairs for two fresh-process resumes.
+The language inventory describes the candidate syntax and snapshot
+version. Full, native and new-head remote checks are pending.
+
+With both fixtures registered on top of `40e6697`, the 854-file digest
+was `ed956fa9994d94953bff008edb9b79b61fe5c060d806675c5e4979a938f4af28`.
+`./gradlew --continue :relang-compiler:test :relang-compiler:installDist`
+passed. A dry run confirmed Gradle task selection without executing
+the pending standalone binaries.

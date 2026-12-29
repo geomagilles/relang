@@ -24,7 +24,7 @@ An implementation decision does not change the target language.
 
 - [RFC 010 — Terminal panic and retained host diagnostics](010-panic-record.md) (accepted 2026-12-29 for 013 after [crash recovery verification](../versions/013-integer-panic/verification.md))
 
-- [RFC 012 — Ordered product snapshots](012-ordered-products.md) (accepted 2026-12-29 after 015 recovery verification)
+- [RFC 012 — Ordered product snapshots](012-ordered-products.md) (conditionally accepted 2026-12-29 for 015 pending recovery verification)
 
 Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the

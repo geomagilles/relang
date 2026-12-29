@@ -2,13 +2,6 @@
 
 ## Unreleased
 
-### 2026-12-29 — 015 Aliases, unions and ordered products
-
-- Name a type with `type Row = Int & Int`. Use `None` for the type of `none`. Unions remove duplicate alternatives and preserve distinct numeric tags.
-- Parenthesize product values. Write `(a & (b & c))` to keep the last pair together. Destructure nested pairs in bindings and loops. Product expressions in match arms use product equality.
-- A contiguous `and` chain groups collected values to the left. A named or parenthesized inner join retains its grouped value.
-- Use worker snapshot 4, ReLang-step/8, reference snapshot 5 and ReLang-runner/6. See [RFC 012](decisions/012-ordered-products.md) and [verification](versions/015-type-algebra/verification.md). The native ABI stays at 2.
-
 ### 2026-12-29 — 014 Parse integers and guard individual operators
 
 - Parse signed decimal text with `Int.parse(s: "1_999")`. Invalid text within budget returns `none`.
