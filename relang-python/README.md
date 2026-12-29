@@ -117,7 +117,9 @@ receipt and inspect status before resolving it.
 
 For direct steps the output limit depends on where a value appears.
 With protobuf 6.33.5 the SDK can read an integer inside 49 nested lists
-in a terminal result or command argument, but only 47 in a saved local.
+in a terminal result, 48 in a new command argument and 47 in a saved local.
+The state stores a second copy of each new command inside its operation list.
+The deepest copy determines whether the whole response can be read.
 Guest code can exceed that limit by wrapping a valid input. If reading
 the response raises `LibraryError`, keep the last accepted state and
 publish no commands from the failed step. Retrying the same event with

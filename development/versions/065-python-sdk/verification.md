@@ -108,3 +108,20 @@ passed in 2m22s (15 tasks executed, 78 reused), including a fresh run of
 the 75 documentation tests. Counts and skips match the full run above.
 Before and after, the complete digest was
 `e0e7eaef02b97ee78d728b53da7654f23561ee3ce89f7935c5457d53ee32baaf`.
+
+## 2026-12-29 · Correction to the synthetic command probe
+
+The preceding synthetic command put the argument only in the outgoing
+list. It omitted the copy in the saved operation table. That probe therefore
+overstated the usable command depth by one. On the same installed wheel and
+protobuf 6.33.5, compiled six real scripts with the documented Compile
+entry point and executed `Module.start`. Saved locals passed at 47 lists
+and failed at 48, new command arguments passed at 48 and failed at 49,
+and terminal results passed at 49 and failed at 50. All three over-limit
+cases raised LibraryError. Updated the SDK guide with these observed limits.
+
+`./gradlew --continue verifyAll` on `19a052a` plus this correction passed
+in 2m22s with 15 tasks executed, 78 reused and a fresh documentation suite.
+Counts and skips match the prior full run. Digest before and after
+`47a4ffb45b78f66d29dd5f787b1f6455af4dbf9559b3be5461f68849e6a64563`.
+The native inputs remain identical to `523a8f0`.
