@@ -216,7 +216,7 @@ public final class DurableWorker {
         });
         var pending = view.pending();
         var current = view.loaded();
-        if (view.limited() && pending != null) {
+        if (view.replayBlocked() && pending != null) {
             if (current != null) return queueTimer(view, null);
             throw new IllegalStateException("ResourceLimit: migrate the blocked start profile before resuming");
         }
@@ -301,7 +301,7 @@ public final class DurableWorker {
         });
         var pending = view.pending();
         if (pending != null && pending.input().event().equals(input.event())) {
-            return view.limited() ? loaded : replay(loaded, pending, builder);
+            return view.replayBlocked() ? loaded : replay(loaded, pending, builder);
         }
         if (pending == null && loaded != null && input.event() instanceof Resume) {
             var state = loaded.state();
@@ -581,7 +581,7 @@ public final class DurableWorker {
         var view = store.inspect(build(source, bindings), latest -> {
             if (latest == null || !loaded.revision().equals(latest.revision())) throw new SnapshotException(null, "Stale timer");
         });
-        if (view.limited() && view.pending() != null) return queueTimer(view, operationId);
+        if (view.replayBlocked() && view.pending() != null) return queueTimer(view, operationId);
         var pending = view.pending();
         if (pending != null && pending.input().event() instanceof TimerFired timer
                 && (operationId == null || operationId.equals(timer.operationId()))) return replay(loaded, pending, contextBuilder());

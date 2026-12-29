@@ -49,6 +49,10 @@ public final class CheckpointStore {
         JsonArray blockers() { return manifest == null ? new JsonArray() : manifest.getAsJsonArray("blockers"); }
         JsonArray resources() { return manifest == null ? new JsonArray() : ManagedManifest.resources(manifest, SnapshotCodec.profile(manifest.getAsJsonObject("profile"))); }
 
+        // The header holds guest execution. Only a measured input breach
+        // prevents replaying the admission for independent host reconciliation.
+        boolean replayBlocked() { return !resources().isEmpty(); }
+
         boolean limited() {
             return blockers().asList().stream().anyMatch(item ->
                     item.getAsJsonObject().get("reason").getAsString().equals("ResourceLimit"));
@@ -224,8 +228,8 @@ public final class CheckpointStore {
     }
 
     record View(Loaded loaded, Ticket pending, Map<String, String> dispatchKeys,
-                JsonArray blockers, JsonArray archived, boolean limited, java.util.Set<String> queuedTimers,
-                java.util.Set<String> verified) {}
+                JsonArray blockers, JsonArray archived, boolean limited, boolean replayBlocked,
+                java.util.Set<String> queuedTimers, java.util.Set<String> verified) {}
 
     private static java.util.Set<String> queuedTimers(Inbox inbox) {
         if (inbox == null || !inbox.getPrevious().hasPending()) return java.util.Set.of();
@@ -241,7 +245,7 @@ public final class CheckpointStore {
     void retainTick(Revision expected, Ticket ticket) throws IOException {
         locked(current -> {
             current.fence(expected);
-            if (!current.limited() || current.pending() == null || !(ticket.input().event() instanceof TimerFired tick)) {
+            if (!current.replayBlocked() || current.pending() == null || !(ticket.input().event() instanceof TimerFired tick)) {
                 throw new SnapshotException(null, "Stale timer admission");
             }
             if (queuedTimers(current.inbox()).contains(tick.operationId())) return null;
@@ -271,7 +275,7 @@ public final class CheckpointStore {
                 }
             }
             return new View(current.saved(), current.pending(), Map.copyOf(keys),
-                    current.blockers(), current.archived(), current.limited(), queuedTimers(current.inbox()),
+                    current.blockers(), current.archived(), current.limited(), current.replayBlocked(), queuedTimers(current.inbox()),
                     current.inbox() == null ? java.util.Set.of() : receipts(current.inbox().getPrevious()).stream()
                             .map(Confirmed::operationId).collect(java.util.stream.Collectors.toUnmodifiableSet()));
         });
@@ -333,7 +337,7 @@ public final class CheckpointStore {
             if (current.saved() != null && current.saved().state().closed()) throw new IllegalStateException("Execution closed");
             var prior = current.pending();
             if (prior != null) {
-                if (matches(prior, proposed)) return current.saved() != null && current.limited() ? null : prior;
+                if (matches(prior, proposed)) return current.saved() != null && current.replayBlocked() ? null : prior;
                 for (var input : inbox.getPrevious().getRetainedList()) {
                     var retained = ticket(inbox, input);
                     if (matches(retained, proposed)) return null;
@@ -421,7 +425,7 @@ public final class CheckpointStore {
         return locked(current -> {
             current.fence(expected);
             // Admission and parking change the inbox without advancing the checkpoint revision.
-            if (poll && current.pending() != null && !current.limited()) throw new Occupied();
+            if (poll && current.pending() != null && !current.replayBlocked()) throw new Occupied();
         }, current -> {
             var inbox = current.inbox() == null ? claim(target.executionId(), next.header().getCodeVersion()) : current.inbox();
             checkBuild(inbox, next.header().getCodeVersion());

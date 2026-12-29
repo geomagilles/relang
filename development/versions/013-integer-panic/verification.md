@@ -59,3 +59,14 @@ Increasing the bound to six bits admits 32 without another send.
 
 - `./gradlew --continue verifyFast` passed on intermediate input digest `f4064c836911d019c4614e48f957ebfa2a416f866e6ffa6f2b39e34f7228a957` in 5m46s. Core 1,683, runner 457, docs 74 and LSP 48 JUnit tests, zero skips or failures. Some outputs were reused.
 - Final input digest `0041300a8be7873b855b5194981b8941cfc473fa594c976b48c5496b96b481b6` after crash recovery changes. `./gradlew --continue :relang-runner:test --tests '*.WorkerQuotaTest' --tests '*.CheckpointJournalTest' --tests '*.InboxCrashTest'` passed all 65 tests with zero skips. Independent follow-up review cleared the crash case. Full checks and native qualification await current review. Native qualification also awaits CI.
+
+## 2026-12-29 · Replay during a manual hold
+
+On `b2cce7d` plus changes, 813 input paths had digest
+`7bb04d20fcb74454c884ad63c362e7a887d528bfabde77bb477156747a01616d`.
+Twelve cases initially failed. An unlinked host hold now permits independent receipt,
+signal and timer reconciliation without guest re-entry. A measured input breach keeps
+the queue blocked. Process-halt tests check the original clock in both codecs.
+`./gradlew --continue :relang-runner:test --tests '*.HostHoldRecoveryTest' --tests '*.RunnerSessionTest' --tests '*.WorkerQuotaTest' --tests '*.CheckpointJournalTest' --tests '*.InboxCrashTest'`
+passed 123 tests, no failures or skips. Independent review found no further regression.
+Review, CI, full standard checks and final native qualification remain pending.

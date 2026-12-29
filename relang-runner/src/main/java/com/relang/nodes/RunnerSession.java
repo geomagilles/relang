@@ -111,7 +111,7 @@ public final class RunnerSession {
         if (input.execution() != null && current == null && (input.revision() != 0 || view.pending() == null
                 || !input.execution().equals(view.pending().input().executionId()))) throw conflict("Stale start");
         if (input.op().equals("status")) return describe(view, null);
-        if (view.limited() && input.op().equals("resume")) {
+        if (view.replayBlocked() && input.op().equals("resume")) {
             if (current == null) return describe(view, null);
             worker.run(current);
             return describe(inspect(input), null);
@@ -199,7 +199,7 @@ public final class RunnerSession {
     }
 
     private static String recovery(View view) {
-        if (view.limited()) return null;
+        if (view.replayBlocked()) return null;
         var pending = view.pending();
         if (pending != null) {
             if (pending.parked()) return "CANCEL";

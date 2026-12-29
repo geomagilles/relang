@@ -197,6 +197,25 @@ class WorkerQuotaTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
+    void oversizedReceiptInterruptedUnderManualHoldIsMeasuredOnce(String format) throws Exception {
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
+        var host = worker(store(format, profile), TWO_REQUESTS);
+        var root = host.run(null);
+        var execution = root.revision().executionId();
+        host.suspend(execution, DurableWorker.HostBlocker.ResourceLimit);
+        GoldenRecoveryTest.run(InterruptedWorker.class, temp, format, "after-admit", 86);
+        var reopened = store(format, profile);
+        var recovered = worker(reopened, TWO_REQUESTS);
+        var before = recovered.load();
+        assertThrows(IntegerLimits.Breach.class, () -> recovered.run(before));
+        var blocked = reopened.manifest();
+        assertEquals(2, recovered.describe(execution).blockerDetails().size());
+        assertEquals(before.revision(), recovered.run(recovered.load()).revision());
+        assertEquals(blocked, reopened.manifest());
+        assertTrue(recovered.load().state().getAwaitableTable().get(root.state().getAwaitedHandleId()).isPending());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
     void snapshotMigrationRechecksReceiptAdmittedImmediatelyBeforeCrash(String format) throws Exception {
         var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
         var host = worker(store(format, profile), TWO_REQUESTS);
@@ -211,7 +230,7 @@ class WorkerQuotaTest {
         var before = reopened.manifest();
         assertEquals(1, before.getAsJsonArray("blockers").size());
         assertEquals("snapshot", recovered.describe(execution).blockerDetails().getFirst().diagnostic().getKind());
-        assertEquals(recovered.load().revision(), recovered.run(recovered.load()).revision());
+        // Migrate before any recovery attempt measures the admitted value.
         var snapshotOnly = profile.toBuilder().setSnapshotBytes(profile.getSnapshotBytes() + 1).build();
         reopened.migrateProfile(execution, before.get("generation").getAsLong(), snapshotOnly);
 
@@ -307,11 +326,15 @@ class WorkerQuotaTest {
         assertNull(blockers.getFirst().deliveryId());
         assertEquals("snapshot", blockers.getFirst().diagnostic().getKind());
         assertEquals(profile.getSnapshotBytes(), blockers.getFirst().diagnostic().getBound());
-        assertEquals(held.load().revision(), held.run(held.load()).revision());
-        assertEquals(partial, migrated.manifest());
+        var settled = held.run(held.load());
+        assertEquals(32L, settled.state().getAwaitableTable().get(id).getResult());
+        assertTrue(settled.state().hostBlocked());
+        assertNull(settled.state().terminalResult());
+        assertEquals(partial.get("blockers"), migrated.manifest().get("blockers"));
+        assertEquals(settled.revision(), held.run(settled).revision());
 
         var repaired = successor.toBuilder().setSnapshotBytes(successor.getSnapshotBytes() + 1).build();
-        migrated.migrateProfile(execution, partial.get("generation").getAsLong(), repaired);
+        migrated.migrateProfile(execution, migrated.manifest().get("generation").getAsLong(), repaired);
         var released = store(format, repaired);
         assertEquals(2, released.manifest().getAsJsonArray("archived").size());
         assertTrue(released.manifest().getAsJsonArray("blockers").isEmpty());

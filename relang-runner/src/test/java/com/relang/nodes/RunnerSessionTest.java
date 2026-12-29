@@ -179,6 +179,31 @@ class RunnerSessionTest {
     }
 
     @Test
+    void manualHoldAllowsAdmittedReceiptRecoveryAndAcknowledgment() throws Exception {
+        var config = bytes(options(REQUEST));
+        var session = RunnerSession.open(config);
+        var polled = call(session, poll(call(session, op("start", null)), 0));
+        var store = new CheckpointStore(temp.resolve("state"), "protobuf");
+        var worker = new DurableWorker(store, org.graalvm.polyglot.Source.create("relang", REQUEST),
+                "echo-v1", System::currentTimeMillis, ignored -> {});
+        worker.suspend(polled.get("executionId").getAsString(), DurableWorker.HostBlocker.ResourceLimit);
+        var held = call(session, op("status", null));
+        var success = reply("success", polled);
+        success.add("revision", held.get("revision"));
+        assertThrows(Interrupted.class, () -> call(interruptAt(config, "after-admit"), success));
+
+        var reopened = RunnerSession.open(config);
+        var pending = call(reopened, op("status", null));
+        assertEquals("RESUME", pending.get("recovery").getAsString());
+        var settled = call(reopened, op("resume", pending));
+        assertEquals("SUSPENDED", settled.get("lifecycle").getAsString());
+        assertFalse(settled.has("result"));
+        assertFalse(settled.has("recovery"));
+        assertTrue(settled.getAsJsonArray("requests").isEmpty());
+        assertTrue(store.acknowledged(worker.load().revision(), success.get("operationId").getAsString()));
+    }
+
+    @Test
     void replaysLateReceiptAfterCancelAndLostAcknowledgment() throws Exception {
         var config = bytes(options(REQUEST));
         var session = RunnerSession.open(config);
