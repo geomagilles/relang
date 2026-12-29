@@ -32,7 +32,7 @@ import java.util.function.BiConsumer;
 import static com.relang.bytecode.BytecodePlan.Operator.*;
 import static com.relang.parser.ReLangType.BoolType;
 import static com.relang.parser.ReLangType.IntType;
-import static com.relang.parser.ReLangTypeChecker.dynamicallyTyped;
+import static com.relang.parser.ReLangTypeChecker.hasUnknownValue;
 
 /** Lower checked syntax to ordered operations. Every yield has a complete list of live values. */
 final class BytecodeLowering {
@@ -208,7 +208,7 @@ final class BytecodeLowering {
     }
 
     private static boolean needsCheck(ReLangType expected, Slot value) {
-        return !dynamicallyTyped(expected) && dynamicallyTyped(value.type());
+        return !hasUnknownValue(expected) && hasUnknownValue(value.type());
     }
 
     private void emitCheck(Slot binding, Slot value, ParserRuleContext expr) {
@@ -374,7 +374,7 @@ final class BytecodeLowering {
             case ExprHandleMethodContext m -> {
                 var name = m.ID().getText();
                 var handle = expression(m.expr());
-                if (name.equals("data") && !dynamicallyTyped(type)) {
+                if (name.equals("data") && !hasUnknownValue(type)) {
                     var observed = temporary(new ReLangType.UnknownType());
                     body.add(new Field(observed, handle, name, location(m)));
                     emitCheck(result, observed, m);
@@ -476,7 +476,7 @@ final class BytecodeLowering {
             // Validate dynamic replies only after both expressions run, before absence can mask a mismatch.
             var leftType = checked.typeOf(left);
             var rightType = checked.typeOf(right);
-            if (dynamicallyTyped(leftType) || dynamicallyTyped(rightType)) {
+            if (hasUnknownValue(leftType) || hasUnknownValue(rightType)) {
                 var guards = ReLangTypeChecker.safeOperands(operator, leftType, rightType);
                 if (guards != null) {
                     first = checkValue(guards.left(), first, left);

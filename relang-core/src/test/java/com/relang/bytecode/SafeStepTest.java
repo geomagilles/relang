@@ -15,6 +15,63 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SafeStepTest {
     @ParameterizedTest
+    @ValueSource(strings = {"-? (await dispatch(\"r\", 2))", "-? h.data()"})
+    void dynamicNegationIsAlwaysOptional(String expr) {
+        var prefix = "let h = dispatch(\"r\", 2); ";
+        for (var use : java.util.List.of("let t: Int = %s; t", "(%s) + 1", "let t: Timestamp? = %s; t")) {
+            var error = assertThrows(com.relang.parser.ReLangTypeCheckException.class,
+                    () -> StepProgram.compile(prefix + use.formatted(expr)));
+            assertTrue(error.getMessage().contains(use.startsWith("let") ? "RL2001" : "RL2006"), error.getMessage());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "let r = x *? 3; r +? 1|7", "let r: Int? = x *? 3; r|6",
+            "let t: Int? = x +? x; t|4", "let t: Int? = -? x; t|-2"
+    })
+    void dynamicArithmeticChecksDeferredTypes(String use, long expected) throws IOException {
+        var program = StepProgram.load(StepProgram.compile("let x = await dispatch(\"r\", 2); " + use));
+        var first = program.step(StepRequest.newBuilder().setStart("safe").build());
+        var cmd = first.getCommands(0);
+        var answer = new Completion(cmd.getOperationId(), cmd.getArgument());
+        var result = program.step(StepProtocol.request(first.getState(), answer, 10));
+        assertEquals(expected, result.getState().getResult().getLongValue());
+        var wrong = new Completion(cmd.getOperationId(), cmd.getArgument().toBuilder()
+                .setDurationMillis(2).build());
+        var failure = assertThrows(StepException.class, () -> program.step(StepProtocol.request(first.getState(), wrong, 10)));
+        assertEquals(StepException.Kind.PROGRAM_FAILED, failure.kind());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void deferredProductSurvivesASecondCheckpoint(boolean duration) throws IOException {
+        var module = StepProgram.compile("""
+                let x = await dispatch("r", 2);
+                let r = x *? 3;
+                await dispatch("gate", 1);
+                r +? 1
+                """);
+        var program = StepProgram.load(module);
+        var first = program.step(StepRequest.newBuilder().setStart("safe").build());
+        var cmd = first.getCommands(0);
+        var value = duration ? cmd.getArgument().toBuilder().setDurationMillis(2).build() : cmd.getArgument();
+        var second = program.step(StepProtocol.request(first.getState(), new Completion(cmd.getOperationId(), value), 10));
+        assertEquals(1, second.getCommandsCount());
+        var gate = second.getCommands(0);
+        assertEquals("gate", gate.getAction());
+        var saved = StepState.parseFrom(second.getState().toByteArray());
+        var resume = StepProtocol.request(saved, new Completion(gate.getOperationId(), gate.getArgument()), 20);
+        var restored = StepProgram.load(module);
+        if (duration) {
+            var failure = assertThrows(StepException.class, () -> restored.step(resume));
+            assertEquals(StepException.Kind.PROGRAM_FAILED, failure.kind());
+        } else {
+            assertEquals(7, restored.step(resume).getState().getResult().getLongValue());
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"x", "18446744073709551615"})
     void restoresLeftOperandAndDeliversOnlyOneCommand(String text) throws IOException {
         var source = """

@@ -21,3 +21,23 @@ Digest of 826 paths outside development and specs
 - Earlier `testVSCodeHost :relang-intellij:test :relang-docs:test :relang-docs:buildDocs` tasks succeeded during focused work, including installed and unpacked VS Code. Other tasks in that run exposed the dynamic type failures described above. Final packaging, host and documentation evidence remains pending.
 
 No persisted layout or tag change. Full verification, native qualification and hosted review remain open.
+
+## 2026-12-29 · Review of 16dcf43
+
+Both review findings reproduced in five failing cases. A guarded unary result
+could enter a required Int slot. Multiple viable binary signatures could reject
+a compatible optional destination. The checker now records possible inner types
+while preserving optionality. Concrete destinations validate the actual reply.
+The candidate list is checker metadata. The compiled operation guards carry the
+checks across restore without a new wire field.
+
+- `./gradlew --continue :relang-core:test --tests '*.Safe*Test' --tests '*.ExecutionSemanticsTest' --tests '*.StepProgramTest' --tests '*.ReLangTypeCheckerTest'` passed all 208 after correction.
+- Added another suspension after multiplication, serialized the state and reloaded
+  the module before consuming the result. The Int path yields 7 and the Duration
+  path fails with PROGRAM_FAILED.
+- `./gradlew --continue :relang-core:test :relang-lsp:test` passed (1,722 core and
+  48 LSP, no skips, LSP reused after the last test-only edit). Base `16dcf43`
+  plus local fixes, same toolchain, 826 inputs outside development and specs,
+  `37186148d3bd7677b5eb004fdb5d85759fa92ab3c47d4a52a58f6fcb19cc8093`.
+- Independent follow-up found no remaining defect. Full verification, native
+  qualification and hosted review of this revision are pending.

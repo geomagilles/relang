@@ -1077,7 +1077,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
     }
 
-    private static boolean hasUnknownValue(ReLangType type) {
+    public static boolean hasUnknownValue(ReLangType type) {
         return switch (type) {
             case null -> false;
             case ReLangType.UnknownType ignored -> true;
@@ -1265,15 +1265,15 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     @Override
     public ReLangType visitExprNegate(ReLangParser.ExprNegateContext ctx) {
         var operand = visit(ctx.expr());
-        if (operand instanceof ReLangType.UnknownType) return ReLangType.UnknownType.INSTANCE;
         if ("-?".equals(ctx.start.getText())) {
             if (nonCompleting.contains(ctx.expr())) return ReLangType.UnknownType.INSTANCE;
             var choices = NEGATABLE.stream().filter(base -> operand.isAssignableTo(optional(base))).toList();
             if (choices.size() == 1) return optional(choices.getFirst());
-            if (!choices.isEmpty() && dynamicallyTyped(operand)) return ReLangType.UnknownType.INSTANCE;
+            if (!choices.isEmpty() && hasUnknownValue(operand)) return optional(new ReLangType.UnknownType(choices));
             addError(ctx, TypeDiagnostics.invalidSafeNegation(operand));
             return ReLangType.UnknownType.INSTANCE;
         }
+        if (operand instanceof ReLangType.UnknownType) return operand;
         if (isNumericValue(operand) || operand instanceof ReLangType.DurationType) return operand;
         if (!nonCompleting.contains(ctx.expr())) addError(ctx, TypeDiagnostics.invalidNegationOperand(operand));
         return ReLangType.UnknownType.INSTANCE;
@@ -1319,18 +1319,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         };
     }
 
-    public static boolean dynamicallyTyped(ReLangType type) {
-        return switch (type) {
-            case ReLangType.UnknownType ignored -> true;
-            case ReLangType.OptionalType optional -> dynamicallyTyped(optional.inner());
-            case ReLangType.AwaitableType awaitable -> dynamicallyTyped(awaitable.inner());
-            case ReLangType.ListType list -> dynamicallyTyped(list.element());
-            case ReLangType.ProductType product -> product.components().stream().anyMatch(ReLangTypeChecker::dynamicallyTyped);
-            case ReLangType.UnionType union -> union.alternatives().stream().anyMatch(ReLangTypeChecker::dynamicallyTyped);
-            default -> false;
-        };
-    }
-
     private static final ReLangType INT = ReLangType.IntType.INSTANCE;
     private static final ReLangType FLOAT = ReLangType.FloatType.INSTANCE;
     private static final ReLangType DURATION = ReLangType.DurationType.INSTANCE;
@@ -1370,7 +1358,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (!safe && !results.isEmpty()) return results.getFirst();
         if (results.size() == 1) return optional(results.getFirst());
         if (!results.isEmpty()) {
-            if (dynamicallyTyped(left) || dynamicallyTyped(right)) return optional(normalizedUnion(List.copyOf(results)));
+            if (hasUnknownValue(left) || hasUnknownValue(right)) return optional(new ReLangType.UnknownType(results));
             addError(ctx, TypeDiagnostics.invalidBinaryOperator(op, left, right,
                     "Give an absent operand a concrete optional type to select a result type."));
             return ReLangType.UnknownType.INSTANCE;
