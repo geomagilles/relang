@@ -24,7 +24,7 @@ class WorkerQuotaTest {
 
     public static final class InterruptedWorker {
         public static void main(String[] args) throws Exception {
-            boolean retaining = args[2].equals("after-block");
+            boolean retaining = args[2].equals("after-block") || args[2].equals("after-admit");
             var profile = IntegerLimits.defaults();
             if (retaining) profile = profile.toBuilder().setMagnitudeBits(3).build();
             var store = new CheckpointStore(Path.of(args[0], "state"), args[1], phase -> {
@@ -33,7 +33,7 @@ class WorkerQuotaTest {
             var host = worker(store, TWO_REQUESTS);
             if (retaining) {
                 var ids = java.util.List.copyOf(host.load().state().getAwaitableTable().getAll().keySet());
-                host.dispatch(ids.getLast(), req -> 32L);
+                host.dispatch(args[2].equals("after-admit") ? ids.getFirst() : ids.getLast(), req -> 32L);
             } else {
                 host.run(host.load());
             }
@@ -197,6 +197,87 @@ class WorkerQuotaTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
+    void snapshotMigrationRechecksReceiptAdmittedImmediatelyBeforeCrash(String format) throws Exception {
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
+        var host = worker(store(format, profile), TWO_REQUESTS);
+        var root = host.run(null);
+        var execution = root.revision().executionId();
+        var id = root.state().getAwaitedHandleId();
+        host.suspend(execution, DurableWorker.HostBlocker.ResourceLimit);
+        GoldenRecoveryTest.run(InterruptedWorker.class, temp, format, "after-admit", 86);
+
+        var reopened = store(format, profile);
+        var recovered = worker(reopened, TWO_REQUESTS);
+        var before = reopened.manifest();
+        assertEquals(1, before.getAsJsonArray("blockers").size());
+        assertEquals("snapshot", recovered.describe(execution).blockerDetails().getFirst().diagnostic().getKind());
+        assertEquals(recovered.load().revision(), recovered.run(recovered.load()).revision());
+        var snapshotOnly = profile.toBuilder().setSnapshotBytes(profile.getSnapshotBytes() + 1).build();
+        reopened.migrateProfile(execution, before.get("generation").getAsLong(), snapshotOnly);
+
+        var migrated = store(format, snapshotOnly);
+        var blocked = worker(migrated, TWO_REQUESTS);
+        var after = migrated.manifest();
+        assertEquals(before.get("blockers"), after.get("archived"));
+        assertEquals(before.get("inputs"), after.get("inputs"));
+        var details = blocked.describe(execution).blockerDetails();
+        assertEquals(1, details.size());
+        var limit = details.getFirst();
+        assertEquals(id, limit.operationId());
+        assertEquals(after.getAsJsonArray("inputs").get(0).getAsJsonObject().get("deliveryId").getAsString(), limit.deliveryId());
+        assertEquals("bits", limit.diagnostic().getKind());
+        assertEquals(3L, limit.diagnostic().getBound());
+        assertEquals("retain", limit.diagnostic().getDisposition());
+        assertEquals(blocked.load().revision(), blocked.run(blocked.load()).revision());
+        assertEquals(after, migrated.manifest());
+
+        var sufficient = snapshotOnly.toBuilder().setMagnitudeBits(6).build();
+        migrated.migrateProfile(execution, after.get("generation").getAsLong(), sufficient);
+        var repaired = worker(store(format, sufficient), TWO_REQUESTS);
+        var waiting = repaired.run(repaired.load());
+        assertEquals(32L, waiting.state().getAwaitableTable().get(id).getResult());
+        assertEquals(7L, repaired.dispatch(waiting.state().getAwaitedHandleId(), DurableWorker.Request::argument)
+                .state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
+    void bitsOnlyMigrationPreservesTheHostSnapshotHold(String format) throws Exception {
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
+        var store = store(format, profile);
+        var host = worker(store, "await request(\"echo\", 7, 1, 1h);");
+        var execution = host.run(null).revision().executionId();
+        host.suspend(execution, DurableWorker.HostBlocker.ResourceLimit);
+        var before = store.manifest();
+        var successor = profile.toBuilder().setMagnitudeBits(4).build();
+        store.migrateProfile(execution, before.get("generation").getAsLong(), successor);
+        var migrated = store(format, successor);
+        assertEquals(before.get("blockers"), migrated.manifest().get("blockers"));
+        assertTrue(migrated.manifest().getAsJsonArray("archived").isEmpty());
+        assertTrue(migrated.read().state().header().getHostBlockersList().contains("ResourceLimit"));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
+    void remainingHostHoldAllowsAnIndependentOversizedReceipt(String format) throws Exception {
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
+        var store = store(format, profile);
+        var host = worker(store, TWO_REQUESTS);
+        var root = host.run(null);
+        var ids = java.util.List.copyOf(root.state().getAwaitableTable().getAll().keySet());
+        var execution = root.revision().executionId();
+        host.suspend(execution, DurableWorker.HostBlocker.ResourceLimit);
+        assertThrows(IntegerLimits.Breach.class, () -> host.dispatch(ids.getFirst(), req -> 8L));
+        var successor = profile.toBuilder().setMagnitudeBits(4).build();
+        store.migrateProfile(execution, store.manifest().get("generation").getAsLong(), successor);
+        var migrated = store(format, successor);
+        var reopened = worker(migrated, TWO_REQUESTS);
+        assertThrows(IntegerLimits.Breach.class, () -> reopened.dispatch(ids.getLast(), req -> 32L));
+        assertEquals(2, migrated.manifest().getAsJsonArray("inputs").size());
+        var details = reopened.describe(execution).blockerDetails();
+        assertEquals(2, details.size());
+        assertTrue(details.stream().anyMatch(b -> ids.getLast().equals(b.operationId()) && b.diagnostic().getBound() == 4));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
     void hostLimitDoesNotHideTheRetainedInputDiagnostic(String format) throws Exception {
         var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
         var store = store(format, profile);
@@ -217,8 +298,24 @@ class WorkerQuotaTest {
         var successor = profile.toBuilder().setMagnitudeBits(64).build();
         store.migrateProfile(execution, store.manifest().get("generation").getAsLong(), successor);
         var migrated = store(format, successor);
-        assertEquals(2, migrated.manifest().getAsJsonArray("archived").size());
-        var reopened = worker(migrated, script);
+        var partial = migrated.manifest();
+        assertEquals(1, partial.getAsJsonArray("archived").size());
+        assertEquals(limit.id(), partial.getAsJsonArray("archived").get(0).getAsJsonObject().get("id").getAsString());
+        var held = worker(migrated, script);
+        var blockers = held.describe(execution).blockerDetails();
+        assertEquals(1, blockers.size());
+        assertNull(blockers.getFirst().deliveryId());
+        assertEquals("snapshot", blockers.getFirst().diagnostic().getKind());
+        assertEquals(profile.getSnapshotBytes(), blockers.getFirst().diagnostic().getBound());
+        assertEquals(held.load().revision(), held.run(held.load()).revision());
+        assertEquals(partial, migrated.manifest());
+
+        var repaired = successor.toBuilder().setSnapshotBytes(successor.getSnapshotBytes() + 1).build();
+        migrated.migrateProfile(execution, partial.get("generation").getAsLong(), repaired);
+        var released = store(format, repaired);
+        assertEquals(2, released.manifest().getAsJsonArray("archived").size());
+        assertTrue(released.manifest().getAsJsonArray("blockers").isEmpty());
+        var reopened = worker(released, script);
         assertEquals(32L, reopened.run(reopened.load()).state().terminalResult());
     }
 

@@ -119,8 +119,13 @@ public class ResumableState implements Serializable {
     }
 
     void migrateProfile(com.relang.proto.ResumableStateProtos.IntegerProfile profile) {
+        // The unlinked host hold is a snapshot limit. Input-specific limits
+        // live in the delivery ledger and are rechecked separately.
+        var previous = header.getIntegerProfile();
         header = header.toBuilder().setIntegerProfile(IntegerLimits.validate(profile)).build();
-        hostBlockers(header.getHostBlockersList().stream().filter(reason -> !reason.equals("ResourceLimit")).toList());
+        if (profile.getSnapshotBytes() > previous.getSnapshotBytes()) {
+            hostBlockers(header.getHostBlockersList().stream().filter(reason -> !reason.equals("ResourceLimit")).toList());
+        }
         advanceRevision(false);
     }
 

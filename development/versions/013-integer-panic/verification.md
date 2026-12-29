@@ -47,3 +47,15 @@ cases and 70 installed wheel tests passed without skips. This result predates th
 - Reproduced oversized panic identity, direct and cached numeric budget bypasses, linked source location loss, stale copy and missing historical evidence, revision growth at the snapshot boundary, partial increases and hidden retained receipts. Added regressions and repeated independent review. Documented retained blob growth and assigned reader-safe cleanup to 060.
 - A build compiled CheckpointStore before the last copy fix and both new stale-copy tests subsequently failed. On stable input digest `3ab594d7dc006fbcbe361eef7181c786a89b52ab1d781bc201097c178cdfe139` (812 paths), `./gradlew --continue verifyFast` passed in 5m10s with 16 tasks executed and 30 up to date. Core 1,683, runner 453, docs 74 and LSP 48 JUnit tests, zero skips or failures. All 155 JVM cases and 40 fast Python tests passed. The wrapper was stopped after Gradle success to defer native qualification.
 - Full standard and native qualification, CI and review of the corrected candidate remain open.
+
+## 2026-12-29 · Independent resource holds
+
+Integrated the four workflow instruction changes from `1607f09`. The specification pin is unchanged.
+Four regressions reproduced an unrelated bits increase clearing the host snapshot hold in both codecs.
+Keep that hold until the snapshot bound increases. Separately recheck each pending and retained reply.
+Two forced process exits after admission reproduced missing diagnostics before the last fix. After
+restart a snapshot-only increase now retains the original delivery under a three-bit blocker.
+Increasing the bound to six bits admits 32 without another send.
+
+- `./gradlew --continue verifyFast` passed on intermediate input digest `f4064c836911d019c4614e48f957ebfa2a416f866e6ffa6f2b39e34f7228a957` in 5m46s. Core 1,683, runner 457, docs 74 and LSP 48 JUnit tests, zero skips or failures. Some outputs were reused.
+- Final input digest `0041300a8be7873b855b5194981b8941cfc473fa594c976b48c5496b96b481b6` after crash recovery changes. `./gradlew --continue :relang-runner:test --tests '*.WorkerQuotaTest' --tests '*.CheckpointJournalTest' --tests '*.InboxCrashTest'` passed all 65 tests with zero skips. Independent follow-up review cleared the crash case. Full checks and native qualification await current review. Native qualification also awaits CI.
