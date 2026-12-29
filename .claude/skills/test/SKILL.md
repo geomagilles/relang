@@ -23,76 +23,51 @@ components. Leave the full delivery suites to the reviewed final candidate.
 ## ReLang Tests (JUnit 5)
 
 **Location & Naming:**
-- Location: `relang-core/src/test/java/com/relang/`
+- Location for this fixture: `relang-core/src/test/java/com/relang/nodes/`
 - Run: `./gradlew :relang-core:test`
-- Debug: `./gradlew :relang-core:test --tests "com.relang.YourTestClass" --info`
+- Debug: `./gradlew :relang-core:test --tests "com.relang.nodes.YourFeatureTest" --info`
 
-For the current implementation, adapt this complete fixture from `ReLangResumabilityTest`.
-The explicit checkpoint exercises the current runtime. Consult the target spec before using it
-in language reference docs. Keep test host access confined to trusted fixtures.
+Adapt this deterministic timer fixture from `com.relang.nodes.EngineReplayTest`.
+For locals and nested calls, save a value before the await and check it in the returned product.
+Use a named dispatch with a controlled completion for compiled step programs.
 
 ```java
-package com.relang;
+package com.relang.nodes;
 
-import com.relang.nodes.SuspendedResult;
-import org.graalvm.polyglot.Context;
-import org.junit.jupiter.api.AfterEach;
+import com.relang.execution.ExecutionProtocol.*;
+import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class YourFeatureTest {
-    private final Context context = Context.newBuilder("relang")
-            .option("engine.WarnInterpreterOnly", "false")
-            .allowPolyglotAccess(org.graalvm.polyglot.PolyglotAccess.ALL)
-            .build();
+    private static final Envelope START = new Envelope("job", "start", 100,
+            new Start("job", List.of(), List.of(), false));
 
-    @AfterEach
-    void closeContext() {
-        context.close();
-    }
-
-    private SuspendedResult suspend(String source) {
-        var result = context.eval("relang", source);
-        assertTrue(result.isHostObject());
-        return assertInstanceOf(SuspendedResult.class, result.asHostObject());
-    }
-
-    private long resume(String source, SuspendedResult suspended) {
-        context.getPolyglotBindings().putMember("resumeState", suspended);
-        return context.eval("relang", source).asLong();
+    private static <S> Applied<S> applied(Result<S> result) {
+        if (result instanceof Applied<S> applied) return applied;
+        throw new AssertionError(result);
     }
 
     @Test
-    void arithmetic() {
-        assertEquals(3L, context.eval("relang", "1 + 2;").asLong());
+    void delayedTimerUsesItsObservationForTheValueAndEmissionForTheContinuation() {
+        var script = Source.create("relang", "let fired = await timer(1s); fired & now();");
+        var waiting = applied(ManagedTransition.apply(script, "v1", null, START));
+        var id = waiting.state().getAwaitedHandleId();
+        assertEquals(List.of(new RegisterTimer(id, 1100)), waiting.commands());
+        var early = new Envelope("job", "early", 2000, new TimerFired(id, 1099));
+        assertInstanceOf(Rejected.class, ManagedTransition.apply(script, "v1", waiting.state(), early));
+        var firing = new Envelope("job", "due", 2000, new TimerFired(id, 1500));
+        var result = applied(ManagedTransition.apply(script, "v1", waiting.state(), firing));
+        assertEquals(result, ManagedTransition.apply(script, "v1", waiting.state(), firing));
+        var times = result.state().getTerminalResult().getProductValue();
+        assertEquals(1500, times.getComponents(0).getTimestampMillis());
+        assertEquals(2000, times.getComponents(1).getTimestampMillis());
+        assertEquals(result, ManagedTransition.apply(script, "v1", result.state(), firing));
     }
 
-    @Test
-    void variables() {
-        assertEquals(30L, context.eval("relang", "let x = 10; let y = 20; x + y;").asLong());
-    }
-
-    @Test
-    void checkpoint() {
-        assertNotNull(suspend("let x = 10; checkpoint; x;").state());
-    }
-
-    @Test
-    void resumeLocals() {
-        var source = "let x = 10; checkpoint; x + 5;";
-        assertEquals(15L, resume(source, suspend(source)));
-    }
-
-    @Test
-    void resumeNestedCall() {
-        var source = """
-                fn inner() { checkpoint; return 42; }
-                fn outer() { let x = inner(); return x + 1; }
-                outer();
-                """;
-        assertEquals(43L, resume(source, suspend(source)));
-    }
 }
 ```
 
@@ -119,7 +94,7 @@ class YourFeatureTest {
 **Test checklist:**
 - [ ] Basic functionality works
 - [ ] Edge cases handled
-- [ ] Checkpoint suspends correctly
+- [ ] Await suspends on a live operation
 - [ ] Resume restores state correctly
 - [ ] Nested function calls preserve state
 - [ ] Loop iteration state preserved
@@ -136,5 +111,5 @@ class YourFeatureTest {
 ./gradlew :relang-core:test --tests "com.relang.ReLangTest.testArithmetic"
 
 # With debug output
-./gradlew :relang-core:test --tests "YourTest" --info --stacktrace
+./gradlew :relang-core:test --tests "com.relang.nodes.YourFeatureTest" --info --stacktrace
 ```
