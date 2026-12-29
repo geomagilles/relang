@@ -6,3 +6,16 @@
 - [ ] Reject an inactive handle-bearing member of a sealed group even though the group itself has no fields. Recheck before accepting host input or transferring a result.
 - [ ] Run `./gradlew :relang-core:test --tests '*.StepProgramTest'` and the new focused tests.
 - [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+
+## Batch native qualification
+
+- [ ] Once 025 has cleared review and is otherwise ready to merge, run
+  `./gradlew --continue --parallel --max-workers=4 :relang-native:runnerTest verifyNative`
+  for the combined 017–025 candidate. Inspect conformanceNative, compiledProgramTest,
+  nativeCompilerTest, CheckReference via runnerTest, managedRunnerTest and pythonNativeTest.
+  Record results by host in [025 verification](verification.md) and update
+  [compliance](../../COMPLIANCE.md) only for boundaries exercised.
+- [ ] For [017](../017-sealed-variants/verification.md), check types/sealed-variants,
+  durability/sealed-variants and modules/sealed-variants against the JVM results.
+  Verify both constructors, the concrete tag after suspension, the imported alias
+  and the installed Python runner's result after reopen.

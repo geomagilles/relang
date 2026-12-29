@@ -5,6 +5,7 @@
 ### 2026-12-29 — 017 Closed variant declarations
 
 - Replace open family declarations with `sealed type Status = Pending | Paid`. Declare every member exactly once as a record in the same module with matching visibility.
+- LSP and VS Code suggest visible sealed variant constructors, including aliases. IntelliJ requires a separately configured language client for these suggestions.
 - Imported constructors keep the original nominal tag across suspension. Snapshot fields are unchanged. See [017 verification](versions/017-sealed-variants/verification.md).
 
 ### 2026-12-29 — 016 Constructor calls and field defaults
