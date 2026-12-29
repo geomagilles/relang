@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [specs]
     tags: ['**']
@@ -38,9 +39,14 @@ jobs:
       - name: Select verification tasks
         id: scope
         env:
+          SPECIFICATION_PR: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'specification') }}
           BASE_SHA: ${{ github.event.before }}
           VERIFY_NATIVE: ${{ inputs.native }}
         run: python3 -B .github/scripts/ci_scope.py
+
+      - name: Protect specification history on development PRs
+        if: steps.scope.outputs.check_history == 'true'
+        run: python3 -B .claude/skills/spec-diff/scripts/spec_history.py HEAD^1
 
       - name: Check skills, development records and CI selection
         run: |
@@ -60,7 +66,7 @@ jobs:
           cache: gradle
 
       - uses: actions/setup-node@v6
-        if: steps.scope.outputs.tasks == 'verifyAll' || steps.scope.outputs.tasks == 'verifyRelease' || contains(steps.scope.outputs.tasks, 'verifyVSCode')
+        if: steps.scope.outputs.tasks == 'verifyAll' || steps.scope.outputs.tasks == 'verifyRelease'
         with:
           node-version: 24
           cache: npm

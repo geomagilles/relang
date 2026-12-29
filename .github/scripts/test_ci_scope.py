@@ -19,45 +19,26 @@ class ScopeTest(unittest.TestCase):
             "development/versions/001-example/plan.md",
         ]), [])
 
-    def test_review_instructions(self):
-        self.assertEqual(ci_scope.tasks_for(["REVIEW.md"]), [])
-        self.assertEqual(ci_scope.tasks_for(["REVIEW.md", "relang-core/src/Test.java"]), ["verifyAll"])
-        self.assertEqual(ci_scope.tasks_for(["relang-docs/REVIEW.md"]), ["verifyDocs"])
+    def test_ordinary_pr_and_push_skip_gradle(self):
+        paths = ["REVIEW.md", "README.md", "SCRIPTING.md", "CONTRIBUTING.md", "examples/order.re",
+                 "relang-core/src/Test.java", "relang-compiler/src/Test.java", "relang-runner/src/Test.java",
+                 "relang-docs/topics/example.md", "relang-lsp/src/Server.java", "relang-intellij/src/Editor.kt",
+                 "relang-textmate/syntaxes/example.json", "relang-vscode/src/extension.ts",
+                 "relang-python/src/relang/values.py", "conformance/check.py",
+                 "experiments/native-runtime/tests/CheckReference.java"]
+        self.assertEqual(ci_scope.tasks_for(paths), [])
+        with patch("ci_scope.subprocess.check_output", side_effect=[b"one two", b"README.md", b"README.md"]):
+            self.assertEqual(ci_scope.select("pull_request", "refs/pull/1/merge", ""), [])
+            self.assertEqual(ci_scope.select("push", "refs/heads/specs", "a" * 40), [])
 
-    def test_targeted_checks(self):
-        cases = {
-            "README.md": ["verifyDocs"],
-            "SCRIPTING.md": ["verifyDocs"],
-            "CONTRIBUTING.md": ["verifyDocs"],
-            "LICENSE": ["verifyDocs"],
-            "examples/README.md": ["verifyDocs"],
-            "examples/order.re": ["verifyDocs"],
-            "examples/orders.relang": ["verifyDocs"],
-            "assets/relang.png": ["verifyDocs"],
-            "assets/resume.gif": ["verifyDocs"],
-            "examples/build.sh": ["verifyAll"],
-            "examples/nested/order.re": ["verifyAll"],
-            "relang-core/README.md": ["verifyDocs"],
-            "relang-docs/topics/example.md": ["verifyDocs"],
-            "relang-vscode/package-lock.json": ["verifyVSCode"],
-            "relang-lsp/src/Server.java": ["verifyVSCode"],
-            "relang-intellij/src/Editor.kt": ["verifyIntelliJ"],
-            "relang-textmate/syntaxes/example.json": ["verifyIntelliJ", "verifyVSCode"],
-        }
-        for path, tasks in cases.items():
-            with self.subTest(path=path):
-                self.assertEqual(ci_scope.tasks_for([path]), tasks)
-
-    def test_combine_once(self):
-        self.assertEqual(ci_scope.tasks_for([
-            "AGENTS.md", "relang-intellij/src/Test.kt", "relang-lsp/src/Test.java",
-            "relang-textmate/package.json", "README.md",
-        ]), ["verifyDocs", "verifyIntelliJ", "verifyVSCode"])
-
-    def test_full_overrides_targets(self):
+    def test_platform_change_in_mixed_pr_requires_full_verification(self):
         for path in [
-            "relang-core/src/Test.java", "relang-runner/src/Test.java", "relang-compiler/src/Test.java", "relang-native/src/Test.java",
-            "experiments/native-runtime/build.sh", "conformance/check.py", "specs/v0.1/ReLangV01.g4",
+            "gradlew", "gradle.properties", "gradle/wrapper/gradle-wrapper.jar", "buildSrc/src/Tasks.kt",
+            "relang-native/src/Test.java", "experiments/native-runtime/src/Compile.java", "examples/build.sh",
+            "relang-python/setup.py", "relang-python/src/relang/_native.py", "relang-python/requirements-build.txt",
+            "relang-vscode/package-lock.json", "relang-vscode/package.json", "relang-intellij/src/main/META-INF/plugin.xml",
+            "relang-core/src/main/resources/META-INF/native-image/example/config.json",
+            "experiments/native-runtime/build.sh", "specs/v0.1/ReLangV01.g4",
             "gradle/verification.gradle", "relang-docs/build.gradle", "relang-lsp/build.gradle.kts",
             ".github/workflows/ci.yml", ".github/scripts/ci_scope.py", "unknown",
         ]:
@@ -100,47 +81,56 @@ class ScopeTest(unittest.TestCase):
                 ).strip()
 
             git("init", "-q")
-            source = root / "relang-intellij" / "odd\nname"
+            source = root / "relang-native" / "odd\nname"
             source.parent.mkdir()
             source.write_text("test")
             git("add", ".")
             git("commit", "-qm", "Initial state")
             base = git("rev-parse", "HEAD")
             (root / "relang-lsp").mkdir()
-            git("mv", "relang-intellij/odd\nname", "relang-lsp/odd\nname")
+            git("mv", "relang-native/odd\nname", "relang-lsp/odd\nname")
             git("commit", "-qm", "Move file between modules")
+            base_after_move = git("rev-parse", "HEAD")
             (root / "README.md").write_text("example")
             git("add", ".")
             git("commit", "-qm", "Add documentation")
 
             output = root / "output"
-            def selected(event, ref, previous):
+            def selected(event, ref, previous, specification="false"):
                 output.write_text("")
                 subprocess.run([sys.executable, ci_scope.__file__], cwd=root, check=True, env={
-                    **os.environ, "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref, "BASE_SHA": previous,
+                    **os.environ, "SPECIFICATION_PR": specification, "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref, "BASE_SHA": previous,
                     "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(root / "summary"),
                 })
                 return output.read_text()
 
-            expected = "tasks=verifyDocs verifyIntelliJ verifyVSCode\n"
+            expected = "tasks=verifyAll\n"
             self.assertEqual(selected("push", "refs/heads/specs", base), expected)
+            self.assertEqual(selected("push", "refs/heads/specs", base_after_move), "tasks=\n")
+            guard = "check_history=true\n"
             merge_ref = "refs/pull/1/merge"
-            self.assertEqual(selected("pull_request", merge_ref, base), "tasks=verifyAll\n")
+            self.assertEqual(selected("pull_request", merge_ref, base), guard + expected)
 
-            # The target gained a runtime change after the PR branched off.
+            # The target gained a platform change after the PR branched off.
             topic = git("rev-parse", "HEAD")
-            git("checkout", "-q", "--detach", base)
+            git("checkout", "-q", "--detach", base_after_move)
             (root / "relang-core").mkdir()
-            (root / "relang-core/runtime.java").write_text("target only")
+            (root / "relang-core/build.gradle").write_text("target only")
             git("add", "relang-core")
             git("commit", "-qm", "Advance target")
             target = git("rev-parse", "HEAD")
             git("merge", "-q", "--no-ff", "-m", "Test merge", topic)
             for stale_base in [base, ""]:
                 with self.subTest(stale_base=stale_base):
-                    self.assertEqual(selected("pull_request", merge_ref, stale_base), expected)
+                    self.assertEqual(selected("pull_request", merge_ref, stale_base), guard + "tasks=\n")
 
-            # Reverse the parents so the runtime change now belongs to the PR.
+            # Labeling a dedicated specification PR forces full checks even for a
+            # documentation-only diff. Removing the label restores the guard.
+            self.assertEqual(selected("pull_request", merge_ref, target, "true"), expected)
+            self.assertEqual(selected("pull_request", merge_ref, target), guard + "tasks=\n")
+            self.assertEqual(selected("push", "refs/tags/v1", "", "true"), "tasks=verifyRelease\n")
+
+            # Reverse the parents so the platform change now belongs to the PR.
             git("checkout", "-q", "--detach", topic)
-            git("merge", "-q", "--no-ff", "-m", "Runtime PR", target)
-            self.assertEqual(selected("pull_request", merge_ref, target), "tasks=verifyAll\n")
+            git("merge", "-q", "--no-ff", "-m", "Platform PR", target)
+            self.assertEqual(selected("pull_request", merge_ref, target), guard + expected)

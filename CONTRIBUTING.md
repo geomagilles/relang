@@ -144,29 +144,26 @@ If Gradle cannot discover JDK 21, pass
 
 #### GitHub Actions
 
-CI checks pull requests and pushes to the `specs` branch. A new commit cancels
-the previous run for that PR. Pushing a topic branch does not start a second run.
-Every run checks skill links, roadmap structure and Python tests. The run summary
-lists the [Gradle tasks selected from the changed files](.github/scripts/ci_scope.py).
-For pull requests, CI compares the tested merge with its first parent (`HEAD^1`),
-so changes already on the target branch do not expand the checks. Pushes compare
-the entire batch with the previous branch tip. Missing history or an unexpected
-pull request checkout triggers full verification.
+Every PR and push to `specs` runs lightweight checks on Ubuntu for skills,
+development records and Python audit tests. PRs also check `specs/` across
+the commit history and the merge diff. A newer PR run cancels the previous one.
+Language increments still require local `verifyAll` before merge.
 
-| Changes | Additional checks |
-|---|---|
-| Skills, agent instructions, `development/` | None |
-| `relang-docs/`, root and core READMEs, `SCRIPTING.md`, `CONTRIBUTING.md`, `LICENSE`, top-level Markdown and ReLang files in `examples/`, PNG and GIF files directly in `assets/` | `verifyDocs` runs examples and builds the Writerside site |
-| VS Code or LSP | `verifyVSCode` tests the server, lints and tests the extension, then exercises the packaged VSIX against the server |
-| IntelliJ | `verifyIntelliJ` builds and tests the packaged plugin |
-| Shared TextMate grammar and configuration | Both editor checks |
-| Core, compiler, native library, runner, conformance, build configuration, CI or unrecognized paths | `verifyAll` |
+For an explicitly requested, separate canonical specification PR, a maintainer
+applies the `specification` label. This reruns CI with Ubuntu `verifyAll` and
+exempts only the development history guard. Removing the label reruns the
+guard. Keep development PRs unlabeled with respect to this exception.
 
-Mixed changes combine checks in one Gradle invocation. Full verification already
-includes `verifyFast` and all three targeted suites. CI runs `verifyAll` when the
-change range is unavailable. To request a run on any branch, select **Actions →
-CI → Run workflow** and choose the branch. Enable **Include native verification**
-to run `verifyRelease`. Tags also run `verifyRelease`.
+[CI selection](.github/scripts/ci_scope.py) adds Ubuntu `verifyAll` for builds,
+CI scripts and workflows, platform scripts, native bindings, packaging manifests,
+unknown top-level paths and unavailable comparisons. PRs compare the tested merge
+to its first parent. Pushes compare the entire batch to the previous branch tip.
+Ordinary source, editor, test and documentation changes skip hosted Gradle tasks.
+For platform-sensitive changes inside ordinary sources, request Ubuntu explicitly.
+
+Select **Actions → CI → Run workflow** and choose the candidate branch to run
+`verifyAll`. Enable **Include native verification** for `verifyRelease` once review
+is clear and the candidate is ready to merge. Tags always run `verifyRelease`.
 
 When qualifying a change to the native interpreter, Native Image configuration,
 shared library or external runner, enable **Include native verification** for the

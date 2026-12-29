@@ -8,32 +8,27 @@ from pathlib import Path
 
 
 def tasks_for(paths: list[str]) -> list[str]:
-    if not paths:
-        return ["verifyAll"]
-
-    tasks = set()
+    # Ordinary language, tooling and documentation edits are verified locally.
+    # Include both sides of renames and default to full checks for new modules.
     for path in paths:
-        if path.endswith((".gradle", ".gradle.kts", "/gradle.properties")):
+        name = path.rsplit("/", 1)[-1]
+        if (path.startswith((".github/workflows/", ".github/scripts/", "gradle/", "buildSrc/",
+                             "specs/", "relang-native/", "experiments/native-runtime/src/"))
+                or "/META-INF/native-image/" in path
+                or name in {"gradlew", "gradlew.bat", "gradle.properties", "Dockerfile", "Makefile",
+                            "setup.py", "pyproject.toml", "requirements-build.txt", "_native.py",
+                            "package.json", "package-lock.json", "tsconfig.json", ".vscodeignore", "plugin.xml"}
+                or name.endswith((".gradle", ".gradle.kts", ".sh", ".bat", ".ps1", ".c", ".h", ".cpp"))):
             return ["verifyAll"]
-        if path == "REVIEW.md" or path.startswith("development/"):
+        if (path in {"AGENTS.md", "CLAUDE.md", "REVIEW.md", "README.md", "SCRIPTING.md",
+                     "CONTRIBUTING.md", "LICENSE", ".gitignore"}
+                or path.startswith((".agents/", ".claude/", "development/", "assets/", "examples/",
+                                    "conformance/", "relang-core/", "relang-compiler/", "relang-runner/",
+                                    "relang-lsp/", "relang-vscode/", "relang-intellij/", "relang-textmate/",
+                                    "relang-docs/", "relang-python/", "experiments/native-runtime/"))):
             continue
-        local = path.removeprefix("relang-docs/")
-        if local in {"AGENTS.md", "CLAUDE.md", ".agents/skills"} or local.startswith(".claude/skills/"):
-            continue
-        if (path in {"README.md", "SCRIPTING.md", "CONTRIBUTING.md", "LICENSE", "relang-core/README.md"}
-                or path.startswith("relang-docs/")
-                or re.fullmatch(r"examples/[^/]+[.](md|re|relang)|assets/[^/]+[.](png|gif)", path)):
-            tasks.add("verifyDocs")
-        elif path.startswith(("relang-vscode/", "relang-lsp/")):
-            tasks.add("verifyVSCode")
-        elif path.startswith("relang-intellij/"):
-            tasks.add("verifyIntelliJ")
-        elif path.startswith("relang-textmate/"):
-            tasks.update(("verifyVSCode", "verifyIntelliJ"))
-        else:
-            # Includes the runtime, native tools, CI itself and new modules.
-            return ["verifyAll"]
-    return sorted(tasks)
+        return ["verifyAll"]
+    return [] if paths else ["verifyAll"]
 
 
 def select(event: str, ref: str, base: str, native: bool = False) -> list[str]:
@@ -68,13 +63,19 @@ def select(event: str, ref: str, base: str, native: bool = False) -> list[str]:
 
 
 if __name__ == "__main__":
-    selected = select(
-        os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"], os.getenv("BASE_SHA", ""),
+    event = os.environ["GITHUB_EVENT_NAME"]
+    specification = event == "pull_request" and os.getenv("SPECIFICATION_PR") == "true"
+    selected = ["verifyAll"] if specification else select(
+        event, os.environ["GITHUB_REF"], os.getenv("BASE_SHA", ""),
         native=os.getenv("VERIFY_NATIVE") == "true",
     )
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+        if event == "pull_request" and not specification:
+            print("check_history=true", file=output)
         print("tasks=" + " ".join(selected), file=output)
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as summary:
         print("### Verification\n\n- Repository structure and Python tests", file=summary)
+        if specification:
+            print("- Specification PR (development history guard exempted)", file=summary)
         for task in selected:
             print(f"- `{task}`", file=summary)

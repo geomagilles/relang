@@ -135,7 +135,10 @@ and resumed PRs. Fix confirmed in-scope issues without waiting for another promp
    including checks on the current test merge. Verify the expected jobs against
    repository workflows and branch rules. Check the latest attempt for each job.
    Missing, pending, skipped, canceled or failed required checks and unknown or
-   conflicting mergeability block completion. Local verification cannot replace CI.
+   conflicting mergeability block completion. Wait for the selected CI checks.
+   Ordinary PRs run lightweight checks. Keep local full verification for increments.
+   Request Ubuntu `verifyAll` for platform-sensitive changes outside the automatic
+   [CI selection](../../../.github/scripts/ci_scope.py) and verify the tested SHA.
    Investigate failures, fix in-scope causes and repeat verification. Report external
    blockers. If the base moves, reassess drift and conflicts before relying on results.
 2. **Evaluate each point.** Reproduce or verify it against the current code, tests
