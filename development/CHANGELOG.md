@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 2026-12-29 — 018 Exhaustive match and type tests
+
+- Test expressions with `is` and `is not`. Use `is Type` and typed bindings in ordered match arms. A missing alternative now fails statically with RL2028. Subjectless conditions require a final wildcard. Bind whole records and extract fields in the body.
+- Match the saved subject once. Keep pattern values and selected bindings across waits. The existing codecs and runtime tags are unchanged.
+- VS Code highlights `match` and names missing alternatives. Inspect pattern bindings with LSP hover. [Verification](versions/018-exhaustive-match/verification.md) covers JVM recovery. Batch native checks follow in 025.
+
 ### 2026-12-29 — 017 Closed variant declarations
 
 - Replace open family declarations with `sealed type Status = Pending | Paid`. Declare every member exactly once as a record in the same module with matching visibility.

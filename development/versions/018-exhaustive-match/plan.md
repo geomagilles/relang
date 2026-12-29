@@ -1,11 +1,11 @@
 # 018 — Exhaustive match and type tests
 
-- [ ] Start from [control/match](../../../conformance/control/match/program.re). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
-- [ ] Count every reachable variant once after alias expansion, including overlapping group arms. Preserve the subject and selected arm through suspension. List missing variants without adding wildcards.
-- [ ] Convert legacy expression patterns to a saved subject and ordered equality conditions with a final wildcard. Re-run the suspending subject-pattern case in DurableContinuationTest. Check the subject runs once and the skipped condition has no effects.
-- [ ] Test a decision returned by an effectful expression, then suspend inside the arm. Restore the whole value and extracted field without repeating the subject. Repeat with the typed action and Failure arm at 037.
-- [ ] Run `./gradlew conformanceJvm` and the new focused tests. Run conformanceNative with the rest of the batch in 025.
-- [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+- [x] Start from [control/match](../../../conformance/control/match/program.re). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
+- [x] Count every reachable variant once after alias expansion, including overlapping group arms. Preserve the subject and selected arm through suspension. List missing variants without adding wildcards.
+- [x] Convert legacy expression patterns to a saved subject and ordered equality conditions with a final wildcard. Re-run the suspending subject-pattern case in DurableContinuationTest. Check the subject runs once and the skipped condition has no effects.
+- [x] Test a decision returned by an effectful expression, then suspend inside the arm. Restore the whole value and extracted field without repeating the subject. The typed action and Failure arm remain future work for 037.
+- [x] Run `./gradlew conformanceJvm` and the new focused tests. Native execution is tracked separately in the [025 plan](../025-transfer-boundary/plan.md).
+- [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
 
 ## Integration cases
 

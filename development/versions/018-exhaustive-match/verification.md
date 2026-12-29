@@ -90,3 +90,22 @@ both negative family guards returned 5, the split union of product elements
 covered the family and returned true, and the unreachable write left the
 reviewer field readable with value "ok". The negative controls preserve
 errors for partial coverage and invalidate facts after reachable writes.
+
+## 2026-12-29 · Full verification
+
+Reviewed revision `8ae3268e988cc6951058bebe62956546942647b2`, macOS arm64,
+JDK 21, GraalVM 25 on PATH. The preceding 932-input digest matched before and
+after verification. The closing commit changes development records only.
+
+- `./gradlew --continue verifyAll` passed in 8m44s. Gradle executed 36 tasks
+  and reused 57. Both unpacked and installed VS Code hosts exited 0.
+  IntelliJ packaging, TextMate, examples and Writerside passed. Gradle skipped
+  the conditional Kotlin configuration check and searchable-options tasks.
+- The six build/test-results/test suites reported 1,889 core, 526 runner,
+  18 compiler, 57 LSP, 22 IntelliJ and 112 documentation tests. No JUnit
+  failures or skips. All 191 JVM conformance cases, 13 adapter checks, 43 Python
+  unit tests, both structure audits and 22 audit and workflow tests passed.
+- Native qualification remains scheduled for 025 by maintainer request.
+  No native run, release, migration or automatic hosted CI was attempted.
+  Ambiguous payload tests remain restricted as documented in the syntax reference.
+  Typed action integration follows in 037 and object controls in 021.
