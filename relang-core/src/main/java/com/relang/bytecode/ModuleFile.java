@@ -162,6 +162,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             }
             out.writeInt(requirements.literals().size());
             for (var literal : requirements.literals()) {
+                out.writeUTF(literal.file());
                 out.writeInt(literal.offset());
                 out.writeInt(literal.bytes());
                 out.writeInt(literal.bits());
@@ -237,7 +238,13 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
         }
         var literals = new ArrayList<NumericRequirements.Literal>();
         for (int i = readCount(in); i > 0; i--) {
-            literals.add(new NumericRequirements.Literal(in.readInt(), in.readInt(), in.readInt()));
+            var file = in.readUTF();
+            var offset = in.readInt();
+            var source = files.get(contract == null ? sourceName : file);
+            if ((contract == null && !file.isEmpty()) || source == null || offset < 0 || offset >= source.getLength()) {
+                throw new IOException("Invalid numeric literal location");
+            }
+            literals.add(new NumericRequirements.Literal(file, offset, in.readInt(), in.readInt()));
         }
         if (in.available() != 0) throw new IOException("Trailing data");
         try {

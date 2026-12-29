@@ -89,8 +89,10 @@ Examples:
 ## Compiling a step program
 
 Use `relangc --step conformance/events/queued/program.re -o ./orders-step`
-to embed a compiled step module. Invoke `./orders-step --step request.pb > response.pb`
-for each event. The [binary protocol](../relang-docs/topics/reference-cli.md#one-event-per-process)
+to embed a compiled step module. Invoke `./orders-step --step request.rls2 > response.rls2`
+for each event. Frame both protobuf messages with ASCII `RLS2` and a four-byte
+big-endian payload length. Include the integer profile and live control projection
+required by [ABI 2](../relang-native/README.md#shared-library). The [binary protocol](../relang-docs/topics/reference-cli.md#one-event-per-process)
 returns a complete transition with exit code 0, including on suspension.
 Worker state options apply only to ordinary builds.
 

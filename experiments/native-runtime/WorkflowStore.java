@@ -500,7 +500,8 @@ final class WorkflowStore {
                     && journal.getArchivedOperationIdsCount() == journal.getArchivedCount());
             for (var diagnostic : diagnostics) {
                 int index = result.size();
-                var block = resource(diagnostic, archived ? index : index + journal.getArchivedCount(), reply);
+                var block = resource(diagnostic, archived ? index : index + journal.getArchivedCount(),
+                        diagnostic.getLocation().equals("host") ? null : reply);
                 if (archived) {
                     var operation = journal.getArchivedOperationIds(index);
                     var delivery = journal.getArchivedDeliveryIds(index);

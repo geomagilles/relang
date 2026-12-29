@@ -81,6 +81,25 @@ final class ManagedManifest {
         return result;
     }
 
+    /** The live graph no longer contains withdrawn attempts. Their original
+     * bodies must be available before History checks the imported ledger. */
+    void copyWithdrawnAttemptsFrom(ManagedManifest source, JsonObject manifest) throws IOException {
+        var ledger = manifest.getAsJsonArray("ledger");
+        var withdrawn = new java.util.HashSet<String>();
+        for (var item : ledger) {
+            var entry = item.getAsJsonObject();
+            if (entry.get("kind").getAsString().equals("withdrawn")) withdrawn.add(entry.get("attemptId").getAsString());
+        }
+        if (withdrawn.isEmpty()) return;
+        for (var item : ledger) {
+            var entry = item.getAsJsonObject();
+            if (!entry.get("kind").getAsString().equals("attempt")
+                    || !withdrawn.contains(entry.get("attemptId").getAsString())) continue;
+            var body = entry.getAsJsonObject("body");
+            ref(source.read(body.get("sha256").getAsString(), body.get("size").getAsLong()));
+        }
+    }
+
     Inbox publish(Inbox inbox, JsonObject manifest) throws IOException {
         var pointer = ref(manifest.toString().getBytes(UTF_8));
         try (var folder = FileChannel.open(directory, READ)) { folder.force(true); }
@@ -296,7 +315,7 @@ final class ManagedManifest {
     }
 
     JsonObject project(Inbox inbox, ResumableState state, byte[] checkpoint, IntegerProfile profile, long generation,
-                       JsonObject resource, JsonArray archived, byte[] priorCheckpoint, JsonObject prior) throws IOException {
+                       JsonArray resources, JsonArray archived, byte[] priorCheckpoint, JsonObject prior) throws IOException {
         var previous = inbox.getPrevious();
         if (state != null && !verify) {
             var data = SnapshotCodec.canonical(state.toProto().toBuilder().clearChecksum().build());
@@ -322,7 +341,7 @@ final class ManagedManifest {
             }
         }
         var blockers = new JsonArray();
-        if (resource != null && !resource.get("deliveryId").isJsonNull()) blockers.add(resource);
+        blockers.addAll(resources);
         var retained = ManagedInbox.receipts(previous);
         Input start = null;
         for (var entry : previous.getConsumedList()) {
@@ -377,15 +396,6 @@ final class ManagedManifest {
         for (var input : previous.getRetainedList()) {
             var event = JournalCodec.envelope(input.getEnvelope());
             events.add(input(input, history.ordinal(event), history.through(event), "pending"));
-            if (resource != null && event.event() instanceof Confirmed receipt) {
-                var diagnostic = IntegerLimits.diagnostic("snapshot", profile.getSnapshotBytes(), "checkpoint", "suspend");
-                try {
-                    IntegerLimits.checkValue(receipt.value(), profile, "reply", "retain");
-                } catch (IntegerLimits.Breach breach) {
-                    diagnostic = breach.diagnostic();
-                }
-                blockers.add(blocker("ResourceLimit", receipt.operationId(), input.getSourceId(), diagnostic));
-            }
         }
         if (state != null && state.closed()) {
             for (var handle : state.getAwaitableTable().getAll().values()) {
@@ -409,10 +419,8 @@ final class ManagedManifest {
         if (state != null) {
             for (var reason : state.header().getHostBlockersList()) {
                 if (reason.equals("ResourceLimit")) {
-                    if (resource == null || resource.get("deliveryId").isJsonNull()) {
-                        blockers.add(blocker(reason, null, null, IntegerLimits.diagnostic(
-                                "snapshot", profile.getSnapshotBytes(), null, "suspend")));
-                    }
+                    blockers.add(blocker(reason, null, null, IntegerLimits.diagnostic(
+                            "snapshot", profile.getSnapshotBytes(), null, "suspend")));
                 } else blockers.add(blocker(reason, null, null, null));
             }
         }
@@ -461,24 +469,30 @@ final class ManagedManifest {
         }).toList();
     }
 
-    static JsonObject resource(JsonObject manifest, IntegerProfile profile) {
+    static long bound(IntegerProfile profile, String kind) {
+        return switch (kind) {
+            case "bits" -> profile.getMagnitudeBits();
+            case "input" -> profile.getNumericInputBytes();
+            case "snapshot" -> profile.getSnapshotBytes();
+            default -> throw new SnapshotException(null, "Invalid limit kind");
+        };
+    }
+
+    /** Input-specific blockers are independent of the host's manual suspension. */
+    static JsonArray resources(JsonObject manifest, IntegerProfile profile) {
+        var resources = new JsonArray();
         for (var item : manifest.getAsJsonArray("blockers")) {
             var block = item.getAsJsonObject();
-            if (!block.get("reason").getAsString().equals("ResourceLimit")) continue;
+            if (!block.get("reason").getAsString().equals("ResourceLimit") || block.get("deliveryId").isJsonNull()) continue;
             var diagnostic = block.getAsJsonObject("diagnostic");
             String kind = diagnostic.get("kind").getAsString();
-            long bound = switch (kind) {
-                case "bits" -> profile.getMagnitudeBits();
-                case "input" -> profile.getNumericInputBytes();
-                case "snapshot" -> profile.getSnapshotBytes();
-                default -> throw new SnapshotException(null, "Invalid limit kind");
-            };
+            long bound = bound(profile, kind);
             var disposition = diagnostic.get("disposition").getAsString();
             require(disposition.equals("suspend") || disposition.equals("retain"));
-            return blocker("ResourceLimit", nullable(block, "operationId"), nullable(block, "deliveryId"),
-                    IntegerLimits.diagnostic(kind, bound, nullable(diagnostic, "location"), disposition));
+            resources.add(blocker("ResourceLimit", nullable(block, "operationId"), nullable(block, "deliveryId"),
+                    IntegerLimits.diagnostic(kind, bound, nullable(diagnostic, "location"), disposition)));
         }
-        return null;
+        return resources;
     }
 
     private static String nullable(JsonObject item, String name) {

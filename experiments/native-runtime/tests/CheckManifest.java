@@ -70,6 +70,12 @@ final class CheckManifest {
     private void setup(WorkflowRunner host, Path library) throws Throwable {
         host.setDefaultRuntime(library);
         host.setDefaultProfile(bits(64));
+        var limited = bits(64).toBuilder().setSnapshotBytes(65536).build();
+        host.setDefaultProfile(limited);
+        host.create("host-limit", script("host-limit", "42;"), 1, java.util.List.of(), java.util.List.of("ResourceLimit"));
+        host.migrate("host-limit", bits(64));
+        check(host.describe("host-limit").reasons().isEmpty(), "Host limit still active");
+        check(host.describe("host-limit").archived().size() == 1, "Missing archived host limit");
         var panic = host.start(PANIC, script(PANIC, """
                 let first = dispatch("echo", 0);
                 let later = dispatch("echo", 7);

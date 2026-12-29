@@ -12,6 +12,8 @@ import com.oracle.truffle.api.source.SourceSection;
 import com.relang.bytecode.BytecodeProgram;
 import com.relang.diagnostics.CliDiagnosticRenderer;
 import com.relang.diagnostics.InlineDiagnosticRenderer;
+import com.relang.nodes.IntegerLimits;
+import com.relang.nodes.NumericRequirements;
 import com.relang.nodes.ReLangMetaType;
 import com.relang.parser.ReLangDiagnosticTruffleException;
 import com.relang.parser.ReLangSyntaxException;
@@ -60,13 +62,17 @@ public final class ReLang extends TruffleLanguage<ReLangContext> {
             var launch = "relang-entry".equals(source.getURI().getScheme())
                     ? ModuleLaunch.decode(source.getCharacters().toString()) : null;
             var checked = launch == null ? ReLangTypeChecker.parseAndCheck(source) : launch.checked();
+            var requirements = NumericRequirements.check(checked,
+                    launch == null ? null : launch.bundle(), IntegerLimits.current());
             if (launch != null && !checked.warnings().isEmpty()) {
                 ModuleLaunch.printWarnings(launch.bundle(), checked, ReLangContext.get(null).getEnv().err());
             } else if (!checked.warnings().isEmpty()) {
                 CliDiagnosticRenderer.printWarnings(checked, ReLangContext.get(null).getEnv().err());
             }
-            return launch == null ? BytecodeProgram.compile(this, checked)
-                    : BytecodeProgram.compile(this, launch, source.getCharacters().toString());
+            return launch == null ? BytecodeProgram.compile(this, checked, requirements)
+                    : BytecodeProgram.compile(this, launch, source.getCharacters().toString(), requirements);
+        } catch (IntegerLimits.Breach breach) {
+            throw new ReLangDiagnosticTruffleException(breach.getMessage(), null);
         } catch (ReLangSyntaxException e) {
             if (LspDiagnosticsHelper.isLspRequest()) throw toTruffleSyntaxError(request, e);
             throw e;

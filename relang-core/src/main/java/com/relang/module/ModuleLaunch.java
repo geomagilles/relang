@@ -29,7 +29,8 @@ import java.util.regex.Pattern;
 public final class ModuleLaunch {
     private ModuleLaunch() {}
 
-    public record Prepared(ModuleBundle bundle, CheckedSource checked, String function, List<Object> arguments) {}
+    public record Prepared(ModuleBundle bundle, CheckedSource checked, String function,
+                           List<Object> arguments, String argumentsJson) {}
 
     public static String name(Path root, Path file) {
         var base = root.toAbsolutePath().normalize();
@@ -111,7 +112,7 @@ public final class ModuleLaunch {
         var linked = ModuleLinker.link(bundle.module(), bundle.sources(), List.of());
         var contract = EntryContract.select(linked, bundle.module(), fields[0]);
         var json = new String(Base64.getUrlDecoder().decode(fields[1]), StandardCharsets.UTF_8);
-        return new Prepared(bundle, linked.checked(), contract.function(), contract.bind(arguments(json)));
+        return new Prepared(bundle, linked.checked(), contract.function(), contract.bind(arguments(json)), json);
     }
 
     public static List<Object> arguments(String json) {

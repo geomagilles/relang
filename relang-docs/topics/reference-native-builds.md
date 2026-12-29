@@ -39,12 +39,12 @@ Both forms can use [worker snapshots](reference-state-format.md).
 
 Use `relangc --step` to embed the checked step module. The resulting executable
 requires [a binary event request](reference-cli.md#one-event-per-process) on
-each invocation. With a start request in `request.pb`, run the following
+each invocation. With a start request in `request.rls2`, run the following
 commands from the repository root.
 
 ```bash
 relangc --step conformance/events/queued/program.re -o ./orders-step
-./orders-step --step request.pb > response.pb
+./orders-step --step request.rls2 > response.rls2
 ```
 
 The program emits one binary response and exits. A new process can handle
@@ -63,7 +63,8 @@ a named function in a single file. For a module with imports, call
 `ModuleBundle.load(root, file, Map.of())` and pass the result to
 `StepProgram.compileModule(bundle, entry)`. Use the same compiler build as the library.
 Load the bytecode once per isolate with `relang_load`, then call `relang_step`
-with a serialized `StepRequest` for each transition.
+with an [RLS2-framed request](reference-cli.md#one-event-per-process) for each transition.
+Supply the integer profile and live control projection. Read the framed response before the next call.
 
 If the compiler identity differs, `relang_load` returns −1 and `relang_last_error`
 reports `IncompatibleCode: compiled build changed`. Even a core fix can change
@@ -75,12 +76,11 @@ library and compiled module together.
 | --- | --- |
 | Start | Assign a unique execution ID, supply the clock and pass positional `LocalValue` arguments |
 | Completion | Supply the latest state and one result or failure with its operation ID |
-| Resume | Run a ready start. A pending wait, host blocker or closed owner stays unchanged. |
-| Cancel | Close an active execution and persist pending cancellation requests together. |
-| Set blockers | Replace host blockers without entering workflow code. Clearing a resource limit requires profile migration, unavailable in this step host. |
+| Resume | Run a ready start or continuation. |
+| Tick | Supply the event time to settle due deadlines. |
 
-Set `defer_start` to persist a checked start before executing it. Initial
-`blockers` can include `InvalidPolicy` and `ResourceLimit`.
+Set `defer_start` to persist a checked start before executing it. The host commits
+cancellation and blockers separately. Direct step requests carrying either are rejected.
 
 A single response can contain multiple commands. Persist them with the new state before
 running effects. Use operation IDs as idempotency keys and serialize updates to each

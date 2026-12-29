@@ -13,6 +13,8 @@ import com.relang.module.ModuleLaunch;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.FrameState;
 import com.relang.nodes.GuestPanic;
+import com.relang.nodes.IntegerLimits;
+import com.relang.nodes.NumericRequirements;
 import com.relang.nodes.ReLangBytes;
 import com.relang.nodes.ReLangDuration;
 import com.relang.nodes.ReLangFailure;
@@ -23,6 +25,7 @@ import com.relang.nodes.ResumableState;
 import com.relang.nodes.RuntimeDiagnostics;
 import com.relang.nodes.SuspendedResult;
 import com.relang.parser.CheckedSource;
+import com.relang.parser.ReLangDiagnosticTruffleException;
 
 import java.util.ArrayDeque;
 import java.util.HashMap;
@@ -63,17 +66,21 @@ public final class BytecodeProgram {
         this.handles = actions.handles;
     }
 
-    public static RootCallTarget compile(ReLang language, CheckedSource checked) {
-        return compile(language, BytecodeLowering.lower(checked), BytecodePlan.ENTRY, List.of(), checked.source().getCharacters().toString());
+    public static RootCallTarget compile(ReLang language, CheckedSource checked, NumericRequirements requirements) {
+        return compile(language, BytecodeLowering.lower(checked), BytecodePlan.ENTRY, List.of(), null,
+                checked.source().getCharacters().toString(), requirements);
     }
 
-    public static RootCallTarget compile(ReLang language, ModuleLaunch.Prepared launch, String source) {
+    public static RootCallTarget compile(ReLang language, ModuleLaunch.Prepared launch, String source,
+                                         NumericRequirements requirements) {
         return compile(language, BytecodeLowering.lower(launch.checked(), launch.bundle()),
-                launch.function(), launch.arguments(), source);
+                launch.function(), launch.arguments(), launch.argumentsJson(), source, requirements);
     }
 
     private static RootCallTarget compile(ReLang language, BytecodePlan plan, String entry,
-                                          List<Object> arguments, String source) {
+                                          List<Object> arguments, String argumentsJson, String source,
+                                          NumericRequirements requirements) {
+        var admitted = IntegerLimits.current();
         var program = BytecodeCompiler.compile(language, plan);
         var sourceHash = ResumableState.computeSourceHash(source);
         return new RootNode(language) {
@@ -90,6 +97,16 @@ public final class BytecodeProgram {
             @TruffleBoundary
             private Object drive() {
                 var context = ReLangContext.get(this);
+                // Context.eval can reuse a parsed Source under a different host profile.
+                if (!admitted.equals(IntegerLimits.current())) {
+                    try {
+                        // Recheck the original spelling, which bound values no longer preserve.
+                        if (argumentsJson != null) ModuleLaunch.arguments(argumentsJson);
+                        requirements.validate(IntegerLimits.current());
+                    } catch (IntegerLimits.Breach breach) {
+                        throw new ReLangDiagnosticTruffleException(breach.getMessage(), null);
+                    }
+                }
                 var state = context.getResumptionState();
                 context.begin(state);
                 var run = new BytecodeProgram(program, sourceHash, context.getAwaitableTable());
@@ -99,9 +116,9 @@ public final class BytecodeProgram {
                 Object result;
                 try {
                     result = state == null ? run.start(arguments) : run.resume(state, arguments);
-                } catch (com.relang.nodes.IntegerLimits.Breach breach) {
+                } catch (IntegerLimits.Breach breach) {
                     context.breach(breach);
-                    throw breach;
+                    throw new ReLangDiagnosticTruffleException(breach.getMessage(), null);
                 } catch (GuestPanic panic) {
                     context.panic(BytecodePlan.ENTRY.equals(entry) ? panic.forScript() : panic);
                     throw panic;

@@ -172,6 +172,72 @@ class CheckpointJournalTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void repeatedCopyRejectsAChangedManifestAtTheSameRevision(String format) throws Exception {
+        var path = directory.resolve("source");
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
+        var source = new CheckpointStore(path, format, ignored -> {}, profile);
+        var script = "await request(\"echo\", 7, 1, 5s);";
+        var host = worker(source, script);
+        var waiting = host.run(null);
+        var id = waiting.state().getAwaitedHandleId();
+        var sent = host.beginPoll(waiting, id);
+        var attempt = sent.state().getAwaitableTable().get(id).operation().attempts().getFirst().id();
+        var interrupted = new CheckpointStore(path, format, phase -> {
+            if (phase.equals("after-admit")) throw new Interrupted();
+        }, profile);
+        assertThrows(Interrupted.class, () -> worker(interrupted, script).confirm(id, attempt, 32L, "ok"));
+
+        var destination = new CheckpointStore(directory.resolve("copy"), format, ignored -> {}, profile);
+        source.copyTo(sent.revision(), destination);
+        var initial = destination.manifest();
+        assertTrue(initial.getAsJsonArray("blockers").isEmpty());
+        source.copyTo(sent.revision(), destination);
+        assertEquals(initial, destination.manifest());
+
+        assertThrows(IntegerLimits.Breach.class, () -> host.run(host.load()));
+        assertEquals(sent.revision(), source.read().revision());
+        assertEquals(initial.get("inputs"), source.manifest().get("inputs"));
+        assertNotEquals(initial.get("generation"), source.manifest().get("generation"));
+        assertEquals(1, source.manifest().getAsJsonArray("blockers").size());
+        assertThrows(SnapshotException.class, () -> source.copyTo(sent.revision(), destination));
+        assertEquals(initial, destination.manifest());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void copyPreservesWithdrawnAttemptHistoryWithoutTheSourceStore(String format) throws Exception {
+        var source = new CheckpointStore(directory.resolve("source"), format);
+        var script = "await request(\"echo\", 7, 1, 5s);";
+        var host = worker(source, script);
+        var waiting = host.run(null);
+        var id = waiting.state().getAwaitedHandleId();
+        var intent = host.beginPoll(waiting, id);
+        var attempt = intent.state().getAwaitableTable().get(id).operation().attempts().getFirst().id();
+        var withdrawn = host.submit(intent, new Withdrawn(id, attempt));
+        assertTrue(withdrawn.state().getAwaitableTable().get(id).operation().attempts().isEmpty());
+        var manifest = source.manifest();
+        var ledger = manifest.getAsJsonArray("ledger");
+        assertEquals("attempt", ledger.get(0).getAsJsonObject().get("kind").getAsString());
+        assertEquals("withdrawn", ledger.get(1).getAsJsonObject().get("kind").getAsString());
+        var key = source.commandKey(withdrawn.revision(), id);
+
+        var path = directory.resolve("copy");
+        source.copyTo(withdrawn.revision(), new CheckpointStore(path, format));
+        Files.move(directory.resolve("source.blobs"), directory.resolve("unmounted"));
+        var destination = new CheckpointStore(path, format);
+        assertEquals(manifest, destination.manifest());
+        assertEquals(withdrawn.revision(), destination.read().revision());
+        var done = worker(destination, script).dispatch(id, request -> {
+            assertEquals(key, request.commandKey());
+            assertNotEquals(attempt, request.attemptId());
+            return request.argument();
+        });
+        assertEquals(7L, done.state().terminalResult());
+        var updated = destination.manifest().getAsJsonArray("ledger");
+        assertEquals(ledger.get(0), updated.get(0));
+        assertEquals(ledger.get(1), updated.get(1));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void copyKeepsTheNamespaceAndPartialPublicationUnderTheOriginalKeys(String format) throws Exception {
         var source = new CheckpointStore(directory.resolve("source"), format);
         var host = worker(source, "request(\"first\", 1, 1, 5s); await request(\"second\", 2, 1, 5s); 3;");

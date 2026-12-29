@@ -61,6 +61,44 @@ class StepWireTest {
     }
 
     @Test
+    void refusesExecutionIdentityThatCannotCloseBeforeAdmission() throws IOException {
+        var program = program("1 / 0;");
+        // Either spelling occupies eight MiB in UTF-8 before deriving the unpadded panic ID.
+        for (var id : java.util.List.of("x".repeat(8 * 1024 * 1024), "é".repeat(4 * 1024 * 1024))) {
+            var start = StepRequest.newBuilder().setStart(id);
+            assertEquals(StepException.Kind.TOO_LARGE,
+                    assertThrows(StepException.class, () -> send(program, start.setValidateOnly(true))).kind());
+            assertEquals(StepException.Kind.TOO_LARGE, assertThrows(StepException.class,
+                    () -> send(program, start.clearValidateOnly().setDeferStart(true))).kind());
+        }
+    }
+
+    @Test
+    void deferredPanicReopensForLargeExecutionIdentity() throws IOException {
+        var program = program("1 / 0;");
+        var start = StepRequest.newBuilder().setStart("x".repeat(6 * 1024 * 1024))
+                .setIntegerProfile(IntegerLimits.defaults().toBuilder().setSnapshotBytes(7 * 1024 * 1024))
+                .setDeferStart(true);
+        var saved = send(program, start).getState();
+        assertTrue(saved.hasStart());
+        var terminal = send(program, StepRequest.newBuilder().setState(saved).setResume(Continue.getDefaultInstance()));
+        assertTrue(terminal.hasTerminalPanic());
+        var closed = StepProgram.closePanic(saved, terminal);
+        program.validate(closed.toByteArray());
+    }
+
+    @Test
+    void refusesNewWorkThatWouldCrowdOutPanicAndCancellation() throws IOException {
+        var program = program("dispatch(\"other\", self.id); await dispatch(\"gate\", 1); 1 / 0;");
+        // The workflow and two copies of the argument fit S. Pending evidence and panic do not.
+        var request = StepRequest.newBuilder().setStart("x".repeat(5 * 1024 * 1024));
+        var response = send(program, request);
+        assertEquals("snapshot", response.getResourceLimit().getKind());
+        assertFalse(response.hasState());
+        assertEquals(0, response.getCommandsCount());
+    }
+
+    @Test
     void terminalControlPreservesVerifiedSettlementsWhenPanicDoesNotFit() throws IOException {
         var program = program("dispatch(\"other\", 1); await dispatch(\"pay\", 2); dispatch(\"discard\", 3); 1 / 0;");
         var start = StepRequest.newBuilder().setStart("x".repeat(4096))

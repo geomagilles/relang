@@ -79,3 +79,11 @@ before every checkpoint replacement. A matching predecessor discards the prepara
 finalizes the ledger. Any other pair fails closed. Journal-only changes such as an acknowledgment use one
 atomic replacement. History is retained for the lifetime of the execution. Storage and rewrite cost grow
 with the history. No legacy upgrade or distributed writer lease is provided.
+
+## Storage limits
+
+The local store retains old manifests and immutable blobs. Each manifest includes
+the ledger history. Disk use can grow quadratically with the number of commits.
+Monitor free space and preserve the complete store while readers or copies may
+still reference earlier revisions. [060](../development/versions/060-v01-readiness/plan.md)
+owns storage qualification and safe reclamation across readers, interrupted copies and restarts.

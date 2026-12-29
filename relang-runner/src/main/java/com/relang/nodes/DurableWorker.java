@@ -70,7 +70,7 @@ public final class DurableWorker {
         if (bindings.isBlank()) throw new IllegalArgumentException("Binding version required");
         // Preserve the exact validated launch envelope used by the CLI and compiled hosts.
         var launch = IntegerLimits.evaluate(store.profile(), () -> ModuleLaunch.prepare(bundle, entry, argsJson));
-        NumericRequirements.check(ModuleLaunch.validate(bundle, entry), store.profile());
+        NumericRequirements.check(ModuleLaunch.validate(bundle, entry), bundle, store.profile());
         var build = build(launch, bindings);
         var pending = store.pending(null, build);
         var execution = pending == null ? UUID.randomUUID().toString() : pending.input().executionId();
@@ -236,7 +236,7 @@ public final class DurableWorker {
             // and each decimal digit contributes at most four magnitude bits.
             if ("relang-entry".equals(source.getURI().getScheme())) {
                 var decoded = IntegerLimits.evaluate(store.profile(), () -> ModuleLaunch.decode(source.getCharacters().toString()));
-                NumericRequirements.check(decoded.checked(), store.profile());
+                NumericRequirements.check(decoded.checked(), decoded.bundle(), store.profile());
             } else if (source.getLength() > store.profile().getNumericInputBytes()
                     || 4L * source.getLength() > store.profile().getMagnitudeBits()) {
                 var script = com.oracle.truffle.api.source.Source.newBuilder("relang", source.getCharacters(), "module.re").build();

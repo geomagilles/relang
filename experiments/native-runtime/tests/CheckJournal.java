@@ -278,6 +278,31 @@ final class CheckJournal {
         }
     }
 
+    private static void rejectOversize(WorkflowRunner host, Completion reply, boolean queued) throws Throwable {
+        var state = host.read(ID).response().getState();
+        var value = reply.getValue().toBuilder().setStringValue("x".repeat(1024));
+        var control = com.relang.proto.StepProtos.Control.newBuilder()
+                .setGeneration(1).setRevision(Long.MAX_VALUE).setLifecycle("Running");
+        state.getOperationsList().stream().filter(op -> op.getCancellationRequested())
+                .map(op -> op.getCommand().getOperationId()).sorted().forEach(control::addCanceledOperationIds);
+        var request = com.relang.proto.StepProtos.StepRequest.newBuilder().setState(state)
+                .setCompletion(reply.toBuilder().setValue(value)).setNowMillis(18);
+        if (queued) request.setControl(control).setIntegerProfile(state.getIntegerProfile());
+        // Growing the string adds two bytes each to three nested lengths. Leave one byte free.
+        int length = com.relang.bytecode.StepProgram.MAX_REQUEST_BYTES - request.build().getSerializedSize()
+                + 1024 - 6 - 1 - (queued ? 8 : 0);
+        var huge = reply.toBuilder().setValue(value.setStringValue("x".repeat(length))).build();
+        var framed = request.setCompletion(huge).build().getSerializedSize() + (queued ? 8 : 0);
+        check(framed <= com.relang.bytecode.StepProgram.MAX_REQUEST_BYTES, framed);
+        try {
+            host.enqueue(ID, huge, 18);
+            throw new AssertionError("Accepted a reply that cannot fit the framed request");
+        } catch (IllegalArgumentException expected) {
+            check(expected.getMessage().contains("Oversized queued completion"), expected);
+        }
+        check(host.hasQueuedReply(ID) == queued, "Oversized reply changed the inbox");
+    }
+
     private static void retry(Path root, String library) throws Throwable {
         Files.createDirectories(root);
         var source = Files.writeString(root.resolve("remote.re"),
@@ -288,7 +313,7 @@ final class CheckJournal {
         var wrong = a.toBuilder().setValue(a.getValue().toBuilder().setStringValue("wrong")).build();
         try (var host = new WorkflowRunner(root)) {
             host.enqueue(ID, wrong, 10);
-            host.enqueue(ID, b, 11);
+            check(host.publish(ID, b.getOperationId(), command -> {}), b);
             try {
                 host.processNext(ID);
                 throw new AssertionError("Accepted mistyped reply");
@@ -307,6 +332,16 @@ final class CheckJournal {
             check(host.describe(ID).reasons().contains("PROGRAM_FAILED"), "Lost quarantine across restart");
             check(host.processNext(ID).response().equals(first), "Retried the quarantined input");
             check(host.cancel(ID, 17).response().getState().hasCanceled(), "Cancellation must remain possible");
+            rejectOversize(host, b, true);
+            host.processNext(ID);
+            check(!host.hasQueuedReply(ID), "Faulting input still blocks the inbox");
+        }
+        try (var host = new WorkflowRunner(root)) {
+            rejectOversize(host, b, false);
+            var settled = host.complete(ID, b, 18).response().getState();
+            check(settled.hasCanceled() && !host.hasQueuedReply(ID), settled);
+            check(!settled.getOperations(1).getReplyDigest().isEmpty(), settled);
+            check(host.describe(ID).reasons().contains("PROGRAM_FAILED"), "Lost fault audit record");
         }
     }
 

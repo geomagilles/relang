@@ -33,7 +33,7 @@ class Control:
                 raise ValueError("Expected positive control generation and revision")
         for ids in (self.blocker_ids, self.canceled_operation_ids):
             checked = {values._text(item, name=True) for item in ids}
-            if tuple(sorted(checked)) != ids:
+            if tuple(sorted(checked, key=lambda s: s.encode("utf-16-be"))) != ids:
                 raise ValueError("Expected sorted unique control IDs")
         return step.Control(generation=self.generation, revision=self.revision, lifecycle=self.lifecycle,
                             blocker_ids=self.blocker_ids, canceled_operation_ids=self.canceled_operation_ids,
@@ -217,11 +217,9 @@ def _saved_state(state: bytes, profile: IntegerProfile) -> step.StepState:
 def _event(state: bytes, now_millis: int, profile: IntegerProfile, control: Optional[Control]) -> step.StepRequest:
     saved = _saved_state(state, profile)
     if control is None:
-        lifecycle = {"panic": "Panicked", "canceled": "Canceled", "result": "Completed"}.get(
-            saved.WhichOneof("position"), "Running")
-        if saved.result.WhichOneof("value") in ("failure", "failure_message"):
-            lifecycle = "Failed"
-        control = Control(lifecycle=lifecycle)
+        # The request authorizes event processing. The saved position fences guest re-entry.
+        canceled = (op.command.operation_id for op in saved.operations if op.cancellation_requested)
+        control = Control(canceled_operation_ids=tuple(sorted(canceled, key=lambda s: s.encode("utf-16-be"))))
     return step.StepRequest(state=saved, now_millis=values._int64(now_millis), control=control._proto())
 
 

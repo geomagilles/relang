@@ -29,6 +29,7 @@ import com.relang.parser.ReLangTypeChecker.ParamSignature;
 import com.relang.proto.ResumableStateProtos.IntegerProfile;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.ResumableStateProtos.OperationProto;
+import com.relang.proto.ResumableStateProtos.PanicRecord;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import com.relang.proto.StepProtos.ActionTimeout;
 import com.relang.proto.StepProtos.PolicyError;
@@ -68,9 +69,15 @@ public final class StepProgram {
     private static final List<String> HOST_BLOCKERS = List.of("ResourceLimit", "InvalidPolicy");
 
     private final ModuleFile module;
+    private final int panicLocationBytes;
 
     private StepProgram(ModuleFile module) {
         this.module = module;
+        // Largest RFC 010 code and offsets, including the longest encoded module identity.
+        panicLocationBytes = module.sources().keySet().stream().mapToInt(path -> PanicRecord.newBuilder()
+                .setCode("INTEGER_ZERO_DIVISOR").setModule(path)
+                .setStartUtf16(Integer.MAX_VALUE).setEndUtf16(Integer.MAX_VALUE).build().getSerializedSize())
+                .max().orElseThrow();
     }
 
     /** Compile on the JVM once. The same bytes load in Java and Native Image. */
@@ -124,7 +131,7 @@ public final class StepProgram {
         if (bundle == null) files.put("module.re", source);
         else bundle.sources().forEach((name, text) -> files.put(ModuleBundle.path(name), text));
         return ModuleFile.encode(files, BytecodeCompiler.compile(null, plan), contract,
-                com.relang.nodes.NumericRequirements.of(checked));
+                com.relang.nodes.NumericRequirements.of(checked, bundle));
     }
 
     /** Load trusted compiler output once per deployment or after eviction. */
@@ -289,7 +296,7 @@ public final class StepProgram {
         return settlements.isEmpty() ? result : result.toBuilder().addAllSettledActions(settlements).build();
     }
 
-    private static StepResponse evaluate(Prepared restored, StepState.Builder next) {
+    private StepResponse evaluate(Prepared restored, StepState.Builder next) {
         var state = restored.state();
         var run = restored.run();
         var handles = state.getAwaitableTable();
@@ -532,7 +539,7 @@ public final class StepProgram {
         }
     }
 
-    private static int reservedStateSize(StepState state) {
+    private int reservedStateSize(StepState state) {
         int size = state.getSerializedSize();
         // Any live position must still be able to record both blockers. Cancellation drops the
         // checkpoint, freeing more than each pending operation's flag in its required live handle.
@@ -542,11 +549,27 @@ public final class StepProgram {
                     size += CodedOutputStream.computeStringSize(StepState.BLOCKERS_FIELD_NUMBER, blocker);
                 }
             }
+            // The control record is outside S, but the host must still reopen the combined
+            // terminal state. Include "p1." and unpadded base64url without allocating the ID.
+            int idBytes = 3 + (4 * state.getExecutionIdBytes().size() + 2) / 3;
+            int recordBytes = panicLocationBytes + fieldSize(PanicRecord.PANIC_ID_FIELD_NUMBER, idBytes);
+            int panicBytes = fieldSize(StepState.PANIC_FIELD_NUMBER, recordBytes);
+            if (size + panicBytes > MAX_STATE_BYTES) {
+                // Frames and start arguments disappear on panic. A later settlement can only
+                // shrink this projection after the host ledger fields are removed on restore.
+                var terminal = state.toBuilder().clearPosition().clearBlockers();
+                requestCancellation(terminal);
+                size = Math.max(size, terminal.build().getSerializedSize() + panicBytes);
+            }
         }
         return size;
     }
 
-    private static void checkStoredSize(StepState state) {
+    private static int fieldSize(int field, int length) {
+        return CodedOutputStream.computeTagSize(field) + CodedOutputStream.computeUInt32SizeNoTag(length) + length;
+    }
+
+    private void checkStoredSize(StepState state) {
         int size = reservedStateSize(state);
         if (size > MAX_STATE_BYTES && isClosed(state)) {
             checkRequestSize(size);
@@ -569,14 +592,14 @@ public final class StepProgram {
         }
     }
 
-    private static StepResponse response(StepState.Builder next, Actions actions) {
+    private StepResponse response(StepState.Builder next, Actions actions) {
         next.setNextOperation(actions.handles.nextOperation()).setResolutionCount(actions.handles.resolutionCount());
         next.addAllOperations(actions.operations);
         if (TransitionEngine.cancelExternal(false, next.getResult())) requestCancellation(next);
         return response(next, actions.operations);
     }
 
-    private static StepResponse response(StepState.Builder next, List<StepOperation> created) {
+    private StepResponse response(StepState.Builder next, List<StepOperation> created) {
         var state = next.build();
         // Fail while the host still holds a state that it can submit again.
         var response = StepResponse.newBuilder().setState(state);

@@ -220,6 +220,17 @@ class ModuleTest(unittest.TestCase):
         with self.assertRaises(core.LibraryError):
             core._response(core._frame(step.StepResponse(resource_limit=resource)), core.IntegerProfile(), "job")
 
+    def test_panic_replay_projects_canceled_ids_in_wire_order(self):
+        profile = core.IntegerProfile()
+        saved = step.StepState(integer_profile=profile._proto())
+        saved.panic.panic_id = "p1.am9i"
+        for name in ("b", "c", "a"):
+            op = saved.operations.add(cancellation_requested=name != "c")
+            op.command.operation_id = name
+        request = core._event(saved.SerializeToString(), 0, profile, None)
+        self.assertEqual(request.control.lifecycle, "Running")
+        self.assertEqual(list(request.control.canceled_operation_ids), ["a", "b"])
+
     def test_panic_with_and_without_snapshot_retains_settlements(self):
         panic = PanicRecord(panic_id="p1.am9i", module="main.re", code="INTEGER_ZERO_DIVISOR",
                             start_utf16=0, end_utf16=1)
@@ -410,6 +421,9 @@ class NativeModuleTest(unittest.TestCase):
             done = module.complete(waiting.state, waiting.commands[0].operation_id, 1)
             self.assertEqual(done.result, 1 << 64)
             self.assertIs(type(done.result), int)
+            replay = module.complete(done.state, second.operation_id, large)
+            self.assertEqual(replay.state, done.state)
+            self.assertEqual(replay.commands, ())
 
     def test_early_reply_must_fit_the_step_envelope_on_resume(self):
         value = 7
@@ -445,6 +459,9 @@ class NativeModuleTest(unittest.TestCase):
             self.assertTrue(failed.done)
             self.assertEqual(failed.result, failure)
             module.validate(failed.state)
+            replay = module.complete(failed.state, waiting.commands[0].operation_id, failure)
+            self.assertEqual(replay.state, failed.state)
+            self.assertEqual(replay.commands, ())
             wrong = step.StepState.FromString(failed.state)
             wrong.module_id = "another-build"
             with self.assertRaises(core.NativeError) as error:

@@ -149,6 +149,7 @@ public final class WorkflowRunner implements AutoCloseable {
         program.runner().validate(program.handle(), state.toByteArray());
         var journal = Journal.newBuilder().setGeneration(1).setStartPending(true)
                 .setStartFrame(ByteString.copyFrom(StepWire.request(start))).addAllBlockers(reasons);
+        if (reasons.contains("ResourceLimit")) recordHostLimit(journal, defaultProfile);
         var admitted = save(id, pin, pin, moduleId, StepResponse.newBuilder().setState(state).build(), journal);
         if (defer || !reasons.isEmpty()) return admitted;
         return resume(id, nowMillis);
@@ -163,7 +164,15 @@ public final class WorkflowRunner implements AutoCloseable {
         return advance(id, StepRequest.newBuilder().setCompletion(completion).setNowMillis(nowMillis), true);
     }
 
+    private static void recordHostLimit(Journal.Builder journal, IntegerProfile profile) {
+        journal.addDiagnostics(IntegerLimits.diagnostic("snapshot", profile.getSnapshotBytes(), "host", "suspend"));
+    }
+
     private static void archive(Journal.Builder journal, ResourceDiagnostic diagnostic) {
+        if (diagnostic.getLocation().equals("host")) {
+            archive(journal, diagnostic, null);
+            return;
+        }
         archive(journal, diagnostic, journal.getInboxCount() == 0 ? null : journal.getInbox(0));
     }
 
@@ -279,7 +288,7 @@ public final class WorkflowRunner implements AutoCloseable {
         }
         String reason = "";
         try {
-            validateInput(previous, completion, nowMillis);
+            validateInput(admitted, completion, nowMillis);
             checkBinding(operation, completion);
         } catch (StepException invalid) {
             if (!local || !DEFAULT_BINDINGS.equals(bindings) || !operation.getCommand().getAction().equals("echo")
@@ -323,8 +332,8 @@ public final class WorkflowRunner implements AutoCloseable {
         var state = admitted.response().getState();
         var journal = admitted.saved().journal();
         var request = StepRequest.newBuilder().setCompletion(reply).setNowMillis(now).setState(state)
-                .setIntegerProfile(state.getIntegerProfile()).setControl(Control.newBuilder()
-                        .setGeneration(journal.getGeneration()).setRevision(journal.getRevision()).setLifecycle("Running"))
+                .setIntegerProfile(state.getIntegerProfile()).setControl(
+                        projection(state, journal.getGeneration(), journal.getRevision()))
                 .setValidateOnly(true).build();
         var program = admitted.program();
         return StepWire.response(program.runner().step(program.handle(), StepWire.frame(request)));
@@ -360,10 +369,36 @@ public final class WorkflowRunner implements AutoCloseable {
         }
     }
 
-    private static void validateInput(StepResponse previous, Completion completion, long nowMillis) {
-        var request = StepRequest.newBuilder().setState(previous.getState()).setCompletion(completion)
-                .setNowMillis(nowMillis).build();
-        if (request.getSerializedSize() > StepProgram.MAX_REQUEST_BYTES) {
+    private static Control projection(StepState state, long generation, long revision) {
+        var control = Control.newBuilder().setGeneration(generation).setRevision(revision).setLifecycle("Running");
+        state.getOperationsList().stream().filter(StepOperation::getCancellationRequested)
+                .map(op -> op.getCommand().getOperationId()).sorted().forEach(control::addCanceledOperationIds);
+        return control.build();
+    }
+
+    private void validateInput(Admission admitted, Completion completion, long nowMillis) {
+        var state = admitted.response().getState();
+        var journal = admitted.saved().journal();
+        // The inbox commit advances the revision before delivery. Reserve its full varint width.
+        var request = StepRequest.newBuilder().setState(state).setCompletion(completion)
+                .setIntegerProfile(state.getIntegerProfile()).setNowMillis(nowMillis)
+                .setControl(projection(state, journal.getGeneration(), Long.MAX_VALUE));
+        if (state.hasStart() || state.hasCheckpoint()) request.addAllActionTimeouts(deadlines);
+        long size = request.build().getSerializedSize() + 8L;
+        if (state.hasCanceled() || state.hasPanic() || state.hasResult()) {
+            // Earlier replies can replace tiny arguments with two 32-byte digests. Allow for
+            // both tags and lengths, order, failure, resolution count and nested varints.
+            long pending = 0;
+            for (var item : journal.getInboxList()) {
+                if (item.hasTick() && state.hasResult()) {
+                    pending = state.getOperationsList().stream().filter(op -> op.getReplyDigest().isEmpty()).count();
+                    break;
+                }
+                if (item.hasCompletion()) pending++;
+            }
+            size += 96L * pending;
+        }
+        if (size > StepProgram.MAX_REQUEST_BYTES) {
             throw new IllegalArgumentException("Oversized queued completion");
         }
         StepProgram.validateCompletion(completion);
@@ -378,7 +413,7 @@ public final class WorkflowRunner implements AutoCloseable {
             throw new IllegalArgumentException("Correction does not match the first queued reply");
         }
         var now = inbox.getFirst().getNowMillis();
-        validateInput(admitted.response(), replacement, now);
+        validateInput(admitted, replacement, now);
         var event = StepRequest.newBuilder().setNowMillis(now).setCompletion(rejected);
         var state = admitted.response().getState();
         var op = operation(admitted.response(), rejected.getOperationId());
@@ -413,7 +448,7 @@ public final class WorkflowRunner implements AutoCloseable {
     PendingCommit prepareNext(String id) throws Throwable {
         var admitted = admit(id);
         var saved = admitted.saved();
-        if (saved.journal().getInboxCount() == 0 || !saved.journal().getFault().isEmpty()
+        if (saved.journal().getInboxCount() == 0 || !saved.journal().getFault().isEmpty() && !admitted.response().getState().hasCanceled()
                 || admitted.response().getState().getBlockersCount() != 0) {
             return () -> new Execution(saved.startedWith(), saved.runtime(), admitted.response());
         }
@@ -771,6 +806,13 @@ public final class WorkflowRunner implements AutoCloseable {
                 }
                 if (journal.hasPolicy()) journal.addArchivedPolicies(journal.getPolicy()).clearPolicy();
                 journal.clearBlockers().setStartPending(false).clearDiagnostics();
+                // A canceled owner cannot resume or correct local work. Keep the original input for audit.
+                if (journal.getInboxCount() > 0) {
+                    var head = journal.getInbox(0);
+                    if (!head.hasCompletion() && !head.hasTick() || !head.getCorrectable().isEmpty()) {
+                        journal.addConsumed(head.toBuilder().clearCorrectable().setRejection("CANCELED")).removeInbox(0);
+                    }
+                }
                 for (var operation : control.getOperationsBuilderList()) {
                     if (operation.getReplyDigest().isEmpty()) operation.setCancellationRequested(true);
                 }
@@ -782,19 +824,20 @@ public final class WorkflowRunner implements AutoCloseable {
                 if (journal.hasPolicy() && !reasons.contains("InvalidPolicy")) {
                     throw new IllegalStateException("Revalidate the deployment policy first");
                 }
+                if (reasons.contains("ResourceLimit") && !state.getBlockersList().contains("ResourceLimit")) {
+                    recordHostLimit(journal, state.getIntegerProfile());
+                }
                 control.addAllBlockers(reasons);
                 journal.clearBlockers().addAllBlockers(reasons);
             }
             admitted.program().runner().validate(admitted.program().handle(), control.build().toByteArray());
             next = StepResponse.newBuilder().setState(control).build();
         } else {
-            if (state.getBlockersCount() > 0 || !journal.getFault().isEmpty() || closed && !event.hasCompletion() && !event.hasTick()) {
+            if (state.getBlockersCount() > 0 || !state.hasCanceled() && !journal.getFault().isEmpty()
+                    || closed && !event.hasCompletion() && !event.hasTick()) {
                 return () -> new Execution(saved.startedWith(), saved.runtime(), previous);
             }
-            var control = Control.newBuilder().setGeneration(journal.getGeneration()).setRevision(journal.getRevision())
-                    .setLifecycle("Running");
-            state.getOperationsList().stream().filter(StepOperation::getCancellationRequested)
-                    .map(op -> op.getCommand().getOperationId()).sorted().forEach(control::addCanceledOperationIds);
+            var control = projection(state, journal.getGeneration(), journal.getRevision());
             var request = journal.getStartPending()
                     ? StepRequest.parseFrom(journal.getStartFrame().substring(8)).toBuilder()
                     : event.setState(state);

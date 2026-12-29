@@ -47,7 +47,7 @@ public final class CheckpointStore {
         long generation() { return manifest == null ? 0 : manifest.get("generation").getAsLong(); }
         JsonArray archived() { return manifest == null ? new JsonArray() : manifest.getAsJsonArray("archived"); }
         JsonArray blockers() { return manifest == null ? new JsonArray() : manifest.getAsJsonArray("blockers"); }
-        JsonObject resource() { return manifest == null ? null : ManagedManifest.resource(manifest, SnapshotCodec.profile(manifest.getAsJsonObject("profile"))); }
+        JsonArray resources() { return manifest == null ? new JsonArray() : ManagedManifest.resources(manifest, SnapshotCodec.profile(manifest.getAsJsonObject("profile"))); }
 
         void fence(Revision expected) {
             if (!Objects.equals(saved == null ? null : saved.revision(), expected)) {
@@ -136,7 +136,7 @@ public final class CheckpointStore {
             require(selected.getRevision() == revision);
             var state = revision == 0 ? null : blobs.host(selected);
             saved = state == null ? null : new Loaded(revision(state), state);
-            checkpoint = state == null ? null : checkpointBytes(state);
+            checkpoint = state == null ? null : chargedImage(state, snapshot);
             var actual = saved == null ? null : position(saved.revision());
             var ledger = advanced ? settled(inbox, inbox.getPrepared(), saved.state()) : inbox.getPrevious();
             require(Objects.equals(ledger.hasPosition() ? ledger.getPosition() : null, actual));
@@ -150,7 +150,7 @@ public final class CheckpointStore {
             long generation = manifest.get("generation").getAsLong();
             require(generation > 0);
             var projected = blobs.project(committed, saved == null ? null : saved.state(), checkpoint, profile,
-                    generation, ManagedManifest.resource(manifest, profile), manifest.getAsJsonArray("archived"),
+                    generation, ManagedManifest.resources(manifest, profile), manifest.getAsJsonArray("archived"),
                     snapshot, manifest);
             require(projected.toString().equals(manifest.toString()));
         } catch (SnapshotException e) {
@@ -169,7 +169,7 @@ public final class CheckpointStore {
             var prior = mirror == null ? null : readCheckpoint(mirror);
             if (prior != null) checkBuild(inbox, prior.state().header().getCodeVersion());
             require(advanced && (prior == null ? !inbox.getPrevious().hasPosition()
-                    : java.util.Arrays.equals(mirror, checkpointBytes(blobs.host(inbox.getPrevious().getPosition())))));
+                    : java.util.Arrays.equals(mirror, chargedImage(blobs.host(inbox.getPrevious().getPosition()), mirror))));
             write(file, checkpoint, "mirror");
         }
         if (inbox.hasPrepared()) write(journal, ManagedInbox.encode(committed), "finalize");
@@ -236,14 +236,14 @@ public final class CheckpointStore {
     void retainTick(Revision expected, Ticket ticket) throws IOException {
         locked(current -> {
             current.fence(expected);
-            if (current.resource() == null || current.pending() == null || !(ticket.input().event() instanceof TimerFired tick)) {
+            if (current.resources().isEmpty() || current.pending() == null || !(ticket.input().event() instanceof TimerFired tick)) {
                 throw new SnapshotException(null, "Stale timer admission");
             }
             if (queuedTimers(current.inbox()).contains(tick.operationId())) return null;
             var inbox = current.inbox().toBuilder();
             inbox.getPreviousBuilder().addRetained(input(ticket));
             verifyCommands(inbox.getPrevious(), current.saved().state());
-            persist(current, inbox.build(), "admit", current.resource());
+            persist(current, inbox.build(), "admit", current.resources());
             return null;
         });
     }
@@ -266,7 +266,7 @@ public final class CheckpointStore {
                 }
             }
             return new View(current.saved(), current.pending(), Map.copyOf(keys),
-                    current.blockers(), current.archived(), current.resource() != null, queuedTimers(current.inbox()),
+                    current.blockers(), current.archived(), !current.resources().isEmpty(), queuedTimers(current.inbox()),
                     current.inbox() == null ? java.util.Set.of() : receipts(current.inbox().getPrevious()).stream()
                             .map(Confirmed::operationId).collect(java.util.stream.Collectors.toUnmodifiableSet()));
         });
@@ -328,7 +328,7 @@ public final class CheckpointStore {
             if (current.saved() != null && current.saved().state().closed()) throw new IllegalStateException("Execution closed");
             var prior = current.pending();
             if (prior != null) {
-                if (matches(prior, proposed)) return current.saved() != null && current.resource() != null ? null : prior;
+                if (matches(prior, proposed)) return current.saved() != null && !current.resources().isEmpty() ? null : prior;
                 for (var input : inbox.getPrevious().getRetainedList()) {
                     var retained = ticket(inbox, input);
                     if (matches(retained, proposed)) return null;
@@ -348,7 +348,7 @@ public final class CheckpointStore {
     private void setPending(Current current, Inbox inbox, Ticket next, String phase) throws IOException {
         var result = inbox.toBuilder();
         result.getPreviousBuilder().setPending(input(next));
-        persist(current, result.build(), phase, current.resource());
+        persist(current, result.build(), phase, current.resources());
     }
 
     /** A deterministic guest error before the first checkpoint leaves no execution to resume. */
@@ -416,7 +416,7 @@ public final class CheckpointStore {
         return locked(current -> {
             current.fence(expected);
             // Admission and parking change the inbox without advancing the checkpoint revision.
-            if (poll && current.pending() != null && current.resource() == null) throw new Occupied();
+            if (poll && current.pending() != null && current.resources().isEmpty()) throw new Occupied();
         }, current -> {
             var inbox = current.inbox() == null ? claim(target.executionId(), next.header().getCodeVersion()) : current.inbox();
             checkBuild(inbox, next.header().getCodeVersion());
@@ -442,14 +442,14 @@ public final class CheckpointStore {
                     require(handle != null && !handle.operation().uncertain());
                 }
             }
-            var bytes = checkpointBytes(next);
+            var bytes = chargedImage(next, current.snapshot());
             if (current.saved() == null || !current.saved().state().closed()) checkBudget(next, bytes);
             var change = prepare(inbox, target, ticket, commands, original != null, current.saved() != null && current.saved().state().closed(),
                     superseded(current.pending(), next));
             if (target.equals(expected) && ticket != null && commands.isEmpty()) {
                 // A no-op needs only one atomic consumption write. Identical checkpoint positions
                 // could not disambiguate a prepared replacement after a crash.
-                persist(current, inbox.toBuilder().setPrevious(finish(inbox, change)).build(), "finalize", current.resource());
+                persist(current, inbox.toBuilder().setPrevious(finish(inbox, change)).build(), "finalize", current.resources());
             } else {
                 if (expected != null && target.version() != Math.incrementExact(expected.version())) {
                     throw new SnapshotException(next.header(), "Stale checkpoint writer");
@@ -491,25 +491,24 @@ public final class CheckpointStore {
     void retainLimit(Revision expected, Ticket ticket, IntegerLimits.Breach breach) throws IOException {
         locked(current -> {
             current.fence(expected);
+            var resources = current.resources();
+            var inbox = current.inbox();
             if (!ticket.equals(current.pending())) {
-                if (current.resource() == null || !(ticket.input().event() instanceof Confirmed receipt)) {
+                if (resources.isEmpty() || !(ticket.input().event() instanceof Confirmed receipt)) {
                     throw new SnapshotException(null, "Stale quota decision");
                 }
-                var inbox = current.inbox().toBuilder();
                 for (var retained : receipts(inbox.getPrevious())) {
                     if (retained.equals(receipt)) return null;
                     if (retained.operationId().equals(receipt.operationId())) throw new IllegalStateException("Conflicting verdict");
                 }
-                inbox.getPreviousBuilder().addRetained(input(ticket));
+                var queued = inbox.toBuilder();
+                queued.getPreviousBuilder().addRetained(input(ticket));
+                inbox = queued.build();
                 verifyCommands(inbox.getPrevious(), current.saved().state());
-                persist(current, inbox.build(), "block", current.resource());
-                return null;
-            }
-            if (current.resource() == null) {
-                var resource = ManagedManifest.blocker("ResourceLimit", ManagedManifest.target(ticket.input().event()),
-                        ticket.input().event() instanceof Start ? "start" : ticket.sourceId(), breach.diagnostic());
-                persist(current, current.inbox(), "block", resource);
-            }
+            } else if (!resources.isEmpty()) return null;
+            resources.add(ManagedManifest.blocker("ResourceLimit", ManagedManifest.target(ticket.input().event()),
+                    ticket.input().event() instanceof Start ? "start" : ticket.sourceId(), breach.diagnostic()));
+            persist(current, inbox, "block", resources);
             return null;
         });
     }
@@ -522,29 +521,16 @@ public final class CheckpointStore {
             if (inbox == null || !inbox.getExecutionId().equals(executionId) || current.generation() != expectedGeneration) {
                 throw new SnapshotException(null, "Stale profile migration");
             }
-            var block = current.resource();
-            if (block == null || successor.getMagnitudeBits() < profile.getMagnitudeBits()
+            if (current.blockers().asList().stream().noneMatch(item ->
+                    item.getAsJsonObject().get("reason").getAsString().equals("ResourceLimit"))
+                    || successor.equals(profile) || successor.getMagnitudeBits() < profile.getMagnitudeBits()
                     || successor.getNumericInputBytes() < profile.getNumericInputBytes()
                     || successor.getSnapshotBytes() < profile.getSnapshotBytes()) throw new IllegalArgumentException("Invalid successor");
-            var detail = block.getAsJsonObject("diagnostic");
-            long newBound = switch (detail.get("kind").getAsString()) {
-                case "bits" -> successor.getMagnitudeBits();
-                case "input" -> successor.getNumericInputBytes();
-                default -> successor.getSnapshotBytes();
-            };
-            if (newBound <= detail.get("bound").getAsLong()) throw new IllegalArgumentException("Unchanged limit");
-            if (current.pending() != null) {
-                var event = current.pending().input().event();
-                for (var receipt : receipts(inbox.getPrevious())) {
-                    IntegerLimits.checkValue(receipt.value(), successor, "reply", "retain");
-                }
-                if (event instanceof Completion reply) IntegerLimits.checkValue(reply.value(), successor, "reply", "retain");
-            }
             if (current.saved() == null) {
                 var archived = current.archived().deepCopy();
-                archived.add(block);
+                var remaining = recheck(current, successor, archived);
                 var blobs = new ManagedManifest(file, protobuf, false);
-                var manifest = blobs.project(inbox, null, null, successor, Math.incrementExact(current.generation()), null, archived, null, current.manifest());
+                var manifest = blobs.project(inbox, null, null, successor, Math.incrementExact(current.generation()), remaining, archived, null, current.manifest());
                 write(journal, ManagedInbox.encode(blobs.publish(inbox, manifest)), "migrate");
             } else {
                 var next = ResumableState.fromProto(current.saved().state().toProto());
@@ -557,6 +543,45 @@ public final class CheckpointStore {
             }
             return null;
         });
+    }
+
+    /** Revalidate each linked input separately. A smaller increase may clear only
+     * some blockers. Nothing is consumed until all blockers have cleared. */
+    private static JsonArray recheck(Current current, IntegerProfile successor, JsonArray archived) {
+        var inputs = new HashMap<String, Event>();
+        var ledger = current.inbox().getPrevious();
+        if (ledger.hasPending()) {
+            var pending = current.pending();
+            inputs.put(pending.input().event() instanceof Start ? "start" : pending.sourceId(), pending.input().event());
+        }
+        for (var input : ledger.getRetainedList()) inputs.put(input.getSourceId(), JournalCodec.envelope(input.getEnvelope()).event());
+        var remaining = new JsonArray();
+        for (var item : current.blockers()) {
+            var block = item.getAsJsonObject();
+            if (!block.get("reason").getAsString().equals("ResourceLimit")) continue;
+            // An unlinked host hold has no measured breach. Only an explicit,
+            // validated profile increase releases it.
+            if (!block.get("deliveryId").isJsonNull()) {
+                var delivery = block.get("deliveryId").getAsString();
+                var event = inputs.remove(delivery);
+                require(event != null);
+                var operation = ManagedManifest.target(event);
+                var detail = block.getAsJsonObject("diagnostic");
+                try {
+                    if (event instanceof Confirmed receipt) IntegerLimits.checkValue(receipt.value(), successor, "reply", "retain");
+                    if (event instanceof Completion reply) IntegerLimits.checkValue(reply.value(), successor, "reply", "retain");
+                } catch (IntegerLimits.Breach breach) {
+                    remaining.add(ManagedManifest.blocker("ResourceLimit", operation, delivery, breach.diagnostic()));
+                    continue;
+                }
+                if (ManagedManifest.bound(successor, detail.get("kind").getAsString()) == detail.get("bound").getAsLong()) {
+                    remaining.add(item);
+                    continue;
+                }
+            }
+            archived.add(item);
+        }
+        return remaining;
     }
 
     /** Diagnostic snapshot detached from all runner state. */
@@ -602,6 +627,24 @@ public final class CheckpointStore {
         Unpersistable(InvalidProtocolBufferException cause) {
             super("The generated checkpoint exceeds the protobuf nesting limit", cause);
         }
+    }
+
+    /** Reuse the charged image for changes confined to the host. The manifest
+     * fences the latest revision, even when its encoded width has increased. */
+    private byte[] chargedImage(ResumableState state, byte[] prior) throws IOException {
+        var bytes = checkpointBytes(state);
+        if (prior == null || java.util.Arrays.equals(prior, bytes)) return bytes;
+        var saved = readCheckpoint(prior).state();
+        if (saved.header().getStateVersion() >= state.header().getStateVersion()) return bytes;
+        if (!workflow(saved).equals(workflow(state))) return bytes;
+        require(java.util.Arrays.equals(prior, checkpointBytes(saved)));
+        return prior;
+    }
+
+    private static ResumableStateProto workflow(ResumableState state) {
+        var image = state.checkpointView().toProto().toBuilder().clearChecksum();
+        image.getHeaderBuilder().clearStateVersion().clearCapturedAt().clearHostBlockers();
+        return image.build();
     }
 
     private byte[] checkpointBytes(ResumableState next) throws Unpersistable {
@@ -650,24 +693,20 @@ public final class CheckpointStore {
                 }
             }
         }
-        else if (migrating) {
-            for (var item : prior.blockers()) {
-                var block = item.getAsJsonObject();
-                if (block.get("reason").getAsString().equals("ResourceLimit") && !block.get("deliveryId").isJsonNull()) archived.add(item);
-            }
-        }
+        var resources = next.closed() ? new JsonArray()
+                : migrating ? recheck(prior, successor, archived) : prior.resources();
         var blobs = new ManagedManifest(file, protobuf, false);
         var manifest = blobs.project(finalized, next, bytes, successor,
                 copy == null ? Math.incrementExact(current.generation()) : copy.generation(),
-                next.closed() || migrating ? null : prior.resource(), archived,
+                resources, archived,
                 prior.snapshot(), prior.manifest());
         var target = blobs.publish(finalized, manifest);
         var prepared = inbox.toBuilder().setPrepared(change).build();
-        persist(current, prepared, "prepare", current.resource());
+        persist(current, prepared, "prepare", current.resources());
         var pointer = prepared.toBuilder().setManifestSize(target.getManifestSize())
                 .setManifestSha256(target.getManifestSha256()).build();
         write(journal, ManagedInbox.encode(pointer), "checkpoint");
-        write(file, bytes, "mirror");
+        if (bytes != current.snapshot()) write(file, bytes, "mirror");
         write(journal, ManagedInbox.encode(target), "finalize");
     }
 
@@ -679,16 +718,20 @@ public final class CheckpointStore {
         });
         destination.locked(current -> {
             require(destination.protobuf == protobuf && destination.profile.equals(profile));
-            var inbox = source.inbox().toBuilder().clearChecksum().clearManifestSize().clearManifestSha256();
-            var existing = current.inbox() == null ? null : current.inbox().toBuilder().clearChecksum()
-                    .clearManifestSize().clearManifestSha256().build();
-            if (inbox.build().equals(existing)) return null;
+            // Recording a resource blocker can advance the manifest without
+            // changing the checkpoint revision or even the pending input.
+            var inbox = source.inbox().toBuilder().clearChecksum();
+            var existing = current.inbox() == null ? null : current.inbox().toBuilder().clearChecksum();
+            if (existing != null && inbox.build().equals(existing.build())) return null;
             current.fence(null);
-            var empty = inbox.setPrevious(Ledger.getDefaultInstance()).build();
-            if (existing != null) require(existing.equals(empty));
+            // Only a provisional, empty copy claim has its own manifest.
+            var empty = inbox.clearManifestSize().clearManifestSha256().setPrevious(Ledger.getDefaultInstance()).build();
+            if (existing != null) require(existing.clearManifestSize().clearManifestSha256().build().equals(empty));
             var copy = Prepared.newBuilder().setAction(Prepared.Action.COPY).setTarget(position(expected))
                     .setImported(source.inbox().getPrevious()).build();
-            destination.replace(current, empty, copy, source.saved().state(), destination.checkpointBytes(source.saved().state()), source);
+            var blobs = new ManagedManifest(destination.file, protobuf, false);
+            blobs.copyWithdrawnAttemptsFrom(new ManagedManifest(file, protobuf, true), source.manifest());
+            destination.replace(current, empty, copy, source.saved().state(), destination.chargedImage(source.saved().state(), source.snapshot()), source);
             return null;
         });
     }
@@ -751,17 +794,17 @@ public final class CheckpointStore {
                 var next = current.inbox().toBuilder();
                 next.getPreviousBuilder().getConsumedBuilder(slot.entry()).getCommandsBuilder(slot.index()).setAcknowledged(true);
                 verifyCommands(next.getPrevious(), current.saved().state());
-                persist(current, next.build(), "acknowledge", current.resource());
+                persist(current, next.build(), "acknowledge", current.resources());
             }
             return null;
         });
     }
 
-    private void persist(Current current, Inbox inbox, String phase, JsonObject resource) throws IOException {
+    private void persist(Current current, Inbox inbox, String phase, JsonArray resources) throws IOException {
         var blobs = new ManagedManifest(file, protobuf, false);
         var state = current.saved() == null ? null : current.saved().state();
-        var manifest = blobs.project(inbox, state, state == null ? null : checkpointBytes(state), profile,
-                Math.incrementExact(current.generation()), resource, current.archived(), current.snapshot(), current.manifest());
+        var manifest = blobs.project(inbox, state, current.snapshot(), profile,
+                Math.incrementExact(current.generation()), resources, current.archived(), current.snapshot(), current.manifest());
         write(journal, ManagedInbox.encode(blobs.publish(inbox, manifest)), phase);
     }
 
