@@ -13,6 +13,7 @@ import java.util.Set;
 /** One parse tree and the final types of expressions, local bindings and function signatures. */
 public record CheckedSource(Source source, ReLangParser.SourceContext tree,
                             Map<ParserRuleContext, ReLangType> types, Map<String, FunctionSignature> functions,
+                            Map<String, FunctionSignature> constructors,
                             Map<ReLangParser.ExprStringContext, List<Literals.Part>> templates,
                             Map<ReLangParser.ExprCallContext, FunctionSignature> callSignatures,
                             Map<ReLangParser.CallArgContext, Integer> argumentIndices,
@@ -32,6 +33,7 @@ public record CheckedSource(Source source, ReLangParser.SourceContext tree,
         argumentIndices = Map.copyOf(argumentIndices);
         types = Map.copyOf(types);
         functions = Map.copyOf(functions);
+        constructors = Map.copyOf(constructors);
     }
 
     /** Only expand a child when its direct handles contributed to this checked join. */

@@ -76,7 +76,7 @@ class ExecutionSelfTest {
             assertEquals(42, context.eval("relang", """
                     type Item { id: Int }
                     fn read(self: Item): Int = self.id
-                    read(Item { id: 42 })
+                    read(Item(id: 42))
                     """).asInt());
         }
     }

@@ -502,7 +502,7 @@ class StepProgramTest {
                 "if (true) { dispatch(\"log\", 1); } else { 2; }",
                 "while (true) { return dispatch(\"log\", 1); }; 3;",
                 "fn send() { return dispatch(\"log\", 1); } send();",
-                "type Job { reply: *Int } Job { reply: await dispatch(\"log\", 1) };",
+                "type Job { reply: *Int } Job(reply: await dispatch(\"log\", 1));",
                 "let a = dispatch(\"a\", 1); dispatch(\"b\", a); 2;",
                 "let a = dispatch(\"a\", 1); for i in 0..2 { dispatch(\"b\", (1 & a)); }; 2;")) {
             var error = assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile(source), source);
@@ -926,7 +926,7 @@ class StepProgramTest {
             "fn read(): Int { return await dispatch(\"echo\", 7); } let value = read();",
             "fn read(): Int { await dispatch(\"echo\", 7); } let value = read();",
             "fn read(): Int { let n: Int = await dispatch(\"echo\", 7); n } let value = read();",
-            "type Box { data: Int } let value = Box { data: await dispatch(\"echo\", 7) };",
+            "type Box { data: Int } let value = Box(data: await dispatch(\"echo\", 7));",
             "let value: [Int] = [await dispatch(\"echo\", 7)];",
             "let value: Int & Bool = ((await dispatch(\"echo\", 7)) & true);",
             "let value: Int | String = await dispatch(\"echo\", 7);",
@@ -989,7 +989,7 @@ class StepProgramTest {
     void earlyCompletionDoesNotConsumeAnotherWait() throws IOException {
         var program = program("""
                 type Item { label: String, n: Int }
-                let item = Item { label: "abc", n: -2 };
+                let item = Item(label: "abc", n: -2);
                 let h = dispatch("item", item);
                 let saved = now();
                 await dispatch("gate", 1);

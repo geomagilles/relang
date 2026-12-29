@@ -66,7 +66,7 @@ class NumericCastTypeTest {
                 let text: String? = "abc" as? String
                 """);
         for (var op : List.of(" as ", " as? ")) {
-            rejects("type A { n: Int } type B { n: Int } A { n: 1 }" + op + "B", "B");
+            rejects("type A { n: Int } type B { n: Int } A(n: 1)" + op + "B", "B");
             rejects("true" + op + "Float", "true");
             rejects("1" + op + "String", "String");
             rejects("1" + op + "Float?", "Float?");
@@ -97,7 +97,7 @@ class NumericCastTypeTest {
 
     @Test
     void postfixOperationsRequireGroupingWhenAppliedToACast() {
-        for (var code : List.of("42.0 as? Int!", "42 as Float as? Int !", "type Box { n: Int } Box { n: 1 } as Box.n",
+        for (var code : List.of("42.0 as? Int!", "42 as Float as? Int !", "type Box { n: Int } Box(n: 1) as Box.n",
                 "timer(1ms) as *Timestamp.data()", "[1] as [Int].any { true }")) {
             var error = assertThrows(ReLangSyntaxException.class, () -> check(code), code).getDiagnostics().getFirst();
             assertEquals("RL1001", error.code().value(), code);
@@ -106,7 +106,7 @@ class NumericCastTypeTest {
         }
         check("(42.0 as? Int)!");
         check("Int.parse(\"2\")! as Float");
-        check("type Box { n: Int } (Box { n: 1 } as Box).n");
+        check("type Box { n: Int } (Box(n: 1) as Box).n");
         check("(timer(1ms) as *Timestamp).data()");
         check("([1] as [Int]).any { true }");
         check("for i in 1.0 as Int .. 3.0 as Int { i }");

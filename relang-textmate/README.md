@@ -83,6 +83,10 @@ dollar signs literal.
 | Function call (`foo(`) | `entity.name.function.call.relang` |
 | Variable | `variable.other.relang` |
 
+[Record constructors](test/records.re) use the ordinary call scope, including
+named arguments such as `Point(x: 1)`. Braces still delimit declarations,
+field bindings such as `let Point { x } = point` and loop bodies.
+
 In the [product fixture](test/products.re), the grammar highlights the alias
 declaration `Pair` as a type name, `None` as a built-in type and `none`
 as a literal. After a dot, as in `ShellOutputMode.None`, `None` is a member.

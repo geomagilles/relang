@@ -71,11 +71,11 @@ constant
 typeDecl
     : PRIVATE? 'type' ID '=' typeRef ';'?                            # DeclAlias
     | PRIVATE? 'sealed' ID                                              # DeclSealed
-    | PRIVATE? kind=('type' | 'signal') ID (':' ID)? '{' (fieldDecl (',' fieldDecl)* ','?)? '}'  # DeclType
+    | PRIVATE? kind=('type' | 'signal') ID (':' ID)? '{' (fieldDecl (','? fieldDecl)* ','?)? '}'  # DeclType
     ;
 
 fieldDecl
-    : ID ':' typeRef
+    : ID ':' typeRef ('=' expr)?
     ;
 
 function
@@ -95,7 +95,8 @@ typeRef : productType ('|' productType)* ;
 productType : typeRefAtom ('&' typeRefAtom)* ;
 typeRefAtom : '*'* (ID | '[' typeRef ']' | '(' typeRef ')') '?'? ;
 
-binding : ID | productBinding ;
+binding : ID | productBinding | recordBinding ;
+recordBinding : name=ID '{' fields+=ID (',' fields+=ID)* '}' ;
 productBinding : '(' binding ('&' binding)+ ')' ;
 
 command
@@ -103,7 +104,7 @@ command
     ;
 
 statement
-    : ('let' | 'var') (ID | productBinding) (':' typeRef)? '=' expr ';'?          # StatementLet
+    : ('let' | 'var') (ID | productBinding | recordBinding) (':' typeRef)? '=' expr ';'?          # StatementLet
     | assignment ';'?                                            # StatementAssignment
     | expr ';'?                                                  # StatementExpr
     | 'if' '(' expr ')' block ('else' block)? ';'?              # StatementIf
@@ -112,7 +113,7 @@ statement
     | 'while' expr block ';'?                                    # StatementWhileNoParens
     | 'for' ID 'in' expr '..' expr block ';'?                   # StatementForRange
     | 'for' ID 'in' expr '..=' expr block ';'?                  # StatementForRangeInclusive
-    | 'for' (ID | productBinding) 'in' expr block ';'?                             # StatementForList
+    | 'for' (ID | productBinding | recordBinding) 'in' expr block ';'?                             # StatementForList
     | 'return' ({sameLine(-1, 1)}? expr | {bareReturn()}?) ';'?  # StatementReturn
     | 'break' ';'?                                               # StatementBreak
     | 'continue' ';'?                                            # StatementContinue
@@ -152,7 +153,7 @@ expr
     | 'match' '{' matchArm (',' matchArm)* ','? '}'              # ExprMatchSubjectless
     | {intParseCall()}? ID '.' ID '(' callArguments? ')'         # ExprIntParse
     | {sameLine(1, 2)}? ID '(' callArguments? ')'                  # ExprCall
-    | ID '{' fieldInit (',' fieldInit)* ','? '}'                 # ExprConstruct
+    | ID ({sameLine(-1, 1)}? '(' callArguments? ')')? trailingLambda # ExprTrailingLambda
     | ID                                                          # ExprId
     | INT                                                         # ExprInt
     | FLOAT                                                       # ExprFloat
@@ -190,8 +191,12 @@ callArg
     | expr                                                        # CallArgPositional
     ;
 
-fieldInit
-    : ID ':' expr
+trailingLambda
+    : '{' (lambdaParameter (',' lambdaParameter)* '->')? statement+ '}'
+    ;
+
+lambdaParameter
+    : ID (':' typeRef)?
     ;
 
 // Lexer Rules

@@ -244,6 +244,7 @@ class ReLangLspSessionTest {
                         result.getAsJsonObject("contents").get("value").getAsString());
             }
 
+            checkConstructors();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -372,6 +373,44 @@ class ReLangLspSessionTest {
         send("textDocument/definition", 6, Map.of("textDocument", Map.of("uri", uri),
                 "position", Map.of("line", line, "character", column)));
         return receive().getAsJsonObject("result");
+    }
+
+    private void checkConstructors() throws IOException {
+        var fixtures = Path.of("../relang-textmate/test");
+        var source = Files.readString(fixtures.resolve("record-fields.re")).strip();
+        change(62, "type User { name: String } User(name:");
+        assertTrue(diagnostics(62).getFirst().get("code").getAsString().startsWith("RL1"));
+        change(63, source.replace(", age: 42", ""));
+        var errors = diagnostics(63);
+        assertEquals(1, errors.size(), errors.toString());
+        var missing = errors.getFirst();
+        assertEquals("RL2011", missing.get("code").getAsString());
+        assertEquals(range(0, source.indexOf("User("), 4), missing.get("range"));
+        assertTrue(missing.get("message").getAsString().contains("age"));
+        assertTrue(actions(missing).isEmpty());
+        change(64, source);
+        assertTrue(diagnostics(64).isEmpty());
+        assertTrue(actions(missing).isEmpty());
+
+        var points = Files.readString(fixtures.resolve("records.re")).strip();
+        var positional = points.replace("1, y: 3", "1, 3");
+        change(65, positional);
+        var warnings = diagnostics(65);
+        assertEquals(1, warnings.size(), warnings.toString());
+        var warning = warnings.getFirst();
+        assertEquals("RL2023", warning.get("code").getAsString());
+        assertEquals(range(0, positional.indexOf("Point("), "Point(1, 3)".length()), warning.get("range"));
+        assertEquals(2, warning.getAsJsonArray("relatedInformation").size());
+        assertTrue(warning.get("message").getAsString().contains("x: 1, y: 3"));
+        assertTrue(actions(warning).isEmpty());
+        change(66, points);
+        assertTrue(diagnostics(66).isEmpty());
+        for (var entry : Map.of("x", "let x: Int", "y", "for y: Int").entrySet()) {
+            var column = points.indexOf("{ " + entry.getKey() + " }") + 2;
+            var value = hover(column).getAsJsonObject();
+            assertEquals(range(0, column, 1), value.get("range"));
+            assertEquals(entry.getValue(), value.getAsJsonObject("contents").get("value").getAsString());
+        }
     }
 
     private void checkModules() throws IOException {

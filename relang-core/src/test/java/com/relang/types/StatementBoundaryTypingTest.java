@@ -72,7 +72,7 @@ class StatementBoundaryTypingTest {
         var hint = "End the previous line with `-` to continue a subtraction.";
         for (var program : List.of(
                 "let z = (1\n-2); z", "[1\n-2]", "g(5 // comment\r\n  -2)",
-                "type P { n: Int } let p = P { n: 5\n -2 }; p.n",
+                "type P { n: Int } let p = P(n: 5\n -2); p.n",
                 "[1].any { it\n -1 == 0 }", "g(f(5)\n-2)", "[(5.0)\n-2.0]")) {
             var failure = assertThrows(ReLangSyntaxException.class,
                     () -> ReLangTruffleParser.parseAntlr(source(program)));
@@ -84,7 +84,7 @@ class StatementBoundaryTypingTest {
         }
         for (var program : List.of(
                 "let\n-2", "fn f(n: Int\n-2) = n", "(1 -)", "[1\n, -]",
-                "let a = 5; let z = a.\n -2; z", "let p = P { n: a.\n-2 }")) {
+                "let a = 5; let z = a.\n -2; z", "let p = P(n: a.\n-2)")) {
             var failure = assertThrows(ReLangSyntaxException.class,
                     () -> ReLangTruffleParser.parseAntlr(source(program)));
             assertTrue(failure.getErrors().stream().noneMatch(error -> hint.equals(error.help())), program);
@@ -109,9 +109,9 @@ class StatementBoundaryTypingTest {
 
     @Test
     void trailingMinusAndUnaryMinusStillParseInFieldsAndPredicates() {
-        commands(1, "type P { n: Int } let p = P { n: 5 -\n2 }");
+        commands(1, "type P { n: Int } let p = P(n: 5 -\n2)");
         commands(1, "[1].any { it -\n1 == 0 }");
-        commands(1, "type P { n: Int } let p = P { n:\n-2 }");
+        commands(1, "type P { n: Int } let p = P(n:\n-2)");
         commands(1, "[1].any {\n-1 == it }");
     }
 
@@ -190,10 +190,10 @@ class StatementBoundaryTypingTest {
         for (var program : List.of(
                 "fn xs(): [Int] = [1]; for n in xs() { n as Float }",
                 "for xs in [[1], [2]] { for n in xs { n as Float } }",
-                "type B { n: Int } for b in [B { n: 1 }] { b.n as Float }",
+                "type B { n: Int } for b in [B(n: 1)] { b.n as Float }",
                 "fn xs(): [Int] = [await request(\"echo\", 1, 1, 1h)]; for n in xs() { n as Float }",
                 "let rows: [[Int]] = [[await request(\"echo\", 1, 1, 1h)]]; for xs in rows { for n in xs { n as Float } }",
-                "type B { n: Int } for b in [B { n: await request(\"echo\", 1, 1, 1h) }] { b.n as Float }")) {
+                "type B { n: Int } for b in [B(n: await request(\"echo\", 1, 1, 1h))] { b.n as Float }")) {
             assertDoesNotThrow(() -> ReLangTypeChecker.parseAndCheck(source(program)));
         }
         rejects("RL2022", "for n in [await request(\"echo\", 1, 1, 1h)] { n as Float }");
@@ -202,13 +202,13 @@ class StatementBoundaryTypingTest {
     @Test
     void checkedFieldAndListProjectionsCanBeConvertedInOrder() {
         for (var program : List.of(
-                "type A { n: Int } type B { a: A } let b = B { a: A { n: 1 } }; b.a.n as Float",
-                "type B { n: Int } [B { n: 1 }].any { b -> b.n as Float > 0.5 }",
-                "type B { xs: [Int] } let b = B { xs: [1] }; for n in b.xs { n as Float }",
+                "type A { n: Int } type B { a: A } let b = B(a: A(n: 1)); b.a.n as Float",
+                "type B { n: Int } [B(n: 1)].any { b -> b.n as Float > 0.5 }",
+                "type B { xs: [Int] } let b = B(xs: [1]); for n in b.xs { n as Float }",
                 "fn xs(): [[Int]] = []; for row in xs() { for n in row { n as Float } }",
-                "type B { xs: [Int] } for b in [B { xs: [1] }] { for n in b.xs { n as Float } }",
-                "type B { xs: [Int] } let b = B { xs: [await request(\"echo\", 1, 1, 1h)] }; for n in b.xs { n as Float }",
-                "type B { xs: [Int] } for b in [B { xs: [await request(\"echo\", 1, 1, 1h)] }] { for n in b.xs { n as Float } }")) {
+                "type B { xs: [Int] } for b in [B(xs: [1])] { for n in b.xs { n as Float } }",
+                "type B { xs: [Int] } let b = B(xs: [await request(\"echo\", 1, 1, 1h)]); for n in b.xs { n as Float }",
+                "type B { xs: [Int] } for b in [B(xs: [await request(\"echo\", 1, 1, 1h)])] { for n in b.xs { n as Float } }")) {
             assertDoesNotThrow(() -> ReLangTypeChecker.parseAndCheck(source(program)));
         }
     }

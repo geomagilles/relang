@@ -1,1 +1,1 @@
-type Box { n: Int } Box { n: none }
+type Box { n: Int } Box(n: none)

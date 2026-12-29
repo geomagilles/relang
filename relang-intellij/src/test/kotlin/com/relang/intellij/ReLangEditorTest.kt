@@ -32,6 +32,24 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testConstructorCallsAndRecordBindings() {
+        val fixtures = Path.of(System.getProperty("relang.grammar"), "test")
+        val source = fixtures.resolve("records.re").readText().trim()
+        myFixture.configureByText("records.re", source)
+        assertScope(source.indexOf("Point"), "Point", "entity.name.type")
+        assertScope(source.indexOf("Point("), "Point", "entity.name.function.call")
+        assertScope(source.indexOf("{ x }") + 2, "x", "variable.other")
+        assertScope(source.indexOf("{ y }") + 2, "y", "variable.other")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+        val arms = fixtures.resolve("record-fields.re").readText().trim()
+        // Preserve UTF-16 offsets around IDEA 2024.3's TextMate surrogate-pair bug.
+        myFixture.configureByText("record-fields.re", arms.replace("😀", "ok"))
+        assertScope(arms.indexOf("User("), "User", "entity.name.function.call")
+        assertScope(arms.indexOf("->"), "->", "keyword.operator.arrow")
+        assertScope(arms.indexOf("{ name }") + 2, "name", "variable.other")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testProductBindingsAndAbsence() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/products.re").readText().trim()
         myFixture.configureByText("products.re", source + "<caret>")

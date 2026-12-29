@@ -18,6 +18,7 @@ import com.relang.parser.ReLangTruffleParser;
 import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeCheckException;
 import com.relang.parser.ReLangTypeChecker;
+import com.relang.parser.ReLangTypeChecker.FunctionSignature;
 import com.relang.parser.ReLangTypeChecker.UserTypeInfo;
 import com.relang.parser.TypeError;
 import org.antlr.v4.runtime.ParserRuleContext;
@@ -28,6 +29,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.function.IntFunction;
 
 import static com.relang.bytecode.BytecodePlan.Operator.*;
 import static com.relang.parser.ReLangType.BoolType;
@@ -95,6 +97,11 @@ final class BytecodeLowering {
                     ? fn.ID().getText() : ((FunctionExprContext) declaration).ID().getText();
             functions.add(function.function(name, declaration));
         }
+        for (var declaration : checked.tree().typeDecl()) {
+            if (declaration instanceof DeclTypeContext record) {
+                functions.add(new BytecodeLowering(checked, sites, types).constructor(record));
+            }
+        }
         var commands = checked.tree().command().stream().map(CommandContext::statement).toList();
         entry.functionBody(commands, checked.tree());
         functions.add(entry.finish(BytecodePlan.ENTRY, 0, sites.root.createSection(0, sites.root.getLength())));
@@ -105,33 +112,7 @@ final class BytecodeLowering {
         var params = fn instanceof FunctionBlockContext block
                 ? block.typedParameters() : ((FunctionExprContext) fn).typedParameters();
         var signature = checked.functions().get(name);
-        returnType = signature.returnType();
-        for (var param : signature.params()) declare(param.name(), param.type());
-        int count = locals.size();
-
-        // Presence flags distinguish an omitted argument from an explicit none. Keep later
-        // arguments and flags live if an earlier default suspends.
-        if (params != null) {
-            var omitted = new Slot[count];
-            for (int i = 0; i < count; i++) {
-                if (!signature.params().get(i).hasDefault()) continue;
-                omitted[i] = new Slot(slots.size(), "$omitted" + i, BoolType.INSTANCE);
-                slots.add(omitted[i]);
-                operands.add(omitted[i]);
-            }
-            int flagCount = operands.size();
-            for (int i = 0; i < count; i++) {
-                if (omitted[i] == null) continue;
-                var skip = label();
-                var value = params.typedParam(i).expr();
-                body.add(new BranchUnless(omitted[i], skip, span(value)));
-                storeBinding(locals.get(i), expression(value), value);
-                body.add(skip);
-                // Later suspensions must validate this parameter as an initialized value.
-                operands.remove(omitted[i]);
-            }
-            count += flagCount;
-        }
+        int count = parameters(signature, i -> params.typedParam(i).expr());
         if (fn instanceof FunctionBlockContext block) functionBody(block.block().statement(), block.block());
         else {
             var expr = ((FunctionExprContext) fn).expr();
@@ -139,6 +120,46 @@ final class BytecodeLowering {
             body.add(new Return(checkValue(returnType, expression(expr), expr)));
         }
         return finish(name, count, location(fn));
+    }
+
+    // A constructor owns its defaults and resumable sites, even when called recursively.
+    private Function constructor(DeclTypeContext record) {
+        var signature = checked.constructors().get(record.ID(0).getText());
+        int count = parameters(signature, i -> record.fieldDecl(i).expr());
+        var result = temporary(returnType);
+        var names = locals.stream().map(Slot::name).toList();
+        body.add(new Construct(result, new RecordShape(signature.name(), names), List.copyOf(locals)));
+        body.add(new Return(result));
+        return finish(signature.name(), count, location(record));
+    }
+
+    private int parameters(FunctionSignature signature, IntFunction<ExprContext> defaultAt) {
+        returnType = signature.returnType();
+        for (var param : signature.params()) declare(param.name(), param.type());
+        // Presence flags distinguish an omitted argument from an explicit none. Keep later
+        // arguments and flags live if an earlier default suspends.
+        var omitted = new Slot[locals.size()];
+        for (int i = 0; i < omitted.length; i++) {
+            if (!signature.params().get(i).hasDefault()) continue;
+            omitted[i] = new Slot(slots.size(), "$omitted" + i, BoolType.INSTANCE);
+            slots.add(omitted[i]);
+            operands.add(omitted[i]);
+        }
+        int count = slots.size();
+        for (int i = 0; i < omitted.length; i++) {
+            if (omitted[i] == null) continue;
+            var value = defaultAt.apply(i);
+            // An omitted optional field without an explicit default already holds none.
+            if (value != null) {
+                var skip = label();
+                body.add(new BranchUnless(omitted[i], skip, span(value)));
+                storeBinding(locals.get(i), expression(value), value);
+                body.add(skip);
+            }
+            // Later suspensions must validate this parameter as an initialized value.
+            operands.remove(omitted[i]);
+        }
+        return count;
     }
 
     private void functionBody(List<StatementContext> statements, ParserRuleContext block) {
@@ -168,7 +189,9 @@ final class BytecodeLowering {
             switch (statement) {
                 case StatementLetContext s -> {
                     var value = expression(s.expr());
-                    if (s.productBinding() == null) {
+                    if (s.recordBinding() != null) {
+                        bindRecord(s.recordBinding(), value);
+                    } else if (s.productBinding() == null) {
                         var binding = declare(s.ID().getText(), checked.typeOf(s));
                         storeBinding(binding, value, s.expr());
                     } else {
@@ -191,7 +214,8 @@ final class BytecodeLowering {
                 case StatementForRangeInclusiveContext s -> range(s, s.ID().getText(), s.expr(), s.block(), true, target);
                 case StatementForListContext s -> {
                     iterateList(s, s.expr(), s.ID() == null ? null : s.ID().getText(), (item, labels) -> {
-                        if (s.productBinding() != null) bindProduct(s.productBinding(), item);
+                        if (s.recordBinding() != null) bindRecord(s.recordBinding(), item);
+                        else if (s.productBinding() != null) bindProduct(s.productBinding(), item);
                         loopBody(s.block(), labels);
                     });
                     unitResult(target);
@@ -202,6 +226,16 @@ final class BytecodeLowering {
                 case StatementContinueContext ignored -> body.add(new Jump(loop.advance()));
                 default -> throw unsupported(statement);
             }
+        }
+    }
+
+    private void bindRecord(RecordBindingContext pattern, Slot value) {
+        var type = (ReLangType.UserType) checked.typeOf(pattern);
+        var record = checkValue(type, value, pattern);
+        var fields = declarationsByType.get(type.name()).fields();
+        for (var token : pattern.fields) {
+            var name = token.getText();
+            body.add(new Field(declare(name, fields.get(name)), record, name, operatorLocation(token)));
         }
     }
 
@@ -220,7 +254,8 @@ final class BytecodeLowering {
         values[0] = value;
         for (int i = 0; i < bindings.size(); i++) {
             var part = bindings.get(i);
-            if (part.productBinding() != null) bindProduct(part.productBinding(), values[i]);
+            if (part.recordBinding() != null) bindRecord(part.recordBinding(), values[i]);
+            else if (part.productBinding() != null) bindProduct(part.productBinding(), values[i]);
             else body.add(new Copy(declare(part.ID().getText(), checked.typeOf(part)), values[i]));
         }
     }
@@ -437,7 +472,6 @@ final class BytecodeLowering {
             }
             case ExprCallContext call -> invoke(call, result);
             case ExprIfElseContext c -> branch(c.expr(), c.block(), result);
-            case ExprConstructContext c -> construct(c, result);
             case ExprFieldAccessContext f when checked.executionFields().contains(f) ->
                     body.add(new ExecutionField(result, f.ID().getText(), location(f)));
             case ExprFieldAccessContext f -> body.add(new Field(result, expression(f.expr()), f.ID().getText(), location(f)));
@@ -589,20 +623,6 @@ final class BytecodeLowering {
             body.add(new Binary(result, "+", result, next));
         }
         operands.removeLast();
-    }
-
-    private void construct(ExprConstructContext expr, Slot result) {
-        var fields = expr.fieldInit();
-        var names = fields.stream().map(field -> field.ID().getText()).toList();
-        int base = operands.size();
-        var name = ((ReLangType.UserType) result.type()).name();
-        var declared = declarationsByType.get(name).fields();
-        for (var field : fields) {
-            retain(checkValue(declared.get(field.ID().getText()), expression(field.expr()), field.expr()));
-        }
-        var values = operands.subList(base, operands.size());
-        body.add(new Construct(result, new RecordShape(name, names), List.copyOf(values)));
-        values.clear();
     }
 
     private void match(ExprContext expr, ExprContext subject, List<MatchArmContext> arms, Slot result) {

@@ -154,7 +154,7 @@ class OrderedProductTest {
                 type Triple = Int & (Int & Int)
                 type Box { payload: Triple }
                 type Container = Box
-                let box = Container { payload: (1 & (2 & 3)) };
+                let box = Container(payload: (1 & (2 & 3)));
                 await dispatch("gate", 1);
                 dispatch("send", box.payload);
                 box

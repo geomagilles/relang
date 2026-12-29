@@ -18,7 +18,7 @@ Save the following as `hello.re` at the repository root.
 type Greeting { message: String }
 
 fn greet(name: String): Greeting {
-    return Greeting { message: "Hello, $name" };
+    return Greeting(message: "Hello, $name");
 }
 
 let greeting = greet("ReLang");

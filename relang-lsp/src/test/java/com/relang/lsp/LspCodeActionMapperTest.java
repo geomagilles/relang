@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -155,15 +156,19 @@ class LspCodeActionMapperTest {
         }
     }
 
-    @Test
-    void changingOneComponentPreventsMakingTheWholeProductImmutable() {
-        var source = "var (a & b) = (1 & 2); a = 1; a + b";
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "var (a & b) = (1 & 2); a = 1; a + b",
+            "type Pair { a: Int, b: Int } var Pair { a, b } = Pair(a: 1, b: 2); a = 1; a + b"
+    })
+    void changingOneComponentPreventsMakingTheWholeBindingImmutable(String source) {
         var document = new Document(URI, source, new JsonPrimitive(1));
         var diagnostics = document.diagnostics();
         assertEquals(1, diagnostics.size());
         var warning = diagnostics.get(0).getAsJsonObject();
         assertEquals("RL2027", warning.get("code").getAsString());
-        assertEquals(source.indexOf('b'), warning.getAsJsonObject("range").getAsJsonObject("start").get("character").getAsInt());
+        assertEquals(source.indexOf('b', source.indexOf("var")),
+                warning.getAsJsonObject("range").getAsJsonObject("start").get("character").getAsInt());
         assertTrue(LspCodeActionMapper.toCodeActions(document, request(warning)).isEmpty());
     }
 

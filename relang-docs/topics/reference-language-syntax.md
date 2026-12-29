@@ -450,7 +450,7 @@ numeric type. The checker can also trace the fields of list items.
 
 ```relang
 type Item { quantity: Int }
-fn items(): [Item] = [Item { quantity: 3 }]
+fn items(): [Item] = [Item(quantity: 3)]
 items().any { item -> item.quantity as Float > 2.5 }
 // Result: true
 ```
@@ -567,8 +567,8 @@ the next index is one.
 type Cursor { index: Int, started: Bool }
 fn next(cursor: Cursor): Int =
     if cursor.started { cursor.index + 1 } else { 0 };
-let fresh = Cursor { index: 0, started: false };
-let firstDone = Cursor { index: 0, started: true };
+let fresh = Cursor(index: 0, started: false);
+let firstDone = Cursor(index: 0, started: true);
 (next(fresh) & next(firstDone))
 // Result: (0 & 1)
 ```
@@ -663,16 +663,35 @@ m
 
 ## Records and lists
 
-Declare a record with `type`, initialize named fields and read them with `.`.
+Declare a record with `type` and call its name to construct a value. Read a field
+with `.`. Give positional arguments first, then labeled arguments in any order.
+Each field accepts one value. Omit a field if it has a default or an optional
+type. A declared default takes precedence over `none`. Write `Marker()` for a
+fieldless record. Constructors use the same argument rules for variants and signals.
+
+Supplied arguments run once in written order. Omitted defaults then run in
+declaration order and can read earlier fields. A suspension in either phase
+keeps the values already computed. Name fields of the same type to avoid
+a warning about ambiguous positions.
+
+Keep braces for declarations and bindings. `Order { id: 42 }` is invalid.
+`Order { id }` in expression position supplies a trailing lambda, which a
+constructor cannot accept.
+
 A `sealed` declaration names a family. A declaration such as `type Paid: Status { id: Int }`
 belongs to the previously declared `sealed Status` family. Use `signal` to declare
 a signal record for the worker.
 
 ```relang
-type Order { id: Int }
-let order = Order { id: 42 };
-order.id
-// Result: 42
+type Order { id: Int, quantity: Int = 1, note: String? }
+let order = Order(id: 42);
+let Order { id, note } = order;
+var total = 0;
+for Order { quantity } in [order, Order(43, quantity: 2)] {
+    total = total + quantity;
+}
+"$id/$note/$total"
+// Result: 42/none/3
 ```
 
 Lists support `find`, `any` and `all` with a predicate. Use an explicit item name

@@ -94,7 +94,7 @@ class TypeAlgebraTest {
     void aliasesRetainRequiredSlotsAndPropagateOnlyFailuresOfFallibleResults() {
         var prefix = "type I = Int type A = I type Box { n: A } ";
         for (var text : List.of("let n: A = none", "var n: A = 1; n = none",
-                "fn f(n: A) = n; f(none)", "Box { n: none }", "fn f(): A = none",
+                "fn f(n: A) = n; f(none)", "Box(n: none)", "fn f(): A = none",
                 "let x: A & (A & A) = (1 & (none & 3))", "let x: [A | Float] = [none]")) {
             assertEquals("none", rejects("RL2001", prefix + text).sourceSnippet());
         }
@@ -356,10 +356,10 @@ class TypeAlgebraTest {
     @Test
     void aliasesPreserveSealedFamilyMembership() {
         var declarations = "sealed Status type S = Status type Paid: Alias { id: Int } type Alias = S | Status ";
-        var checked = check(declarations + "let value: Status = Paid { id: 1 }; let viaAlias: S = value");
+        var checked = check(declarations + "let value: Status = Paid(id: 1); let viaAlias: S = value");
         var types = new ReLangTypeChecker().collectTypes(checked.tree());
         assertEquals("Status", types.get("Paid").sealedParent());
-        rejects("RL2001", declarations + "sealed Other let wrong: Other = Paid { id: 1 }");
+        rejects("RL2001", declarations + "sealed Other let wrong: Other = Paid(id: 1)");
     }
 
     @Test
@@ -370,7 +370,7 @@ class TypeAlgebraTest {
                 signal Ready { n: Int }
                 type R = Ready
                 type Real = Float
-                fn record() = B { n: 1 }
+                fn record() = B(n: 1)
                 fn listen() = receive<R>()
                 fn cast() = 1 as (Real)
                 """);
@@ -384,7 +384,7 @@ class TypeAlgebraTest {
         var code = "type A = Int type B = A fn f(a: A, b: B) = a; f(1, 2)";
         assertEquals("RL2023", check(code).warnings().getFirst().code().value());
         assertTrue(check("type A { x: Int } type B { x: Int } fn f(a: A, b: B) = a; "
-                + "f(A { x: 1 }, B { x: 2 })").warnings().isEmpty());
+                + "f(A(x: 1), B(x: 2))").warnings().isEmpty());
     }
 
     @Test

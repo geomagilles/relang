@@ -49,6 +49,13 @@ Connecting an external LSP client there requires separate setup.
   declared name in `let n = 1.5 as? Int` to see `let n: Int?`. The checker
   rejects unsupported pairs with `RL2022`. Whether a supported cast yields
   `none` depends on the value at runtime.
+- For a missing required field, `RL2011` selects the constructor name.
+  Supply the field yourself. The server never guesses a value or inserts
+  an argument into a later block, lambda or match arm.
+- For repeated positional types, `RL2023` shows the arguments and suggests
+  labels in source order. Check the mapping before editing. For example,
+  `Point(1, 3)` can become `Point(x: 1, y: 3)` when the fields are `x`
+  and `y`. The server leaves the choice of labels to you.
 - To request a quick fix, return the original diagnostics including `data` in
   `textDocument/codeAction`. Use increasing integer versions on full changes.
   The server checks the current URI, version, text and requested range. Closing
@@ -70,6 +77,10 @@ Connecting an external LSP client there requires separate setup.
   declarations of `parsed` and `total` to see the inferred `Int?` type.
   In the [product fixture](../relang-textmate/test/products.re), hover over
   `left` or `price` in the binding to see `let left: Int` or `for price: Int`.
+  In the [record fixture](../relang-textmate/test/records.re), hover
+  over `x` in `let Point { x }` or `y` in `for Point { y }` to see the
+  declared field type. In a module, Go to Definition on a constructor
+  follows its import alias to the type declaration.
 - Completion and document symbols are unavailable. Definition requests use
   module bindings. They do not resolve local variables or script references.
 

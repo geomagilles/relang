@@ -1,5 +1,8 @@
 package com.relang.lsp;
 
+import com.oracle.truffle.api.source.Source;
+import com.relang.parser.ReLangTypeChecker;
+import org.graalvm.polyglot.Context;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -84,6 +87,59 @@ class ReLangDiagnosticsEngineTest {
             }
             assertNull(analysis.hover(2, shadow.lastIndexOf("id")));
         }
+    }
+
+    @Test
+    void bracesInExpressionsAreNotConstructors() {
+        var uri = "file:///example.re";
+        var type = "type Point { x: Int } ";
+        assertEquals("RL1001", ReLangDiagnosticsEngine.analyze(uri, type + "Point { x: 1 }")
+                .getFirst().code().value());
+        assertEquals("RL2019", ReLangDiagnosticsEngine.analyze(uri, type + "let x = 1; Point { x }")
+                .getFirst().code().value());
+        assertTrue(ReLangDiagnosticsEngine.analyze(uri, type + "\"value: ${Point(x: 1).x}\"").isEmpty());
+    }
+
+    @Test
+    void suggestedConstructorLabelsPreserveSignatureAndEvaluation() {
+        var source = "type Amount = Int; type Pair { left: Amount, right: Int, note: String } "
+                + "let p = Pair(40, 2, \"ok\"); p.left - p.right";
+        var warnings = ReLangDiagnosticsEngine.analyze("file:///example.re", source);
+        assertEquals(1, warnings.size(), warnings.toString());
+        var warning = warnings.getFirst();
+        assertEquals("RL2023", warning.code().value());
+        var labels = warning.help().replaceFirst("^Use labels in source order: ", "").replaceFirst("\\.$", "");
+        assertEquals("left: 40, right: 2, note: \"ok\"", labels);
+        var labeled = source.replace("40, 2, \"ok\"", labels);
+        assertTrue(ReLangDiagnosticsEngine.analyze("file:///example.re", labeled).isEmpty());
+        var original = ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", source, "example.re").build());
+        var corrected = ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", labeled, "example.re").build());
+        var signature = original.constructors().get("Pair");
+        assertNotNull(signature);
+        for (var checked : List.of(original, corrected)) {
+            assertEquals(List.of(signature), List.copyOf(checked.callSignatures().values()));
+            try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
+                assertEquals(38, context.eval("relang", checked.source().getCharacters()).asInt());
+            }
+        }
+    }
+
+    @Test
+    void findsTheImportedConstructorAndHoversBoundFields(@TempDir Path root) throws IOException {
+        var declaration = Files.writeString(root.resolve("geo.relang"), "type Point { x: Int, note: String? }");
+        var line = "fn read(): Int { let icon = \"😀\"; let Place { note, x } = Place(1); x }";
+        var source = "import Point as Place from geo\r\n" + line;
+        var buffer = new ReLangDiagnosticsEngine.Buffer(root.resolve("main.relang").toUri().toString(), source);
+        var analysis = ReLangDiagnosticsEngine.inspect(buffer, root, Map.of());
+        assertTrue(analysis.local().isEmpty(), analysis.local().toString());
+        var target = analysis.graph().definition(1, line.indexOf("Place("));
+        assertEquals(declaration.toUri().toString(), target.get("uri").getAsString());
+        assertEquals(5, target.getAsJsonObject("range").getAsJsonObject("start").get("character").getAsInt());
+        assertEquals("let note: String?", analysis.hover(1, line.indexOf("note") + 1)
+                .getAsJsonObject("contents").get("value").getAsString());
+        assertEquals("let x: Int", analysis.hover(1, line.indexOf("x }"))
+                .getAsJsonObject("contents").get("value").getAsString());
+        assertNull(analysis.hover(1, line.indexOf("note") + 4));
     }
 
     @Test

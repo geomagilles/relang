@@ -159,7 +159,7 @@ class ExecutionSemanticsTest {
     void checksStructuralValuesAndSelectedMatchArms() {
         assertValue("true", """
                 type Item { label: String, n: Int }
-                let item = Item { label: "item", n: 4 };
+                let item = Item(label: "item", n: 4);
                 let pair = (item & (item.label & 2s));
                 let result = match item.n {
                     4 -> pair == (item & ("item" & 2s)) and pair != (item & "item" & 2s),
@@ -191,7 +191,7 @@ class ExecutionSemanticsTest {
         assertFailure("-(await request(\"echo\", \"hello\", 1, 5s));", "RL3001");
         assertFailure("(await request(\"echo\", true, 1, 5s)) == 1;", "RL3001");
         assertFailure("await request(\"echo\", 1.0, 1, 5s) % 2;", "RL3001");
-        assertFailure("type R { a: Int } let x = await request(\"echo\", R { a: 1 }, 1, 5s);\nx.missing;", "RL3001");
+        assertFailure("type R { a: Int } let x = await request(\"echo\", R(a: 1), 1, 5s);\nx.missing;", "RL3001");
         assertFailure("var h = await request(\"echo\", 1, 1, 5s);\nh = timer(1s); h.xyz;", "RL3001");
         assertFailure("let x: [Int] = await request(\"echo\", 1, 1, 5s);", "RL3001");
         assertFailure("let x = 1;\nwhile (await request(\"echo\", x, 1, 5s)) { break; }", "RL3005");
@@ -313,7 +313,7 @@ class ExecutionSemanticsTest {
     void restoresStringAnswersRecordsAndProductsBetweenWaits() throws Exception {
         var source = """
                 type Label { text: String }
-                let label = Label { text: await request("load", 1, 1, 5s) };
+                let label = Label(text: await request("load", 1, 1, 5s));
                 let pair = (label & 2s);
                 let suffix = await request("load", 1, 1, 5s);
                 if pair == (label & 2s) { label.text + suffix; } else { "wrong"; };

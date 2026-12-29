@@ -25,7 +25,7 @@ class RuntimeDiagnosticsTest {
                 new Example("b\"abc\"", "Int", "Bytes"),
                 new Example("json(\"1\")", "Int", "Json"),
                 new Example("unit", "Int", "Unit"),
-                new Example("Note { amount: 1 }", "Int", "record Note"),
+                new Example("Note(amount: 1)", "Int", "record Note"),
                 new Example("1", "Int", "record Int"));
         try (var context = Context.newBuilder("relang").allowAllAccess(true).option("engine.WarnInterpreterOnly", "false").build()) {
             for (var example : examples) {
