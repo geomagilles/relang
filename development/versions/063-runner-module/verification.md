@@ -80,3 +80,21 @@ InboxCrashTest passed, including the opposite order in JSON and protobuf.
 750 inputs, digest `f41909ebb2cdff0f243180c942966728b0c1217559498059135b6fb2a2445146`
 before and after. Runner 354, core 1570, docs 71, LSP 48 with no failures or skips.
 Native requalification and full checks pending.
+
+## 2026-12-29 · Final candidate
+
+Tested `ed3bd350610f1c0600b3909723533ae38acf3523` on macOS arm64 with the toolchains above.
+The 750 inputs retained digest `f41909ebb2cdff0f243180c942966728b0c1217559498059135b6fb2a2445146`
+across fast, native and full verification. These results supersede the pending checks above.
+
+- `./gradlew --continue verifyNative` passed in 9m31s (21 tasks executed, 32 up-to-date).
+  Native conformance 150/150, compiled 13, interpreter 22 and runner bytecode recovery 15.
+  Native compiler, reference runner and library checks passed.
+- `./gradlew --continue verifyAll` passed in 2m06s (23 tasks executed, 69 up-to-date).
+  JVM conformance 150/150. JUnit core 1570, runner 354, compiler 18, LSP 48,
+  IntelliJ 15 and docs 71. No failures, errors or skips across either set of JUnit reports.
+  Verified the unpacked and installed VS Code extension, TextMate, module isolation and Writerside.
+- GitHub Verification passed and Claude confirmed the deadline fix with no remaining findings.
+  Follow-up tracking changes require their own hosted checks. No release qualification.
+  The journal covers local atomic replacement and process interruption. External providers
+  must honor command identities or supply evidence to reconcile uncertain deliveries.

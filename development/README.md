@@ -3,13 +3,13 @@
 | Question | Current answer |
 | --- | --- |
 | What is the target? | [ReLang v0.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/README.md) at `2f7998c`. The numeric, navigation, absence and recovery updates for 012–015, 019–024, 026, 029, 037, 040–043, 048, 050 and 059–066 target `3195b86`. See the [planning basis](ROADMAP.md#planning-basis). |
-| What has been delivered? | Through [012 — Execution identity and host lifecycle](versions/012-execution-lifecycle/README.md), [061 — Unified execution protocol](versions/061-execution-protocol/README.md) and [062 — Deterministic transition engine](versions/062-transition-engine/README.md), **Done** |
-| What is active? | [063 — Separate relang-runner module](versions/063-runner-module/README.md) |
+| What has been delivered? | Through [012 — Execution identity and host lifecycle](versions/012-execution-lifecycle/README.md), [061 — Unified execution protocol](versions/061-execution-protocol/README.md), [062 — Deterministic transition engine](versions/062-transition-engine/README.md) and [063 — Separate relang-runner module](versions/063-runner-module/README.md), **Done** |
+| What is active? | None |
 | Which execution decision applies? | [RFC 008](decisions/008-unified-execution.md) is accepted for 061–063. Review any new wire allocations separately. |
-| What follows 062? | [063 — Separate relang-runner module](versions/063-runner-module/README.md), [066 — Remove `checkpoint`, `resolved(value)` and `pending()`](versions/066-remove-checkpoint-and-helpers/README.md), [064 — librelang](versions/064-native-runner/README.md), [065 — Python SDK](versions/065-python-sdk/README.md), then [013 — Exact integers and terminal panic](versions/013-integer-panic/README.md). |
+| What follows 063? | [066 — Remove `checkpoint`, `resolved(value)` and `pending()`](versions/066-remove-checkpoint-and-helpers/README.md), [064 — librelang](versions/064-native-runner/README.md), [065 — Python SDK](versions/065-python-sdk/README.md), then [013 — Exact integers and terminal panic](versions/013-integer-panic/README.md). |
 | How far does the plan go? | [66 increments after 000](ROADMAP.md#reading-the-sequence), through [060 — v0.1 readiness](versions/060-v01-readiness/README.md). |
 | Which decisions are pending? | [056–058](ROADMAP.md#decisions-needed-for-full-compensation) need rules for overlapping registrations, winning selections and late child effects. They block full readiness. |
-| Last full verification | [2026-12-29, local macOS arm64](versions/062-transition-engine/verification.md) |
+| Last full verification | [2026-12-29, local macOS arm64](versions/063-runner-module/verification.md) |
 | Current functional compliance | [20 behavior families](COMPLIANCE.md). All required local suites passed. Direct evidence varies by host. |
 | Which persistence decisions are pending? | 013 still needs a separate panic record decision. The [RFC 007 recovery amendment](decisions/007-arbitrary-integer-snapshots.md#recovery-amendment-for-013) is accepted. |
 | Target coverage | [Partial](COMPLIANCE.md#target-coverage). The register maps 74 validated decisions and 16 governance IDs. The audit assigns 67 decision cases and 55 recovery traces. Overall denominator unknown. |
