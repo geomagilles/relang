@@ -8,7 +8,7 @@
 
 [ADR 10.2](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/design-decisions.md#adr-102--require-explicit-numeric-conversions)
 
-**Requires** 063
+**Requires** 065
 
 **Inventory** [NUM, OPS, FAIL, DIAG, SAVE](../../LANGUAGE.md)
 
