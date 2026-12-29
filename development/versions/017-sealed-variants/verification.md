@@ -36,3 +36,19 @@ raw SHA-256 of contents, including nonignored new files and symlink targets).
   over the protocol and VS Code.
 - Full verifyAll pending review. Native compiler, interpreter, reference runner
   and installed Python checks are registered for the end of the batch.
+
+## 2026-12-29 · Review corrections
+
+Over `612f272`, 908 inputs as above,
+`3023a4c7547a5a8d2d3e02eb27e6bdd880cb8de8f0254ed78c869742c8e97162`.
+`./gradlew --continue :relang-lsp:test :relang-core:test --tests '*.ModuleLinkerTest' --tests '*.SealedVariantTypeTest' --tests '*.ModuleSourceTest' :relang-runner:installDist`
+passed 43 core and 56 LSP tests without skips. The eight family cases in
+conformance/check.py passed on the rebuilt JVM launcher. The remaining suites
+will run with verifyAll on the reviewed candidate.
+
+Public aliases to foreign members count toward complete exports under modules §9.
+Test combined explicit and aliased exports and private chains. Distinguish invalid
+parents, missing records, signals, visibility and omitted members, including source
+spans across whitespace. Complete unfinished aliases and field types, including
+the final alias in a group. Only the editor's root declaration probe defers
+export completeness. Normal linking and imported modules still enforce it.

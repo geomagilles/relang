@@ -790,9 +790,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 var info = userTypes.get(name);
                 if (!members.add(name)) {
                     addNameError(group, token, TypeDiagnostics.duplicateDeclaration("Variant", name));
-                } else if (record == null || info.kind() != DeclarationKind.RECORD
-                        || !family.equals(info.sealedParent()) || (record.PRIVATE() == null) != (group.PRIVATE() == null)) {
-                    addNameError(group, token, TypeDiagnostics.invalidVariant(name, family));
+                } else if (record == null) {
+                    addNameError(group, token, TypeDiagnostics.missingVariant(name, family));
+                } else if (info.kind() == DeclarationKind.SIGNAL) {
+                    addNameError(group, token, TypeDiagnostics.signalVariant(name, family));
+                } else if (!family.equals(info.sealedParent())) {
+                    addNameError(group, token, TypeDiagnostics.wrongVariantParent(name, family));
+                } else if ((record.PRIVATE() == null) != (group.PRIVATE() == null)) {
+                    addNameError(group, token, TypeDiagnostics.variantVisibility(name, family));
                 }
             }
         }
@@ -805,8 +810,16 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         });
         records.forEach((name, record) -> {
             var family = userTypes.get(name).sealedParent();
-            if (family != null && !listed.getOrDefault(family, Set.of()).contains(name)) {
-                addNameError(record, record.ID(1).getSymbol(), TypeDiagnostics.invalidVariant(name, family));
+            if (family == null) return;
+            var parent = record.ID(1).getSymbol();
+            var members = listed.get(family);
+            if (members == null) {
+                boolean known = typeNames.contains(family)
+                        || !(ReLangType.intrinsic(family) instanceof ReLangType.UnknownType);
+                addNameError(record, parent, TypeDiagnostics.invalidParent(family, known));
+            } else if (!members.contains(name)) {
+                addNameError(record, parent, userTypes.get(name).kind() == DeclarationKind.SIGNAL
+                        ? TypeDiagnostics.signalVariant(name, family) : TypeDiagnostics.unlistedVariant(name, family));
             }
         });
     }

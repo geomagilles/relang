@@ -151,7 +151,14 @@ class ModuleLinkerTest {
     @Test
     void sealedVariantsStayInOneFileWithTheSameVisibility() {
         rejects(Map.of("main", "import T from shared\ntype V: T {}", "shared", "sealed type T = Native\ntype Native: T {}"));
-        rejects(Map.of("main", "private sealed type T = V\ntype V: T {}"));
+        var mismatch = rejects(Map.of("main", "private sealed type T = V\ntype V: T {}"));
+        assertTrue(mismatch.getMessage().contains("different visibility"));
+        var unknown = rejects(Map.of("main", "type A: Nope {}"));
+        assertTrue(unknown.getMessage().contains("Unknown parent type 'Nope'"));
+        var ordinary = rejects(Map.of("main", "import Base from shared\ntype V: Base {}", "shared", "type Base {}"));
+        assertTrue(ordinary.getMessage().contains("Parent type 'shared.Base' is not sealed"));
+        assertEquals(4, ordinary.diagnostics().getFirst().primaryRange().endColumn()
+                - ordinary.diagnostics().getFirst().primaryRange().startColumn());
         ModuleLinker.link("main", Map.of("main", "import * from shared\nfn f(x: V) = x",
                 "shared", "sealed type T = V\ntype V: T {}"), List.of());
     }
@@ -160,7 +167,7 @@ class ModuleLinkerTest {
     void completionChecksTypesWithoutResolvingExpressions() {
         var main = """
                 import * as D from lib
-                type Decision = D.Decision
+                private type Decision = D.Decision
                 type Box { Declined: Int = unknown() }
                 fn unicode() = "😀"
                 fn second(): Decision = D.De
@@ -196,6 +203,16 @@ class ModuleLinkerTest {
         for (var target : List.of("A", "S", "Variant", "Family", "A | Variant")) {
             var error = rejects(Map.of("main", "import Alias from lib", "lib", lib + "type Alias = " + target));
             assertTrue(error.getMessage().contains("exposes private"), error.getMessage());
+        }
+    }
+
+    @Test
+    void qualifiedParentErrorSpansTheOriginalPath() {
+        for (var spelling : List.of("L . S", "L.\n S")) {
+            var error = rejects(Map.of("main", "import * as L from lib\ntype Added: " + spelling + " {}",
+                    "lib", "sealed type S = A type A: S {}"));
+            var range = error.diagnostics().getFirst().primaryRange();
+            assertEquals(com.relang.diagnostics.SourceRange.fromSnippet(2, 12, spelling), range);
         }
     }
 
@@ -239,6 +256,27 @@ class ModuleLinkerTest {
                 "lib", "sealed type Status = Existing type Existing: Status {}"));
         rejects(Map.of("main", "export S from lib", "lib", declarations));
         ModuleLinker.link("main", Map.of("main", "export S, Paid from lib", "lib", declarations), List.of());
+    }
+
+    @Test
+    void foreignAliasesAndExplicitReexportsMustExposeTheWholeGroup() {
+        var lib = "sealed type S = A | B type A: S {} type B: S {} type First = A";
+        var main = "import OnlyA from api\nfn f() = OnlyA()";
+        for (var api : List.of("import A from lib\ntype OnlyA = A",
+                "import First from lib\nprivate type Local = First\ntype OnlyA = Local",
+                "import * as L from lib\ntype OnlyA = L.First",
+                "import A, S from lib\ntype OnlyA = A\ntype Family = S")) {
+            var error = rejects(Map.of("main", main, "api", api, "lib", lib));
+            assertTrue(error.getMessage().contains("complete sealed group"), error.getMessage());
+            var at = error.locations().at(error.diagnostics().getFirst().primaryRange());
+            assertEquals("api", at.module());
+            assertEquals(5, at.range().endColumn() - at.range().startColumn());
+        }
+        for (var api : List.of("import A from lib\ntype OnlyA = A\nexport S, B from lib",
+                "import * as L from lib\ntype OnlyA = L.First\ntype Other = L.B\ntype Family = L.S",
+                "import A from lib\nprivate type Local = A\nfn OnlyA() = Local()")) {
+            ModuleLinker.link("main", Map.of("main", main, "api", api, "lib", lib), List.of());
+        }
     }
 
     @Test

@@ -51,9 +51,38 @@ class ReLangDiagnosticsEngineTest {
     }
 
     @Test
+    void completesAliasTargetsAndFieldTypes(@TempDir Path root) throws IOException {
+        var family = "sealed type Choice = Yes | No type Yes : Choice {} type No : Choice {} ";
+        for (var file : List.of("main.re", "main.relang")) {
+            for (var slot : List.of("type X = ", "type P { x: ")) {
+                var prefix = family + slot;
+                var suffix = slot.contains("{") ? " }" : "";
+                assertEquals(List.of("No", "Yes"), variants(root, file, prefix, 0, prefix.length()));
+                assertEquals(List.of("No", "Yes"), variants(root, file, prefix + suffix, 0, prefix.length()));
+                assertEquals(List.of("Yes"), variants(root, file, prefix + "Ye" + suffix, 0, prefix.length() + 2));
+                assertTrue(variants(root, file, prefix + suffix + " type Other = Missing", 0, prefix.length()).isEmpty());
+            }
+        }
+        Files.copy(Path.of("../relang-textmate/test/modules/decisions.relang"), root.resolve("decisions.relang"));
+        var imports = "import * as D from decisions\n";
+        var group = imports + "type Family = D.Decision\ntype Other = D.Declined\n";
+        var last = "type X = D.Ap";
+        assertEquals(List.of("Approved"), variants(root, "main.relang", group + last, 3, last.length()));
+        for (var slot : List.of("type X = D.", "type P { x: D.")) {
+            var suffix = slot.contains("{") ? " }" : "";
+            assertEquals(List.of("Approved", "Declined"),
+                    variants(root, "main.relang", imports + slot + suffix, 1, slot.length()));
+            assertEquals(List.of("Declined"),
+                    variants(root, "main.relang", imports + slot + "De" + suffix, 1, slot.length() + 2));
+        }
+    }
+
+    @Test
     void keepsImportedVariantsNamedLikeTheCompletionMarker(@TempDir Path root) throws IOException {
         Files.writeString(root.resolve("decisions.relang"),
                 "sealed type S = _cursor | B type _cursor: S {} type B: S {}");
+        var family = "sealed type Choice = _cursor | No type _cursor : Choice {} type No : Choice {} type X = ";
+        assertEquals(List.of("No", "_cursor"), variants(root, "main.re", family, 0, family.length()));
         var call = "fn read() = D.";
         var source = "import * as D from decisions\n" + call;
         assertEquals(List.of("B", "_cursor"), variants(root, "main.relang", source, 1, call.length()));

@@ -207,6 +207,8 @@ public final class ModuleLinker {
     private final CharStream text;
     private final Source source;
     private final Map<String, Unit> units = new LinkedHashMap<>();
+    private Unit completionRoot;
+    private final Map<String, Unit> sealedOwners = new HashMap<>();
     private final Map<String, String> parents = new HashMap<>();
     private final Map<String, Set<String>> sealedGroups = new HashMap<>();
     private final Set<String> resolving = new HashSet<>();
@@ -248,6 +250,8 @@ public final class ModuleLinker {
         var linker = new ModuleLinker(root, sources, builtins);
         return linker.linkTree(root, tree -> {
             var checker = new ReLangTypeChecker();
+            // The editor may be completing the last alias of a re-exported family.
+            linker.completionRoot = linker.units.get(root);
             checker.checkTypeDeclarations(linker.source, tree, linker);
             return linker.snapshot(linker.units.get(root), checker);
         });
@@ -333,7 +337,9 @@ public final class ModuleLinker {
     /** Build the groups only after transparent aliases have resolved across the linked closure. */
     void bindSealedParents(UnaryOperator<String> nominalName) {
         units.values().forEach(unit -> unit.bindSealedParents(nominalName));
-        units.values().forEach(unit -> unit.checkReexports(nominalName));
+        for (var unit : units.values()) {
+            if (unit != completionRoot) unit.checkReexports(nominalName);
+        }
     }
 
     Unit unit(Token token) { return units.get(locations.module(token.getLine())); }
@@ -369,7 +375,6 @@ public final class ModuleLinker {
         private final Map<String, Symbol> visible = new LinkedHashMap<>();
         private final Map<String, Symbol> exports = new LinkedHashMap<>();
         private ReLangParser.SourceContext tree;
-        private final Map<String, Boolean> sealed = new HashMap<>();
         private final Map<String, Token> reexports = new LinkedHashMap<>();
         final Set<Integer> shadowed = new HashSet<>();
 
@@ -390,7 +395,11 @@ public final class ModuleLinker {
                     case ReLangParser.ExprReceiveContext ignored -> {}
                     case ReLangParser.ExprIdContext ignored -> {}
                     case ReLangParser.AssignmentContext ignored -> {}
-                    default -> throw error(token, "Expected an unqualified identifier");
+                    default -> {
+                        var original = new CommonToken(token);
+                        original.setText(text.getText(Interval.of(token.getStartIndex(), token.getStopIndex())));
+                        throw error(original, "Expected an unqualified identifier");
+                    }
                 }
             }
             return null;
@@ -414,9 +423,14 @@ public final class ModuleLinker {
         // Check the final set, since a module may expose one group under aliases on separate lines.
         private void checkReexports(UnaryOperator<String> nominalName) {
             var exported = reexports.keySet().stream().map(nominalName).collect(Collectors.toSet());
+            var checked = new HashSet<String>();
             reexports.forEach((name, token) -> {
-                var group = sealedGroups.get(nominalName.apply(name));
-                if (group != null && !exported.containsAll(group)) {
+                var target = nominalName.apply(name);
+                var family = parents.getOrDefault(target, target);
+                var group = sealedGroups.get(family);
+                // The checker validates local families, including their private aliases.
+                if (group == null || sealedOwners.get(family) == this || !checked.add(family)) return;
+                if (!exported.containsAll(group)) {
                     throw error(token, "Re-export the complete sealed group containing '" + name + "'");
                 }
             });
@@ -453,7 +467,11 @@ public final class ModuleLinker {
                         && !(ReLangType.intrinsic(alias) instanceof ReLangType.UnknownType)) {
                     throw error(token, "Duplicate type '" + alias + "'");
                 }
-                if (declaration instanceof ReLangParser.DeclSealedContext) sealed.put(qualified, exported);
+                if (declaration instanceof ReLangParser.DeclSealedContext) sealedOwners.put(qualified, this);
+                if (exported && declaration instanceof ReLangParser.DeclAliasContext) {
+                    // A transparent alias also exposes its target. Keep the unqualified source span.
+                    reexports.put(qualified, new CommonToken(token));
+                }
                 add(alias, new Symbol(qualified, range(token), null), token, exported);
                 locations.definitions.put(range(token), range(token));
                 token.setText(qualified);
@@ -467,19 +485,16 @@ public final class ModuleLinker {
                 }
                 if (!(declaration instanceof ReLangParser.DeclTypeContext type) || type.ID().size() == 1) continue;
                 var parent = type.ID(1).getSymbol();
-                boolean exported = type.start.getType() != ReLangParser.PRIVATE;
-                var symbol = visible.get(parent.getText());
-                var family = symbol == null || symbol.namespace != null ? null : nominalName.apply(symbol.name);
-                if (!Boolean.valueOf(exported).equals(sealed.get(family))) {
-                    throw error(parent, "Sealed parent must be in the same module with matching visibility");
-                }
+                var original = new CommonToken(parent);
+                bind(parent);
+                var family = nominalName.apply(parent.getText());
+                var owner = sealedOwners.get(family);
+                if (owner == null) continue; // The checker diagnoses unknown and non-sealed parents.
+                if (owner != this) throw error(original, "Cannot extend sealed type '" + family + "' outside its module");
                 var group = sealedGroups.computeIfAbsent(family, key -> new HashSet<>(Set.of(key)));
                 var variant = type.ID(0).getText();
                 parents.put(variant, family);
                 group.add(variant);
-                sealedGroups.put(variant, group);
-                locations.definitions.put(range(parent), symbol.declaration);
-                ((CommonToken) parent).setText(symbol.name);
             }
         }
 
