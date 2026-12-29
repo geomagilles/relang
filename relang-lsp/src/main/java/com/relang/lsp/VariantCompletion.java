@@ -56,11 +56,15 @@ final class VariantCompletion {
             boolean alias = i >= 3 && tokens.get(i - 3).getText().equals("type")
                     && tokens.get(i - 1).getText().equals("=");
             boolean field = i >= 2 && tokens.get(i - 1).getText().equals(":");
-            if (!alias && !field) return List.of();
+            boolean nested = i > 0 && switch (tokens.get(i - 1).getText()) {
+                case "|", "&", "[", "(", "*" -> true;
+                default -> false;
+            };
+            if (!alias && !field && !nested) return List.of();
             var suffix = text.substring(text.offsetByCodePoints(0, end));
             var repaired = text.substring(0, text.offsetByCodePoints(0, head)) + "Int" + suffix;
             names = visible(analysis, repaired, path, head);
-            if (names == null && field && suffix.isBlank()) names = visible(analysis, repaired + "}", path, head);
+            if (names == null && (field || nested) && suffix.isBlank()) names = visible(analysis, repaired + "}", path, head);
             if (names == null) return List.of();
         }
         names.remove(marker);

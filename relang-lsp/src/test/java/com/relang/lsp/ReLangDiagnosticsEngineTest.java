@@ -54,7 +54,7 @@ class ReLangDiagnosticsEngineTest {
     void completesAliasTargetsAndFieldTypes(@TempDir Path root) throws IOException {
         var family = "sealed type Choice = Yes | No type Yes : Choice {} type No : Choice {} ";
         for (var file : List.of("main.re", "main.relang")) {
-            for (var slot : List.of("type X = ", "type P { x: ")) {
+            for (var slot : List.of("type X = ", "type P { x: ", "type X = No | ", "type P { x: Int | ")) {
                 var prefix = family + slot;
                 var suffix = slot.contains("{") ? " }" : "";
                 assertEquals(List.of("No", "Yes"), variants(root, file, prefix, 0, prefix.length()));
@@ -65,10 +65,13 @@ class ReLangDiagnosticsEngineTest {
         }
         Files.copy(Path.of("../relang-textmate/test/modules/decisions.relang"), root.resolve("decisions.relang"));
         var imports = "import * as D from decisions\n";
+        var list = "type X = [D.De]";
+        assertEquals(List.of("Declined"), variants(root, "main.relang", imports + list, 1, list.length() - 1));
         var group = imports + "type Family = D.Decision\ntype Other = D.Declined\n";
         var last = "type X = D.Ap";
         assertEquals(List.of("Approved"), variants(root, "main.relang", group + last, 3, last.length()));
-        for (var slot : List.of("type X = D.", "type P { x: D.")) {
+        for (var slot : List.of("type X = D.", "type P { x: D.", "type X = D.Approved | D.",
+                "type P { x: Int | D.", "type X = Int & D.")) {
             var suffix = slot.contains("{") ? " }" : "";
             assertEquals(List.of("Approved", "Declined"),
                     variants(root, "main.relang", imports + slot + suffix, 1, slot.length()));

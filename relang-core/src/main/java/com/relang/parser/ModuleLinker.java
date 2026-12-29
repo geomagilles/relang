@@ -424,16 +424,30 @@ public final class ModuleLinker {
         private void checkReexports(UnaryOperator<String> nominalName) {
             var exported = reexports.keySet().stream().map(nominalName).collect(Collectors.toSet());
             var checked = new HashSet<String>();
+            var visited = new HashSet<Unit>();
             reexports.forEach((name, token) -> {
                 var target = nominalName.apply(name);
                 var family = parents.getOrDefault(target, target);
                 var group = sealedGroups.get(family);
                 // The checker validates local families, including their private aliases.
                 if (group == null || sealedOwners.get(family) == this || !checked.add(family)) return;
+                if (!exported.containsAll(group) && visited.isEmpty()) {
+                    // Namespace exports also make all their public members reachable.
+                    collectExportedNames(nominalName, exported, visited);
+                }
                 if (!exported.containsAll(group)) {
-                    throw error(token, "Re-export the complete sealed group containing '" + name + "'");
+                    throw error(token, "Re-export the complete sealed group containing '" + name
+                            + "' or keep the alias private");
                 }
             });
+        }
+
+        private void collectExportedNames(UnaryOperator<String> nominalName, Set<String> names, Set<Unit> visited) {
+            if (!visited.add(this)) return;
+            for (var symbol : exports.values()) {
+                if (symbol.namespace == null) names.add(nominalName.apply(symbol.name));
+                else symbol.namespace.collectExportedNames(nominalName, names, visited);
+            }
         }
 
         private void include(ReLangParser.DirectiveContext directive, Unit dependency) {

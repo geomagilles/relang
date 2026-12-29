@@ -686,6 +686,11 @@ Other modules can import public members and call their constructors. They cannot
 add new members. Construct a member such as `Pending()` or `Paid(42)`. The family
 itself has no constructor.
 
+When you re-export a family or one of its members, expose the family and every
+member together. Exporting the whole module under a namespace also works.
+A type alias is public by default and counts as a re-export of its target.
+For a local shortcut after importing `Paid`, write `private type Receipt = Paid`.
+
 ```relang
 sealed type Status = Pending | Paid
 type Pending: Status {}

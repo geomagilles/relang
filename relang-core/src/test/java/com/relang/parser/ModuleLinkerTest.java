@@ -262,6 +262,13 @@ class ModuleLinkerTest {
     void foreignAliasesAndExplicitReexportsMustExposeTheWholeGroup() {
         var lib = "sealed type S = A | B type A: S {} type B: S {} type First = A";
         var main = "import OnlyA from api\nfn f() = OnlyA()";
+        var client = "import * as Api from api\nfn f(x: Api.L.S) = Api.OnlyA()\nfn g() = Api.L.B()";
+        for (var shortcut : List.of("type OnlyA = L.A", "export A as OnlyA from lib")) {
+            ModuleLinker.link("main", Map.of("main", client, "api", "export * as L from lib\n" + shortcut,
+                    "lib", lib), List.of());
+        }
+        ModuleLinker.link("main", Map.of("main", main, "api", "export * as N from middle\ntype OnlyA = N.L.A",
+                "middle", "export * as L from lib", "lib", lib), List.of());
         for (var api : List.of("import A from lib\ntype OnlyA = A",
                 "import First from lib\nprivate type Local = First\ntype OnlyA = Local",
                 "import * as L from lib\ntype OnlyA = L.First",

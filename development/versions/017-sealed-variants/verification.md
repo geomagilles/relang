@@ -52,3 +52,14 @@ parents, missing records, signals, visibility and omitted members, including sou
 spans across whitespace. Complete unfinished aliases and field types, including
 the final alias in a group. Only the editor's root declaration probe defers
 export completeness. Normal linking and imported modules still enforce it.
+
+## 2026-12-29 · Namespace and union review
+
+Over `c0b6228`, 908 inputs,
+`8cad13d2a17bd708ca47694c69e22d0a2da7e8f0bca25b7b7757a2e94bb66fc5`.
+Repeated the preceding Gradle command with `:relang-docs:test` and the
+eight CLI cases. All passed, including 43 core, 56 LSP and 108 documentation
+tests with no skips. Complete families remain reachable through exported
+namespaces, including nested paths. Mere imports do not expose them.
+The reference explains private shortcuts. Completion covers union members
+in alias targets and fields, with list and product controls.
