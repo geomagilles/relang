@@ -337,7 +337,31 @@ public final class DurableWorker {
                 : after.getAwaitablesCount() > (before == null ? 0 : before.getAwaitablesCount())
                     ? Boundary.BEFORE_CREATION : Boundary.BEFORE_CONTINUATION;
         if (boundary != null) hook.accept(boundary);
-        var saved = new Loaded(store.commit(revision, state, ticket, commands, original), state);
+        Loaded saved;
+        try {
+            saved = new Loaded(store.commit(revision, state, ticket, commands, original), state);
+        } catch (CheckpointStore.Unpersistable failure) {
+            // Cancellation has already fenced every send. Only then can we omit
+            // an oversized join without losing a winner that governs future work.
+            if (control && loaded != null && loaded.state().header().getLifecycle().equals("CANCELED")
+                    && event instanceof Confirmed) {
+                var deferred = ManagedTransition.prepare(source, bindings, before, input, builder, true).get();
+                if (deferred.result() instanceof Applied<ResumableStateProto> applied) {
+                    var terminal = ResumableState.fromProto(applied.state());
+                    var retained = ExecutionProtocol.commands(input, deferred.result());
+                    var committed = store.commit(revision, terminal, ticket, retained, original);
+                    hook.accept(Boundary.AFTER_RESOLUTION);
+                    return new Loaded(committed, terminal);
+                }
+            }
+            if (admit) {
+                if (revision == null) store.releaseFailedStart(ticket);
+                else if (!decision.advanced() || !commitEvidence(loaded, ticket, builder, failure)) {
+                    store.park(revision, ticket);
+                }
+            }
+            throw failure;
+        }
         if (boundary != null) hook.accept(switch (boundary) {
             case BEFORE_TERMINAL -> Boundary.AFTER_TERMINAL;
             case BEFORE_SIGNAL -> Boundary.AFTER_SIGNAL;
@@ -347,6 +371,29 @@ public final class DurableWorker {
         if (resolution) hook.accept(Boundary.AFTER_RESOLUTION);
         if (decision.error() != null) throw decision.error();
         return saved;
+    }
+
+    /** Reapply only the verified verdict to the original graph. Never replay speculative guest work. */
+    private boolean commitEvidence(Loaded loaded, Ticket ticket, Context.Builder builder,
+                                   CheckpointStore.Unpersistable failure) throws IOException {
+        var input = ticket.input();
+        var event = input.event();
+        if (!(event instanceof Confirmed || event instanceof Invalidated || event instanceof Withdrawn)) return false;
+        var before = loaded.state().toProto();
+        var deferred = ManagedTransition.prepare(source, bindings, before, input, builder, true).get();
+        if (!(deferred.result() instanceof Applied<ResumableStateProto> applied)) return false;
+        var result = ManagedProtocol.guestError(before, input, applied.state(), failure.getMessage());
+        if (!(result instanceof EvidenceCommitted<ResumableStateProto> evidence)) return false;
+        try {
+            store.commit(loaded.revision(), ResumableState.fromProto(evidence.state()), ticket,
+                    ExecutionProtocol.commands(input, evidence));
+        } catch (CheckpointStore.Unpersistable nested) {
+            // A composite resolution can itself exceed the limit. Keep the original receipt parked.
+            failure.addSuppressed(nested);
+            return false;
+        }
+        hook.accept(Boundary.AFTER_RESOLUTION);
+        return true;
     }
 
     public Loaded resolve(String handleId, Object value) throws IOException {

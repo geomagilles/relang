@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### 2026-12-29 — 065 Python SDK
+
+- Build one platform wheel with the production library. Use `relang.core`
+  for direct compiled steps and `relang.runner` for async actions with
+  native checkpoint recovery.
+- Register handlers, keep delivery identities across restarts and reconcile
+  receipts without rerunning the action. The managed runner checks nested
+  values and pending joins before replacing a checkpoint.
+- Rebuild matching artifacts after this core identity change. No new
+  language syntax, ABI version or persisted format.
+- [SDK and examples](../relang-python/README.md) · [Verification](versions/065-python-sdk/verification.md)
+
 ### 2026-12-29 — 064 Core and runner in one librelang
 
 - Embed the file-backed runner through its own C API alongside direct step ABI 1.

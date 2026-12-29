@@ -151,6 +151,7 @@ public final class ManagedTransition {
                 var h = handle(table, reply.operationId());
                 if (!h.isPending() && ManagedProtocol.project(before, input, before) instanceof Applied<?>) yield null;
                 h.operation().reconcile(reply.attemptId(), CONFIRMED, reply.receipt());
+                if (deferGuest && state.closed()) table.detachComposites();
                 TransitionEngine.resolve(h, decode(reply.value()));
                 yield Trigger.RESOLUTION;
             }

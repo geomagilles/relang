@@ -1,7 +1,7 @@
 # Implementation roadmap
 
-**Next** [065 — Python SDK](versions/065-python-sdk/README.md).
-Verified through [012](versions/012-execution-lifecycle/verification.md). [061](versions/061-execution-protocol/verification.md), [062](versions/062-transition-engine/verification.md), [063](versions/063-runner-module/verification.md), [066](versions/066-remove-checkpoint-and-helpers/verification.md) and [064](versions/064-native-runner/verification.md) also passed.
+**Next** [013 — Exact integers and terminal panic](versions/013-integer-panic/README.md).
+Verified through [012](versions/012-execution-lifecycle/verification.md). [061](versions/061-execution-protocol/verification.md), [062](versions/062-transition-engine/verification.md), [063](versions/063-runner-module/verification.md), [066](versions/066-remove-checkpoint-and-helpers/verification.md), [064](versions/064-native-runner/verification.md) and [065](versions/065-python-sdk/verification.md) also passed.
 Use the [current language](LANGUAGE.md) for what runs today and the
 [target register](COMPLIANCE.md#target-coverage) for the gaps behind this sequence.
 
@@ -81,7 +81,7 @@ Use `checkpoint`, `resolved(value)` and `pending()` as obsolete syntax only in r
 | 063 | [Separate relang-runner module](versions/063-runner-module/README.md) | [§9.2](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#92-recovery-by-operation) | 062 | Done | [Plan](versions/063-runner-module/plan.md) | [Record](versions/063-runner-module/verification.md) |
 | 066 | [Remove `checkpoint`, `resolved(value)` and `pending()`](versions/066-remove-checkpoint-and-helpers/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) · [§6.1](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#61-effect-boundary) | 063 | Done | [Plan](versions/066-remove-checkpoint-and-helpers/plan.md) | [Record](versions/066-remove-checkpoint-and-helpers/verification.md) |
 | 064 | [Core and runner in one librelang](versions/064-native-runner/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 066 | Done | [Plan](versions/064-native-runner/plan.md) | [Record](versions/064-native-runner/verification.md) |
-| 065 | [relang-python SDK](versions/065-python-sdk/README.md) | [§3.5](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#35-execution-lifecycle-and-host-operations) | 064 | Not started | [Plan](versions/065-python-sdk/plan.md) | [Record](versions/065-python-sdk/verification.md) |
+| 065 | [relang-python SDK](versions/065-python-sdk/README.md) | [§3.5](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#35-execution-lifecycle-and-host-operations) | 064 | Done | [Plan](versions/065-python-sdk/plan.md) | [Record](versions/065-python-sdk/verification.md) |
 
 ### Values, data and transfer
 

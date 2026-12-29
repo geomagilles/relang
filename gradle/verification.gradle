@@ -106,7 +106,32 @@ tasks.register('verifyExecutionGraph') {
     }
 }
 
-def fast = [':verifyExecutionGraph', ':relang-core:test', ':relang-runner:test', ':relang-runner:installDist', ':conformanceJvm'] + examples + grammar + client
+tasks.register('pythonTest', Exec) {
+    group = 'verification'
+    description = 'Check Python value conversion and host logic without building librelang.'
+    commandLine 'sh', 'relang-python/check.sh', 'unit'
+}
+
+tasks.register('pythonWheel', Exec) {
+    group = 'build'
+    description = 'Package the matching native library and Python bindings.'
+    def runtime = project(':relang-native').configurations.runtimeClasspath
+    dependsOn ':relang-native:stepLibrary', runtime
+    doFirst {
+        environment 'RELANG_HOST_CP', runtime.asPath
+        environment 'JAVA_HOME', System.getenv('GRAALVM_HOME') ?: System.getenv('JAVA_HOME')
+    }
+    commandLine 'sh', 'relang-python/check.sh', 'wheel'
+}
+
+tasks.register('pythonNativeTest', Exec) {
+    group = 'verification'
+    description = 'Install the wheel outside the checkout and exercise both APIs in fresh processes.'
+    dependsOn 'pythonWheel'
+    commandLine 'sh', 'relang-python/check.sh', 'installed'
+}
+
+def fast = [':pythonTest', ':verifyExecutionGraph', ':relang-core:test', ':relang-runner:test', ':relang-runner:installDist', ':conformanceJvm'] + examples + grammar + client
 def additional = [':relang-compiler:test', ':relang-compiler:installDist',
                   ':relang-native:stepClasses', ':relang-native:nativeInterpreterTestClasses'] + host + plugin + site
 def nativeChecks = [':relang-runner:compileBytecodePoc', ':relang-runner:nativeBytecodeTest',
@@ -114,7 +139,7 @@ def nativeChecks = [':relang-runner:compileBytecodePoc', ':relang-runner:nativeB
                     ':relang-compiler:nativeCompilerTest', ':relang-native:nativeCompile',
                     ':relang-native:nativeInterpreterTest', ':relang-native:stepLibrary',
                     ':relang-native:runnerBuild', ':relang-native:crashRunnerLibrary',
-                    ':relang-native:managedRunnerTest', ':relang-native:runnerTest', ':conformanceNative']
+                    ':relang-native:managedRunnerTest', ':relang-native:runnerTest', ':pythonNativeTest', ':conformanceNative']
 
 // Keep the same required tasks and JUnit report checks when CI runs a subset.
 [

@@ -244,6 +244,178 @@ class RunnerSessionTest {
         assertTrue(done.getAsJsonArray("requests").isEmpty());
     }
 
+    private static String nested(int depth) {
+        var value = LocalValue.newBuilder().setLongValue(1).build();
+        for (int i = 0; i < depth; i++) {
+            var wrapper = LocalValue.newBuilder();
+            wrapper.getListValueBuilder().addElements(value);
+            value = wrapper.build();
+        }
+        return Base64.getEncoder().encodeToString(value.toByteArray());
+    }
+
+    @Test
+    void overdeepReceiptCannotPoisonTheStore() throws Exception {
+        var config = bytes(options(REQUEST));
+        var session = RunnerSession.open(config);
+        var polled = call(session, poll(call(session, op("start", null)), 0));
+        var success = reply("success", polled);
+        var before = call(session, op("status", null));
+        var checkpoint = Files.readAllBytes(temp.resolve("state"));
+        var inbox = Files.readAllBytes(temp.resolve("state.inbox"));
+        for (int depth : List.of(49, 50)) {
+            success.addProperty("value", nested(depth));
+            fault(-2, () -> call(session, success));
+            assertArrayEquals(checkpoint, Files.readAllBytes(temp.resolve("state")));
+            assertArrayEquals(inbox, Files.readAllBytes(temp.resolve("state.inbox")));
+            assertEquals(before, call(RunnerSession.open(config), op("status", null)));
+        }
+        success.addProperty("value", nested(48));
+        var done = call(session, success);
+        assertEquals(nested(48), done.get("result").getAsString());
+        assertEquals(done, call(RunnerSession.open(config), op("status", null)));
+    }
+
+    @Test
+    void guestWrappingAReceiptKeepsEvidenceButDiscardsSpeculativeCommands() {
+        var config = bytes(options("""
+                let x = await request("echo", 42, 2, 1h);
+                request("later", 7, 1, 1h);
+                [[x]];
+                """));
+        var session = RunnerSession.open(config);
+        var polled = call(session, poll(call(session, op("start", null)), 0));
+        var success = reply("success", polled);
+        success.addProperty("value", nested(48));
+        fault(-6, () -> call(session, success));
+        var reopened = RunnerSession.open(config);
+        var ready = call(reopened, op("status", null));
+        assertEquals("RESUME", ready.get("recovery").getAsString());
+        assertTrue(ready.getAsJsonArray("requests").isEmpty());
+        fault(-6, () -> call(reopened, op("resume", ready)));
+        var parked = call(RunnerSession.open(config), op("status", null));
+        assertEquals("CANCEL", parked.get("recovery").getAsString());
+        assertTrue(parked.getAsJsonArray("requests").isEmpty());
+        var canceled = call(reopened, op("cancel", parked));
+        assertEquals("CANCELED", canceled.get("lifecycle").getAsString());
+    }
+
+    @Test
+    void overdeepFirstResultDoesNotLeaveAClaim() {
+        var config = bytes(options("[".repeat(50) + "1" + "]".repeat(50) + ";"));
+        var session = RunnerSession.open(config);
+        fault(-6, () -> call(session, op("start", null)));
+        assertFalse(Files.exists(temp.resolve("state")));
+        assertFalse(Files.exists(temp.resolve("state.inbox")));
+        fault(-4, () -> call(RunnerSession.open(config), op("status", null)));
+    }
+
+    @Test
+    void lateReceiptAfterCancellationDoesNotRebuildAnOversizedJoin() {
+        var config = bytes(options("""
+                let a = request("a", 1, 1, 1h);
+                let b = request("b", 2, 1, 1h);
+                await (a and b);
+                """));
+        var session = RunnerSession.open(config);
+        var first = call(session, poll(call(session, op("start", null)), 0));
+        var second = call(session, poll(call(session, reply("success", first)), 0));
+        var success = reply("success", second);
+        success.addProperty("value", nested(48));
+        fault(-2, () -> call(session, success));
+        var waiting = call(RunnerSession.open(config), op("status", null));
+        assertEquals(second.get("revision"), waiting.get("revision"));
+        var canceled = call(session, op("cancel", waiting));
+        success.add("revision", canceled.get("revision"));
+        var late = call(RunnerSession.open(config), success);
+        assertEquals("CANCELED", late.get("lifecycle").getAsString());
+        assertTrue(late.getAsJsonArray("requests").isEmpty());
+        success.add("revision", late.get("revision"));
+        assertEquals(late, call(RunnerSession.open(config), success));
+    }
+
+    @Test
+    void deepestSupportedJoinAfterSuccessfulClosureStillCancelsLosingRequests() {
+        var config = bytes(options("""
+                let a = request("a", 1, 1, 1h);
+                let b = request("b", 2, 1, 1h);
+                let c = request("c", 3, 1, 1h);
+                let d = request("d", 4, 1, 1h);
+                let race = (a and b) or (c and d);
+                42;
+                """));
+        var session = RunnerSession.open(config);
+        var first = call(session, poll(call(session, op("start", null)), 0));
+        var second = call(session, poll(call(session, reply("success", first)), 0));
+        var success = reply("success", second);
+        success.addProperty("value", nested(48));
+        fault(-2, () -> call(session, success));
+        assertEquals(second.get("revision"), call(RunnerSession.open(config), op("status", null)).get("revision"));
+        success.addProperty("value", nested(47));
+        var late = call(session, success);
+        assertTrue(late.getAsJsonArray("requests").isEmpty(), late.toString());
+        assertEquals(second.get("result"), late.get("result"));
+        var reopened = RunnerSession.open(config);
+        assertEquals(late, call(reopened, op("status", null)));
+        var losingPoll = poll(second, 1);
+        losingPoll.add("revision", late.get("revision"));
+        fault(-4, () -> call(reopened, losingPoll));
+    }
+
+    @Test
+    void reserveSpaceForSharedJoinsBeforeTheFirstChildSettles() {
+        var config = bytes(options("""
+                let a = request("a", 1, 1, 1h);
+                let b = request("b", 2, 1, 1h);
+                let c = request("c", 3, 1, 1h);
+                let d = request("d", 4, 1, 1h);
+                let z = request("z", 5, 1, 1h);
+                let pair = a and b;
+                let gate = b or z;
+                let race = (gate and c) or d;
+                42;
+                """));
+        var session = RunnerSession.open(config);
+        var intent = call(session, poll(call(session, op("start", null)), 1));
+        var success = reply("success", intent);
+        success.addProperty("value", nested(48));
+        fault(-2, () -> call(session, success));
+        success.addProperty("value", nested(47));
+        call(session, success);
+        var reopened = RunnerSession.open(config);
+        var waiting = call(reopened, op("status", null));
+        assertEquals(3, waiting.getAsJsonArray("requests").size());
+        var c = call(reopened, poll(waiting, 1));
+        assertEquals("c", c.getAsJsonObject("work").get("name").getAsString());
+        var after = call(reopened, reply("success", c));
+        assertEquals(1, after.getAsJsonArray("requests").size());
+        assertEquals("a", after.getAsJsonArray("requests").get(0).getAsJsonObject().get("name").getAsString());
+    }
+
+    @Test
+    void laterJoinCannotPublishWorkWhoseResultWouldBeImpossibleToSave() {
+        var config = bytes(options("""
+                let a = request("a", 1, 1, 1h);
+                await a;
+                let b = request("b", 2, 1, 1h);
+                let pair = a and b;
+                42;
+                """));
+        var session = RunnerSession.open(config);
+        var intent = call(session, poll(call(session, op("start", null)), 0));
+        var success = reply("success", intent);
+        success.addProperty("value", nested(48));
+        fault(-6, () -> call(session, success));
+        var reopened = RunnerSession.open(config);
+        var state = call(reopened, op("status", null));
+        assertEquals("RESUME", state.get("recovery").getAsString());
+        assertTrue(state.getAsJsonArray("requests").isEmpty());
+        fault(-6, () -> call(reopened, op("resume", state)));
+        var parked = call(reopened, op("status", null));
+        assertEquals("CANCEL", parked.get("recovery").getAsString());
+        assertTrue(parked.getAsJsonArray("requests").isEmpty());
+    }
+
     @Test
     void guestFailureBeforeFirstCheckpointLeavesNoExecution() {
         var session = RunnerSession.open(bytes(options("let n = 0; 1 / n;")));

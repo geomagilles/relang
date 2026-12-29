@@ -134,6 +134,7 @@ public final class RunnerSession {
                     throw conflict("Mismatched command key");
                 }
                 if (op.uncertain() && op.attempts().getLast().id().equals(input.attempt())) {
+                    if (input.op().equals("success")) RunnerJson.checkJoins(current.state(), (Confirmed) event);
                     result = worker.submit(current, event);
                 } else {
                     // A process can die between committing the receipt and acknowledging publication.
@@ -243,11 +244,11 @@ public final class RunnerSession {
                 throw new Fault(-3, message);
             }
             throw storage();
-        } catch (IOException | SecurityException e) {
-            throw storage();
-        } catch (PolyglotException e) {
+        } catch (PolyglotException | CheckpointStore.Unpersistable e) {
             throw new Fault(-6, "Guest failure. A receipt may already have committed. "
                     + "Check status before deciding how to recover. Do not retry blindly. " + e.getMessage());
+        } catch (IOException | SecurityException e) {
+            throw storage();
         } catch (IllegalStateException | IllegalArgumentException e) {
             throw conflict(e.getMessage());
         }
