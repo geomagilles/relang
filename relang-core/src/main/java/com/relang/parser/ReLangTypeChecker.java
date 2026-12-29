@@ -2364,8 +2364,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private ReLangType writableSlot(SourceRange range, ReLangType actual, ReLangType inferred, EmptyParts origins) {
         var slot = TypeExpansionLimit.inferred(contextualizeRows(inferred, origins));
         // Earlier reads can still use their declared destination to supply the empty row's context.
-        if (!slot.equals(actual) && (!slot.equals(inferred)
-                || !(actual instanceof ReLangType.ListType) && !hasUnknownValue(actual))) {
+        boolean knownInitialShape = !(actual instanceof ReLangType.ListType)
+                && (!hasUnknownValue(actual) || origins == EmptyParts.Leaf.EMPTY);
+        if (!slot.equals(actual) && (!slot.equals(inferred) || knownInitialShape)) {
             initialReadTypes.put(range, actual);
         }
         return slot;

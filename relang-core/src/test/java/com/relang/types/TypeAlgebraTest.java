@@ -211,6 +211,18 @@ class TypeAlgebraTest {
 
     @Test
     void laterWritesDoNotSpecializeEarlierEmptyRowReads() {
+        for (var choice : List.of("if true { ([] & 1) } else { (\"s\" & true) }",
+                "if false { (\"s\" & true) } else { ([] & 1) }",
+                "match { true -> ([] & 1), _ -> (\"s\" & true) }")) {
+            var init = "var r = " + choice + "; ";
+            var write = "r = (\"a\" & false); ";
+            var read = "let q: [Int] & Int = r; ";
+            check(init + read + write);
+            check(init + "let (xs & n) = r; let q: [Int] = xs; n + 1; " + write);
+            check("var (r & n) = ((" + choice + ") & 1); " + read + write);
+            rejects("RL2001", init + write + read);
+            rejects("RL2001", init + "let q: [Int] & Bool = r; " + write);
+        }
         var prefix = "type Row = [Int] & Int | [String] & Bool fn take(r: Row): Int = 1 let b = true; ";
         var expr = "(if b { ([] & 1) } else { ([\"s\"] & true) })";
         for (var init : List.of("var r = " + expr, "var (r & n) = (" + expr + " & 2)",

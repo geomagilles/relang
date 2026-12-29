@@ -144,3 +144,16 @@ and rejection of incompatible updates.
 `./gradlew --continue :relang-core:test :relang-lsp:test :relang-runner:installDist`
 passed.
 New-head review, CI, full and native checks remain open.
+
+## 2026-12-29 · Seventh review fix
+
+On top of `8181758`, 854 files using the same method,
+`f689a419ddbe7cada9dd8b43b1eb0b4bcdc865144f6513a4ab98525d94ea3298`.
+TypeAlgebraTest.laterWritesDoNotSpecializeEarlierEmptyRowReads
+reproduced RL2001 before a write when a constant condition skipped a
+branch that could not supply an element type. Keep the contextual
+initial shape for both if branches and match. Check the original read,
+a destructured read and rejection of incompatible reads after a write.
+`./gradlew --continue :relang-core:test :relang-lsp:test :relang-runner:installDist`
+passed.
+New-head review, CI, full and native checks remain open.
