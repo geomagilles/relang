@@ -46,3 +46,19 @@ The reserved tag test passed. After aligning the standalone help,
 763 inputs, digest `e59140bc5f026da1fd551fd0fe27c8089c4f0d43183a6fa4eb4c4cadf69c4253`
 before and after. Core 1573, runner 359, docs 75 and LSP 48 with no failures or skips.
 JVM conformance passed 155/155. Native requalification including compiled help and full checks pending.
+
+## 2026-12-29 · Final candidate
+
+On `fd96c8168cbd0936748cac24b26c86d50c47e9c9` the 763 inputs retained the review digest
+above through both runs on the same macOS arm64 toolchains. These checks supersede the
+pending results above.
+
+- `./gradlew --continue verifyNative` passed in 10m04s (26 tasks executed, 27 up-to-date).
+  Native conformance 155/155, compiled 13 including standalone help, interpreter 22 and
+  runner bytecode recovery 15. Reference runner, native compiler and library checks passed.
+- `./gradlew --continue verifyAll` passed in 2m12s (24 tasks executed, 68 up-to-date).
+  JVM conformance 155/155. Core 1573, runner 359, compiler 18, LSP 48, IntelliJ 16 and
+  docs 75. No failures, errors or skips in either set of JUnit reports.
+  The installed and unpacked VS Code extension, TextMate and Writerside checks passed.
+- GitHub Verification passed. Claude confirmed both review fixes with no open findings.
+  Tracking-only updates still require hosted checks. No release qualification.

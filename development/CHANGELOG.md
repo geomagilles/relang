@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### 2026-12-29 — 066 Remove manual checkpoints and handle helpers
+
+- Remove the `checkpoint` statement and the built-ins `resolved(value)` and
+  `pending()`. These names are available for ordinary declarations.
+  Create handles through operations and inspect them with `isResolved()`.
+- Suspension at a wait still saves the continuation with `--state-out`.
+  An input-only resume can preview one event without committing progress.
+- Keep the existing wire layouts. Reject manual stop markers before dispatch.
+  See [operation waits and recovery](versions/066-remove-checkpoint-and-helpers/verification.md).
+
 ### 2026-12-29 — 063 Separate relang-runner module
 
 - Move the managed worker, file stores and launcher into `relang-runner`.
