@@ -26,3 +26,17 @@ before and after the final fast run was `b1e00cd88b6e2d7aea36feba47160b71b86362d
   No language, syntax or typing changes. Existing parser, lowering, compiler and editor tests apply.
 
 Hosted checks, PR review, full local verification and native qualification remain pending.
+
+## Native journal correction
+
+On `ca6faa1`, native recovery rejected the inbox during reflective protobuf traversal.
+The initial qualification failed conformance, compiled programs, interpreter and bytecode recovery.
+The native interpreter tests included the new regression against the original binary.
+Reproduced with `1 + 2;` and protobuf state output. With generated accessors, an isolated
+native image saved 3, reopened a JVM-created journal containing a product and a list and passed
+all 150 cases with `python3 -B conformance/check.py <probe>`.
+
+The corrected candidate (748 inputs, `77d8344c406a1d6411752446a9838dda36cba8d5b2691e96a46e643a3dff8eba`)
+passed `./gradlew --continue verifyFast` in 2m49s with 17 executed tasks, 28 up-to-date,
+the same JUnit totals, zero skips or failures and 150 passing JVM cases. Packaged native checks,
+full verification and the new hosted review remain pending.

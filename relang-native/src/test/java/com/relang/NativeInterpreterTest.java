@@ -61,6 +61,24 @@ public class NativeInterpreterTest {
     }
 
     @Test
+    void reopensManagedJournalWithNestedCommandValues(@TempDir Path temp) throws Exception {
+        var program = temp.resolve("nested.re");
+        Files.writeString(program, "await request(\"echo\", [1, 2] & 3, 1, 3600s);");
+        var state = temp.resolve("nested.pb");
+        var first = runRelang(program, "--state-format", "protobuf", "--state-out", state.toString());
+        assertEquals(EX_TEMPFAIL, first.exitCode(), first.stderr());
+        var store = new CheckpointStore(state, "protobuf");
+        var original = store.read().revision();
+        var commands = store.commands();
+        assertEquals(1, commands.size());
+        var again = runRelang(program, "--state-format", "protobuf", "--state-in", state.toString(),
+                "--state-out", state.toString());
+        assertEquals(EX_TEMPFAIL, again.exitCode(), again.stderr());
+        assertEquals(original, store.read().revision());
+        assertEquals(commands, store.commands());
+    }
+
+    @Test
     void testFibonacci() throws Exception {
         var result = runRelang(samplesDir.resolve("fibonacci.re"));
 

@@ -3,7 +3,8 @@ package com.relang.nodes;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.Message;
 import com.relang.execution.ExecutionProtocol.*;
-import com.relang.proto.ResumableStateProtos.LocalValue;
+import com.relang.proto.ManagedInboxProtos.*;
+import com.relang.proto.ResumableStateProtos.*;
 
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -252,11 +253,40 @@ final class JournalCodec {
 
     static void checkFields(Message message) {
         if (!message.getUnknownFields().asMap().isEmpty()) throw new IllegalArgumentException("Unknown journal field");
-        for (var field : message.getAllFields().values()) {
-            if (field instanceof Message child) checkFields(child);
-            if (field instanceof List<?> list) {
-                for (var element : list) if (element instanceof Message child) checkFields(child);
+        // Generated accessors also work in standalone images without protobuf reflection metadata.
+        switch (message) {
+            case Inbox inbox -> {
+                checkFields(inbox.getPrevious());
+                if (inbox.hasPrepared()) checkFields(inbox.getPrepared());
             }
+            case Ledger ledger -> {
+                if (ledger.hasPosition()) checkFields(ledger.getPosition());
+                if (ledger.hasPending()) checkFields(ledger.getPending());
+                ledger.getConsumedList().forEach(JournalCodec::checkFields);
+            }
+            case Prepared change -> {
+                checkFields(change.getTarget());
+                if (change.hasEntry()) checkFields(change.getEntry());
+                if (change.hasImported()) checkFields(change.getImported());
+            }
+            case Entry entry -> {
+                checkFields(entry.getInput());
+                entry.getCommandsList().forEach(JournalCodec::checkFields);
+            }
+            case LocalValue value -> {
+                if (value.hasListValue()) checkFields(value.getListValue());
+                if (value.hasProductValue()) checkFields(value.getProductValue());
+                if (value.hasRecordValue()) checkFields(value.getRecordValue());
+                if (value.hasFailure()) checkFields(value.getFailure());
+            }
+            case ListValue list -> list.getElementsList().forEach(JournalCodec::checkFields);
+            case ProductValue product -> product.getComponentsList().forEach(JournalCodec::checkFields);
+            case RecordValue record -> record.getFieldsList().forEach(JournalCodec::checkFields);
+            case RecordField field -> checkFields(field.getValue());
+            case Position ignored -> {}
+            case com.relang.proto.ManagedInboxProtos.Input ignored -> {}
+            case Publication ignored -> {}
+            default -> throw new IllegalArgumentException("Unexpected journal message");
         }
     }
 }
