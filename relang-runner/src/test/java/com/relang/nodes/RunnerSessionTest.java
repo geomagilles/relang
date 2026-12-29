@@ -1,0 +1,308 @@
+package com.relang.nodes;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.relang.RuntimeIdentity;
+import com.relang.conformance.EventScenario;
+import com.relang.proto.ResumableStateProtos.LocalValue;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.*;
+
+class RunnerSessionTest {
+    private static final String REQUEST = "await request(\"echo\", 42, 2, 1h);";
+    @TempDir Path temp;
+
+    private JsonObject options(String script) {
+        var open = new JsonObject();
+        open.addProperty("abi", 1);
+        open.addProperty("semantics", RuntimeIdentity.VERSION);
+        open.addProperty("path", temp.resolve("state").toString());
+        open.addProperty("source", script);
+        open.addProperty("bindings", "echo-v1");
+        return open;
+    }
+
+    private static byte[] bytes(JsonObject json) { return json.toString().getBytes(UTF_8); }
+
+    private static JsonObject call(RunnerSession session, JsonObject request) {
+        return JsonParser.parseString(new String(session.call(bytes(request)), UTF_8)).getAsJsonObject();
+    }
+
+    private static JsonObject op(String name, JsonObject state) {
+        var request = new JsonObject();
+        request.addProperty("op", name);
+        if (state != null) {
+            request.add("executionId", state.get("executionId"));
+            request.add("revision", state.get("revision"));
+        }
+        return request;
+    }
+
+    private static JsonObject poll(JsonObject state, int index) {
+        var request = op("poll", state);
+        request.add("operationId", state.getAsJsonArray("requests").get(index).getAsJsonObject().get("operationId"));
+        return request;
+    }
+
+    private static JsonObject reply(String name, JsonObject polled) {
+        var request = op(name, polled);
+        var work = polled.getAsJsonObject("work");
+        for (var field : List.of("operationId", "attemptId", "commandKey")) request.add(field, work.get(field));
+        request.addProperty("evidence", "receipt");
+        if (name.equals("success")) request.add("value", work.get("argument"));
+        return request;
+    }
+
+    private static void fault(int code, Executable action) {
+        var failure = assertThrows(RunnerSession.Fault.class, action);
+        assertEquals(code, failure.code(), failure.getMessage());
+    }
+
+    private static LinkedHashMap<Long, String> pending(JsonObject state) throws Exception {
+        var map = new LinkedHashMap<Long, String>();
+        for (var element : state.getAsJsonArray("requests")) {
+            var item = element.getAsJsonObject();
+            assertFalse(item.has("attemptId"));
+            var argument = LocalValue.parseFrom(Base64.getDecoder().decode(item.get("argument").getAsString()));
+            assertNull(map.put(argument.getLongValue(), item.get("commandKey").getAsString()));
+        }
+        return map;
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void replaysSharedEchoTraceAfterEachReply(int order) throws Exception {
+        var fixture = EventScenario.discover(Path.of("../conformance/events")).stream()
+                .filter(s -> s.id().equals("queued")).findFirst().orElseThrow();
+        var config = bytes(options(Files.readString(fixture.directory().resolve("worker.re"))));
+        var session = RunnerSession.open(config);
+        var state = call(session, op("start", null));
+        var keys = pending(state);
+        assertEquals(fixture.initial(), List.copyOf(keys.keySet()));
+        var sent = new HashSet<String>();
+        for (var event : fixture.orders().get(order)) {
+            var polled = call(session, poll(state, List.copyOf(keys.keySet()).indexOf(event.deliver())));
+            var key = polled.getAsJsonObject("work").get("commandKey").getAsString();
+            assertEquals(keys.remove(event.deliver()), key);
+            assertTrue(sent.add(key));
+            state = call(session, reply("success", polled));
+            session = RunnerSession.open(config);
+            assertEquals(state, call(session, op("status", null)));
+            var remaining = pending(state);
+            assertEquals(event.pending(), List.copyOf(remaining.keySet()));
+            assertTrue(remaining.entrySet().containsAll(keys.entrySet()));
+            keys = remaining;
+        }
+        assertEquals(3, sent.size());
+        assertEquals("COMPLETED", state.get("lifecycle").getAsString());
+        assertEquals(RunnerJson.encode(705L), state.get("result").getAsString());
+    }
+
+    private static final class Interrupted extends RuntimeException {}
+
+    private static RunnerSession interruptAt(byte[] config, String phase) {
+        return RunnerSession.open(config, hook -> {
+            if (phase.equals(hook)) throw new Interrupted();
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"before-admit", "after-admit", "before-prepare", "after-prepare",
+            "before-checkpoint", "after-checkpoint", "before-finalize", "after-finalize"})
+    void interruptedStartKeepsAdmittedIdentityAndClock(String phase) {
+        var config = bytes(options(REQUEST));
+        var start = op("start", null);
+        assertThrows(Interrupted.class, () -> call(interruptAt(config, phase), start));
+        var recovered = RunnerSession.open(config);
+        var status = op("status", null);
+        if (phase.equals("before-admit")) {
+            fault(-4, () -> call(recovered, status));
+            call(recovered, start);
+        }
+        var state = call(recovered, status);
+        if (state.get("lifecycle").getAsString().equals("STARTING")) {
+            var resumed = call(recovered, start);
+            assertEquals(state.get("executionId"), resumed.get("executionId"));
+            assertEquals(state.get("createdAt"), resumed.get("createdAt"));
+            state = resumed;
+        }
+        assertEquals("WAITING", state.get("lifecycle").getAsString());
+        assertEquals(1, state.getAsJsonArray("requests").size());
+        fault(-4, () -> call(recovered, start));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"before-admit", "after-admit", "before-prepare", "after-prepare",
+            "before-checkpoint", "after-checkpoint", "before-finalize", "after-finalize",
+            "before-acknowledge", "after-acknowledge"})
+    void interruptedConfirmationNeverResends(String phase) {
+        var config = bytes(options(REQUEST));
+        var session = RunnerSession.open(config);
+        var polled = call(session, poll(call(session, op("start", null)), 0));
+        var success = reply("success", polled);
+        assertThrows(Interrupted.class, () -> call(interruptAt(config, phase), success));
+        var recovered = RunnerSession.open(config);
+        var state = call(recovered, op("status", null));
+        assertFalse(state.has("work"));
+        if (!state.has("result")) {
+            assertEquals(polled.get("requests"), state.get("requests"));
+            var resend = poll(state, 0);
+            fault(-4, () -> call(recovered, resend));
+            state = call(recovered, phase.equals("before-admit") ? success : op("resume", state));
+        }
+        assertEquals(RunnerJson.encode(42L), state.get("result").getAsString());
+        assertTrue(state.getAsJsonArray("requests").isEmpty());
+        fault(-4, () -> call(recovered, success));
+        success.add("revision", state.get("revision"));
+        assertEquals(state, call(recovered, success));
+        success.addProperty("evidence", "unrelated");
+        fault(-4, () -> call(recovered, success));
+        success.addProperty("evidence", "receipt");
+        success.addProperty("value", RunnerJson.encode(41L));
+        fault(-4, () -> call(recovered, success));
+    }
+
+    @Test
+    void replaysLateReceiptAfterCancelAndLostAcknowledgment() throws Exception {
+        var config = bytes(options(REQUEST));
+        var session = RunnerSession.open(config);
+        var polled = call(session, poll(call(session, op("start", null)), 0));
+        var canceled = call(session, op("cancel", polled));
+        assertEquals("CANCELED", canceled.get("lifecycle").getAsString());
+        var reply = reply("success", polled);
+        reply.add("revision", canceled.get("revision"));
+        assertThrows(Interrupted.class, () -> call(interruptAt(config, "after-checkpoint"), reply));
+        var reopened = RunnerSession.open(config);
+        var saved = call(reopened, op("status", null));
+        assertEquals("CANCELED", saved.get("lifecycle").getAsString());
+        assertTrue(saved.getAsJsonArray("requests").isEmpty());
+        reply.add("revision", saved.get("revision"));
+        var store = new CheckpointStore(temp.resolve("state"), "protobuf");
+        var revision = store.read().revision();
+        var id = reply.get("operationId").getAsString();
+        assertFalse(store.acknowledged(revision, id));
+        assertEquals(saved, call(reopened, reply));
+        assertTrue(store.acknowledged(revision, id));
+        reply.addProperty("value", RunnerJson.encode(99L));
+        fault(-4, () -> call(reopened, reply));
+    }
+
+    @Test
+    void validatesNestedValuesAgainstScriptDeclarationsBeforeSettling() {
+        var session = RunnerSession.open(bytes(options("type Item { n: Int }\n" + REQUEST)));
+        var polled = call(session, poll(call(session, op("start", null)), 0));
+        var success = reply("success", polled);
+        for (var invalid : List.of(new ReLangRecord("Item", java.util.Map.of("n", "wrong")),
+                new ReLangRecord("Unknown", java.util.Map.of("n", 42L)), new ReLangFailure("hidden"))) {
+            success.addProperty("value", RunnerJson.encode(new ReLangList(List.of(invalid))));
+            fault(-2, () -> call(session, success));
+        }
+        var values = new ReLangList(List.of(new ReLangRecord("Item", java.util.Map.of("n", 42L))));
+        success.addProperty("value", RunnerJson.encode(values));
+        assertEquals(success.get("value"), call(session, success).get("result"));
+    }
+
+    @Test
+    void requiresFencedProofAndKeepsKeyAcrossRetry() {
+        var config = bytes(options(REQUEST));
+        var session = RunnerSession.open(config);
+        var start = call(session, op("start", null));
+        var polled = call(session, poll(start, 0));
+        var reopened = RunnerSession.open(config);
+        fault(-4, () -> call(reopened, poll(start, 0)));
+        fault(-4, () -> call(reopened, op("cancel", start)));
+        fault(-4, () -> call(reopened, poll(polled, 0)));
+        var proof = reply("reconcile", polled);
+        proof.addProperty("noEffect", true);
+        proof.addProperty("fenced", false);
+        fault(-2, () -> call(reopened, proof));
+        proof.addProperty("fenced", true);
+        var retry = call(reopened, poll(call(reopened, proof), 0));
+        var failure = reply("failure", retry);
+        assertEquals(proof.get("commandKey"), failure.get("commandKey"));
+        assertNotEquals(proof.get("attemptId"), failure.get("attemptId"));
+        failure.addProperty("message", "unavailable");
+        var done = call(reopened, failure);
+        assertEquals("FAILED", done.get("lifecycle").getAsString());
+        assertTrue(done.getAsJsonArray("requests").isEmpty());
+    }
+
+    @Test
+    void neverNormalizesAnAmbiguousDirectoryIntoAnotherStore() throws Exception {
+        var nested = Files.createDirectories(temp.resolve("other/nested"));
+        var link = Files.createSymbolicLink(temp.resolve("alias"), nested);
+        var config = options("42;");
+        for (var entry : List.of(temp.resolve("missing"), link)) {
+            config.addProperty("path", entry.resolve("../state").toString());
+            fault(-5, () -> RunnerSession.open(bytes(config)));
+        }
+        assertFalse(Files.exists(temp.resolve("state.lock")));
+        assertFalse(Files.exists(temp.resolve("other/state.lock")));
+    }
+
+    @Test
+    void rejectsSignalIngressAtOpenEvenInsideAnInterpolation() {
+        var declaration = "signal Go { n: Int }\n";
+        for (var body : List.of("await receive<Go>();", "await timer(0ms); await receive<Go>();",
+                "\"${(await receive<Go>())!.n}\";")) {
+            fault(-3, () -> RunnerSession.open(bytes(options(declaration + body))));
+        }
+        assertFalse(Files.exists(temp.resolve("state.lock")));
+        var session = RunnerSession.open(bytes(options("let receiver = \"receive<Go>()\"; receiver;")));
+        assertEquals("COMPLETED", call(session, op("start", null)).get("lifecycle").getAsString());
+    }
+
+    @Test
+    void rejectsMalformedInputsAndWrongBuildBeforeMutation() throws Exception {
+        var config = options(REQUEST);
+        var session = RunnerSession.open(bytes(config));
+        var start = call(session, op("start", null));
+        var polled = call(session, poll(start, 0));
+        var checkpoint = Files.readAllBytes(temp.resolve("state"));
+        var journal = Files.readAllBytes(temp.resolve("state.inbox"));
+        for (var malformed : List.of("{\"op\":\"start\",\"op\":\"status\"}", "{\"op\":\"status\",\"extra\":false}",
+                "{\"op\":\"status\"}{}", "{\"op\":\"\\ud800\"}", "{'op':'status'}")) {
+            fault(-2, () -> session.call(malformed.getBytes(UTF_8)));
+        }
+        fault(-2, () -> session.call(new byte[]{(byte) 0xff}));
+        var reply = reply("success", polled);
+        for (var invalid : List.of("", "?", "CCo", "CCp=", "CCoIKA==", "AA==",
+                "agQKAAoA", "ggECCgA=", "cg0KBEl0ZW0SBQoBbhIA", RunnerJson.encode(new ReLangFailure("bad")))) {
+            reply.addProperty("value", invalid);
+            fault(-2, () -> call(session, reply));
+        }
+        reply.addProperty("value", "CCo=");
+        for (var key : List.of("executionId", "operationId", "attemptId", "commandKey")) {
+            var wrong = reply.deepCopy();
+            wrong.addProperty(key, "other");
+            fault(-4, () -> call(session, wrong));
+        }
+        for (var key : List.of("source", "bindings", "semantics")) {
+            var wrong = config.deepCopy();
+            wrong.addProperty(key, "42;");
+            fault(-3, () -> RunnerSession.open(bytes(wrong)));
+        }
+        for (int abi : List.of(0, 2)) {
+            var wrong = config.deepCopy();
+            wrong.addProperty("abi", abi);
+            fault(-3, () -> RunnerSession.open(bytes(wrong)));
+        }
+        config.addProperty("path", temp.resolve("state/invalid").toString());
+        fault(-5, () -> RunnerSession.open(bytes(config)));
+        assertArrayEquals(checkpoint, Files.readAllBytes(temp.resolve("state")));
+        assertArrayEquals(journal, Files.readAllBytes(temp.resolve("state.inbox")));
+    }
+}

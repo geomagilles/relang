@@ -11,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -129,6 +131,29 @@ public final class CheckpointStore {
         }, Current::saved);
     }
 
+    record View(Loaded loaded, Ticket pending, Map<String, String> dispatchKeys) {}
+
+    /** Check the requested build and writer fence before reconciling, including a missing root. */
+    View inspect(String build, Consumer<Loaded> guard) throws IOException {
+        return locked(current -> {
+            if (current.inbox() != null) checkBuild(current.inbox(), build);
+            guard.accept(current.saved());
+        }, current -> {
+            var keys = new HashMap<String, String>();
+            if (current.inbox() != null) {
+                for (var entry : current.inbox().getPrevious().getConsumedList()) {
+                    for (var publication : entry.getCommandsList()) {
+                        var issued = JournalCodec.issued(publication.getIssued());
+                        if (issued.command() instanceof Dispatch d) {
+                            keys.put(d.operationId(), commandKey(current.inbox(), issued.id()));
+                        }
+                    }
+                }
+            }
+            return new View(current.saved(), current.pending(), Map.copyOf(keys));
+        });
+    }
+
     private Loaded readCheckpoint() throws IOException {
         var bytes = Files.readAllBytes(file);
         try {
@@ -173,8 +198,7 @@ public final class CheckpointStore {
     }
 
     public Ticket admit(Revision expected, Ticket proposed) throws IOException {
-        return locked(current -> {
-            current.fence(expected);
+        return locked(current -> current.fence(expected), current -> {
             var inbox = current.inbox() == null ? claim(proposed.input().executionId(), proposed.build()) : current.inbox();
             if (ManagedInbox.consumed(inbox, proposed)) return null;
             if (current.saved() != null && current.saved().state().closed()) throw new IllegalStateException("Execution closed");
@@ -252,8 +276,7 @@ public final class CheckpointStore {
     private Revision commitDetached(Revision expected, ResumableState next, Ticket ticket, List<Issued> commands, Ticket original)
             throws IOException {
         var target = revision(next);
-        return locked(current -> {
-            current.fence(expected);
+        return locked(current -> current.fence(expected), current -> {
             var inbox = current.inbox() == null ? claim(target.executionId(), next.header().getCodeVersion()) : current.inbox();
             checkBuild(inbox, next.header().getCodeVersion());
             require(inbox.getExecutionId().equals(target.executionId()));
@@ -364,9 +387,13 @@ public final class CheckpointStore {
         return locked(current -> {
             current.fence(Objects.requireNonNull(expected));
             var id = dispatch(current.inbox(), operationId).issued().id();
-            return current.inbox().getNamespace() + "." + keyPart(id.executionId()) + "."
-                    + keyPart(id.eventId()) + "." + id.commandIndex();
+            return commandKey(current.inbox(), id);
         });
+    }
+
+    private static String commandKey(Inbox inbox, CommandId id) {
+        return inbox.getNamespace() + "." + keyPart(id.executionId()) + "."
+                + keyPart(id.eventId()) + "." + id.commandIndex();
     }
 
     private static String keyPart(String value) {
@@ -381,8 +408,7 @@ public final class CheckpointStore {
     }
 
     public void acknowledge(Revision expected, String operationId) throws IOException {
-        locked(current -> {
-            current.fence(Objects.requireNonNull(expected));
+        locked(current -> current.fence(Objects.requireNonNull(expected)), current -> {
             var slot = dispatch(current.inbox(), operationId);
             if (!slot.acknowledged()) {
                 var next = current.inbox().toBuilder();

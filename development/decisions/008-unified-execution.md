@@ -20,6 +20,9 @@ of those rules and makes one transition contract authoritative.
 
 ## Module boundary
 
+[009](009-native-runner.md) amends the native library edge for 064. The diagram below
+records the original 063 graph. Core remains independent of the runner.
+
 ```text
 CLI / managed JVM host  ──→ relang-runner ──→ relang-core
 native step library     ───────────────────→ relang-core

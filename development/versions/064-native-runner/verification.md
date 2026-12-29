@@ -1,3 +1,41 @@
 # 064 — Verification
 
-Not run. Record the date, implementation revision, environment, commands, results, skips and artifacts for the [plan](plan.md).
+## 2026-12-29 · Integrated implementation
+
+Base `33d6401`, macOS arm64, JDK 21, GraalVM Community 25.6.5.1+2.1, system C11 compiler.
+The [approved RFC 009](../../decisions/009-native-runner.md) changes the library dependency
+and adds a managed ABI alongside step ABI 1. No stored allocation or language change.
+
+- `./gradlew --continue verifyFast :relang-native:runnerTest` passed in 5m39s.
+  20 tasks executed, 36 up-to-date. Both JVM and C traces of the queued case
+  returned 705 with three unique dispatch keys in either reply order. Compared
+  step responses and restored state with JVM fixtures. The core-only path made
+  no files. The distribution still uses separate core and runner projects.
+- `./gradlew --continue verifyFast :relang-native:managedRunnerTest` passed after additional
+  C assertions in 1m04s. 11 tasks executed, 44 up-to-date. The 773 non-ignored sorted path
+  and content inputs outside development and specs retained digest
+  `fc3f3b5e3ba4fed40aaa99e37a4b050f1495e74973ddef9cac6efd47c301cd03`.
+  Core 1573, runner 385 including 26 session tests, LSP 48 and docs 75. No failures,
+  errors or skips. JVM conformance 155/155. Both structure audits and 28 Python tests passed.
+- The [C client](../../../relang-native/src/test/c/runner.c) uses the generated header
+  and production `relang-native/build/native/stepLibrary/librelang.dylib` (27,275,696 bytes,
+  previously 19,398,816 locally). `otool -L` lists only system dependencies.
+  Checked both APIs in one process with Java environment variables unset, distinct
+  handle kinds, another isolate and thread, lifetime, ABI 0/2 refusal, incompatible
+  sources and bindings, replayable short reads and result clearing on failed calls.
+- The [process harness](../../../relang-native/src/test/c/recovery.py) ran the production
+  client after forced exit in the test variant on both sides of 15 journal writes
+  across start, polling, cancellation and confirmation. It also interrupted a timer
+  after admission and a late receipt after checkpoint replacement. Checked absolute
+  deadline and first emission, competing writers, unrelated stores, expired work,
+  proof-based retry and no second publication on an uncertain attempt.
+- The first late-receipt probe exposed rejection of an identical confirmed reply
+  after cancellation. Replaying that receipt now preserves the revision. Changed
+  replies still fail. Fixed ambiguous paths, unsupported signal ingress and nested
+  malformed reply diagnostics. A missing C length declaration exposed by compilation
+  was restored before the integrated runs.
+
+Remaining checks are hosted review and CI, full repository verification and native qualification.
+Only macOS arm64 was exercised locally. The ABI runs script inputs, with one uncertain
+attempt at a time for live owners. Signal delivery and named module starts remain outside
+the managed C interface. No release qualification or Python SDK testing in this increment.

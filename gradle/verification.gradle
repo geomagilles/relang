@@ -40,7 +40,7 @@ def requiredSuites = [
     ':relang-runner:test': ['ScalarLiteralTest', 'DurationLiteralTest', 'GoldenRecoveryTest', 'DurableWorkerTest',
                             'LauncherProcessTest', 'WorkerLifecycleTest', 'ManagedTransitionTest',
                             'CheckpointJournalTest', 'JournalCodecTest', 'InboxCrashTest', 'QueuedWorkerRecoveryTest',
-                            'RejectedInputRecoveryTest'],
+                            'RejectedInputRecoveryTest', 'RunnerSessionTest'],
     ':relang-runner:nativeBytecodeTest': ['DurableContinuationTest'],
     ':relang-lsp:test': ['LspCodeActionMapperTest', 'LspDiagnosticMapperTest', 'ReLangLspSessionTest'],
     ':relang-docs:test': ['DocumentationTest'],
@@ -81,7 +81,7 @@ def host = [':relang-lsp:installDist', ':testVSCodeHost']
 def plugin = [':relang-intellij:test', ':relang-intellij:buildPlugin']
 def site = [':relang-docs:buildDocs']
 
-// Check transitive project dependencies, including tests and the independent step image.
+// Check transitive project dependencies, including tests and the combined native library.
 tasks.register('verifyExecutionGraph') {
     group = 'verification'
     doLast {
@@ -101,8 +101,8 @@ tasks.register('verifyExecutionGraph') {
             check(':relang-compiler', scope, true)
             check(':relang-native', scope, true)
         }
-        check(':relang-native', 'stepCompileClasspath', false)
-        check(':relang-native', 'stepRuntimeClasspath', false)
+        check(':relang-native', 'stepCompileClasspath', true)
+        check(':relang-native', 'stepRuntimeClasspath', true)
     }
 }
 
@@ -113,7 +113,8 @@ def nativeChecks = [':relang-runner:compileBytecodePoc', ':relang-runner:nativeB
                     ':relang-compiler:compiledProgramTest', ':relang-compiler:nativeCompile',
                     ':relang-compiler:nativeCompilerTest', ':relang-native:nativeCompile',
                     ':relang-native:nativeInterpreterTest', ':relang-native:stepLibrary',
-                    ':relang-native:runnerBuild', ':relang-native:runnerTest', ':conformanceNative']
+                    ':relang-native:runnerBuild', ':relang-native:crashRunnerLibrary',
+                    ':relang-native:managedRunnerTest', ':relang-native:runnerTest', ':conformanceNative']
 
 // Keep the same required tasks and JUnit report checks when CI runs a subset.
 [
@@ -144,7 +145,7 @@ tasks.register('verifyAll') {
 
 tasks.register('verifyNative') {
     group = 'verification'
-    description = 'Verify the native interpreter, standalone compiler, step library and external runner.'
+    description = 'Verify the native interpreter, standalone compiler, combined native library, managed C clients and external runner.'
     dependsOn nativeChecks
     doLast { requireChecks(nativeChecks) }
 }

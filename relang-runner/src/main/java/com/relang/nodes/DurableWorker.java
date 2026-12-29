@@ -204,7 +204,7 @@ public final class DurableWorker {
         return new Envelope(loaded.revision().executionId(), UUID.randomUUID().toString(), time, event);
     }
 
-    private Loaded submit(Loaded loaded, Event event) throws IOException {
+    Loaded submit(Loaded loaded, Event event) throws IOException {
         return submit(loaded, envelope(loaded, event, clock.getAsLong()), contextBuilder());
     }
 
@@ -371,7 +371,10 @@ public final class DurableWorker {
 
     /** Deliver the next due timer or request deadline in registration order. */
     public Loaded fireTimers() throws IOException {
-        var loaded = load();
+        return fireTimers(load());
+    }
+
+    Loaded fireTimers(Loaded loaded) throws IOException {
         var pending = interruptedTimer(loaded, null);
         if (pending != null) return replay(loaded, pending, contextBuilder());
         var time = clock.getAsLong();
@@ -401,8 +404,8 @@ public final class DurableWorker {
 
     public Loaded cancel() throws IOException { return submit(load(), new Cancel()); }
 
-    public Loaded dispatch(String id, Provider provider) throws IOException {
-        var loaded = load();
+    /** Commit the attempt against the caller's exact revision without invoking a provider. */
+    Loaded beginDispatch(Loaded loaded, String id) throws IOException {
         var state = loaded.state();
         var table = state.getAwaitableTable();
         var handle = table.get(id);
@@ -414,11 +417,18 @@ public final class DurableWorker {
         }
         if (!state.closed() && table.blocked()) throw new IllegalStateException("OutcomeUnknown");
         var op = handle.operation();
+        if (op.kind() != Operation.Kind.REQUEST) throw new IllegalStateException("Expected a request");
         var started = clock.getAsLong();
         table.beginManaged(loaded.revision().executionId(), started, loaded.revision().version());
-        var attempt = op.begin(started, UUID.randomUUID().toString());
+        op.begin(started, UUID.randomUUID().toString());
         state.advanceRevision(false);
-        var intent = commit(loaded, state, Boundary.BEFORE_INTENT, Boundary.AFTER_INTENT);
+        return commit(loaded, state, Boundary.BEFORE_INTENT, Boundary.AFTER_INTENT);
+    }
+
+    public Loaded dispatch(String id, Provider provider) throws IOException {
+        var intent = beginDispatch(load(), id);
+        var op = intent.state().getAwaitableTable().get(id).operation();
+        var attempt = op.attempts().getLast();
         hook.accept(Boundary.BEFORE_DISPATCH);
         var time = clock.getAsLong();
         // Admit the send only after all host callbacks. Cancellation after this fence is best effort.
