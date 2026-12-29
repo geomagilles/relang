@@ -63,3 +63,25 @@ tests with no skips. Complete families remain reachable through exported
 namespaces, including nested paths. Mere imports do not expose them.
 The reference explains private shortcuts. Completion covers union members
 in alias targets and fields, with list and product controls.
+
+## 2026-12-29 · Full verification
+
+Reviewed revision `d2f5b5481c744c29ec338a2ea3266c5e96eab0ec` on macOS arm64,
+JDK 21, GraalVM 25 on PATH. The preceding 908-input digest matched before
+and after verification. The final commit changes development records only.
+
+- `./gradlew --continue verifyAll` first failed after 8m05s solely in the
+  VS Code host. The editor closed before a replacement in the earlier statement
+  tests (run.cjs line 158). The same command on the same checkout passed in
+  3m40s, with 14 tasks executed and 79 up to date. Both VS Code modes exited 0.
+  The cause of the intermittent closed editor is unknown.
+- The six build/test-results/test suites reported 1,844 core, 524 runner,
+  18 compiler, 56 LSP, 21 IntelliJ and 108 documentation cases. No JUnit skips
+  or failures. All 182 JVM conformance cases, 13 adapter checks, 43 Python
+  unit tests, grammar, packaging and Writerside checks passed. Gradle skipped
+  the conditional Kotlin configuration check and searchable-options tasks.
+- Both structural audits and all 22 Python audit and workflow tests passed.
+  No automatic hosted CI. Native qualification remains deferred to 025,
+  including CheckReference, compiledProgramTest, nativeCompilerTest,
+  conformanceNative and Python's installed library tests. This is JVM evidence
+  for 017. No release or cross-version migration was attempted.
