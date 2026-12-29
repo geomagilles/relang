@@ -221,3 +221,31 @@ was `ed956fa9994d94953bff008edb9b79b61fe5c060d806675c5e4979a938f4af28`.
 `./gradlew --continue :relang-compiler:test :relang-compiler:installDist`
 passed. A dry run confirmed Gradle task selection without executing
 the pending standalone binaries.
+
+## 2026-12-29 · Final qualification including standalone programs
+
+Tested `c61f3d154e6cdcb741c9e996476ae68284afb1ff` on the same host and
+toolchains. The 854-file digest remained
+`ed956fa9994d94953bff008edb9b79b61fe5c060d806675c5e4979a938f4af28`
+before and after both suites. Only development records follow this run.
+The thirteenth thread on PR #75 is resolved. Review and hosted Verification
+cleared this revision before native execution.
+
+- `./gradlew --continue verifyAll` passed in 2m39s. 14 tasks executed,
+  79 reused outputs. The six standard JUnit suites reused matching
+  results (2,481 tests, zero skipped or failed). JVM conformance 164/164,
+  adapter 13/13, Python 42/42 and both VS Code hosts passed. The same
+  four conditional IntelliJ tasks were skipped as above.
+- `./gradlew --continue --parallel --max-workers=4 :relang-native:runnerTest verifyNative`
+  passed in 8m54s. 10 tasks executed and 49 reused outputs. All 51
+  native JUnit cases passed without skips, including 14 standalone
+  cases and matching results for 22 interpreter and 15 bytecode cases.
+  Native conformance passed 164/164. Managed recovery, the reference
+  runner, graph checks and 74 installed Python tests passed.
+- Native relangc built and executed types/ordered-pairs. The result was
+  `nested/((1 & 2) & 3)/(1 & (2 & 3))/false/1/2/3/2/7`, matching the
+  shared JVM and interpreter fixture. The JVM compiler built
+  durability/ordered-pairs. CompiledProgramTest.resumesAcrossProcesses
+  verified two suspensions, fresh executable processes and the final
+  `42/2.5/1` from the saved operand and a single evaluation. This closes
+  the standalone gap. The other scope limits above still apply.
