@@ -89,3 +89,20 @@ the folded ID and passes with the same bound as ordinary identifiers. Keep the
 exception for paths ending in any, all or find, which may be shadowed traversals.
 An imported constant ran at depth 40 with 2000 increments in 1.25s locally.
 The same core, LSP and JVM conformance command passed again (176 cases).
+
+## 2026-12-29 · Final candidate after namespace fixes
+
+On `78736a581bc10ca4f089067766f3f52e724df1fc`, both corrected reviews and Ubuntu
+CI were clear. The same macOS toolchains and digest method gave 890 files and
+`9d9ab123ba851900d2aac5bd109aace871a3275e580488807756ee7fe78bad80` before
+and after qualification. Repeat results supersede the first full run for this candidate.
+
+- `./gradlew --continue verifyAll` passed in 7m36s, 58 tasks up to date. All 2546 JVM
+  JUnit tests passed with the same per-module counts and conditional Gradle skips as
+  before. Both VS Code modes, IntelliJ, Writerside, 13 adapter checks, 43 Python unit
+  tests and 176 JVM cases passed.
+- `./gradlew --continue --parallel --max-workers=4 :relang-native:runnerTest verifyNative`
+  passed in 12m20s, 36 tasks up to date. All 54 native JUnit cases, 78 installed
+  Python tests and 176 native cases passed. No JUnit skips in either run.
+  modules/shadowed-traversal returned 3 on both interpreters. Same host scope
+  and release limitations as above. The remaining commit updates records only.

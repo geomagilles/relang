@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 2026-12-29 — 016 Constructor calls and field defaults
+
+- Write `Point(1, y: 2)` or `Marker()`. The former brace constructor is rejected. Use `let Point { x } = p` and `for Point { x } in points` to read fields by name.
+- Supplied arguments run once in written order. Omitted fields use defaults in declaration order, then implicit absence where allowed. A default cannot exit the constructor.
+- Record names and fields keep their existing encoding. See [recovery and host verification](versions/016-record-construction/verification.md).
+
 ### 2026-12-29 — 023 Strict and optional numeric casts
 
 - Convert a finite integral Float to the exact stored integer with `as Int`. Use `as? Int` for absence on fractional or nonfinite inputs. A resource limit still blocks execution.
