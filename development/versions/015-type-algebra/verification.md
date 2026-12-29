@@ -157,3 +157,51 @@ a destructured read and rejection of incompatible reads after a write.
 `./gradlew --continue :relang-core:test :relang-lsp:test :relang-runner:installDist`
 passed.
 New-head review, CI, full and native checks remain open.
+
+## 2026-12-29 · Final candidate
+
+Tested `4c8494796d5b1d6c08faec79a488603a0e2967f4` on macOS arm64,
+JDK 21 and GraalVM Community 25.6.5.1. The aggregate for the 854 files
+was `f689a419ddbe7cada9dd8b43b1eb0b4bcdc865144f6513a4ab98525d94ea3298`
+before and after qualification using the method above. Later records in
+development do not change these inputs.
+
+- All 12 review threads on [PR #75](https://github.com/geomagilles/relang/pull/75)
+  were resolved with regression coverage. The separate match question
+  led to a reload regression and fix. The final implementation review
+  reported no outstanding findings. Hosted Verification passed before
+  native qualification.
+- `./gradlew --continue verifyAll` passed in 7m34s. 36 tasks ran and 57
+  reused matching outputs, including core, LSP and IntelliJ tests. All
+  2,481 standard JUnit cases passed without skips (1,785 core, 513 runner,
+  18 compiler, 49 LSP, 18 IntelliJ, 98 documentation). JVM conformance
+  passed 164/164, adapter 13/13, Python 42/42. TextMate, examples and VS
+  Code client checks passed. Unpacked and installed extension hosts exited
+  zero despite MCP discovery warnings. Writerside built the site and
+  search index. Both archives contain the grouping tutorial and product
+  reference. IntelliJ skipped the conditional configuration-error check
+  and three searchable-options tasks. These do not run editor tests.
+- `./gradlew --continue --parallel --max-workers=4 :relang-native:runnerTest verifyNative`
+  passed in 9m09s. 24 tasks ran and 35 reused outputs. All 50 native
+  JUnit cases passed without skips (22 interpreter, 15 runner bytecode,
+  13 compiled programs). Native conformance passed 164/164. Standalone
+  compiler fixtures, graph round trips, external reference runner,
+  managed C recovery and all 74 installed Python tests passed.
+- [RFC 012](../../decisions/012-ordered-products.md) recovery gate passed.
+  EngineReplayTest rejects worker 3 and 5, exercises three timer deliveries
+  out of order and retains the direct child order across codecs.
+  OrderedProductTest rejects compiled /7 and /9, corrupted saved values
+  and malformed replies. GoldenRecoveryTest covers fresh processes and
+  interrupted commits with both codecs. RunnerSessionTest checks depth
+  before admission. CheckIdentity rejects incompatible reference records.
+  CheckReference exercises the grouping and suspension fixtures. The SDK
+  rejects a flat triple before admission and reloads a nested result.
+  Use only a matching build and store for rollback. No legacy upgrade
+  path or release qualification was exercised.
+- Skill and roadmap structure passed along with 28 script checks. The
+  protected fingerprint and branch history were unchanged.
+- Coverage is for these hosts and fixtures. Managed composition remains
+  distinct from direct step support planned in 034 and 035. Typed match
+  patterns and cross-type equality restrictions remain in 018 and 022.
+  Historical 000 fixtures are not a compatibility guarantee. No change
+  to specs, its conformance matrix, ABI 2 or RLS2.
