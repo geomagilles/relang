@@ -25,6 +25,23 @@ class OrderedProductTest {
     }
 
     @Test
+    void matchesTheSameProductTreeAfterResume() throws IOException {
+        var bytes = StepProgram.compile("""
+                let row = (1 & (2 & 3));
+                await dispatch("gate", 1);
+                match row {
+                    ((1 & 2) & 3) -> 0,
+                    (1 & (3 & 2)) -> 1,
+                    (1 & (2 & 3)) -> 2,
+                    _ -> 3
+                }
+                """);
+        var saved = StepProgram.load(bytes).step(START).getState();
+        var result = answer(StepProgram.load(bytes), StepState.parseFrom(saved.toByteArray()), number(1));
+        assertEquals(number(2), result.getState().getResult());
+    }
+
+    @Test
     void finalOperandSuspendsOnceAndPreservesBothTrees() throws IOException {
         var bytes = StepProgram.compile("""
                 type Triple = Int & Int & Int

@@ -40,7 +40,9 @@ binding descriptor layout with a count, sorted UTF name, kind and parent
 types. For binary constant tag 4, append two booleans after the optional
 location for AND and OR only. They indicate whether to flatten the left
 and right operands respectively. Only flatten a known projection of the
-same operator. An opaque child retains its ID and grouped result.
+same operator. For AND this requires a contiguous chain. A named or
+parenthesized join retains its ID and grouped result. OR keeps its
+existing projection rules pending 035.
 A product type has two component types. This permits checking saved
 fields without repeating the table per slot. Keep ReLang-host/1, ReLang-managed-inbox/2,
 ABI 2 and RLS2. Both native entry points already transport recursive

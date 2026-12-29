@@ -56,6 +56,12 @@ final class TypeDiagnostics {
                 "Remove the cycle in the alias definitions.");
     }
 
+    static Spec unknownProductBinding(boolean loop) {
+        return new Spec(DiagnosticCodes.TYPE_MISMATCH, "The product type of this value is unknown",
+                loop ? "Declare the list before the loop with an explicit element type, for example `let pairs: [Int & Int] = ...`."
+                        : "Annotate the binding with the expected product type, for example `let (a & b): Int & Int = ...`.");
+    }
+
     static Spec invalidProductBinding(ReLangType type) {
         return new Spec(DiagnosticCodes.TYPE_MISMATCH, "Product binding does not match " + type.displayName(),
                 "Match the order and nesting of the product components.");

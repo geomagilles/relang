@@ -173,7 +173,7 @@ class EngineReplayTest {
     @Test
     void threeTimersProjectAndResolveInCreationOrderAcrossBothCodecs() throws IOException {
         var script = Source.create("relang", """
-                let all = timer(1ms) and (timer(2ms) and timer(3ms));
+                let all = timer(1ms) and timer(2ms) and timer(3ms);
                 let (ha & hb & hc) = all.awaitables();
                 let (a & b & c) = (await all)!;
                 (a & b & c & ha.data() & hb.data() & hc.data())
@@ -199,9 +199,9 @@ class EngineReplayTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "pair()", "if true { timer(2ms) and timer(3ms) } else { timer(4ms) and timer(5ms) }"
+            "(timer(2ms) and timer(3ms))", "pair()", "if true { timer(2ms) and timer(3ms) } else { timer(4ms) and timer(5ms) }"
     })
-    void aHiddenJoinRemainsOneRightOperand(String operand) {
+    void aGroupedJoinRemainsOneRightOperand(String operand) {
         var script = Source.create("relang", """
                 fn pair() = timer(2ms) and timer(3ms);
                 let joined = timer(1ms) and %s;

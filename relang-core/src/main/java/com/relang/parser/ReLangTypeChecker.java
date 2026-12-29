@@ -79,6 +79,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private final Set<SourceRange> legacyDynamicBindings = new HashSet<>();
     private final Set<ParserRuleContext> contextualEmptyValues = new HashSet<>();
     private final Set<SourceRange> contextualEmptyBindings = new HashSet<>();
+    private final Map<ParserRuleContext, EmptyParts> mixedValues = new IdentityHashMap<>();
+    private final Map<SourceRange, EmptyParts> mixedBindings = new HashMap<>();
+
     private final Set<SourceRange> unresolvedBindings = new HashSet<>();
 
     public List<ReLangDiagnostic> getWarnings() {
@@ -499,6 +502,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         legacyDynamicBindings.clear();
         contextualEmptyValues.clear();
         contextualEmptyBindings.clear();
+        mixedValues.clear();
+        mixedBindings.clear();
         inferredBodies.clear();
         inferredDefaultExits.clear();
         inferringDefaultExits.clear();
@@ -529,6 +534,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         legacyDynamicBindings.clear();
         contextualEmptyValues.clear();
         contextualEmptyBindings.clear();
+        mixedValues.clear();
+        mixedBindings.clear();
         functionDeclarations.values().forEach(this::checkFunctionBody);
 
         // Pass 3: check top-level commands
@@ -687,6 +694,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
         }
         aliases.forEach((name, declaration) -> expand(name, declaration));
+        if (linker != null) linker.bindSealedParents(this::nominalName);
         tree.typeDecl().forEach(declaration -> collectTypeDeclaration(declaration, tree.module));
         return Map.copyOf(userTypes);
     }
@@ -716,7 +724,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             case ReLangParser.DeclTypeContext td -> {
                 var name = td.ID(0).getText();
                 var kind = td.kind.getText().equals("signal") ? DeclarationKind.SIGNAL : DeclarationKind.RECORD;
-                String parent = td.ID().size() > 1 ? td.ID(1).getText() : null;
+                String parent = td.ID().size() > 1 ? nominalName(td.ID(1).getText()) : null;
                 var fields = new LinkedHashMap<String, ReLangType>();
                 for (var field : td.fieldDecl()) {
                     var fieldName = field.ID().getText();
@@ -854,6 +862,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         legacyDynamicBindings.clear();
         contextualEmptyValues.clear();
         contextualEmptyBindings.clear();
+        mixedValues.clear();
+        mixedBindings.clear();
         unresolvedBindings.clear();
         outOfScopeDeclarations.clear();
         types.clear();
@@ -1121,6 +1131,46 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 || contextualEmptyValues.contains(value));
     }
 
+    /** Empty-list provenance for mixed products. Lists carry the provenance of their elements. */
+    private sealed interface EmptyParts {
+        enum Leaf implements EmptyParts { EMPTY, DYNAMIC }
+        record Pair(EmptyParts left, EmptyParts right) implements EmptyParts {}
+
+        static EmptyParts pair(EmptyParts left, EmptyParts right) {
+            return left == right && left instanceof Leaf ? left : new Pair(left, right);
+        }
+
+        default EmptyParts at(IntCastProof.Path path) {
+            if (path == null) return this;
+            var parent = at(path.parent());
+            if (!(parent instanceof Pair pair)) return parent;
+            return path.index() == 0 ? pair.left : pair.right;
+        }
+
+        default EmptyParts common(EmptyParts other) {
+            if (this == other || other == Leaf.EMPTY) return this;
+            if (this == Leaf.EMPTY) return other;
+            if (this instanceof Pair a && other instanceof Pair b) {
+                return pair(a.left.common(b.left), a.right.common(b.right));
+            }
+            return Leaf.DYNAMIC;
+        }
+    }
+
+    private EmptyParts emptyParts(ParserRuleContext node) {
+        return contextualEmptyValues.contains(node) ? EmptyParts.Leaf.EMPTY : mixedValues.getOrDefault(node, EmptyParts.Leaf.DYNAMIC);
+    }
+
+    // A contextual assignment can still fill one previously empty list with concrete elements.
+    private static EmptyParts assignedContext(ReLangType slot, ReLangType value) {
+        if (slot instanceof ReLangType.ProductType target && value instanceof ReLangType.ProductType pair) {
+            var left = assignedContext(target.components().getFirst(), pair.components().getFirst());
+            var right = assignedContext(target.components().getLast(), pair.components().getLast());
+            return EmptyParts.pair(left, right);
+        }
+        return hasUnknownValue(slot) && !hasUnknownValue(value) ? EmptyParts.Leaf.DYNAMIC : EmptyParts.Leaf.EMPTY;
+    }
+
     /** Values with deferred validation retain it only along their value path. */
     private void inheritLegacyDynamic(ParserRuleContext node, ReLangType type, List<? extends ParserRuleContext> inputs) {
         if (!hasUnknownValue(type)) return;
@@ -1131,6 +1181,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         } else if (unknown.stream().allMatch(input -> contextualEmptyValues.contains(input)
                 || legacyDynamicValues.contains(input))) {
             legacyDynamicValues.add(node);
+            var parts = node instanceof ReLangParser.ExprProductContext pair
+                    ? EmptyParts.pair(emptyParts(pair.left), emptyParts(pair.right))
+                    : unknown.stream().map(this::emptyParts).reduce(EmptyParts.Leaf.EMPTY, EmptyParts::common);
+            if (parts != EmptyParts.Leaf.DYNAMIC) mixedValues.put(node, parts);
         }
     }
 
@@ -1648,7 +1702,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private void appendOperand(List<ReLangType> children, String kind, ReLangParser.ExprContext operand,
                                ReLangType.AwaitableType type) {
         var shape = shapes.get(operand);
-        if (shape != null && kind.equals(shape.kind()) && shape.aliases().stream().noneMatch(firstBindingWrites::containsKey)) {
+        // Only a contiguous and-chain yields a left-folded product. A named or
+        // parenthesized pair contributes its entire payload at one position.
+        boolean chain = !kind.equals("and") || operand instanceof ReLangParser.ExprAndContext;
+        if (chain && shape != null && kind.equals(shape.kind())
+                && shape.aliases().stream().noneMatch(firstBindingWrites::containsKey)) {
             children.addAll(shape.children());
             flattenedJoins.put(operand, kind);
         } else {
@@ -1747,6 +1805,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (unresolvedBindings.contains(declaration)) markInvalid(ctx);
         if (legacyDynamicBindings.contains(declaration)) legacyDynamicValues.add(ctx);
         if (contextualEmptyBindings.contains(declaration)) contextualEmptyValues.add(ctx);
+        if (mixedBindings.containsKey(declaration)) mixedValues.put(ctx, mixedBindings.get(declaration));
         intInputs.read(ctx, declaration);
         var constant = constants.get(declaration);
         if (constant != null && !invalid.contains(constant)) {
@@ -2156,6 +2215,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return new ReLangType.ProductType(List.of(ReLangType.union(left), ReLangType.union(right)));
     }
 
+    // A list of unknown elements is still definitely a list. Only an opaque value
+    // at this position can become a product by supplying the missing annotation.
+    private static boolean unknownProductShape(ReLangType type) {
+        if (type instanceof ReLangType.UnknownType unknown) return unknown.candidates().isEmpty();
+        return type instanceof ReLangType.UnionType union && union.alternatives().stream()
+                .allMatch(t -> t instanceof ReLangType.ProductType || unknownProductShape(t));
+    }
+
     /** Peel a left-associated chain from the right, descending only at explicit subpatterns. */
     private void bindProduct(ReLangParser.ProductBindingContext group, ReLangType type, Scope scope,
                              ReLangParser.ExprContext source, boolean loop, Set<String> names, IntCastProof.Path path) {
@@ -2171,7 +2238,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 remaining = product.components().getFirst();
             } else {
                 if (!invalid.contains(source) && !nonCompleting.contains(source) && !invalid.contains(group)) {
-                    addError(group, TypeDiagnostics.invalidProductBinding(type));
+                    addError(group, unknownProductShape(remaining)
+                            ? TypeDiagnostics.unknownProductBinding(loop) : TypeDiagnostics.invalidProductBinding(type));
                 }
                 components[i] = remaining = ReLangType.UnknownType.INSTANCE;
             }
@@ -2180,12 +2248,15 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
         components[0] = remaining;
         paths[0] = path;
+        boolean invalidShape = invalid.contains(group);
         for (int i = 0; i < parts.size(); i++) {
             var item = parts.get(i);
             var position = paths[i];
             var component = components[i];
             types.put(item, component);
             if (item.productBinding() != null) {
+                // A failed outer split provided placeholder component types for error recovery.
+                if (invalidShape) invalid.add(item.productBinding());
                 bindProduct(item.productBinding(), component, scope, source, loop, names, position);
                 continue;
             }
@@ -2193,7 +2264,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             if (!names.add(name)) addError(item, TypeDiagnostics.duplicateDeclaration("Binding", name));
             var range = sourceRangeFromToken(item.start, name);
             scope.define(name, component, range);
-            if (legacyDynamicValues.contains(source)) legacyDynamicBindings.add(range);
+            if (hasUnknownValue(component)) {
+                var origins = emptyParts(source).at(position);
+                if (origins == EmptyParts.Leaf.EMPTY) contextualEmptyBindings.add(range);
+                else if (legacyDynamicValues.contains(source)) {
+                    legacyDynamicBindings.add(range);
+                    if (origins != EmptyParts.Leaf.DYNAMIC) mixedBindings.put(range, origins);
+                }
+            }
             if (invalid.contains(source)) unresolvedBindings.add(range);
             intInputs.component(range, source, loop, position);
         }
@@ -2238,6 +2316,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var declaration = currentScope.lookupDeclaration(varName);
         if (legacyDynamicValues.contains(ctx.expr())) legacyDynamicBindings.add(declaration);
         if (contextualEmptyValues.contains(ctx.expr())) contextualEmptyBindings.add(declaration);
+        if (mixedValues.containsKey(ctx.expr())) mixedBindings.put(declaration, mixedValues.get(ctx.expr()));
         if (invalid.contains(ctx.expr())) {
             unresolvedBindings.add(declaration);
         }
@@ -2286,9 +2365,17 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                     && !legacyDynamicValues.contains(assign.expr()) && !contextualEmptyValues.contains(assign.expr())) {
                 legacyDynamicBindings.remove(declarationRange);
             }
-            if (!contextualEmptyValues.contains(assign.expr()) && contextualEmptyBindings.remove(declarationRange)) {
-                // The list keeps its inferred element type. A typed use must validate its current contents.
-                legacyDynamicBindings.add(declarationRange);
+            if (contextualEmptyBindings.contains(declarationRange) || mixedBindings.containsKey(declarationRange)) {
+                var previous = mixedBindings.getOrDefault(declarationRange, EmptyParts.Leaf.EMPTY);
+                var assigned = contextualEmptyValues.contains(assign.expr())
+                        ? assignedContext(existingType, rhsType) : emptyParts(assign.expr());
+                var origins = previous.common(assigned);
+                if (origins != EmptyParts.Leaf.EMPTY && contextualEmptyBindings.remove(declarationRange)) {
+                    // The declared element type stays unknown, so validate actual contents at typed uses.
+                    legacyDynamicBindings.add(declarationRange);
+                }
+                if (origins instanceof EmptyParts.Pair) mixedBindings.put(declarationRange, origins);
+                else mixedBindings.remove(declarationRange);
             }
         }
         return ReLangType.UnitType.INSTANCE;
@@ -2458,8 +2545,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             if (variable != null) intInputs.elements(declaration, ctx.expr());
             if (variable != null && hasUnknownValue(element) && legacyDynamicValues.contains(ctx.expr())) {
                 legacyDynamicBindings.add(declaration);
+                if (mixedValues.containsKey(ctx.expr())) mixedBindings.put(declaration, mixedValues.get(ctx.expr()));
             }
-            if (!exits && hasUnknownValue(element) && contextualEmptyValues.contains(ctx.expr())) {
+            // A known product shape lets each projected list acquire its own contextual element type.
+            if (!exits && hasUnknownValue(element) && contextualEmptyValues.contains(ctx.expr())
+                    && (ctx.productBinding() == null || productShape(element) == null)) {
                 addError(ctx.expr(), TypeDiagnostics.untypedLoopList());
             }
         } else if (!exits && !invalid.contains(ctx.expr())) {

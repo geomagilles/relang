@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 /** Resolve each file independently, then infer signatures over the bound declaration trees. */
@@ -246,7 +247,6 @@ public final class ModuleLinker {
             if (!locations.sources.containsKey(dependency)) throw error(path.start, "Missing module '" + dependency + "'");
             unit.include(directive, resolve(dependency));
         }
-        unit.checkReexports();
         var file = Source.newBuilder("relang", body, path(name)).build();
         unit.tree = ReLangTruffleParser.parseAntlr(file, unit);
         // A lexical value takes precedence over a namespace, including in an interpolation.
@@ -264,6 +264,12 @@ public final class ModuleLinker {
         resolving.remove(name);
         units.put(name, unit);
         return unit;
+    }
+
+    /** Build the groups only after transparent aliases have resolved across the linked closure. */
+    void bindSealedParents(UnaryOperator<String> nominalName) {
+        units.values().forEach(unit -> unit.bindSealedParents(nominalName));
+        units.values().forEach(unit -> unit.checkReexports(nominalName));
     }
 
     Unit unit(Token token) { return units.get(locations.module(token.getLine())); }
@@ -299,6 +305,7 @@ public final class ModuleLinker {
         private final Map<String, Symbol> visible = new LinkedHashMap<>();
         private final Map<String, Symbol> exports = new LinkedHashMap<>();
         private ReLangParser.SourceContext tree;
+        private final Map<String, Boolean> sealed = new HashMap<>();
         private final Map<String, Token> reexports = new LinkedHashMap<>();
         private boolean probing = true;
         private boolean possibleTraversal;
@@ -342,10 +349,11 @@ public final class ModuleLinker {
         }
 
         // Check the final set, since a module may expose one group under aliases on separate lines.
-        private void checkReexports() {
+        private void checkReexports(UnaryOperator<String> nominalName) {
+            var exported = reexports.keySet().stream().map(nominalName).collect(Collectors.toSet());
             reexports.forEach((name, token) -> {
-                var group = sealedGroups.get(name);
-                if (group != null && !reexports.keySet().containsAll(group)) {
+                var group = sealedGroups.get(nominalName.apply(name));
+                if (group != null && !exported.containsAll(group)) {
                     throw error(token, "Re-export the complete sealed group containing '" + name + "'");
                 }
             });
@@ -372,7 +380,6 @@ public final class ModuleLinker {
         }
 
         private void declare() {
-            var sealed = new HashMap<String, Boolean>();
             for (var child : tree.children) {
                 if (!(child instanceof ParserRuleContext declaration) || child instanceof ReLangParser.DirectiveContext) continue;
                 var token = (CommonToken) declaration.getToken(ReLangParser.ID, 0).getSymbol();
@@ -383,20 +390,24 @@ public final class ModuleLinker {
                         && !(ReLangType.intrinsic(alias) instanceof ReLangType.UnknownType)) {
                     throw error(token, "Duplicate type '" + alias + "'");
                 }
-                if (declaration instanceof ReLangParser.DeclSealedContext) sealed.put(alias, exported);
+                if (declaration instanceof ReLangParser.DeclSealedContext) sealed.put(qualified, exported);
                 add(alias, new Symbol(qualified, range(token), null), token, exported);
                 locations.definitions.put(range(token), range(token));
                 token.setText(qualified);
             }
+        }
+
+        private void bindSealedParents(UnaryOperator<String> nominalName) {
             for (var declaration : tree.typeDecl()) {
                 if (!(declaration instanceof ReLangParser.DeclTypeContext type) || type.ID().size() == 1) continue;
                 var parent = type.ID(1).getSymbol();
                 boolean exported = type.start.getType() != ReLangParser.PRIVATE;
-                if (!Boolean.valueOf(exported).equals(sealed.get(parent.getText()))) {
+                var symbol = visible.get(parent.getText());
+                var family = symbol == null || symbol.namespace != null ? null : nominalName.apply(symbol.name);
+                if (!Boolean.valueOf(exported).equals(sealed.get(family))) {
                     throw error(parent, "Sealed parent must be in the same module with matching visibility");
                 }
-                var symbol = visible.get(parent.getText());
-                var group = sealedGroups.computeIfAbsent(symbol.name, key -> new HashSet<>(Set.of(key)));
+                var group = sealedGroups.computeIfAbsent(family, key -> new HashSet<>(Set.of(key)));
                 var variant = type.ID(0).getText();
                 group.add(variant);
                 sealedGroups.put(variant, group);

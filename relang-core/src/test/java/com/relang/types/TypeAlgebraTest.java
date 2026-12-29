@@ -104,7 +104,7 @@ class TypeAlgebraTest {
     }
 
     @Test
-    void joinExpansionIsRecordedOnlyForKnownChildren() {
+    void onlyContiguousJoinsExpandIntoTheParentProduct() {
         var checked = check("""
                 fn pair() = timer(1ms) and timer(2ms)
                 let direct = timer(1ms) and timer(2ms)
@@ -113,18 +113,101 @@ class TypeAlgebraTest {
                 let a = timer(0ms) and direct
                 let b = timer(0ms) and changed
                 let c = timer(0ms) and pair()
+                let d = timer(0ms) and timer(1ms) and timer(2ms)
+                let e = timer(0ms) and (timer(1ms) and timer(2ms))
                 """);
         var joins = checked.tree().command().stream().map(command -> command.statement())
                 .filter(ReLangParser.StatementLetContext.class::isInstance)
                 .map(ReLangParser.StatementLetContext.class::cast)
                 .filter(statement -> statement.expr() instanceof ReLangParser.ExprAndContext)
                 .map(statement -> (ReLangParser.ExprAndContext) statement.expr()).toList();
-        assertTrue(checked.flattenJoin(joins.get(1).right, "and"));
+        assertFalse(checked.flattenJoin(joins.get(1).right, "and"));
         assertFalse(checked.flattenJoin(joins.get(1).right, "or"));
         assertFalse(checked.flattenJoin(joins.get(2).right, "and"));
         assertFalse(checked.flattenJoin(joins.get(3).right, "and"));
         assertEquals(checked.typeOf(joins.get(2)), checked.typeOf(joins.get(3)));
-        assertNotEquals(checked.typeOf(joins.get(1)), checked.typeOf(joins.get(2)));
+        assertEquals(checked.typeOf(joins.get(1)), checked.typeOf(joins.get(2)));
+        assertTrue(checked.flattenJoin(joins.get(4).left, "and"));
+        assertFalse(checked.flattenJoin(joins.get(5).right, "and"));
+        assertNotEquals(checked.typeOf(joins.get(4)), checked.typeOf(joins.get(5)));
+        assertEquals(checked.typeOf(joins.get(1)), checked.typeOf(joins.get(5)));
+    }
+
+    @Test
+    void emptyListContextSurvivesProductAndLoopBindings() {
+        check("let (xs & n) = ([] & 1); let ys: [Int] = xs; n + 1");
+        check("let pair = (1 & ([] & [])); let (n & (xs & ys)) = pair; let a: [Int] = xs; let b: [Bool] = ys");
+        check("for (xs & n) in [([] & 1)] { let ys: [Int] = xs; n + 1 }");
+        check("let pairs = [(([] & 1) & true)]; for ((xs & n) & ok) in pairs { let ys: [String] = xs }");
+        rejects("RL2001", "let (xs & n) = ([] & 1); let invalid: Int = xs");
+        rejects("RL2001", "for (xs & n) in [([] & 1)] { for item in xs { item } }");
+        rejects("RL2001", "for (xs & n) in [] { n }");
+    }
+
+    @Test
+    void dynamicSiblingsDoNotChangeTheProvenanceOfEmptyLists() {
+        var reply = "await request(\"echo\", 1, 1, 1h)";
+        var pair = "([] & " + reply + ")";
+        var loop = "for item in xs { item }";
+        for (var code : List.of(
+                "let (xs & n) = " + pair + "; " + loop,
+                "for (xs & n) in [" + pair + "] { " + loop + " }",
+                "let p = " + pair + "; let (xs & n) = p; " + loop,
+                "let rows = [(" + reply + " & ([] & 1))]; for (n & (xs & i)) in rows { " + loop + " }",
+                "let (n & p) = (true & " + pair + "); let (xs & i) = p; " + loop)) {
+            assertEquals("xs", rejects("RL2001", code).sourceSnippet());
+            check(code.replace(loop, "let typed: [Int] = xs;"));
+        }
+        check("let (xs & n) = ([" + reply + "] & []); for item in xs { let typed: Int = item }");
+        check("var p = " + pair + "; p = ([" + reply + "] & 2); let (xs & n) = p; "
+                + "for item in xs { let typed: Int = item }");
+    }
+
+    @Test
+    void reassignmentPreservesEachUnfilledListInAnInitiallyEmptyProduct() {
+        for (var item : List.of("await request(\"echo\", 1, 1, 1h)", "1")) {
+            var prefix = "var p = ([] & []); p = ([] & [" + item + "]); ";
+            var bind = "let (xs & ys) = p; ";
+            for (var extra : List.of("", "p = ([] & []); ")) {
+                var code = prefix + extra + bind;
+                assertEquals("xs", rejects("RL2001", code + "for item in xs { item }").sourceSnippet());
+                check(code + "for item in ys { let typed: Int = item }");
+            }
+            check(prefix + "p = ([" + item + "] & []); " + bind
+                    + "for item in xs { item }; for item in ys { item }");
+        }
+    }
+
+    @Test
+    void unknownProductDiagnosticsSuggestWhereToDeclareTheType() {
+        var reply = "(await request(\"echo\", (1 & 2), 1, 1h))!";
+        for (var code : List.of("let (a & b) = " + reply,
+                "let r = (" + reply + " & 3); let ((a & b) & c) = r")) {
+            var error = rejects("RL2001", code);
+            assertEquals("(a & b)", error.sourceSnippet());
+            assertEquals("The product type of this value is unknown", error.message());
+            assertTrue(error.help().contains("let (a & b): Int & Int"));
+        }
+        var loop = rejects("RL2001", "for (a & b) in [" + reply + "] { a }");
+        assertTrue(loop.help().contains("let pairs: [Int & Int]"));
+        check("let (a & b): Int & Int = " + reply);
+        check("let pairs: [Int & Int] = [" + reply + "]; for (a & b) in pairs { a + b }");
+
+        for (var source : List.of("1", "[" + reply + "]", "(1 & 2)")) {
+            var failure = assertThrows(ReLangTypeCheckException.class,
+                    () -> check("let ((a & b) & c) = " + source));
+            assertEquals(1, failure.getErrors().size());
+            assertTrue(failure.getErrors().getFirst().help().contains("order and nesting"));
+        }
+    }
+
+    @Test
+    void aliasesPreserveSealedFamilyMembership() {
+        var declarations = "sealed Status type S = Status type Paid: Alias { id: Int } type Alias = S | Status ";
+        var checked = check(declarations + "let value: Status = Paid { id: 1 }; let viaAlias: S = value");
+        var types = new ReLangTypeChecker().collectTypes(checked.tree());
+        assertEquals("Status", types.get("Paid").sealedParent());
+        rejects("RL2001", declarations + "sealed Other let wrong: Other = Paid { id: 1 }");
     }
 
     @Test

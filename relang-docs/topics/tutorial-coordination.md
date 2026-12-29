@@ -16,6 +16,16 @@ On success, `and` returns a product in operand order. If a child fails, the join
 can fail immediately with `AndFailed`. The host may still need to reconcile work
 already dispatched for other children.
 
+With three handles that return 1, 2 and 3, compare these successful results.
+
+| Expression | Result |
+| --- | --- |
+| `await (a and b and c)` | `((1 & 2) & 3)` |
+| `await (a and (b and c))` | `(1 & (2 & 3))` |
+
+You can also write `let bc = b and c` and then `await (a and bc)`.
+The second component is still the pair `(2 & 3)`.
+
 ## Take the first success
 
 ```relang

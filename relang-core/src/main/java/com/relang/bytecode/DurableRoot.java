@@ -463,6 +463,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     }
 
     private static boolean valuesEqual(Object a, Object b) {
+        if (a instanceof ReLangProduct product && b instanceof ReLangProduct) return product.equals(b);
         if (WideInt.isInt(a) && WideInt.isInt(b)) return a.equals(b);
         if (a instanceof Double da && b instanceof Double db) return da.doubleValue() == db.doubleValue();
         if (a instanceof Boolean ba && b instanceof Boolean bb) return ba.booleanValue() == bb.booleanValue();

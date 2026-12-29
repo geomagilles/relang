@@ -50,3 +50,28 @@ tracked or non-ignored file (link text for symlinks).
 Full verification, CI, PR review and native qualification remain open.
 Cross-type equality restrictions belong to 022. The new products compare
 by tree shape under the current equality rules.
+
+## 2026-12-29 · First review fixes
+
+On top of `b53323c`, 854 files outside tracking records, aggregate
+`12cac6d9cc3f24bdd85d54c78e9fda5552b485a7110cc9e773f36571ecc4efb8`
+using the same method. The first head passed CI. Its reviews identified
+three issues and a question about product equality in match arms.
+
+- Preserve empty list inference separately for each projected component,
+  including loops, dynamic siblings and reassignments. Resolve aliased
+  sealed parents before validating family membership and re-exports.
+  Suggest an annotation for unknown product bindings and retain the
+  grouping diagnostic for an incompatible known shape.
+- A resumed match on `(1 & (2 & 3))` fell through to arm 3 instead of
+  selecting arm 2. OrderedProductTest now passes after matching product
+  expressions with the same equality as `==`. Pattern syntax stays in 018.
+- A three-timer JVM probe after three restarts originally returned the
+  same left fold for all spellings. Only a contiguous and-chain now does.
+  Parenthesized and named right operands keep the inner pair. The full
+  selection and failure contracts remain in 034 and 035.
+- `./gradlew --continue :relang-core:test :relang-runner:installDist :relang-lsp:test :relang-docs:test`
+  passed. The JVM conformance adapter passed handles/returned-join and
+  types, modules and durability ordered-pairs. The earlier focused runner
+  run passed ModuleLauncherTest, DurableWorkerTest and RunnerSessionTest.
+  Full, native and new-head remote gates remain open.
