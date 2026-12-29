@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.StringReader;
+import java.math.BigInteger;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -22,12 +23,14 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /** A named launch is data. Never splice external arguments into executable expressions. */
 public final class ModuleLaunch {
     private ModuleLaunch() {}
 
-    public record Prepared(ModuleBundle bundle, CheckedSource checked, String function, List<Object> arguments) {}
+    public record Prepared(ModuleBundle bundle, CheckedSource checked, String function,
+                           List<Object> arguments, String argumentsJson) {}
 
     public static String name(Path root, Path file) {
         var base = root.toAbsolutePath().normalize();
@@ -109,49 +112,99 @@ public final class ModuleLaunch {
         var linked = ModuleLinker.link(bundle.module(), bundle.sources(), List.of());
         var contract = EntryContract.select(linked, bundle.module(), fields[0]);
         var json = new String(Base64.getUrlDecoder().decode(fields[1]), StandardCharsets.UTF_8);
-        return new Prepared(bundle, linked.checked(), contract.function(), contract.bind(arguments(json)));
+        return new Prepared(bundle, linked.checked(), contract.function(), contract.bind(arguments(json)), json);
     }
 
     public static List<Object> arguments(String json) {
-        try (var reader = new JsonReader(new StringReader(json))) {
+        try (var reader = new JsonReader(new StringReader(indexedNumbers(json)))) {
             reader.setStrictness(Strictness.STRICT);
             if (reader.peek() != JsonToken.BEGIN_ARRAY) throw new IllegalArgumentException("Expected a JSON array of arguments");
-            var list = array(reader, 0);
+            var list = array(reader, json, 0);
             if (reader.peek() != JsonToken.END_DOCUMENT) throw new IllegalArgumentException("Trailing argument data");
+            // The tag distinguishes Int fields and product components from time values.
+            for (int index = 0; index < list.size(); index++) {
+                IntegerLimits.checkValue(StateValueCodec.toProto(list.get(index)), IntegerLimits.current(),
+                        "arguments[" + index + "]", "reject");
+            }
             return List.copyOf(list);
         } catch (IOException | NumberFormatException e) {
             throw new IllegalArgumentException("Invalid JSON entry arguments", e);
         }
     }
 
-    private static List<Object> array(JsonReader reader, int depth) throws IOException {
+    // Gson's number scanner rejects tokens longer than its 1024-character buffer.
+    // Parse the structure with byte-count-independent placeholders. Each placeholder
+    // is the offset of a strict JSON number in the untouched input, never a guest value.
+    private static final Pattern NUMBER = Pattern.compile("-?(?:0|[1-9][0-9]*+)(?:\\.[0-9]++)?(?:[eE][+-]?[0-9]++)?");
+
+    private static String indexedNumbers(String json) {
+        var result = new StringBuilder();
+        var number = NUMBER.matcher(json);
+        int copied = 0;
+        for (int i = 0; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c == '"') {
+                while (++i < json.length() && json.charAt(i) != '"') {
+                    if (json.charAt(i) == '\\') i++;
+                }
+            } else if (c == '-' || c >= '0' && c <= '9') {
+                if (!number.region(i, json.length()).lookingAt()) throw new IllegalArgumentException("Invalid JSON number");
+                // Keep adjacent malformed tokens separate, so [01] and [1-2] still fail.
+                result.append(json, copied, i).append(' ').append(i).append(' ');
+                copied = number.end();
+                i = copied - 1;
+            }
+        }
+        return result.append(json, copied, json.length()).toString();
+    }
+
+    private static Object number(JsonReader reader, String json) throws IOException {
+        var path = "arguments" + reader.getPath().substring(1);
+        int offset = reader.nextInt();
+        var match = NUMBER.matcher(json).region(offset, json.length());
+        if (!match.lookingAt()) throw new IllegalArgumentException("Invalid JSON number");
+        var profile = IntegerLimits.current();
+        int length = match.end() - offset; // JSON numbers contain only ASCII.
+        if (length > profile.getNumericInputBytes()) {
+            throw new IntegerLimits.Breach(IntegerLimits.diagnostic("input", profile.getNumericInputBytes(), path, "reject"));
+        }
+        var token = match.group();
+        if (token.indexOf('.') >= 0 || token.indexOf('E') >= 0 || token.indexOf('e') >= 0) {
+            var number = Double.parseDouble(token);
+            if (!Double.isFinite(number)) throw new IllegalArgumentException("Float argument out of range");
+            return number;
+        }
+        // Avoid allocating an obviously oversized integer. 0.30103 rounds log10(2)
+        // up. Keep signed millisecond tags possible even under a small Int budget.
+        int digits = length - (token.startsWith("-") ? 1 : 0);
+        if (digits > Math.max(19, profile.getMagnitudeBits() * 30103 / 100000 + 1)) {
+            throw new IntegerLimits.Breach(IntegerLimits.diagnostic("bits", profile.getMagnitudeBits(), path, "reject"));
+        }
+        return WideInt.compact(new BigInteger(token));
+    }
+
+    private static List<Object> array(JsonReader reader, String json, int depth) throws IOException {
         var values = new ArrayList<>();
         reader.beginArray();
-        while (reader.hasNext()) values.add(value(reader, depth + 1));
+        while (reader.hasNext()) values.add(value(reader, json, depth + 1));
         reader.endArray();
         return values;
     }
 
-    private static Object value(JsonReader reader, int depth) throws IOException {
+    private static Object value(JsonReader reader, String json, int depth) throws IOException {
         if (depth > 64) throw new IllegalArgumentException("Entry argument nesting exceeds 64 levels");
         return switch (reader.peek()) {
             case NULL -> { reader.nextNull(); yield ReLangNone.SINGLETON; }
             case BOOLEAN -> reader.nextBoolean();
             case STRING -> reader.nextString();
-            case NUMBER -> {
-                var token = reader.nextString();
-                if (token.indexOf('.') < 0 && token.indexOf('E') < 0 && token.indexOf('e') < 0) yield Long.valueOf(token);
-                var number = Double.parseDouble(token);
-                if (!Double.isFinite(number)) throw new IllegalArgumentException("Float argument out of range");
-                yield number;
-            }
-            case BEGIN_ARRAY -> new ReLangList(array(reader, depth));
+            case NUMBER -> number(reader, json);
+            case BEGIN_ARRAY -> new ReLangList(array(reader, json, depth));
             case BEGIN_OBJECT -> {
                 reader.beginObject();
                 var fields = new LinkedHashMap<String, Object>();
                 while (reader.hasNext()) {
                     var key = reader.nextName();
-                    if (fields.put(key, value(reader, depth + 1)) != null) {
+                    if (fields.put(key, value(reader, json, depth + 1)) != null) {
                         throw new IllegalArgumentException("Duplicate entry field " + key);
                     }
                 }

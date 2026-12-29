@@ -25,7 +25,9 @@ def integer(value):
 
 
 def invoke(path, op, prior=None, *, source=SCRIPT, crash=None, expect=0, bindings="echo/1", **fields):
-    cfg = dict(abi=1, semantics=SEMANTICS, source=source, bindings=bindings, path=str(path))
+    cfg = dict(abi=2, semantics=SEMANTICS, source=source, bindings=bindings, path=str(path),
+               integerProfile=dict(accountingVersion=1, magnitudeBits="1048576",
+                                   numericInputBytes="1048576", snapshotBytes="16777216"))
     request = dict(op=op, **fields)
     if prior is not None:
         request.update(executionId=prior["executionId"], revision=prior["revision"])
@@ -240,6 +242,31 @@ def guest_failure():
     assert closed["lifecycle"] == "CANCELED" and "recovery" not in closed
 
 
+def interrupted_panic(phase):
+    path = OUT / f"panic-{phase}"
+    source = SCRIPT + ' request("discard", 3, 1, 1h); let n = 0; 1 / n;'
+    started = invoke(path, "start", source=source)
+    intent = poll(path, started, source=source)
+    evidence = receipt(intent["work"])
+    invoke(path, "success", intent, source=source, crash=phase, **evidence)
+    state = invoke(path, "status", source=source)
+    if state["lifecycle"] != "PANICKED":
+        assert state["recovery"] == "RESUME", state
+        state = invoke(path, "resume", state, source=source)
+    encoded = base64.urlsafe_b64encode(started["executionId"].encode()).rstrip(b"=").decode()
+    assert state["lifecycle"] == "PANICKED" and state["panic"] == dict(
+        panicId="p1." + encoded, code="INTEGER_ZERO_DIVISOR", module="module.re",
+        startUtf16=source.index("/"), endUtf16=source.index("/") + 1), state
+    assert not state["requests"] and not state["blockers"], state
+    # A verified receipt clears the transient uncertainty before the owner closes.
+    pending, = intent["blockers"]
+    assert pending["reason"] == "OutcomeUnknown" and pending["operationId"] == intent["work"]["operationId"], intent
+    assert not state["archived"], state
+    assert {"work", "result", "nextWakeAt", "recovery"}.isdisjoint(state), state
+    assert invoke(path, "success", state, source=source, **evidence) == state
+    assert invoke(path, "status", source=source) == state
+
+
 def interrupted_timer():
     path = OUT / "clock"
     script = 'await timer(0ms); await request("echo", now(), 1, 1h);'
@@ -284,6 +311,8 @@ if __name__ == "__main__":
     guest_failure()
     expired_before_poll()
     interrupted_timer()
+    for phase in ("before-checkpoint", "after-checkpoint", "before-finalize", "after-finalize"):
+        interrupted_panic(phase)
     terminal_and_late_evidence()
     for action, writes in (("start", EVENT), ("poll", WRITES), ("cancel", WRITES),
                            ("success", (*EVENT, "acknowledge"))):

@@ -23,10 +23,15 @@ public final class ReLangTruffleParser {
     /** ANTLR indexes Unicode code points. Truffle uses UTF-16 offsets. */
     public static SourceSection section(Source source, ParserRuleContext ctx) {
         if (source == null || ctx == null || ctx.start == null) return null;
-        int start = ctx.start.getStartIndex();
-        int end = (ctx.stop == null ? ctx.start : ctx.stop).getStopIndex() + 1;
+        return section(source, ctx.start, ctx.stop == null ? ctx.start : ctx.stop);
+    }
+
+    public static SourceSection section(Source source, Token first, Token last) {
+        if (source == null) return null;
+        int start = first.getStartIndex();
+        int end = last.getStopIndex() + 1;
         if (start < 0 || end <= start || end > source.getLength()) return null;
-        if (ctx.start.getInputStream().size() != source.getLength()) {
+        if (first.getInputStream().size() != source.getLength()) {
             var text = source.getCharacters();
             int length = end - start;
             start = Character.offsetByCodePoints(text, 0, start);

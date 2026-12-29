@@ -167,7 +167,7 @@ class BytecodeBackendTest {
     }
 
     @Test
-    void reportsTheFailingExpressionInUtf16AfterRecovery() {
+    void reportsTheFailingOperatorInUtf16AfterRecovery() {
         var code = "await request(\"gate\", 1, 1, 5s);\r\nlet label = \"😀\"; (10 /\r\n0);";
         var source = Source.newBuilder("relang", code, "division.re").buildLiteral();
         try (var context = context()) {
@@ -176,9 +176,9 @@ class BytecodeBackendTest {
             context.getPolyglotBindings().putMember("resumeState", suspended);
             var error = assertThrows(PolyglotException.class, () -> context.eval(source));
             assertTrue(error.isGuestException());
-            assertEquals("10 /\r\n0", error.getSourceLocation().getCharacters().toString());
+            assertEquals("/", error.getSourceLocation().getCharacters().toString());
             assertTrue(error.getMessage().contains("error[RL3001]"), error::getMessage);
-            assertTrue(error.getMessage().contains("division.re:2:20"), error::getMessage);
+            assertTrue(error.getMessage().contains("division.re:2:23"), error::getMessage);
         }
     }
 

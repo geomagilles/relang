@@ -120,6 +120,31 @@ class CheckpointJournalTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void manifestDigestAndReferencedBytesAreCheckedBeforeDispatch(String format) throws Exception {
+        var path = directory.resolve("state");
+        var store = new CheckpointStore(path, format);
+        var host = worker(store, "await request(\"echo\", 7, 1, 5s);");
+        var saved = host.run(null);
+        var journal = Files.readAllBytes(directory.resolve("state.inbox"));
+        var inbox = Inbox.parseFrom(journal);
+        assertEquals("ReLang-managed-inbox/2", inbox.getFormat());
+        assertTrue(inbox.hasManifestSize());
+        var blobs = directory.resolve("state.blobs");
+        for (var digest : List.of(store.manifest().getAsJsonObject("start").get("sha256").getAsString(),
+                java.util.HexFormat.of().formatHex(inbox.getManifestSha256().toByteArray()))) {
+            var blob = blobs.resolve(digest);
+            var original = Files.readAllBytes(blob);
+            var damaged = original.clone();
+            damaged[0] ^= 1;
+            Files.write(blob, damaged);
+            assertThrows(SnapshotException.class, () -> host.dispatch(saved.state().getAwaitedHandleId(), req -> fail("sent")));
+            assertArrayEquals(journal, Files.readAllBytes(directory.resolve("state.inbox")));
+            Files.write(blob, original);
+        }
+        assertEquals(saved.revision(), store.read().revision());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void unsupportedOrUnrelatedJournalNeverRepairsTheCheckpoint(String format) throws Exception {
         var path = directory.resolve("state");
         var journal = directory.resolve("state.inbox");
@@ -128,7 +153,7 @@ class CheckpointJournalTest {
         var checkpoint = Files.readAllBytes(path);
         var original = Files.readAllBytes(journal);
         var parsed = Inbox.parseFrom(original);
-        for (var version : List.of("ReLang-managed-inbox/0", "ReLang-managed-inbox/2", parsed.getFormat())) {
+        for (var version : List.of("ReLang-managed-inbox/1", "ReLang-managed-inbox/3", parsed.getFormat())) {
             var builder = parsed.toBuilder().clearChecksum().setFormat(version);
             if (version.equals(parsed.getFormat())) builder.getPreviousBuilder().getPositionBuilder().setRevision(17);
             var damaged = builder.setChecksum(SnapshotCodec.checksum(builder.build())).build().toByteArray();
@@ -144,6 +169,72 @@ class CheckpointJournalTest {
         assertThrows(SnapshotException.class, () -> store.commit(null, loaded.state()));
         assertArrayEquals(original, Files.readAllBytes(journal));
         assertFalse(Files.exists(path));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void repeatedCopyRejectsAChangedManifestAtTheSameRevision(String format) throws Exception {
+        var path = directory.resolve("source");
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
+        var source = new CheckpointStore(path, format, ignored -> {}, profile);
+        var script = "await request(\"echo\", 7, 1, 5s);";
+        var host = worker(source, script);
+        var waiting = host.run(null);
+        var id = waiting.state().getAwaitedHandleId();
+        var sent = host.beginPoll(waiting, id);
+        var attempt = sent.state().getAwaitableTable().get(id).operation().attempts().getFirst().id();
+        var interrupted = new CheckpointStore(path, format, phase -> {
+            if (phase.equals("after-admit")) throw new Interrupted();
+        }, profile);
+        assertThrows(Interrupted.class, () -> worker(interrupted, script).confirm(id, attempt, 32L, "ok"));
+
+        var destination = new CheckpointStore(directory.resolve("copy"), format, ignored -> {}, profile);
+        source.copyTo(sent.revision(), destination);
+        var initial = destination.manifest();
+        assertTrue(initial.getAsJsonArray("blockers").isEmpty());
+        source.copyTo(sent.revision(), destination);
+        assertEquals(initial, destination.manifest());
+
+        assertThrows(IntegerLimits.Breach.class, () -> host.run(host.load()));
+        assertEquals(sent.revision(), source.read().revision());
+        assertEquals(initial.get("inputs"), source.manifest().get("inputs"));
+        assertNotEquals(initial.get("generation"), source.manifest().get("generation"));
+        assertEquals(1, source.manifest().getAsJsonArray("blockers").size());
+        assertThrows(SnapshotException.class, () -> source.copyTo(sent.revision(), destination));
+        assertEquals(initial, destination.manifest());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void copyPreservesWithdrawnAttemptHistoryWithoutTheSourceStore(String format) throws Exception {
+        var source = new CheckpointStore(directory.resolve("source"), format);
+        var script = "await request(\"echo\", 7, 1, 5s);";
+        var host = worker(source, script);
+        var waiting = host.run(null);
+        var id = waiting.state().getAwaitedHandleId();
+        var intent = host.beginPoll(waiting, id);
+        var attempt = intent.state().getAwaitableTable().get(id).operation().attempts().getFirst().id();
+        var withdrawn = host.submit(intent, new Withdrawn(id, attempt));
+        assertTrue(withdrawn.state().getAwaitableTable().get(id).operation().attempts().isEmpty());
+        var manifest = source.manifest();
+        var ledger = manifest.getAsJsonArray("ledger");
+        assertEquals("attempt", ledger.get(0).getAsJsonObject().get("kind").getAsString());
+        assertEquals("withdrawn", ledger.get(1).getAsJsonObject().get("kind").getAsString());
+        var key = source.commandKey(withdrawn.revision(), id);
+
+        var path = directory.resolve("copy");
+        source.copyTo(withdrawn.revision(), new CheckpointStore(path, format));
+        Files.move(directory.resolve("source.blobs"), directory.resolve("unmounted"));
+        var destination = new CheckpointStore(path, format);
+        assertEquals(manifest, destination.manifest());
+        assertEquals(withdrawn.revision(), destination.read().revision());
+        var done = worker(destination, script).dispatch(id, request -> {
+            assertEquals(key, request.commandKey());
+            assertNotEquals(attempt, request.attemptId());
+            return request.argument();
+        });
+        assertEquals(7L, done.state().terminalResult());
+        var updated = destination.manifest().getAsJsonArray("ledger");
+        assertEquals(ledger.get(0), updated.get(0));
+        assertEquals(ledger.get(1), updated.get(1));
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})

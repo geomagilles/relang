@@ -12,6 +12,8 @@ import com.relang.proto.ResumableStateProtos.ProductValue;
 import com.relang.proto.ResumableStateProtos.RecordField;
 import com.relang.proto.ResumableStateProtos.RecordValue;
 
+import java.math.BigInteger;
+import java.util.HexFormat;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -43,6 +45,7 @@ public final class StateValueCodec {
         return switch (value) {
             case null -> null;
             case Long ignored -> null;
+            case WideInt ignored -> null;
             case Boolean ignored -> null;
             case Double ignored -> null;
             case String ignored -> null;
@@ -77,6 +80,11 @@ public final class StateValueCodec {
         return switch (value) {
             case null -> JsonNull.INSTANCE;
             case Long l -> new JsonPrimitive(l);
+            case WideInt big -> {
+                var obj = new JsonObject();
+                obj.addProperty("$int", HexFormat.of().formatHex(big.value().toByteArray()));
+                yield obj;
+            }
             case Boolean b -> new JsonPrimitive(b);
             // JSON has no literal for NaN and infinities
             case Double d when !Double.isFinite(d) -> tagged("float", new JsonPrimitive(d.toString()));
@@ -131,6 +139,13 @@ public final class StateValueCodec {
         if (elem instanceof JsonPrimitive primitive) {
             return fromJsonPrimitive(primitive);
         }
+        if (elem instanceof JsonObject number && number.has("$int")) {
+            if (number.size() != 1 || !(number.get("$int") instanceof JsonPrimitive hex)
+                    || !hex.isString() || !hex.getAsString().matches("[0-9a-f]+")) {
+                throw new IllegalArgumentException("Invalid large integer");
+            }
+            return wideInteger(HexFormat.of().parseHex(hex.getAsString()));
+        }
         if (!(elem instanceof JsonObject obj) || !obj.has(TYPE)) {
             throw new IllegalArgumentException("Invalid value in saved state: " + elem);
         }
@@ -142,8 +157,8 @@ public final class StateValueCodec {
             case "string" -> obj.get(VALUE).getAsString();
             case "awaitable" -> resolveReference(obj.get("id").getAsString(), awaitableTable);
             case "bytes" -> new ReLangBytes(Base64.getDecoder().decode(obj.get(VALUE).getAsString()));
-            case "duration" -> new ReLangDuration(obj.get(VALUE).getAsLong());
-            case "timestamp" -> new ReLangTimestamp(obj.get(VALUE).getAsLong());
+            case "duration" -> new ReLangDuration(storedMillis(obj.get(VALUE)));
+            case "timestamp" -> new ReLangTimestamp(storedMillis(obj.get(VALUE)));
             case "json" -> new ReLangJson(obj.get(VALUE).getAsString());
             case "typedFailure" -> new ReLangFailure((ReLangRecord) fromJson(obj.get(VALUE), awaitableTable));
             case "failure" -> new ReLangFailure(obj.get(VALUE).getAsString());
@@ -170,6 +185,13 @@ public final class StateValueCodec {
         };
     }
 
+    private static long storedMillis(JsonElement value) {
+        if (!(value instanceof JsonPrimitive number) || !number.isNumber()) {
+            throw new IllegalArgumentException("Expected signed milliseconds in saved state");
+        }
+        return Long.parseLong(number.getAsString());
+    }
+
     private static Object fromJsonPrimitive(JsonPrimitive primitive) {
         if (primitive.isBoolean()) {
             return primitive.getAsBoolean();
@@ -183,7 +205,16 @@ public final class StateValueCodec {
         if (text.contains(".") || text.contains("e") || text.contains("E")) {
             return primitive.getAsDouble();
         }
-        return primitive.getAsLong();
+        var integer = Long.parseLong(text);
+        if (!Long.toString(integer).equals(text)) throw new IllegalArgumentException("Noncanonical integer");
+        return integer;
+    }
+
+    private static WideInt wideInteger(byte[] bytes) {
+        if (bytes.length < 9 || bytes[0] == 0 && bytes[1] >= 0 || bytes[0] == -1 && bytes[1] < 0) {
+            throw new IllegalArgumentException("Noncanonical large integer");
+        }
+        return new WideInt(new BigInteger(bytes));
     }
 
     private static JsonObject tagged(String type) {
@@ -205,6 +236,7 @@ public final class StateValueCodec {
         switch (value) {
             case null -> { /* empty LocalValue represents null */ }
             case Long l -> builder.setLongValue(l);
+            case WideInt big -> builder.setBigIntegerValue(ByteString.copyFrom(big.value().toByteArray()));
             case Boolean b -> builder.setBoolValue(b);
             // JSON preserves NaN as text, so the continuation digest must ignore NaN payload bits.
             case Double d -> builder.setDoubleValue(d.isNaN() ? Double.NaN : d);
@@ -249,6 +281,7 @@ public final class StateValueCodec {
     public static Object fromProto(LocalValue value, AwaitableTable awaitableTable) {
         return switch (value.getValueCase()) {
             case LONG_VALUE -> value.getLongValue();
+            case BIG_INTEGER_VALUE -> wideInteger(value.getBigIntegerValue().toByteArray());
             case BOOL_VALUE -> value.getBoolValue();
             case DOUBLE_VALUE -> value.getDoubleValue();
             case STRING_VALUE -> value.getStringValue();

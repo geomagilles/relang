@@ -27,7 +27,8 @@ class RunnerSessionTest {
 
     private JsonObject options(String script) {
         var open = new JsonObject();
-        open.addProperty("abi", 1);
+        open.addProperty("abi", 2);
+        open.add("integerProfile", SnapshotCodec.profile(IntegerLimits.defaults()));
         open.addProperty("semantics", RuntimeIdentity.VERSION);
         open.addProperty("path", temp.resolve("state").toString());
         open.addProperty("source", script);
@@ -175,6 +176,31 @@ class RunnerSessionTest {
         success.addProperty("evidence", "receipt");
         success.addProperty("value", RunnerJson.encode(41L));
         fault(-4, () -> call(recovered, success));
+    }
+
+    @Test
+    void manualHoldAllowsAdmittedReceiptRecoveryAndAcknowledgment() throws Exception {
+        var config = bytes(options(REQUEST));
+        var session = RunnerSession.open(config);
+        var polled = call(session, poll(call(session, op("start", null)), 0));
+        var store = new CheckpointStore(temp.resolve("state"), "protobuf");
+        var worker = new DurableWorker(store, org.graalvm.polyglot.Source.create("relang", REQUEST),
+                "echo-v1", System::currentTimeMillis, ignored -> {});
+        worker.suspend(polled.get("executionId").getAsString(), DurableWorker.HostBlocker.ResourceLimit);
+        var held = call(session, op("status", null));
+        var success = reply("success", polled);
+        success.add("revision", held.get("revision"));
+        assertThrows(Interrupted.class, () -> call(interruptAt(config, "after-admit"), success));
+
+        var reopened = RunnerSession.open(config);
+        var pending = call(reopened, op("status", null));
+        assertEquals("RESUME", pending.get("recovery").getAsString());
+        var settled = call(reopened, op("resume", pending));
+        assertEquals("SUSPENDED", settled.get("lifecycle").getAsString());
+        assertFalse(settled.has("result"));
+        assertFalse(settled.has("recovery"));
+        assertTrue(settled.getAsJsonArray("requests").isEmpty());
+        assertTrue(store.acknowledged(worker.load().revision(), success.get("operationId").getAsString()));
     }
 
     @Test
@@ -416,12 +442,145 @@ class RunnerSessionTest {
         assertTrue(parked.getAsJsonArray("requests").isEmpty());
     }
 
+    @ParameterizedTest @ValueSource(strings = {"bits", "snapshot"})
+    void firstStepRetainsQuotaAndOriginalStartAcrossProfileChange(String kind) throws Exception {
+        var config = options("request(\"discard\", 1, 1, 1h); let n = 7; n + 1;");
+        var profile = IntegerLimits.defaults().toBuilder();
+        if (kind.equals("bits")) profile.setMagnitudeBits(3);
+        else profile.setSnapshotBytes(1);
+        config.add("integerProfile", SnapshotCodec.profile(profile.build()));
+        var session = RunnerSession.open(bytes(config));
+        var state = call(session, op("start", null));
+        assertEquals("SUSPENDED", state.get("lifecycle").getAsString());
+        assertEquals("0", state.get("revision").getAsString());
+        assertTrue(state.getAsJsonArray("requests").isEmpty());
+        assertFalse(state.has("recovery"));
+        var diagnostic = state.getAsJsonArray("blockers").get(0).getAsJsonObject().getAsJsonObject("diagnostic");
+        assertEquals(kind, diagnostic.get("kind").getAsString());
+        assertEquals(kind.equals("bits") ? "3" : "1", diagnostic.get("bound").getAsString());
+        var reopened = RunnerSession.open(bytes(config));
+        assertEquals(state, call(reopened, op("status", null)));
+        assertEquals(state, call(reopened, op("resume", state)));
+        fault(-4, () -> call(reopened, op("start", null)));
+        assertFalse(Files.exists(temp.resolve("state")));
+        var store = new CheckpointStore(temp.resolve("state"), "protobuf", ignored -> {}, profile.build());
+        var manifest = store.manifest();
+        assertTrue(manifest.get("checkpoint").isJsonNull());
+        var generation = manifest.get("generation").getAsLong();
+        var id = state.get("executionId").getAsString();
+        assertThrows(SnapshotException.class, () -> store.migrateProfile(id, generation - 1, IntegerLimits.defaults()));
+        store.migrateProfile(id, generation, IntegerLimits.defaults());
+        fault(-3, () -> call(reopened, op("status", null)));
+        config.add("integerProfile", SnapshotCodec.profile(IntegerLimits.defaults()));
+        var repaired = RunnerSession.open(bytes(config));
+        var done = call(repaired, op("start", null));
+        assertEquals(state.get("createdAt"), done.get("createdAt"));
+        assertEquals(state.get("executionId"), done.get("executionId"));
+        assertEquals(state.get("blockers"), done.get("archived"));
+        assertEquals(RunnerJson.encode(8L), done.get("result").getAsString());
+    }
+
+    @Test
+    void blockedReceiptNeverResendsAndReplaysOriginalEmissionTimeAfterMigration() throws Exception {
+        var config = options("let n: Int = await request(\"echo\", 7, 1, 1h); n + 1;");
+        var limited = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
+        config.add("integerProfile", SnapshotCodec.profile(limited));
+        var session = RunnerSession.open(bytes(config));
+        var sent = call(session, poll(call(session, op("start", null)), 0));
+        var saved = call(session, reply("success", sent));
+        assertEquals("SUSPENDED", saved.get("lifecycle").getAsString());
+        assertEquals(sent.get("revision"), saved.get("revision"));
+        assertFalse(saved.has("recovery"));
+        fault(-4, () -> call(session, poll(saved, 0)));
+        assertEquals(saved, call(RunnerSession.open(bytes(config)), op("resume", saved)));
+        var store = new CheckpointStore(temp.resolve("state"), "protobuf", ignored -> {}, limited);
+        var manifest = store.manifest();
+        var input = manifest.getAsJsonArray("inputs").get(0).getAsJsonObject();
+        assertEquals("pending", input.get("state").getAsString());
+        store.migrateProfile(saved.get("executionId").getAsString(), manifest.get("generation").getAsLong(), IntegerLimits.defaults());
+        config.add("integerProfile", SnapshotCodec.profile(IntegerLimits.defaults()));
+        var repaired = RunnerSession.open(bytes(config));
+        var status = call(repaired, op("status", null));
+        assertEquals("RESUME", status.get("recovery").getAsString());
+        var done = call(repaired, op("resume", status));
+        assertEquals(RunnerJson.encode(8L), done.get("result").getAsString());
+        var restored = new CheckpointStore(temp.resolve("state"), "protobuf");
+        assertEquals(input.get("emittedAt").getAsLong(), restored.read().state().header().getCapturedAt());
+        assertEquals(1, restored.commands().size());
+        var consumed = restored.manifest().getAsJsonArray("inputs").get(0).getAsJsonObject();
+        for (var field : List.of("eventId", "emittedAt", "acceptedAt", "deliveryId", "body")) {
+            assertEquals(input.get(field), consumed.get(field));
+        }
+    }
+
+    @Test
+    void retainedTimerDoesNotHideAnotherDeadlineOrAdvertiseItself() throws Exception {
+        var config = options("let first = timer(0ms); let later = timer(100ms); await first; let n = 7; let x = n + 1; await later; x;");
+        config.getAsJsonObject("integerProfile").addProperty("magnitudeBits", "3");
+        var session = RunnerSession.open(bytes(config));
+        var root = call(session, op("start", null));
+        var blocked = call(session, op("resume", root));
+        assertEquals("SUSPENDED", blocked.get("lifecycle").getAsString());
+        assertEquals(root.get("createdAt").getAsLong() + 100, blocked.get("nextWakeAt").getAsLong());
+        long deadline = blocked.get("nextWakeAt").getAsLong();
+        Thread.sleep(Math.max(0, deadline - System.currentTimeMillis() + 1));
+        var retained = call(RunnerSession.open(bytes(config)), op("resume", blocked));
+        assertEquals(blocked.get("blockers"), retained.get("blockers"));
+        assertFalse(retained.has("nextWakeAt"));
+        assertEquals(retained, call(RunnerSession.open(bytes(config)), op("resume", retained)));
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
+        var store = new CheckpointStore(temp.resolve("state"), "protobuf", ignored -> {}, profile);
+        var manifest = store.manifest();
+        var inputs = manifest.getAsJsonArray("inputs");
+        assertEquals(2, inputs.size());
+        for (var input : inputs) assertEquals("pending", input.getAsJsonObject().get("state").getAsString());
+        store.migrateProfile(root.get("executionId").getAsString(), manifest.get("generation").getAsLong(), IntegerLimits.defaults());
+        config.add("integerProfile", SnapshotCodec.profile(IntegerLimits.defaults()));
+        var repaired = RunnerSession.open(bytes(config));
+        var first = call(repaired, op("resume", call(repaired, op("status", null))));
+        assertEquals("RESUME", first.get("recovery").getAsString());
+        assertEquals(RunnerJson.encode(8L), call(repaired, op("resume", first)).get("result").getAsString());
+    }
+
+    @Test
+    void cancelBeforeFirstCheckpointArchivesTheQuota() {
+        var config = options("42;");
+        config.getAsJsonObject("integerProfile").addProperty("snapshotBytes", "1");
+        var session = RunnerSession.open(bytes(config));
+        var blocked = call(session, op("start", null));
+        var closed = call(session, op("cancel", blocked));
+        assertEquals("CANCELED", closed.get("lifecycle").getAsString());
+        assertEquals(blocked.get("blockers"), closed.get("archived"));
+        assertTrue(closed.getAsJsonArray("blockers").isEmpty());
+        assertEquals(closed, call(RunnerSession.open(bytes(config)), op("status", null)));
+    }
+
+    @Test
+    void panicIsASuccessfulStableResponseWithoutWorkOrResult() {
+        var script = "request(\"discard\", 1, 1, 1h); let n = 0; 1 / n;";
+        var config = bytes(options(script));
+        var state = call(RunnerSession.open(config), op("start", null));
+        assertEquals("PANICKED", state.get("lifecycle").getAsString());
+        var panic = state.getAsJsonObject("panic");
+        assertEquals(5, panic.size());
+        assertEquals("INTEGER_ZERO_DIVISOR", panic.get("code").getAsString());
+        assertEquals("module.re", panic.get("module").getAsString());
+        assertEquals(script.indexOf('/'), panic.get("startUtf16").getAsInt());
+        assertEquals(script.indexOf('/') + 1, panic.get("endUtf16").getAsInt());
+        for (var field : List.of("requests", "blockers", "archived")) assertTrue(state.getAsJsonArray(field).isEmpty());
+        for (var field : List.of("work", "result", "nextWakeAt", "recovery")) assertFalse(state.has(field));
+        var reopened = RunnerSession.open(config);
+        assertEquals(state, call(reopened, op("status", null)));
+        assertEquals(state, call(reopened, op("resume", state)));
+        assertEquals(state, call(reopened, op("cancel", state)));
+    }
+
     @Test
     void guestFailureBeforeFirstCheckpointLeavesNoExecution() {
-        var session = RunnerSession.open(bytes(options("let n = 0; 1 / n;")));
+        var session = RunnerSession.open(bytes(options("match 1 { 2 -> 0 };")));
         var error = assertThrows(RunnerSession.Fault.class, () -> call(session, op("start", null)));
         assertEquals(-6, error.code());
-        assertTrue(error.getMessage().contains("RL3001"));
+        assertTrue(error.getMessage().contains("RL3003"));
         fault(-4, () -> call(session, op("status", null)));
         assertFalse(Files.exists(temp.resolve("state.inbox")));
     }
@@ -467,7 +626,7 @@ class RunnerSessionTest {
 
     @Test
     void parkedTimerFencesAPollThatAlreadyReadTheSameRevision() throws Exception {
-        var script = "let h = request(\"b\", 2, 2, 1h); await timer(0ms); let n = 0; 1 / n;";
+        var script = "let h = request(\"b\", 2, 2, 1h); await timer(0ms); match 1 { 2 -> 0 };";
         var session = RunnerSession.open(bytes(options(script)));
         var state = call(session, op("start", null));
         var store = new CheckpointStore(temp.resolve("state"), "protobuf");
@@ -584,11 +743,19 @@ class RunnerSessionTest {
             wrong.addProperty(key, "42;");
             fault(-3, () -> RunnerSession.open(bytes(wrong)));
         }
-        for (int abi : List.of(0, 2)) {
+        for (int abi : List.of(0, 1, 3)) {
             var wrong = config.deepCopy();
             wrong.addProperty("abi", abi);
             fault(-3, () -> RunnerSession.open(bytes(wrong)));
         }
+        var missing = config.deepCopy();
+        missing.remove("integerProfile");
+        fault(-2, () -> RunnerSession.open(bytes(missing)));
+        var mismatch = config.deepCopy();
+        mismatch.getAsJsonObject("integerProfile").addProperty("magnitudeBits", "99");
+        fault(-3, () -> RunnerSession.open(bytes(mismatch)));
+        mismatch.getAsJsonObject("integerProfile").addProperty("magnitudeBits", "099");
+        fault(-2, () -> RunnerSession.open(bytes(mismatch)));
         config.addProperty("path", temp.resolve("state/invalid").toString());
         fault(-5, () -> RunnerSession.open(bytes(config)));
         assertArrayEquals(checkpoint, Files.readAllBytes(temp.resolve("state")));

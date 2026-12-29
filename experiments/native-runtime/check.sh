@@ -24,6 +24,15 @@ case "${1:-benchmark}" in
         for phase in before after restored; do
             "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -cp "$classes:$cp" CheckJournal "$phase" "$journal" "$first"
         done
+        for phase in setup replies before after recover restored; do
+            status=0
+            "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED -cp "$classes:$cp" \
+                CheckManifest "$phase" "$journal/manifest" "$first" || status=$?
+            case "$phase" in
+                before|after) test "$status" = 86 ;;
+                *) test "$status" = 0 ;;
+            esac
+        done
         second="$PWD/build/next"
         other=$(cat build/next/runtime-version)
         future="$PWD/build/future"

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Mapping, Optional
 
 from . import values
+from .outcomes import IntegerProfile, Panic, PolicyError, ResourceDiagnostic
 from ._native import ClosedError, LibraryError, Native, NativeError
 
 
@@ -32,6 +33,16 @@ class Request:
 
 
 @dataclass(frozen=True)
+class Blocker:
+    id: str
+    reason: str
+    operation_id: Optional[str]
+    delivery_id: Optional[str]
+    diagnostic: Optional[ResourceDiagnostic]
+    policy: Optional[PolicyError]
+
+
+@dataclass(frozen=True)
 class Status:
     """An execution snapshot. Times are UTC milliseconds. Mutations use its revision."""
 
@@ -43,6 +54,9 @@ class Status:
     result: Any
     recovery: Optional[str]
     next_wake_at: Optional[int]
+    blockers: tuple[Blocker, ...]
+    archived: tuple[Blocker, ...]
+    panic: Optional[Panic]
 
 
 class ActionFailure(Exception):
@@ -84,21 +98,52 @@ def _store_lock(path):
         return _stores.setdefault(key, threading.Lock())
 
 
-def _decode(text: str) -> Any:
-    return values._decode_managed(base64.b64decode(text, validate=True))
+def _blocker(item: dict) -> Blocker:
+    diagnostic, policy = item["diagnostic"], item["policy"]
+    reason = item["reason"]
+    if (reason not in ("ResourceLimit", "InvalidPolicy", "OutcomeUnknown")
+            or (diagnostic is not None) != (reason == "ResourceLimit")
+            or (policy is not None) != (reason == "InvalidPolicy")):
+        raise ValueError("Invalid blocker")
+    if diagnostic is not None:
+        bound = diagnostic["bound"]
+        if str(int(bound)) != bound:
+            raise ValueError("Expected a canonical bound")
+        diagnostic = ResourceDiagnostic(diagnostic["kind"], int(bound), diagnostic["location"],
+                                        diagnostic["disposition"])
+    if policy is not None:
+        policy = PolicyError(policy["family"], policy["operation"], policy["setting"], policy["location"])
+    return Blocker(values._text(item["id"], name=True), reason, item["operationId"], item["deliveryId"],
+                   diagnostic, policy)
 
 
-def _response(data: dict) -> tuple[Status, Optional[Request]]:
-    execution = data["executionId"]
+def _response(data: dict, profile: IntegerProfile) -> tuple[Status, Optional[Request]]:
+    execution = values._text(data["executionId"], name=True)
+    panic = None
+    if data["lifecycle"] == "PANICKED":
+        record = data["panic"]
+        panic = Panic(record["panicId"], record["code"], record["module"],
+                      record["startUtf16"], record["endUtf16"])._check(execution)
+        if (any(key in data for key in ("work", "result", "nextWakeAt", "recovery")) or data["blockers"]
+                or any(not item.get("attemptId") for item in data["requests"])):
+            raise ValueError("Invalid work or recovery on panic")
+    elif "panic" in data:
+        raise ValueError("Unexpected panic record")
+    if type(data["blockers"]) is not list or type(data["archived"]) is not list:
+        raise ValueError("Expected active and archived blocker arrays")
+
+    def decode(text):
+        return values._decode_managed(base64.b64decode(text, validate=True), profile.magnitude_bits)
 
     def request(item):
         return Request(execution, item["operationId"], item["commandKey"], item["name"],
-                       _decode(item["argument"]), int(item["deadline"]), item.get("attemptId"))
+                       decode(item["argument"]), int(item["deadline"]), item.get("attemptId"))
 
     state = Status(execution, int(data["revision"]), data["lifecycle"], int(data["createdAt"]),
                    tuple(request(item) for item in data["requests"]),
-                   _decode(data["result"]) if "result" in data else None, data.get("recovery"),
-                   int(data["nextWakeAt"]) if "nextWakeAt" in data else None)
+                   decode(data["result"]) if "result" in data else None, data.get("recovery"),
+                   int(data["nextWakeAt"]) if "nextWakeAt" in data else None,
+                   tuple(map(_blocker, data["blockers"])), tuple(map(_blocker, data["archived"])), panic)
     return state, request(data["work"]) if "work" in data else None
 
 
@@ -106,8 +151,13 @@ class Runner:
     """Use one async context per store connection. Closing never cancels a workflow."""
 
     def __init__(self, source: str, path, bindings: str, *,
-                 actions: Optional[Mapping[str, Handler]] = None, library=None):
-        self._config = {"source": source, "path": os.fspath(path), "bindings": bindings}
+                 actions: Optional[Mapping[str, Handler]] = None, library=None,
+                 profile: IntegerProfile = IntegerProfile()):
+        if not isinstance(profile, IntegerProfile):
+            raise TypeError("Expected IntegerProfile")
+        self._profile = profile
+        self._config = {"source": source, "path": os.fspath(path), "bindings": bindings,
+                        "integerProfile": profile._json()}
         self._pid = os.getpid()
         self._library = library
         self._actions: dict[str, Handler] = {}
@@ -216,7 +266,10 @@ class Runner:
                                    for item in current["requests"])):
                     raise
                 result = self._native.runner_call(self._handle, {**payload, "revision": current["revision"]})
-        return _response(result)
+        try:
+            return _response(result, self._profile)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise LibraryError("Malformed runner response. Check status before retrying.") from exc
 
     async def _call(self, op: str, state: Optional[Status] = None, *, delivery_evidence=False, **fields):
         self._check()

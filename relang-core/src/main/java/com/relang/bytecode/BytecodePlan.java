@@ -34,7 +34,7 @@ record BytecodePlan(List<Function> functions) {
     record Constant(Slot target, Object value) implements Value {}
     record Copy(Slot target, Slot value) implements Value {}
     enum Operator {
-        IS_HANDLE, SIZE, NEGATE, NOT, STRING, CONDITION, AND, OR, GUARD, RANGE_START, RANGE_END, NO_MATCH, NO_GUARD
+        IS_HANDLE, SIZE, TO_FLOAT, NEGATE, NOT, STRING, CONDITION, AND, OR, GUARD, RANGE_START, RANGE_END, NO_MATCH, NO_GUARD
     }
     record Unary(Slot target, Operator operator, Slot input, SourceSection location) implements Value {}
     record RecordShape(String name, List<String> fields) {}
@@ -43,7 +43,7 @@ record BytecodePlan(List<Function> functions) {
     enum BinaryKind {
         ADD("+"), SUB("-"), MUL("*"), DIV("/"), MOD("%"),
         LT("<"), LE("<="), GT(">"), GE(">="), EQ("=="), NE("!="),
-        ELEMENT("element"), MATCHES("matches"), AND("and"), OR("or"), PRODUCT("&"),
+        CURSOR_NEXT("cursorNext"), ELEMENT("element"), MATCHES("matches"), AND("and"), OR("or"), PRODUCT("&"),
         CHECK_BINDING("checkBinding");
 
         final String symbol;

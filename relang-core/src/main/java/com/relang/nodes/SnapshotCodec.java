@@ -20,17 +20,59 @@ final class SnapshotCodec {
 
     static ByteString checksum(MessageLite message) {
         try {
+            return ByteString.copyFrom(MessageDigest.getInstance("SHA-256").digest(canonical(message)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static byte[] canonical(MessageLite message) {
+        try {
             var bytes = new byte[message.getSerializedSize()];
             var out = CodedOutputStream.newInstance(bytes);
             out.useDeterministicSerialization();
             message.writeTo(out);
             out.checkNoSpaceLeft();
-            return ByteString.copyFrom(MessageDigest.getInstance("SHA-256").digest(bytes));
+            return bytes;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
         }
+    }
+
+    static JsonObject panic(PanicRecord record) {
+        var obj = new JsonObject();
+        obj.addProperty("panicId", record.getPanicId());
+        obj.addProperty("code", record.getCode());
+        obj.addProperty("module", record.getModule());
+        obj.addProperty("startUtf16", record.getStartUtf16());
+        obj.addProperty("endUtf16", record.getEndUtf16());
+        return obj;
+    }
+
+    private static PanicRecord panic(JsonObject obj) {
+        return PanicRecord.newBuilder().setPanicId(obj.get("panicId").getAsString())
+                .setCode(obj.get("code").getAsString()).setModule(obj.get("module").getAsString())
+                .setStartUtf16(Integer.parseInt(obj.get("startUtf16").getAsString()))
+                .setEndUtf16(Integer.parseInt(obj.get("endUtf16").getAsString())).build();
+    }
+
+    static JsonObject profile(IntegerProfile profile) {
+        var obj = new JsonObject();
+        obj.addProperty("accountingVersion", profile.getAccountingVersion());
+        obj.addProperty("magnitudeBits", Long.toString(profile.getMagnitudeBits()));
+        obj.addProperty("numericInputBytes", Long.toString(profile.getNumericInputBytes()));
+        obj.addProperty("snapshotBytes", Long.toString(profile.getSnapshotBytes()));
+        return obj;
+    }
+
+    static IntegerProfile profile(JsonObject obj) {
+        var value = IntegerProfile.newBuilder()
+                .setAccountingVersion(Integer.parseInt(obj.get("accountingVersion").getAsString()))
+                .setMagnitudeBits(Long.parseLong(obj.get("magnitudeBits").getAsString()))
+                .setNumericInputBytes(Long.parseLong(obj.get("numericInputBytes").getAsString()))
+                .setSnapshotBytes(Long.parseLong(obj.get("snapshotBytes").getAsString())).build();
+        if (!profile(value).equals(obj)) throw new IllegalArgumentException("Invalid integer profile");
+        return IntegerLimits.validate(value);
     }
 
     static JsonObject header(SnapshotHeader h) {
@@ -52,6 +94,8 @@ final class SnapshotCodec {
         var blockers = new JsonArray();
         h.getHostBlockersList().forEach(blockers::add);
         obj.add("hostBlockers", blockers);
+        obj.add("integerProfile", profile(h.getIntegerProfile()));
+        if (h.hasPanic()) obj.add("panic", panic(h.getPanic()));
         return obj;
     }
 
@@ -80,6 +124,12 @@ final class SnapshotCodec {
         if (obj.has("hostBlockers")) {
             for (var blocker : obj.getAsJsonArray("hostBlockers")) h.addHostBlockers(blocker.getAsString());
         }
+        try {
+            h.setIntegerProfile(profile(obj.getAsJsonObject("integerProfile")));
+            if (obj.has("panic")) h.setPanic(panic(obj.getAsJsonObject("panic")));
+        } catch (RuntimeException invalid) {
+            throw new SnapshotException(null, "Missing or malformed integer profile or panic");
+        }
         return h.build();
     }
 
@@ -88,6 +138,7 @@ final class SnapshotCodec {
         obj.addProperty("kind", op.kind().name());
         obj.addProperty("name", op.name());
         obj.addProperty("deadline", op.deadline());
+        if (op.timeoutMillis() != null) obj.addProperty("timeoutMillis", op.timeoutMillis());
         obj.addProperty("maxAttempts", op.maxAttempts());
         obj.addProperty("winner", op.winner());
         if (op.argument() != null) obj.add("argument", StateValueCodec.toJson(op.argument()));
@@ -115,6 +166,7 @@ final class SnapshotCodec {
                 obj.has("argument") ? StateValueCodec.fromJson(obj.get("argument"), table) : null,
                 obj.get("deadline").getAsLong(), obj.get("maxAttempts").getAsInt(), children);
         op.winner(obj.get("winner").getAsString());
+        if (obj.has("timeoutMillis")) op.timeoutMillis(Long.parseLong(obj.get("timeoutMillis").getAsString()));
         for (var elem : obj.getAsJsonArray("attempts")) {
             var a = elem.getAsJsonObject();
             op.restoreAttempt(new Operation.Attempt(a.get("id").getAsString(), a.get("startedAt").getAsLong(),
@@ -128,6 +180,7 @@ final class SnapshotCodec {
                 .setDeadline(op.deadline()).setMaxAttempts(op.maxAttempts())
                 .addAllChildren(op.children()).setWinner(op.winner());
         if (op.argument() != null) result.setArgument(StateValueCodec.toProto(op.argument()));
+        if (op.timeoutMillis() != null) result.setTimeoutMillis(op.timeoutMillis());
         for (var a : op.attempts()) {
             result.addAttempts(AttemptProto.newBuilder().setId(a.id()).setStartedAt(a.startedAt())
                     .setOutcome(a.outcome().name()).setEvidence(a.evidence()));
@@ -140,6 +193,7 @@ final class SnapshotCodec {
                 obj.hasArgument() ? StateValueCodec.fromProto(obj.getArgument(), table) : null,
                 obj.getDeadline(), obj.getMaxAttempts(), obj.getChildrenList());
         op.winner(obj.getWinner());
+        if (obj.hasTimeoutMillis()) op.timeoutMillis(obj.getTimeoutMillis());
         for (var a : obj.getAttemptsList()) {
             op.restoreAttempt(new Operation.Attempt(a.getId(), a.getStartedAt(),
                     Operation.Outcome.valueOf(a.getOutcome()), a.getEvidence()));

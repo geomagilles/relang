@@ -2,7 +2,12 @@ package com.relang.launcher;
 
 import com.relang.bytecode.StepException;
 import com.relang.bytecode.StepProgram;
+import com.relang.bytecode.StepWire;
 import com.relang.diagnostics.CliDiagnosticRenderer;
+import com.relang.diagnostics.DiagnosticCodes;
+import com.relang.diagnostics.ReLangDiagnostic;
+import com.relang.diagnostics.SourceRange;
+import com.relang.proto.ResumableStateProtos.PanicRecord;
 import com.relang.nodes.ReLangTypeError;
 import com.relang.nodes.CheckpointStore;
 import com.relang.nodes.DurableWorker;
@@ -100,11 +105,13 @@ public final class FileRunner {
         }
     }
 
-    /** One raw transaction. The caller owns persistence and dispatch, including on suspension. */
+    /** One RLS2 transaction. The caller owns persistence and dispatch, including on suspension. */
     public static int executeStep(String request, byte[] module, String scriptName) throws IOException {
         try (var input = Files.newInputStream(Path.of(request))) {
-            var bytes = input.readNBytes(StepProgram.MAX_REQUEST_BYTES + 1);
-            var response = StepProgram.load(module).step(bytes);
+            int limit = StepProgram.MAX_REQUEST_BYTES + 8;
+            var bytes = input.readNBytes(limit + 1);
+            if (bytes.length > limit) throw new IOException("Oversized RLS2 step request");
+            var response = StepWire.step(StepProgram.load(module), bytes);
             System.out.write(response);
             if (System.out.checkError()) throw new IOException("Cannot write step response");
             return ExitCodes.OK;
@@ -144,12 +151,14 @@ public final class FileRunner {
                     System.out.println("State saved to: " + output);
                     return ExitCodes.SUSPENDED;
                 }
+                if (state.header().hasPanic()) return panic(source, state.header().getPanic());
                 System.out.println("Result: " + state.terminalResult());
                 return ExitCodes.OK;
             }
             if (loaded != null) {
                 var state = new DurableWorker(sourceStore, source).preview(loaded, builder);
                 if (!state.closed()) return ExitCodes.SUSPENDED;
+                if (state.header().hasPanic()) return panic(source, state.header().getPanic());
                 System.out.println("Result: " + state.terminalResult());
                 return ExitCodes.OK;
             }
@@ -162,6 +171,21 @@ public final class FileRunner {
         } catch (IOException | RuntimeException e) {
             return report(e);
         }
+    }
+
+    private static int panic(Source source, PanicRecord panic) {
+        var message = "Panicked " + panic.getPanicId() + " " + panic.getCode();
+        if (panic.getModule().equals("module.re") && panic.getEndUtf16() <= source.getLength()) {
+            int start = panic.getStartUtf16();
+            int last = panic.getEndUtf16() - 1;
+            var range = new SourceRange(source.getLineNumber(start), source.getColumnNumber(start) - 1,
+                    source.getLineNumber(last), source.getColumnNumber(last));
+            var diagnostic = ReLangDiagnostic.error(DiagnosticCodes.RUNTIME_INVALID_OPERATION, message, range);
+            System.err.println(CliDiagnosticRenderer.renderUtf16(diagnostic, source.getName(), source.getCharacters().toString()));
+        } else {
+            System.err.println(message + " at " + panic.getModule() + ":" + panic.getStartUtf16());
+        }
+        return ExitCodes.ERROR;
     }
 
     private static Path stateOutput(Path requested) throws IOException {

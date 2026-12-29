@@ -53,7 +53,8 @@ public final class ManagedTransition {
 
     static Decision evaluate(Source source, String bindings, ResumableStateProto before, Envelope input,
                              Context.Builder builder) {
-        return prepare(source, bindings, before, input, builder).get();
+        var profile = before == null ? IntegerLimits.current() : before.getHeader().getIntegerProfile();
+        return IntegerLimits.evaluate(profile, prepare(source, bindings, before, input, builder));
     }
 
     /** Validate on a private graph. The host can durably admit the input before invoking guest code. */
@@ -90,6 +91,8 @@ public final class ManagedTransition {
         var table = state.getAwaitableTable();
         table.beginManaged(input.executionId(), input.timestamp(), state.header().getStateVersion());
         Trigger trigger = switch (event) {
+            case Tick ignored -> throw new IllegalArgumentException("Expected a managed event");
+            case NoEffect ignored -> throw new IllegalArgumentException("Expected a managed event");
             case Start ignored -> throw new IllegalArgumentException("Execution already exists");
             case Resume ignored -> Trigger.RESUME;
             case Cancel ignored -> {
@@ -204,9 +207,11 @@ public final class ManagedTransition {
                                     ResumableState state, AwaitableTable table, Context.Builder builder) {
         var verified = input.event() instanceof Confirmed || input.event() instanceof Invalidated
                 || input.event() instanceof Withdrawn;
-        var evidence = verified ? state.toProto() : null;
+        // Only the input's resolution graph may survive a panic. The guest mutates
+        // its private continuation and may enqueue actions before the failing site.
+        var evidence = state == null ? null : state.toProto();
+        var session = new DurableSession(table, bindings);
         try (var context = builder.allowAllAccess(true).build()) {
-            var session = new DurableSession(table, bindings);
             var host = context.getPolyglotBindings();
             host.putMember("durableSession", session);
             if (state != null && !state.starting()) host.putMember("resumeState", new SuspendedResult(state));
@@ -227,7 +232,28 @@ public final class ManagedTransition {
             next.validate();
             return new Decision(ManagedProtocol.project(before, input, next.toProto()), null, true);
         } catch (PolyglotException error) {
-            if (!error.isGuestException() || evidence == null) throw error;
+            if (session.breach() != null) throw session.breach();
+            if (!error.isGuestException() || error.isInternalError()) throw error;
+            if (session.panic() != null) {
+                var text = source.getCharacters().toString();
+                ResumableState terminal;
+                if (evidence == null) {
+                    var empty = new AwaitableTable();
+                    empty.beginManaged(input.executionId(), input.timestamp(), 0);
+                    terminal = new ResumableState();
+                    terminal.capture(ResumableState.computeSourceHash(text), bindings, null, empty, null);
+                } else {
+                    terminal = ResumableState.fromProto(evidence);
+                    terminal.getAwaitableTable().beginManaged(input.executionId(), input.timestamp(),
+                            before.getHeader().getStateVersion());
+                    terminal.advanceRevision(false);
+                }
+                var panic = terminal.header().hasStartEntry() ? session.panic() : session.panic().forScript();
+                terminal.panic(panic.panic(input.executionId()));
+                terminal.verify(text, bindings);
+                return new Decision(ManagedProtocol.project(before, input, terminal.toProto()), null, true);
+            }
+            if (!verified) throw error;
             // Keep the verified verdict and sibling cleanup, never speculative guest effects.
             var restored = ResumableState.fromProto(evidence);
             restored.getAwaitableTable().beginManaged(input.executionId(), input.timestamp(), before.getHeader().getStateVersion());

@@ -22,8 +22,8 @@ See [embedding and provider examples](../relang-core/README.md#durable-execution
 ## Recovery
 
 Give each execution a fresh path on a local filesystem supporting file locks, atomic replacement and
-directory sync. Keep the checkpoint, its sibling `.inbox` and the matching build together.
-Keep the stable `.lock` file in place. Restrict access to all three files. The journal includes input
+directory sync. Keep the checkpoint, its sibling `.inbox`, the `.blobs` directory and the matching build together.
+Keep the stable `.lock` file in place. Restrict access to the entire store. The journal includes input
 values and command arguments. Its checksum detects corruption, not malicious tampering.
 Use a single writable copy. Copying a checkpoint to a new path with the CLI preserves its journal
 and command namespace but the locks on the two paths are independent.
@@ -31,8 +31,8 @@ and command namespace but the locks on the two paths are independent.
 Use `worker.load()` to inspect the last committed checkpoint. Opening reconciles interrupted
 writes without entering guest code. Call `worker.run(loaded)` to replay an admitted event before scheduling
 more work. After interruption before the first checkpoint, repeat the original start with the same build.
-A deterministic guest error before the first script checkpoint releases the uncommitted start.
-Fix the source and start again at that path. An interrupted start instead retains its original identity.
+A terminal panic permanently closes the execution. Inspect its ID, code and source span.
+A resource suspension retains the input until an explicit profile change or cancellation.
 A parked input requires explicit correction or cancellation. Verified provider evidence can still commit
 while the input is parked, without advancing guest code. A changed build, binding or unrelated
 checkpoint and journal pair fails before publishing commands.
@@ -52,14 +52,17 @@ An interrupted acknowledgment can be repeated independently of the action.
 
 ## Managed journal format
 
-[Managed inbox version 1](src/main/proto/managed_inbox.proto) implements the
+[Managed inbox version 2](src/main/proto/managed_inbox.proto) implements the
 [063 amendment](../development/decisions/008-unified-execution.md#managed-journal-amendment-for-063).
-The JSON or protobuf checkpoint carries the semantic state and attempt evidence.
+The JSON or protobuf checkpoint carries the guest state. The journal points to an immutable
+manifest by size and SHA-256. It also protects host evidence, pending events, the integer
+profile and the terminal outcome. Store the original emission time separately from receipt time.
+See [panic and recovery](../development/decisions/010-panic-record.md).
 The sibling file is always a binary protobuf.
 
 | Record | Contents |
 | --- | --- |
-| Inbox | `ReLang-managed-inbox/1`, namespace UUID, permanent execution claim, build, previous ledger, optional preparation and SHA-256 checksum computed with that field cleared |
+| Inbox | `ReLang-managed-inbox/2`, namespace UUID, permanent execution claim, build, previous ledger, optional preparation and SHA-256 checksum computed with that field cleared |
 | Ledger | Revision and checkpoint checksum (absent before the first checkpoint), at most one pending input, consumed and superseded entries |
 | Input | Source identity, receipt time, encoded envelope and parked flag |
 | Entry | Original input, supersession flag and ordered publications with encoded command and acknowledgment |
@@ -76,3 +79,11 @@ before every checkpoint replacement. A matching predecessor discards the prepara
 finalizes the ledger. Any other pair fails closed. Journal-only changes such as an acknowledgment use one
 atomic replacement. History is retained for the lifetime of the execution. Storage and rewrite cost grow
 with the history. No legacy upgrade or distributed writer lease is provided.
+
+## Storage limits
+
+The local store retains old manifests and immutable blobs. Each manifest includes
+the ledger history. Disk use can grow quadratically with the number of commits.
+Monitor free space and preserve the complete store while readers or copies may
+still reference earlier revisions. [060](../development/versions/060-v01-readiness/plan.md)
+owns storage qualification and safe reclamation across readers, interrupted copies and restarts.

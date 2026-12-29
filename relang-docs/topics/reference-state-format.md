@@ -2,7 +2,7 @@
 
 The same program can use different persistence protocols depending on its host.
 
-## Worker snapshot version 2
+## Worker snapshot version 3
 
 The file launcher, compiled executable and `DurableWorker` use a worker snapshot.
 JSON and Protobuf encode the same logical state. The file extension has no effect on the
@@ -17,18 +17,22 @@ chosen encoding. See the [launcher options](reference-cli.md).
 | Awaitable table, operation history and signals | Preserve outcomes, pending work and delivery information |
 | Closed state and terminal result | Return a completed execution's result on subsequent loads |
 
+The pinned integer profile limits numeric input bytes, magnitude bits and snapshot bytes.
+A resource suspension retains the input. A terminal panic retains its ID, code and source span.
+A managed store can retain a blocked start before it has a checkpoint.
+
 ## Managed worker journal
 
 The `relang-runner` module stores a binary Protobuf journal beside each checkpoint.
-For example, `--state-out run.json` creates `run.json` and `run.json.inbox`.
-The journal format is `ReLang-managed-inbox/1`. It keeps the original event and
+For example, `--state-out run.json` creates `run.json`, `run.json.inbox` and the directory `run.json.blobs`.
+The journal format is `ReLang-managed-inbox/2`. It keeps the original event and
 its emission time, committed command identities and delivery acknowledgments.
 A restart can then use the original event time even when the host clock has advanced.
 
 Pass the checkpoint path to `--state-in`. The worker checks the journal against
-the checkpoint revision and checksum. Keep both files together with the matching
-source, runtime build and host bindings. Back up the pair while the worker is stopped.
-Protect both files as application data because they can contain provider inputs
+the checkpoint revision and checksum. Keep the entire store together with the matching
+source, runtime build and host bindings. Back up all three paths while the worker is stopped.
+Protect all three paths as application data because they can contain provider inputs
 and outcomes. Use the store API for updates.
 
 ## Execution identity
@@ -66,7 +70,7 @@ Commit the consumed event, returned state and full command batch together
 before dispatch. The operation table retains creation order and pending
 arguments. After resolution it stores digests of the argument and reply.
 The outbox keeps the original command until acknowledgement. Even compact
-history grows with each operation and can exhaust the 16 MiB state limit. A late reply can settle a pending operation after the
+history grows with each operation and can exhaust the snapshot budget, which defaults to 16 MiB. A late reply can settle a pending operation after the
 owner finishes. The terminal result remains fixed.
 
 The reference runner persists queued replies in arrival order. After a crash

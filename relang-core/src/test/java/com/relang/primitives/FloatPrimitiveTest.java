@@ -1,18 +1,24 @@
 package com.relang.primitives;
 
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.PolyglotException;
+import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests for Float primitive type (spec section 2.2).
- * Float is an IEEE 754 64-bit double. Implicit widening Int -> Float in mixed operations.
+ * Float is an IEEE 754 64-bit double. Arithmetic requires operands of the same type.
  */
 @DisplayName("Float primitive")
 public class FloatPrimitiveTest {
@@ -242,58 +248,33 @@ public class FloatPrimitiveTest {
         }
     }
 
-    // --- Implicit widening Int -> Float ---
-
     @Nested
-    @DisplayName("Implicit widening")
-    class ImplicitWidening {
+    @DisplayName("Mixed numeric operands")
+    class MixedOperands {
 
-        @Test
-        @DisplayName("Int + Float = Float: 1 + 2.0 -> 3.0")
-        void testIntPlusFloat() {
-            assertEval("1 + 2.0;", 3.0);
+        @ParameterizedTest
+        @ValueSource(strings = {
+                "7 + 2.0", "7.0 + 2", "7 - 2.0", "7.0 - 2",
+                "7 * 2.0", "7.0 * 2", "7 / 2.0", "7.0 / 2",
+                "7 % 2.0", "7.0 % 2", "7.0 % 2.0",
+                "let flag = true; let x = if flag { 1 } else { 2.0 }; x + 1"
+        })
+        void rejectsArithmeticBeforeAnyRequestCanRun(String expression) {
+            var source = Source.create("relang", "await request(\"echo\", 1, 1, 5s);\n" + expression + ";");
+            var error = assertThrows(PolyglotException.class, () -> context.parse(source));
+            assertTrue(error.getMessage().contains("RL2006"), error::getMessage);
         }
 
         @Test
-        @DisplayName("Float + Int = Float: 1.0 + 2 -> 3.0")
-        void testFloatPlusInt() {
-            assertEval("1.0 + 2;", 3.0);
-        }
-
-        @Test
-        @DisplayName("Int * Float = Float: 2 * 3.0 -> 6.0")
-        void testIntMulFloat() {
-            assertEval("2 * 3.0;", 6.0);
+        void explicitConversionBeforeDivisionPreservesTheFraction() {
+            assertEval("let n = 7; (n as Float) / 2.0;", 3.5);
+            assertEval("(7 / 2) as Float;", 3.0);
         }
 
         @Test
         @DisplayName("Int < Float: 1 < 2.0 -> true")
         void testIntLtFloat() {
             assertEval("1 < 2.0;", true);
-        }
-
-        @Test
-        @DisplayName("Int - Float = Float: 5 - 2.5 -> 2.5")
-        void testIntMinusFloat() {
-            assertEval("5 - 2.5;", 2.5);
-        }
-
-        @Test
-        @DisplayName("Float - Int = Float: 5.0 - 2 -> 3.0")
-        void testFloatMinusInt() {
-            assertEval("5.0 - 2;", 3.0);
-        }
-
-        @Test
-        @DisplayName("Int / Float = Float: 7 / 2.0 -> 3.5")
-        void testIntDivFloat() {
-            assertEval("7 / 2.0;", 3.5);
-        }
-
-        @Test
-        @DisplayName("Float / Int = Float: 7.0 / 2 -> 3.5")
-        void testFloatDivInt() {
-            assertEval("7.0 / 2;", 3.5);
         }
 
         @Test
@@ -315,15 +296,8 @@ public class FloatPrimitiveTest {
         }
 
         @Test
-        @DisplayName("Mixed type in variable: let x = 1 + 2.5; x -> 3.5")
-        void testMixedInVariable() {
-            assertEval("let x = 1 + 2.5; x;", 3.5);
-        }
-
-        @Test
-        @DisplayName("Mixed type in function: fn f(a: Int, b: Float): Float = a + b")
-        void testMixedInFunction() {
-            assertEval("fn f(a: Int, b: Float): Float = a + b; f(1, 2.5);", 3.5);
+        void convertsTheIntParameterBeforeAddition() {
+            assertEval("fn f(a: Int, b: Float): Float = (a as Float) + b; f(1, 2.5);", 3.5);
         }
     }
 

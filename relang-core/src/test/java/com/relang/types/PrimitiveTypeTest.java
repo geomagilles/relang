@@ -84,27 +84,27 @@ public class PrimitiveTypeTest {
     class MixedNumericOperators {
 
         @Test
-        @DisplayName("Int + Float = Float: 1 + 2.0 -> 3.0")
+        @DisplayName("(1 as Float) + 2.0 -> 3.0")
         void testIntPlusFloat() {
-            assertEval("1 + 2.0;", 3.0);
+            assertEval("(1 as Float) + 2.0;", 3.0);
         }
 
         @Test
-        @DisplayName("Float - Int = Float: 1.0 - 2 -> -1.0")
+        @DisplayName("1.0 - (2 as Float) -> -1.0")
         void testFloatMinusInt() {
-            assertEval("1.0 - 2;", -1.0);
+            assertEval("1.0 - (2 as Float);", -1.0);
         }
 
         @Test
-        @DisplayName("Int * Float = Float: 2 * 3.0 -> 6.0")
+        @DisplayName("(2 as Float) * 3.0 -> 6.0")
         void testIntTimesFloat() {
-            assertEval("2 * 3.0;", 6.0);
+            assertEval("(2 as Float) * 3.0;", 6.0);
         }
 
         @Test
-        @DisplayName("Int / Float = Float: 10 / 2.0 -> 5.0")
+        @DisplayName("(10 as Float) / 2.0 -> 5.0")
         void testIntDivFloat() {
-            assertEval("10 / 2.0;", 5.0);
+            assertEval("(10 as Float) / 2.0;", 5.0);
         }
 
         @Test

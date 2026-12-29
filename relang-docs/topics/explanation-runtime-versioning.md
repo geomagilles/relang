@@ -5,7 +5,7 @@ runtime finish the order? Start by identifying what saved the execution.
 
 | How you run the program | Where to look | What can resume it |
 |---|---|---|
-| The JVM launcher `relang-core`, the native interpreter `relang`, an executable built by `relangc`, or a host using `DurableWorker` | A JSON or Protobuf checkpoint and its sibling `.inbox` journal | A worker with the matching build, source and bindings |
+| The JVM launcher `relang-core`, the native interpreter `relang`, an executable built by `relangc`, or a host using `DurableWorker` | A JSON or Protobuf checkpoint, sibling `.inbox` journal and `.blobs` directory | A worker with the matching build, source and bindings |
 | The `WorkflowRunner` prototype in `experiments/native-runtime` | A store directory containing `runtimes/`, `modules/` and `executions/` | The last-used shared library or a compatible higher patch, with the original compiled module, language identity and action signatures |
 
 The next section covers the portable ReLang v0.1 rules. The worker and native
@@ -72,7 +72,7 @@ the application code identity. For example, `0.1.1` has three parts.
 | Patch (`1`) | Which compatible fix is installed? | A higher patch must read earlier modules and saved states on the same line and preserve results, operation IDs and observable effects. |
 
 The native calling interface (ABI), compiled module format and snapshot format
-have separate compatibility checks. Two libraries can both implement ABI 1
+have separate compatibility checks. Two libraries can both implement ABI 2
 while only one can load your compiled `.rbc` file.
 
 `WorkflowRunner` derives its own `codeVersion` from the SHA-256 digest of

@@ -18,6 +18,11 @@ import com.oracle.truffle.api.source.SourceSection;
 import com.relang.ReLang;
 import com.relang.bytecode.BytecodePlan.BinaryKind;
 import com.relang.nodes.AwaitableHandle;
+import com.relang.nodes.ExactTime;
+import com.relang.nodes.GuestPanic;
+import com.relang.nodes.IntegerLimits;
+import com.relang.nodes.ReLangDuration;
+import com.relang.nodes.WideInt;
 import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ReLangList;
 import com.relang.nodes.ReLangNone;
@@ -152,10 +157,11 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     @Operation
     public static final class Invoke {
         @Specialization
-        static Object run(BytecodeProgram program, String name, @Variadic(startOffset = 2) Object[] args) {
+        static Object run(BytecodeProgram program, String name, SourceSection location,
+                          @Variadic(startOffset = 2) Object[] args) {
             args[0] = program;
             args[1] = 0L;
-            return program.invoke(name, args);
+            return program.invoke(name, location, args);
         }
     }
 
@@ -202,20 +208,26 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     public static final class Unary {
         @Specialization
         static Object run(BytecodePlan.Operator op, Object value, SourceSection location) {
-            return switch (op) {
+            Object result = switch (op) {
                 case IS_HANDLE -> value instanceof AwaitableHandle;
+                case TO_FLOAT -> WideInt.exact(value).doubleValue();
                 case SIZE -> {
                     if (value instanceof ReLangList list) yield (long) list.elements().size();
                     throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidTraversalReceiver(value));
                 }
                 case NEGATE -> {
-                    if (value instanceof Long n) yield -n;
+                    if (value instanceof Long n && n != Long.MIN_VALUE) yield -n;
+                    if (WideInt.isInt(value)) yield WideInt.compact(WideInt.exact(value).negate());
+                    if (value instanceof ReLangDuration d) {
+                        if (d.toMillis() == Long.MIN_VALUE) throw GuestPanic.at(location, GuestPanic.Code.TIME_OVERFLOW);
+                        yield new ReLangDuration(ExactTime.negate(d.toMillis()));
+                    }
                     if (value instanceof Double n) yield -n;
                     throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidNegation(value));
                 }
                 case STRING -> value instanceof Double d ? formatDouble(d) : value.toString();
                 case RANGE_START, RANGE_END -> {
-                    if (value instanceof Long) yield value;
+                    if (WideInt.isInt(value)) yield value;
                     var bound = op == BytecodePlan.Operator.RANGE_START ? "start" : "end";
                     throw ReLangTypeError.at(location, RuntimeDiagnostics.rangeBoundMustBeInt(bound, value));
                 }
@@ -233,6 +245,8 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                     throw ReLangTypeError.at(location, diagnostic);
                 }
             };
+            return op != BytecodePlan.Operator.SIZE && WideInt.isInt(result)
+                    ? IntegerLimits.check(result, location) : result;
         }
     }
 
@@ -265,6 +279,14 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     public static final class Binary {
         @Specialization
         static Object run(BytecodePlan.BinaryOperator operator, Object left, Object right) {
+            // UpdateLocal and BinaryLocalConstant also use this path before storing a result.
+            // The traversal cursor indexes an already allocated list. It is not a guest expression.
+            if (operator.kind() == BinaryKind.CURSOR_NEXT) return Math.incrementExact((long) left);
+            Object result = evaluate(operator, left, right);
+            return WideInt.isInt(result) ? IntegerLimits.check(result, operator.location()) : result;
+        }
+
+        private static Object evaluate(BytecodePlan.BinaryOperator operator, Object left, Object right) {
             var op = operator.kind();
             if (op == BinaryKind.CHECK_BINDING) return checkBinding(operator.location(), left, (String) right);
             if (op == BinaryKind.ELEMENT) return ((ReLangList) left).elements().get(Math.toIntExact((long) right));
@@ -280,14 +302,52 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             }
             if (op == BinaryKind.PRODUCT) return ReLangProduct.combine(left, right);
             if (op == BinaryKind.MATCHES) return valuesEqual(left, right);
-            if (left instanceof Long a && right instanceof Long b) {
-                if ((op == BinaryKind.DIV || op == BinaryKind.MOD) && b == 0) {
-                    throw ReLangTypeError.at(operator.location(), RuntimeDiagnostics.zeroDivisor(op.symbol));
+            if (WideInt.isInt(left) && WideInt.isInt(right)) {
+                if ((op == BinaryKind.DIV || op == BinaryKind.MOD) && right.equals(0L)) {
+                    throw GuestPanic.integerZero(operator.location(), op.symbol);
                 }
-                return integers(op, a, b);
+                if (left instanceof Long a && right instanceof Long b) {
+                    try {
+                        return integers(op, a, b);
+                    } catch (ArithmeticException overflow) {
+                        // Promote only when the exact result needs more than a signed long.
+                    }
+                }
+                return wideIntegers(op, left, right);
             }
-            if (left instanceof Number a && right instanceof Number b && op != BinaryKind.MOD) {
-                return floats(op, a.doubleValue(), b.doubleValue());
+            if (left instanceof Double a && right instanceof Double b && op != BinaryKind.MOD) {
+                return floats(op, a, b);
+            }
+            if (operator.comparison()) {
+                if (left instanceof Double a && WideInt.isInt(right)) return floats(op, a, WideInt.exact(right).doubleValue());
+                if (right instanceof Double b && WideInt.isInt(left)) return floats(op, WideInt.exact(left).doubleValue(), b);
+            }
+            try {
+                if (left instanceof ReLangDuration d) {
+                    if (right instanceof ReLangDuration other) {
+                        if (op == BinaryKind.ADD) return new ReLangDuration(ExactTime.add(d.toMillis(), other.toMillis()));
+                        if (op == BinaryKind.SUB) return new ReLangDuration(ExactTime.subtract(d.toMillis(), other.toMillis()));
+                    }
+                    if (WideInt.isInt(right)) {
+                        Number n = right instanceof WideInt wide ? wide.value() : (Long) right;
+                        if (op == BinaryKind.MUL) return new ReLangDuration(ExactTime.multiply(d.toMillis(), n));
+                        if (op == BinaryKind.DIV) {
+                            if (right.equals(0L)) throw GuestPanic.at(operator.location(), GuestPanic.Code.TIME_ZERO_DIVISOR);
+                            return new ReLangDuration(ExactTime.divide(d.toMillis(), n));
+                        }
+                    }
+                }
+                if (left instanceof ReLangTimestamp t) {
+                    if (right instanceof ReLangDuration d) {
+                        if (op == BinaryKind.ADD) return new ReLangTimestamp(ExactTime.add(t.toEpochMillis(), d.toMillis()));
+                        if (op == BinaryKind.SUB) return new ReLangTimestamp(ExactTime.subtract(t.toEpochMillis(), d.toMillis()));
+                    }
+                    if (right instanceof ReLangTimestamp other && op == BinaryKind.SUB) {
+                        return new ReLangDuration(ExactTime.subtract(t.toEpochMillis(), other.toEpochMillis()));
+                    }
+                }
+            } catch (ArithmeticException overflow) {
+                throw GuestPanic.at(operator.location(), GuestPanic.Code.TIME_OVERFLOW);
             }
             if (op == BinaryKind.ADD && left instanceof String a && right instanceof String b) return a + b;
             if ((op == BinaryKind.EQ || op == BinaryKind.NE) && comparable(left, right)) {
@@ -329,12 +389,32 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             };
         }
 
+        @TruffleBoundary
+        private static Object wideIntegers(BinaryKind op, Object left, Object right) {
+            var a = WideInt.exact(left);
+            var b = WideInt.exact(right);
+            return switch (op) {
+                case ADD -> WideInt.compact(a.add(b));
+                case SUB -> WideInt.compact(a.subtract(b));
+                case MUL -> WideInt.compact(a.multiply(b));
+                case DIV -> WideInt.compact(a.divide(b));
+                case MOD -> WideInt.compact(a.remainder(b));
+                case LT -> a.compareTo(b) < 0;
+                case LE -> a.compareTo(b) <= 0;
+                case GT -> a.compareTo(b) > 0;
+                case GE -> a.compareTo(b) >= 0;
+                case EQ -> a.equals(b);
+                case NE -> !a.equals(b);
+                default -> throw new UnsupportedOperationException(op.symbol);
+            };
+        }
+
         private static Object integers(BinaryKind op, long a, long b) {
             return switch (op) {
-                case ADD -> a + b;
-                case SUB -> a - b;
-                case MUL -> a * b;
-                case DIV -> a / b;
+                case ADD -> Math.addExact(a, b);
+                case SUB -> Math.subtractExact(a, b);
+                case MUL -> Math.multiplyExact(a, b);
+                case DIV -> Math.divideExact(a, b);
                 case MOD -> a % b;
                 case LT -> a < b;
                 case LE -> a <= b;
@@ -356,7 +436,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     }
 
     private static boolean valuesEqual(Object a, Object b) {
-        if (a instanceof Long la && b instanceof Long lb) return la.longValue() == lb.longValue();
+        if (WideInt.isInt(a) && WideInt.isInt(b)) return a.equals(b);
         if (a instanceof Double da && b instanceof Double db) return da.doubleValue() == db.doubleValue();
         if (a instanceof Boolean ba && b instanceof Boolean bb) return ba.booleanValue() == bb.booleanValue();
         if (a instanceof String sa && b instanceof String sb) return sa.equals(sb);

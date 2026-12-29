@@ -12,7 +12,9 @@ public final class StepException extends RuntimeException {
         /** The request or the next state exceeds its size limit. */
         TOO_LARGE,
         /** The program raised an error. The same request fails again. */
-        PROGRAM_FAILED
+        PROGRAM_FAILED,
+        /** The framed response exceeds the ABI's positive signed length domain. */
+        TRANSPORT_LIMIT
     }
 
     private final Kind kind;

@@ -56,8 +56,8 @@ static void empty_directory(void) {
 }
 
 static void check_identity(Thread *thread, const char *version, Buffer semantics) {
-    CHECK(relang_abi_version(thread) == 1);
-    CHECK(relang_runner_abi_version(thread) == 1);
+    CHECK(relang_abi_version(thread) == 2);
+    CHECK(relang_runner_abi_version(thread) == 2);
     char text[256];
     int n = relang_runtime_version(thread, text, sizeof text);
     CHECK(n > 0 && (size_t)n <= sizeof text && (size_t)n == strlen(version));
@@ -79,10 +79,27 @@ static Handle queued(Thread *thread, Handle module, Buffer artifact, const char 
         Buffer state = read_file(dir, name);
         char *output = malloc(expected.length);
         CHECK(output);
-        int size = relang_step(thread, module, input.bytes, input.length, output, expected.length);
-        CHECK(size == expected.length && !memcmp(output, expected.bytes, size));
+        CHECK(input.length > 8 && !memcmp(input.bytes, "RLS2", 4));
+        CHECK(expected.length > 8 && !memcmp(expected.bytes, "RLS2", 4));
+        memset(output, '#', expected.length);
+        int size = relang_step(thread, module, input.bytes, input.length, output, expected.length - 1);
+        CHECK(size == expected.length);
+        CHECK(relang_step_result(thread, module, NULL, 0) == size);
+        CHECK(relang_step_result(thread, module, output, size - 1) == size);
+        for (int i = 0; i < size; i++) CHECK(output[i] == '#');
+        CHECK(relang_step_result(thread, module, output, size) == size);
+        CHECK(!memcmp(output, expected.bytes, size));
+        CHECK(relang_validate(thread, module, state.bytes, state.length) == 0);
+        memset(output, 0, size);
+        CHECK(relang_step_result(thread, module, output, size) == size);
+        CHECK(!memcmp(output, expected.bytes, size));
+        /* Reject both an unframed protobuf and a truncated frame. Clear the stale response. */
+        CHECK(relang_step(thread, module, input.bytes + 8, input.length - 8, NULL, 0) == -2);
+        CHECK(relang_step_result(thread, module, NULL, 0) == 0);
+        CHECK(relang_step(thread, module, input.bytes, input.length - 1, NULL, 0) == -2);
         if (step == 1) {
             CHECK(relang_unload(thread, module) == 0);
+            CHECK(relang_step_result(thread, module, NULL, 0) == -1);
             Handle replacement = relang_load(thread, artifact.bytes, artifact.length);
             CHECK(replacement > 0 && replacement != module);
             module = replacement;
@@ -102,7 +119,9 @@ static Handle open_runner(Thread *thread, int abi, const char *semantics, const 
                           const char *bindings, const char *source) {
     char json[1024];
     int n = snprintf(json, sizeof json,
-                     "{\"abi\":%d,\"semantics\":\"%s\",\"source\":\"%s\",\"bindings\":\"%s\",\"path\":\"%s\"}",
+                     "{\"abi\":%d,\"semantics\":\"%s\",\"source\":\"%s\",\"bindings\":\"%s\",\"path\":\"%s\","
+                     "\"integerProfile\":{\"accountingVersion\":1,\"magnitudeBits\":\"1048576\","
+                     "\"numericInputBytes\":\"1048576\",\"snapshotBytes\":\"16777216\"}}",
                      abi, semantics, source, bindings, path);
     CHECK(n > 0 && (size_t)n < sizeof json);
     return relang_runner_open(thread, json, n);
@@ -151,13 +170,14 @@ static void *wrong_thread(void *argument) {
     CHECK(graal_attach_thread(probe->isolate, &thread) == 0);
     CHECK(relang_runner_last_error(thread, NULL, 0) == 0);
     CHECK(relang_last_error(thread, NULL, 0) == 0);
-    CHECK(open_runner(thread, 1, probe->semantics, "other-thread.pb", "v1", "42;") == -1);
+    CHECK(open_runner(thread, 2, probe->semantics, "other-thread.pb", "v1", "42;") == -1);
     CHECK(call(thread, probe->runner, "{\"op\":\"status\"}") == -1);
     CHECK(relang_runner_result(thread, probe->runner, NULL, 0) == -1);
     CHECK(relang_runner_close(thread, probe->runner) == -1);
     CHECK(relang_runner_last_error(thread, NULL, 0) > 0);
     CHECK(relang_abi_version(thread) == -1);
     CHECK(relang_runner_abi_version(thread) == -1);
+    CHECK(relang_step_result(thread, probe->module, NULL, 0) == -1);
     CHECK(relang_step(thread, probe->module, NULL, 0, NULL, 0) == -1);
     char reason[128] = {0};
     int n = relang_last_error(thread, reason, sizeof reason - 1);
@@ -172,17 +192,40 @@ static void *wrong_thread(void *argument) {
 static void wrong_isolate(Thread *owner, Handle runner, Handle module, Buffer artifact, const char *semantics) {
     Thread *other = NULL;
     CHECK(graal_create_isolate(NULL, NULL, &other) == 0);
-    Handle local = open_runner(other, 1, semantics, "foreign.pb", "v1", "42;");
+    Handle local = open_runner(other, 2, semantics, "foreign.pb", "v1", "42;");
     Handle local_module = relang_load(other, artifact.bytes, artifact.length);
     CHECK(local > 0 && local_module > 0);
     CHECK(call(other, runner, "{\"op\":\"start\"}") == -1);
     CHECK(relang_runner_close(other, runner) == -1);
+    CHECK(relang_step_result(other, module, NULL, 0) == -1);
     CHECK(relang_unload(other, module) == -1);
     CHECK(relang_runner_close(other, local) == 0);
     CHECK(relang_unload(other, local_module) == 0);
     CHECK(graal_tear_down_isolate(other) == 0);
     CHECK(relang_runner_close(owner, local) == -1);
     CHECK(relang_unload(owner, local_module) == -1);
+}
+
+static void terminal_panic(Thread *thread, const char *dir) {
+    Buffer input = read_file(dir, "0-0.input");
+    Buffer expected = read_file(dir, "panic.output");
+    Buffer panic = read_file(dir, "panic.rbc");
+    Buffer fault = read_file(dir, "fault.rbc");
+    Handle first = relang_load(thread, panic.bytes, panic.length);
+    Handle second = relang_load(thread, fault.bytes, fault.length);
+    CHECK(first > 0 && second > 0 && first != second);
+    CHECK(relang_step(thread, first, input.bytes, input.length, NULL, 0) == expected.length);
+    CHECK(relang_step(thread, second, input.bytes, input.length, NULL, 0) == -4);
+    CHECK(relang_step_result(thread, second, NULL, 0) == 0);
+    char *output = malloc(expected.length);
+    CHECK(output && relang_step_result(thread, first, output, expected.length) == expected.length);
+    CHECK(!memcmp(output, expected.bytes, expected.length));
+    CHECK(relang_unload(thread, first) == 0 && relang_unload(thread, second) == 0);
+    free(input.bytes);
+    free(expected.bytes);
+    free(panic.bytes);
+    free(fault.bytes);
+    free(output);
 }
 
 static void managed(Thread *thread, Handle module, Buffer artifact, const char *semantics) {
@@ -192,12 +235,13 @@ static void managed(Thread *thread, Handle module, Buffer artifact, const char *
     CHECK(relang_runner_open(thread, NULL, 0) == -2);
     CHECK(relang_runner_open(thread, malformed, sizeof malformed - 1) == -2);
     CHECK(open_runner(thread, 0, semantics, "answer.pb", "v1", "42;") == -3);
-    CHECK(open_runner(thread, 2, semantics, "answer.pb", "v1", "42;") == -3);
-    CHECK(open_runner(thread, 1, "wrong", "answer.pb", "v1", "42;") == -3);
+    CHECK(open_runner(thread, 1, semantics, "answer.pb", "v1", "42;") == -3);
+    CHECK(open_runner(thread, 2, "wrong", "answer.pb", "v1", "42;") == -3);
     CHECK(access("answer.pb", F_OK) == -1 && errno == ENOENT);
 
-    Handle runner = open_runner(thread, 1, semantics, "answer.pb", "v1", "42;");
+    Handle runner = open_runner(thread, 2, semantics, "answer.pb", "v1", "42;");
     CHECK(runner > 0 && runner != module);
+    CHECK(relang_step_result(thread, runner, NULL, 0) == -1);
     CHECK(relang_unload(thread, runner) == -1);
     CHECK(relang_runner_close(thread, module) == -1);
     CHECK(call(thread, module, start) == -1);
@@ -232,12 +276,12 @@ static void managed(Thread *thread, Handle module, Buffer artifact, const char *
     CHECK(strstr(answer, "\"COMPLETED\"") && strstr(answer, "\"CCo=\""));
     Buffer checkpoint = read_file(".", "answer.pb");
     Buffer inbox = read_file(".", "answer.pb.inbox");
-    CHECK(open_runner(thread, 1, semantics, "answer.pb", "v2", "42;") == -3);
-    CHECK(open_runner(thread, 1, semantics, "answer.pb", "v1", "43;") == -3);
-    CHECK(open_runner(thread, 1, semantics, "answer.pb/child", "v1", "42;") == -5);
+    CHECK(open_runner(thread, 2, semantics, "answer.pb", "v2", "42;") == -3);
+    CHECK(open_runner(thread, 2, semantics, "answer.pb", "v1", "43;") == -3);
+    CHECK(open_runner(thread, 2, semantics, "answer.pb/child", "v1", "42;") == -5);
     wrong_isolate(thread, runner, module, artifact, semantics);
 
-    Handle second = open_runner(thread, 1, semantics, "second.pb", "v1", "43;");
+    Handle second = open_runner(thread, 2, semantics, "second.pb", "v1", "43;");
     CHECK(second > 0 && second != runner);
     CHECK(call(thread, second, start) == 0);
     char *different = response(thread, second);
@@ -258,7 +302,7 @@ static void managed(Thread *thread, Handle module, Buffer artifact, const char *
     free(answer);
     CHECK(relang_runner_close(thread, runner) == 0);
 
-    Handle reopened = open_runner(thread, 1, semantics, "answer.pb", "v1", "42;");
+    Handle reopened = open_runner(thread, 2, semantics, "answer.pb", "v1", "42;");
     CHECK(reopened > 0 && reopened != runner && reopened != second);
     CHECK(call(thread, reopened, status) == 0);
     answer = response(thread, reopened);
@@ -279,6 +323,7 @@ int main(int argc, char **argv) {
     Handle module = relang_load(thread, artifact.bytes, artifact.length);
     CHECK(module > 0);
     module = queued(thread, module, artifact, argv[1], 0);
+    terminal_panic(thread, argv[1]);
     empty_directory();
     managed(thread, module, artifact, semantics.bytes);
     module = queued(thread, module, artifact, argv[1], 1);

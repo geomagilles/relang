@@ -238,7 +238,7 @@ pick(1, "example", right: 2)
 
 | Form | Examples |
 | --- | --- |
-| Signed 64-bit `Int`, `Float` | `1_000`, `-3`, `1.5`, `2e3` |
+| Exact `Int`, binary64 `Float` | `1_000`, `-3`, `1.5`, `2e3` |
 | `Bool`, `String` | `true`, `false`, `"hello"` |
 | `Bytes`, `Json` | `b"abc"`, `json("42")` |
 | `Duration`, `Timestamp` | `1ms`, `5s`, `1m`, `10min`, `2h`, `now()` |
@@ -246,8 +246,9 @@ pick(1, "example", right: 2)
 | Optional, union and product | `Int?`, `Int \| String`, `Int & String` |
 | List and awaitable | `[Int]`, `*Int` |
 
-An integer literal outside the signed range or a duration literal that overflows
-its millisecond representation produces `RL2021`. The signed lower bound is valid.
+An `Int` can exceed 64 bits. Durations use signed 64-bit milliseconds.
+A duration literal outside this range produces `RL2021` after scaling.
+A minus directly on the literal counts toward the range check.
 
 ```relang
 -9223372036854775808
@@ -256,7 +257,7 @@ its millisecond representation produces `RL2021`. The signed lower bound is vali
 
 ```relang
 9223372036854775808
-// Error: RL2021
+// Result: 9223372036854775808
 ```
 
 ```relang
@@ -315,7 +316,8 @@ let rounded = original as Float;
 Use a `Float` literal or an explicit conversion for an initializer, assignment,
 argument, default, return, field or list element expected to hold a `Float`.
 For example, replace `let count: Float = 2` with `let count: Float = 2.0`.
-Mixed arithmetic such as `5.0 / 2` continues to work.
+Use operands of the same numeric type for arithmetic. Write `5.0 / 2.0` or
+`(5 as Float) / 2.0` for a fractional result. The checker rejects `5.0 / 2`.
 
 This build requires static proof that the operand of `as Float` is an `Int`.
 An unsupported target or an operand without that proof produces `RL2022`.
@@ -342,17 +344,8 @@ items().any { item -> item.quantity as Float > 2.5 }
 
 An `Int` annotation checks a dynamic reply at runtime. The conversion checker
 can still reject `n as Float` when the reply reaches `n` through a binding,
-parameter or function result. For a reply checked as `Int`, use mixed
-arithmetic to produce a `Float`. The same binary64 rounding limits apply.
-Here the [worker](tutorial-awaitables.md) sends the request to an `echo` provider
-that returns its argument.
-
-```relang
-let n: Int = await request("echo", 1, 1, 5s);
-let f: Float = n * 1.0;
-f
-// After resume: 1.0
-```
+parameter or function result. Multiplication by `1.0` also requires a
+`Float` operand. Ask the provider for a `Float` if you need that result type.
 
 ## Optional values
 

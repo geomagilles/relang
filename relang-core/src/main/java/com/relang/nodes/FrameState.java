@@ -64,7 +64,7 @@ public final class FrameState implements Serializable {
         var obj = new JsonObject();
 
         var localsObj = new JsonObject();
-        for (var entry : locals.entrySet()) {
+        for (var entry : new java.util.TreeMap<>(locals).entrySet()) {
             localsObj.add(entry.getKey(), StateValueCodec.toJson(entry.getValue()));
         }
         obj.add("locals", localsObj);

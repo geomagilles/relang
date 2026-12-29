@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Tests for Int primitive type (spec section 2.1).
- * Int is a signed 64-bit integer, immutable and serializable.
+ * Int arithmetic is exact across the signed 64-bit boundaries.
  */
 @DisplayName("Int primitive")
 public class IntPrimitiveTest {
@@ -433,6 +433,50 @@ public class IntPrimitiveTest {
                 r;
             """;
             assertEval(src, "answer");
+        }
+    }
+
+    @Test
+    void exactAcrossBothLongBoundaries() {
+        assertInteger("9223372036854775807 + 1", "9223372036854775808");
+        assertInteger("-9223372036854775808 - 1", "-9223372036854775809");
+        assertInteger("4611686018427387904 * 2", "9223372036854775808");
+        assertInteger("-4611686018427387905 * 2", "-9223372036854775810");
+        assertInteger("9223372036854775808 * -2", "-18446744073709551616");
+        assertInteger("-9223372036854775808 / -1", "9223372036854775808");
+        assertInteger("-(-9223372036854775808)", "9223372036854775808");
+        assertInteger("-9223372036854775808 % -1", "0");
+        assertInteger("-7 / 3", "-2");
+        assertInteger("-7 % 3", "-1");
+        assertInteger("18446744073709551616 - 18446744073709551615", "1");
+        assertInteger("-(9223372036854775808)", "-9223372036854775808");
+        assertInteger("0_018_446_744_073_709_551_616", "18446744073709551616");
+        assertEval("18446744073709551616 > 18446744073709551615;", true);
+    }
+
+    private void assertInteger(String expression, String expected) {
+        var value = context.eval("relang", expression + ";");
+        assertEquals(new java.math.BigInteger(expected), value.asBigInteger(), expression);
+    }
+
+    @Test
+    void invalidAttemptLimitsAreRejectedBeforeConversion() {
+        for (var limit : java.util.List.of("2147483648", "18446744073709551617", "9223372036854775807 + 2")) {
+            var error = assertThrows(org.graalvm.polyglot.PolyglotException.class,
+                    () -> context.eval("relang", "request(\"echo\", 1, " + limit + ", 1s);"));
+            org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains("Invalid request policy"),
+                    error::getMessage);
+        }
+    }
+
+    @Test
+    void zeroDivisorPointsAtTheOperatorAfterSupplementaryText() {
+        for (String op : java.util.List.of("/", "%")) {
+            String prefix = "let smile = \"😄\"; 42 ";
+            var error = assertThrows(org.graalvm.polyglot.PolyglotException.class,
+                    () -> context.eval("relang", prefix + op + " 0;"));
+            assertEquals(op, error.getSourceLocation().getCharacters().toString());
+            assertEquals(prefix.length(), error.getSourceLocation().getCharIndex());
         }
     }
 

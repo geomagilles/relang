@@ -95,7 +95,7 @@ public class ReLangTypeCheckerTest {
     class ArithmeticTypeErrors {
 
         @Test
-        @DisplayName("Int + Float = Float (implicit widening)")
+        @DisplayName("Int + Float requires an explicit conversion")
         void testIntPlusFloat() {
             var src = """
                         fn add(a: Int, b: Float): Float {
@@ -103,7 +103,7 @@ public class ReLangTypeCheckerTest {
                         }
                         add(1, 2.0);
                     """;
-            assertEval(src, 3.0);
+            assertTypeError(src, "Operator '+' cannot be applied to Int and Float");
         }
 
         @Test

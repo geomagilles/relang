@@ -40,28 +40,68 @@ mismatched language identity raise `LibraryError` before dispatch.
 Use context managers to release handles and isolates. Reopen in each new
 process. Do not share open handles across a fork.
 
+## Choose execution limits
+
+Both clients require step and managed ABI 2 and accept a `profile=` keyword.
+The defaults are equivalent to the following settings.
+
+```python
+from relang.outcomes import IntegerProfile
+
+profile = IntegerProfile(
+    magnitude_bits=1_048_576,
+    numeric_input_bytes=1_048_576,
+    snapshot_bytes=16_777_216,
+)
+```
+
+Use the same profile when reopening a store or resuming a step. The limits
+apply to the magnitude of an integer, the original bytes of each numeric
+input and the complete encoded snapshot, respectively. A resource limit
+is a host diagnostic. A guest panic is terminal. Transport and compatibility
+errors raise `NativeError` or its subclass `LibraryError`.
+
 ## Drive a step
 
-Create `Module(bytecode)` on its owner thread. Start once with a unique
-execution ID. Supply arguments and initial blockers only at start.
-Pass the original UTC event time as `now_millis` on every step, including
-replay. Omitting it supplies epoch zero. A deferred start or cleared blocker
-requires a separate resume.
+Create `Module(bytecode, profile=profile)` on its owner thread. Supply arguments
+only at start. Pass the original UTC event time as `now_millis` on every step,
+including replay. Omitting it supplies epoch zero.
 
-Commit `response.state` and the ordered `response.commands` together before
-publishing commands. Retain the operation IDs and pending work across restarts.
-Reload the matching bytecode, call `module.validate(state)`, then supply
-one completion, resume, cancellation or blocker update per call. Check
-`response.position` to distinguish a result of None from a suspension.
-The caller owns persistence and dispatch. The direct example keeps them
-in memory. [Restart tests](tests/test_restart.py) show recovery in another process.
+The [direct example](examples/direct.py) keeps state and commands in memory.
+For a durable host, validate before admitting the unique execution ID with
+`module.start(execution_id, arguments, validate_only=True)`. A `validated`
+position runs no guest code. Record the validated arguments and event time
+under the host lock before calling `start` with that input. A deferred start
+requires a separate `resume`. For execution calls, pass `control=` with a
+`relang.core.Control` built from the current locked manifest. The standalone
+defaults use generation and revision 1. Cancellation, blocker changes and
+dispatch belong to the host. A blocked or closed owner cannot enter guest code.
+
+Commit `response.state`, the ordered `commands` and `settled_actions` together
+before publishing work. Retain the operation IDs and pending work across
+restarts. Reload the matching bytecode, call `module.validate(state)`, then
+supply one completion or resume per call. `state` holds raw StepState bytes.
+`wire` holds the entire RLS2-framed response. [Restart tests](tests/test_restart.py)
+show recovery in another process.
+
+Inspect `response.position` before using the returned state.
+
+- `result` can contain Python None. `done` also covers cancellation and panic.
+- `panic` provides a stable `response.panic.panic_id`, code, module and half-open
+  UTF-16 source span. If the terminal snapshot exceeds the limit, `state` is None.
+  Commit the terminal record and settlements, fence the prior checkpoint and
+  stop dispatching.
+- `resource_limit`, `invalid_policy`, `event_refused` and `invalid_reply` each
+  expose a field of the same name and return no new state. Preserve any prior
+  checkpoint. Follow the diagnostic disposition or refusal reason. The SDK
+  never automatically resubmits the event.
 
 ## Drive a managed execution
 
 Open `Runner(source, path, bindings)` in an async context. Use an absolute
 writable path per execution and a stable identifier for your action contracts.
 The native runner owns event time, revision checks and the journal. Keep the
-store, inbox and locking files together. Managed ABI 1 accepts scripts, without
+checkpoint, `.inbox` journal, `.blobs` directory and lock together. Managed ABI 2 accepts scripts, without
 named module starts or signal ingress.
 
 Register an async handler by name. Call `start()` once or `status()` on restart.
@@ -69,7 +109,10 @@ Pass a current status and one of its requests to `deliver`. Only newly polled wo
 invokes a handler. Deduplicate externally with `request.command_key`. Record
 `attempt_id` and a durable receipt at the provider. A terminal result can
 coexist with outstanding work. Closing the context releases resources.
-Use `cancel(state)` to cancel the execution.
+Use `cancel(state)` to cancel the execution. Inspect `state.blockers` and
+`state.archived` for current and past diagnostics. A `PANICKED` status carries
+`state.panic` and cannot resume. Any remaining requests require evidence
+for an earlier attempt. Never invoke a handler again for those requests.
 
 - Return a value for success. Raise `ActionFailure` only for a definitive
   failure. Use `values.Failure` for direct step replies and decoded output.
@@ -90,14 +133,13 @@ Use `cancel(state)` to cancel the execution.
   the runner's dedicated thread and keep blocking provider I/O off the event loop.
   If a timer or cancellation advanced the revision during a handler, the SDK
   retries the receipt or pre-send expiry proof once for the same outstanding
-  attempt. It never
-  repeats the handler to resolve a conflict.
+  attempt. It never repeats the handler to resolve a conflict.
 
 ## Values and verification
 
-Use Python bool, signed 64-bit int, float, str, bytes, None, list and tuple
+Use Python bool, arbitrary-precision int, float, str, bytes, None, list and tuple
 (products of at least two elements). [relang.values](src/relang/values.py)
-also provides UNIT, Duration and Timestamp in milliseconds, Json text,
+also provides UNIT, Duration and Timestamp in signed 64-bit milliseconds, Json text,
 Record and Failure. Managed output may contain an opaque HandleRef local to
 that execution. It cannot be supplied as an argument or reply.
 

@@ -69,17 +69,27 @@ public final class DurableWorker {
                                String bindings, LongSupplier clock, HostBlocker... blockers) throws IOException {
         if (bindings.isBlank()) throw new IllegalArgumentException("Binding version required");
         // Preserve the exact validated launch envelope used by the CLI and compiled hosts.
-        var launch = ModuleLaunch.prepare(bundle, entry, argsJson);
+        var launch = IntegerLimits.evaluate(store.profile(), () -> ModuleLaunch.prepare(bundle, entry, argsJson));
+        NumericRequirements.check(ModuleLaunch.validate(bundle, entry), bundle, store.profile());
         var build = build(launch, bindings);
         var pending = store.pending(null, build);
         var execution = pending == null ? UUID.randomUUID().toString() : pending.input().executionId();
-        var event = new Start(execution, ModuleLaunch.arguments(argsJson).stream().map(StateValueCodec::toProto).toList(),
+        var args = IntegerLimits.evaluate(store.profile(), () -> ModuleLaunch.arguments(argsJson));
+        var event = new Start(execution, args.stream().map(StateValueCodec::toProto).toList(),
                 Arrays.stream(blockers).map(Enum::name).distinct().toList(), true);
         var time = pending == null ? clock.getAsLong() : pending.input().timestamp();
         var input = new Envelope(execution, "start", time, event);
-        var ticket = store.admit(null, new Ticket("start", time, input, build, false));
-        var root = ResumableState.fromProto(ManagedTransition.admit(launch, entry, argsJson, bindings, input));
-        return store.commit(null, root, ticket, List.of()).executionId();
+        var text = launch.getCharacters().toString();
+        var ticket = store.admit(null, new Ticket("named/" + text.substring(text.lastIndexOf("\n// ") + 4),
+                time, input, build, false));
+        var root = IntegerLimits.evaluate(store.profile(), () ->
+                ResumableState.fromProto(ManagedTransition.admit(launch, entry, argsJson, bindings, input)));
+        try {
+            return store.commit(null, root, ticket, List.of()).executionId();
+        } catch (IntegerLimits.Breach breach) {
+            store.retainLimit(null, ticket, breach);
+            return execution;
+        }
     }
 
     /** Rebind only to the same module closure. The caller cannot replace the entry or its arguments. */
@@ -89,11 +99,26 @@ public final class DurableWorker {
 
     public static DurableWorker open(CheckpointStore store, ModuleBundle bundle, String bindings,
                                      LongSupplier clock) throws IOException {
-        var current = store.read(saved -> {
-            var launch = resumeSource(bundle, saved);
-            saved.state().verify(launch.getCharacters().toString(), bindings);
+        var source = store.launchSource((saved, pending) -> {
+            if (saved != null) {
+                var launch = resumeSource(bundle, saved);
+                saved.state().verify(launch.getCharacters().toString(), bindings);
+                return launch;
+            }
+            var parts = selector(pending);
+            var launch = ModuleLaunch.resumeSource(bundle, parts[0], parts[1]);
+            if (!pending.build().equals(build(launch, bindings))) throw new SnapshotException(null, "IncompatibleCode");
+            return launch;
         });
-        return new DurableWorker(store, resumeSource(bundle, current), bindings, Objects.requireNonNull(clock), ignored -> {});
+        return new DurableWorker(store, source, bindings, Objects.requireNonNull(clock), ignored -> {});
+    }
+
+    private static String[] selector(Ticket pending) {
+        if (pending == null || !pending.sourceId().startsWith("named/")) throw new IllegalArgumentException("Expected a named root");
+        var parts = pending.sourceId().substring(6).split(" ", 2);
+        if (parts.length != 2) throw new SnapshotException(null, "Invalid named start");
+        parts[1] = new String(java.util.Base64.getUrlDecoder().decode(parts[1]), java.nio.charset.StandardCharsets.UTF_8);
+        return parts;
     }
 
     private static Source resumeSource(ModuleBundle bundle, Loaded current) {
@@ -109,14 +134,38 @@ public final class DurableWorker {
     }
 
     public ExecutionDescription describe(String id) throws IOException {
-        var current = target(id);
+        var view = store.inspect(build(source, bindings), current -> {
+            if (current != null) verify(current);
+        });
         var version = ResumableState.codeVersion(ModuleLaunch.codeDigest(source), bindings);
-        return ExecutionDescription.from(current.state(), version);
+        if (view.loaded() == null) {
+            var pending = view.pending();
+            if (pending == null || !pending.input().executionId().equals(id)) throw new IllegalArgumentException("Unknown execution");
+            var blockers = view.limited() ? List.of("ResourceLimit") : List.<String>of();
+            return new ExecutionDescription(id, null, pending.input().timestamp(), version, 0,
+                    view.limited() ? "Suspended" : "Running", blockers, List.of(), List.of(),
+                    List.of(), List.of(), List.of(), null, ManagedManifest.details(view.blockers()));
+        }
+        if (!view.loaded().revision().executionId().equals(id)) throw new IllegalArgumentException("Unknown execution");
+        return ExecutionDescription.from(view.loaded().state(), version, ManagedManifest.details(view.blockers()), view.verified());
     }
 
     /** Manual Resume does not schedule a timer or signal. A still-pending wait must remain pending. */
     public Loaded resume(String id) throws IOException {
-        return submit(target(id), new Resume());
+        var view = store.inspect(build(source, bindings), current -> {
+            if (current != null) verify(current);
+        });
+        if (view.loaded() == null) {
+            var pending = view.pending();
+            if (pending == null || !pending.input().executionId().equals(id)
+                    || !(pending.input().event() instanceof Start start && start.deferred())) {
+                throw new IllegalArgumentException("Unknown execution");
+            }
+            return run(null);
+        }
+        if (!view.loaded().revision().executionId().equals(id)) throw new IllegalArgumentException("Unknown execution");
+        if (view.limited()) return view.loaded();
+        return submit(view.loaded(), new Resume());
     }
 
     public enum HostBlocker { ResourceLimit, InvalidPolicy }
@@ -160,10 +209,39 @@ public final class DurableWorker {
     /** Start, resume a ready execution or consume one eligible local event. */
     public Loaded run(Loaded previous, Context.Builder builder) throws IOException {
         if (previous != null) verify(previous);
-        var pending = store.pending(previous == null ? null : previous.revision(), build(source, bindings));
-        var current = store.checkCurrent(previous);
+        var view = store.inspect(build(source, bindings), current -> {
+            if (!Objects.equals(previous == null ? null : previous.revision(), current == null ? null : current.revision())) {
+                throw new SnapshotException(null, "Stale checkpoint writer");
+            }
+        });
+        var pending = view.pending();
+        var current = view.loaded();
+        if (view.replayBlocked() && pending != null) {
+            if (current != null) return queueTimer(view, null);
+            throw new IllegalStateException("ResourceLimit: migrate the blocked start profile before resuming");
+        }
+        if (current == null && pending != null && pending.input().event() instanceof Start start && start.deferred()) {
+            var root = IntegerLimits.evaluate(store.profile(), () -> namedRoot(pending));
+            try {
+                current = new Loaded(store.commit(null, root, pending, List.of()), root);
+            } catch (IntegerLimits.Breach breach) {
+                store.retainLimit(null, pending, breach);
+                throw breach;
+            }
+            return submit(current, envelope(current, new Resume(), clock.getAsLong()), builder);
+        }
         if (pending != null) return replay(current, pending, builder);
         if (previous == null) {
+            // An ASCII numeric token cannot have more digits than the source,
+            // and each decimal digit contributes at most four magnitude bits.
+            if ("relang-entry".equals(source.getURI().getScheme())) {
+                var decoded = IntegerLimits.evaluate(store.profile(), () -> ModuleLaunch.decode(source.getCharacters().toString()));
+                NumericRequirements.check(decoded.checked(), decoded.bundle(), store.profile());
+            } else if (source.getLength() > store.profile().getNumericInputBytes()
+                    || 4L * source.getLength() > store.profile().getMagnitudeBits()) {
+                var script = com.oracle.truffle.api.source.Source.newBuilder("relang", source.getCharacters(), "module.re").build();
+                NumericRequirements.check(com.relang.parser.ReLangTypeChecker.parseAndCheck(script), store.profile());
+            }
             var id = UUID.randomUUID().toString();
             return submit(null, new Envelope(id, "start", clock.getAsLong(), new Start(id, List.of(), List.of(), false)), builder);
         }
@@ -216,8 +294,15 @@ public final class DurableWorker {
     private Loaded submit(Loaded loaded, Envelope input, Context.Builder builder) throws IOException {
         var revision = loaded == null ? null : loaded.revision();
         var build = build(source, bindings);
-        var pending = store.pending(revision, build);
-        if (pending != null && pending.input().event().equals(input.event())) return replay(loaded, pending, builder);
+        var view = store.inspect(build, current -> {
+            if (!Objects.equals(revision, current == null ? null : current.revision())) {
+                throw new SnapshotException(null, "Stale checkpoint writer");
+            }
+        });
+        var pending = view.pending();
+        if (pending != null && pending.input().event().equals(input.event())) {
+            return view.replayBlocked() ? loaded : replay(loaded, pending, builder);
+        }
         if (pending == null && loaded != null && input.event() instanceof Resume) {
             var state = loaded.state();
             var table = state.getAwaitableTable();
@@ -250,7 +335,9 @@ public final class DurableWorker {
 
     private Loaded replay(Loaded current, Ticket pending, Context.Builder builder) throws IOException {
         if (pending.parked()) throw new IllegalStateException("Input requires correction or explicit retry");
-        return evaluate(current, pending, builder, false);
+        // A surviving request deadline was already admitted before the owner
+        // completed. Reuse its ticket as a host event without opening a new claim.
+        return evaluate(current, pending, builder, hostChange(pending.input().event(), current));
     }
 
     public Loaded correctNext(String eventId, Event replacement) throws IOException {
@@ -286,6 +373,7 @@ public final class DurableWorker {
         var before = loaded == null ? null : loaded.state().toProto();
         var input = ticket.input();
         var event = input.event();
+        if (event instanceof SignalAccepted signal) IntegerLimits.checkValue(signal.value(), store.profile(), "signal", "reject");
         var evaluation = ManagedTransition.prepare(source, bindings, before, input, builder);
         boolean admit = !control && original == null;
         if (admit) {
@@ -309,7 +397,12 @@ public final class DurableWorker {
         if (resolution) hook.accept(Boundary.BEFORE_RESOLUTION);
         ManagedTransition.Decision decision;
         try {
-            decision = evaluation.get();
+            if (event instanceof Confirmed receipt && (loaded == null || !loaded.state().closed())) IntegerLimits.checkValue(receipt.value(), store.profile(), "reply", "retain");
+            if (event instanceof Completion reply) IntegerLimits.checkValue(reply.value(), store.profile(), "reply", "retain");
+            decision = IntegerLimits.evaluate(store.profile(), evaluation);
+        } catch (IntegerLimits.Breach breach) {
+            if (admit || !control && event instanceof Confirmed) store.retainLimit(revision, ticket, breach);
+            throw breach;
         } catch (PolyglotException failure) {
             if (admit && failure.isGuestException() && !failure.isInternalError()) {
                 if (revision == null) store.releaseFailedStart(ticket);
@@ -325,6 +418,26 @@ public final class DurableWorker {
             case Blocked<ResumableStateProto> blocked -> throw new IllegalStateException(blocked.diagnostic());
         };
         var state = ResumableState.fromProto(after);
+        if (event instanceof Cancel && loaded != null && !loaded.state().closed()) {
+            // Preserve admitted provider evidence without entering guest code.
+            // A provisional withdrawal has no committed proof of non-invocation.
+            var table = state.getAwaitableTable();
+            for (var verdict : store.verdictsAt(revision)) {
+                if (verdict instanceof Withdrawn) continue;
+                var handle = table.get(ManagedInbox.evidenceTarget(verdict));
+                // Redelivery under a fresh producer identity can itself be
+                // interrupted at admission after the original verdict committed.
+                if (!handle.operation().uncertain() && ManagedProtocol.project(before, verdict, before) instanceof Applied<?>) continue;
+                if (verdict instanceof Confirmed receipt) {
+                    table.detachComposites();
+                    handle.operation().reconcile(receipt.attemptId(), CONFIRMED, receipt.receipt());
+                    TransitionEngine.resolve(handle, ManagedTransition.decode(receipt.value()));
+                } else if (verdict instanceof Invalidated proof) {
+                    if (!proof.noEffect() || !proof.fenced()) throw new IllegalArgumentException("OutcomeUnknown");
+                    handle.operation().reconcile(proof.attemptId(), Operation.Outcome.INVALIDATED, proof.evidence());
+                }
+            }
+        }
         var commands = ExecutionProtocol.commands(input, decision.result());
         if (after.equals(before)) {
             if (control && ticket.sourceId().startsWith("internal/")) return loaded;
@@ -340,11 +453,14 @@ public final class DurableWorker {
         Loaded saved;
         try {
             saved = new Loaded(store.commit(revision, state, ticket, commands, original), state);
+        } catch (IntegerLimits.Breach breach) {
+            if (admit || !control && event instanceof Confirmed) store.retainLimit(revision, ticket, breach);
+            throw breach;
         } catch (CheckpointStore.Unpersistable failure) {
             // Cancellation has already fenced every send. Only then can we omit
             // an oversized join without losing a winner that governs future work.
-            if (control && loaded != null && loaded.state().header().getLifecycle().equals("CANCELED")
-                    && event instanceof Confirmed) {
+            if (control && loaded != null && event instanceof Confirmed
+                    && (loaded.state().header().hasPanic() || loaded.state().header().getLifecycle().equals("CANCELED"))) {
                 var deferred = ManagedTransition.prepare(source, bindings, before, input, builder, true).get();
                 if (deferred.result() instanceof Applied<ResumableStateProto> applied) {
                     var terminal = ResumableState.fromProto(applied.state());
@@ -418,10 +534,10 @@ public final class DurableWorker {
         return scheduled(state, h) && h.operation().deadline() <= time;
     }
 
-    static OptionalLong nextWakeAt(ResumableState state) {
+    static OptionalLong nextWakeAt(ResumableState state, java.util.Set<String> queued) {
         var table = state.getAwaitableTable();
         if (!state.closed() && !waitingForEvent(state)) return OptionalLong.empty();
-        return table.getAll().values().stream().filter(h -> scheduled(state, h))
+        return table.getAll().values().stream().filter(h -> !queued.contains(h.getId()) && scheduled(state, h))
                 .mapToLong(h -> h.operation().deadline()).min();
     }
 
@@ -439,7 +555,7 @@ public final class DurableWorker {
 
     Loaded fireTimers(Loaded loaded) throws IOException {
         var pending = interruptedTimer(loaded, null);
-        if (pending != null) return replay(loaded, pending, contextBuilder());
+        if (pending != null) return pending;
         var time = clock.getAsLong();
         var event = dueTimer(loaded.state(), time);
         return event == null ? loaded : submit(loaded, envelope(loaded, event, time), contextBuilder());
@@ -449,23 +565,81 @@ public final class DurableWorker {
     public Loaded fireTimer(String id) throws IOException {
         var loaded = load();
         var pending = interruptedTimer(loaded, Objects.requireNonNull(id));
-        if (pending != null) return replay(loaded, pending, contextBuilder());
+        if (pending != null) return pending;
         var time = clock.getAsLong();
         var h = ManagedTransition.timer(loaded.state().getAwaitableTable(), id);
         if (!due(loaded.state(), h, time)) return loaded;
         return submit(loaded, envelope(loaded, new TimerFired(id, time), time), contextBuilder());
     }
 
-    private Ticket interruptedTimer(Loaded loaded, String operationId) throws IOException {
-        var pending = store.pending(loaded.revision(), loaded.state().header().getCodeVersion());
+    private Loaded queueTimer(CheckpointStore.View view, String operationId) throws IOException {
+        var loaded = view.loaded();
+        var time = clock.getAsLong();
+        for (var h : loaded.state().getAwaitableTable().getAll().values()) {
+            if (operationId != null && !operationId.equals(h.getId())) continue;
+            if (view.queuedTimers().contains(h.getId()) || !due(loaded.state(), h, time)) continue;
+            var input = envelope(loaded, new TimerFired(h.getId(), time), time);
+            store.retainTick(loaded.revision(), new Ticket("internal/" + input.eventId(), time,
+                    input, build(source, bindings), false));
+            break;
+        }
+        return loaded;
+    }
+
+    private Loaded interruptedTimer(Loaded loaded, String operationId) throws IOException {
+        var view = store.inspect(build(source, bindings), latest -> {
+            if (latest == null || !loaded.revision().equals(latest.revision())) throw new SnapshotException(null, "Stale timer");
+        });
+        if (view.replayBlocked() && view.pending() != null) return queueTimer(view, operationId);
+        var pending = view.pending();
         if (pending != null && pending.input().event() instanceof TimerFired timer
-                && (operationId == null || operationId.equals(timer.operationId()))) return pending;
+                && (operationId == null || operationId.equals(timer.operationId()))) return replay(loaded, pending, contextBuilder());
         return null;
     }
 
-    public Loaded cancel(String id) throws IOException { return submit(target(id), new Cancel()); }
+    public Loaded cancel(String id) throws IOException {
+        var view = store.inspect(build(source, bindings), current -> {
+            if (current != null) verify(current);
+        });
+        if (view.loaded() != null) {
+            if (!view.loaded().revision().executionId().equals(id)) throw new IllegalArgumentException("Unknown execution");
+            return submit(view.loaded(), new Cancel());
+        }
+        var pending = view.pending();
+        if (pending == null || !pending.input().executionId().equals(id)) throw new IllegalArgumentException("Unknown execution");
+        return cancelStart(pending);
+    }
 
-    public Loaded cancel() throws IOException { return submit(load(), new Cancel()); }
+    private ResumableState namedRoot(Ticket pending) {
+        var parts = selector(pending);
+        return ResumableState.fromProto(ManagedTransition.admit(source, parts[0], parts[1], bindings, pending.input()));
+    }
+
+    Loaded cancelStart(Ticket pending) throws IOException {
+        var event = pending.input();
+        var root = IntegerLimits.evaluate(store.profile(), () -> {
+            if (event.event() instanceof Start start && start.deferred()) {
+                return namedRoot(pending);
+            }
+            var table = new AwaitableTable();
+            table.beginManaged(event.executionId(), event.timestamp(), 0);
+            var result = new ResumableState();
+            result.capture(ResumableState.computeSourceHash(source.getCharacters().toString()), bindings, null, table, null);
+            return result;
+        });
+        root.hostBlockers(List.of());
+        root.cancelStart();
+        return new Loaded(store.commit(null, root, pending, List.of()), root);
+    }
+
+    public Loaded cancel() throws IOException {
+        var view = store.inspect(build(source, bindings), current -> {
+            if (current != null) verify(current);
+        });
+        if (view.loaded() != null) return submit(view.loaded(), new Cancel());
+        if (view.pending() == null) throw new IOException("Missing start");
+        return cancelStart(view.pending());
+    }
 
     /** Commit the attempt against the caller's exact revision without invoking a provider. */
     Loaded beginPoll(Loaded loaded, String id) throws IOException {
@@ -482,7 +656,18 @@ public final class DurableWorker {
         if (handle == null || !handle.isPending() || !ManagedTransition.eligible(state, handle)) {
             throw new IllegalStateException("Operation not pending");
         }
-        if (!state.closed() && table.blocked()) throw new IllegalStateException("OutcomeUnknown");
+        if (!state.closed() && table.blocked()) {
+            // A retained receipt is verified but cannot enter the guest graph yet.
+            // It fences its own operation, not an independent committed dispatch.
+            var retained = store.verdictsAt(loaded.revision());
+            for (var candidate : table.getAll().values()) {
+                if (candidate.operation().uncertain() && (candidate.getId().equals(id)
+                        || retained.stream().noneMatch(r -> r instanceof Confirmed receipt
+                        && receipt.operationId().equals(candidate.getId())))) {
+                    throw new IllegalStateException("OutcomeUnknown");
+                }
+            }
+        }
         var op = handle.operation();
         if (op.kind() != Operation.Kind.REQUEST) throw new IllegalStateException("Expected a request");
         var started = clock.getAsLong();

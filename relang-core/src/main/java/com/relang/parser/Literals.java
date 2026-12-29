@@ -9,6 +9,7 @@ import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Recognizer;
 import org.antlr.v4.runtime.Token;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -53,21 +54,21 @@ public final class Literals {
         }
     }
 
-    public static long integer(ReLangParser.ExprIntContext ctx) {
-        return Long.parseLong(ctx.getText().replace("_", ""));
-    }
-
-    // The grammar separates the sign. Only the minimum Int has an unrepresentable magnitude.
-    public static boolean isMinimumInt(ReLangParser.ExprNegateContext ctx) {
-        return ctx.expr() instanceof ReLangParser.ExprIntContext n
-                && n.getText().replace("_", "").matches("0*9223372036854775808");
+    public static Object integer(ReLangParser.ExprIntContext ctx) {
+        return com.relang.nodes.WideInt.compact(new BigInteger(ctx.getText().replace("_", "")));
     }
 
     public static long durationMillis(ReLangParser.ExprDurationContext ctx) {
         var text = ctx.DURATION().getText().replace("_", "");
         var end = 0;
         while (Character.isDigit(text.charAt(end))) end++;
-        var magnitude = Long.parseLong(text, 0, end, 10);
+        // Every unit is at least one millisecond. Bound decimal parsing even for a
+        // very long token with leading zeros before scaling the signed value.
+        int first = 0;
+        while (first < end - 1 && text.charAt(first) == '0') first++;
+        if (end - first > 19) throw new ArithmeticException("Duration literal out of range");
+        var magnitude = new BigInteger(text.substring(first, end));
+        var signed = ctx.getParent() instanceof ReLangParser.ExprNegateContext ? magnitude.negate() : magnitude;
         var scale = switch (text.substring(end)) {
             case "ms" -> 1;
             case "s" -> 1_000;
@@ -75,7 +76,7 @@ public final class Literals {
             case "h" -> 3_600_000;
             default -> throw new IllegalArgumentException("Invalid duration literal: " + text);
         };
-        return Math.multiplyExact(magnitude, scale);
+        return signed.multiply(BigInteger.valueOf(scale)).longValueExact();
     }
 
     public static byte[] bytes(ReLangParser.ExprBytesContext ctx) {

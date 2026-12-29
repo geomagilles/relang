@@ -21,7 +21,8 @@ public final class ManagedProtocol {
     public static Start start(ResumableStateProto initial) {
         var header = initial.getHeader();
         var arguments = header.hasStartArguments()
-                ? ModuleLaunch.arguments(header.getStartArguments()).stream().map(StateValueCodec::toProto).toList()
+                ? IntegerLimits.evaluate(header.getIntegerProfile(), () -> ModuleLaunch.arguments(header.getStartArguments())
+                        .stream().map(StateValueCodec::toProto).toList())
                 : List.<LocalValue>of();
         return new Start(header.getExecutionId(), arguments, header.getHostBlockersList(), header.hasStartEntry());
     }
@@ -80,8 +81,10 @@ public final class ManagedProtocol {
     private static boolean sameExecution(ResumableStateProto before, ResumableStateProto after) {
         var previous = before.getHeader();
         var next = after.getHeader();
-        return previous.getExecutionId().equals(next.getExecutionId())
+        return (!previous.hasPanic() || previous.getPanic().equals(next.getPanic()))
+                && previous.getExecutionId().equals(next.getExecutionId())
                 && previous.getCodeVersion().equals(next.getCodeVersion())
+                && previous.getIntegerProfile().equals(next.getIntegerProfile())
                 && (before.equals(after) || next.getStateVersion() == previous.getStateVersion() + 1);
     }
 
@@ -92,6 +95,8 @@ public final class ManagedProtocol {
         var wasCanceled = before.getHeader().getLifecycle().equals("CANCELED");
         var canceled = after.getHeader().getLifecycle().equals("CANCELED");
         return switch (event) {
+            case Tick ignored -> false;
+            case NoEffect ignored -> false;
             case Start ignored -> false;
             case Resume ignored -> unchanged || !canceled && !before.hasTerminalResult()
                     && before.getHeader().getHostBlockersCount() == 0 && after.getHeader().getHostBlockersCount() == 0
@@ -103,7 +108,7 @@ public final class ManagedProtocol {
                                 && (h.hasResult() == next.hasResult() || next.getCancellationRequested()
                                     || settledByChildren(h, next, after));
                     });
-            case Cancel ignored -> unchanged ? canceled || after.hasTerminalResult() : canceled && !wasCanceled;
+            case Cancel ignored -> unchanged ? canceled || after.hasTerminalResult() || after.getHeader().hasPanic() : canceled && !wasCanceled;
             case SetBlockers e -> after.getHeader().getHostBlockersList().equals(e.blockers())
                     && (unchanged || before.getHeader().getLifecycle().equals(after.getHeader().getLifecycle())
                     && !before.getHeader().getHostBlockersList().equals(e.blockers()));

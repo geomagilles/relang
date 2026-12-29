@@ -4,6 +4,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.Strictness;
 import com.relang.bytecode.StepProgram;
+import com.relang.bytecode.StepWire;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.Continue;
@@ -92,10 +93,10 @@ public record EventScenario(String id, Path directory, List<Long> initial, List<
                 var step = expected.get(i);
                 var request = step.request().toBuilder();
                 if (previous != null) request.setState(previous.getState());
-                Files.write(input, request.build().toByteArray());
+                Files.write(input, StepWire.request(request.build()));
                 var context = launcher.getFirst() + " " + id + " order " + order + " step " + i;
                 run(builder, context, 0, errors);
-                previous = StepResponse.parseFrom(Files.readAllBytes(output));
+                previous = StepWire.response(Files.readAllBytes(output));
                 if (!previous.equals(step.response())) {
                     throw new AssertionError(context + " expected " + step.response() + " received " + previous);
                 }
@@ -104,7 +105,7 @@ public record EventScenario(String id, Path directory, List<Long> initial, List<
         lifecycle(builder, input, output, errors);
         Files.write(input, new byte[]{(byte) 0x80});
         run(builder, id + " malformed request", 1, errors);
-        if (Files.size(output) != 0 || !Files.readString(errors).contains("Malformed step request")) {
+        if (Files.size(output) != 0 || !Files.readString(errors).contains("Invalid RLS2 frame")) {
             throw new AssertionError(id + " expected a rejection without state " + Files.readString(errors));
         }
     }
@@ -112,32 +113,38 @@ public record EventScenario(String id, Path directory, List<Long> initial, List<
     private void lifecycle(ProcessBuilder builder, Path input, Path output, Path errors) throws Exception {
         var program = StepProgram.load(StepProgram.compile(Files.readString(directory.resolve("program.re"))));
         var empty = Continue.getDefaultInstance();
-        var events = List.of(StepRequest.newBuilder().setStart("root").setDeferStart(true).addBlockers("InvalidPolicy"),
-                StepRequest.newBuilder().setResume(empty),
-                StepRequest.newBuilder().setSetBlockers(SetBlockers.getDefaultInstance()),
-                StepRequest.newBuilder().setResume(empty), StepRequest.newBuilder().setResume(empty),
-                StepRequest.newBuilder().setCancel(empty), StepRequest.newBuilder().setCancel(empty),
-                StepRequest.newBuilder().setCompletion(trace(0, "root").get(1).request().getCompletion()));
+        var events = List.of(StepRequest.newBuilder().setStart("root").setValidateOnly(true),
+                StepRequest.newBuilder().setStart("root").setDeferStart(true),
+                StepRequest.newBuilder().setResume(empty), StepRequest.newBuilder().setResume(empty));
         StepResponse previous = null;
         for (int i = 0; i < events.size(); i++) {
             var event = events.get(i).setNowMillis(100 + i);
-            if (previous != null) event.setState(previous.getState());
-            var request = event.build();
-            Files.write(input, request.toByteArray());
+            if (previous != null && previous.hasState()) event.setState(previous.getState());
+            var request = StepWire.request(event.build());
+            Files.write(input, request);
             var context = id + " lifecycle " + i;
             run(builder, context, 0, errors);
-            var actual = StepResponse.parseFrom(Files.readAllBytes(output));
+            var actual = StepWire.response(Files.readAllBytes(output));
             var state = actual.getState();
-            if (!actual.equals(program.step(request)) || state.getCreatedAt() != 100
-                    || !state.getExecutionId().equals("root") || state.hasStart() != (i < 3)
-                    || state.hasCanceled() != (i >= 5) || state.hasCheckpoint() != (i == 3 || i == 4)
-                    || state.getBlockersCount() != (i < 2 ? 1 : 0)
-                    || actual.getCommandsCount() != (i == 3 ? initial.size() : 0)
-                    || (i == 1 || i == 4 || i == 6) && !state.equals(previous.getState())
-                    || i == 7 && state.getOperationsList().stream().noneMatch(op -> op.getResolutionOrder() > 0)) {
+            if (!actual.equals(StepWire.response(StepWire.step(program, request)))
+                    || actual.getValidated() != (i == 0) || actual.hasState() != (i > 0)
+                    || i > 0 && (state.getCreatedAt() != 101 || !state.getExecutionId().equals("root"))
+                    || state.hasStart() != (i == 1) || state.hasCheckpoint() != (i >= 2)
+                    || actual.getCommandsCount() != (i == 2 ? initial.size() : 0)
+                    || i == 3 && !state.equals(previous.getState())) {
                 throw new AssertionError(context + " " + actual);
             }
             previous = actual;
+        }
+        // Blocker changes and cancellation belong to the host. A guest request cannot override them.
+        for (var invalid : List.of(StepRequest.newBuilder().setStart("root").addBlockers("InvalidPolicy"),
+                StepRequest.newBuilder().setState(previous.getState()).setSetBlockers(SetBlockers.getDefaultInstance()),
+                StepRequest.newBuilder().setState(previous.getState()).setCancel(empty))) {
+            Files.write(input, StepWire.request(invalid.build()));
+            run(builder, id + " host-only control", 1, errors);
+            if (Files.size(output) != 0 || !Files.readString(errors).contains("Invalid step request encoding or control")) {
+                throw new AssertionError(id + " expected a control rejection " + Files.readString(errors));
+            }
         }
     }
 
@@ -159,7 +166,7 @@ public record EventScenario(String id, Path directory, List<Long> initial, List<
         var trace = new ArrayList<Transition>();
         var request = StepRequest.newBuilder().setStart(executionId).build();
         for (int index = 0; index <= events.size(); index++) {
-            var response = program.step(request);
+            var response = StepWire.response(StepWire.step(program, StepWire.request(request)));
             var expected = index == 0 ? initial : events.get(index - 1).pending();
             var state = response.getState();
             var context = id + " order " + order + " step " + index;

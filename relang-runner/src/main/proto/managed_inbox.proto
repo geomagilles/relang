@@ -14,6 +14,8 @@ message Inbox {
   Ledger previous = 5;
   Prepared prepared = 6;
   bytes checksum = 7;
+  bytes manifest_sha256 = 8;
+  optional uint64 manifest_size = 9;
 }
 
 message Position {
@@ -44,6 +46,8 @@ message Ledger {
   Position position = 1;
   Input pending = 2;
   repeated Entry consumed = 3;
+  // Additional verified replies waiting behind a blocked head, in admission order.
+  repeated Input retained = 4;
 }
 
 message Prepared {

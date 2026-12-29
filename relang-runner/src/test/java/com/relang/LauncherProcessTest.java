@@ -1,5 +1,6 @@
 package com.relang;
 
+import com.relang.bytecode.StepWire;
 import com.relang.conformance.EventScenario;
 import com.relang.execution.ExecutionProtocol;
 import com.relang.launcher.LaunchOptions;
@@ -71,10 +72,28 @@ class LauncherProcessTest {
     @Test
     void reportsStepRuntimeErrorsAtTheOriginalScriptLocation() throws Exception {
         var file = Files.copy(Path.of("../conformance/diagnostics/divide-zero/program.re"), temp.resolve("custom.re"));
-        var request = Files.write(temp.resolve("request.pb"), StepRequest.newBuilder().setStart("test").build().toByteArray());
-        var error = launch(1, file, "--step", request.toString());
-        assertTrue(error.contains("error[RL3001]"), error);
-        assertTrue(error.contains(" --> " + file + ":2:13"), error);
+        var request = Files.write(temp.resolve("request.pb"), StepWire.request(StepRequest.newBuilder().setStart("test").build()));
+        var stdout = temp.resolve("response.pb");
+        var stderr = temp.resolve("stderr.txt");
+        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", System.getProperty("relang.test.classpath"), ReLangLauncher.class.getName(),
+                file.toString(), "--step", request.toString())
+                .redirectOutput(stdout.toFile()).redirectError(stderr.toFile()).start();
+        if (!process.waitFor(30, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            fail("Step launcher timed out");
+        }
+        assertEquals(0, process.exitValue(), Files.readString(stderr));
+        var response = StepWire.response(Files.readAllBytes(stdout));
+        assertEquals(0, response.getCommandsCount());
+        assertTrue(response.getState().hasPanic());
+        var panic = response.getState().getPanic();
+        assertEquals("module.re", panic.getModule());
+        assertEquals("INTEGER_ZERO_DIVISOR", panic.getCode());
+        assertEquals("p1.dGVzdA", panic.getPanicId());
+        int offset = Files.readString(file).indexOf('/');
+        assertEquals(offset, panic.getStartUtf16());
+        assertEquals(offset + 1, panic.getEndUtf16());
     }
 
     @Test

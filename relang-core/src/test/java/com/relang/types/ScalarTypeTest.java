@@ -205,7 +205,7 @@ class ScalarTypeTest {
 
     @Test
     void includesWhitespaceInOperandRange() {
-        var error = assertThrows(ReLangTypeCheckException.class, () -> check("(1 + 2.0) as Float"));
-        assertEquals(new SourceRange(1, 0, 1, 9), error.getDiagnostics().getFirst().primaryRange());
+        var error = assertThrows(ReLangTypeCheckException.class, () -> check("(1.0 + 2.0) as Float"));
+        assertEquals(new SourceRange(1, 0, 1, 11), error.getDiagnostics().getFirst().primaryRange());
     }
 }

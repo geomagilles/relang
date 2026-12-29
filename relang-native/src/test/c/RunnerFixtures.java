@@ -1,5 +1,6 @@
 import com.relang.RuntimeIdentity;
 import com.relang.bytecode.StepProgram;
+import com.relang.bytecode.StepWire;
 import com.relang.conformance.EventScenario;
 
 import java.nio.file.Files;
@@ -12,6 +13,13 @@ public final class RunnerFixtures {
                 .filter(s -> s.id().equals("queued")).findFirst().orElseThrow();
         var out = Files.createDirectories(Path.of(args[1]));
         Files.writeString(out.resolve("semantics"), RuntimeIdentity.VERSION);
+        var panic = StepProgram.compile("let n = 0; 1 / n;");
+        Files.write(out.resolve("panic.rbc"), panic);
+        var start = StepWire.request(queued.trace(0, "queued-0").getFirst().request());
+        var response = StepWire.step(StepProgram.load(panic), start);
+        if (!StepWire.response(response).getState().hasPanic()) throw new AssertionError("Expected terminal panic");
+        Files.write(out.resolve("panic.output"), response);
+        Files.write(out.resolve("fault.rbc"), StepProgram.compile("match 1 { 2 -> 0 };"));
         Files.write(out.resolve("queued.rbc"), StepProgram.compile(Files.readString(queued.directory().resolve("program.re"))));
         // A named entry that must persist its argument across the first wait.
         Files.write(out.resolve("linked.rbc"), StepProgram.compileModule("linked", """
@@ -28,8 +36,8 @@ public final class RunnerFixtures {
             for (int i = 0; i < steps.size(); i++) {
                 var step = steps.get(i);
                 var prefix = order + "-" + i;
-                Files.write(out.resolve(prefix + ".input"), step.request().toByteArray());
-                Files.write(out.resolve(prefix + ".output"), step.response().toByteArray());
+                Files.write(out.resolve(prefix + ".input"), StepWire.request(step.request()));
+                Files.write(out.resolve(prefix + ".output"), StepWire.frame(step.response()));
                 Files.write(out.resolve(prefix + ".state"), step.response().getState().toByteArray());
             }
         }

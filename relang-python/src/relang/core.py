@@ -3,13 +3,41 @@
 from dataclasses import dataclass
 from typing import Optional, Sequence
 
+from google.protobuf.empty_pb2 import Empty
 from google.protobuf.message import DecodeError
+from google.protobuf.unknown_fields import UnknownFieldSet
 
 from . import values
 from ._native import ClosedError, LibraryError, Native, NativeError
 from ._proto import step_pb2 as step
+from .outcomes import IntegerProfile, Panic, PolicyError, ResourceDiagnostic
 
-__all__ = ["Module", "Response", "Command", "ClosedError", "LibraryError", "NativeError"]
+__all__ = ["Module", "Response", "Command", "Settlement", "Control", "IntegerProfile", "Panic",
+           "PolicyError", "ResourceDiagnostic", "ClosedError", "LibraryError", "NativeError"]
+
+
+@dataclass(frozen=True)
+class Control:
+    """Supply the current locked manifest projection when hosting durable steps."""
+
+    generation: int = 1
+    revision: int = 1
+    lifecycle: str = "Running"
+    blocker_ids: tuple[str, ...] = ()
+    canceled_operation_ids: tuple[str, ...] = ()
+    fault_code: Optional[str] = None
+
+    def _proto(self):
+        for number in (self.generation, self.revision):
+            if type(number) is not int or not 0 < number < 1 << 64:
+                raise ValueError("Expected positive control generation and revision")
+        for ids in (self.blocker_ids, self.canceled_operation_ids):
+            checked = {values._text(item, name=True) for item in ids}
+            if tuple(sorted(checked, key=lambda s: s.encode("utf-16-be"))) != ids:
+                raise ValueError("Expected sorted unique control IDs")
+        return step.Control(generation=self.generation, revision=self.revision, lifecycle=self.lifecycle,
+                            blocker_ids=self.blocker_ids, canceled_operation_ids=self.canceled_operation_ids,
+                            fault_code=self.fault_code)
 
 
 @dataclass(frozen=True)
@@ -20,39 +48,133 @@ class Command:
 
 
 @dataclass(frozen=True)
-class Response:
-    """Save state and the newly issued commands together before invoking any provider."""
+class Settlement:
+    operation_id: str
+    value: object
 
-    state: bytes
-    commands: tuple[Command, ...]
-    execution_id: str
-    module_id: str
-    created_at: int
-    position: str
-    blockers: tuple[str, ...]
-    awaited_handle_id: Optional[str]
-    result: object
+
+@dataclass(frozen=True)
+class Response:
+    """Persist settlements and fence terminal outcomes even when no snapshot fits."""
+
     wire: bytes
+    execution_id: str
+    position: str
+    state: Optional[bytes] = None
+    commands: tuple[Command, ...] = ()
+    module_id: Optional[str] = None
+    created_at: Optional[int] = None
+    blockers: tuple[str, ...] = ()
+    awaited_handle_id: Optional[str] = None
+    result: object = None
+    settled_actions: tuple[Settlement, ...] = ()
+    panic: Optional[Panic] = None
+    resource_limit: Optional[ResourceDiagnostic] = None
+    invalid_policy: Optional[PolicyError] = None
+    event_refused: Optional[str] = None
+    invalid_reply: Optional[str] = None
 
     @property
     def done(self) -> bool:
         """A completed program can itself return None."""
-        return self.position in ("result", "canceled")
+        return self.position in ("result", "canceled", "panic")
 
 
-def _response(wire: bytes) -> Response:
+def _frame(message) -> bytes:
+    if message.ByteSize() > (1 << 31) - 9:
+        raise NativeError(-8, "Step exceeds the ABI transport limit")
+    data = message.SerializeToString(deterministic=True)
+    return b"RLS2" + len(data).to_bytes(4, "big") + data
+
+
+def _wire_order(data, descriptor):
+    # Protobuf does not define a cross-language order for map keys. Compare
+    # raw entries as a multiset so duplicate keys cannot disappear on parse.
+    fields, entries = [], []
+    for field in UnknownFieldSet(Empty.FromString(data)):
+        number, kind, value = field.field_number, field.wire_type, field.data
+        spec = descriptor.fields_by_number.get(number)
+        if kind == 2 and spec and spec.message_type:
+            if spec.message_type.GetOptions().map_entry:
+                entries.append((number, value))
+                value = None
+            elif spec.name in ("state", "checkpoint", "frames"):
+                value = _wire_order(value, spec.message_type)
+        fields.append((number, kind, value))
+    return fields, sorted(entries)
+
+
+def _check_wire(data, message):
+    message.DiscardUnknownFields()
+    canonical = message.SerializeToString(deterministic=True)
+    if data != canonical and (len(data) != len(canonical) or
+                              _wire_order(data, message.DESCRIPTOR) != _wire_order(canonical, message.DESCRIPTOR)):
+        raise ValueError("Noncanonical step message")
+
+
+def _panic(record, execution_id) -> Panic:
+    if not record.HasField("start_utf16") or not record.HasField("end_utf16"):
+        raise ValueError("Missing panic location")
+    return Panic(record.panic_id, record.code, record.module,
+                 record.start_utf16, record.end_utf16)._check(execution_id)
+
+
+def _response(wire: bytes, profile: IntegerProfile, execution_id: str, validating=False) -> Response:
     try:
-        message = step.StepResponse.FromString(wire)
+        if wire[:4] != b"RLS2" or int.from_bytes(wire[4:8], "big") != len(wire) - 8:
+            raise ValueError("Invalid ABI 2 frame")
+        message = step.StepResponse.FromString(wire[8:])
+        _check_wire(wire[8:], message)
+        fields = {field.name for field, _ in message.ListFields()}
+        if fields == {"resource_limit"}:
+            limit = message.resource_limit
+            bound = {"bits": profile.magnitude_bits, "input": profile.numeric_input_bytes,
+                     "snapshot": profile.snapshot_bytes}.get(limit.kind)
+            if bound != limit.bound:
+                raise ValueError("Resource diagnostic disagrees with profile")
+            diagnostic = ResourceDiagnostic(limit.kind, bound, limit.location if limit.HasField("location") else None,
+                                            limit.disposition)
+            return Response(wire, execution_id, "resource_limit", resource_limit=diagnostic)
+        if validating:
+            if fields != {"validated"}:
+                raise ValueError("Unexpected validation response")
+            return Response(wire, execution_id, "validated")
+        if fields == {"invalid_policy"}:
+            policy = message.invalid_policy
+            error = PolicyError(policy.family, policy.operation, policy.setting,
+                                policy.location if policy.HasField("location") else None)
+            return Response(wire, execution_id, "invalid_policy", invalid_policy=error)
+        if fields == {"event_refused"} and message.event_refused in ("INVALID_EVENT", "REJECTED_COMPLETION"):
+            return Response(wire, execution_id, "event_refused", event_refused=message.event_refused)
+        if fields == {"invalid_reply"}:
+            return Response(wire, execution_id, "invalid_reply", invalid_reply=message.invalid_reply)
+
+        def decoded(value):
+            return values.decode(value.SerializeToString(), magnitude_bits=profile.magnitude_bits)
+
+        settlements = tuple(Settlement(values._text(c.operation_id, name=True), decoded(c.value))
+                            for c in message.settled_actions)
+        if len({s.operation_id for s in settlements}) != len(settlements):
+            raise ValueError("Duplicate settlement")
+        fields.discard("settled_actions")
+        if fields == {"terminal_panic"}:
+            return Response(wire, execution_id, "panic", panic=_panic(message.terminal_panic, execution_id),
+                            settled_actions=settlements)
+        if fields not in ({"state"}, {"state", "commands"}):
+            raise ValueError("Missing or conflicting response alternatives")
         state = message.state
         position = state.WhichOneof("position")
-        if not position or not state.execution_id or not state.module_id or not state.HasField("created_at"):
-            raise ValueError("Missing state or execution identity")
+        if (not position or state.execution_id != execution_id or not state.module_id
+                or not state.HasField("created_at") or state.integer_profile != profile._proto()):
+            raise ValueError("Missing or mismatched state, identity or profile")
+        if position == "panic" and (message.commands or state.blockers):
+            raise ValueError("Panic cannot dispatch work or remain blocked")
         commands = tuple(
             Command(values._text(c.operation_id, name=True), values._text(c.action, name=True),
-                    values.decode(c.argument.SerializeToString()))
+                    decoded(c.argument))
             for c in message.commands
         )
-        result = values.decode(state.result.SerializeToString()) if position == "result" else None
+        result = decoded(state.result) if position == "result" else None
         return Response(
             state=state.SerializeToString(deterministic=True),
             commands=commands,
@@ -64,6 +186,8 @@ def _response(wire: bytes) -> Response:
             awaited_handle_id=state.checkpoint.awaited_handle_id if position == "checkpoint" else None,
             result=result,
             wire=wire,
+            settled_actions=settlements,
+            panic=_panic(state.panic, execution_id) if position == "panic" else None,
         )
     except (DecodeError, ValueError) as exc:
         raise LibraryError("Malformed native step response") from exc
@@ -75,20 +199,28 @@ def _sequence(items: Sequence) -> Sequence:
     return items
 
 
-def _blockers(items: Sequence[str]) -> list[str]:
-    return [values._text(item, name=True) for item in _sequence(items)]
-
-
-def _event(state: bytes, now_millis: int) -> step.StepRequest:
+def _saved_state(state: bytes, profile: IntegerProfile) -> step.StepState:
     if type(state) is not bytes:
         raise TypeError("Expected serialized StepState bytes")
-    if len(state) > 16 * 1024 * 1024:
-        raise NativeError(-6, "StepState exceeds 16 MiB")
+    if len(state) > (1 << 31) - 1:
+        raise NativeError(-8, "StepState exceeds the ABI transport limit")
     try:
         saved = step.StepState.FromString(state)
-    except DecodeError as exc:
+        _check_wire(state, saved)
+    except (DecodeError, ValueError) as exc:
         raise NativeError(-2, "Malformed StepState") from exc
-    return step.StepRequest(state=saved, now_millis=values._int64(now_millis))
+    if saved.integer_profile != profile._proto():
+        raise NativeError(-3, "Missing or mismatched integer profile")
+    return saved
+
+
+def _event(state: bytes, now_millis: int, profile: IntegerProfile, control: Optional[Control]) -> step.StepRequest:
+    saved = _saved_state(state, profile)
+    if control is None:
+        # The request authorizes event processing. The saved position fences guest re-entry.
+        canceled = (op.command.operation_id for op in saved.operations if op.cancellation_requested)
+        control = Control(canceled_operation_ids=tuple(sorted(canceled, key=lambda s: s.encode("utf-16-be"))))
+    return step.StepRequest(state=saved, now_millis=values._int64(now_millis), control=control._proto())
 
 
 # Locals and early completions can be saved under a step envelope, checkpoint,
@@ -99,9 +231,14 @@ _STEP_VALUE_DEPTH = 94
 class Module:
     """A thread-confined compiled module. Supply UTC milliseconds for each event."""
 
-    def __init__(self, bytecode: bytes, library=None):
+    def __init__(self, bytecode: bytes, library=None, *, profile: IntegerProfile = IntegerProfile()):
         if type(bytecode) is not bytes:
             raise TypeError("Expected compiled module bytes")
+        if not isinstance(profile, IntegerProfile):
+            raise TypeError("Expected IntegerProfile")
+        if profile.snapshot_bytes > 1 << 24:
+            raise ValueError("The step transport supports snapshots up to 16 MiB")
+        self._profile = profile
         self._native = Native(library)
         try:
             self._handle = self._native.load(bytecode)
@@ -129,45 +266,39 @@ class Module:
 
     def validate(self, state: bytes) -> None:
         """Check compatibility and integrity without resuming or emitting commands."""
+        _saved_state(state, self._profile)
         self._native.validate(self._handle, state)
 
     def _send(self, request: step.StepRequest) -> Response:
-        data = request.SerializeToString(deterministic=True)
-        return _response(self._native.step(self._handle, data))
+        request.integer_profile.CopyFrom(self._profile._proto())
+        wire = self._native.step(self._handle, _frame(request))
+        return _response(wire, self._profile, request.start or request.state.execution_id, request.validate_only)
 
     def start(self, execution_id: str, arguments: Sequence[object] = (), *, now_millis: int = 0,
-              blockers: Sequence[str] = (), defer_start: bool = False) -> Response:
-        """Start the selected entry. Positional arguments are accepted only at start."""
-        if type(defer_start) is not bool:
-            raise TypeError("defer_start must be a bool")
+              control: Control = Control(), defer_start: bool = False, validate_only: bool = False) -> Response:
+        """Use validate_only for pre-admission checks. Execution requires an admitted start."""
+        if type(defer_start) is not bool or type(validate_only) is not bool:
+            raise TypeError("Expected boolean start options")
+        if validate_only and (defer_start or control != Control()):
+            raise ValueError("Validation cannot defer or use an admitted control projection")
         request = step.StepRequest(
             start=values._text(execution_id, name=True), now_millis=values._int64(now_millis),
-            blockers=_blockers(blockers), defer_start=defer_start,
+            control=step.Control(lifecycle="Running") if validate_only else control._proto(),
+            defer_start=defer_start, validate_only=validate_only,
         )
         for argument in _sequence(arguments):
             request.arguments.add().ParseFromString(values._encode(argument, _STEP_VALUE_DEPTH))
         return self._send(request)
 
-    def complete(self, state: bytes, operation_id: str, value: object, *, now_millis: int = 0) -> Response:
+    def complete(self, state: bytes, operation_id: str, value: object, *, now_millis: int = 0,
+                 control: Optional[Control] = None) -> Response:
         """Deliver one value or values.Failure correlated by operation ID."""
-        request = _event(state, now_millis)
+        request = _event(state, now_millis, self._profile, control)
         request.completion.operation_id = values._text(operation_id, name=True)
-        # An early reply may be retained inside the step envelope and checkpoint.
         request.completion.value.ParseFromString(values._encode(value, _STEP_VALUE_DEPTH))
         return self._send(request)
 
-    def resume(self, state: bytes, *, now_millis: int = 0) -> Response:
-        request = _event(state, now_millis)
+    def resume(self, state: bytes, *, now_millis: int = 0, control: Optional[Control] = None) -> Response:
+        request = _event(state, now_millis, self._profile, control)
         request.resume.SetInParent()
-        return self._send(request)
-
-    def cancel(self, state: bytes, *, now_millis: int = 0) -> Response:
-        request = _event(state, now_millis)
-        request.cancel.SetInParent()
-        return self._send(request)
-
-    def set_blockers(self, state: bytes, blockers: Sequence[str], *, now_millis: int = 0) -> Response:
-        """Replace the blocker list. Clearing it requires a separate resume to run the entry."""
-        request = _event(state, now_millis)
-        request.set_blockers.CopyFrom(step.SetBlockers(blockers=_blockers(blockers)))
         return self._send(request)

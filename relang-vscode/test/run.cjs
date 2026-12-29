@@ -106,7 +106,7 @@ exports.run = async () => {
     await checkMismatch(1, 27);
     await replace(fixture('diagnostics/type-float'));
     const numeric = await expectDiagnostics(/^RL2001$/, new vscode.Range(0, 13, 0, 16));
-    assert.match(numeric.message, /finite, integral value in the signed 64-bit range/);
+    assert.match(numeric.message, /finite, integral value/);
     assert.ok(!(await actionsAt(numeric)).some(action => action.edit || action.isPreferred));
     const positional = fixture('diagnostics/positional-types');
     await replace(positional);
@@ -116,6 +116,14 @@ exports.run = async () => {
     assert.match(warning.message, /b: 2, more: true/);
     assert.ok(!(await actionsAt(warning)).some(action => action.edit || action.isPreferred));
     await replace(positional.replace('2, true', 'b: 2, more: true'));
+    await expectDiagnostics(null);
+    await replace('7 / 2.0');
+    await expectDiagnostics(/^RL2006$/);
+    await replace('(7 as Float) / 2.0');
+    await expectDiagnostics(null);
+    await replace('-9223372036854775809ms');
+    await expectDiagnostics(/^RL2021$/);
+    await replace('let d = -9223372036854775808ms; 18446744073709551616');
     await expectDiagnostics(null);
     await replace(fixture('diagnostics/overflow'));
     await expectDiagnostics(/^RL2021$/);
@@ -221,7 +229,8 @@ exports.run = async () => {
     await checkScopes('scalars.re', {
         'constant.numeric.float': ['1_2.5e+0_1', '42e0'],
         'string.quoted.other.bytes.relang constant.character.escape': ['\\x41'],
-        'constant.numeric.integer': ['9_007_199_254_740_993'],
+        'constant.numeric.integer': ['9_007_199_254_740_993', '18446744073709551616'],
+        'constant.numeric.duration': ['9223372036854775808ms'],
         'keyword.operator.cast': ['as'],
         'support.type': ['Float'],
     });

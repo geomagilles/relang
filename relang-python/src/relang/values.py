@@ -3,7 +3,7 @@
 import math
 from dataclasses import dataclass
 from enum import Enum
-from typing import Union
+from typing import Optional, Union
 
 from google.protobuf.message import DecodeError
 
@@ -62,6 +62,14 @@ def _int64(value: int) -> int:
     return value
 
 
+def _integer(value: int) -> LocalValue:
+    if -(1 << 63) <= value < (1 << 63):
+        return LocalValue(long_value=value)
+    # Reserve one sign bit. For negatives count the bits below the sign extension.
+    bits = (value if value >= 0 else ~value).bit_length()
+    return LocalValue(big_integer_value=value.to_bytes(bits // 8 + 1, "big", signed=True))
+
+
 def _text(value: str, *, name: bool = False) -> str:
     if type(value) is not str:
         raise TypeError("Expected a string")
@@ -98,7 +106,7 @@ def _message(value: object, remaining: int) -> LocalValue:
     if type(value) is bool:
         return LocalValue(bool_value=value)
     if type(value) is int:
-        return LocalValue(long_value=_int64(value))
+        return _integer(value)
     if type(value) is float:
         # StateValueCodec normalizes all NaN payloads, including nested values.
         return LocalValue(double_value=math.nan if math.isnan(value) else value)
@@ -146,19 +154,32 @@ def _encode(value: object, depth: int) -> bytes:
         raise ValueError("Cyclic or excessively nested ReLang value") from exc
 
 
-def _read_record(message: RecordValue) -> Record:
+def _read_record(message: RecordValue, bits: Optional[int]) -> Record:
     fields = {}
     for field in message.fields:
         if field.name in fields:
             raise ValueError(f"Duplicate record field {field.name!r}")
-        fields[field.name] = _read(field.value)
+        fields[field.name] = _read(field.value, bits)
     return Record(message.type_name, fields)
 
 
-def _read(value: LocalValue) -> object:
+def _read(value: LocalValue, bits: Optional[int]) -> object:
     kind = value.WhichOneof("value")
-    if kind in ("long_value", "double_value", "string_value", "bool_value", "bytes_value"):
+    if kind in ("double_value", "string_value", "bool_value", "bytes_value"):
         return getattr(value, kind)
+    if kind in ("long_value", "big_integer_value"):
+        number = value.long_value
+        if kind == "big_integer_value":
+            payload = value.big_integer_value
+            if bits is not None and len(payload) > bits // 8 + 1:
+                raise ValueError("Integer exceeds magnitude limit")
+            # A leading byte is redundant if the top two bytes fit in one signed byte.
+            if len(payload) <= 8 or int.from_bytes(payload[:2], "big", signed=True) in range(-128, 128):
+                raise ValueError("Noncanonical large integer")
+            number = int.from_bytes(payload, "big", signed=True)
+        if bits is not None and number.bit_length() > bits:
+            raise ValueError("Integer exceeds magnitude limit")
+        return number
     if kind == "awaitable_ref":
         return HandleRef(_text(value.awaitable_ref, name=True))
     if kind == "unit_value":
@@ -172,31 +193,39 @@ def _read(value: LocalValue) -> object:
     if kind == "json_text":
         return Json(value.json_text)
     if kind == "record_value":
-        return _read_record(value.record_value)
+        return _read_record(value.record_value, bits)
     if kind == "failure":
-        return Failure(_read_record(value.failure))
+        return Failure(_read_record(value.failure, bits))
     if kind == "failure_message":
         return Failure(value.failure_message)
     if kind == "list_value":
-        return [_read(item) for item in value.list_value.elements]
+        return [_read(item, bits) for item in value.list_value.elements]
     if kind == "product_value":
-        return tuple(_read(item) for item in value.product_value.components)
+        return tuple(_read(item, bits) for item in value.product_value.components)
     raise ValueError("Expected a self-contained LocalValue")
 
 
-def _decode_managed(data: bytes) -> object:
+def _decode_managed(data: bytes, magnitude_bits: Optional[int] = None) -> object:
     """A trusted runner may describe handles, even within nested values."""
     if type(data) is not bytes:
         raise TypeError("Expected LocalValue bytes")
     try:
-        return _read(LocalValue.FromString(data))
+        # Protobuf merges duplicate fields and preserves unknown fields. Neither
+        # is canonical, including within a record containing a managed handle.
+        message = LocalValue.FromString(data)
+        message.DiscardUnknownFields()
+        if message.SerializeToString(deterministic=True) != data:
+            raise ValueError("Noncanonical LocalValue")
+        return _read(message, magnitude_bits)
     except DecodeError as exc:
         raise ValueError("Malformed LocalValue") from exc
 
 
-def decode(data: bytes) -> object:
+def decode(data: bytes, *, magnitude_bits: Optional[int] = None) -> object:
     """Decode a canonical LocalValue, rejecting handle references and unknown fields."""
-    value = _decode_managed(data)
+    if magnitude_bits is not None and (type(magnitude_bits) is not int or magnitude_bits <= 0):
+        raise ValueError("Expected a positive magnitude limit")
+    value = _decode_managed(data, magnitude_bits)
     if _encode(value, 100) != data:
         raise ValueError("Noncanonical LocalValue")
     return value

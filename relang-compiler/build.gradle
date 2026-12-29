@@ -156,8 +156,8 @@ tasks.register('nativeCompilerTest', Exec) {
             test "$?" -eq 1
         fi
         cat divide.log
-        grep -F -A 1 'error[RL3001]' divide.log | grep -E 'embedded[.]re:2:13$'
-        grep -Fx '  |             ^^^^^' divide.log
+        grep -F -A 1 'error[RL3001]' divide.log | grep -E 'embedded[.]re:2:15$'
+        grep -Fx '  |               ^' divide.log
         if "$1" "$8" -o ./mismatch 2>mismatch.log; then
             echo 'Unexpectedly compiled mismatched assignment' >&2
             exit 1

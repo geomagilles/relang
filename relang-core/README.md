@@ -129,7 +129,7 @@ still update the operation ledger.
 | Input or output | Compiled adapter | Managed worker |
 | --- | --- | --- |
 | Start | StepRequest.start and positional LocalValue arguments. Module digest pins the entry. | SnapshotHeader carries entry, checked argument text, execution ID, creation time and binding. |
-| Resume, Cancel, SetBlockers | One request event with prior StepState. | Resume, cancel, suspend and revalidatePolicy calls. ResourceLimit remains sticky. |
+| Resume, Cancel, SetBlockers | One JVM adapter event with prior StepState. The RLS2 host commits cancellation and blockers separately. | Resume, cancel, suspend and revalidatePolicy calls. ResourceLimit remains sticky. |
 | Completion | Operation ID and value with StepRequest.now_millis. Journal.inbox saves each reply's clock and order. | Local resolution only. |
 | Confirmed, Invalidated, Withdrawn | Unsupported. The journal tracks publication, writer and revision outside the guest state. | OperationProto records attempts and evidence. Withdrawn removes the last unsent attempt and can enable a continuation. |
 | TimerFired, SignalAccepted, SignalMatched | Unsupported. | Saved deadline, FIFO signal IDs and consumed_by. Acceptance and matching are separate events. |
@@ -150,10 +150,15 @@ and any sibling releases or cancellation requests. An identical confirmation
 of the same attempt, receipt and value is a no-op, including after restart.
 A conflicting confirmation cannot replace the original evidence.
 A Blocked result distinguishes a retained
-event from a consumed Start whose saved record can be resumed. The resource
-breach traces model a future policy decision without enforcing numeric limits. Only blocker names persist in
-the current schemas. Describe regenerates generic text. Persisting a specific
-diagnostic needs a reviewed allocation before 013.
+event from a consumed Start whose saved record can be resumed.
+
+The engine enforces numeric input, integer magnitude and snapshot limits.
+On a breach, the step response carries `resource_limit` with the kind, bound,
+disposition and location when available. `StepState` stores only the blocker
+names. A direct host must persist the diagnostic alongside the prior position
+and any retained input. The managed runner stores those details in its manifest
+and exposes them on inspection. Increasing one limit keeps unrelated holds active.
+See [resource accounting and recovery](../development/decisions/007-arbitrary-integer-snapshots.md).
 
 ### Event time and delivery identities
 
@@ -235,24 +240,24 @@ The artifact includes the selected function, qualified declarations and exact
 source texts with relative paths. Rebuilding with a changed dependency invalidates
 the checkpoint before dispatch. Restore with the original artifact.
 
-`ReLang-step/6` stores the compiler's language identity after the format tag.
+`ReLang-step/7` stores the compiler's language identity after the format tag.
 A different runtime identity rejects the module before reading any instructions.
 For a matching module, supply
 positional `LocalValue` arguments in `StepRequest.arguments` (field 6) on start only.
-Use a long value for `Int` and a double value for `Float`. The host checks the
+Encode `Int` as `long_value` when it fits, otherwise use minimal signed big-endian `big_integer_value`. Use a double for `Float`. The host checks the
 signature and arguments before running defaults or producing commands. Subsequent
 requests carry the returned state and omit the arguments.
 
 For a script, compile once with `StepProgram.compile(source)` and save the returned `.rbc` bytes. Load them with
 `var program = StepProgram.load(bytes)`. The JVM and [native library](../relang-native/README.md#shared-library)
-both accept a serialized [StepRequest](src/main/proto/step.proto) and return a serialized `StepResponse`.
+both use RLS2 frames for [StepRequest](src/main/proto/step.proto) and `StepResponse`. Send the profile and control projection with each request.
 Java also accepts the generated messages directly.
 
-Keep `StepState` separate from [version 2 worker snapshots](#durable-execution). A step resumes
+Keep `StepState` separate from [version 3 worker snapshots](#durable-execution). A step resumes
 against the original module digest. The worker checks the source, compiler build, backend and host
 bindings. The two formats cannot be exchanged. Use the worker for `timer`, `request`, signal
 reception and `and` or `or` on awaitables. The step compiler rejects those operations.
-After startup, send one completion, resume, blocker update or cancellation per request.
+After startup, send one completion, resume, tick or fenced no-effect verdict per request. The host manages cancellation and blockers outside the framed step.
 Boolean `and` and `or` on action results remain available.
 
 ```java
@@ -272,14 +277,14 @@ The [tests](src/test/java/com/relang/bytecode/StepProgramTest.java) show both re
 | B returns 20 | None | Waiting on A, with B saved |
 | A returns 10 | None | Result 30 |
 
-- Use `defer_start` to persist a validated entry before the first instruction. A blocked start retains its inputs. Keep replies queued while the host is blocked. A resume with an unresolved wait or host blocker leaves state unchanged. A cancellation commits a terminal position and requests cancellation of pending operations.
+- The typed JVM API accepts `defer_start`. Framed hosts persist the start after a successful `validate_only` request. A blocked start retains its inputs. Keep replies queued while the host is blocked. A resume with an unresolved wait or host blocker leaves state unchanged. A cancellation commits a terminal position and requests cancellation of pending operations.
 - Each step runs until an unresolved await or completion. Deliver a matching reply to wake the wait. Supply the host clock in milliseconds for `now()` and handle creation.
 - A dispatch creates its command immediately. A step can return commands alongside a final result. Use a named action such as `dispatch("quote", 21)` and return its operation ID with the reply.
 - Arguments, replies and terminal results use [LocalValue](src/main/proto/resumable_state.proto). Use products or records for structured data and `failure_message` for an action failure. These values must contain no awaitable references. The step compiler rejects a program whose result or action argument has an awaitable type. A final declaration such as `let h = dispatch("load", 1)` yields `unit` and retains the command. Ending with a separate read of `h` would expose the handle as the result and fail compilation.
 - Persist the entire `StepState` and enqueue new commands in one transaction, for example with an outbox. Serialize updates per execution or retry a failed compare-and-set against the latest state. Run workers only after commit. The raw step API exposes operation IDs for dispatch retries. Hosts using the [logical protocol](#event-time-and-delivery-identities) retain the original command key for each send and correlate replies by operation ID.
 - Retrying an identical request reproduces its commands. The ordered operation table keeps pending arguments, creation ordinals and timestamps. On resolution it replaces the argument with its digest and records the reply digest and resolution order. The host retains any unacknowledged command in its outbox. Command history counts toward the state size limit. An identical completion has no effect. Foreign IDs and conflicting replies are rejected. A late reply for pending work can update its evidence after closure without changing the terminal result.
-- A rejected step throws [StepException](src/main/java/com/relang/bytecode/StepException.java) and returns no new state, so the previous state stays usable. `PROGRAM_FAILED` means the guest program raised an error and the same request fails again. The other kinds describe a request the host can correct.
-- A `StepState` is limited to 16 MiB and a `StepRequest` to 32 MiB, so an accepted state always has room for a reply of nearly 16 MiB. Live positions reserve space for both host blockers. A step whose next state would exceed the limit fails with `TOO_LARGE`. A smaller reply or failure may help if the payload caused the overflow. If retained operation metadata alone exhausts the limit, no smaller reply can recover the execution. Bound the number of operations per run.
+- Inspect the response alternative before reading state. A resource or policy block retains the preceding position and event. A terminal panic carries a stable ID and source span. A host receiving `terminal_panic` must commit the accompanying settlements, fence the preceding image and cancel pending work. A runtime fault (`PROGRAM_FAILED`) requires quarantine.
+- The default integer profile allows 1,048,576 magnitude bits per integer, 1,048,576 bytes per numeric input and 16 MiB per framed snapshot. The profile belongs to the execution. An explicit increase allows a blocked event to retry with its original emission time. See [resource accounting](../development/decisions/007-arbitrary-integer-snapshots.md).
 - Suspended calls use the default `relang.MaxContinuationDepth`.
 - Use trusted state and matching module bytes. The module ID is the SHA-256 digest of the compiled bytes. The module includes source text for diagnostic locations and loads without parsing. Retain the immutable bytes when deploying new versions.
 
@@ -298,7 +303,7 @@ use an ahead-of-time build of the interpreter without a runtime guest compiler.
 
 ### Durable execution
 
-The [version 2 worker snapshot](../development/decisions/006-execution-lifecycle.md) supports
+The [version 3 worker snapshot](../development/decisions/006-execution-lifecycle.md) supports
 JSON and [Protobuf](src/main/proto/resumable_state.proto). Both carry the same header,
 continuation, typed values, operation history, signals and terminal result. Use the same
 source, compiler build and host binding version across restarts. The worker's
@@ -325,7 +330,7 @@ Call `describe(id)` for a redacted view, `resume(id)` to run a ready continuatio
 or `cancel(id)` to close an active execution. The guest reads `self.id` (String),
 `self.createdAt` (UTC Timestamp) and `self.parentId` (String?, absent for roots).
 
-Keep the checkpoint and its sibling `.inbox` together. See [managed recovery](../relang-runner/README.md). Use a new local file for each execution. Resume with the same input and output path to
+Keep the checkpoint, its sibling `.inbox` and its `.blobs` directory together. See [managed recovery](../relang-runner/README.md). Use a new local file for each execution. Resume with the same input and output path to
 commit further progress. The CLI returns 75 when an awaited operation is pending.
 Using only `--state-in` does not commit progress and requires an empty pending slot. Avoid copying an execution to
 several writable paths, since the revision check applies to one file.

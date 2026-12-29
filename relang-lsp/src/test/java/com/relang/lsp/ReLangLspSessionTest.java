@@ -118,7 +118,7 @@ class ReLangLspSessionTest {
             change(20, Files.readString(Path.of("../conformance/diagnostics/type-float/program.re")));
             var numeric = diagnostics(20).getFirst();
             assertMismatch(numeric, 0, 13, "Float", 3);
-            assertTrue(numeric.get("message").getAsString().contains("finite, integral value in the signed 64-bit range"));
+            assertTrue(numeric.get("message").getAsString().contains("finite, integral value"));
             assertTrue(actions(numeric).isEmpty());
             change(21, Files.readString(Path.of("../conformance/diagnostics/interpolation-effect/program.re")));
             var nested = diagnostics(21).getFirst();
@@ -181,6 +181,14 @@ class ReLangLspSessionTest {
             assertError(42, "RL2004", prefix.length(), "pending()".length());
             change(43, Files.readString(Path.of("../relang-textmate/test/identifiers.re")));
             assertTrue(diagnostics(43).isEmpty());
+            change(44, prefix + "7 / 2.0");
+            assertError(44, "RL2006", prefix.length(), "7 / 2.0".length());
+            change(45, prefix + "(7 as Float) / 2.0");
+            assertTrue(diagnostics(45).isEmpty());
+            change(46, prefix + "-9223372036854775809ms");
+            assertError(46, "RL2021", prefix.length(), "-9223372036854775809ms".length());
+            change(47, prefix + "let d = -9223372036854775808ms; 18446744073709551616");
+            assertTrue(diagnostics(47).isEmpty());
 
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());

@@ -137,6 +137,7 @@ int main(int argc, char **argv) {
     }
     __typeof__(&graal_create_isolate) create = dlsym(lib, "graal_create_isolate");
     __typeof__(&graal_tear_down_isolate) close_isolate = dlsym(lib, "graal_tear_down_isolate");
+    __typeof__(&relang_abi_version) abi = dlsym(lib, "relang_abi_version");
     load = dlsym(lib, "relang_load");
     unload = dlsym(lib, "relang_unload");
     step = dlsym(lib, "relang_step_long");
@@ -146,6 +147,7 @@ int main(int argc, char **argv) {
     CHECK(load && unload && step && bytes && create && close_isolate && (!profile || phase));
     graal_isolate_t *isolate = NULL;
     CHECK(create(NULL, &isolate, &thread) == 0);
+    CHECK(abi && abi(thread) == 2);
     __typeof__(&relang_variant) variant = dlsym(lib, "relang_variant");
     CHECK(variant && variant(thread) == (profile ? 2 : !strcmp(argv[3], "bulk")));
     retain = program("runtime/retain.rbc");

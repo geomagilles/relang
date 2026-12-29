@@ -3,7 +3,6 @@ package com.relang.bytecode;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 import com.relang.proto.StepProtos.Completion;
 import com.relang.proto.StepProtos.StepRequest;
-import com.relang.proto.StepProtos.StepResponse;
 import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.FrameState;
 import com.relang.nodes.ReLangFailure;
@@ -49,7 +48,7 @@ public class CheckGraph {
         var module = StepProgram.load(StepProgram.compile(source));
         var request = StepRequest.newBuilder().setStart("graph").build();
         for (int i = 0; i < replies.length; i++) {
-            var response = StepResponse.parseFrom(module.step(request.toByteArray()));
+            var response = StepWire.response(StepWire.step(module, StepWire.request(request)));
             for (var command : response.getCommandsList()) {
                 check(command.getAction().equals("read") && command.getArgument().hasLongValue());
                 check(command.getArgument().getLongValue() == 1);
@@ -62,7 +61,7 @@ public class CheckGraph {
                     .setOperationId(state.getAwaitedHandleId())
                     .setValue(LocalValue.newBuilder().setLongValue(replies[i]))).build();
         }
-        check(module.step(request).getState().getResult().getLongValue() == expected);
+        check(StepWire.response(StepWire.step(module, StepWire.request(request))).getState().getResult().getLongValue() == expected);
     }
 
     public static void main(String[] args) throws Exception {

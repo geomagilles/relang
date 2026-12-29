@@ -1,6 +1,7 @@
 package com.relang.bytecode;
 
 import com.relang.execution.ExecutionProtocol.*;
+import com.relang.nodes.IntegerLimits;
 import com.relang.proto.StepProtos;
 import com.relang.proto.StepProtos.Continue;
 import com.relang.proto.StepProtos.StepRequest;
@@ -16,7 +17,8 @@ public final class StepProtocol {
 
     public static boolean supports(Event event) {
         return event instanceof Start || event instanceof Resume || event instanceof SetBlockers
-                || event instanceof Cancel || event instanceof Completion;
+                || event instanceof Cancel || event instanceof Completion
+                || event instanceof Tick || event instanceof NoEffect;
     }
 
     /** Project a parsed request without dropping unknown fields or silently accepting misplaced start data.
@@ -28,6 +30,8 @@ public final class StepProtocol {
             case RESUME -> new Resume();
             case CANCEL -> new Cancel();
             case SET_BLOCKERS -> new SetBlockers(request.getSetBlockers().getBlockersList());
+            case TICK -> new Tick(request.getTick().getFiredAt(), request.getTick().getExcludedOperationIdsList());
+            case NO_EFFECT -> new NoEffect(request.getNoEffect().getOperationId(), request.getNoEffect().getFailure());
             case COMPLETION -> {
                 var reply = request.getCompletion();
                 StepProgram.validateCompletion(reply);
@@ -56,6 +60,10 @@ public final class StepProtocol {
             case Cancel ignored -> request.setCancel(Continue.getDefaultInstance());
             case SetBlockers update -> request.setSetBlockers(
                     StepProtos.SetBlockers.newBuilder().addAllBlockers(update.blockers()));
+            case Tick tick -> request.setTick(StepProtos.Tick.newBuilder().setFiredAt(tick.firedAt())
+                    .addAllExcludedOperationIds(tick.excludedOperationIds()));
+            case NoEffect proof -> request.setNoEffect(StepProtos.NoEffect.newBuilder()
+                    .setOperationId(proof.operationId()).setFailure(proof.failure()));
             case Completion reply -> request.setCompletion(StepProtos.Completion.newBuilder()
                     .setOperationId(reply.operationId()).setValue(reply.value()));
             default -> throw new StepException(INVALID_REQUEST, "Unsupported compiled event");
@@ -74,11 +82,31 @@ public final class StepProtocol {
     /** Raw completions carry no verified receipt. On rejection the host retains the event and previous state. */
     public static Result<StepState> step(StepProgram program, StepState previous, Event event, long nowMillis) {
         try {
-            var response = program.step(request(previous, event, nowMillis));
+            var request = request(previous, event, nowMillis);
+            var response = program.step(request);
+            StepState next;
+            if (response.hasState()) {
+                next = previous != null && StepProgram.isClosed(previous) && response.getSettledActionsCount() != 0
+                        ? StepProgram.settleClosed(previous, response) : response.getState();
+            } else {
+                if (response.getResourceLimit().getDisposition().equals("reject")) {
+                    return new Rejected<>("ResourceLimit: " + response.getResourceLimit());
+                }
+                var prior = previous == null ? program.startRecord(request, IntegerLimits.defaults()) : previous;
+                if (response.hasResourceLimit() || response.hasInvalidPolicy()) {
+                    var blocker = response.hasResourceLimit() ? "ResourceLimit" : "InvalidPolicy";
+                    var diagnostic = blocker + ": " + (response.hasResourceLimit()
+                            ? response.getResourceLimit() : response.getInvalidPolicy());
+                    var blocked = StepProgram.isClosed(prior) || prior.getBlockersList().contains(blocker)
+                            ? prior : prior.toBuilder().addBlockers(blocker).build();
+                    return new Blocked<>(blocked, diagnostic, previous == null ? new ResumeFromStart() : new Retain(event));
+                }
+                if (!response.hasTerminalPanic()) return new Rejected<>("Missing step outcome");
+                next = StepProgram.closePanic(prior, response);
+            }
             var commands = new ArrayList<Command>();
             // The raw response lists even work withdrawn by a same-step failure.
             // Compare the append-only table so only previously live work needs cancellation.
-            var next = response.getState();
             int existing = previous == null ? 0 : previous.getOperationsCount();
             for (int i = 0; i < next.getOperationsCount(); i++) {
                 var operation = next.getOperations(i);

@@ -130,8 +130,10 @@ final class CheckJournal {
         }
         try (var host = new WorkflowRunner(root)) {
             var retry = host.deliveries("select").getFirst();
-            check(retry.publication() == Publication.SENDING && retry.eligible(), retry);
-            check(host.publish("select", key, c -> effects.add(c.getOperationId())), retry);
+            check(retry.publication() == Publication.SENDING && !retry.eligible(), retry);
+            check(!host.publish("select", key, c -> {
+                throw new AssertionError("Replayed an uncertain send");
+            }), retry);
             check(effects.size() == 1, effects);
             host.acknowledge("select", List.of(retry.command()));
             check(!host.publish("select", key, c -> { throw new AssertionError("Sent twice"); }), key);
@@ -216,7 +218,40 @@ final class CheckJournal {
         }
     }
 
+    private static void correction(Path root, String library) throws Throwable {
+        var first = ReferenceRunner.run(0, root.toString(), ID, "start", PROGRAM.toString(), library);
+        var expected = echo(first.getCommands(0));
+        var invalid = expected.toBuilder().setValue(expected.getValue().toBuilder().setAwaitableRef("foreign")).build();
+        try (var host = new WorkflowRunner(root)) {
+            try {
+                host.completeLocal(ID, invalid, 41);
+                throw new AssertionError("Transferred a foreign handle");
+            } catch (IllegalArgumentException rejection) {
+                check(rejection.getMessage().contains("awaiting correction"), rejection);
+            }
+        }
+        try (var host = new WorkflowRunner(root)) {
+            var store = new WorkflowStore(root);
+            var prior = store.read(ID).journal();
+            check(prior.getInbox(0).getCorrectable().equals("INVALID_VALUE"), prior);
+            check(host.processNext(ID).response().equals(first), prior);
+            try {
+                host.correctNext(ID, invalid, expected.toBuilder().setValue(expected.getValue().toBuilder()
+                        .setLongValue(777)).build());
+                throw new AssertionError("Incorrect replacement");
+            } catch (IllegalStateException refused) {
+                check(store.read(ID).journal().equals(prior), refused);
+            }
+            host.correctNext(ID, invalid, expected);
+            var saved = store.read(ID).journal();
+            check(saved.getInboxCount() == 0 && saved.getConsumed(0).equals(prior.getInbox(0).toBuilder()
+                    .setCompletion(expected).clearCorrectable().build()), saved);
+            check(host.read(ID).response().getState().getResolutionCount() == 1, saved);
+        }
+    }
+
     private static void early(Path root, String library) throws Throwable {
+        correction(root.resolveSibling("correction"), library);
         var first = ReferenceRunner.run(0, root.toString(), ID, "start", PROGRAM.toString(), library);
         var b = echo(first.getCommands(1));
         var wrong = b.toBuilder().setValue(b.getValue().toBuilder().setStringValue("wrong")).build();
@@ -243,6 +278,31 @@ final class CheckJournal {
         }
     }
 
+    private static void rejectOversize(WorkflowRunner host, Completion reply, boolean queued) throws Throwable {
+        var state = host.read(ID).response().getState();
+        var value = reply.getValue().toBuilder().setStringValue("x".repeat(1024));
+        var control = com.relang.proto.StepProtos.Control.newBuilder()
+                .setGeneration(1).setRevision(Long.MAX_VALUE).setLifecycle("Running");
+        state.getOperationsList().stream().filter(op -> op.getCancellationRequested())
+                .map(op -> op.getCommand().getOperationId()).sorted().forEach(control::addCanceledOperationIds);
+        var request = com.relang.proto.StepProtos.StepRequest.newBuilder().setState(state)
+                .setCompletion(reply.toBuilder().setValue(value)).setNowMillis(18);
+        if (queued) request.setControl(control).setIntegerProfile(state.getIntegerProfile());
+        // Growing the string adds two bytes each to three nested lengths. Leave one byte free.
+        int length = com.relang.bytecode.StepProgram.MAX_REQUEST_BYTES - request.build().getSerializedSize()
+                + 1024 - 6 - 1 - (queued ? 8 : 0);
+        var huge = reply.toBuilder().setValue(value.setStringValue("x".repeat(length))).build();
+        var framed = request.setCompletion(huge).build().getSerializedSize() + (queued ? 8 : 0);
+        check(framed <= com.relang.bytecode.StepProgram.MAX_REQUEST_BYTES, framed);
+        try {
+            host.enqueue(ID, huge, 18);
+            throw new AssertionError("Accepted a reply that cannot fit the framed request");
+        } catch (IllegalArgumentException expected) {
+            check(expected.getMessage().contains("Oversized queued completion"), expected);
+        }
+        check(host.hasQueuedReply(ID) == queued, "Oversized reply changed the inbox");
+    }
+
     private static void retry(Path root, String library) throws Throwable {
         Files.createDirectories(root);
         var source = Files.writeString(root.resolve("remote.re"),
@@ -253,7 +313,7 @@ final class CheckJournal {
         var wrong = a.toBuilder().setValue(a.getValue().toBuilder().setStringValue("wrong")).build();
         try (var host = new WorkflowRunner(root)) {
             host.enqueue(ID, wrong, 10);
-            host.enqueue(ID, b, 11);
+            check(host.publish(ID, b.getOperationId(), command -> {}), b);
             try {
                 host.processNext(ID);
                 throw new AssertionError("Accepted mistyped reply");
@@ -262,15 +322,26 @@ final class CheckJournal {
             }
         }
         try (var host = new WorkflowRunner(root)) {
-            var fixed = host.correctNext(ID, wrong, a).response();
             try {
-                host.correctNext(ID, b, b);
-                throw new AssertionError("Replaced a valid event");
+                host.correctNext(ID, wrong, a);
+                throw new AssertionError("A guest fault cannot authorize correction");
             } catch (IllegalStateException expected) {
-                check(expected.getMessage().contains("valid reply"), expected);
+                check(expected.getMessage().contains("unproven"), expected);
             }
-            check(fixed.getState().getOperations(2).getCreatedAt() == 10, fixed);
-            check(host.hasQueuedReply(ID), "Lost B");
+            check(host.hasQueuedReply(ID), "Lost the faulting input");
+            check(host.describe(ID).reasons().contains("PROGRAM_FAILED"), "Lost quarantine across restart");
+            check(host.processNext(ID).response().equals(first), "Retried the quarantined input");
+            check(host.cancel(ID, 17).response().getState().hasCanceled(), "Cancellation must remain possible");
+            rejectOversize(host, b, true);
+            host.processNext(ID);
+            check(!host.hasQueuedReply(ID), "Faulting input still blocks the inbox");
+        }
+        try (var host = new WorkflowRunner(root)) {
+            rejectOversize(host, b, false);
+            var settled = host.complete(ID, b, 18).response().getState();
+            check(settled.hasCanceled() && !host.hasQueuedReply(ID), settled);
+            check(!settled.getOperations(1).getReplyDigest().isEmpty(), settled);
+            check(host.describe(ID).reasons().contains("PROGRAM_FAILED"), "Lost fault audit record");
         }
     }
 

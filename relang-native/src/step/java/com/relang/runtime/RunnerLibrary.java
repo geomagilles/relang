@@ -7,7 +7,7 @@ import org.graalvm.nativeimage.c.type.CCharPointer;
 
 import java.nio.charset.StandardCharsets;
 
-/** Managed ABI 1. Caller memory is only accessed for the duration of a call. */
+/** Managed ABI 2. Caller memory is only accessed for the duration of a call. */
 public final class RunnerLibrary {
     private static final int MAX_INPUT = 16 * 1024 * 1024;
     private static final byte[] EMPTY = new byte[0];
@@ -41,7 +41,7 @@ public final class RunnerLibrary {
 
     @CEntryPoint(name = "relang_runner_abi_version")
     public static int abiVersion(IsolateThread thread) {
-        return NativeHandles.ownsThread() ? 1 : fail(-1, "Wrong isolate owner thread");
+        return NativeHandles.ownsThread() ? 2 : fail(-1, "Wrong isolate owner thread");
     }
 
     @CEntryPoint(name = "relang_runner_open")

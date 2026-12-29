@@ -15,7 +15,7 @@ Run from this directory.
 This builds the [shared library](../../relang-native/README.md#shared-library) and compiles the examples using
 [StepProgram](../../relang-core/README.md#event-driven-execution) in the current checkout.
 The [Java 25 runner](Runner.java) uses the foreign function and memory API. Its `step(long, byte[])`
-method passes the same Protobuf bytes as `StepProgram.step(byte[])`.
+method passes the same RLS2 frames as `StepWire.step(program, input)`. Read a buffered response with `relang_step_result` if the initial buffer was too small.
 
 [CheckEvents](tests/CheckEvents.java) drives [two HTTP actions and a store](examples/events.re).
 It compares each JVM and native response byte for byte, delivers the second result first,
@@ -60,7 +60,9 @@ Use `cancel` to close a running or suspended owner and fence sends. A late
 reply can still settle work. Use `resume` for a ready start.
 A pending wait or host blocker stays suspended. The Java API accepts initial
 blockers in `create`. Call `setBlockers` to replace them after policy review.
-A resource limit cannot be cleared in this step host. Host blockers pause guest
+Call `migrate` with an increased integer profile to revalidate resource limits.
+Use `revalidatePolicy` for a rejected deployment deadline. Retrying preserves event identity
+and emission time. A terminal panic fences all new work, including earlier unsent commands. Host blockers pause guest
 steps and local handlers. Use `publish` to deliver already committed eligible
 external commands and `enqueue` to keep replies until the host can process them. When no handler is available, `next` returns the
 unchanged response. Selecting an unavailable operation while waiting fails without advancing.
@@ -131,13 +133,14 @@ try (var runner = new WorkflowRunner(store)) {
 - Each response lists outstanding commands, including earlier steps. Check
   `deliveries(id)` for publication status, eligibility and resolution. A response
   can retain an ineligible command. Use `publish` to recheck immediately before a
-  send. A crash during sending requires an idempotent retry. A recorded send
+  send. After a crash during publication, obtain evidence of the outcome before taking further action. A recorded send
   waits for acknowledgement. A verified completion also confirms an
   interrupted send, so acknowledge it without repeating the effect.
   Pass the original commands to `acknowledge` after
   durable delivery. Local echo evaluation never records an external send.
 - Call `enqueue(id, completion, nowMillis)` to persist a reply without advancing.
-  `processNext(id)` consumes the oldest queued reply and commits the resulting
+  Use `enqueueTick(id, firedAt, emittedAt)` to record a clock observation.
+  `processNext(id)` consumes the oldest queued event and commits the resulting
   state and command batch together. `next` drains one queued reply before local
   work. The direct `complete` and `resume` methods cannot bypass queued input.
   To correct an invalid first reply, call `correctNext(id, rejected, replacement)`.
@@ -149,8 +152,8 @@ try (var runner = new WorkflowRunner(store)) {
   [CheckJournal](tests/CheckJournal.java) crashes before and after the commit,
   restores in new JVMs and checks ordering, publication and writer fencing.
 - [WorkflowStore](WorkflowStore.java) uses one local directory with an exclusive writer lock. It replaces
-  each workflow record atomically, including both runtime identities, module digest, state and the outstanding
-  commands. It syncs the file and its directory before returning, so a power loss cannot restore the older record.
+  each workflow pointer atomically. The pointer protects the manifest and immutable blobs,
+  including both runtime identities, module digest, event times, diagnostics, state and commands. It syncs the file and its directory before returning, so a power loss cannot restore the older record.
   Use a trusted volume that supports atomic renames. Retain the whole directory across restarts.
   This prototype keeps all artifacts and uses one platform thread. The host still needs durable command
   delivery and deduplication.
@@ -166,12 +169,12 @@ identity to test installation refusal and recovery on the original host. The ben
 The runner needs to recover the program and runtime after a process restart. Its local store is
 separate from [worker snapshots](../../relang-core/README.md#durable-execution).
 
-- `ReLang-step/6` modules record the compiler's language identity. Loading fails
+- `ReLang-step/7` modules record the compiler's language identity. Loading fails
   before the first start if it differs from the runtime identity. Modules bind the entire imported source closure, selected module, function and argument contract to the artifact digest. They include source references and structured loops for the instrumented bytecode. The loader
   rejects earlier module formats before reading the instructions. Recompile source for new runs.
 - [StepState](../../relang-core/src/main/proto/step.proto) binds the execution ID, operation counter
   and checked start, continuation or terminal outcome to the module digest. Keep the original module for each execution.
-- [`ReLang-runner/4`](../../development/decisions/006-execution-lifecycle.md) stores
+- [`ReLang-runner/5`](../../development/decisions/010-panic-record.md) stores
   the execution ID, original and last-used runtime identities, module digest,
   snapshot format, language identity, action signatures, code version and
   checksummed journal containing the response, inbox, publication status, writer and revision. Supply a stable versioned action manifest with
@@ -232,7 +235,7 @@ stays in a function frame across waits. The [immediate consumer](examples/consum
 
 Run `./gradlew :relang-native:runnerTest` from the repository root for current
 recovery checks. The [historical recovery matrix](qualification/README.md)
-uses archived runner/1 builds. It cannot qualify runner/4. The [unified measurements](UNIFIED.md) cover
+uses archived runner/1 builds. It cannot qualify runner/5. The [unified measurements](UNIFIED.md) cover
 startup, module loading, body lifetime and 1,000 sequential events through the public
 step ABI. The [compatibility RFC](../../specs/v0.1/contracts/10-runtime-compatibility.md)
 defines the proposed release gate and rollback procedure.

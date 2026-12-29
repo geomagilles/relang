@@ -53,7 +53,7 @@ public final class ReLangMetaType implements TruffleObject {
     @ExportMessage
     boolean isMetaInstance(Object instance) {
         return switch (name) {
-            case "Int" -> instance instanceof Long;
+            case "Int" -> WideInt.isInt(instance);
             case "Float" -> instance instanceof Double;
             case "Bool" -> instance instanceof Boolean;
             case "String" -> instance instanceof String;
