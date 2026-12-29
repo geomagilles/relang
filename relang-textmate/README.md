@@ -87,7 +87,7 @@ dollar signs literal.
 
 | Token | Scope |
 |-------|-------|
-| `+`, `-`, `*`, `/`, `%` | `keyword.operator.arithmetic.relang` |
+| `+`, `-`, `*`, `/`, `%` and their safe forms `+?`, `-?`, `*?`, `/?`, `%?` | `keyword.operator.arithmetic.relang` |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | `keyword.operator.comparison.relang` |
 | `as` | `keyword.operator.cast.relang` |
 | `as!` | `invalid.illegal.cast.relang` |

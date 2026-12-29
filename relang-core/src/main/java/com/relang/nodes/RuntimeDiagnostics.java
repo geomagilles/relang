@@ -33,9 +33,16 @@ public final class RuntimeDiagnostics {
                 "Check the divisor before evaluating this expression.");
     }
 
-    public static Spec invalidNegation(Object value) {
+    public static Spec invalidIntParse(Object value) {
         return new Spec(DiagnosticCodes.RUNTIME_INVALID_OPERATION,
-                "Unary '-' requires a number, got " + typeName(value) + ".", "Use an Int or Float operand.");
+                "Int.parse requires a String, got " + typeName(value) + ".", "Supply decimal text.");
+    }
+
+    public static Spec invalidNegation(Object value, boolean safe) {
+        var requirement = safe ? "Unary '-?' requires Int, Float, Duration or none"
+                : "Unary '-' requires Int, Float or Duration";
+        return new Spec(DiagnosticCodes.RUNTIME_INVALID_OPERATION,
+                requirement + ", got " + typeName(value) + ".", "Check the operand type.");
     }
 
     public static Spec invalidAwaitOperand(Object value) {

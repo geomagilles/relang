@@ -32,6 +32,22 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testSafeArithmeticAndParseScopes() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/arithmetic.re").readText().trim()
+        myFixture.configureByText("arithmetic.re", source + "<caret>")
+        assertScope(source.indexOf("Int"), "Int", "support.type")
+        assertScope(source.indexOf("parse("), "parse", "entity.name.function.call")
+        assertScope(source.lastIndexOf("Duration?") + "Duration".length, "?", "keyword.operator.optional")
+        val operators = Regex("[-+*/%][?]").findAll(source).toList()
+        assertEquals(7, operators.size)
+        for (op in operators) assertScope(op.range.first, op.value, "keyword.operator.arithmetic")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+        myFixture.type(")")
+        assertEquals(source.length, myFixture.doHighlighting(HighlightSeverity.ERROR).single().startOffset)
+        myFixture.performEditorAction(com.intellij.openapi.actionSystem.IdeActions.ACTION_EDITOR_BACKSPACE)
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testOrdinaryIdentifiers() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/identifiers.re").readText()
         myFixture.configureByText("identifiers.re", source)

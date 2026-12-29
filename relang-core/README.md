@@ -153,6 +153,11 @@ A Blocked result distinguishes a retained
 event from a consumed Start whose saved record can be resumed.
 
 The engine enforces numeric input, integer magnitude and snapshot limits.
+`Int.parse` counts the UTF-8 bytes of the entire input string before checking
+its syntax. An invalid string within budget yields `none`. Parsing and
+[safe arithmetic](../relang-docs/topics/reference-language-syntax.md#parsing-integers-and-safe-arithmetic)
+can still exceed the magnitude limit. A safe operator evaluates each operand
+once in source order, including a right operand that suspends after an absent left operand.
 On a breach, the step response carries `resource_limit` with the kind, bound,
 disposition and location when available. `StepState` stores only the blocker
 names. A direct host must persist the diagnostic alongside the prior position

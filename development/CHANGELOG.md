@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-29 — 014 Parse integers and guard individual operators
+
+- Parse signed decimal text with `Int.parse(s: "1_999")`. Invalid text within budget returns `none`.
+- Use `+?`, `-?`, `*?`, `/?` and `%?` to guard an individual operation. Both operands run, even when the first is absent. A field access binds before unary minus.
+- Guarded integer division by zero and checked time overflow return `none`. Float division retains IEEE behavior. Operand panics and resource limits still propagate.
+- See [recovery and verification](versions/014-safe-arithmetic/verification.md). The persisted layout is unchanged.
+
 ### 2026-12-29 — 013 Exact integers and terminal panic
 
 - Compute signed integers exactly within the selected resource profile. Convert

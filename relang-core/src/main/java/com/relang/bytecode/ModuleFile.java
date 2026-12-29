@@ -326,6 +326,10 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
 
     private static void writeType(DataOutput out, ReLangType type) throws IOException {
         switch (type) {
+            case ReLangType.UnknownType(var candidates) when !candidates.isEmpty() -> {
+                out.writeUTF("Union");
+                writeTypes(out, candidates);
+            }
             case ReLangType.UserType t -> { out.writeUTF("Record"); out.writeUTF(t.name()); }
             case ReLangType.OptionalType t -> { out.writeUTF("Optional"); writeType(out, t.inner()); }
             case ReLangType.AwaitableType t -> { out.writeUTF("Awaitable"); writeType(out, t.inner()); }

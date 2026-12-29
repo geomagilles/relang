@@ -397,6 +397,8 @@ public record CheckReference(Path store, String library) {
         host.lifecycle();
         host.lateBeforeAck();
         new CheckIdentity(host.store().resolve("identity"), host.library()).verify(args[1]);
+        host.fixture("primitives/safe-arithmetic", LocalValue.ValueCase.STRING_VALUE);
+        host.fixture("durability/safe-arithmetic", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/nested", LocalValue.ValueCase.LONG_VALUE);
         host.fixture("durability/int-to-float", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/function-float", LocalValue.ValueCase.PRODUCT_VALUE);

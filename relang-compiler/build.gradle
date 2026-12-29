@@ -148,6 +148,9 @@ tasks.register('nativeCompilerTest', Exec) {
         actual=$(./interpolated)
         echo "$actual"
         test "$actual" = 'Result: 2 = 2'
+        "$1" "$9" -o ./guarded
+        actual=$(./guarded)
+        test "$actual" = 'Result: 18446744073709551616/none/-1/-2s'
         "$1" "$7" -o ./divide
         if ./divide 2>divide.log; then
             echo 'Unexpectedly divided by zero' >&2
@@ -179,5 +182,6 @@ tasks.register('nativeCompilerTest', Exec) {
             rootProject.file('conformance/primitives/int-to-float/program.re'),
             rootProject.file('conformance/primitives/interpolation-short/program.re'),
             rootProject.file('conformance/diagnostics/divide-zero/program.re'),
-            rootProject.file('conformance/diagnostics/type/program.re')
+            rootProject.file('conformance/diagnostics/type/program.re'),
+            rootProject.file('conformance/primitives/safe-arithmetic/program.re')
 }

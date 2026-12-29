@@ -98,11 +98,11 @@ In this script the last expression negates `2`.
 // Result: -2
 ```
 
-For subtraction across lines, put the minus after the left operand.
-This rule also applies inside parentheses, lists, call arguments, record
-fields and collection predicates.
-A leading minus starts another expression, so the following grouping
-produces a syntax error.
+For subtraction across lines, put `-` or `-?` after the left operand.
+At the start of a new line, either operator negates the following value.
+This holds inside parentheses, lists, call arguments, record fields and
+collection predicates. The following grouping produces a syntax error
+because the leading minus starts a second expression.
 
 ```relang
 let difference = (7
@@ -248,7 +248,10 @@ pick(1, "example", right: 2)
 
 An `Int` can exceed 64 bits. Durations use signed 64-bit milliseconds.
 A duration literal outside this range produces `RL2021` after scaling.
-A minus directly on the literal counts toward the range check.
+A strict unary `-` directly on the literal counts toward the range check.
+A safe operator cannot rescue an out-of-range literal. For example,
+`-? 9223372036854775808ms` fails during checking, while
+`-? (-9223372036854775808ms)` yields `none` at runtime.
 
 ```relang
 -9223372036854775808
@@ -286,6 +289,74 @@ let e = 7;
 (1e)
 // Error: RL1001
 ```
+
+## Parsing integers and safe arithmetic
+
+`Int.parse(s)` takes a `String` and returns `Int?`. You can name the argument, as in `Int.parse(s: "42")`. Write one or more
+ASCII decimal digits with an optional leading `+` or `-`. Leading zeros are
+allowed. A single underscore can separate two digits. Whitespace, a decimal
+point, an exponent or a misplaced underscore makes the text invalid.
+
+```relang
+Int.parse("-00_42") & Int.parse("1__0") & Int.parse(" 42")
+// Result: (-42 & none & none)
+```
+
+A safe operator accepts optional operands and returns an optional result.
+An absent operand yields `none`. Each operator has the same precedence as
+its strict form. Write the question mark immediately after the operator.
+A trailing `?` on a whole expression, such as `(1 / 0)?`, is invalid.
+
+```relang
+Int.parse("18446744073709551615") +? 1
+// Result: 18446744073709551616
+```
+
+| Operation | Operand types, each optionally absent | Result |
+| --- | --- | --- |
+| `+?`, `-?`, `*?`, `/?`, unary `-?` | All `Int` or all `Float` | `Int?` or `Float?` respectively |
+| `%?` | Two integers | `Int?` |
+| `+?`, `-?`, unary `-?` | Durations | `Duration?` |
+| `*?`, `/?` | A duration followed by an integer | `Duration?` |
+| `+?`, `-?` | A timestamp followed by a duration | `Timestamp?` |
+| `-?` | Two timestamps | `Duration?` |
+
+A zero divisor for integer division, remainder or duration division yields
+`none`, as does a time result outside the signed 64-bit millisecond range.
+Floating-point arithmetic keeps IEEE 754 results, including infinity and NaN.
+Mixing numeric types still causes a compile error, even if an operand could be absent.
+
+```relang
+1 /? 0
+// Result: none
+```
+
+```relang
+9223372036854775807ms +? 1ms
+// Result: none
+```
+
+```relang
+Int.parse("bad") +? 2.0
+// Error: RL2006
+```
+
+The marker guards only that operator. In `1 +? (3 / 0)`, the inner division
+still panics. Both operands run once, left to right, even when the first is
+absent. In this worker example the `echo` provider returns its argument.
+The worker waits for the reply before it can return `none`.
+
+```relang
+fn read(): Int = await request("echo", 2, 1, 5s)
+Int.parse("bad") +? read()
+// After resume: none
+```
+
+The [execution limits](reference-state-format.md) still apply. Parsing checks
+the entire string's UTF-8 byte length before checking syntax, including any sign,
+separators and leading zeros. Exceeding that limit or the integer magnitude
+limit during evaluation suspends the worker with `ResourceLimit`. The caller
+must distinguish this diagnostic from an ordinary `none` result.
 
 ## Converting an integer to Float
 
@@ -361,9 +432,10 @@ match count { none -> 0, _ -> 1 }
 ```
 
 This match tests whether a count exists. Inside the `_` arm, `count` still has
-type `Int?`, so `count + 1` fails with `RL2006`. For arithmetic, initialize a
-required `Int` with its actual starting value. If zero and absence mean different
-things, store a separate `Bool` and check it before reading the integer.
+type `Int?`, so `count + 1` fails with `RL2006`. Use
+[safe arithmetic](#parsing-integers-and-safe-arithmetic) such as `count +? 1`
+to preserve absence. If the first step should produce a specific value,
+track whether the counter has started with a separate `Bool`.
 
 For example, the first item has index zero. After processing item zero,
 the next index is one.

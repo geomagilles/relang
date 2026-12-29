@@ -61,7 +61,9 @@ Connecting an external LSP client there requires separate setup.
   replace its declaration keyword with `let`. Other warnings do not prevent
   either binding correction. The corrected document must have no errors.
 - Hover over a local declaration name in a valid document to see its
-  binding kind and type, for example `var count: Int`.
+  binding kind and type, for example `var count: Int`. In the
+  [arithmetic fixture](../relang-textmate/test/arithmetic.re), hover over the
+  declarations of `parsed` and `total` to see the inferred `Int?` type.
 - Completion and document symbols are unavailable. Definition requests use
   module bindings. They do not resolve local variables or script references.
 

@@ -27,7 +27,7 @@ tasks.named('test') {
             'conformance/diagnostics/interpolation-expression/program.re',
             'conformance/diagnostics/interpolation-lexer/program.re', 'relang-textmate/test/interpolation.re',
             'conformance/diagnostics/byte-escape/program.re', 'conformance/diagnostics/cast-target/program.re',
-            'conformance/diagnostics/required-int/program.re', 'relang-textmate/test/scalars.re',
+            'conformance/diagnostics/required-int/program.re', 'relang-textmate/test/scalars.re', 'relang-textmate/test/arithmetic.re',
             'conformance/diagnostics/minute-overflow/program.re', 'relang-textmate/test/durations.re',
             'conformance/diagnostics/overflow/program.re', 'conformance/primitives/minimum/program.re'))
 }

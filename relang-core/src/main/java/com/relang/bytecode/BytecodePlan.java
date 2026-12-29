@@ -34,7 +34,8 @@ record BytecodePlan(List<Function> functions) {
     record Constant(Slot target, Object value) implements Value {}
     record Copy(Slot target, Slot value) implements Value {}
     enum Operator {
-        IS_HANDLE, SIZE, TO_FLOAT, NEGATE, NOT, STRING, CONDITION, AND, OR, GUARD, RANGE_START, RANGE_END, NO_MATCH, NO_GUARD
+        IS_HANDLE, SIZE, TO_FLOAT, PARSE_INT, NEGATE, SAFE_NEGATE, NOT, STRING, CONDITION, AND, OR, GUARD,
+        RANGE_START, RANGE_END, NO_MATCH, NO_GUARD
     }
     record Unary(Slot target, Operator operator, Slot input, SourceSection location) implements Value {}
     record RecordShape(String name, List<String> fields) {}
@@ -42,12 +43,23 @@ record BytecodePlan(List<Function> functions) {
     record Field(Slot target, Slot receiver, String name, SourceSection location) implements Op {}
     enum BinaryKind {
         ADD("+"), SUB("-"), MUL("*"), DIV("/"), MOD("%"),
+        SAFE_ADD(ADD), SAFE_SUB(SUB), SAFE_MUL(MUL), SAFE_DIV(DIV), SAFE_MOD(MOD),
         LT("<"), LE("<="), GT(">"), GE(">="), EQ("=="), NE("!="),
         CURSOR_NEXT("cursorNext"), ELEMENT("element"), MATCHES("matches"), AND("and"), OR("or"), PRODUCT("&"),
         CHECK_BINDING("checkBinding");
 
         final String symbol;
-        BinaryKind(String symbol) { this.symbol = symbol; }
+        final BinaryKind strict;
+
+        BinaryKind(String symbol) {
+            this.symbol = symbol;
+            this.strict = this;
+        }
+
+        BinaryKind(BinaryKind strict) {
+            this.symbol = strict.symbol + "?";
+            this.strict = strict;
+        }
 
         private static final Map<String, BinaryKind> BY_SYMBOL = Stream.of(values())
                 .collect(Collectors.toUnmodifiableMap(kind -> kind.symbol, kind -> kind));

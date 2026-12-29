@@ -69,7 +69,9 @@ test use the standard macOS installation or download VS Code.
 The test checks the packaged grammar and opens the unpacked extension in a temporary
 profile. It then installs the VSIX in a second clean profile and opens a `.re` file
 to check automatic activation. Both runs inspect duration, number, byte escape,
-cast and interpolation scopes. They check diagnostic ranges for duration overflow, `none` in
+cast, safe arithmetic and interpolation scopes. They check inferred `Int?` types
+after `Int.parse` and safe arithmetic, plus diagnostic ranges for mixed numeric
+operands, an invalid parse argument, duration overflow, `none` in
 a required Int binding, malformed bytes and an unsupported cast. They also
 check the annotation link after an emoji and CRLF and verify that `RL2014`
 points to `@` in `"😀${1@}"` and after a call. They restart the client, check

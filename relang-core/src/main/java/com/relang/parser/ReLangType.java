@@ -27,7 +27,7 @@ public sealed interface ReLangType
      *   <li>Same concrete type -> true</li>
      *   <li>NoneType -> OptionalType(T) -> true</li>
      *   <li>T -> OptionalType(T) -> true</li>
-     *   <li>UnknownType on either side -> true</li>
+     *   <li>An unconstrained UnknownType on either side -> true</li>
      *   <li>Otherwise -> false</li>
      * </ul>
      */
@@ -38,7 +38,12 @@ public sealed interface ReLangType
     default boolean isAssignableTo(ReLangType target, java.util.function.BiPredicate<String, String> variantOf) {
         if (this.equals(target)) return true;
         if (this instanceof ListType a && target instanceof ListType b) return a.element().isAssignableTo(b.element(), variantOf);
-        if (this instanceof UnknownType || target instanceof UnknownType) return true;
+        if (target instanceof UnknownType(var candidates)) {
+            return candidates.isEmpty() || isAssignableTo(new UnionType(candidates), variantOf);
+        }
+        if (this instanceof UnknownType(var candidates)) {
+            return candidates.isEmpty() || candidates.stream().anyMatch(t -> t.isAssignableTo(target, variantOf));
+        }
         if (this instanceof UnionType union) {
             return union.alternatives().stream().allMatch(t -> t.isAssignableTo(target, variantOf));
         }
@@ -222,8 +227,14 @@ public sealed interface ReLangType
         }
     }
 
-    record UnknownType() implements ReLangType {
+    /** Candidate types constrain deferred arithmetic during checking. The emitted guards
+     * enforce bounded choices as a union and leave unrestricted replies unknown. */
+    record UnknownType(java.util.List<ReLangType> candidates) implements ReLangType {
+        public UnknownType() { this(java.util.List.of()); }
+        public UnknownType { candidates = java.util.List.copyOf(candidates); }
         static final UnknownType INSTANCE = new UnknownType();
-        @Override public String displayName() { return "Unknown"; }
+        @Override public String displayName() {
+            return candidates.isEmpty() ? "Unknown" : "(" + new UnionType(candidates).displayName() + ")";
+        }
     }
 }

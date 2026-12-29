@@ -1,10 +1,14 @@
 package com.relang.nodes;
 
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.source.SourceSection;
 import com.relang.proto.ResumableStateProtos.IntegerProfile;
 import com.relang.proto.ResumableStateProtos.LocalValue;
-import java.util.function.Supplier;
 import com.relang.proto.StepProtos.ResourceDiagnostic;
+
+import java.math.BigInteger;
+import java.nio.charset.StandardCharsets;
+import java.util.function.Supplier;
 
 /** Accounting version 1. Host counts are independent of guest integer width. */
 public final class IntegerLimits {
@@ -43,13 +47,51 @@ public final class IntegerLimits {
         }
     }
 
+    /** Parse decimal text under the active profile, charging the supplied spelling before validation. */
+    @TruffleBoundary
+    public static Object parse(String text, SourceSection location) {
+        var profile = current();
+        long bytes = profile.getNumericInputBytes();
+        if (text.length() > bytes || text.getBytes(StandardCharsets.UTF_8).length > bytes) {
+            throw breach("input", bytes, location);
+        }
+        boolean negative = text.startsWith("-");
+        int start = negative || text.startsWith("+") ? 1 : 0;
+        int first = -1;
+        int digits = 0;
+        boolean afterDigit = false;
+        for (int i = start; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c >= '0' && c <= '9') {
+                if (first < 0 && c != '0') first = i;
+                if (first >= 0) digits++;
+                afterDigit = true;
+            } else if (c == '_' && afterDigit) {
+                afterDigit = false;
+            } else {
+                return ReLangNone.SINGLETON;
+            }
+        }
+        if (!afterDigit) return ReLangNone.SINGLETON;
+        if (first < 0) return 0L;
+        // A d-digit magnitude is at least 10^(d-1). Bound conversion workspace before
+        // allocating decimal buffers, then check the exact magnitude near the boundary.
+        long bits = profile.getMagnitudeBits();
+        if (3L * (digits - 1) >= bits) throw breach("bits", bits, location);
+        var magnitude = new BigInteger(text.substring(first).replace("_", ""));
+        if (magnitude.bitLength() > bits) throw breach("bits", bits, location);
+        return WideInt.compact(negative ? magnitude.negate() : magnitude);
+    }
+
+    private static Breach breach(String kind, long bound, SourceSection location) {
+        var path = location == null ? null : location.getSource().getName() + ":" + location.getCharIndex();
+        return new Breach(diagnostic(kind, bound, path, "suspend"));
+    }
+
     public static Object check(Object value, SourceSection location) {
         if (!WideInt.isInt(value)) return value;
         long bound = current().getMagnitudeBits();
-        if (magnitude(value) > bound) {
-            var path = location == null ? null : location.getSource().getName() + ":" + location.getCharIndex();
-            throw new Breach(diagnostic("bits", bound, path, "suspend"));
-        }
+        if (magnitude(value) > bound) throw breach("bits", bound, location);
         return value;
     }
 
