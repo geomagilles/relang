@@ -139,14 +139,20 @@ The original module digest stays fixed.
 ./relang-native/build/native/nativeCompile/relang --help
 ```
 
+The interpreter uses the [managed runner](../relang-runner/README.md). Keep
+`state.json` and `state.json.inbox` together. Resume with the same build, source
+and bindings. Add `--state-out state.json` to the resume command to save progress
+or replay a pending event. The separate native step library depends on core and
+leaves persistence to its host.
+
 ### Command-Line Options
 
 ```
 Usage: relang [options] [file.re]
 
 Options:
-  --state-in <file>     Load execution state before running
-  --state-out <file>    Save state when checkpoint is hit
+  --state-in <file>     Verify the checkpoint and its .inbox journal
+  --state-out <file>    Save both files on suspension or completion
   --state-format <fmt>  State format: json (default) | protobuf
   --inspect             Enable Chrome DevTools debugger
   --inspect.port <n>    Inspector port (default 4711, use 0 for a free port)
@@ -169,7 +175,7 @@ plugins {
 }
 
 dependencies {
-    implementation project(':relang-core')
+    implementation project(':relang-runner')
 }
 
 graalvmNative {
@@ -252,7 +258,7 @@ Solution: Increase heap with `-J-Xmx8g` in buildArgs.
 ```
 Error: Cannot read state file: state.json
 ```
-Solution: Ensure the file exists and path is correct.
+Check that the checkpoint path and its matching `state.json.inbox` journal are available.
 
 **Source code mismatch:**
 ```

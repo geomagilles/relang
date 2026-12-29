@@ -43,7 +43,7 @@ Identical replies do nothing. Reject unknown IDs and conflicting replies.
 
 Extend [004](004-matching-build.md) with `ReLang-runner/3` and step snapshot
 format 2. Replace the final response payload with the serialized
-[Journal](../../relang-core/src/main/proto/runner_journal.proto), keeping the
+[Journal](../../relang-runner/src/main/proto/runner_journal.proto), keeping the
 SHA-256 and length prefix over that entire payload. Fields in the journal
 are the StepResponse bytes (1), repeated ordered replies with the accepted
 clock (2), publication map by operation ID (3), increasing revision (4)

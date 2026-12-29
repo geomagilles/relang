@@ -46,7 +46,7 @@ class ScopeTest(unittest.TestCase):
 
     def test_full_overrides_targets(self):
         for path in [
-            "relang-core/src/Test.java", "relang-compiler/src/Test.java", "relang-native/src/Test.java",
+            "relang-core/src/Test.java", "relang-runner/src/Test.java", "relang-compiler/src/Test.java", "relang-native/src/Test.java",
             "experiments/native-runtime/build.sh", "conformance/check.py", "specs/v0.1/ReLangV01.g4",
             "gradle/verification.gradle", "relang-docs/build.gradle", "relang-lsp/build.gradle.kts",
             ".github/workflows/ci.yml", ".github/scripts/ci_scope.py", "unknown",

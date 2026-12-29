@@ -5,7 +5,7 @@ plugins {
 
 dependencies {
     // Native executables use ahead-of-time compilation without the JVM guest compiler.
-    implementation(project(':relang-core')) {
+    implementation(project(':relang-runner')) {
         exclude group: 'org.graalvm.truffle', module: 'truffle-runtime'
     }
 
@@ -140,6 +140,8 @@ tasks.register('incompatibleStepLibrary', Exec) {
     configureStepImage(delegate, variant, nextPatch)
 }
 
+// The reference host needs the journal descriptor. The step images must never include it.
+def hostClasspath = configurations.runtimeClasspath
 def host = rootProject.file('experiments/native-runtime')
 def graalHome = providers.environmentVariable('GRAALVM_HOME').orElse(providers.environmentVariable('JAVA_HOME'))
 tasks.register('runnerBuild', Exec) {
@@ -152,13 +154,15 @@ tasks.register('runnerBuild', Exec) {
     inputs.property('graalHome', graalHome)
     inputs.property('relangRuntimeVersion', stepVersion)
     inputs.files(stepClasspath).withNormalizer(ClasspathNormalizer)
-    inputs.property('classpathPaths', providers.provider { stepClasspath.asPath })
+    inputs.files(hostClasspath).withNormalizer(ClasspathNormalizer)
+    inputs.property('classpathPaths', providers.provider { [stepClasspath.asPath, hostClasspath.asPath] })
     inputs.files(fileTree(host) { include '*.java', 'build.sh', 'examples/*.re', 'src/Compile.java' })
     ['runner', 'runtime', 'benchmark-classes', 'next', 'future'].each { outputs.dir(new File(host, "build/$it")) }
-    outputs.files(new File(host, 'build/cp'), new File(host, 'build/runtime-version'))
+    outputs.files(new File(host, 'build/cp'), new File(host, 'build/step-cp'), new File(host, 'build/runtime-version'))
     doFirst {
         environment 'JAVA_HOME', graalHome.get()
-        new File(host, 'build/cp').text = stepClasspath.asPath
+        new File(host, 'build/cp').text = hostClasspath.asPath
+        new File(host, 'build/step-cp').text = stepClasspath.asPath
         new File(host, 'build/runtime-version').text = stepVersion.get()
     }
 }

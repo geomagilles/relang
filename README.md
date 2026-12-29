@@ -24,10 +24,10 @@ for the full environment.
 
 ```bash
 # Build the interpreter
-./gradlew :relang-core:installDist
+./gradlew :relang-runner:installDist
 
 # Define a shortcut to its launcher for this shell session
-relang() { ./relang-core/build/install/relang-core/bin/relang-core "$@"; }
+relang() { ./relang-runner/build/install/relang-core/bin/relang-core "$@"; }
 ```
 
 Save the following as `hello.re` at the repository root.
@@ -231,6 +231,7 @@ see [event-driven execution](relang-core/README.md#event-driven-execution).
 
 ```
 relang/
+├── relang-runner/      # Managed JVM worker, file journal and CLI
 ├── relang-core/        # Language implementation (Truffle Bytecode DSL, parser, runtime)
 ├── relang-lsp/         # Standalone LSP server launcher
 ├── relang-native/      # Native image build for `relang` interpreter
@@ -325,7 +326,7 @@ Source Code (.re)
 
 On a checkpoint or unresolved wait, the interpreter yields the current site and
 saved slots. It records the callers, handle table and execution metadata in JSON
-or Protobuf. The launcher exits with code 75. On resume, it validates the source,
+or Protobuf. The [runner](relang-runner/README.md) keeps a sibling `.inbox` journal with the checkpoint. Preserve both files together. The launcher exits with code 75. On resume, it validates the source,
 build and saved state, then enters the innermost suspended function at its saved
 site. Returning a value resumes the caller. Earlier operands are restored from
 the snapshot. See [durable execution](relang-core/README.md#durable-execution).
@@ -393,7 +394,7 @@ Every language increment requires standard full verification under the
 ```bash
 ./gradlew build              # Build all modules, including Writerside (Docker)
 ./gradlew test               # Run standard JVM tests
-./gradlew :relang-core:run   # Run launcher
+./gradlew :relang-runner:run   # Run launcher
 ```
 
 ### Generate Parser

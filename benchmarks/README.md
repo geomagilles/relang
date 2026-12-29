@@ -9,7 +9,7 @@ Run from the repository root on macOS or Linux with Python 3.9+ and `java` and
 `javac` on your path. Keep other builds idle during measurement.
 
 ```sh
-./gradlew :relang-core:installDist :relang-native:nativeCompile
+./gradlew :relang-runner:installDist :relang-native:nativeCompile
 python3 benchmarks/run.py --experiments
 
 # Longer run for comparing changes

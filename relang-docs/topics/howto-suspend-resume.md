@@ -1,20 +1,21 @@
 # Save and resume a checkpoint
 
 Save the [shipping example](tutorial-execution-control.md) as `order.re`. Work in a
-directory where `run.json` does not exist. Run each command separately in a shell
+directory where neither `run.json` nor `run.json.inbox` exists. Run each command separately in a shell
 that accepts nonzero exit codes.
 
 ## Start a new execution
 
 ```bash
-./gradlew :relang-core:installDist
-bin=./relang-core/build/install/relang-core/bin/relang-core
+./gradlew :relang-runner:installDist
+bin=./relang-runner/build/install/relang-core/bin/relang-core
 "$bin" order.re --state-out run.json
 echo "$?"
 ```
 
-Look for `State saved to: run.json` and exit code 75. Keep this file and the exact
-source. A plain Gradle `run` task treats 75 as a build failure.
+Look for `State saved to: run.json` and exit code 75. Keep `run.json` and
+`run.json.inbox` together. The second file records events and commands. Resume with
+the same runtime build, source and host bindings. A plain Gradle `run` task treats 75 as a build failure.
 
 ## Continue in another process
 

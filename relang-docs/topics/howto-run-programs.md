@@ -4,8 +4,8 @@ Use a JDK 21 toolchain and a shell at the repository root. Build the JVM launche
 and set a shortcut in this shell.
 
 ```bash
-./gradlew :relang-core:installDist
-bin=./relang-core/build/install/relang-core/bin/relang-core
+./gradlew :relang-runner:installDist
+bin=./relang-runner/build/install/relang-core/bin/relang-core
 ```
 
 ## Run a source file
@@ -23,7 +23,7 @@ total(quantity: 2, price: 21)
 ```
 
 Check for `Result: 42` and exit code 0. For a build-time smoke test you can also use
-`./gradlew :relang-core:run --args="$PWD/total.re"`. Pass an absolute path because
+`./gradlew :relang-runner:run --args="$PWD/total.re"`. Pass an absolute path because
 the Gradle application task runs in the module directory.
 
 ## Try one expression

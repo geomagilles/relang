@@ -13,7 +13,7 @@ for an explicitly narrower request. Release verification includes this suite via
 
 | Path | Required evidence |
 | --- | --- |
-| Native interpreter and recovery | Run `./gradlew :relang-native:nativeInterpreterTest conformanceNative :relang-core:nativeBytecodeTest` for CLI and JVM/native checkpoint cases. |
+| Native interpreter and recovery | Run `./gradlew :relang-native:nativeInterpreterTest conformanceNative :relang-runner:nativeBytecodeTest` for CLI and JVM/native checkpoint cases. |
 | Standalone compiler | Run `./gradlew :relang-compiler:compiledProgramTest :relang-compiler:nativeCompilerTest` for both compiler launchers, actual standalone execution and rejection of invalid source. |
 | Embedded library and reference runner | Run `./gradlew :relang-native:runnerTest`. This builds the shared library and exercises it in an external process, including one-event steps and restart. Follow `relang-native/README.md` for isolate and thread ownership. |
 

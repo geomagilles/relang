@@ -39,7 +39,7 @@ an uncertain operation or authorizes another send. Only new provider receipt
 formats, adapters, disputes and verdict protocols are deferred to
 [038](../versions/038-reconciliation/plan.md#questions-deferred-from-013).
 
-Worker 3 must preserve [confirm and invalidate](../../relang-core/src/main/java/com/relang/nodes/DurableWorker.java)
+Worker 3 must preserve [confirm and invalidate](../../relang-runner/src/main/java/com/relang/nodes/DurableWorker.java)
 in both codecs. Before accepting a worker verdict under the writer lock,
 match execution, operation and the latest uncertain attempt ID. Reject blank
 evidence, a stale attempt or an already resolved attempt without changing state.

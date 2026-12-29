@@ -1,7 +1,7 @@
 # 042 — Spawn an isolated named child
 
 - [ ] Run the 042 scenario in the [RFC 007 acceptance gate](../../decisions/007-arbitrary-integer-snapshots.md#evidence-and-acceptance-gate). Migrate the parent after committing the spawn intent and verify delayed admission and retries keep the original child profile.
-- [ ] Start from [DurableContinuationTest](../../../relang-core/src/test/java/com/relang/bytecode/DurableContinuationTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
+- [ ] Start from [DurableContinuationTest](../../../relang-runner/src/test/java/com/relang/bytecode/DurableContinuationTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
 - [ ] Drop the default from 128 to 64 bits after committing a 100-bit argument. Check compatible placement, retries, deduplication and one child. Test a migrated child returning an oversized result.
 - [ ] Commit creation intent with evaluated arguments. Fault around creation and completion delivery. Prove inline failure identity differs from wrapping at the child boundary.
 - [ ] Crash at successful parent closure before a committed child is created. Recover by parent and ordinal, preserve budgets and permit only the original child. Test cancellation on each side of the creation fence.
@@ -9,5 +9,5 @@
 - [ ] Apply argument checks to spawned functions. Reject numeric coercion before dispatch. Compare positional AccountId arguments separated by another type with a named recipient and distinct nominal types. Require a single warning only for repeated positional types. Check one committed intent with the original argument order. Reject spawning constructors, including imported aliases.
 - [ ] Propagate effective cancellation from a parent into a running child with a pending action. Observe its parent reason separately from the parent-side FunctionCanceled result.
 - [ ] Give a child a caller parameter defaulting to `self.id` and an Int parameter defaulting to a helper that waits on a timer. With both omitted, preserve the parent ID and suspend the parent with no child intent. Recover the caller and queue a single spawn with both values. Require the child to return the parent ID. Contrast explicit arguments.
-- [ ] Run `./gradlew :relang-core:test --tests '*.DurableContinuationTest'` and the new focused tests.
+- [ ] Run `./gradlew :relang-runner:test --tests '*.DurableContinuationTest'` and the new focused tests.
 - [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).

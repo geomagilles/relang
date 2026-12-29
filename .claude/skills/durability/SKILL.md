@@ -10,7 +10,7 @@ follow [the review and evidence requirements](../../../development/decisions/REA
 
 Trace the affected expression through `BytecodeLowering`, `BytecodePlan`, `BytecodeCompiler` and `BytecodeProgram`. Identify the resume site, live slots in each `FrameState` and awaitables in `ResumableState`. Consult `specs/v0.1/contracts/05-snapshot-rfc-policy.md` before changing persisted invariants.
 
-Distinguish event-driven `StepState` with its exact module and compatible runtime from managed worker checkpoints. Check `StepProgramTest` for the former and `GoldenRecoveryTest` and `DurableWorkerTest` for the latter.
+Distinguish event-driven `StepState` with its exact module and compatible runtime from managed worker checkpoints. Check `StepProgramTest` in `relang-core` for the former and `GoldenRecoveryTest` and `DurableWorkerTest` in `relang-runner` for the latter. Restore managed checkpoints together with their sibling `<checkpoint>.inbox` journals, matching build, source and bindings. Verify the pair across interrupted writes, including original event time and command identities.
 
 Run JVM restore checks in standard verification. Use [`$native`](../native/SKILL.md)
 for native continuation, native interpreter and compiled program recovery checks.

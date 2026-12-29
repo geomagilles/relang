@@ -6,7 +6,7 @@ plugins {
 
 dependencies {
     // Native executables use ahead-of-time compilation without the JVM guest compiler.
-    implementation(project(':relang-core')) {
+    implementation(project(':relang-runner')) {
         exclude group: 'org.graalvm.truffle', module: 'truffle-runtime'
     }
     implementation libs.graalvm.polyglot

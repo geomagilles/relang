@@ -25,8 +25,8 @@ tasks.register('testConformanceAdapter', Exec) {
 tasks.register('conformanceJvm', Exec) {
     dependsOn 'testConformanceAdapter'
     group = 'verification'
-    dependsOn ':relang-core:installDist'
-    commandLine 'python3', 'conformance/check.py', 'relang-core/build/install/relang-core/bin/relang-core'
+    dependsOn ':relang-runner:installDist'
+    commandLine 'python3', 'conformance/check.py', 'relang-runner/build/install/relang-core/bin/relang-core'
 }
 
 tasks.register('conformanceNative', Exec) {
@@ -36,8 +36,12 @@ tasks.register('conformanceNative', Exec) {
 }
 
 def requiredSuites = [
-    ':relang-core:test': ['LocatedDiagnosticTest', 'WarningPipelineTest', 'StringInterpolationTest', 'ScalarLiteralTest', 'ScalarTypeTest', 'DurationLiteralTest', 'GoldenRecoveryTest', 'DurableWorkerTest', 'StepProgramTest', 'LauncherProcessTest'],
-    ':relang-core:nativeBytecodeTest': ['DurableContinuationTest'],
+    ':relang-core:test': ['LocatedDiagnosticTest', 'WarningPipelineTest', 'StringInterpolationTest', 'ScalarTypeTest', 'StepProgramTest', 'CoreIsolationTest'],
+    ':relang-runner:test': ['ScalarLiteralTest', 'DurationLiteralTest', 'GoldenRecoveryTest', 'DurableWorkerTest',
+                            'LauncherProcessTest', 'WorkerLifecycleTest', 'ManagedTransitionTest',
+                            'CheckpointJournalTest', 'JournalCodecTest', 'InboxCrashTest', 'QueuedWorkerRecoveryTest',
+                            'RejectedInputRecoveryTest'],
+    ':relang-runner:nativeBytecodeTest': ['DurableContinuationTest'],
     ':relang-lsp:test': ['LspCodeActionMapperTest', 'LspDiagnosticMapperTest', 'ReLangLspSessionTest'],
     ':relang-docs:test': ['DocumentationTest'],
     ':relang-intellij:test': ['ReLangEditorTest'],
@@ -77,10 +81,35 @@ def host = [':relang-lsp:installDist', ':testVSCodeHost']
 def plugin = [':relang-intellij:test', ':relang-intellij:buildPlugin']
 def site = [':relang-docs:buildDocs']
 
-def fast = [':relang-core:test', ':relang-core:installDist', ':conformanceJvm'] + examples + grammar + client
+// Check transitive project dependencies, including tests and the independent step image.
+tasks.register('verifyExecutionGraph') {
+    group = 'verification'
+    doLast {
+        def check = { String module, String scope, boolean needsRunner ->
+            def graph = project(module).configurations.getByName(scope).incoming.resolutionResult
+            def paths = graph.allComponents.collect { it.id }.findAll {
+                it instanceof org.gradle.api.artifacts.component.ProjectComponentIdentifier
+            }*.projectPath
+            if (!paths.contains(':relang-core') || paths.contains(':relang-runner') != needsRunner) {
+                throw new GradleException("Unexpected execution dependencies for ${module}:${scope}: ${paths}")
+            }
+        }
+        ['compileClasspath', 'runtimeClasspath', 'testCompileClasspath', 'testRuntimeClasspath'].each { scope ->
+            check(':relang-core', scope, false)
+            check(':relang-lsp', scope, false)
+            check(':relang-runner', scope, true)
+            check(':relang-compiler', scope, true)
+            check(':relang-native', scope, true)
+        }
+        check(':relang-native', 'stepCompileClasspath', false)
+        check(':relang-native', 'stepRuntimeClasspath', false)
+    }
+}
+
+def fast = [':verifyExecutionGraph', ':relang-core:test', ':relang-runner:test', ':relang-runner:installDist', ':conformanceJvm'] + examples + grammar + client
 def additional = [':relang-compiler:test', ':relang-compiler:installDist',
                   ':relang-native:stepClasses', ':relang-native:nativeInterpreterTestClasses'] + host + plugin + site
-def nativeChecks = [':relang-core:compileBytecodePoc', ':relang-core:nativeBytecodeTest',
+def nativeChecks = [':relang-runner:compileBytecodePoc', ':relang-runner:nativeBytecodeTest',
                     ':relang-compiler:compiledProgramTest', ':relang-compiler:nativeCompile',
                     ':relang-compiler:nativeCompilerTest', ':relang-native:nativeCompile',
                     ':relang-native:nativeInterpreterTest', ':relang-native:stepLibrary',

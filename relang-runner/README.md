@@ -1,0 +1,70 @@
+# ReLang runner
+
+Use this module to execute ReLang programs with managed storage, scheduling and external actions.
+The [core](../relang-core/README.md#event-driven-execution) owns evaluation and can run without this module.
+The JVM launcher, native interpreter and compiled standalone programs use the runner.
+The native step library still uses core directly.
+
+```sh
+./gradlew :relang-runner:installDist
+relang-runner/build/install/relang-core/bin/relang-core program.re --state-out run.pb --state-format protobuf
+```
+
+Exit 75 indicates suspension. To advance the same execution, supply both
+`--state-in run.pb` and `--state-out run.pb` with the original format and program.
+See [embedding and provider examples](../relang-core/README.md#durable-execution).
+
+## Recovery
+
+Give each execution a fresh path on a local filesystem supporting file locks, atomic replacement and
+directory sync. Keep the checkpoint, its sibling `.inbox` and the matching build together.
+Keep the stable `.lock` file in place. Restrict access to all three files. The journal includes input
+values and command arguments. Its checksum detects corruption, not malicious tampering.
+Use a single writable copy. Copying a checkpoint to a new path with the CLI preserves its journal
+and command namespace but the locks on the two paths are independent.
+
+Use `worker.load()` to inspect the last committed checkpoint. Opening reconciles interrupted
+writes without entering guest code. Call `worker.run(loaded)` to replay an admitted event before scheduling
+more work. After interruption before the first checkpoint, repeat the original start with the same build.
+A parked input requires explicit correction or cancellation. A changed build, binding or unrelated
+checkpoint and journal pair fails before publishing commands.
+
+For external events, call `deliver(sourceId, acceptedAt, envelope)` with a stable producer-scoped
+delivery ID, receipt time and original event ID. The envelope timestamp is the first emission time in
+UTC milliseconds. Delivering the same event again returns the committed state or reuses the pending input.
+Conflicting reuse fails. Use `correctNext(eventId, replacement)` for a rejected local reply to the
+same operation. The original delivery identity and times stay fixed. Convenience methods generate
+internal event IDs and provide crash replay. Payload equality alone cannot identify external deliveries.
+
+Pass `request.commandKey()` through to an idempotent provider. Keep its recorded outcome throughout
+the redelivery window. A key combines the persistent namespace, unpadded base64url execution and event
+IDs and decimal batch index, separated by dots. An attempt ID can change on retry. The command key stays
+fixed. After an uncertain attempt, obtain a receipt or fenced proof of absence before sending again.
+An interrupted acknowledgment can be repeated independently of the action.
+
+## Managed journal format
+
+[Managed inbox version 1](src/main/proto/managed_inbox.proto) implements the
+[063 amendment](../development/decisions/008-unified-execution.md#managed-journal-amendment-for-063).
+The JSON or protobuf checkpoint carries the semantic state and attempt evidence.
+The sibling file is always a binary protobuf.
+
+| Record | Contents |
+| --- | --- |
+| Inbox | `ReLang-managed-inbox/1`, namespace UUID, permanent execution claim, build, previous ledger, optional preparation and SHA-256 checksum computed with that field cleared |
+| Ledger | Revision and checkpoint checksum (absent before the first checkpoint), at most one pending input, consumed and superseded entries |
+| Input | Source identity, receipt time, encoded envelope and parked flag |
+| Entry | Original input, supersession flag and ordered publications with encoded command and acknowledgment |
+| Preparation | Target revision and checksum, consume, rebind, supersede, retain or copy action, optional entry and imported ledger for a copy |
+
+[JournalCodec](src/main/java/com/relang/nodes/JournalCodec.java) encodes envelopes with `RLE1`
+and issued commands with `RLC1`. Both carry execution and event IDs. Envelopes add the emission
+time and tagged event. Commands add the zero-based batch index, operation ID and tagged command.
+Tags and flags use one byte. Integers use big-endian order with 64-bit times and 32-bit lengths,
+counts and indices. Strings use UTF-8. Language values use LocalValue protobuf bytes.
+
+Under the checkpoint lock the runner records admission before guest execution, then prepares the target
+before every checkpoint replacement. A matching predecessor discards the preparation. A matching target
+finalizes the ledger. Any other pair fails closed. Journal-only changes such as an acknowledgment use one
+atomic replacement. History is retained for the lifetime of the execution. Storage and rewrite cost grow
+with the history. No legacy upgrade or distributed writer lease is provided.

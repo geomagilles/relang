@@ -1,6 +1,7 @@
 package com.relang;
 
 import com.relang.conformance.EventScenario;
+import com.relang.execution.ExecutionProtocol;
 import com.relang.launcher.LaunchOptions;
 import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
@@ -27,6 +28,28 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LauncherProcessTest {
     @TempDir Path temp;
+
+    @Test
+    void installedLauncherRunsFromARelocatedDistribution() throws Exception {
+        var installation = Path.of(System.getProperty("relang.install"));
+        var moved = temp.resolve("relocated runner");
+        try (var files = Files.walk(installation)) {
+            for (var file : files.toList()) {
+                Files.copy(file, moved.resolve(installation.relativize(file)), java.nio.file.StandardCopyOption.COPY_ATTRIBUTES);
+            }
+        }
+        var file = Files.writeString(temp.resolve("sum.re"), "1 + 2;");
+        var log = temp.resolve("installed.log");
+        var process = new ProcessBuilder(moved.resolve("bin/relang-core").toString(), file.toString())
+                .directory(temp.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        if (!process.waitFor(30, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            fail("Installed launcher timed out");
+        }
+        var output = Files.readString(log);
+        assertEquals(0, process.exitValue(), output);
+        assertTrue(output.lines().anyMatch("Result: 3"::equals), output);
+    }
 
     @Test
     void replaysEventsAcrossLauncherRestarts() throws Exception {
@@ -69,6 +92,31 @@ class LauncherProcessTest {
             var args = new String[]{"--step", "request.pb", option, "protobuf"};
             assertThrows(IllegalArgumentException.class, () -> LaunchOptions.parse(args, true), option);
         }
+    }
+
+    @Test
+    void inputOnlyResumeCannotBypassPendingEvent() throws Exception {
+        var file = Files.writeString(temp.resolve("pending.re"), "checkpoint; 42");
+        var checkpoint = temp.resolve("pending.pb");
+        var store = new CheckpointStore(checkpoint, "protobuf");
+        var worker = new DurableWorker(store, Source.newBuilder("relang", file.toFile()).build());
+        var saved = worker.run(null);
+        var revision = saved.revision();
+        var build = saved.state().header().getCodeVersion();
+        var timestamp = saved.state().header().getCapturedAt() + 100;
+        var event = new ExecutionProtocol.Envelope(revision.executionId(), "retry", timestamp, new ExecutionProtocol.Resume());
+        var ticket = new CheckpointStore.Ticket("external/retry", timestamp, event, build, false);
+        store.admit(revision, ticket);
+        var log = launch(1, file, "--state-in", checkpoint.toString());
+        assertTrue(log.contains("--state-out"), log);
+        assertFalse(log.contains("Result:"), log);
+        assertEquals(ticket, store.pending(revision, build));
+
+        var copy = temp.resolve("copy.pb");
+        assertTrue(launch(0, file, "--state-in", checkpoint.toString(), "--state-out", copy.toString()).contains("Result: 42"));
+        assertEquals(ticket, store.pending(revision, build));
+        var replayed = new CheckpointStore(copy, "protobuf").read();
+        assertEquals(timestamp, replayed.state().header().getCapturedAt());
     }
 
     @Test
