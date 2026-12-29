@@ -134,8 +134,8 @@ def _message(value: object, remaining: int) -> LocalValue:
         result.list_value.elements.extend(_message(item, remaining - 2) for item in value)
         return result
     if type(value) is tuple:
-        if len(value) < 2:
-            raise ValueError("A product needs at least two components")
+        if len(value) != 2:
+            raise ValueError("A product needs exactly two components")
         result = LocalValue()
         result.product_value.components.extend(_message(item, remaining - 2) for item in value)
         return result
@@ -143,7 +143,7 @@ def _message(value: object, remaining: int) -> LocalValue:
 
 
 def encode(value: object) -> bytes:
-    """Encode one value. Use lists for lists, tuples for products and Record for records."""
+    """Encode one value. Use lists for lists, pairs for products and Record for records."""
     return _encode(value, _MAX_VALUE_DEPTH)
 
 
@@ -201,6 +201,8 @@ def _read(value: LocalValue, bits: Optional[int]) -> object:
     if kind == "list_value":
         return [_read(item, bits) for item in value.list_value.elements]
     if kind == "product_value":
+        if len(value.product_value.components) != 2:
+            raise ValueError("A product needs exactly two components")
         return tuple(_read(item, bits) for item in value.product_value.components)
     raise ValueError("Expected a self-contained LocalValue")
 

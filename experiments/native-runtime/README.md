@@ -169,12 +169,12 @@ identity to test installation refusal and recovery on the original host. The ben
 The runner needs to recover the program and runtime after a process restart. Its local store is
 separate from [worker snapshots](../../relang-core/README.md#durable-execution).
 
-- `ReLang-step/7` modules record the compiler's language identity. Loading fails
+- `ReLang-step/8` modules record the compiler's language identity. Loading fails
   before the first start if it differs from the runtime identity. Modules bind the entire imported source closure, selected module, function and argument contract to the artifact digest. They include source references and structured loops for the instrumented bytecode. The loader
   rejects earlier module formats before reading the instructions. Recompile source for new runs.
 - [StepState](../../relang-core/src/main/proto/step.proto) binds the execution ID, operation counter
   and checked start, continuation or terminal outcome to the module digest. Keep the original module for each execution.
-- [`ReLang-runner/5`](../../development/decisions/010-panic-record.md) stores
+- [`ReLang-runner/6`](../../development/decisions/012-ordered-products.md) uses snapshot format 5 for ordered pairs and stores
   the execution ID, original and last-used runtime identities, module digest,
   snapshot format, language identity, action signatures, code version and
   checksummed journal containing the response, inbox, publication status, writer and revision. Supply a stable versioned action manifest with

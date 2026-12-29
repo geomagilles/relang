@@ -156,7 +156,7 @@ class FunctionContractTest {
         var first = "(if true { return 1 } else { 0 })";
         var later = "(if true { break; 0 } else { 0 })";
         var prefix = "fn take(a: Int, b: Int): Int = a; fn f(): Int { while true { ";
-        for (var expression : List.of(first + " & " + later, first + " + " + later,
+        for (var expression : List.of("(" + first + " & " + later + ")", first + " + " + later,
                 "take(b: " + first + ", a: " + later + ")", "[" + first + ", " + later + "]")) {
             assertDoesNotThrow(() -> check(prefix + expression + "; } }"));
             assertEquals("RL2001", rejection(prefix + expression.replace(first, "0") + "; } }").getFirst().code());
@@ -269,12 +269,12 @@ class FunctionContractTest {
                 fn pair(n: Int & Int): Int = 1
                 fn empty() = []
                 """;
-        for (var code : List.of("list([read()])", "list([read(), 1])", "list([1, read()])", "pair(1 & read())",
+        for (var code : List.of("list([read()])", "list([read(), 1])", "list([1, read()])", "pair((1 & read()))",
                 "list([read(), await request(\"echo\", 0, 1, 1h)])", "let values = [read()]; list(values)")) {
             assertEquals("RL2001", rejection(declarations + code).getFirst().code(), code);
         }
         for (var code : List.of("list([])", "let values = []; list(values)", "list(empty())",
-                "list([await request(\"echo\", 0, 1, 1h), 1])", "pair(1 & await request(\"echo\", 0, 1, 1h))")) {
+                "list([await request(\"echo\", 0, 1, 1h), 1])", "pair((1 & await request(\"echo\", 0, 1, 1h)))")) {
             assertDoesNotThrow(() -> check(declarations + code), code);
         }
     }

@@ -5,6 +5,7 @@ import com.relang.nodes.IntegerLimits;
 import com.relang.nodes.StateValueCodec;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepState;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -16,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class SafeStepTest {
     @ParameterizedTest
     @ValueSource(strings = {"(x & (y *? 2))", "((y *? 2) & x)"})
-    void flattenedReplyCannotHideAnInvalidTypedEdge(String initial) throws IOException {
+    void nestedReplyCannotHideAnInvalidTypedEdge(String initial) throws IOException {
         var bytes = StepProgram.compile("""
                 let x = await dispatch("r", (1 & 2));
                 let y = await dispatch("s", 3);
@@ -37,19 +38,35 @@ class SafeStepTest {
         assertEquals(StepException.Kind.PROGRAM_FAILED, assertThrows(StepException.class, () -> program.step(request)).kind());
     }
 
+    @Test
+    void dynamicSubtreeCannotSpillIntoAnIntegerSlot() throws IOException {
+        var program = StepProgram.load(StepProgram.compile("""
+                let x = await dispatch("r", (1 & 2));
+                var r = (x & 3);
+                r = (x & x);
+                r
+                """));
+        var first = program.step(StepRequest.newBuilder().setStart("safe").build());
+        var command = first.getCommands(0);
+        var echo = new Completion(command.getOperationId(), command.getArgument());
+        var next = StepProtocol.request(first.getState(), echo, 1);
+        assertEquals(StepException.Kind.PROGRAM_FAILED,
+                assertThrows(StepException.class, () -> program.step(next)).kind());
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "var r = (x & x); r = (x & 1); r|3|1",
-            "var r = (x & 3); r = (x & x); r|4|2",
-            "var r = (x & (y *? 2)); r = (x & 4); r|3|4",
-            "var r = ((y *? 2) & x); r = (4 & x); r|3|2",
-            "let p = if (1 == 1) { (1 & 2) } else { none }; var r = (p & y); r = (p & (y *? 2)); r|3|6",
-            "let p = if (1 == 2) { (1 & 2) } else { none }; var r = (p & y); r = (p & (y *? 2)); r|2|6",
-            "let p = if (1 == 1) { (x & 2) } else { none }; var r = (p & 3); r = (p & y); r|4|3",
-            "let p = if (1 == 1) { (1 & 2) } else { none }; var r = (p & 3); r = (p & y); r|3|3",
-            "let p = if (1 == 1) { (1 & 2) } else { none }; var r = (3 & p); r = (y & p); r|3|2"
+            "var r = (x & x); r = (x & 1); r|((1 & 2) & 1)",
+            "var r = (x & y); r = (x & x); r|((1 & 2) & (1 & 2))",
+            "var r = (x & (y *? 2)); r = (x & 4); r|((1 & 2) & 4)",
+            "var r = ((y *? 2) & x); r = (4 & x); r|(4 & (1 & 2))",
+            "let p = if (1 == 1) { (1 & 2) } else { none }; var r = (p & y); r = (p & (y *? 2)); r|((1 & 2) & 6)",
+            "let p = if (1 == 2) { (1 & 2) } else { none }; var r = (p & y); r = (p & (y *? 2)); r|(none & 6)",
+            "let p = if (1 == 1) { (x & 2) } else { none }; var r = (p & 3); r = (p & y); r|(((1 & 2) & 2) & 3)",
+            "let p = if (1 == 1) { (1 & 2) } else { none }; var r = (p & 3); r = (p & y); r|((1 & 2) & 3)",
+            "let p = if (1 == 1) { (1 & 2) } else { none }; var r = (3 & p); r = (y & p); r|(3 & (1 & 2))"
     })
-    void assignmentsPreserveProductReplies(String body, int size, int last) throws IOException {
+    void assignmentsPreserveProductReplies(String body, String expected) throws IOException {
         var bytes = StepProgram.compile("""
                 let x = await dispatch("r", (1 & 2));
                 let y = await dispatch("s", 3);
@@ -63,9 +80,7 @@ class SafeStepTest {
             var echo = new Completion(cmd.getOperationId(), cmd.getArgument());
             step = StepProgram.load(bytes).step(StepProtocol.request(saved, echo, 10));
         }
-        var result = step.getState().getResult().getProductValue();
-        assertEquals(size, result.getComponentsCount());
-        assertEquals(last, result.getComponents(size - 1).getLongValue());
+        assertEquals(expected, StateValueCodec.fromProto(step.getState().getResult(), null).toString());
     }
 
     @ParameterizedTest

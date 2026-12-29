@@ -127,7 +127,7 @@ public class ReLangStateValueTest {
     @ParameterizedTest
     @EnumSource(Format.class)
     void testProduct(Format format) throws Exception {
-        assertEquals("(42 & ok & 2s)", display(format, "let p = (42 & \"ok\" & 2s); await timer(0ms); p;"));
+        assertEquals("((42 & ok) & 2s)", display(format, "let p = (42 & \"ok\" & 2s); await timer(0ms); p;"));
     }
 
     @ParameterizedTest

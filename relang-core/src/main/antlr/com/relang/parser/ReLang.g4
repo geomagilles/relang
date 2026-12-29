@@ -20,6 +20,7 @@ package com.relang.parser;
                         start.getStopIndex() + 1, next.getStartIndex() - 1)).contains("\n");
     }
 
+    static final String UNGROUPED_PRODUCT = "Enclose product values in parentheses.";
     static final String MISSING_SEPARATOR = "Expected a newline or ';' between statements.";
 
     // Check only after prediction has selected a new statement. A call or subtraction
@@ -67,7 +68,8 @@ constant
     ;
 
 typeDecl
-    : PRIVATE? 'sealed' ID                                              # DeclSealed
+    : PRIVATE? 'type' ID '=' typeRef ';'?                            # DeclAlias
+    | PRIVATE? 'sealed' ID                                              # DeclSealed
     | PRIVATE? kind=('type' | 'signal') ID (':' ID)? '{' (fieldDecl (',' fieldDecl)* ','?)? '}'  # DeclType
     ;
 
@@ -88,23 +90,19 @@ typedParam
     : ID (':' typeRef)? ('=' expr)?
     ;
 
-typeRef
-    : '[' typeRef ']'                                         # TypeRefList
-    | typeRefAtom '&' typeRefAtom ('&' typeRefAtom)*           # TypeRefProduct
-    | typeRefAtom '|' typeRefAtom ('|' typeRefAtom)*           # TypeRefUnion
-    | typeRefAtom                                               # TypeRefSimple
-    ;
+typeRef : productType ('|' productType)* ;
+productType : typeRefAtom ('&' typeRefAtom)* ;
+typeRefAtom : '*'* (ID | '[' typeRef ']' | '(' typeRef ')') '?'? ;
 
-typeRefAtom
-    : '*'? ID '?'?
-    ;
+binding : ID | productBinding ;
+productBinding : '(' binding ('&' binding)+ ')' ;
 
 command
     : statement
     ;
 
 statement
-    : ('let' | 'var') ID (':' typeRef)? '=' expr ';'?          # StatementLet
+    : ('let' | 'var') (ID | productBinding) (':' typeRef)? '=' expr ';'?          # StatementLet
     | assignment ';'?                                            # StatementAssignment
     | expr ';'?                                                  # StatementExpr
     | 'if' '(' expr ')' block ('else' block)? ';'?              # StatementIf
@@ -113,7 +111,7 @@ statement
     | 'while' expr block ';'?                                    # StatementWhileNoParens
     | 'for' ID 'in' expr '..' expr block ';'?                   # StatementForRange
     | 'for' ID 'in' expr '..=' expr block ';'?                  # StatementForRangeInclusive
-    | 'for' ID 'in' expr block ';'?                             # StatementForList
+    | 'for' (ID | productBinding) 'in' expr block ';'?                             # StatementForList
     | 'return' ({sameLine(-1, 1)}? expr | {bareReturn()}?) ';'?  # StatementReturn
     | 'break' ';'?                                               # StatementBreak
     | 'continue' ';'?                                            # StatementContinue
@@ -143,7 +141,9 @@ expr
     | left=expr op=('<'|'<='|'>'|'>='|'=='|'!=') right=expr     # ExprBinary
     | left=expr 'and' right=expr                                 # ExprAnd
     | left=expr 'or' right=expr                                  # ExprOr
-    | left=expr '&' right=expr                                   # ExprProduct
+    | left=expr amp='&' right=expr
+        {if (!($ctx.getParent() instanceof ExprParenContext))
+            notifyErrorListeners($amp, UNGROUPED_PRODUCT, null);} # ExprProduct
     | 'if' expr block 'else' block                               # ExprIfElse
     | 'match' expr '{' matchArm (',' matchArm)* ','? '}'         # ExprMatchSubject
     | 'match' '{' matchArm (',' matchArm)* ','? '}'              # ExprMatchSubjectless

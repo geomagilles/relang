@@ -41,7 +41,7 @@ import java.util.function.Consumer;
  * No native handle or deployment path is persisted.
  */
 public final class WorkflowRunner implements AutoCloseable {
-    private static final int SNAPSHOT_FORMAT = 4;
+    static final int SNAPSHOT_FORMAT = 5;
     private static final String DEFAULT_BINDINGS = "echo(T):T@1;fail(String):Failure@1;external(String,T):T@1";
 
     /** The caller supplies the complete canonical signature and version manifest for its handlers. */

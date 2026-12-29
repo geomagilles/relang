@@ -9,6 +9,8 @@ import com.relang.proto.ResumableStateProtos.ResumableStateProto;
 import com.relang.proto.StepProtos.StepState;
 import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.util.List;
@@ -26,7 +28,7 @@ class EngineReplayTest {
 
     @Test
     void bothBackendsUseOneClockUntilTheNextEvent() throws IOException {
-        var code = "let saved = now(); await timer(1ms); self.createdAt & saved & now() & now();";
+        var code = "let saved = now(); await timer(1ms); (self.createdAt & saved & now() & now());";
         var script = Source.create("relang", code);
         var compiled = StepProgram.load(StepProgram.compile(code.replace("timer(1ms)", "dispatch(\"tick\", 1)")));
         var managed = applied(ManagedTransition.apply(script, "v1", null, START)).state();
@@ -40,15 +42,20 @@ class EngineReplayTest {
         assertEquals(first, ManagedTransition.apply(script, "v1", ResumableStateProto.parseFrom(managed.toByteArray()), resume));
         assertEquals(second, StepProtocol.step(compiled, StepState.parseFrom(step.toByteArray()), answer));
         assertEquals(first.state().getTerminalResult(), second.state().getResult());
-        var values = second.state().getResult().getProductValue().getComponentsList();
-        assertEquals(List.of(100L, 100L, 777L, 777L), values.stream().map(v -> v.getTimestampMillis()).toList());
+        var values = second.state().getResult().getProductValue();
+        var triple = values.getComponents(0).getProductValue();
+        var pair = triple.getComponents(0).getProductValue();
+        assertEquals(100L, pair.getComponents(0).getTimestampMillis());
+        assertEquals(100L, pair.getComponents(1).getTimestampMillis());
+        assertEquals(777L, triple.getComponents(1).getTimestampMillis());
+        assertEquals(777L, values.getComponents(1).getTimestampMillis());
         assertEquals(1, managed.getHeader().getStateVersion());
         assertTrue(step.hasCheckpoint());
     }
 
     @Test
     void delayedTimerUsesItsObservationForTheValueAndEmissionForTheContinuation() {
-        var script = Source.create("relang", "let fired = await timer(1s); fired & now();");
+        var script = Source.create("relang", "let fired = await timer(1s); (fired & now());");
         var waiting = applied(ManagedTransition.apply(script, "v1", null, START));
         var id = waiting.state().getAwaitedHandleId();
         assertEquals(List.of(new RegisterTimer(id, 1100)), waiting.commands());
@@ -143,6 +150,75 @@ class EngineReplayTest {
         var done = applied(ManagedTransition.apply(script, "v1", next.state(), late));
         assertEquals(2100, done.state().getTerminalResult().getTimestampMillis());
         assertEquals(next, ManagedTransition.apply(script, "v1", waiting.state(), winner));
+    }
+
+    @Test
+    void refusesMalformedProductArityAndUnsupportedWorkerFormats() {
+        var script = Source.create("relang", "let p = (1 & 2); await timer(1ms); p;");
+        var waiting = applied(ManagedTransition.apply(script, "v1", null, START)).state();
+        assertEquals(4, waiting.getHeader().getSnapshotVersion());
+        var json = ResumableState.fromProto(waiting).toJson();
+        for (int version : List.of(3, 5)) {
+            var changed = waiting.toBuilder().setHeader(waiting.getHeader().toBuilder().setSnapshotVersion(version));
+            changed.clearChecksum();
+            changed.setChecksum(SnapshotCodec.checksum(changed.build()));
+            assertThrows(SnapshotException.class, () -> ResumableState.fromProto(changed.build()).validate());
+            var invalid = json.replace("\"snapshotVersion\":4", "\"snapshotVersion\":" + version);
+            assertThrows(SnapshotException.class, () -> ResumableState.fromJson(invalid));
+        }
+        var product = com.google.gson.JsonParser.parseString("{\"__type\":\"product\",\"value\":[1,2,3]}");
+        assertThrows(IllegalArgumentException.class, () -> StateValueCodec.fromJson(product, null));
+    }
+
+    @Test
+    void threeTimersProjectAndResolveInCreationOrderAcrossBothCodecs() throws IOException {
+        var script = Source.create("relang", """
+                let all = timer(1ms) and (timer(2ms) and timer(3ms));
+                let (ha & hb & hc) = all.awaitables();
+                let (a & b & c) = (await all)!;
+                (a & b & c & ha.data() & hb.data() & hc.data())
+                """);
+        var waiting = applied(ManagedTransition.apply(script, "v1", null, START));
+        var ids = waiting.commands().stream().map(Command::operationId).toList();
+        assertEquals(3, ids.size());
+        var state = waiting.state();
+        var group = state.getAwaitablesOrThrow(state.getAwaitedHandleId()).getOperation();
+        assertEquals(ids, group.getChildrenList());
+        for (int i : List.of(2, 0, 1)) {
+            var roundTrip = ResumableState.fromJson(ResumableState.fromProto(state).toJson());
+            var saved = ResumableStateProto.parseFrom(roundTrip.toProto().toByteArray());
+            var event = new Envelope("job", "tick" + i, 110, new TimerFired(ids.get(i), 101 + i));
+            var result = applied(ManagedTransition.apply(script, "v1", saved, event));
+            assertTrue(result.commands().isEmpty());
+            state = result.state();
+        }
+        var times = List.of(new ReLangTimestamp(101), new ReLangTimestamp(102), new ReLangTimestamp(103));
+        var expected = ReLangProduct.fold(java.util.stream.Stream.concat(times.stream(), times.stream()).toList());
+        assertEquals(expected, StateValueCodec.fromProto(state.getTerminalResult(), null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "pair()", "if true { timer(2ms) and timer(3ms) } else { timer(4ms) and timer(5ms) }"
+    })
+    void aHiddenJoinRemainsOneRightOperand(String operand) {
+        var script = Source.create("relang", """
+                fn pair() = timer(2ms) and timer(3ms);
+                let joined = timer(1ms) and %s;
+                let (a & (b & c)) = (await joined)!;
+                (a & (b & c))
+                """.formatted(operand));
+        var waiting = applied(ManagedTransition.apply(script, "v1", null, START));
+        var state = waiting.state();
+        for (int i = 0; i < 3; i++) {
+            var id = waiting.commands().get(i).operationId();
+            var event = new Envelope("job", "tick" + i, 110, new TimerFired(id, 101 + i));
+            state = applied(ManagedTransition.apply(script, "v1", state, event)).state();
+        }
+        var pair = state.getTerminalResult().getProductValue();
+        assertEquals(101, pair.getComponents(0).getTimestampMillis());
+        assertEquals(102, pair.getComponents(1).getProductValue().getComponents(0).getTimestampMillis());
+        assertEquals(103, pair.getComponents(1).getProductValue().getComponents(1).getTimestampMillis());
     }
 
     @Test

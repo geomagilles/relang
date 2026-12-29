@@ -267,15 +267,23 @@ public class AwaitableTable implements Serializable {
         return false;
     }
 
-    @TruffleBoundary
     public AwaitableHandle combine(boolean all, AwaitableHandle left, AwaitableHandle right) {
+        return combine(all, left, right, true, true);
+    }
+
+    @TruffleBoundary
+    public AwaitableHandle combine(boolean all, AwaitableHandle left, AwaitableHandle right,
+                                   boolean flattenLeft, boolean flattenRight) {
         // A step host reports only action results, so nothing would resume a wait on the group.
         if (nextOperation >= 0) throw new UnsupportedOperationException("Combining awaitables requires a durable worker");
         var kind = all ? AND : OR;
         var ids = new ArrayList<String>();
-        for (var child : List.of(left, right)) {
+        // Preserve a hidden composite as one direct child, including its grouped result.
+        for (int i = 0; i < 2; i++) {
+            var child = i == 0 ? left : right;
+            boolean flatten = i == 0 ? flattenLeft : flattenRight;
             if (get(child.getId()) != child) throw new IllegalArgumentException("Foreign handle");
-            if (child.operation().kind() == kind) ids.addAll(child.operation().children());
+            if (flatten && child.operation().kind() == kind) ids.addAll(child.operation().children());
             else ids.add(child.getId());
         }
         var handle = create(new Operation(kind, "", null, 0, 0, ids));
@@ -330,7 +338,7 @@ public class AwaitableTable implements Serializable {
             composite.fail(ReLangFailure.aggregate("AndFailed", executionId(), composite.getId(), now()));
             cancelPendingChildren(composite);
         } else if (children.stream().allMatch(AwaitableHandle::isResolved)) {
-            composite.resolve(new ReLangProduct(children.stream().map(AwaitableHandle::getResult).toArray()));
+            composite.resolve(ReLangProduct.fold(children.stream().map(AwaitableHandle::getResult).toList()));
         }
     }
 

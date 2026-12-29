@@ -46,6 +46,14 @@ sleep 1
 
 Run `"$bin"` without a file for the REPL. See the [CLI reference](../relang-docs/topics/reference-cli.md).
 
+### Type aliases
+
+The checker expands aliases before comparing types. Each type expression
+can expand to 4,096 nodes and 128 levels. Repeated occurrences count
+separately before union normalization. Up to 128 alias declarations may
+be resolving at once. Exceeding these implementation limits reports
+`RL2020` during checking, including in the language server.
+
 ### Module arguments
 
 Pass a positional JSON array to `--args`. For [the orders module](../examples/orders.relang),
@@ -57,7 +65,7 @@ named records and values that need a type tag.
 | ReLang value | JSON argument | Encoding |
 | --- | --- | --- |
 | Named record | `{"$type":"Box","field":3}` | Record name and declared fields |
-| Product | `{"$type":"$product","value":[1,"two"]}` | Array of components in order |
+| Product | `{"$type":"$product","value":[1,"two"]}` | Exactly two ordered components. Nest another tagged pair for a product component. |
 | Unit | `{"$type":"$unit"}` | No value field |
 | Duration | `{"$type":"$duration","value":1500}` | Integer milliseconds |
 | Timestamp | `{"$type":"$timestamp","value":1700000000000}` | Integer milliseconds since the Unix epoch |
@@ -245,7 +253,7 @@ The artifact includes the selected function, qualified declarations and exact
 source texts with relative paths. Rebuilding with a changed dependency invalidates
 the checkpoint before dispatch. Restore with the original artifact.
 
-`ReLang-step/7` stores the compiler's language identity after the format tag.
+`ReLang-step/8` stores the compiler's language identity after the format tag.
 A different runtime identity rejects the module before reading any instructions.
 For a matching module, supply
 positional `LocalValue` arguments in `StepRequest.arguments` (field 6) on start only.
@@ -258,7 +266,12 @@ For a script, compile once with `StepProgram.compile(source)` and save the retur
 both use RLS2 frames for [StepRequest](src/main/proto/step.proto) and `StepResponse`. Send the profile and control projection with each request.
 Java also accepts the generated messages directly.
 
-Keep `StepState` separate from [version 3 worker snapshots](#durable-execution). A step resumes
+Both step and worker values represent each `A & B` as exactly two children.
+Encode `(a & b & c)` as `((a & b) & c)`. The reference runner uses
+`ReLang-runner/6` and `snapshotFormat` 5. ABI 2 and RLS2 framing are unchanged.
+See [ordered products](../development/decisions/012-ordered-products.md).
+
+Keep `StepState` separate from [version 4 worker snapshots](#durable-execution). A step resumes
 against the original module digest. The worker checks the source, compiler build, backend and host
 bindings. The two formats cannot be exchanged. Use the worker for `timer`, `request`, signal
 reception and `and` or `or` on awaitables. The step compiler rejects those operations.
@@ -308,7 +321,7 @@ use an ahead-of-time build of the interpreter without a runtime guest compiler.
 
 ### Durable execution
 
-The [version 3 worker snapshot](../development/decisions/006-execution-lifecycle.md) supports
+The [version 4 worker snapshot](../development/decisions/012-ordered-products.md) supports
 JSON and [Protobuf](src/main/proto/resumable_state.proto). Both carry the same header,
 continuation, typed values, operation history, signals and terminal result. Use the same
 source, compiler build and host binding version across restarts. The worker's

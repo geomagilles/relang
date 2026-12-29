@@ -63,7 +63,7 @@ public class NativeInterpreterTest {
     @Test
     void reopensManagedJournalWithNestedCommandValues(@TempDir Path temp) throws Exception {
         var program = temp.resolve("nested.re");
-        Files.writeString(program, "await request(\"echo\", [1, 2] & 3, 1, 3600s);");
+        Files.writeString(program, "await request(\"echo\", ([1, 2] & 3), 1, 3600s);");
         var state = temp.resolve("nested.pb");
         var first = runRelang(program, "--state-format", "protobuf", "--state-out", state.toString());
         assertEquals(EX_TEMPFAIL, first.exitCode(), first.stderr());

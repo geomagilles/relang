@@ -92,7 +92,7 @@ final class CheckIdentity {
             refuse(host, CODE, "altered committed response");
             Files.write(record, original);
 
-            for (var format : new int[]{0, pin.snapshotFormat() + 1}) {
+            for (var format : new int[]{0, pin.snapshotFormat() - 1, pin.snapshotFormat() + 1}) {
                 invalidRecord(host, new WorkflowRunner.Identity(format, pin.semantics(), pin.bindings(), pin.codeVersion()),
                         saved.response(), FORMAT, "snapshot format " + format);
             }

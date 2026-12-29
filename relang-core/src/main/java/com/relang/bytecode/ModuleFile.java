@@ -40,7 +40,7 @@ import java.util.TreeMap;
 /** Trusted compiler output. Truffle serializes instructions, ReLang serializes constants and resume layouts. */
 record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract entry, Map<String, String> sources,
                   NumericRequirements requirements) {
-    private static final String VERSION = "ReLang-step/7/truffle-25.6.5.1";
+    private static final String VERSION = "ReLang-step/8/truffle-25.6.5.1";
 
     record BindingType(ReLangType type, Map<String, UserTypeInfo> declarations) {}
 
@@ -52,18 +52,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
         var bytes = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(bytes)) {
             writeType(out, type);
-            out.writeInt(records.size());
-            for (var record : records.values()) {
-                out.writeUTF(record.name());
-                out.writeUTF(record.kind().name());
-                out.writeUTF(record.sealedParent() == null ? "" : record.sealedParent());
-                var fields = new TreeMap<>(record.fields());
-                out.writeInt(fields.size());
-                for (var field : fields.entrySet()) {
-                    out.writeUTF(field.getKey());
-                    writeType(out, field.getValue());
-                }
-            }
+            writeDeclarations(out, records);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -73,19 +62,38 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
     static BindingType decodeBindingType(String value) {
         try (var in = reader(Base64.getDecoder().decode(value))) {
             var type = readType(in);
-            var declarations = new HashMap<String, UserTypeInfo>();
-            for (int i = readCount(in); i > 0; i--) {
-                var name = in.readUTF();
-                var kind = DeclarationKind.valueOf(in.readUTF());
-                var parent = in.readUTF();
-                var fields = new HashMap<String, ReLangType>();
-                for (int j = readCount(in); j > 0; j--) fields.put(in.readUTF(), readType(in));
-                declarations.put(name, new UserTypeInfo(name, kind, parent, Map.copyOf(fields), null));
-            }
-            return new BindingType(type, Map.copyOf(declarations));
+            return new BindingType(type, readDeclarations(in));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private static void writeDeclarations(DataOutput out, Map<String, UserTypeInfo> records) throws IOException {
+        out.writeInt(records.size());
+        for (var record : records.values()) {
+            out.writeUTF(record.name());
+            out.writeUTF(record.kind().name());
+            out.writeUTF(record.sealedParent() == null ? "" : record.sealedParent());
+            var fields = new TreeMap<>(record.fields());
+            out.writeInt(fields.size());
+            for (var field : fields.entrySet()) {
+                out.writeUTF(field.getKey());
+                writeType(out, field.getValue());
+            }
+        }
+    }
+
+    private static Map<String, UserTypeInfo> readDeclarations(DataInput in) throws IOException {
+        var declarations = new HashMap<String, UserTypeInfo>();
+        for (int i = readCount(in); i > 0; i--) {
+            var name = in.readUTF();
+            var kind = DeclarationKind.valueOf(in.readUTF());
+            var parent = in.readUTF();
+            var fields = new HashMap<String, ReLangType>();
+            for (int j = readCount(in); j > 0; j--) fields.put(in.readUTF(), readType(in));
+            declarations.put(name, new UserTypeInfo(name, kind, parent, Map.copyOf(fields), null));
+        }
+        return Map.copyOf(declarations);
     }
 
     private static void collectRecords(ReLangType type, Map<String, UserTypeInfo> all,
@@ -103,6 +111,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                     }
                 }
             }
+            case ReLangType.UnknownType(var candidates) -> candidates.forEach(t -> collectRecords(t, all, records));
             case ReLangType.OptionalType optional -> collectRecords(optional.inner(), all, records);
             case ReLangType.AwaitableType awaitable -> collectRecords(awaitable.inner(), all, records);
             case ReLangType.ListType list -> collectRecords(list.element(), all, records);
@@ -145,21 +154,24 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                 out.writeInt(body.size());
                 body.writeTo(out);
             }
+            var savedDeclarations = new TreeMap<String, UserTypeInfo>();
             out.writeInt(program.points().size());
             for (var entry : new TreeMap<>(program.points()).entrySet()) {
                 var point = entry.getValue();
                 out.writeInt(entry.getKey());
                 out.writeUTF(point.function());
                 out.writeUTF(point.callee() == null ? "" : point.callee());
-                out.writeBoolean(false); // Reserved manual-stop bit in ReLang-step/7.
+                out.writeBoolean(false); // Reserved manual-stop bit in ReLang-step/8.
                 writeLocation(out, point.site().location());
                 out.writeInt(point.site().saved().size());
                 for (var slot : point.site().saved()) {
                     out.writeInt(slot.index());
                     out.writeUTF(slot.name() == null ? "" : slot.name());
                     writeType(out, slot.type());
+                    collectRecords(slot.type(), program.declarations(), savedDeclarations);
                 }
             }
+            writeDeclarations(out, savedDeclarations);
             out.writeInt(requirements.literals().size());
             for (var literal : requirements.literals()) {
                 out.writeUTF(literal.file());
@@ -236,6 +248,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             if (id <= 0 || !roots.containsKey(fn) || (!callee.isEmpty() && !roots.containsKey(callee))
                     || points.put(id, point) != null) throw new IOException("Invalid resume point");
         }
+        var savedDeclarations = readDeclarations(in);
         var literals = new ArrayList<NumericRequirements.Literal>();
         for (int i = readCount(in); i > 0; i--) {
             var file = in.readUTF();
@@ -251,7 +264,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             var id = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
             var sources = new TreeMap<String, String>();
             files.forEach((name, file) -> sources.put(name, file.getCharacters().toString()));
-            return new ModuleFile(id, new BytecodeCompiler.Program(Map.copyOf(roots), Map.copyOf(points)), contract,
+            return new ModuleFile(id, new BytecodeCompiler.Program(Map.copyOf(roots), Map.copyOf(points), savedDeclarations), contract,
                     Map.copyOf(sources), new NumericRequirements(literals));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
@@ -267,6 +280,10 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                 out.writeUTF(op.kind().name());
                 out.writeBoolean(op.location() != null);
                 if (op.location() != null) writeLocation(out, op.location());
+                if (op.kind() == BinaryKind.AND || op.kind() == BinaryKind.OR) {
+                    out.writeBoolean(op.flattenLeft());
+                    out.writeBoolean(op.flattenRight());
+                }
             }
             case SourceSection section -> { out.writeByte(5); writeLocation(out, section); }
             case RecordShape shape -> {
@@ -288,7 +305,13 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             case 1 -> in.readInt();
             case 2 -> throw new IOException("Manual suspension constant is reserved");
             case 3 -> Operator.valueOf(in.readUTF());
-            case 4 -> new BinaryOperator(BinaryKind.valueOf(in.readUTF()), in.readBoolean() ? readLocation(in, files) : null);
+            case 4 -> {
+                var kind = BinaryKind.valueOf(in.readUTF());
+                var location = in.readBoolean() ? readLocation(in, files) : null;
+                yield kind == BinaryKind.AND || kind == BinaryKind.OR
+                        ? new BinaryOperator(kind, location, in.readBoolean(), in.readBoolean())
+                        : new BinaryOperator(kind, location);
+            }
             case 5 -> readLocation(in, files);
             case 6 -> {
                 var name = in.readUTF();
@@ -358,8 +381,12 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             case "Optional" -> new ReLangType.OptionalType(readType(in));
             case "Awaitable" -> new ReLangType.AwaitableType(readType(in));
             case "List" -> new ReLangType.ListType(readType(in));
-            case "Product" -> new ReLangType.ProductType(readTypes(in));
-            case "Union" -> new ReLangType.UnionType(readTypes(in));
+            case "Product" -> {
+                var parts = readTypes(in);
+                if (parts.size() != 2) throw new IOException("Expected two product component types");
+                yield new ReLangType.ProductType(parts);
+            }
+            case "Union" -> ReLangType.union(readTypes(in));
             default -> throw new IOException("Invalid saved slot type");
         };
     }

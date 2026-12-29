@@ -46,6 +46,19 @@ JSON strings and booleans supply strings and booleans. Use `null` for `none`, an
 array for a list and a tagged object for a record. You can omit trailing arguments
 with defaults. An explicit `null` supplies a value.
 
+For a [product](reference-language-syntax.md#products-and-unions), pass a
+`$product` object with exactly two components. Nest the tag to preserve
+grouping. Here the second component is a price and quantity pair.
+
+```relang
+// Module: orders.total [{"$type":"$product","value":["tea",{"$type":"$product","value":[7,2]}]}]
+fn total(line: String & (Int & Int)): Int {
+    let (label & (price & quantity)) = line;
+    price * quantity
+}
+// Result: 14
+```
+
 In a single file without imports or re-exports, use the record name as the tag,
 for example `{"$type":"Item","price":3}`. In a linked program, qualify the tag
 with the module that declares the record. This also applies to records in the

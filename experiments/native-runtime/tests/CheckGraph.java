@@ -81,7 +81,7 @@ public class CheckGraph {
                 await h;
                 return h;
             }
-            prepare() & await dispatch("read", 1);
+            (prepare() & await dispatch("read", 1));
             42;
             """, new long[]{41, 1}, new int[]{1, 2}, 42);
         // Aliases must share a resolution, even through a second checkpoint.

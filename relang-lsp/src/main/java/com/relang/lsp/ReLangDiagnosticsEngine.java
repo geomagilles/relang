@@ -154,7 +154,8 @@ final class ReLangDiagnosticsEngine {
         for (var entry : checked.types().entrySet()) {
             var binding = entry.getKey();
             var name = switch (binding) {
-                case ReLangParser.StatementLetContext local -> local.ID().getSymbol();
+                case ReLangParser.StatementLetContext local when local.ID() != null -> local.ID().getSymbol();
+                case ReLangParser.BindingContext component when component.ID() != null -> component.ID().getSymbol();
                 case ReLangParser.ConstantContext constant -> constant.ID().getSymbol();
                 case ReLangParser.ExprFieldAccessContext field when checked.executionFields().contains(field) ->
                         field.ID().getSymbol();
@@ -168,6 +169,13 @@ final class ReLangDiagnosticsEngine {
             var contents = new JsonObject();
             contents.addProperty("kind", "plaintext");
             var prefix = switch (binding) {
+                case ReLangParser.BindingContext component -> {
+                    var owner = component.getParent();
+                    while (owner instanceof ReLangParser.ProductBindingContext || owner instanceof ReLangParser.BindingContext) {
+                        owner = owner.getParent();
+                    }
+                    yield owner.getStart().getText() + " ";
+                }
                 case ReLangParser.ConstantContext ignored -> "const ";
                 case ReLangParser.ExprFieldAccessContext ignored -> "self.";
                 default -> binding.start.getText() + " ";

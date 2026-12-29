@@ -177,7 +177,7 @@ class DurableContinuationTest {
                 let skip = true or (effect(99) == await request("quote", 1, 1, 1h));
                 let action = "quote";
                 let message = "a=${effect(1)},b=${await request(action, 1, 1, 1h)},c=${effect(2) + await request(action, 1, 1, 1h)}";
-                let product = effect(3) & await request("quote", 1, 1, 1h);
+                let product = (effect(3) & await request("quote", 1, 1, 1h));
                 match {
                     message == "a=1,b=7,c=10" and product == (3 & 9) -> effect(42),
                     _ -> effect(99)

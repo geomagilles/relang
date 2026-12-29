@@ -156,6 +156,18 @@ class LspCodeActionMapperTest {
     }
 
     @Test
+    void changingOneComponentPreventsMakingTheWholeProductImmutable() {
+        var source = "var (a & b) = (1 & 2); a = 1; a + b";
+        var document = new Document(URI, source, new JsonPrimitive(1));
+        var diagnostics = document.diagnostics();
+        assertEquals(1, diagnostics.size());
+        var warning = diagnostics.get(0).getAsJsonObject();
+        assertEquals("RL2027", warning.get("code").getAsString());
+        assertEquals(source.indexOf('b'), warning.getAsJsonObject("range").getAsJsonObject("start").get("character").getAsInt());
+        assertTrue(LspCodeActionMapper.toCodeActions(document, request(warning)).isEmpty());
+    }
+
+    @Test
     void unrelatedErrorsPreventBothBindingCorrections() {
         for (var source : List.of("let x = 0; x = 1; x = 2; missing", "var x = 1; missing",
                 "let x = 1; let y = 2; x = 2; y = 3")) {

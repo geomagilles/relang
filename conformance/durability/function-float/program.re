@@ -4,6 +4,6 @@ fn delayed(n: Int): Float {
 }
 
 fn divide(numerator: Float, denominator: Float): Float & Float & Float =
-    numerator & denominator & (numerator / denominator);
+    (numerator & denominator & (numerator / denominator));
 
 divide(7.0, denominator: delayed(2));

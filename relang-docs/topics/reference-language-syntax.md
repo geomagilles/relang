@@ -298,8 +298,8 @@ allowed. A single underscore can separate two digits. Whitespace, a decimal
 point, an exponent or a misplaced underscore makes the text invalid.
 
 ```relang
-Int.parse("-00_42") & Int.parse("1__0") & Int.parse(" 42")
-// Result: (-42 & none & none)
+(Int.parse("-00_42") & Int.parse("1__0") & Int.parse(" 42"))
+// Result: ((-42 & none) & none)
 ```
 
 A safe operator accepts optional operands and returns an optional result.
@@ -418,12 +418,88 @@ can still reject `n as Float` when the reply reaches `n` through a binding,
 parameter or function result. Multiplication by `1.0` also requires a
 `Float` operand. Ask the provider for a `Float` if you need that result type.
 
+## Products and unions
+
+A product holds both components in order. Write `Int & Int` in a type and
+`(2 & 2)` in an expression. The two positions remain distinct even when
+their values are equal. A type alias gives an existing type another name.
+An alias cannot refer to itself, even through other aliases.
+
+```relang
+type Pair = Int & Int
+fn sum(pair: Pair): Int {
+    let (a & b) = pair;
+    a + b
+}
+sum((2 & 2))
+// Result: 4
+```
+
+The inner parentheses construct one argument. To pass two arguments,
+use a comma. A longer product groups from the left, so `(1 & 2 & 3)`
+means `((1 & 2) & 3)`. The shape of a binding must match the value.
+
+```relang
+let (first & (second & third)) = (1 & (2 & 3));
+(first & second & third)
+// Result: ((1 & 2) & 3)
+```
+
+```relang
+let ((first & second) & third) = (1 & (2 & 3));
+third
+// Error: RL2001
+```
+
+A loop can split each element into fresh immutable names.
+
+```relang
+var total = 0;
+for (price & quantity) in [(7 & 2), (3 & 1)] {
+    total = total + price * quantity;
+}
+total
+// Result: 17
+```
+
+A union holds one alternative. Type `&` binds more tightly than `|`, so
+`String & Int | None` means a pair or absence. Write `String & (Int | None)`
+to make only the second component optional. Repeated alternatives collapse
+after alias expansion, regardless of order. `Int | Float` keeps both numeric
+types distinct.
+
+```relang
+type Count = Int
+type Reading = Count | Float | Int
+let value: Reading = 2.5;
+value
+// Result: 2.5
+```
+
+See [state formats](reference-state-format.md) for a product whose final
+component waits for a reply.
+
 ## Optional values
 
-Use `Int?` where a value can be absent. Assigning `none` to a required
-`Int` produces `RL2001` before execution. Check defaults, record fields,
-list elements, arguments and return values when upgrading. Handle absence
-in a separate match arm.
+The only value of `None` is `none`. The type `Unit` has the distinct value
+`unit`. Every module reserves the type name `None`, including for import
+aliases. Declaring `type None = Int` produces `RL2020`.
+
+`Int?` means `Int | None`. Repeating optionality in `(Int?)?` still yields
+`Int?`, and `None?` reduces to `None`. A handle prefix binds more tightly
+than the optional marker. Write `*Int?` for an optional handle and
+`*(Int?)` for a handle whose result can be absent.
+
+A required `Int` rejects `none` before execution, including through an alias.
+
+```relang
+type Count = Int
+let count: Count = none;
+count
+// Error: RL2001
+```
+
+Handle absence in a separate match arm.
 
 ```relang
 let count: Int? = none;
@@ -446,7 +522,7 @@ fn next(cursor: Cursor): Int =
     if cursor.started { cursor.index + 1 } else { 0 };
 let fresh = Cursor { index: 0, started: false };
 let firstDone = Cursor { index: 0, started: true };
-next(fresh) & next(firstDone)
+(next(fresh) & next(firstDone))
 // Result: (0 & 1)
 ```
 
@@ -565,8 +641,8 @@ values.any { n -> n > 2 } and values.all { it > 0 }
 
 Use `+`, `-`, `*`, `/` and `%` for arithmetic, and `==`, `!=`, `<`, `<=`, `>`
 and `>=` for comparisons. Boolean expressions use `not`, `and` and `or`.
-The product operator `&` combines values. Parenthesize mixed expressions to
-make the intended grouping explicit.
+Use parentheses to construct a [product](#products-and-unions), for example
+`(price & count)`. A bare `price & count` is invalid as a value expression.
 
 Use `if` and `else` to select a branch. Loops support `while`, `for`,
 `break` and `continue`. A range excludes the upper bound with `..` and includes it with `..=`.

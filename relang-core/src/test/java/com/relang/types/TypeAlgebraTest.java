@@ -1,0 +1,231 @@
+package com.relang.types;
+
+import com.oracle.truffle.api.source.Source;
+import com.relang.parser.CheckedSource;
+import com.relang.parser.ReLangParser;
+import com.relang.parser.ReLangSyntaxException;
+import com.relang.parser.ReLangTypeCheckException;
+import com.relang.parser.ReLangTypeChecker;
+import com.relang.parser.TypeError;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class TypeAlgebraTest {
+    private static CheckedSource check(String text) {
+        return ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", text, "algebra.re").build());
+    }
+
+    private static TypeError rejects(String code, String text) {
+        var error = assertThrows(ReLangTypeCheckException.class, () -> check(text), text).getErrors().getFirst();
+        assertEquals(code, error.code(), text);
+        return error;
+    }
+
+    @Test
+    void aliasesResolveForwardAndReportCyclesEvenWhenUnused() {
+        check("type Pair = A & A type A = B type B = Int let (a & b): Pair = (2 & 2); a + b");
+        for (var code : List.of("type A = A", "type A = B type B = [A]", "type A = (Int & A)?",
+                "type A = B | String type B = *(A?)", "type A = Int type A = Bool")) {
+            rejects("RL2020", code);
+        }
+        for (var text : List.of("type None { x: Int }", "type None = String", "sealed None",
+                "signal None {}", "sealed S type None: S {}")) {
+            var error = rejects("RL2020", text);
+            assertEquals("None", error.sourceSnippet());
+            assertEquals(text.indexOf("None"), error.column());
+        }
+    }
+
+    @Test
+    void normalizeSetsWithoutChangingProductShapeOrNumericAlternatives() {
+        var source = check("""
+                type A = None? type I = Int | Int type Pair = I & I
+                type Choice = ((I | Float) | Int) | None
+                fn a(x: A) = x
+                fn b(x: (I?)?) = x
+                fn c(x: Int | None) = x
+                fn d(x: Pair | Bool) = x
+                fn e(x: Bool | Int & Int) = x
+                fn f(x: Choice) = x
+                fn g(x: (Float | Int)?) = x
+                fn h(x: *I?) = x
+                fn i(x: *(I?)) = x
+                fn j(x: (Int & Int) & Int) = x
+                fn k(x: Int & Int & Int) = x
+                fn l(x: Int & (Int & Int)) = x
+                """).functions();
+        assertEquals("None", source.get("a").returnType().displayName());
+        assertEquals("Int?", source.get("b").returnType().displayName());
+        assertEquals(source.get("b").returnType(), source.get("c").returnType());
+        assertEquals(source.get("d").returnType(), source.get("e").returnType());
+        assertEquals(source.get("f").returnType(), source.get("g").returnType());
+        assertEquals("Float | Int | None", source.get("g").returnType().displayName());
+        assertEquals("Awaitable<Int>?", source.get("h").returnType().displayName());
+        assertEquals("Awaitable<Int?>", source.get("i").returnType().displayName());
+        assertEquals(source.get("j").returnType(), source.get("k").returnType());
+        assertNotEquals(source.get("j").returnType(), source.get("l").returnType());
+        assertThrows(ReLangSyntaxException.class, () -> check("fn f(x: Int??) = x"));
+    }
+
+    @Test
+    void productGroupingAndBindingShapeAreChecked() {
+        check("let (a & b & c) = (1 & true & 3); if b { (a + c) as Float }");
+        check("let ((a & b) & (c & d)) = ((1 & 2) & (3 & 4)); a + b + c + d");
+        check("for (a & (b & c)) in [(1 & (2 & 3))] { (a + b + c) as Float }");
+        check("var (a & b) = (1 & true); a = 2; b = false");
+        for (var code : List.of("let (a & b) = 1", "let (a & b & c) = (1 & (2 & 3))",
+                "let (a & (b & c)) = (1 & 2 & 3)", "for (a & b) in [1] { a }",
+                "let v: Int & (Int & Int) = (1 & 2 & 3)", "let v: Int & String = (\"s\" & 1)")) {
+            rejects("RL2001", code);
+        }
+        rejects("RL2020", "let (a & a) = (1 & 2)");
+        rejects("RL2018", "for (a & b) in [(1 & 2)] { a }; b");
+        for (var code : List.of("let p = 2 & 3", "fn pair(x: Int & Int) = x; pair(1 & 2)")) {
+            var error = assertThrows(ReLangSyntaxException.class, () -> check(code)).getErrors().getFirst();
+            assertEquals("RL1002", error.code());
+            assertEquals("&", error.sourceSnippet());
+        }
+    }
+
+    @Test
+    void aliasesRetainRequiredSlotsAndPropagateOnlyFailuresOfFallibleResults() {
+        var prefix = "type I = Int type A = I type Box { n: A } ";
+        for (var text : List.of("let n: A = none", "var n: A = 1; n = none",
+                "fn f(n: A) = n; f(none)", "Box { n: none }", "fn f(): A = none",
+                "let x: A & (A & A) = (1 & (none & 3))", "let x: [A | Float] = [none]")) {
+            assertEquals("none", rejects("RL2001", prefix + text).sourceSnippet());
+        }
+        var checked = check(prefix + "fn f(x: A? | Failure) = x!; fn g(x: A | None) = x!; none!");
+        assertEquals(1, checked.propagatesFailure().size());
+        assertEquals("Int?", checked.typeOf(checked.propagatesFailure().iterator().next()).displayName());
+    }
+
+    @Test
+    void joinExpansionIsRecordedOnlyForKnownChildren() {
+        var checked = check("""
+                fn pair() = timer(1ms) and timer(2ms)
+                let direct = timer(1ms) and timer(2ms)
+                var changed = direct
+                changed = pair()
+                let a = timer(0ms) and direct
+                let b = timer(0ms) and changed
+                let c = timer(0ms) and pair()
+                """);
+        var joins = checked.tree().command().stream().map(command -> command.statement())
+                .filter(ReLangParser.StatementLetContext.class::isInstance)
+                .map(ReLangParser.StatementLetContext.class::cast)
+                .filter(statement -> statement.expr() instanceof ReLangParser.ExprAndContext)
+                .map(statement -> (ReLangParser.ExprAndContext) statement.expr()).toList();
+        assertTrue(checked.flattenJoin(joins.get(1).right, "and"));
+        assertFalse(checked.flattenJoin(joins.get(1).right, "or"));
+        assertFalse(checked.flattenJoin(joins.get(2).right, "and"));
+        assertFalse(checked.flattenJoin(joins.get(3).right, "and"));
+        assertEquals(checked.typeOf(joins.get(2)), checked.typeOf(joins.get(3)));
+        assertNotEquals(checked.typeOf(joins.get(1)), checked.typeOf(joins.get(2)));
+    }
+
+    @Test
+    void nominalAliasesResolveToTheDeclaredRecordOrSignal() {
+        var checked = check("""
+                type Box { n: Int }
+                type B = Box
+                signal Ready { n: Int }
+                type R = Ready
+                type Real = Float
+                fn record() = B { n: 1 }
+                fn listen() = receive<R>()
+                fn cast() = 1 as (Real)
+                """);
+        assertEquals("Box", checked.functions().get("record").returnType().displayName());
+        assertEquals("Awaitable<Ready>", checked.functions().get("listen").returnType().displayName());
+        assertEquals("Float", checked.functions().get("cast").returnType().displayName());
+    }
+
+    @Test
+    void aliasesParticipateInRepeatedArgumentWarningsWhileNominalRecordsRemainDistinct() {
+        var code = "type A = Int type B = A fn f(a: A, b: B) = a; f(1, 2)";
+        assertEquals("RL2023", check(code).warnings().getFirst().code().value());
+        assertTrue(check("type A { x: Int } type B { x: Int } fn f(a: A, b: B) = a; "
+                + "f(A { x: 1 }, B { x: 2 })").warnings().isEmpty());
+    }
+
+    @Test
+    void keepsWholeProductsWhenJoiningCorrelatedChoices() {
+        var prefix = "type Choice = Int & None | None & Int ";
+        var choice = "if b { (1 & none) } else { (none & 2) }";
+        check(prefix + "fn choose(b: Bool): Choice = " + choice);
+        check(prefix + "fn choose(b: Bool): Choice { let pair = " + choice + "; pair }");
+        check(prefix + "let xs: [Choice] = [(1 & none), (none & 2)]");
+        check(prefix + "for (x & y) in [(1 & none), (none & 2)] { let sum: Int? = x +? y }");
+        rejects("RL2001", prefix + "let wrong: Choice = (none & none)");
+        rejects("RL2001", prefix + "let wrong: Choice = (1 & 2)");
+        rejects("RL2001", prefix + "fn wrong(b: Bool): Int & None = " + choice);
+    }
+
+    @Test
+    void warnsForEachUnwrittenLeafAndOffersOnlySafeSharedEdits() {
+        var warnings = check("var (a & b) = (1 & 2); a + b").warnings();
+        assertEquals(2, warnings.size());
+        for (var warning : warnings) {
+            assertEquals("RL2027", warning.code().value());
+            assertEquals("let", warning.fixes().getFirst().edits().getFirst().newText());
+        }
+        assertEquals(5, warnings.getFirst().primaryRange().startColumn());
+        assertEquals(9, warnings.getLast().primaryRange().startColumn());
+        var partial = check("var (a & (b & c)) = (1 & (2 & 3)); a = 4; c = 5; a + b + c").warnings();
+        assertEquals(1, partial.size());
+        assertTrue(partial.getFirst().message().contains("'b'"));
+        assertTrue(partial.getFirst().fixes().isEmpty());
+        assertTrue(check("var (a & b) = (1 & 2); a = 4; b = 5").warnings().isEmpty());
+    }
+
+    @Test
+    void expansionBudgetCountsRepeatedSubtreesBeforeHashingOrRendering() {
+        var declarations = new StringBuilder("type A0 = Int\n");
+        for (int i = 1; i <= 35; i++) {
+            var previous = "A" + (i - 1);
+            declarations.append("type A").append(i).append(" = ").append(previous)
+                    .append(" & ").append(previous).append("\n");
+            if (i == 11) {
+                check(declarations + "fn ok(x: A11) = x");
+                var inferred = rejects("RL2020", declarations + "fn tooBig(x: A11) = (x & x)");
+                assertEquals("x & x", inferred.sourceSnippet());
+            }
+        }
+        var error = rejects("RL2020", declarations + "fn oversized(x: A35) = x");
+        assertEquals("A12", error.sourceSnippet());
+        assertTrue(error.message().contains("4096"), error::message);
+        assertTrue(error.message().length() < 200);
+        check(declarations.toString().replace(" & ", " | "));
+    }
+
+    @Test
+    void inferredProductsAndJoinMetadataCannotBypassTheExpansionBudget() {
+        var products = new StringBuilder("let p0 = 1;\n");
+        for (int i = 1; i <= 35; i++) {
+            var previous = "p" + (i - 1);
+            products.append("let p").append(i).append(" = (").append(previous)
+                    .append(" & ").append(previous).append(");\n");
+            if (i == 11) check(products + "unit");
+        }
+        var error = rejects("RL2020", products + "unit");
+        assertEquals("p11 & p11", error.sourceSnippet());
+        assertEquals(13, error.line());
+        for (var operator : List.of(" and ", " or ")) {
+            var joins = products.toString().replace("p0 = 1", "p0 = timer(1ms)").replace(" & ", operator);
+            var limit = rejects("RL2020", joins + "unit");
+            assertTrue(limit.sourceSnippet().contains(operator), limit::sourceSnippet);
+        }
+    }
+
+    @Test
+    void deepAliasReferencesFailWithALocatedDiagnostic() {
+        var chain = new StringBuilder();
+        for (int i = 0; i < 200; i++) chain.append("type A").append(i).append(" = A").append(i + 1).append("\n");
+        rejects("RL2020", chain + "type A200 = Int");
+        rejects("RL2020", "type Deep = " + "*".repeat(150) + "Int");
+    }
+}

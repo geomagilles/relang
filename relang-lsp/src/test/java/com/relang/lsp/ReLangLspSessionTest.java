@@ -204,6 +204,29 @@ class ReLangLspSessionTest {
                         .getAsJsonObject("contents").get("value").getAsString());
             }
 
+            change(52, "type Pair = Int &");
+            assertTrue(diagnostics(52).getFirst().get("code").getAsString().startsWith("RL1"));
+            var absent = "type Count = Int; " + prefix + "let n: Count = none;";
+            change(53, absent);
+            assertError(53, "RL2001", absent.indexOf("none"), 4);
+            var products = Files.readString(Path.of("../relang-textmate/test/products.re")).strip();
+            change(54, "type None = Int");
+            assertError(54, "RL2020", 5, 4);
+            change(55, "let ((x & y) & z) = (1 & (2 & 3)); x");
+            assertEquals("RL2001", diagnostics(55).getFirst().get("code").getAsString());
+            change(56, prefix + "1 & 2");
+            assertError(56, "RL1002", prefix.length() + 2, 1);
+            change(57, products);
+            assertTrue(diagnostics(57).isEmpty());
+            for (var entry : Map.of("left", "let left: Int", "right", "let right: Int",
+                    "label", "let label: String?", "price", "for price: Int", "count", "for count: Int").entrySet()) {
+                var column = products.indexOf(entry.getKey());
+                var leaf = hover(column).getAsJsonObject();
+                assertEquals(range(0, column, entry.getKey().length()), leaf.get("range"));
+                assertEquals(entry.getValue(), leaf.getAsJsonObject("contents").get("value").getAsString());
+            }
+            assertTrue(hover(products.indexOf("(left")).isJsonNull());
+
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());

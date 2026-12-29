@@ -15,4 +15,4 @@ let branch = await (selected and c);
 let race = (a and b) or (b and c);
 let nested = await (race and c);
 let result = "$first/${three.data()}/$four/$branch/$nested";
-result == "($x & $y & $z)/($x & $y & $z)/($x & $y & $x & $y)/($x & $y & $z)/(($x & $y) & $z)"
+result == "(($x & $y) & $z)/(($x & $y) & $z)/(($x & $y) & ($x & $y))/(($x & $y) & $z)/(($x & $y) & $z)"

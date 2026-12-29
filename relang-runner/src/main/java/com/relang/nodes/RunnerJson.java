@@ -209,7 +209,7 @@ final class RunnerJson {
             }
             case ReLangList list -> list.elements().forEach(element -> validate(element, types));
             case ReLangProduct product -> {
-                if (product.size() < 2) throw invalid();
+                if (product.size() != 2) throw invalid();
                 for (var field : product.getComponents()) validate(field, types);
             }
             default -> { } // The semantic decoder already rejects references, unset values and lossy tags.

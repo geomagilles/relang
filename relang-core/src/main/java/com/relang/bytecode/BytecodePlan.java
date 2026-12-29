@@ -4,6 +4,7 @@ import com.oracle.truffle.api.source.SourceSection;
 import com.relang.diagnostics.SourceRange;
 import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeChecker.FunctionSignature;
+import com.relang.parser.ReLangTypeChecker.UserTypeInfo;
 
 import java.util.List;
 import java.util.Map;
@@ -14,7 +15,11 @@ import java.util.stream.Stream;
  * Typed operations in evaluation order. Slots are local to a function. Positive site IDs
  * belong to the source, independent of the instruction indices chosen by Truffle.
  */
-record BytecodePlan(List<Function> functions) {
+record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarations) {
+    BytecodePlan(List<Function> functions) {
+        this(functions, Map.of());
+    }
+
     static final String ENTRY = "<entry>";
 
     record Function(String name, int parameterCount, List<Slot> slots, List<Op> body, SourceSection section) {}
@@ -35,7 +40,7 @@ record BytecodePlan(List<Function> functions) {
     record Copy(Slot target, Slot value) implements Value {}
     enum Operator {
         IS_HANDLE, SIZE, TO_FLOAT, PARSE_INT, NEGATE, SAFE_NEGATE, NOT, STRING, CONDITION, AND, OR, GUARD,
-        RANGE_START, RANGE_END, NO_MATCH, NO_GUARD
+        RANGE_START, RANGE_END, NO_MATCH, NO_GUARD, PRODUCT_LEFT, PRODUCT_RIGHT
     }
     record Unary(Slot target, Operator operator, Slot input, SourceSection location) implements Value {}
     record RecordShape(String name, List<String> fields) {}
@@ -64,9 +69,17 @@ record BytecodePlan(List<Function> functions) {
         private static final Map<String, BinaryKind> BY_SYMBOL = Stream.of(values())
                 .collect(Collectors.toUnmodifiableMap(kind -> kind.symbol, kind -> kind));
     }
-    record BinaryOperator(BinaryKind kind, SourceSection location) {
+    record BinaryOperator(BinaryKind kind, SourceSection location, boolean flattenLeft, boolean flattenRight) {
+        BinaryOperator(BinaryKind kind, SourceSection location) {
+            this(kind, location, false, false);
+        }
+
         BinaryOperator(String symbol, SourceSection location) {
-            this(BinaryKind.BY_SYMBOL.get(symbol), location);
+            this(symbol, location, false, false);
+        }
+
+        BinaryOperator(String symbol, SourceSection location, boolean flattenLeft, boolean flattenRight) {
+            this(BinaryKind.BY_SYMBOL.get(symbol), location, flattenLeft, flattenRight);
             if (kind == null) throw new IllegalArgumentException("Unknown operator " + symbol);
         }
 

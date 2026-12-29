@@ -31,7 +31,7 @@ class ManagedTransitionTest {
                 fn main(): Timestamp & Timestamp & Timestamp & Timestamp {
                     let before = now();
                     await timer(0ms);
-                    return self.createdAt & before & now() & now();
+                    return (self.createdAt & before & now() & now());
                 }
                 """));
         var id = DurableWorker.start(store, bundle, "app.main", "[]", "v1", clock::getAndIncrement);
@@ -45,8 +45,8 @@ class ManagedTransitionTest {
         var result = restarted.fireTimer(wait.state().getAwaitedHandleId());
         assertEquals(103, clock.get());
         assertEquals(102, result.state().header().getCapturedAt());
-        assertEquals(new ReLangProduct(new Object[]{new ReLangTimestamp(100), new ReLangTimestamp(101),
-                new ReLangTimestamp(102), new ReLangTimestamp(102)}), result.state().terminalResult());
+        assertEquals(ReLangProduct.fold(List.of(new ReLangTimestamp(100), new ReLangTimestamp(101),
+                new ReLangTimestamp(102), new ReLangTimestamp(102))), result.state().terminalResult());
     }
 
     private static Applied<ResumableStateProto> apply(Source source, ResumableStateProto before, Envelope input) {

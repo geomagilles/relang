@@ -84,7 +84,7 @@ class StepProgramTest {
     void checksCompilerIdentityBeforeLoadingInstructions() throws IOException {
         var bytes = StepProgram.compile("42");
         try (var header = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes))) {
-            assertEquals("ReLang-step/7/truffle-25.6.5.1", header.readUTF());
+            assertEquals("ReLang-step/8/truffle-25.6.5.1", header.readUTF());
             var offset = bytes.length - header.available() + Short.BYTES;
             assertEquals(com.relang.RuntimeIdentity.VERSION, header.readUTF());
             assertEquals(42, StepProgram.load(bytes).step(START).getState().getResult().getLongValue());
@@ -497,14 +497,14 @@ class StepProgramTest {
         for (var source : List.of(
                 "dispatch(\"log\", 1);",
                 "let h = dispatch(\"log\", 1); h;",
-                "1 & dispatch(\"log\", 1);",
+                "(1 & dispatch(\"log\", 1));",
                 "[dispatch(\"log\", 1)];",
                 "if (true) { dispatch(\"log\", 1); } else { 2; }",
                 "while (true) { return dispatch(\"log\", 1); }; 3;",
                 "fn send() { return dispatch(\"log\", 1); } send();",
                 "type Job { reply: *Int } Job { reply: await dispatch(\"log\", 1) };",
                 "let a = dispatch(\"a\", 1); dispatch(\"b\", a); 2;",
-                "let a = dispatch(\"a\", 1); for i in 0..2 { dispatch(\"b\", 1 & a); }; 2;")) {
+                "let a = dispatch(\"a\", 1); for i in 0..2 { dispatch(\"b\", (1 & a)); }; 2;")) {
             var error = assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile(source), source);
             assertTrue(error.getMessage().contains("cannot contain an awaitable"), error::getMessage);
         }
@@ -818,9 +818,11 @@ class StepProgramTest {
         var resume = reply(first.getState(), gate.getOperationId(), gate.getArgument());
         var done = StepWire.response(StepProgram.load(bytes).step(StepWire.request(resume)));
         assertEquals(0, done.getCommandsCount());
-        var components = done.getState().getResult().getProductValue().getComponentsList();
-        assertEquals(List.of(7.0, 2.0, 3.5).stream()
-                .map(value -> LocalValue.newBuilder().setDoubleValue(value).build()).toList(), components);
+        var values = done.getState().getResult().getProductValue();
+        var pair = values.getComponents(0).getProductValue();
+        assertEquals(7.0, pair.getComponents(0).getDoubleValue());
+        assertEquals(2.0, pair.getComponents(1).getDoubleValue());
+        assertEquals(3.5, values.getComponents(1).getDoubleValue());
     }
 
     @Test
@@ -841,7 +843,7 @@ class StepProgramTest {
         var a = first.getCommands(0);
         var wrong = LocalValue.newBuilder().setDoubleValue(7.5).build();
         var error = assertRejected(PROGRAM_FAILED, program, reply(first.getState(), a.getOperationId(), wrong));
-        assertTrue(error.getMessage().contains("Int | Failure, got Float"), error::getMessage);
+        assertTrue(error.getMessage().contains("Failure | Int, got Float"), error::getMessage);
         assertTrue(error.getMessage().contains("module.re:5:33"), error::getMessage);
 
         var recovered = StepProgram.load(bytes).step(reply(first.getState(), a.getOperationId(), a.getArgument()));
@@ -893,7 +895,7 @@ class StepProgramTest {
         var first = typedHandle(program);
         var id = first.getCommands(0).getOperationId();
         var wrong = assertRejected(PROGRAM_FAILED, program, reply(first.getState(), id, number(7)));
-        assertTrue(wrong.getMessage().contains("Float | Failure, got Int"), wrong::getMessage);
+        assertTrue(wrong.getMessage().contains("Failure | Float, got Int"), wrong::getMessage);
 
         var value = LocalValue.newBuilder().setDoubleValue(7.5).build();
         assertEquals(value, program.step(reply(first.getState(), id, value)).getState().getResult());
@@ -926,7 +928,7 @@ class StepProgramTest {
             "fn read(): Int { let n: Int = await dispatch(\"echo\", 7); n } let value = read();",
             "type Box { data: Int } let value = Box { data: await dispatch(\"echo\", 7) };",
             "let value: [Int] = [await dispatch(\"echo\", 7)];",
-            "let value: Int & Bool = (await dispatch(\"echo\", 7)) & true;",
+            "let value: Int & Bool = ((await dispatch(\"echo\", 7)) & true);",
             "let value: Int | String = await dispatch(\"echo\", 7);",
             "let value: Float | Bool = await dispatch(\"echo\", 7);"
     })
@@ -991,7 +993,7 @@ class StepProgramTest {
                 let h = dispatch("item", item);
                 let saved = now();
                 await dispatch("gate", 1);
-                item.n & saved & now() & await h;
+                (item.n & saved & now() & await h);
                 """);
         var start = program.step(START);
         var gate = start.getCommands(1).getOperationId();
@@ -1002,10 +1004,12 @@ class StepProgramTest {
         assertEquals(gate, early.getState().getCheckpoint().getAwaitedHandleId());
         var done = program.step(reply(early.getState(), gate, number(1)).toBuilder().setNowMillis(789).build());
         var values = done.getState().getResult().getProductValue();
-        assertEquals(number(-2), values.getComponents(0));
-        assertEquals(123, values.getComponents(1).getTimestampMillis());
-        assertEquals(789, values.getComponents(2).getTimestampMillis());
-        assertEquals(number(7), values.getComponents(3));
+        var triple = values.getComponents(0).getProductValue();
+        var first = triple.getComponents(0).getProductValue();
+        assertEquals(number(-2), first.getComponents(0));
+        assertEquals(123, first.getComponents(1).getTimestampMillis());
+        assertEquals(789, triple.getComponents(1).getTimestampMillis());
+        assertEquals(number(7), values.getComponents(1));
     }
 
     @Test

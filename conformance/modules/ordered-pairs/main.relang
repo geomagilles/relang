@@ -1,0 +1,6 @@
+import Pair as Line from pairs
+fn main(item: Line): Int {
+    let (a & b) = item;
+    await timer(0ms);
+    return a + b
+}

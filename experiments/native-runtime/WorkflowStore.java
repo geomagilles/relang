@@ -44,7 +44,7 @@ import static java.nio.file.StandardOpenOption.WRITE;
 
 /** Single-writer local store. The runtime identities are stored separately from the ReLang response. */
 final class WorkflowStore {
-    private static final String FORMAT = "ReLang-runner/5";
+    private static final String FORMAT = "ReLang-runner/6";
     private final String semantics;
     private final Path runtimes;
     private final Path modules;
@@ -313,7 +313,7 @@ final class WorkflowStore {
             var runner = document.getAsJsonObject("runner");
             if (!document.has("format") || !"ReLang-host/1".equals(document.get("format").getAsString())
                     || runner == null || !runner.has("format") || !FORMAT.equals(runner.get("format").getAsString())
-                    || !runner.has("snapshotFormat") || !"4".equals(runner.get("snapshotFormat").getAsString())) {
+                    || !runner.has("snapshotFormat") || !Integer.toString(WorkflowRunner.SNAPSHOT_FORMAT).equals(runner.get("snapshotFormat").getAsString())) {
                 throw new UnsupportedSnapshotFormat("host or runner");
             }
             var origin = readRuntime(in);
@@ -326,7 +326,7 @@ final class WorkflowStore {
             check(in.read() == -1 && moduleId.matches("[0-9a-f]{64}") && id.equals(document.get("executionId").getAsString()));
             var saved = new Saved(origin, runtime, moduleId, identity, journal);
             if (validate) {
-                if (identity.snapshotFormat() != 4) {
+                if (identity.snapshotFormat() != WorkflowRunner.SNAPSHOT_FORMAT) {
                     throw new UnsupportedSnapshotFormat(Integer.toString(identity.snapshotFormat()));
                 }
                 check(WorkflowRunner.Identity.of(moduleId, identity.bindings()).equals(identity));
@@ -362,7 +362,7 @@ final class WorkflowStore {
                     && last.identity().equals(saved.identity()) && last.startedWith().equals(saved.startedWith())
                     && last.moduleId().equals(saved.moduleId()) && prior.getStartFrame().equals(journal.getStartFrame()));
         }
-        check(saved.identity().snapshotFormat() == 4 && saved.moduleId().matches("[0-9a-f]{64}")
+        check(saved.identity().snapshotFormat() == WorkflowRunner.SNAPSHOT_FORMAT && saved.moduleId().matches("[0-9a-f]{64}")
                 && WorkflowRunner.Identity.of(saved.moduleId(), saved.identity().bindings()).equals(saved.identity())
                 && journal.getUnknownFields().asMap().isEmpty());
         var projection = new Projection(previous == null ? null : previous.document(), false);

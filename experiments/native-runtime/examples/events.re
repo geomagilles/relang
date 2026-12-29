@@ -5,4 +5,4 @@ let a = fetch("/items");
 let b = fetch("/prices");
 let items = await a;
 let prices = await b;
-await dispatch("store", items & prices);
+await dispatch("store", (items & prices));

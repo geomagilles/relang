@@ -26,6 +26,9 @@ final class SyntaxDiagnosticTranslator {
         }
 
         var message = antlrMessage.trim();
+        if (message.equals(ReLangParser.UNGROUPED_PRODUCT)) {
+            return new Result(DiagnosticCodes.SYNTAX_MISSING_TOKEN, message, "Write a product as (a & b).");
+        }
         if (message.equals(ReLangParser.MISSING_SEPARATOR)) {
             return new Result(DiagnosticCodes.SYNTAX_MISSING_TOKEN, message,
                     "Move this statement to a new line or insert ';' before it.");

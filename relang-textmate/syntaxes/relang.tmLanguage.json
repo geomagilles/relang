@@ -179,6 +179,13 @@
     "type-names": {
       "patterns": [
         {
+          "match": "(\\.)\\s*(None)\\b",
+          "captures": {
+            "1": { "name": "punctuation.accessor.relang" },
+            "2": { "name": "variable.other.relang" }
+          }
+        },
+        {
           "name": "support.type.relang",
           "match": "(Int|Float|Bool|String|Unit|None|Bytes|Duration|Timestamp|Json|Failure)\\b"
         }

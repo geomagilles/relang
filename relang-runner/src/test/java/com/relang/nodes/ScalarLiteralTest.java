@@ -39,11 +39,9 @@ class ScalarLiteralTest {
         var values = assertInstanceOf(ReLangProduct.class, evaluate("""
                 let a = 1.5;
                 let b = 2;
-                (-b as Float) & (a + b as Float) & (a * b as Float)
+                ((-b as Float) & (a + b as Float) & (a * b as Float))
                 """));
-        assertEquals(-2.0, values.get(0));
-        assertEquals(3.5, values.get(1));
-        assertEquals(3.0, values.get(2));
+        assertEquals(ReLangProduct.fold(java.util.List.of(-2.0, 3.5, 3.0)), values);
     }
 
     @Test
@@ -51,14 +49,12 @@ class ScalarLiteralTest {
         var values = assertInstanceOf(ReLangProduct.class, evaluate("""
                 let i: Int = 42;
                 let f: Float = 42e0;
-                i & f & 42.0 & 1_2.5e+0_1 & b"\\x5cx41" & (-9_223_372_036_854_775_808 as Float)
+                (i & f & 42.0 & 1_2.5e+0_1 & b"\\x5cx41" & (-9_223_372_036_854_775_808 as Float))
                 """));
-        assertEquals(42L, values.get(0));
-        assertEquals(42.0, values.get(1));
-        assertEquals(42.0, values.get(2));
-        assertEquals(125.0, values.get(3));
-        assertArrayEquals(new byte[]{92, 120, 52, 49}, assertInstanceOf(ReLangBytes.class, values.get(4)).getData());
-        assertEquals((double) Long.MIN_VALUE, values.get(5));
+        assertEquals((double) Long.MIN_VALUE, values.get(1));
+        var prefix = assertInstanceOf(ReLangProduct.class, values.get(0));
+        assertArrayEquals(new byte[]{92, 120, 52, 49}, assertInstanceOf(ReLangBytes.class, prefix.get(1)).getData());
+        assertEquals(ReLangProduct.fold(java.util.List.of(42L, 42.0, 42.0, 125.0)), prefix.get(0));
     }
 
     @ParameterizedTest

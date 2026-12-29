@@ -391,6 +391,7 @@ public final class StepProgram {
     // Only the step protocol can restore this state. Managed worker envelopes use a separate reader.
     private Prepared restore(StepState saved, boolean admission) {
         checkStoredSize(saved);
+        checkStateDepth(saved);
         if (!id().equals(saved.getModuleId())) {
             throw new StepException(WRONG_MODULE, "State belongs to a different module");
         }
@@ -586,6 +587,40 @@ public final class StepProgram {
         checkStateSize(size);
     }
 
+    // The protobuf reader allows 100 nested messages. Count from the request or response,
+    // including the map entry enclosing a frame local or an awaitable result.
+    private static void checkStateDepth(StepState state) {
+        if (state.hasResult()) checkValueDepth(state.getResult(), 2);
+        for (var argument : state.getStart().getArgumentsList()) checkValueDepth(argument, 3);
+        for (var operation : state.getOperationsList()) {
+            if (operation.getCommand().hasArgument()) checkValueDepth(operation.getCommand().getArgument(), 4);
+        }
+        for (var frame : state.getCheckpoint().getFramesList()) {
+            for (var local : frame.getLocalsMap().values()) checkValueDepth(local, 5);
+        }
+        for (var handle : state.getCheckpoint().getAwaitablesMap().values()) {
+            if (handle.hasResult()) checkValueDepth(handle.getResult(), 5);
+        }
+    }
+
+    private static void checkValueDepth(LocalValue value, int depth) {
+        if (depth > 100) throw new StepException(TOO_LARGE, "Value exceeds protobuf nesting limit");
+        switch (value.getValueCase()) {
+            case PRODUCT_VALUE, LIST_VALUE -> {
+                var items = value.hasProductValue() ? value.getProductValue().getComponentsList()
+                        : value.getListValue().getElementsList();
+                if (depth == 100) throw new StepException(TOO_LARGE, "Collection exceeds protobuf nesting limit");
+                for (var item : items) checkValueDepth(item, depth + 2);
+            }
+            case RECORD_VALUE, FAILURE -> {
+                var record = value.hasFailure() ? value.getFailure() : value.getRecordValue();
+                if (depth == 100) throw new StepException(TOO_LARGE, "Record exceeds protobuf nesting limit");
+                for (var field : record.getFieldsList()) checkValueDepth(field.getValue(), depth + 3);
+            }
+            default -> { }
+        }
+    }
+
     private static void checkStateSize(int size) {
         if (size > MAX_STATE_BYTES) {
             throw new StepException(TOO_LARGE, "Workflow state exceeds " + MAX_STATE_BYTES + " bytes");
@@ -601,6 +636,7 @@ public final class StepProgram {
 
     private StepResponse response(StepState.Builder next, List<StepOperation> created) {
         var state = next.build();
+        checkStateDepth(state);
         // Fail while the host still holds a state that it can submit again.
         var response = StepResponse.newBuilder().setState(state);
         for (var operation : created) response.addCommands(operation.getCommand());
@@ -640,6 +676,7 @@ public final class StepProgram {
         if (reply.getOperationId().isBlank() || !reply.getUnknownFields().asMap().isEmpty()) {
             throw new StepException(INVALID_REQUEST, "Invalid completion");
         }
+        checkValueDepth(reply.getValue(), 2);
         checkExternalValue(reply.getValue());
     }
 

@@ -121,7 +121,10 @@ class ModuleSourceTest {
         rejects("RL2020", "private sealed Int");
         check("type Product { h: Int } fn read(p: Product) = p.h");
         ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang",
-                "type Int { h: *Int, h: Int }", "script.re").build());
+                "type Int { h: *Int, h: Int } let x: Int = 1; Int { h: x }", "script.re").build());
+        var collision = assertThrows(ReLangTypeCheckException.class, () -> ReLangTypeChecker.parseAndCheck(
+                Source.newBuilder("relang", "type None { h: Int }", "script.re").build()));
+        assertEquals("None", collision.getErrors().getFirst().sourceSnippet());
     }
 
     @Test

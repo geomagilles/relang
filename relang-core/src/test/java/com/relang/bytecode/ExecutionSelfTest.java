@@ -18,24 +18,25 @@ class ExecutionSelfTest {
         var artifact = StepProgram.compile("""
                 fn owner() = self.id
                 fn started(): Timestamp = self.createdAt
-                let h = dispatch("echo", owner() & started() & self.parentId);
+                let h = dispatch("echo", (owner() & started() & self.parentId));
                 let r = await h;
-                owner() & started() & self.parentId & now()
+                (owner() & started() & self.parentId & now())
                 """);
         var first = StepProgram.load(artifact).step(StepRequest.newBuilder()
                 .setStart("root-012").setNowMillis(123).build());
         var command = first.getCommands(0);
         var before = command.getArgument().getProductValue();
-        assertEquals("root-012", before.getComponents(0).getStringValue());
-        assertEquals(123, before.getComponents(1).getTimestampMillis());
-        assertTrue(before.getComponents(2).getNoneValue());
+        var pair = before.getComponents(0).getProductValue();
+        assertEquals("root-012", pair.getComponents(0).getStringValue());
+        assertEquals(123, pair.getComponents(1).getTimestampMillis());
+        assertTrue(before.getComponents(1).getNoneValue());
         var resume = StepRequest.newBuilder().setState(first.getState()).setNowMillis(456)
                 .setCompletion(Completion.newBuilder().setOperationId(command.getOperationId())
                         .setValue(command.getArgument())).build();
         var result = StepProgram.load(artifact).step(StepRequest.parseFrom(resume.toByteArray()));
         var after = result.getState().getResult().getProductValue();
-        assertEquals(before.getComponentsList(), after.getComponentsList().subList(0, 3));
-        assertEquals(456, after.getComponents(3).getTimestampMillis());
+        assertEquals(before, after.getComponents(0).getProductValue());
+        assertEquals(456, after.getComponents(1).getTimestampMillis());
     }
 
     @Test

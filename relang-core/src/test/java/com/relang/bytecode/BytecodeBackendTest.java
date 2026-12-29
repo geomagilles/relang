@@ -314,8 +314,16 @@ class BytecodeBackendTest {
         try (var context = context()) {
             context.getPolyglotBindings().putMember("resumeState", suspended);
             var ex = assertThrows(PolyglotException.class, () -> context.eval("relang", TWO_AWAITS));
-            assertTrue(ex.getMessage().contains("Corrupt continuation"), ex.getMessage());
+            assertTrue(ex.getMessage().contains("Invalid saved slot n"), ex.getMessage());
             assertEquals(original, suspended.toProto());
+
+            // A well-typed replacement still fails the continuation integrity check.
+            caller.getLocals().put("n", 11L);
+            var modified = suspended.toProto();
+            context.getPolyglotBindings().putMember("resumeState", suspended);
+            var checksum = assertThrows(PolyglotException.class, () -> context.eval("relang", TWO_AWAITS));
+            assertTrue(checksum.getMessage().contains("Corrupt continuation"), checksum.getMessage());
+            assertEquals(modified, suspended.toProto());
         }
     }
 

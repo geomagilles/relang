@@ -18,9 +18,13 @@ public record CheckedSource(Source source, ReLangParser.SourceContext tree,
                             Map<ReLangParser.CallArgContext, Integer> argumentIndices,
                             Map<ReLangParser.ExprIdContext, ReLangParser.ExprContext> constantReads,
                             Set<ReLangParser.ExprFieldAccessContext> executionFields,
+                            Set<ReLangParser.ExprPropagateContext> propagatesFailure,
+                            Map<ReLangParser.ExprContext, String> flattenedJoins,
                             List<ReLangDiagnostic> warnings) {
     public CheckedSource {
         warnings = List.copyOf(warnings);
+        propagatesFailure = Set.copyOf(propagatesFailure);
+        flattenedJoins = Map.copyOf(flattenedJoins);
         executionFields = Set.copyOf(executionFields);
         constantReads = Map.copyOf(constantReads);
         templates = Map.copyOf(templates);
@@ -28,6 +32,11 @@ public record CheckedSource(Source source, ReLangParser.SourceContext tree,
         argumentIndices = Map.copyOf(argumentIndices);
         types = Map.copyOf(types);
         functions = Map.copyOf(functions);
+    }
+
+    /** Only expand a child when its direct handles contributed to this checked join. */
+    public boolean flattenJoin(ReLangParser.ExprContext child, String kind) {
+        return kind.equals(flattenedJoins.get(child));
     }
 
     public ReLangType typeOf(ParserRuleContext node) {

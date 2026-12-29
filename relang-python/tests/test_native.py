@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from relang import _native, core
+from relang import _native, core, values
 from relang._proto import step_pb2 as step
 from relang._proto.resumable_state_pb2 import LocalValue
 from relang._native import ClosedError, LibraryError, Native, NativeError
@@ -81,6 +81,39 @@ class NativeTests(unittest.TestCase):
         self.native = Native()
         self.addCleanup(self.native.close)
         self.module = self.native.load((self.fixtures / "queued.rbc").read_bytes())
+
+    def test_native_product_reply_preserves_grouping_across_reopen(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        config = dict(source='await request("echo", 1, 1, 1h);', bindings="v1", path=str(Path(temp.name) / "pairs"))
+        runner = self.native.runner_open(config)
+        call = self.native.runner_call
+        start = call(runner, {"op": "start"})
+        polled = call(runner, dict(op="poll", executionId=start["executionId"],
+                                   revision=start["revision"], operationId=start["requests"][0]["operationId"]))
+        before = call(runner, {"op": "status"})
+        reply = {key: polled["work"][key] for key in ("operationId", "attemptId", "commandKey")}
+        reply.update(op="success", executionId=start["executionId"], revision=polled["revision"], evidence="receipt")
+        try:
+            malformed = LocalValue()
+            for item in (1, 2, 3):
+                malformed.product_value.components.add(long_value=item)
+            reply["value"] = base64.b64encode(malformed.SerializeToString()).decode()
+            with self.assertRaises(NativeError) as error:
+                call(runner, reply)
+            self.assertEqual(-2, error.exception.code)
+            self.assertEqual(before, call(runner, {"op": "status"}))
+            pair = ((1, 1), (2, 3))
+            reply["value"] = base64.b64encode(values.encode(pair)).decode()
+            call(runner, reply)
+        finally:
+            self.native.runner_close(runner)
+        runner = self.native.runner_open(config)
+        try:
+            result = call(runner, {"op": "status"})["result"]
+            self.assertEqual(pair, values.decode(base64.b64decode(result)))
+        finally:
+            self.native.runner_close(runner)
 
     def test_native_reply_depth_is_checked_before_admission(self):
         temp = TemporaryDirectory()

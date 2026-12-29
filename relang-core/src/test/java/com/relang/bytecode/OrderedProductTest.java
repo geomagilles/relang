@@ -1,0 +1,173 @@
+package com.relang.bytecode;
+
+import com.relang.nodes.ReLangProduct;
+import com.relang.nodes.StateValueCodec;
+import com.relang.proto.ResumableStateProtos.LocalValue;
+import com.relang.proto.ResumableStateProtos.ProductValue;
+import com.relang.proto.StepProtos.*;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class OrderedProductTest {
+    private static final StepRequest START = StepRequest.newBuilder().setStart("products").build();
+
+    private static StepResponse answer(StepProgram program, StepState state, LocalValue value) {
+        var reply = Completion.newBuilder().setOperationId(state.getCheckpoint().getAwaitedHandleId()).setValue(value);
+        return program.step(StepRequest.newBuilder().setState(state).setCompletion(reply).build());
+    }
+
+    private static LocalValue number(long n) {
+        return LocalValue.newBuilder().setLongValue(n).build();
+    }
+
+    @Test
+    void finalOperandSuspendsOnceAndPreservesBothTrees() throws IOException {
+        var bytes = StepProgram.compile("""
+                type Triple = Int & Int & Int
+                var count = 0;
+                let (a & b & c): Triple = (if true { count = count + 1; count; } else { 0; }
+                        & 1 & await dispatch("answer", count));
+                let (d & (e & f)) = (a & (b & c));
+                (count & (a & b & c) & (d & (e & f)))
+                """);
+        var first = StepProgram.load(bytes).step(START);
+        assertEquals(1, first.getCommandsCount());
+        assertEquals(number(1), first.getCommands(0).getArgument());
+        var saved = StepState.parseFrom(first.getState().toByteArray());
+        var resumed = answer(StepProgram.load(bytes), saved, number(3));
+        assertEquals(0, resumed.getCommandsCount());
+        var result = StateValueCodec.fromProto(resumed.getState().getResult(), null);
+        assertEquals("((1 & ((1 & 1) & 3)) & (1 & (1 & 3)))", result.toString());
+    }
+
+    @Test
+    void destructuresEachLoopElementAndRestoresShadowedBindings() throws IOException {
+        var bytes = StepProgram.compile("""
+                var total = 0;
+                let a = 99;
+                for (a & (b & c)) in [(1 & (2 & 3)), (4 & (5 & 6))] {
+                    total = total + a + b;
+                    await dispatch("gate", c);
+                    total = total + c;
+                }
+                (a & total)
+                """);
+        var step = StepProgram.load(bytes).step(START);
+        for (long value : List.of(3L, 6L)) {
+            assertEquals(1, step.getCommandsCount());
+            assertEquals(number(value), step.getCommands(0).getArgument());
+            step = answer(StepProgram.load(bytes), StepState.parseFrom(step.getState().toByteArray()), number(value));
+        }
+        assertEquals("(99 & 21)", StateValueCodec.fromProto(step.getState().getResult(), null).toString());
+    }
+
+    @Test
+    void restoresRecordShapeAndRejectsChangedGroupingBeforeDispatch() throws IOException {
+        var bytes = StepProgram.compile("""
+                type Triple = Int & (Int & Int)
+                type Box { payload: Triple }
+                type Container = Box
+                let box = Container { payload: (1 & (2 & 3)) };
+                await dispatch("gate", 1);
+                dispatch("send", box.payload);
+                box
+                """);
+        var saved = StepProgram.load(bytes).step(START).getState();
+        var program = StepProgram.load(bytes);
+        var valid = answer(program, saved, number(1));
+        assertEquals("Box", valid.getState().getResult().getRecordValue().getTypeName());
+        assertEquals(1, valid.getCommandsCount());
+        var corrupt = saved.toBuilder();
+        var frame = corrupt.getCheckpointBuilder().getFramesBuilder(0);
+        var box = frame.getLocalsOrThrow("box").toBuilder();
+        var wrong = StateValueCodec.toProto(ReLangProduct.fold(List.of(1L, 2L, 3L)));
+        box.getRecordValueBuilder().getFieldsBuilder(0).setValue(wrong);
+        frame.putLocals("box", box.build());
+        assertThrows(StepException.class, () -> program.validate(corrupt.build()));
+        assertThrows(StepException.class, () -> answer(program, corrupt.build(), number(1)));
+    }
+
+    @Test
+    void propagationPreservesNoneWhileOptionalUnwrapFails() throws IOException {
+        var fallible = StepProgram.load(StepProgram.compile("""
+                fn read(x: Int? | Failure) = x!;
+                read(none)
+                """));
+        assertTrue(fallible.step(START).getState().getResult().getNoneValue());
+        var optional = StepProgram.load(StepProgram.compile("""
+                fn read(x: Int | None) = x!;
+                read(none)
+                """));
+        assertTrue(optional.step(START).getState().getResult().hasFailure());
+    }
+
+    @Test
+    void completedDefaultCannotBecomeOmittedAgainDuringALaterSuspension() throws IOException {
+        var bytes = StepProgram.compile("""
+                fn f(a: Int = 1, b: Int = await dispatch("gate", 2)): Int {
+                    dispatch("send", a);
+                    b;
+                }
+                f()
+                """);
+        var saved = StepProgram.load(bytes).step(START).getState();
+        var program = StepProgram.load(bytes);
+        var valid = answer(program, saved, number(3));
+        assertEquals(number(1), valid.getCommands(0).getArgument());
+        assertEquals(number(3), valid.getState().getResult());
+
+        var corrupt = saved.toBuilder();
+        var frame = corrupt.getCheckpointBuilder().getFramesBuilder(1);
+        assertEquals(number(1), frame.getLocalsOrThrow("a"));
+        frame.putLocals("a", LocalValue.newBuilder().setNoneValue(true).build());
+        frame.putLocals("$omitted0", LocalValue.newBuilder().setBoolValue(true).build());
+        assertThrows(StepException.class, () -> answer(program, corrupt.build(), number(3)));
+        assertFalse(saved.getCheckpoint().getFrames(1).containsLocals("$omitted0"));
+        frame.removeLocals("$omitted0");
+        assertThrows(StepException.class, () -> program.validate(corrupt.build()));
+    }
+
+    @Test
+    void malformedProductCannotEnterThroughAReply() throws IOException {
+        var program = StepProgram.load(StepProgram.compile("await dispatch(\"answer\", 1);"));
+        var first = program.step(START);
+        for (int count : List.of(0, 1, 3)) {
+            var product = ProductValue.newBuilder();
+            for (int i = 0; i < count; i++) product.addComponents(number(i));
+            var value = LocalValue.newBuilder().setProductValue(product).build();
+            assertEquals(StepException.Kind.INVALID_REQUEST,
+                    assertThrows(StepException.class, () -> answer(program, first.getState(), value)).kind());
+        }
+    }
+
+    @Test
+    void checkpointDepthAccountsForTheEnclosingFrameBeforePublishingWork() throws IOException {
+        var program = StepProgram.load(StepProgram.compile("""
+                let p = await dispatch("source", 1);
+                await dispatch("gate", 2);
+                p;
+                """));
+        var first = program.step(START);
+        var fits = StateValueCodec.toProto(ReLangProduct.fold(java.util.Collections.nCopies(48, 1L)));
+        var middle = answer(program, first.getState(), fits);
+        var saved = StepWire.response(StepWire.frame(middle)).getState();
+        assertEquals(fits, answer(program, saved, number(1)).getState().getResult());
+        var tooDeep = StateValueCodec.toProto(ReLangProduct.fold(java.util.Collections.nCopies(49, 1L)));
+        assertEquals(StepException.Kind.TOO_LARGE,
+                assertThrows(StepException.class, () -> answer(program, first.getState(), tooDeep)).kind());
+    }
+
+    @Test
+    void rejectsUnsupportedCompiledProductLayouts() throws IOException {
+        var bytes = StepProgram.compile("1;");
+        for (char version : new char[]{'7', '9'}) {
+            var changed = bytes.clone();
+            changed[Short.BYTES + "ReLang-step/".length()] = (byte) version;
+            assertThrows(IOException.class, () -> StepProgram.load(changed));
+        }
+    }
+}

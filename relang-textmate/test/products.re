@@ -1,0 +1,1 @@
+type Pair = Int & Int; let pair: Pair = (2 & 2); let note: String | None = none; let ((left & right) & label) = (pair & note); var total = 0; for (price & count) in [(left & right)] { total = total + price * count }; total

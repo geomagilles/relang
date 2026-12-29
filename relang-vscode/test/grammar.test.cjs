@@ -40,6 +40,19 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect(entry, 'total', 'entity.name.function');
     expect('private const N = 1', 'private', 'keyword.declaration');
     expect('let constant = 1', 'constant', 'variable.other');
+    const products = fs.readFileSync(path.join(shared, 'test/products.re'), 'utf8').trim();
+    expect(products, 'Pair', 'entity.name.type');
+    expect(products, 'None', 'support.type');
+    expect(products, 'none', 'constant.language');
+    expect(products, '|', 'keyword.operator.union');
+    expect(products, 'left', 'variable.other');
+    expect(products, 'price', 'variable.other');
+    assert.equal(tokenizer.tokenizeLine(products, INITIAL).tokens.filter(t =>
+        t.scopes.includes('keyword.operator.product.relang')).length, 7);
+    for (const access of ['ShellOutputMode.None', 'x.None', 'x. None', 'x.\tNone']) {
+        expect(access, '.', 'punctuation.accessor');
+        expect(access, 'None', 'variable.other');
+    }
     const self = fs.readFileSync(path.join(shared, 'test/self.re'), 'utf8').trim();
     const selfTokens = tokenizer.tokenizeLine(self, INITIAL).tokens;
     const scoped = scope => selfTokens.filter(t => t.scopes.includes(scope + '.relang'))

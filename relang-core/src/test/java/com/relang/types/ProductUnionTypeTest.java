@@ -68,7 +68,7 @@ public class ProductUnionTypeTest {
         void testProductParam() {
             var src = """
                 fn getPair(p: Int & String): Int & String = p;
-                getPair(1 & "hello");
+                getPair((1 & "hello"));
             """;
             Value result = context.eval("relang", src);
             assertNotNull(result);

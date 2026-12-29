@@ -138,7 +138,8 @@ for an earlier attempt. Never invoke a handler again for those requests.
 ## Values and verification
 
 Use Python bool, arbitrary-precision int, float, str, bytes, None, list and tuple
-(products of at least two elements). [relang.values](src/relang/values.py)
+(exactly two elements per product). Use nested tuples to preserve grouping. For example,
+`((1, 2), 3)` differs from `(1, (2, 3))`. [relang.values](src/relang/values.py)
 also provides UNIT, Duration and Timestamp in signed 64-bit milliseconds, Json text,
 Record and Failure. Managed output may contain an opaque HandleRef local to
 that execution. It cannot be supplied as an argument or reply.
@@ -151,8 +152,9 @@ field costs three. Encoding an input beyond its limit raises `ValueError`.
 | Direct start argument, immediate or deferred, and direct completion | 94 | 47 lists or 31 linked records |
 | Managed success before accounting for joins | 96 | 48 lists or 32 linked records |
 
-For managed delivery, each pending join on the reply path reserves two more
-messages for its product, even after a successful owner returns. A reply
+For managed delivery, each pending join reserves two more messages per pair
+above the reply, even after a successful owner returns. A three-way join
+reserves four levels for the first two children and two for the last. A reply
 that exceeds this remaining budget is refused with code −2. An encoding
 or confirmation error can leave the attempt uncertain. Keep its provider
 receipt and inspect status before resolving it.
