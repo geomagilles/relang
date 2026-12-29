@@ -193,6 +193,41 @@ class TypeAlgebraTest {
     }
 
     @Test
+    void nestedChoicesSupplyContextOnlyToTheProjectedList() {
+        var prefix = "fn row(b: Bool) = if b { ([] & 1) } else { ([1] & 2) } let b = true; ";
+        var use = "for x in xs { x + n + m }";
+        for (var expr : List.of("row(b)", "(if b { ([] & 1) } else { ([1] & 2) })")) {
+            check(prefix + "let ((xs & n) & m) = (" + expr + " & 3); " + use);
+            check(prefix + "let (m & (xs & n)) = (3 & " + expr + "); " + use);
+            check(prefix + "for ((xs & n) & m) in [(" + expr + " & 3)] { " + use + " }");
+            check(prefix + "var (p & m) = (" + expr + " & 3); p = ([2] & 4); let (xs & n) = p; " + use);
+            rejects("RL2001", prefix + "var (p & m) = (" + expr + " & 3); p = ([true] & 4)");
+        }
+        var reply = "await request(\"echo\", 1, 1, 1h)";
+        check(prefix + "let ((xs & n) & other) = (row(b) & " + reply + "); for x in xs { x + n }");
+        rejects("RL2001", prefix + "let ((xs & n) & m) = ((if b { ([" + reply
+                + "] & 1) } else { ([1] & 2) }) & 3); " + use);
+    }
+
+    @Test
+    void laterWritesDoNotSpecializeEarlierEmptyRowReads() {
+        var prefix = "type Row = [Int] & Int | [String] & Bool fn take(r: Row): Int = 1 let b = true; ";
+        var expr = "(if b { ([] & 1) } else { ([\"s\"] & true) })";
+        for (var init : List.of("var r = " + expr, "var (r & n) = (" + expr + " & 2)",
+                "var (n & (r & m)) = (1 & (" + expr + " & 2))")) {
+            check(prefix + init + "; take(r); r = ([\"a\"] & false)");
+            rejects("RL2001", prefix + init + "; r = ([\"a\"] & 2); take(r)");
+        }
+        var rows = "[([] & 1), ([\"s\"] & true)]";
+        check(prefix + "for r in " + rows + " { take(r) }");
+        rejects("RL2001", prefix + "for r in " + rows + " { let wrong: [Int] & Int = r }");
+        check(prefix + "var rs = " + rows + "; let saved: [Row] = rs; rs = [([\"a\"] & false)]");
+        check(prefix + "var p = (1 & (" + rows + " & 2)); let saved: Int & ([Row] & Int) = p; "
+                + "p = (2 & ([([\"a\"] & false)] & 3))");
+        rejects("RL2001", prefix + "var rs = " + rows + "; rs = [([\"a\"] & 2)]; let saved: [Row] = rs");
+    }
+
+    @Test
     void declaredProductUnionsSupplyTheirOwnEmptyListContext() {
         var row = "type Row = [Int] & Int | [String] & Bool ";
         for (var expr : List.of("if b { ([] & 1) } else { ([\"s\"] & true) }",

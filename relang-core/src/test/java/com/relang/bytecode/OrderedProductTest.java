@@ -67,6 +67,30 @@ class OrderedProductTest {
     }
 
     @Test
+    void nestedProductAndTheFirstReadOfAMutableChoiceSurviveReload() throws IOException {
+        var bytes = StepProgram.compile("""
+                type Row = [Int] & Int | [String] & Bool
+                fn take(r: Row): Int = 1
+                fn row(b: Bool) = if b { ([] & 1) } else { ([1] & 2) }
+                let b = true;
+                var r = if b { ([] & 1) } else { (["s"] & true) };
+                let ((xs & n) & m) = (row(false) & 3);
+                await dispatch("gate", m);
+                var total = take(r);
+                for x in xs { total = total + x + n }
+                r = (["a"] & false);
+                (total & r)
+                """);
+        var first = StepProgram.load(bytes).step(START);
+        assertEquals(number(3), first.getCommands(0).getArgument());
+        var saved = StepState.parseFrom(first.getState().toByteArray());
+        var result = answer(StepProgram.load(bytes), saved, number(0)).getState().getResult().getProductValue();
+        assertEquals(number(4), result.getComponents(0));
+        assertEquals("a", result.getComponents(1).getProductValue().getComponents(0)
+                .getListValue().getElements(0).getStringValue());
+    }
+
+    @Test
     void matchesTheSameProductTreeAfterResume() throws IOException {
         var bytes = StepProgram.compile("""
                 let row = (1 & (2 & 3));

@@ -130,3 +130,17 @@ checks the original empty list, the reassigned list and iteration count.
 passed. Arithmetic on an uncertain list element still needs a typed
 local, as for ordinary variables.
 New-head review, CI, full and native checks remain open.
+
+## 2026-12-29 · Sixth review fixes
+
+On top of `2733842`, 854 files using the same method,
+`e11c068374c5ba3a71e83b495635cc1c43aba33c400708fd8bb9796b77483cff`.
+OrderedProductTest.nestedProductAndTheFirstReadOfAMutableChoiceSurviveReload
+reproduced both RL2001 errors. The test now evaluates a nested row
+returned by a function and passes the original empty row to a typed
+parameter after reload, before a later write. TypeAlgebraTest covers
+both product positions, loops, aliases, dynamic siblings, list variables
+and rejection of incompatible updates.
+`./gradlew --continue :relang-core:test :relang-lsp:test :relang-runner:installDist`
+passed.
+New-head review, CI, full and native checks remain open.
