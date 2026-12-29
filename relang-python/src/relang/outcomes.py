@@ -41,7 +41,8 @@ class Panic:
                 or any(c in self.module for c in ("\\", ":", "\x00"))
                 or any(not part.strip() or part in (".", "..") for part in self.module.split("/"))
                 or self.code not in {
-                    "INTEGER_ZERO_DIVISOR", "TIME_ZERO_DIVISOR", "TIME_OVERFLOW", "INVALID_REQUEST", "NONFINITE_JSON"
+                    "INTEGER_ZERO_DIVISOR", "TIME_ZERO_DIVISOR", "TIME_OVERFLOW", "INVALID_REQUEST",
+                    "NONFINITE_JSON", "INVALID_NUMERIC_CAST"
                 } or type(self.start_utf16) is not int or type(self.end_utf16) is not int
                 or not 0 <= self.start_utf16 < self.end_utf16 < 1 << 31):
             raise ValueError("Invalid panic record")

@@ -186,30 +186,31 @@ class StatementBoundaryTypingTest {
     }
 
     @Test
-    void integerProofFollowsEachListProjectionThroughCallsAndBindings() {
+    void checkedListProjectionsCanBeConvertedThroughCallsAndBindings() {
         for (var program : List.of(
                 "fn xs(): [Int] = [1]; for n in xs() { n as Float }",
                 "for xs in [[1], [2]] { for n in xs { n as Float } }",
-                "type B { n: Int } for b in [B { n: 1 }] { b.n as Float }")) {
+                "type B { n: Int } for b in [B { n: 1 }] { b.n as Float }",
+                "fn xs(): [Int] = [await request(\"echo\", 1, 1, 1h)]; for n in xs() { n as Float }",
+                "let rows: [[Int]] = [[await request(\"echo\", 1, 1, 1h)]]; for xs in rows { for n in xs { n as Float } }",
+                "type B { n: Int } for b in [B { n: await request(\"echo\", 1, 1, 1h) }] { b.n as Float }")) {
             assertDoesNotThrow(() -> ReLangTypeChecker.parseAndCheck(source(program)));
         }
-        rejects("RL2022", "fn xs(): [Int] = [await request(\"echo\", 1, 1, 1h)]; for n in xs() { n as Float }");
-        rejects("RL2022", "let rows: [[Int]] = [[await request(\"echo\", 1, 1, 1h)]]; for xs in rows { for n in xs { n as Float } }");
-        rejects("RL2022", "type B { n: Int } for b in [B { n: await request(\"echo\", 1, 1, 1h) }] { b.n as Float }");
+        rejects("RL2022", "for n in [await request(\"echo\", 1, 1, 1h)] { n as Float }");
     }
 
     @Test
-    void integerProofConsumesFieldAndListProjectionsInOrder() {
+    void checkedFieldAndListProjectionsCanBeConvertedInOrder() {
         for (var program : List.of(
                 "type A { n: Int } type B { a: A } let b = B { a: A { n: 1 } }; b.a.n as Float",
                 "type B { n: Int } [B { n: 1 }].any { b -> b.n as Float > 0.5 }",
                 "type B { xs: [Int] } let b = B { xs: [1] }; for n in b.xs { n as Float }",
                 "fn xs(): [[Int]] = []; for row in xs() { for n in row { n as Float } }",
-                "type B { xs: [Int] } for b in [B { xs: [1] }] { for n in b.xs { n as Float } }")) {
+                "type B { xs: [Int] } for b in [B { xs: [1] }] { for n in b.xs { n as Float } }",
+                "type B { xs: [Int] } let b = B { xs: [await request(\"echo\", 1, 1, 1h)] }; for n in b.xs { n as Float }",
+                "type B { xs: [Int] } for b in [B { xs: [await request(\"echo\", 1, 1, 1h)] }] { for n in b.xs { n as Float } }")) {
             assertDoesNotThrow(() -> ReLangTypeChecker.parseAndCheck(source(program)));
         }
-        rejects("RL2022", "type B { xs: [Int] } let b = B { xs: [await request(\"echo\", 1, 1, 1h)] }; for n in b.xs { n as Float }");
-        rejects("RL2022", "type B { xs: [Int] } for b in [B { xs: [await request(\"echo\", 1, 1, 1h)] }] { for n in b.xs { n as Float } }");
     }
 
     @Test

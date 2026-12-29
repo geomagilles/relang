@@ -358,53 +358,95 @@ separators and leading zeros. Exceeding that limit or the integer magnitude
 limit during evaluation suspends the worker with `ResourceLimit`. The caller
 must distinguish this diagnostic from an ordinary `none` result.
 
-## Converting an integer to Float
+## Numeric casts
 
-Use `as Float` when you need a binary64 value. Unary minus binds before
-the conversion, which binds before multiplication and addition.
-
-The name `as` is reserved. Rename any variable, parameter, function, type or
-field that used it. Update function calls and named arguments along with their
-declarations. For example, renaming a field from `as` to `value` changes both
-the constructor to `Reading { value: 3 }` and the field read to `reading.value`.
+Use `as` when a value must convert and `as?` when a mismatch should
+yield `none`. For example, a count must be a whole number. Converting
+`1.5` to `Int` never truncates it to `1`.
 
 ```relang
-let count = 2;
-0.5 + count as Float
-// Result: 2.5
+type Count = Int
+let reading: Float? = 42.0;
+let missing: Float? = none;
+(reading as? Count & 1.5 as? Count & missing as? Count)
+// Result: ((42 & none) & none)
 ```
 
-Conversion can round large integers. Keep the original `Int` for operations
-that require exact values, such as comparing adjacent record numbers.
+To convert between numeric types, target `Int`, `Float` or an alias
+of either type. Each cast evaluates its operand once. A strict cast returns
+the target type. An optional cast accepts an optional operand and returns
+the optional target type. A missing operand stays absent. Write `as? Int`
+as two tokens. Writing `as Int?` changes the target type.
+
+An identity cast preserves the value when the source and target have
+the same normalized type. This rule also applies to nonnumeric values.
+
+```relang
+type Name = String
+let name = "Ada" as Name;
+name as? String
+// Result: Ada
+```
+
+| Input and target | Result |
+| --- | --- |
+| `Int` to `Int`, `Float` to `Float` | Keep the original value, including the sign of floating-point zero. |
+| `Int` to `Float` | Round to the nearest binary64 value. Break ties toward the even significand. Overflow yields signed infinity, including with `as?`. |
+| `Float` to `Int` | Convert a finite whole number exactly. A fraction, infinity or NaN causes a panic with `as` and returns `none` with `as?`. |
+
+Unary minus binds before a cast. Casts apply from left to right and bind
+before multiplication and addition. Arithmetic requires operands of the
+same numeric type. Write `5.0 / 2.0` or `(5 as Float) / 2.0` for a
+fractional result.
+
+```relang
+-42.0 as Int * 2
+// Result: -84
+```
+
+### Exact values and rounding
+
+An integer converted back from `Float` reflects the stored binary64 value.
+Keep the original `Int` when adjacent values must remain distinct.
 
 ```relang
 let original = 9007199254740993;
-let rounded = original as Float;
-"${original} and ${rounded}"
-// Result: 9007199254740993 and 9007199254740992.0
+(original & original as Float as Int)
+// Result: (9007199254740993 & 9007199254740992)
 ```
 
-Use a `Float` literal or an explicit conversion for an initializer, assignment,
-argument, default, return, field or list element expected to hold a `Float`.
-For example, replace `let count: Float = 2` with `let count: Float = 2.0`.
-Use operands of the same numeric type for arithmetic. Write `5.0 / 2.0` or
-`(5 as Float) / 2.0` for a fractional result. The checker rejects `5.0 / 2`.
-
-This build requires static proof that the operand of `as Float` is an `Int`.
-An unsupported target or an operand without that proof produces `RL2022`.
-The checker can trace an integer through a chain of record fields.
+A `Float` can already be a whole number even when its decimal spelling
+is very short. The closest binary64 value to 10³⁰ is slightly larger
+than 10³⁰. Converting it to `Int` preserves every digit of that value.
 
 ```relang
-type Item { quantity: Int }
-type Order { item: Item }
-let order = Order { item: Item { quantity: 3 } };
-order.item.quantity as Float
-// Result: 3.0
+1e30 as Int
+// Result: 1000000000000000019884624838656
 ```
 
-It can also trace the fields of list items in a `for` loop or a
-`find`, `any` or `all` predicate, including when a function supplies
-the list. It still needs static proof that the field holds an integer.
+The [integer magnitude limit](reference-state-format.md) applies to both
+forms. For example, with an eight-bit limit, `256.0 as? Int` reports
+`ResourceLimit` because 256 needs nine bits. A caller must distinguish
+this host diagnostic from a missing result.
+
+### Choosing a supported conversion
+
+The checker rejects unsupported pairs with `RL2022` even with `as?`.
+To read an integer from text, use `Int.parse`. The spelling `as!` is invalid.
+
+```relang
+"42" as? Int
+// Error: RL2022
+```
+
+```relang
+42 as! Int
+// Error: RL1001
+```
+
+The checker needs a known numeric type. Give a missing reading a type
+such as `Float?` before using `as? Int`. A bare `none` carries no
+numeric type. The checker can also trace the fields of list items.
 
 ```relang
 type Item { quantity: Int }
@@ -413,10 +455,15 @@ items().any { item -> item.quantity as Float > 2.5 }
 // Result: true
 ```
 
-An `Int` annotation checks a dynamic reply at runtime. The conversion checker
-can still reject `n as Float` when the reply reaches `n` through a binding,
-parameter or function result. Multiplication by `1.0` also requires a
-`Float` operand. Ask the provider for a `Float` if you need that result type.
+For a provider reply, declare the numeric result type before converting.
+Here the `echo` provider returns the original `Float`. The worker waits
+for the reply before it converts the whole number to `Int`.
+
+```relang
+fn read(): Float = await request("echo", 42.0, 1, 5s)
+read() as Int
+// After resume: 42
+```
 
 ## Products and unions
 

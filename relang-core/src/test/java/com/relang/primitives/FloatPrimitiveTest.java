@@ -13,6 +13,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -263,6 +264,18 @@ public class FloatPrimitiveTest {
             var source = Source.create("relang", "await request(\"echo\", 1, 1, 5s);\n" + expression + ";");
             var error = assertThrows(PolyglotException.class, () -> context.parse(source));
             assertTrue(error.getMessage().contains("RL2006"), error::getMessage);
+        }
+
+        @Test
+        void strictCastReportsTheOperatorWithoutRepeatingTheInput() {
+            var source = Source.create("relang", "let value = 1234567.5;\nvalue as Int;");
+            var error = assertThrows(PolyglotException.class, () -> context.eval(source));
+            assertEquals("as", error.getSourceLocation().getCharacters().toString());
+            assertEquals(2, error.getSourceLocation().getStartLine());
+            assertTrue(error.getMessage().contains("RL3001"), error::getMessage);
+            assertTrue(error.getMessage().contains("Cannot convert Float to Int"), error::getMessage);
+            assertTrue(error.getMessage().contains("finite and integral"), error::getMessage);
+            assertFalse(error.getMessage().contains("1234567.5"), error::getMessage);
         }
 
         @Test

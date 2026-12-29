@@ -11,6 +11,9 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 | `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued), [minutes](primitives/minutes-separated) and [conversion recovery](durability/int-to-float) |
 | `./gradlew :relang-lsp:test testVSCodeHost` | Shared [type error](diagnostics/type), [minute overflow](diagnostics/minute-overflow) and live edits |
 
+The [numeric cast cases](primitives/numeric-casts) cover identity, absence and exact binary64 conversion.
+The [recovery case](durability/numeric-casts) resumes a pending conversion and retains prior rounding.
+
 The [ordered product cases](types/ordered-pairs) distinguish both groupings,
 preserve duplicates and exercise loop bindings. The [resume case](durability/ordered-pairs)
 retains integer and floating-point tags across two suspensions. A [module entry](modules/ordered-pairs)

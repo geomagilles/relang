@@ -68,9 +68,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private final Set<ReLangParser.ExprIdContext> selfReads = new HashSet<>();
     private final Set<ReLangParser.ExprIdContext> repeatedReads = new HashSet<>();
     private final Map<SourceRange, ReLangType> initialReadTypes = new HashMap<>();
-    private IntCastProof intInputs = new IntCastProof();
     private CharStream source;
-    private final List<ReLangParser.ExprContext> castOperands = new ArrayList<>();
     private final List<ReLangDiagnostic> warnings = new ArrayList<>();
     private final List<ReLangParser.ExprCallContext> warningCalls = new ArrayList<>();
     private final Set<ParserRuleContext> invalid = new HashSet<>();
@@ -552,9 +550,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 addError(expr, TypeDiagnostics.unknownFieldOnType(expr.getText(), ReLangType.UnknownType.INSTANCE));
             }
         });
-        for (var operand : castOperands) {
-            if (!intInputs.proven(operand, types, this::branchResults)) addError(operand, TypeDiagnostics.invalidCastOperand());
-        }
         var written = new HashSet<ReLangParser.StatementLetContext>();
         for (var range : firstBindingWrites.keySet()) {
             var local = locals.get(range);
@@ -877,7 +872,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         propagatesFailure.clear();
         flattenedJoins.clear();
         argumentIndices.clear();
-        intInputs = new IntCastProof();
     }
 
     private static <K> boolean sameResults(Map<K, InferredResult> previous, Map<K, InferredResult> current) {
@@ -1082,14 +1076,12 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         currentScope = new Scope(moduleScope);
         currentFunctionReturnType = sig.returnType();
         currentReturnInferred = inferredBodies.containsKey(name);
-        currentResults = new ArrayList<>();
         // A default can use earlier parameters and suspend before later parameters are initialized.
         for (int i = 0; i < sig.params().size(); i++) {
             var param = sig.params().get(i);
             if (params != null && i < params.typedParam().size() && params.typedParam(i).expr() != null) {
                 var value = params.typedParam(i).expr();
                 var type = visit(value);
-                intInputs.write(param.declarationRange(), value);
                 if (!fitsCheckedSlot(value, type, param.type())) {
                     addMismatch(value, param.type(), TypeDiagnostics::declaredAssignmentMismatch, List.of());
                 }
@@ -1100,18 +1092,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             var result = visitBlock(block);
             if (!nonCompleting.contains(block)) {
                 checkReturnType(result, sig.returnType(), block);
-                currentResults.addAll(branchResults(block));
             }
         } else {
             var result = visit(expr);
             if (!nonCompleting.contains(expr)) {
                 checkReturnType(result, sig.returnType(), expr);
-                currentResults.add(expr);
             }
         }
-        intInputs.returns(name, currentResults);
         currentReturnInferred = false;
-        currentResults = null;
         currentScope = savedScope;
         currentFunctionReturnType = savedReturn;
     }
@@ -1131,6 +1119,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 || contextualEmptyValues.contains(value));
     }
 
+    private record ProductPath(ProductPath parent, int index) {}
+
     /** Empty-list provenance for mixed products. Lists carry the provenance of their elements. */
     private sealed interface EmptyParts {
         enum Leaf implements EmptyParts { EMPTY, DYNAMIC }
@@ -1145,7 +1135,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             return index == 0 ? pair.left : pair.right;
         }
 
-        default EmptyParts at(IntCastProof.Path path) {
+        default EmptyParts at(ProductPath path) {
             return path == null ? this : at(path.parent()).component(path.index());
         }
 
@@ -1372,23 +1362,29 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var target = ctx.typeRefAtom();
         ReLangType castType;
         try {
-            castType = ReLangType.resolveAtom(target, atom -> {
-                var name = atom.ID().getText();
-                return expanded.getOrDefault(name, ReLangType.intrinsic(name));
-            });
+            castType = ReLangType.resolveAtom(target, this::resolveName);
             TypeExpansionLimit.check(List.of(castType));
         } catch (TypeExpansionLimit limit) {
             addError(target, TypeDiagnostics.typeExpansionLimit());
             return ReLangType.UnknownType.INSTANCE;
         }
-        if (!(castType instanceof ReLangType.FloatType)) {
-            addError(target, TypeDiagnostics.unsupportedCast(target.getText()));
+        if (hasUnknownValue(castType) || invalid.contains(ctx.expr()) && hasUnknownValue(operand)) {
             return ReLangType.UnknownType.INSTANCE;
         }
-        if (invalid.contains(ctx.expr()) && (operand instanceof ReLangType.UnknownType
-                || operand instanceof ReLangType.IntType)) return ReLangType.UnknownType.INSTANCE;
-        if (inferring.isEmpty() && !nonCompleting.contains(ctx.expr())) castOperands.add(ctx.expr());
-        return ReLangType.FloatType.INSTANCE;
+        var safe = ctx.op.getText().equals("as?");
+        var result = safe ? optional(castType) : castType;
+        // An optional union need not have an OptionalType wrapper after normalization.
+        if (operand.equals(castType) || safe && operand.equals(result)) {
+            if (shapes.containsKey(ctx.expr())) shapes.put(ctx, shapes.get(ctx.expr()));
+            return result;
+        }
+        var sourceType = safe ? operand.unwrapOptional() : operand;
+        if (sourceType.isNumeric() && castType.isNumeric()) return result;
+        if (!nonCompleting.contains(ctx.expr())) {
+            addError(castType.isNumeric() ? ctx.expr() : target,
+                    TypeDiagnostics.unsupportedCast(operand, ctx.op.getText(), castType));
+        }
+        return ReLangType.UnknownType.INSTANCE;
     }
 
     @Override
@@ -1717,7 +1713,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             // Typed uses can validate an actual element, while overloads still require a static type.
             legacyDynamicBindings.add(declaration);
         }
-        intInputs.elements(declaration, ctx.receiver);
         var predicate = nonCompleting.contains(ctx.receiver) ? visitUnreachable(ctx.predicate) : visit(ctx.predicate);
         checkBoolCondition(predicate, ctx.predicate, method);
         currentScope = outer;
@@ -1863,11 +1858,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (legacyDynamicBindings.contains(declaration)) legacyDynamicValues.add(ctx);
         if (contextualEmptyBindings.contains(declaration)) contextualEmptyValues.add(ctx);
         if (mixedBindings.containsKey(declaration)) mixedValues.put(ctx, mixedBindings.get(declaration));
-        intInputs.read(ctx, declaration);
         var constant = constants.get(declaration);
         if (constant != null && !invalid.contains(constant)) {
             constantReads.put(ctx, constant.expr());
-            intInputs.write(declaration, constant.expr());
         }
         var shape = inferredShapes.get(declaration);
         if (shape != null) shapes.put(ctx, shape);
@@ -1928,7 +1921,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             var expression = argument.expression();
             var actual = types.get(expression);
             argumentIndices.put(argument.source(), argument.index());
-            intInputs.write(parameter.declarationRange(), expression);
             if (!fitsCheckedSlot(expression, actual, parameter.type())) {
                 var label = argument.source() instanceof ReLangParser.CallArgNamedContext named
                         ? "'" + named.ID().getText() + "'" : Integer.toString(argument.index() + 1);
@@ -2280,7 +2272,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 .allMatch(t -> t instanceof ReLangType.ProductType || unknownProductShape(t));
     }
 
-    private static ReLangType projectedAlternative(ReLangType type, IntCastProof.Path path) {
+    private static ReLangType projectedAlternative(ReLangType type, ProductPath path) {
         if (path == null) return type;
         var parent = productShape(projectedAlternative(type, path.parent()));
         return parent == null ? null : parent.components().get(path.index());
@@ -2288,11 +2280,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     /** Peel a left-associated chain from the right, descending only at explicit subpatterns. */
     private void bindProduct(ReLangParser.ProductBindingContext group, ReLangType type, Scope scope,
-                             ReLangParser.ExprContext source, boolean loop, Set<String> names, IntCastProof.Path path) {
+                             ReLangParser.ExprContext source, boolean loop, Set<String> names, ProductPath path) {
         types.put(group, type);
         var parts = group.binding();
         var components = new ReLangType[parts.size()];
-        var paths = new IntCastProof.Path[parts.size()];
+        var paths = new ProductPath[parts.size()];
         var remaining = type;
         for (int i = parts.size() - 1; i > 0; i--) {
             var product = productShape(remaining);
@@ -2306,8 +2298,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 }
                 components[i] = remaining = ReLangType.UnknownType.INSTANCE;
             }
-            paths[i] = new IntCastProof.Path(path, 1);
-            path = new IntCastProof.Path(path, 0);
+            paths[i] = new ProductPath(path, 1);
+            path = new ProductPath(path, 0);
         }
         components[0] = remaining;
         paths[0] = path;
@@ -2357,7 +2349,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 }
             }
             if (invalid.contains(source)) unresolvedBindings.add(range);
-            intInputs.component(range, source, loop, position);
         }
     }
 
@@ -2412,7 +2403,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (invalid.contains(ctx.expr())) {
             unresolvedBindings.add(declaration);
         }
-        intInputs.write(declaration, ctx.expr());
         return ReLangType.UnitType.INSTANCE;
     }
 
@@ -2432,7 +2422,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                         declarationNote("Constant declared here", declarationRange), varName, List.of());
                 return ReLangType.UnitType.INSTANCE;
             }
-            intInputs.write(declarationRange, assign.expr());
             reassigned.add(declarationRange);
             var compatible = fitsCheckedSlot(assign.expr(), rhsType, existingType);
             var binding = locals.get(declarationRange);
@@ -2635,7 +2624,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         ReLangType element = ReLangType.UnknownType.INSTANCE;
         if (input instanceof ReLangType.ListType list) {
             element = list.element();
-            if (variable != null) intInputs.elements(declaration, ctx.expr());
             if (variable != null && hasUnknownValue(element) && legacyDynamicValues.contains(ctx.expr())) {
                 legacyDynamicBindings.add(declaration);
                 if (mixedValues.containsKey(ctx.expr())) mixedBindings.put(declaration, mixedValues.get(ctx.expr()));

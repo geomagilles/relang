@@ -20,6 +20,7 @@ package com.relang.parser;
                         start.getStopIndex() + 1, next.getStartIndex() - 1)).contains("\n");
     }
 
+    static final String UNGROUPED_CAST = "A postfix operation after a cast requires parentheses.";
     static final String UNGROUPED_PRODUCT = "Enclose product values in parentheses.";
     static final String MISSING_SEPARATOR = "Expected a newline or ';' between statements.";
 
@@ -127,15 +128,17 @@ assignment
 
 expr
     : 'await' expr                                               # ExprAwait
-    | 'not' expr                                                 # ExprNot
     | receiver=expr '.' method=ID '{' (item=ID '->')? predicate=expr '}'   # ExprTraversal
     | '[' (expr (',' expr)* ','?)? ']'                           # ExprList
     | expr {sameLine(2, 3)}? '.' ID '(' ')'                       # ExprHandleMethod
     | expr '!'                                                  # ExprPropagate
     | 'receive' '<' ID '>' '(' ')'                              # ExprReceive
     | expr '.' ID                                                # ExprFieldAccess
+    | 'not' expr                                                 # ExprNot
     | ('-'|'-?') expr                                            # ExprNegate
-    | expr 'as' typeRefAtom                                     # ExprCast
+    | expr op=('as'|'as?') typeRefAtom
+        {if ("!".equals(_input.LT(1).getText()) || ".".equals(_input.LT(1).getText()))
+            notifyErrorListeners(UNGROUPED_CAST);}              # ExprCast
     | left=expr op=('*'|'/'|'%'|'*?'|'/?'|'%?') right=expr      # ExprBinary
     | left=expr {binarySign()}? op=('+'|'-'|'+?'|'-?') right=expr # ExprBinary
     | left=expr op=('<'|'<='|'>'|'>='|'=='|'!=') right=expr     # ExprBinary

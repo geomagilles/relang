@@ -45,6 +45,10 @@ Connecting an external LSP client there requires separate setup.
   `relatedInformation`. The message includes any help text. The diagnostic
   `data` object carries `relangHelp`, `relangExpected` and `relangActual` when available.
   Use the guidance to choose a declaration, argument or conversion yourself.
+- For [numeric casts](../relang-textmate/test/casts.re), hover over the
+  declared name in `let n = 1.5 as? Int` to see `let n: Int?`. The checker
+  rejects unsupported pairs with `RL2022`. Whether a supported cast yields
+  `none` depends on the value at runtime.
 - To request a quick fix, return the original diagnostics including `data` in
   `textDocument/codeAction`. Use increasing integer versions on full changes.
   The server checks the current URI, version, text and requested range. Closing

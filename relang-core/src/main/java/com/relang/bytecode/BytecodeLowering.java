@@ -363,7 +363,21 @@ final class BytecodeLowering {
             case ExprDurationContext d -> body.add(new Constant(result, new ReLangDuration(Literals.durationMillis(d))));
             case ExprBytesContext b -> body.add(new Constant(result, new ReLangBytes(Literals.bytes(b))));
             case ExprStringContext s -> string(s, result);
-            case ExprCastContext c -> body.add(new Unary(result, TO_FLOAT, expression(c.expr()), location(c)));
+            case ExprCastContext c -> {
+                var operand = checked.typeOf(c.expr());
+                var input = checkValue(operand, expression(c.expr()), c.expr());
+                var source = operand.unwrapOptional();
+                var target = type.unwrapOptional();
+                boolean safe = c.op.getText().equals("as?");
+                if (source instanceof ReLangType.FloatType && target instanceof IntType) {
+                    body.add(new Unary(result, safe ? SAFE_TO_INT : TO_INT, input, operatorLocation(c.op)));
+                } else if (source instanceof IntType && target instanceof ReLangType.FloatType) {
+                    body.add(new Unary(result, safe ? SAFE_TO_FLOAT : TO_FLOAT, input, operatorLocation(c.op)));
+                } else {
+                    // Identity also preserves absence, NaN and the sign of zero.
+                    body.add(new Copy(result, input));
+                }
+            }
             case ExprIntParseContext p -> {
                 var argument = p.callArguments().callArg(0).getRuleContext(ExprContext.class, 0);
                 body.add(new Unary(result, PARSE_INT, expression(argument), location(p)));

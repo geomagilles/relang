@@ -105,6 +105,21 @@ count +? 1
 See [parsing integers and safe arithmetic](relang-docs/topics/reference-language-syntax.md#parsing-integers-and-safe-arithmetic)
 for the accepted text, evaluation order and resource limits.
 
+## Checking a floating-point count
+
+Use `as? Int` to accept only whole numbers. An absent reading stays absent.
+A fractional reading also yields `none`.
+
+```relang
+let reading: Float? = 2.5;
+reading as? Int
+// Result: none
+```
+
+Run `relang examples/counts.re` to try several readings. See
+[numeric casts](relang-docs/topics/reference-language-syntax.md#numeric-casts)
+for strict conversion, rounding and execution limits.
+
 ## Upgrading scripts
 
 Separate statements on one line with `;`, including after a loop or conditional.
@@ -115,16 +130,10 @@ Escape literal dollars in strings. For example, `"\$x"` preserves the text
 `$x`. The spelling `"$x"` now inserts the value of `x` through
 [string interpolation](relang-docs/topics/reference-language-syntax.md#string-interpolation).
 
-The keyword `as` now introduces a [conversion to Float](relang-docs/topics/reference-language-syntax.md#converting-an-integer-to-float).
-Rename any variable, parameter, function, type or field called `as`. Update
-references, calls, named arguments, record constructors and field reads too.
-Replace repeated separators such as `1__0` with `1_0`.
-
 Use `42.0` or `42 as Float` for a `Float` parameter, binding or return value.
-If an integer comes from a host reply, assigning it directly to a `Float`
-now fails with `RL2001`. Even after `let n: Int = await reply`,
-`n as Float` can fail with `RL2022`. Mixed arithmetic is rejected. Request a `Float`
-from the host when a floating-point reply is needed. See [converting an integer to Float](relang-docs/topics/reference-language-syntax.md#converting-an-integer-to-float).
+The checker rejects mixed arithmetic. Use an explicit cast at the point
+where you want rounding to happen. The keyword `as` is reserved.
+Replace repeated separators such as `1__0` with `1_0`.
 
 An untyped value can come from a host reply or a `Failure` field such as
 `message`. If a helper returns one, a typed caller can report `RL2001`

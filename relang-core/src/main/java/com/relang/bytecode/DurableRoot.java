@@ -33,6 +33,7 @@ import com.relang.nodes.ReLangTypeError;
 import com.relang.nodes.RuntimeDiagnostics;
 import com.relang.nodes.ValueTypeCheck;
 
+import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -216,7 +217,24 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                     }
                     yield pair.get(op == BytecodePlan.Operator.PRODUCT_LEFT ? 0 : 1);
                 }
-                case TO_FLOAT -> WideInt.exact(value).doubleValue();
+                case TO_FLOAT, SAFE_TO_FLOAT -> {
+                    if (op == BytecodePlan.Operator.SAFE_TO_FLOAT && value == ReLangNone.SINGLETON) yield value;
+                    if (WideInt.isInt(value)) yield WideInt.exact(value).doubleValue();
+                    throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidTypedBinding("Int", value));
+                }
+                case TO_INT, SAFE_TO_INT -> {
+                    boolean safe = op == BytecodePlan.Operator.SAFE_TO_INT;
+                    if (safe && value == ReLangNone.SINGLETON) yield value;
+                    if (!(value instanceof Double n)) {
+                        throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidTypedBinding("Float", value));
+                    }
+                    if (!Double.isFinite(n) || Math.rint(n) != n) {
+                        if (safe) yield ReLangNone.SINGLETON;
+                        throw GuestPanic.at(location, GuestPanic.Code.INVALID_NUMERIC_CAST);
+                    }
+                    // The constructor uses the exact binary64 value, unlike BigDecimal.valueOf.
+                    yield WideInt.compact(new BigDecimal(n).toBigIntegerExact());
+                }
                 case SIZE -> {
                     if (value instanceof ReLangList list) yield (long) list.elements().size();
                     throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidTraversalReceiver(value));

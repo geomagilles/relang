@@ -148,7 +148,7 @@
         },
         {
           "name": "keyword.operator.cast.relang",
-          "match": "as\\b"
+          "match": "as\\?|as\\b"
         },
         {
           "name": "keyword.control.relang",

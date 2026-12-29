@@ -32,6 +32,10 @@ class WorkerPanicTest {
     }
 
     private static PanicRecord panic(ResumableState state, String source, String operator) {
+        return panic(state, source, operator, "INTEGER_ZERO_DIVISOR");
+    }
+
+    private static PanicRecord panic(ResumableState state, String source, String operator, String code) {
         assertTrue(state.closed());
         assertTrue(state.isEmpty());
         assertNull(state.terminalResult());
@@ -42,12 +46,37 @@ class WorkerPanicTest {
         var record = header.getPanic();
         assertEquals("p1." + Base64.getUrlEncoder().withoutPadding().encodeToString(
                 header.getExecutionId().getBytes(UTF_8)), record.getPanicId());
-        assertEquals("INTEGER_ZERO_DIVISOR", record.getCode());
+        assertEquals(code, record.getCode());
         assertEquals("module.re", record.getModule());
         assertTrue(record.hasStartUtf16() && record.hasEndUtf16());
         assertEquals(source.indexOf(operator), record.getStartUtf16());
         assertEquals(record.getStartUtf16() + operator.length(), record.getEndUtf16());
         return record;
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void strictCastOfTypedReplyCommitsOnePanicAcrossReopen(String format) throws Exception {
+        var code = """
+                let value: Float = await request("echo", 1.5, 1, 1h);
+                request("speculative", 7, 1, 1h);
+                value as Int;
+                """;
+        var path = temp.resolve("state");
+        var store = new CheckpointStore(path, format);
+        var host = worker(store, code);
+        var first = host.run(null);
+        var operation = first.state().getAwaitedHandleId();
+        var terminal = host.dispatch(operation, request -> request.argument());
+        var record = panic(terminal.state(), code, "as", "INVALID_NUMERIC_CAST");
+        assertEquals(1, store.commands().size());
+        assertEquals(1.5, terminal.state().getAwaitableTable().get(operation).getResult());
+
+        var reopened = worker(new CheckpointStore(path, format), code);
+        var id = first.revision().executionId();
+        assertEquals("Panicked", reopened.describe(id).state());
+        assertEquals(terminal.revision(), reopened.resume(id).revision());
+        assertEquals(record, reopened.load().state().header().getPanic());
+        assertEquals(2, store.consumedCount());
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})

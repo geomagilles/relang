@@ -15,6 +15,7 @@ public final class RunnerFixtures {
         Files.writeString(out.resolve("semantics"), RuntimeIdentity.VERSION);
         var panic = StepProgram.compile("let n = 0; 1 / n;");
         Files.write(out.resolve("panic.rbc"), panic);
+        Files.write(out.resolve("numeric-cast.rbc"), StepProgram.compile("1.5 as Int;"));
         var start = StepWire.request(queued.trace(0, "queued-0").getFirst().request());
         var response = StepWire.step(StepProgram.load(panic), start);
         if (!StepWire.response(response).getState().hasPanic()) throw new AssertionError("Expected terminal panic");

@@ -407,6 +407,12 @@ effects require atomic persistence.
 
 The full grammar is in [ReLang.g4](src/main/antlr/com/relang/parser/ReLang.g4).
 
+[Numeric casts](../relang-docs/topics/reference-language-syntax.md#numeric-casts)
+convert the stored value. For example, `1e30 as Int` produces
+`1000000000000000019884624838656`. For a fractional `Float`, `as Int`
+panics and `as? Int` returns `none`. Both forms respect the integer
+magnitude limit.
+
 See the [current syntax reference](../relang-docs/topics/reference-language-syntax.md)
 for examples checked against the interpreter.
 

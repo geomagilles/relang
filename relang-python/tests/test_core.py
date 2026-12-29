@@ -251,6 +251,18 @@ class ModuleTest(unittest.TestCase):
         self.assertEqual(request.control.lifecycle, "Running")
         self.assertEqual(list(request.control.canceled_operation_ids), ["a", "b"])
 
+    def test_numeric_cast_panic_is_a_guest_outcome(self):
+        panic = PanicRecord(panic_id="p1.am9i", module="main.re", code="INVALID_NUMERIC_CAST",
+                            start_utf16=4, end_utf16=6)
+        profile = core.IntegerProfile()
+        message = step.StepResponse(terminal_panic=panic)
+        result = core._response(core._frame(message), profile, "job")
+        self.assertTrue(result.done)
+        self.assertEqual(result.panic, core.Panic("p1.am9i", "INVALID_NUMERIC_CAST", "main.re", 4, 6))
+        message.terminal_panic.code = "UNKNOWN_CAST"
+        with self.assertRaises(core.LibraryError):
+            core._response(core._frame(message), profile, "job")
+
     def test_panic_with_and_without_snapshot_retains_settlements(self):
         panic = PanicRecord(panic_id="p1.am9i", module="main.re", code="INTEGER_ZERO_DIVISOR",
                             start_utf16=0, end_utf16=1)
@@ -363,6 +375,15 @@ class NativeModuleTest(unittest.TestCase):
     def setUp(self):
         self.directory = Path(os.environ["RELANG_FIXTURES"])
         self.artifact = (self.directory / "queued.rbc").read_bytes()
+
+    def test_direct_invalid_numeric_cast_is_terminal(self):
+        with core.Module((self.directory / "numeric-cast.rbc").read_bytes()) as module:
+            closed = module.start("cast")
+            self.assertTrue(closed.done)
+            self.assertFalse(closed.commands)
+            self.assertEqual(closed.panic.code, "INVALID_NUMERIC_CAST")
+            self.assertEqual((closed.panic.start_utf16, closed.panic.end_utf16), (4, 6))
+            module.validate(closed.state)
 
     def test_direct_panic_is_successful_and_fault_is_transport_error(self):
         with core.Module((self.directory / "panic.rbc").read_bytes()) as module:

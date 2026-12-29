@@ -264,7 +264,22 @@ exports.run = async () => {
     await replace(fixture('diagnostics/byte-escape'));
     await expectDiagnostics(/^RL1001$/, new vscode.Range(0, 0, 0, 7));
     await replace(fixture('diagnostics/cast-target'));
-    await expectDiagnostics(/^RL2022$/, new vscode.Range(0, 6, 0, 9));
+    await expectDiagnostics(/^RL2022$/, new vscode.Range(0, 6, 0, 10));
+    await replace('42 as?');
+    await expectDiagnostics(/^RL1/);
+    await replace(prefix + '42 as! Int');
+    await expectDiagnostics(/^RL1001$/, new vscode.Range(0, prefix.length + 3, 0, prefix.length + 6));
+    await replace(prefix + '1.5 as? Bool');
+    await expectDiagnostics(/^RL2022$/, new vscode.Range(0, prefix.length + 8, 0, prefix.length + 12));
+    await checkScopes('casts.re', {
+        'keyword.operator.cast': ['as?', 'as', 'as?', 'as'],
+        'keyword.operator.optional': ['?'],
+        'constant.numeric.float': ['42.0', '1e30', '1.5'],
+    });
+    for (const [name, type] of Object.entries({measured: 'Int?', precise: 'Int', optional: 'Int?', fixed: 'Int'})) {
+        const text = await executionHover(doc.getText().indexOf(name));
+        assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
+    }
     await checkScopes('scalars.re', {
         'constant.numeric.float': ['1_2.5e+0_1', '42e0'],
         'string.quoted.other.bytes.relang constant.character.escape': ['\\x41'],

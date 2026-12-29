@@ -108,7 +108,7 @@ class LocatedDiagnosticTest {
         assertEquals(List.of("RL2002", "RL2022"), diagnostics("let x: String = missing; x as Float;")
                 .stream().map(e -> e.code().value()).toList());
         var errors = diagnostics("let x = missing as Bool;");
-        assertEquals(List.of("RL2002", "RL2022"), errors.stream().map(e -> e.code().value()).toList());
+        assertEquals(List.of("RL2002"), errors.stream().map(e -> e.code().value()).toList());
     }
 
     @Test

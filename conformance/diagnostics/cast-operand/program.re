@@ -1,1 +1,1 @@
-42.0 as Float
+true as Float

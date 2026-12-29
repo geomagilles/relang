@@ -546,6 +546,31 @@ class WorkerQuotaTest {
         return new DurableWorker(store, Source.create("relang", code), "v1", () -> 1000, ignored -> {});
     }
 
+    @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
+    void optionalCastPreservesTheMagnitudeDiagnosticAcrossReopen(String format) throws Exception {
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(8).build();
+        var code = "await timer(0ms); request(\"speculative\", 1, 1, 1h); 256.0 as? Int;";
+        var original = store(format, profile);
+        var host = worker(original, code);
+        var before = host.run(null);
+        var commands = original.commands();
+        var failure = assertThrows(IntegerLimits.Breach.class, () -> host.run(before));
+        var diagnostic = failure.diagnostic();
+        assertEquals("bits", diagnostic.getKind());
+        assertEquals(8, diagnostic.getBound());
+        assertEquals("suspend", diagnostic.getDisposition());
+        assertTrue(diagnostic.getLocation().endsWith(":" + code.indexOf("as?")), diagnostic::getLocation);
+
+        var reopened = store(format, profile);
+        var recovered = worker(reopened, code);
+        var status = recovered.describe(before.revision().executionId());
+        assertEquals("Suspended", status.state());
+        assertEquals(diagnostic, status.blockerDetails().getFirst().diagnostic());
+        assertEquals(before.revision(), recovered.run(recovered.load()).revision());
+        assertEquals(commands, reopened.commands());
+        assertNull(recovered.load().state().terminalResult());
+    }
+
     @org.junit.jupiter.api.Test
     void defaultProfileRejectsAnOversizedLiteralEvenInSkippedCode() {
         var store = store("protobuf", IntegerLimits.defaults());
