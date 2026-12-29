@@ -13,7 +13,7 @@ The `relangc` compiler takes a `.re` script or a `.relang` module and produces a
 
 ## Prerequisites
 
-Use [GraalVM Community 25.6.5.1 with Native Image](../README.md#prerequisites) to match the project's Truffle libraries.
+Use [GraalVM Community 25.6.5.1 with Native Image](../CONTRIBUTING.md#prerequisites) to match the project's Truffle libraries.
 
 ## Building the Compiler
 

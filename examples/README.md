@@ -1,0 +1,23 @@
+# Run the examples
+
+From the repository root, [build the launcher](../README.md#quick-start) and set
+`bin=./relang-runner/build/install/relang-core/bin/relang-core` in your shell.
+
+| File | What to look for | Result |
+| --- | --- | --- |
+| [hello.re](hello.re) | A typed function inserts its argument into a string. | `Hello, ReLang!` |
+| [cart.re](cart.re) | A loop adds three prices to a mutable subtotal. | `37` |
+| [orders.relang](orders.relang) | A module exposes a function you can call by name. | `12` |
+| [order.re](order.re) | A timer suspends a function halfway through an addition. | `42` |
+| [reminder.re](reminder.re) | Two names refer to one timer. The second wait reads its saved outcome. | `true` |
+
+```sh
+"$bin" examples/hello.re
+"$bin" examples/cart.re
+"$bin" --entry orders.total --args '[4]' examples/orders.relang
+```
+
+For either timer example, run the [two processes](../README.md#checkpoint-and-resume)
+with the same script both times and a fresh state directory for each run.
+Try changing the subtotal in `order.re` **before** starting a new run.
+A checkpoint belongs to the source that created it.

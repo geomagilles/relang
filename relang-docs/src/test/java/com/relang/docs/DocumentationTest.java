@@ -52,6 +52,13 @@ class DocumentationTest {
         }
         assertFalse(tests.isEmpty(), "No ReLang examples in Writerside topics");
         collect(Path.of("../README.md"), tests);
+        collect(Path.of("../SCRIPTING.md"), tests);
+        try (var files = Files.list(Path.of("../examples"))) {
+            for (var file : files.filter(p -> p.toString().matches(".*[.]re(lang)?")).sorted().toList()) {
+                var lines = Files.readAllLines(file);
+                addExample(file.toString(), String.join("\n", lines), lines.getLast(), tests);
+            }
+        }
         collect(Path.of("../relang-core/README.md"), tests);
         collect(Path.of("../relang-compiler/README.md"), tests);
         assertTrue(traces.contains("topics/reference-state-format.md orders.notify"), "Missing lifecycle module example");
@@ -74,11 +81,15 @@ class DocumentationTest {
             } else if (source.startsWith("// Step script\n")) {
                 traces.add(file.toString().replace('\\', '/') + " script");
             }
-            tests.add(DynamicTest.dynamicTest(name, () -> {
-                verify(source, expectation);
-                executed.incrementAndGet();
-            }));
+            addExample(name, source, expectation, tests);
         }
+    }
+
+    private void addExample(String name, String source, String expectation, List<DynamicTest> tests) {
+        tests.add(DynamicTest.dynamicTest(name, () -> {
+            verify(source, expectation);
+            executed.incrementAndGet();
+        }));
     }
 
     private Source program(String source) throws IOException {

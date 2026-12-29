@@ -1,0 +1,4 @@
+// Module: orders.total [4]
+const PRICE = 3
+fn total(quantity: Int): Int = PRICE * quantity
+// Result: 12
