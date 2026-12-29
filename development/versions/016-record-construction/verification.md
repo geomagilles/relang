@@ -42,3 +42,28 @@ These observations do not establish linear parsing time.
 The first grammar edit required a preview feature on Java 21. Using standard
 instance checks instead, `./gradlew --continue :relang-runner:installDist :relang-core:test :relang-lsp:test :relang-docs:test conformanceJvm`
 passed, including all 175 cases. Full and native checks remain pending.
+
+## 2026-12-29 · Final candidate
+
+Qualified `e4fba50c0a8e21a2708694dc5965dbc93befc6a6` on macOS arm64 with Java 21
+and GraalVM Community 25.6.5.1. Before and after verification, the same method
+above gave 886 inputs and `f11f3ecd32e0fde27f109ce3a5320b86ffebfaad277f428f300dce761091268d`.
+The [review and CI](https://github.com/geomagilles/relang/pull/78) cleared both fixes.
+
+- `./gradlew --continue verifyAll` passed in 7m27s, 59 tasks up to date. JUnit
+  passed 1828 core, 520 runner, 18 compiler, 53 LSP, 20 IntelliJ and 107 docs.
+  Passed 175 JVM cases, 13 adapter checks, 43 Python unit tests, packaged editor
+  verification and Writerside. Gradle skipped the conditional Kotlin configuration
+  diagnostic and three searchable-options tasks. No JUnit skips.
+- `./gradlew --continue --parallel --max-workers=4 :relang-native:runnerTest verifyNative`
+  then passed in 12m13s, 36 tasks up to date. All 175 native cases and 78 installed
+  Python tests passed. Native JUnit passed 16 compiled program, 22 interpreter and
+  16 runner cases with no skips. Both compiler paths, CheckReference and managed
+  C checks passed. Standalone and editor tests exercise selected cases.
+- RecordConstructionTest checks operation order, typed fields and omitted arguments.
+  GoldenRecoveryTest reopens both JSON and protobuf stores after each provider
+  reply. DurableContinuationTest checks interruption in argument two and a default
+  in fresh JVM, native and mixed processes. Existing record and function frame
+  encodings suffice. No format changes, release or older runtime comparison.
+- Both structure audits, 26 Python script tests, protected fingerprint, history and
+  range checks passed. Later development-only edits retain the qualified inputs.
