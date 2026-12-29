@@ -87,3 +87,31 @@ OR and then an AND without cancellation flags on either composite. Both
 codecs assert OrFailed and AndFailed and resume to 42. The isolated
 `./gradlew --continue :relang-core:test --tests '*.ManagedProtocolTest'`
 run passed 30 tests. Only this test and the record changed after 40fddc8.
+
+## 2026-12-29 — Final checks
+
+On macOS arm64 with JDK 21, `./gradlew --continue verifyFast` passed again
+and `./gradlew --continue verifyAll` passed on `25fc32ebc6d1b710ad4bcd728e7698c5faf2f61d`
+in 2m 47s. The 737-file input digest remained
+`ec9c319ad4c4c2c68fc5d7b8a76e01abf83cd8597fb95558a726e98e0a1fce93`.
+Concurrent roadmap edits outside the PR affected development records only.
+Gradle executed 21 tasks and reused 57. Checked the XML reports under each
+module's `build/test-results`. All 1,853 core, 18 compiler, 71 documentation,
+15 IntelliJ and 48 LSP tests passed. No JUnit skips. All 150 JVM cases,
+installed and unpacked VS Code, IntelliJ packaging and Writerside passed.
+The conditional Kotlin configuration check and three optional searchable
+options tasks were skipped. No changes to parser, type checker, diagnostics
+or editor features were required.
+
+`./gradlew --continue verifyNative` passed again on the corrected core
+`40fddc8` with GraalVM Community 25.6.5.1 in 10m 33s. The only later
+non-record change was the ManagedProtocolTest join assertion. No native
+source, test input, fixture, artifact, build or toolchain change. All
+150 native cases, 13 compiled programs, 15 native bytecode tests and
+21 interpreter tests passed. No skips. Both compiler launches, standalone
+programs, shared library, byte-for-byte transition comparison and external
+runner restart checks passed. No release requested.
+
+The shared engine remains limited to the supported events of each host.
+Reference and managed journal formats are unchanged. Persisting the managed
+event and its first emission time before evaluation remains in 063.
