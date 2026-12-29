@@ -1,6 +1,6 @@
 # 064 — Core and runner in one librelang
 
-[Roadmap](../../ROADMAP.md) · [Plan](plan.md) · [Evidence](verification.md) · [RFC 008](../../decisions/008-unified-execution.md)
+[Roadmap](../../ROADMAP.md) · [Plan](plan.md) · [Evidence](verification.md) · [RFC 009](../../decisions/009-native-runner.md) · [RFC 008](../../decisions/008-unified-execution.md)
 
 **v0.1 specification** `3195b864788809ef6384afd13fcf26a0c424f2ac`
 

@@ -15,7 +15,7 @@ dependencies {
     runtimeOnly libs.graalvm.tools.dap
     runtimeOnly libs.graalvm.tools.inspector
 
-    testImplementation libs.antlr.runtime
+    implementation libs.antlr.runtime
     testImplementation libs.junit.jupiter
     testRuntimeOnly libs.junit.platform.launcher
 }

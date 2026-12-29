@@ -1,6 +1,6 @@
 # ReLang Native
 
-Native image build configuration for the `relang` interpreter.
+Build the `relang` interpreter and `librelang` with its independent step and managed APIs.
 
 ## Overview
 
@@ -48,10 +48,12 @@ the same GraalVM and run `./gradlew :relang-native:runnerTest`. This also tests 
 The shared library and C headers appear under `relang-native/build/native/stepLibrary/`.
 Create one GraalVM isolate per loaded library and use a single attached platform thread per isolate.
 Resolve all symbols against the same library as its isolate, including the GraalVM entry points.
+The first ABI check or handle operation claims the owner thread for both interfaces.
+Check the ABI on the thread that will perform every operation through teardown.
 
 | C entry point | Contract |
 |---|---|
-| `relang_abi_version(thread)` | Returns 1 for the current C calling convention and step protocol. Check this before calling the runtime. |
+| `relang_abi_version(thread)` | Returns 1 on the owner thread and −1 on another thread. Check this before calling the runtime. |
 | `relang_runtime_version(thread, output, capacity)` | Returns the length of the UTF-8 runtime version and writes the bytes when the buffer fits, without a trailing NUL. |
 | `relang_runtime_semantics(thread, output, capacity)` | Reads the library's compiler and language build identity using the same UTF-8 buffer convention as `relang_runtime_version`. |
 | `relang_validate(thread, handle, input, length)` | Check a serialized `StepState` against the loaded module. Returns 0 on success or a negative code below. No event, commands or replacement state. |
@@ -62,7 +64,7 @@ Resolve all symbols against the same library as its isolate, including the Graal
 
 | Step or validation code | Meaning | What the host can do |
 |---|---|---|
-| −1 | Unknown module handle | Load the module again |
+| −1 | Unknown module handle or wrong thread | Return to the owner thread. Only reload a missing module there |
 | −2 | Malformed request, or an event that does not fit the state | Correct the request |
 | −3 | The state belongs to another module | Load the module named in the state |
 | −4 | The program raised an error | The same request fails again. Report the workflow as failed |
@@ -92,6 +94,84 @@ releasing the library.
 The earlier experimental integer `relang_step` has moved to the benchmark-only `relang_step_long`.
 Rebuild callers against the generated header and recompile programs. The old prototype snapshots and
 modules have a different format. See the [Java 25 runner and interoperability checks](../experiments/native-runtime/README.md).
+
+### Managed runner
+
+Use the same generated `librelang.h`, isolate and owner thread for both APIs.
+The step API above runs compiled modules without a store. The managed API runs
+a ReLang script with a local protobuf checkpoint, its `.inbox` journal and a
+sibling lock. [Core](../relang-core/README.md) and [runner](../relang-runner/README.md)
+remain separate Gradle modules. Only the runner depends on core.
+
+Build and run the [standalone C client](src/test/c/runner.c) and the
+[process restart checks](src/test/c/recovery.py) with
+`./gradlew :relang-native:managedRunnerTest`. This requires a C11 compiler and
+Python 3 for the test controller. The client itself needs the shared library
+and no JVM installation. Script input supports requests and timers. A script containing
+`receive` fails at open because this ABI cannot deliver signals. Ship the production library from `stepLibrary`.
+The separate crash and incompatible builds are test fixtures.
+
+1. Check both ABI versions for 1, the runtime version and the expected semantics.
+   Pass an existing parent directory and a fresh file name for each execution.
+   Keep the same source, bindings identity and store pair on recovery.
+2. Call `relang_runner_open(thread, input, length)` with a UTF-8 JSON object
+   containing `abi`, `semantics`, `source`, `bindings` and `path`. Retain the
+   positive 64-bit handle until `relang_runner_close(thread, handle)`.
+   Closing releases the handle. Use the cancel operation to stop an execution.
+3. For each operation call `relang_runner_call(thread, handle, input, length)`
+   **once**. Send `{"op":"start"}` for fresh work or `{"op":"status"}` to inspect
+   saved work. Copy the returned execution ID and revision into every mutation.
+   See the [complete field list and errors](../development/decisions/009-native-runner.md#managed-abi-1-fields).
+4. On success (zero), read `relang_runner_result(thread, handle, NULL, 0)`,
+   allocate the returned number of bytes, then read the result again into
+   that buffer. Reads are repeatable until the next call on that handle or
+   close. No terminating NUL is included. A short buffer receives no bytes.
+   A negative code reports failure. Read `relang_runner_last_error(thread, output, capacity)`
+   on the same thread. Check status after an indeterminate commit.
+5. Pick one outstanding request and poll with its operation ID. Invoke the
+   provider only for newly returned `work`. Check the deadline again immediately
+   before sending. If expired, withhold the send and reconcile the attempt.
+   Pass its command key to a provider
+   that can deduplicate attempts. Report success with the encoded value or
+   failure with a definitive error. Include the operation ID, attempt ID,
+   command key and evidence. A timeout or interrupted network call leaves
+   the outcome uncertain. Reconcile using the recorded receipt, or fence
+   delayed sends and obtain proof that the action had no effect before retry.
+   A new attempt retains the original command key.
+
+Check `nextWakeAt` for the earliest eligible deadline in UTC milliseconds.
+Use it to schedule a wake-up and refresh it after each call. Reading status
+never fires a timer. When a timer becomes due, call `resume` with
+the current execution ID and revision to deliver one due event. A request
+that expires before polling also needs `resume`, even when it survives a
+completed owner. Do not retry an expired poll. An attempt with an uncertain
+outcome requires evidence before the deadline can settle it.
+Other timers can still win a pending race while that attempt is uncertain.
+Keep scheduling the reported wake-up during reconciliation.
+
+If `start` returns −6, copy the script diagnostic from `relang_runner_last_error`
+before calling `status`, which replaces it. If status returns −4 with “No execution”,
+the failed start saved no execution and issued no work. Report the original
+script error to the caller. Do not retry the same script unchanged.
+
+After an interruption or error −6 (guest execution failed), check status.
+A receipt may already have committed. Never repeat an external action on
+the strength of an error code. Use the optional `recovery` field first.
+
+| Recovery | Next call |
+| --- | --- |
+| `START` | Repeat start with the same configuration to replay the admitted start. |
+| `RESUME` | Resume the admitted event or ready continuation at the reported revision. |
+| `CANCEL` | The input is parked. Cancel to close the execution. ABI 1 cannot replace this input. |
+
+An identical confirmation at the current revision is idempotent.
+A stale revision or conflicting receipt is rejected.
+Handle numbers are local to the isolate. Never transfer them across processes
+or use them to authorize callers.
+
+The [C process driver](src/test/c/journal.c) makes one call per process.
+The [queued fixture](../conformance/events/queued/scenario.json) exercises
+both reply orders. Three logical commands yield 705 in either order.
 
 ### Runtime versions
 
@@ -142,7 +222,7 @@ The original module digest stays fixed.
 The interpreter uses the [managed runner](../relang-runner/README.md). Keep
 `state.json` and `state.json.inbox` together. Resume with the same build, source
 and bindings. Add `--state-out state.json` to the resume command to save progress
-or replay a pending event. The separate native step library depends on core and
+or replay a pending event. The [managed library API](#managed-runner) uses the same runner. The step API
 leaves persistence to its host.
 
 ### Command-Line Options

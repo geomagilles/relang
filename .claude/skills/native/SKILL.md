@@ -15,7 +15,7 @@ for an explicitly narrower request. Release verification includes this suite via
 | --- | --- |
 | Native interpreter and recovery | Run `./gradlew :relang-native:nativeInterpreterTest conformanceNative :relang-runner:nativeBytecodeTest` for CLI and JVM/native checkpoint cases. |
 | Standalone compiler | Run `./gradlew :relang-compiler:compiledProgramTest :relang-compiler:nativeCompilerTest` for both compiler launchers, actual standalone execution and rejection of invalid source. |
-| Embedded library and reference runner | Run `./gradlew :relang-native:runnerTest`. This builds the shared library and exercises it in an external process, including one-event steps and restart. Follow `relang-native/README.md` for isolate and thread ownership. |
+| Embedded library and reference runner | Run `./gradlew :relang-native:runnerTest`. This builds the shared library and exercises it in an external process, including one-event steps and restart. Its managedRunnerTest dependency compiles standalone C clients, compares queued traces and interrupts journal writes. Package only the production stepLibrary output. Follow `relang-native/README.md` for isolate and thread ownership. |
 
 A native executable alone leaves embedding unverified. When asked to implement missing embedding support, expose a minimal interface over existing core operations. Define input encoding, buffer ownership, handle lifetime, error transport and versioning. Test validation, start, command retrieval, snapshot export and restore, single-event resume and cleanup where supported. Prevent Java exceptions from escaping the native boundary.
 

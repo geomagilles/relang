@@ -3,7 +3,8 @@
 Use this module to execute ReLang programs with managed storage, scheduling and external actions.
 The [core](../relang-core/README.md#event-driven-execution) owns evaluation and can run without this module.
 The JVM launcher, native interpreter and compiled standalone programs use the runner.
-The native step library still uses core directly.
+The [native library](../relang-native/README.md#managed-runner) exposes this module through
+a separate managed API. The step entry points still use core directly.
 
 ```sh
 ./gradlew :relang-runner:installDist

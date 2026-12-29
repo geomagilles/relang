@@ -10,8 +10,6 @@ import org.graalvm.nativeimage.c.type.CTypeConversion;
 import org.graalvm.word.WordFactory;
 
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
-import java.util.Map;
 
 /** One runner thread per isolate. Module handles live only within the isolate. */
 public final class StepLibrary {
@@ -19,10 +17,9 @@ public final class StepLibrary {
     private static final byte[] VERSION = System.getProperty("relang.runtime.version")
             .getBytes(StandardCharsets.UTF_8);
     private static final byte[] SEMANTICS = RuntimeIdentity.VERSION.getBytes(StandardCharsets.UTF_8);
-    private static final Map<Long, StepProgram> loaded = new HashMap<>();
-    private static long next = 1;
+    private static final NativeHandles<StepProgram> loaded = new NativeHandles<>(false);
     private static final byte[] NO_ERROR = new byte[0];
-    private static byte[] lastError = NO_ERROR;
+    private static final ThreadLocal<byte[]> lastError = ThreadLocal.withInitial(() -> NO_ERROR);
 
     private static final int MAX_MODULE_BYTES = 16 * 1024 * 1024;
 
@@ -30,7 +27,7 @@ public final class StepLibrary {
 
     @CEntryPoint(name = "relang_abi_version")
     public static int abiVersion(IsolateThread thread) {
-        return 1;
+        return NativeHandles.ownsThread() ? 1 : -1;
     }
 
     /** UTF-8 bytes without a terminating NUL. The caller owns the buffer. */
@@ -48,11 +45,11 @@ public final class StepLibrary {
     /** UTF-8 message of the last load, validation or step, empty after a success. */
     @CEntryPoint(name = "relang_last_error")
     public static int lastError(IsolateThread thread, CCharPointer output, int capacity) {
-        return write(lastError, output, capacity);
+        return write(lastError.get(), output, capacity);
     }
 
-    private static int write(byte[] bytes, CCharPointer output, int capacity) {
-        if (output.isNonNull() && capacity >= bytes.length) {
+    static int write(byte[] bytes, CCharPointer output, int capacity) {
+        if (bytes.length > 0 && output.isNonNull() && capacity >= bytes.length) {
             CTypeConversion.asByteBuffer(output, bytes.length).put(bytes);
         }
         return bytes.length;
@@ -60,7 +57,7 @@ public final class StepLibrary {
 
     private static void failed(Throwable problem) {
         var message = problem.getMessage() == null ? problem.toString() : problem.getMessage();
-        lastError = message.getBytes(StandardCharsets.UTF_8);
+        lastError.set(message.getBytes(StandardCharsets.UTF_8));
     }
 
     private static int code(StepException.Kind kind) {
@@ -77,7 +74,7 @@ public final class StepLibrary {
         return loaded.get(handle);
     }
 
-    private static byte[] copy(CCharPointer data, int length) {
+    static byte[] copy(CCharPointer data, int length) {
         var bytes = new byte[length];
         CTypeConversion.asByteBuffer(data, length).get(bytes);
         return bytes;
@@ -85,15 +82,13 @@ public final class StepLibrary {
 
     @CEntryPoint(name = "relang_load")
     public static long load(IsolateThread thread, CCharPointer bytes, int length) {
-        lastError = NO_ERROR;
+        lastError.set(NO_ERROR);
         try {
+            if (!NativeHandles.ownsThread()) throw new IllegalStateException("Wrong isolate owner thread");
             if (length <= 0 || length > MAX_MODULE_BYTES || bytes.isNull()) {
                 throw new IllegalArgumentException("Expected a module of 1 to " + MAX_MODULE_BYTES + " bytes");
             }
-            var module = StepProgram.load(copy(bytes, length));
-            var handle = next++;
-            loaded.put(handle, module);
-            return handle;
+            return loaded.add(StepProgram.load(copy(bytes, length)));
         } catch (Throwable problem) {
             failed(problem);
             return -1;
@@ -102,7 +97,7 @@ public final class StepLibrary {
 
     @CEntryPoint(name = "relang_unload")
     public static int unload(IsolateThread thread, long handle) {
-        return loaded.remove(handle) == null ? -1 : 0;
+        return loaded.remove(handle) ? 0 : -1;
     }
 
     /**
@@ -123,11 +118,12 @@ public final class StepLibrary {
 
     private static int process(long handle, CCharPointer input, int length, CCharPointer output, int capacity,
                                boolean validateOnly) {
-        lastError = NO_ERROR;
+        lastError.set(NO_ERROR);
         try {
             var module = lookup(handle);
             if (module == null) {
-                failed(new IllegalArgumentException("Unknown module handle"));
+                failed(new IllegalArgumentException(NativeHandles.ownsThread()
+                        ? "Unknown module handle" : "Wrong isolate owner thread"));
                 return -1;
             }
             int limit = validateOnly ? StepProgram.MAX_STATE_BYTES : StepProgram.MAX_REQUEST_BYTES;

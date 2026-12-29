@@ -8,6 +8,9 @@ Start with the [tutorial](relang-docs/topics/tutorial-getting-started.md). The
 [implementation inventory](development/LANGUAGE.md) describes current support.
 The [v0.1 specification](specs/v0.1/README.md) defines the target.
 
+Embed [librelang](relang-native/README.md#managed-runner) to drive compiled steps or
+run a script with managed local recovery through the same shared library.
+
 ## Quick Start
 
 ### Prerequisites

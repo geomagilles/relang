@@ -1,0 +1,32 @@
+import com.relang.RuntimeIdentity;
+import com.relang.bytecode.StepProgram;
+import com.relang.conformance.EventScenario;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/** Build-time oracle. The standalone C client needs only these files and librelang. */
+public final class RunnerFixtures {
+    public static void main(String[] args) throws Exception {
+        var queued = EventScenario.discover(Path.of(args[0])).stream()
+                .filter(s -> s.id().equals("queued")).findFirst().orElseThrow();
+        var out = Files.createDirectories(Path.of(args[1]));
+        Files.writeString(out.resolve("semantics"), RuntimeIdentity.VERSION);
+        Files.write(out.resolve("queued.rbc"), StepProgram.compile(Files.readString(queued.directory().resolve("program.re"))));
+        if (queued.orders().size() != 2) throw new AssertionError("Expected both queued orders");
+        for (int order = 0; order < queued.orders().size(); order++) {
+            var steps = queued.trace(order, "queued-" + order);
+            if (steps.size() != 4 || steps.getLast().response().getState().getResult().getLongValue() != 705
+                    || steps.stream().mapToInt(step -> step.response().getCommandsCount()).sum() != 3) {
+                throw new AssertionError("Expected start, three dispatches, three replies and result 705");
+            }
+            for (int i = 0; i < steps.size(); i++) {
+                var step = steps.get(i);
+                var prefix = order + "-" + i;
+                Files.write(out.resolve(prefix + ".input"), step.request().toByteArray());
+                Files.write(out.resolve(prefix + ".output"), step.response().toByteArray());
+                Files.write(out.resolve(prefix + ".state"), step.response().getState().toByteArray());
+            }
+        }
+    }
+}
