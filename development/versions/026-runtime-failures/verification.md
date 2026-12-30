@@ -95,3 +95,13 @@ The command sh relang-python/check.sh unit passed all 54 tests. The
 earlier verifyFast result covers the initial head. Full verification and
 RFC acceptance await review of this revision. Native execution is deferred
 until integration of the entire requested range.
+
+## 2026-12-30 · Integration of 067
+
+Integrated main at 67c5ef7 in 542b7c9. The protected tree was identical.
+Preserved both LSP sessions with consecutive document versions and kept
+067 complete on the dashboard. The explicit 026–036 request selects 026
+independently of 068. On the integrated sources, JDK 21 Gradle passed
+FunctionContractTest and RuntimeFailureTypeTest (40 tests) and the entire
+:relang-lsp:test suite (59 tests) in 41s without skips. Independent review
+confirmed both editor checks remained active.

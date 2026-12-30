@@ -117,7 +117,7 @@ Make local errors predictable, then build typed data that can cross process boun
 
 ### Call diagnostics and mutable locals
 
-Deliver 067 and 068 before resuming the failure work at 026. Neither requires new failure syntax.
+067 and 068 are independent of failure syntax. The explicit 026–036 delivery request starts 026 before 068 without changing the prerequisites of either increment.
 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
