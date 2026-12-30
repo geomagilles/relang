@@ -70,3 +70,15 @@ All three failed on 17eb206 and passed after the fixes against the installed
 JVM launcher. Independent rechecks clarified the infallible backup case.
 `./gradlew --no-daemon --continue :relang-runner:installDist :relang-core:test :relang-lsp:test :relang-docs:test`
 passed on the updated working changes. Runtime behavior is unchanged.
+
+## 2026-12-30 — Diagnostic contexts on a83da0a
+
+Reproduced both follow-up findings on a83da0a. A misplaced value in
+parentheses got generic deletion help and a following declaration got
+replacement help. After the fix, all five `catch-return-*` cases passed
+on the installed JVM launcher, including grouped values and statements.
+The separate statement correction returned 9. Both grouped recovery
+corrections returned 8 for input 7. The same Gradle command as the prior
+review passed, including 37 parser tests. Affected independent reviews
+cleared the changes. The guide names the precise `catch return 0` example
+because a minus or opening bracket can instead start a tighter operator.

@@ -46,6 +46,28 @@ class FallibleSyntaxTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"let b = 2", "var b = 2", "while true {}", "for n in [1] {}",
+            "return 3", "break", "continue", "b = 2", "b += 2"})
+    void statementAfterPropagationNeedsASeparator(String statement) {
+        var prefix = "fn f() { x catch return ";
+        var error = assertThrows(ReLangSyntaxException.class, () -> expression(prefix + statement + " }"))
+                .getErrors().getFirst();
+        assertEquals(prefix.length(), error.column());
+        assertEquals("RL1002", error.code());
+        assertTrue(error.help().contains("new line"), error::help);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"(x catch return 0) + 1", "[x catch return 0]", "f(x catch return 0)",
+            "x catch return 0", "fn f() = x catch return 0"})
+    void misplacedReplacementGetsTheSameHelpInsideDelimiters(String code) {
+        var error = assertThrows(ReLangSyntaxException.class, () -> expression(code)).getErrors().getFirst();
+        assertEquals(code.indexOf('0'), error.column());
+        assertEquals("RL1002", error.code());
+        assertTrue(error.help().contains("catch default"), error::help);
+    }
+
     @Test
     void catchGroupsFromTheLeftBelowAwaitAndCoalescing() {
         var outer = assertInstanceOf(ExprCatchContext.class, expression("await a or b catch await c\n catch d ?? e"));

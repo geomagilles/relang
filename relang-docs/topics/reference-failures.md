@@ -85,8 +85,10 @@ returns the function result directly.
 The shorthand means `catch { f -> return f }`. Both forms preserve the
 failure ID and skip later operands in the enclosing function. Its caller
 can still recover. In a script, an early return at the top level ends
-the script. To recover with zero, write `catch 0`. Adding a value after
-`catch return` on the same line produces `RL1002`. To exit with a replacement instead,
+the script. To recover with zero, write `catch 0`. Writing
+`catch return 0` produces `RL1002`, even inside parentheses or a list.
+Start a separate statement such as `let` on a new line or insert a
+semicolon before it. To exit with a replacement instead,
 write `catch { f -> return 0 }`. A second `catch` after `catch return`
 has no failure left to handle. If the backup can fail, write
 `a() catch b() catch return`. Otherwise, use just `a() catch b()`.

@@ -64,6 +64,22 @@ public final class ReLangTruffleParser {
                         && !"<EOF>".equals(token.getText())
                         ? token.getText()
                         : null;
+                if (recognizer == parser && offendingSymbol instanceof Token token
+                        && parser.unexpectedCatchValue(token)) {
+                    // Prediction can split a malformed call into a name and a
+                    // parenthesized statement. Keep the error inside that argument.
+                    if (parser.getContext() instanceof ReLangParser.ExprParenContext group && !errors.isEmpty()) {
+                        var prior = errors.getLast();
+                        if (prior.message().equals(ReLangParser.MISSING_SEPARATOR)
+                                && prior.line() == group.start.getLine()
+                                && prior.column() == group.start.getCharPositionInLine()
+                                && group.start.getTokenIndex() > 0
+                                && parser.getTokenStream().get(group.start.getTokenIndex() - 1).getType() == ReLangParser.ID) {
+                            errors.removeLast();
+                        }
+                    }
+                    msg = ReLangParser.CATCH_RETURN_VALUE;
+                }
                 if ("catch".equals(sourceSnippet)) {
                     errors.add(new SyntaxError(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, line, charPositionInLine,
                             "'catch' is reserved for failure recovery.", sourceSnippet,
@@ -80,7 +96,7 @@ public final class ReLangTruffleParser {
                     }
                 }
                 // The shared source rule includes declarations and statements from both file kinds.
-                if (recognizer == parser && sourceSnippet != null
+                if (recognizer == parser && sourceSnippet != null && !ReLangParser.CATCH_RETURN_VALUE.equals(msg)
                         && parser.getContext() instanceof ReLangParser.SourceContext tree
                         && parser.isExpectedToken(Token.EOF)) {
                     var expected = "'fn', a statement or end of file";
