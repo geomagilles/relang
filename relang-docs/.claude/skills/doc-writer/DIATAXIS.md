@@ -66,9 +66,9 @@
 
 **Characteristics**:
 - Comprehensive coverage of a feature
-- Structured for lookup, not reading
+- Use headings for lookup and a progression of worked examples for reading
 - Precise and consistent
-- No tutorials or explanations embedded
+- Explain language rules and results in place. Link out for walkthroughs and design rationale.
 - Covers all options, parameters, edge cases
 
 **Structure**:
@@ -95,19 +95,18 @@ Creates a handle for a deadline.
 
 ### Syntax
 
-```relang
-timer(24h)
-```
+<code-block lang="text" src="../examples/operations/due-timer.re"/>
 
 ### Parameters
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `duration` | `Duration` | How long to wait |
+| `d` | `Duration` | How long to wait |
 
 ### Result
 
-A successful timer yields a `Timestamp` when awaited.
+The handle starts pending even for a zero delay. After the worker resumes,
+the handle has succeeded. The pair records both observations.
 ````
 
 ## Explanation

@@ -24,9 +24,15 @@ Follow `relang-docs/AGENTS.md` and the canonical documents linked from `specs/v0
 Use explicit `await`, coordinate timeouts with `task or timer(d)`, and distinguish the target
 language from runtime-specific checkpoint behavior. Core v0.1 has no retry construct.
 Treat older examples in local templates and concept notes as historical material.
-Use templates for structure only. Verify each example against its intended language version.
-For runnable worker examples, use a real timer or provider request and specify
+Use templates for structure only. Verify each example against the current implementation.
+For worker examples, use a real timer, provider request or signal and specify
 the expected event count as described in [the example harness](../../../README.md#check-the-examples).
+
+## Language Guide
+
+For language changes follow the [chapter and review criteria](../../../AGENTS.md#language-guide).
+Read the current guide and plan before choosing where to expand it. Apply these criteria
+over the generic API template and category examples. Check related chapters and host references.
 
 ## Workflow
 
@@ -50,7 +56,7 @@ Determine which Diataxis category fits:
 - **Looking up details?** → Reference
 - **Understanding why?** → Explanation
 
-From `relang-docs/`, create only the relevant topic. Choose one of these examples.
+From `relang-docs/`, update existing topics or create a chapter for a new concept. Choose one of these examples.
 ```bash
 touch topics/tutorial-new-topic.md
 touch topics/howto-new-task.md
@@ -76,9 +82,9 @@ Use the appropriate template for your category:
 ### Step 4: Verify technical accuracy
 
 Cross-check all:
-- Type signatures match spec
+- Signatures and availability match the current build. Flag target discrepancies
 - Behavior descriptions are accurate
-- Code examples are valid ReLang syntax
+- Every ReLang example passes the [mandatory example checks](../../../../.claude/skills/docs/SKILL.md#mandatory-relang-example-checks)
 - Terminology is consistent
 
 ### Step 5: Add to rl.tree
@@ -103,14 +109,19 @@ Add "See Also" section linking to:
 
 ### Code Examples
 
-Use the `relang` language tag. This v0.1 fragment assumes an existing approval handle.
+Give every program, including each tutorial step and negative example, an independent
+script (`.re`) or entry module (`.relang`) under `relang-docs/examples/`. Include each
+source file on its own line in the topic. Replace template paths with real files.
+Never copy a program into Markdown or rely on state from a previous example.
 
-````markdown
-```relang
-let deadline = timer(24h)
-let result = await (approval or deadline)
+```xml
+<code-block lang="text" src="../examples/operations/due-timer.re"/>
 ```
-````
+
+Parse, type-check and execute each positive example. Assert the result or event trace
+shown in the file. Only a deliberate error demonstration may fail. Explain the cause
+and correction and verify the exact expected diagnostic code. Follow the
+[example conventions](../../../README.md#check-the-examples) for dependencies and host events.
 
 ### Terminology
 
@@ -137,8 +148,9 @@ Before finalizing any topic:
 
 ```
 Quality Check:
-- [ ] Technical accuracy verified against spec
-- [ ] Code examples compile (if tooling exists)
+- [ ] Technical accuracy verified against current behavior and applicable contracts
+- [ ] Check independent sources, displayed outcomes and deliberate diagnostics.
+- [ ] Run ./gradlew :relang-docs:build from the repository root. Review coverage separately.
 - [ ] Consistent terminology used
 - [ ] Appropriate for Diataxis category
 - [ ] Cross-links to related topics included

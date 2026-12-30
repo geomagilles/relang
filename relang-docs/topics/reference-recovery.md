@@ -1,0 +1,103 @@
+# Recovering an execution
+
+Start with the last committed state and the oldest unprocessed input.
+The same input can wake guest code, record a provider reply and produce a
+batch of commands. Persist the transition before publishing any new work.
+
+For example, the worker below asks an echo provider for a quantity and then
+sends the computed total. The second request depends on the first reply.
+
+<code-block lang="text" src="../examples/recovery/receipt.re"/>
+
+With the example provider, the first reply is 7 and the second is 21.
+Suppose the worker stops after recording the first incoming event but before
+committing the total request. On restart, process that event at its original
+time. If the total request was already committed, recover its delivery record.
+Starting the script again could send the same total twice.
+
+## Choosing what to commit
+
+The execution protocol distinguishes four outcomes for **one input**. They
+describe what the host may persist, independently of whether the program
+has finished.
+
+| Outcome | What the host does |
+| --- | --- |
+| `Applied` | Commit the consumed input, state and entire ordered command batch together. Check each command's eligibility before sending. |
+| `Rejected` | Keep the prior execution state. Publish nothing. Retain a rejected queued reply for correction. |
+| `Blocked` | Save the blocker and diagnostic. A blocked start can be consumed into a checked start record. A retained input stays queued. Issue no new commands. |
+| `EvidenceCommitted` | Save the verified change and any required cleanup even though guest evaluation failed. Report the diagnostic. Do not publish speculative work. |
+
+Consider a provider that confirms a charge. If the code awakened by that
+confirmation fails, the managed worker can keep the receipt and the earlier
+continuation. Cleanup may release a losing wait or request cancellation of a
+sibling. A withdrawal of an unsent attempt instead records its removal and
+creates no provider verdict.
+
+The [raw step interface](reference-cli.md#one-event-per-process) has no managed
+provider ledger. On `PROGRAM_FAILED` the host keeps the prior state and the
+reply itself. The four outcomes above are logical protocol outcomes, not
+four process exit codes.
+
+## Reopening a JVM worker
+
+1. Reopen the [whole checkpoint store](reference-state-format.md#managed-worker-journal)
+   with the same source, bindings and build. Use `worker.load()` to inspect the
+   committed state. Opening can finish interrupted storage writes without
+   entering guest code.
+2. Call `worker.run(loaded)` to replay an admitted input before scheduling
+   more work. If the process stopped before the first checkpoint, repeat the
+   original start with its original configuration.
+3. If a rejected local reply is parked, inspect the diagnostic. Use
+   `correctNext(eventId, replacement)` on the JVM worker for the same operation.
+   The worker checks that the original input still fails before accepting a
+   different reply. Its delivery identity and timestamps stay fixed. A later
+   reply cannot jump the queue.
+
+For external events, `deliver(sourceId, acceptedAt, envelope)` takes a stable
+producer delivery ID, the receipt time and an envelope with the original event
+ID and emission time. Reuse those identities on redelivery. Two independent
+deliveries can have identical payloads. Conflicting reuse of an identity fails.
+
+## Retrying a command safely
+
+An operation ID identifies the work. An attempt ID identifies one try.
+The managed worker's `request.commandKey()` identifies the committed command
+across retries. Pass that key to a provider that deduplicates sends and
+retains receipts for the redelivery period.
+
+| Evidence after interruption | Next step |
+| --- | --- |
+| The provider recorded success or definitive failure | Confirm that outcome with the original receipt. |
+| The provider proves there was no effect and delayed sends have been fenced off | Invalidate the uncertain attempt. Let policy decide whether another attempt is eligible. |
+| The connection broke and the provider outcome is unknown | Keep the attempt outstanding. Obtain evidence before attempting another send. |
+
+An identical confirmation of the same attempt, receipt and value leaves the
+checkpoint unchanged even after restart. A conflicting confirmation cannot
+replace the earlier evidence. Repeating an interrupted acknowledgment does
+not require executing the provider action again.
+
+## Signals during reconciliation
+
+Signal acceptance and matching are separate events. If a continuation is ready
+but an uncertain attempt prevents it from running, the JVM worker can still
+accept incoming signals. It defers matching until the continuation runs or
+closes. The signal has arrived even if a waiting receiver has not advanced.
+Keep its original identity and preserve arrival order.
+
+## Resource limits and panic
+
+An integer input, intermediate magnitude or saved state can exceed the
+configured budget. `ResourceLimit` suspends execution. Reopening with unchanged
+limits does not clear it. Preserve the blocked start or retained input. A
+[reference runner](reference-runner.md#blockers-and-cancellation) operator
+can use the Java `migrate` operation with an increased integer profile to
+revalidate the limits, or cancel the execution. Keep the original event time.
+
+A terminal panic closes the execution. Inspect its saved ID, code and source
+span. Increasing a budget cannot reopen it. The host stops new sends, including
+previously queued work that never went out. Preserve receipts and reconcile
+attempts that might already have reached a provider.
+
+For host-specific calls, see [C recovery](reference-native-builds.md#recovering-a-managed-call)
+and [Python recovery](reference-python.md#recovering-an-interrupted-action).

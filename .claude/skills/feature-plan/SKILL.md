@@ -25,5 +25,6 @@ ordered work, test commands and blockers in the plan. Follow root specification 
 3. Trace the nearest existing construct through concrete files and tests. Map each Definition of Done item to a change, a verification-only check or a justified exclusion.
 4. Identify suspension points, intermediate values to preserve, snapshot impact and restart cases. Specify how to detect repeated effects.
 5. Order the work by dependency, reproducing gaps first and retaining passing coverage. Identify shared files that need one owner and design decisions that can be reviewed early. Give focused commands for iteration and end with standard full verification. List native cases separately for on-demand and release verification.
+6. Map each user-visible rule to a [Writerside chapter](../../../relang-docs/AGENTS.md#language-guide), reader question and example with an expected outcome. Include related chapters and host-specific limits. Explain any exclusion.
 
 If the scope cannot leave a usable language increment, propose a smaller coherent split and explain dependencies.

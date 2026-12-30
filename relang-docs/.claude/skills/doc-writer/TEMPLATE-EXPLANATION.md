@@ -19,17 +19,13 @@ Use this template for understanding-oriented, conceptual documentation.
 
 [Explanation with example]
 
-```relang
-[Illustrative code]
-```
+<code-block lang="text" src="../examples/topic/example-1.re"/>
 
 ### [Sub-concept 2]
 
 [Explanation with example]
 
-```relang
-[Illustrative code]
-```
+<code-block lang="text" src="../examples/topic/example-2.re"/>
 
 ## Design Rationale
 

@@ -98,13 +98,13 @@ Run `"$bin"` without a file for the REPL. See the [CLI reference](../relang-docs
 strict and optional casts from Json. Decoding uses the checked declaration
 and preserves exact integer tokens across [restart](../conformance/durability/record-decoding/program.re).
 A strict mismatch reports `INVALID_RECORD_CAST` at the operator. See
-[decoding JSON records](../relang-docs/topics/reference-language-syntax.md#decoding-json-records).
+[decoding JSON records](../relang-docs/topics/reference-decoding.md).
 
 [Structural equality](../conformance/types/equality/program.re) compares
 normalized data types, including map entries regardless of insertion order.
 The [restart case](../conformance/durability/equality/program.re) keeps raw
 JSON decimals exact. Direct mixed numeric comparisons require an explicit
-conversion. See [comparing values](../relang-docs/topics/reference-language-syntax.md#comparing-values).
+conversion. See [comparing values](../relang-docs/topics/reference-operators.md#comparing-values).
 
 The checker expands aliases before comparing types. Each type expression
 can expand to 4,096 nodes and 128 levels. Repeated occurrences count
@@ -145,7 +145,7 @@ count
 // After resume: 42
 ```
 
-See [local bindings](../relang-docs/topics/reference-language-syntax.md#local-bindings)
+See [local bindings](../relang-docs/topics/reference-bindings.md)
 for the scope and type rules.
 
 ### Debugging a program
@@ -220,7 +220,7 @@ event from a consumed Start whose saved record can be resumed.
 The engine enforces numeric input, integer magnitude and snapshot limits.
 `Int.parse` counts the UTF-8 bytes of the entire input string before checking
 its syntax. An invalid string within budget yields `none`. Parsing and
-[safe arithmetic](../relang-docs/topics/reference-language-syntax.md#parsing-integers-and-safe-arithmetic)
+[safe arithmetic](../relang-docs/topics/reference-numbers.md#parsing-integers-and-safe-arithmetic)
 can still exceed the magnitude limit. A safe operator evaluates each operand
 once in source order, including a right operand that suspends after an absent left operand.
 On a breach, the step response carries `resource_limit` with the kind, bound,
@@ -483,7 +483,7 @@ effects require atomic persistence.
 
 The full grammar is in [ReLang.g4](src/main/antlr/com/relang/parser/ReLang.g4).
 
-[Numeric casts](../relang-docs/topics/reference-language-syntax.md#numeric-casts)
+[Numeric casts](../relang-docs/topics/reference-casts.md)
 convert the stored value. For example, `1e30 as Int` produces
 `1000000000000000019884624838656`. For a fractional `Float`, `as Int`
 panics and `as? Int` returns `none`. Both forms respect the integer
@@ -533,7 +533,7 @@ The interpreter supports both function forms, named and default arguments, lexic
 scope, loops, lazy boolean operators, string interpolation, records, products, pattern
 matching and builtins. An `await` can suspend inside nested calls.
 
-For [string interpolation](../relang-docs/topics/reference-language-syntax.md#string-interpolation),
+For [string interpolation](../relang-docs/topics/reference-strings.md#string-interpolation),
 the checker resolves both `$name` and `${expression}` in the surrounding scope.
 If an embedded call suspends, the saved state retains the prefix already computed.
 The [recovery example](../conformance/durability/interpolation/program.re) increments

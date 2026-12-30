@@ -5,6 +5,35 @@ description: Synchronize ReLang documentation and executable examples with imple
 
 # Docs Command
 
+## Mandatory ReLang example checks
+
+Apply these rules in both modes to every ReLang example, including short programs,
+tutorial steps and deliberate errors. Names, signatures and syntax notation may appear
+in prose. Describe future behavior in prose until the current implementation supports it.
+
+1. Give each example its own complete `.re` script or `.relang` entry module. It must
+   run independently of earlier examples, hidden declarations and shared execution state.
+   For an import example, include every dependency as a separate file alongside the entry
+   under one source root. Document the entry, arguments and any required host events.
+2. Publish the exact tested source. In Writerside, include files from `relang-docs/examples/`
+   using the [file conventions](../../../relang-docs/README.md#check-the-examples).
+   Elsewhere link to the tested file or generate the display from it. Never maintain a
+   hand-copied program or extract an inline snippet for testing.
+3. Check each positive example with the current ReLang parser and type checker, then
+   execute it in a fresh context. Assert the displayed result against the expectation
+   in the file. For suspending programs verify the documented events, resumes and final
+   outcome. Check that the explanation agrees with the observed behavior.
+4. Allow invalid syntax or semantics only when teaching that specific error. Explain
+   the cause and correction. Record the expected diagnostic in the file (`// Error: RL…`
+   with the actual code) and assert the first diagnostic matches. An earlier unrelated
+   error, unexpected success or different diagnostic fails the example. Test a corrected
+   program separately if shown.
+5. Register every file with the applicable automated checks. Run
+   `./gradlew :relang-docs:checkExamples` and, for Writerside, `./gradlew :relang-docs:build`
+   from the repository root. Verify the rendered source and links. If a case is outside
+   the harness, add a focused test. Report any skipped or failing check and leave
+   verification open until it passes.
+
 ## Feature synchronization
 
 For language changes and documentation corrections, use this mode alone. Read `relang-docs/AGENTS.md`
@@ -13,9 +42,9 @@ and the nested `doc-writer` skill before editing Writerside topics. Trace curren
 or run the example and report its observed result. A missing row means unassessed.
 Treat `specs/` as strictly read-only. Update affected reference topics, tutorials, CLI help examples and READMEs.
 Document current usage directly. Omit pre-release upgrade guides unless requested.
-Label future syntax explicitly. Keep complete examples in the executable corpus or test extracted snippets
-with their stated setup. Check expected outputs and diagnostics. Verify links and build with Writerside.
-Report missing validation separately. The Gradle placeholder cannot establish a successful docs build.
+Apply the [Language Guide criteria](../../../relang-docs/AGENTS.md#language-guide).
+Check each changed rule against a specific section and its examples. In a read-only audit report
+accuracy, coverage and navigation separately. List omitted concepts even when every example passes.
 
 ## Developer guide reorganization
 

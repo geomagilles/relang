@@ -1,0 +1,96 @@
+# Local reference runner
+
+Use `ReferenceRunner` to drive a compiled [step program](reference-step.md)
+one event at a time across Java processes. This local host stores the compiled
+module, runtime, commands and replies. It supplies two deterministic handlers.
+`echo` returns its argument and `fail` uses its string argument as the reason for an
+`ActionFailed` with a [dispatch error](reference-step.md#reporting-a-provider-error). A command
+with no local handler stays outstanding.
+
+## Starting and inspecting a run
+
+The two dispatches below start before the first wait. The test trace uses a
+fixed clock and numbers commands from zero in emission order. The runner
+uses operation IDs and supplies its own clock.
+
+<code-block lang="text" src="../examples/runner/orders.re"/>
+
+From the repository root with the [native toolchain](reference-native-builds.md),
+build the Java host and library together. Run the following in one shell on
+Linux or macOS. Keep the temporary directory path to inspect the execution later.
+
+```bash
+./gradlew :relang-native:runnerBuild
+cd experiments/native-runtime
+store=$(mktemp -d)
+echo "$store"
+library=$(find ../../relang-native/build/native/stepLibrary \( -name librelang.dylib -o -name librelang.so \))
+reference_runner() {
+    "$JAVA_HOME/bin/java" --enable-native-access=ALL-UNNAMED \
+        -cp "build/runner:$(cat build/cp)" ReferenceRunner "$store" demo "$@"
+}
+reference_runner create ../../relang-docs/examples/runner/orders.re "$library"
+reference_runner describe
+reference_runner resume
+reference_runner status
+reference_runner next
+reference_runner next
+```
+
+The shell function selects the same store and execution ID (`demo`) each time.
+Use one writer at a time. Each process performs at most one transition.
+
+| Command | What to look for |
+| --- | --- |
+| `create` | A checked start is saved. Neither action has run. |
+| `describe` | A JSON summary shows the identity, suspension reasons and outstanding work without the payloads. |
+| `resume` | The saved entry runs and emits both commands. The first wait needs the quantity. |
+| `status` | Inspect the stored Protobuf text response, including command arguments and operation IDs. Restrict this output to trusted callers. |
+| First `next` | The quantity is 3. Execution now waits for the price. |
+| Second `next` | The price is 7. The result is 21. |
+
+Use `start` instead of `create` followed by `resume` to run the entry immediately
+on a fresh ID. For a module, append the source root, qualified entry and positional
+JSON argument array after the library path. The module and its imports are compiled
+at launch. Keep the original artifacts for subsequent events.
+
+## Selecting a reply
+
+On another fresh run, read the second operation ID from `status` after the two
+commands appear. Pass that ID to `next OPERATION_ID`. The price becomes available
+but the quantity wait remains pending. A plain `next` then supplies the quantity.
+The saved price is ready, so the same transition returns 21.
+
+If a reply is already queued, use plain `next` to consume the oldest one first.
+Selecting another operation cannot bypass that queue. With no eligible local
+reply, plain `next` can leave the response unchanged. `resume` alone supplies no
+missing reply.
+
+## Blockers and cancellation
+
+A Java host using `WorkflowRunner.create` can install initial host blockers.
+Inspect `describe` before replacing the list with `setBlockers`. Keep every
+reason that still applies. Clearing one of two blockers leaves the other active.
+Once all are cleared, use `resume` to run a ready start or continuation.
+
+Use `cancel` to close the owner and prevent new sends. Repeating cancellation
+cannot replace an existing terminal result. A verified late reply can still
+settle a previously sent operation. If the runner reports an unknown execution,
+check the store path and ID before creating anything. A new execution would
+have a different history.
+
+## Restoring a compatible build
+
+The runner checks the archived module digest, runtime identity, action signatures
+and saved format before running work. A custom Java host must reopen with the
+same versioned action manifest. A different handler contract needs a new execution.
+
+| Diagnostic | Recovery |
+| --- | --- |
+| `IncompatibleCode` | Restore the archived module, compatible library and original bindings. For a new start, rebuild the compiler and library together. |
+| `UnsupportedSnapshotFormat` | Reopen with a host that understands the saved envelope and snapshot versions. |
+
+Preserve the original store, journal and artifacts while resolving a rejection.
+Do not rewrite version fields or replace suspended code with a fresh compilation.
+See [step persistence](reference-state-format.md#step-protocol) and
+[resource limits](reference-recovery.md#resource-limits-and-panic).

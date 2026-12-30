@@ -1,0 +1,108 @@
+# Python SDK
+
+Use `relang.core.Module` when you own the event loop and persistence.
+Use `relang.runner.Runner` when you want a file-backed worker that calls
+async Python actions. Both use the [native library](reference-native-builds.md)
+bundled in the wheel.
+
+## Build and install
+
+Use CPython 3.9 through 3.13 on macOS arm64 or Linux x86-64. Build on
+the target platform with the native toolchain. From the repository root, run
+
+```bash
+./gradlew pythonWheel
+python3 -m venv .venv
+.venv/bin/python -m pip install --force-reinstall "$(cat relang-python/build/wheel-path)"
+```
+
+The installed wheel requires a matching system environment. The Python
+host does not need a Java process.
+
+## Drive compiled code
+
+```bash
+.venv/bin/python relang-python/examples/direct.py relang-python/build/fixtures/queued.rbc
+```
+
+The [direct example](https://github.com/geomagilles/relang/blob/main/relang-python/examples/direct.py)
+opens the compiled bytes with `Module`, calls `start` with an execution ID
+and passes each echo reply to `complete` with the latest state and the
+operation ID. It prints `705`. Supply the UTC event time in milliseconds
+on every step. For durable execution, save the state, commands and settled
+actions together before sending work. Validate restored state with the
+matching module before continuing.
+
+## Run a script with actions
+
+```bash
+.venv/bin/python relang-python/examples/managed.py
+```
+
+The [managed example](https://github.com/geomagilles/relang/blob/main/relang-python/examples/managed.py)
+registers an async echo action and starts two requests. It delivers the
+second reply first. The script reads both results in program order and
+prints `705`. The example discards its temporary store on exit.
+
+For recovery use a persistent path. Keep the same source, bindings identity,
+limits and library build. Open a new context in each process. The managed
+API supports [timers and requests](reference-operations.md) and rejects
+`receive` when opening a script. See the [SDK reference](https://github.com/geomagilles/relang/blob/main/relang-python/README.md)
+for limits and recovery.
+
+## Reporting an action failure
+
+For a direct compiled step, create the reply with
+`values.Failure.dispatch(execution_id, command.operation_id, failed_at, command.action, reason)`.
+Use the observation time in milliseconds. Retain the same reply for replay.
+In Python, `failure.message` is a structured record with the variant and
+metadata. A string alone cannot identify the failed operation.
+
+For a managed action, return ordinary data for a successful business reply.
+Report a definitive service failure with `ActionFailure` or `runner.failure`
+and the provider evidence. The managed success path rejects failure values
+even inside collections. This check is separate from the [root outcome](reference-failures.md#root-outcomes)
+of a ReLang program that collects failed requests into a list.
+
+## Recovering an interrupted action
+
+Suppose an external provider completed an action, but the Python task was
+canceled before it recorded the response. Open the same persistent store and
+await `runner.status()`. Keep the returned `Status` as `state`.
+Each successful update returns a new state. Use its revision for the next call.
+
+Check `state.recovery` first. For `START` await `runner.start()` with the same
+configuration. For `RESUME` await `runner.resume(state)`. For `CANCEL` inspect
+the parked input and use `runner.cancel(state)` to close the execution.
+A failed guest call can still leave a committed receipt.
+
+### Using a provider receipt
+
+Find the request in `state.requests` by operation ID. Pass `request.command_key`
+to a provider that can deduplicate attempts. An existing `request.attempt_id`
+means delivery may already have happened. Calling `deliver` again in that state
+is rejected.
+
+| What the provider can establish | Method to await |
+| --- | --- |
+| It completed the action and stored the value | `runner.success(state, request, value, evidence=receipt)` |
+| It recorded a definitive failure | `runner.failure(state, request, message, evidence=receipt)` |
+| It proves no effect occurred and delayed sends are fenced off | `runner.reconcile(state, request, evidence=proof, no_effect=True, fenced=True)` |
+
+A timeout, unexpected exception or canceled task is insufficient proof.
+Leave the attempt unresolved until evidence is available. If no attempt is
+outstanding and the request is eligible, `runner.deliver(state, request)`
+polls and runs the registered handler only for newly committed work.
+A handler can raise `ActionFailure` to report a definitive failure.
+
+### Waiting for a timer
+
+When `state.next_wake_at` is present, await `runner.wake(state)`. It waits
+asynchronously until that UTC millisecond deadline and resumes once with
+the same revision. Without a scheduled wake-up the method raises `ValueError`.
+Keep timers serviced while an action is awaiting I/O. If another task advanced
+the execution, refresh status and recompute the next action. Repeating a
+provider call to resolve a stale revision can duplicate its effect.
+
+See [managed recovery](reference-native-builds.md#recovering-a-managed-call)
+for the underlying deadline and receipt rules.

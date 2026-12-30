@@ -30,6 +30,8 @@ Use the requested scope, defaulting to full for repository-wide verification. In
 - **Release**. Run `./gradlew --continue verifyRelease` on the release candidate with JDK 21 and the matching GraalVM toolchain. Follow [`$release`](../release/SKILL.md) for release evidence.
 - **Tooling**, **durability** or another component. Use the matching skill and actual module tasks. Keep the requested scope.
 
+For increment and documentation verification, check [guide coverage](../../../relang-docs/AGENTS.md#language-guide) against each reader question in the plan. Report missing sections separately from test and build outcomes.
+
 Inspect task outcomes and test reports for exclusions, skips, disabled tests, empty suites and missing prerequisites. Distinguish reused outputs from fresh runs. Check evidence matches the working revision, including local changes. Continue independent checks after failures.
 
 During `$deliver`, use focused checks for intermediate fixes and fast checks for integration.

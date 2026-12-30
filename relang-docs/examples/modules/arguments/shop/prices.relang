@@ -1,0 +1,4 @@
+// Module: shop.prices.total [3]
+const PRICE = 7
+fn total(count: Int, fee: Int = 0): Int = PRICE * count + fee
+// Result: 21

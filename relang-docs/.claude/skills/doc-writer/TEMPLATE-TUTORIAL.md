@@ -20,9 +20,7 @@ In this tutorial, you'll learn how to [specific outcome]. By the end, you'll be 
 
 [Explanation of what we're doing and why]
 
-```relang
-[Code example]
-```
+<code-block lang="text" src="../examples/topic/example-1.re"/>
 
 You should see:
 

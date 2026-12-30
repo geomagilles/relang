@@ -11,6 +11,7 @@ dependencies {
 
 def exampleSources = rootProject.fileTree('.') {
     include 'SCRIPTING.md', 'examples/*.re', 'examples/*.relang'
+    include 'relang-docs/examples/**/*.re', 'relang-docs/examples/**/*.relang'
     include 'README.md', 'relang-*/README.md', 'relang-docs/topics/**/*.md', 'experiments/native-runtime/README.md'
     include 'relang-*/src/test/resources/samples/**/*.re', 'relang-*/src/test/resources/samples/**/*.relang'
     include 'experiments/native-runtime/examples/**/*.re', 'experiments/native-runtime/examples/**/*.relang'
@@ -21,6 +22,7 @@ def exampleSources = rootProject.fileTree('.') {
 
 test {
     inputs.files(exampleSources)
+    inputs.file('rl.tree')
     systemProperty 'relang.examples', exampleSources.files.sort().join('\n')
 }
 
@@ -36,18 +38,16 @@ def output = workspace.map { it.dir('output') }
 
 def stageDocs = tasks.register('stageDocs', Sync) {
     into staged.map { it.dir('relang-docs') }
-    from('.') { include 'rl.tree', 'writerside.cfg', 'v.list', 'images/**' }
     from('.') {
-        include 'topics/**/*.md'
-        // Writerside has no ReLang highlighter. Keep the executable tags in Git.
-        filter { line -> line == '```relang' ? '```text' : line }
+        include 'rl.tree', 'writerside.cfg', 'v.list', 'images/**', 'topics/**/*.md'
+        include 'examples/**/*.re', 'examples/**/*.relang'
     }
 }
 
 tasks.register('buildDocs', Exec) {
     group = 'documentation'
     description = 'Render Writerside HTML in Docker and verify the inspection report and published topics.'
-    dependsOn stageDocs
+    dependsOn stageDocs, 'checkExamples'
     inputs.dir staged
     outputs.dir output
     commandLine 'docker', 'run', '--rm', '--platform', 'linux/amd64',
@@ -65,8 +65,24 @@ tasks.register('buildDocs', Exec) {
         new java.util.zip.ZipFile(new File(directory, 'webHelpRL2-all.zip')).withCloseable { archive ->
             staged.get().dir('relang-docs/topics').asFileTree.matching { include '**/*.md' }.each { topic ->
                 def page = topic.name.replaceFirst(/\.md$/, '.html')
-                if (!archive.getEntry(page)?.size) {
+                def entry = archive.getEntry(page)
+                if (!entry?.size) {
                     throw new GradleException("Writerside did not publish $page. Check rl.tree.")
+                }
+                // Compare whole blocks, including the result or diagnostic shown to the reader.
+                def html = archive.getInputStream(entry).withCloseable { it.getText('UTF-8') }
+                def blocks = (html =~ /(?s)<div class="code-block"[^>]*>(.*?)<\/div>/).collect { match ->
+                    match[1].replace('&quot;', '"').replace('&lt;', '<').replace('&gt;', '>')
+                            .replace('&amp;', '&').stripTrailing()
+                }
+                topic.eachLine('UTF-8') { line ->
+                    def include = line.trim() =~ /<code-block lang="text" src="([^"]+)"\/>/
+                    if (include.matches()) {
+                        def source = new File(topic.parentFile, include.group(1))
+                        if (!blocks.remove(source.getText('UTF-8').stripTrailing())) {
+                            throw new GradleException("$page does not show the checked example $source")
+                        }
+                    }
                 }
             }
         }

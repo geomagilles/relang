@@ -46,7 +46,7 @@ The file's parent is the default source root. With `--root src`, the file
 `shop.orders.total`. Omit `--entry` to call the module's `main` function.
 Imports use that same root. For example, `import price as cost from shop.items`
 loads `src/shop/items.relang` and makes `cost()` available locally.
-See [imports and re-exports](relang-docs/topics/reference-language-syntax.md#imports-and-re-exports)
+See [imports and re-exports](relang-docs/topics/reference-modules.md#imports-and-re-exports)
 for a three-file example and the [launcher reference](relang-docs/topics/reference-cli.md)
 for argument types and recovery.
 
@@ -69,8 +69,8 @@ next(41)
 
 The last `count` reads the updated value. Ending the function after
 the assignment would yield `unit` and conflict with its `Int` result.
-See [lines and block results](relang-docs/topics/reference-language-syntax.md#lines-and-block-results)
-for the rule and [local bindings](relang-docs/topics/reference-language-syntax.md#local-bindings)
+See [lines and block results](relang-docs/topics/reference-source.md#lines-and-block-results)
+for the rule and [local bindings](relang-docs/topics/reference-bindings.md)
 for shadowing and the warning for a `var` that is never reassigned.
 
 ## Construct a record
@@ -86,7 +86,7 @@ price * quantity
 // Result: 21
 ```
 
-See [records and lists](relang-docs/topics/reference-language-syntax.md#records-and-lists)
+See [records and lists](relang-docs/topics/reference-records.md)
 for optional fields and loop bindings.
 
 ## Split a product into local names
@@ -104,7 +104,7 @@ price * quantity
 ```
 
 Run `relang examples/line-items.re` to try the same binding in a loop.
-See [products and unions](relang-docs/topics/reference-language-syntax.md#products-and-unions)
+See [products and unions](relang-docs/topics/reference-products.md)
 for nested pairs, optional values and grouping.
 
 ## Parsing a count
@@ -118,7 +118,7 @@ count +? 1
 // Result: 2000
 ```
 
-See [parsing integers and safe arithmetic](relang-docs/topics/reference-language-syntax.md#parsing-integers-and-safe-arithmetic)
+See [parsing integers and safe arithmetic](relang-docs/topics/reference-numbers.md#parsing-integers-and-safe-arithmetic)
 for the accepted text, evaluation order and resource limits.
 
 ## Checking a floating-point count
@@ -133,7 +133,7 @@ reading as? Int
 ```
 
 Run `relang examples/counts.re` to try several readings. See
-[numeric casts](relang-docs/topics/reference-language-syntax.md#numeric-casts)
+[numeric casts](relang-docs/topics/reference-casts.md)
 for strict conversion, rounding and execution limits.
 
 ## Upgrading scripts
@@ -144,7 +144,7 @@ For example, write `while ready { run() }; finish()` or move `finish()` to the n
 Keep quoted strings on one line. Replace physical line breaks with `\n` or `\r\n`.
 Escape literal dollars in strings. For example, `"\$x"` preserves the text
 `$x`. The spelling `"$x"` now inserts the value of `x` through
-[string interpolation](relang-docs/topics/reference-language-syntax.md#string-interpolation).
+[string interpolation](relang-docs/topics/reference-strings.md#string-interpolation).
 
 Use `42.0` or `42 as Float` for a `Float` parameter, binding or return value.
 The checker rejects mixed arithmetic. Use an explicit cast at the point
@@ -198,7 +198,7 @@ The label `d:` alone cannot establish the type. For an absolute deadline,
 declare the value as `Timestamp`.
 
 Review block bodies with a result annotation and make each exit match it.
-See [functions and arguments](relang-docs/topics/reference-language-syntax.md#functions-and-arguments)
+See [functions and arguments](relang-docs/topics/reference-functions.md)
 for defaults, call order and warnings on repeated positional types.
 
 Replacing a condition with `true` or `false` can narrow the inferred type of
@@ -223,11 +223,11 @@ that input so both branches contribute to inference.
 
 If a counter starts at zero, replace `let count: Int = none` with
 `let count: Int = 0`. If absence is meaningful, see
-[optional values](relang-docs/topics/reference-language-syntax.md#optional-values)
+[optional values](relang-docs/topics/reference-optionals.md)
 for how to preserve it during arithmetic or track it separately.
 
 Both `1m` and `1min` mean one minute. Before upgrading, check for numbers directly
 followed by identifiers, including numbers with digit separators such as `1_0m`.
 Use a newline or semicolon where you intended separate statements.
-See [duration literals](relang-docs/topics/reference-language-syntax.md#duration-literals)
+See [duration literals](relang-docs/topics/reference-time.md#duration-literals)
 for examples. Keep the matching build for executions already in progress.

@@ -1,0 +1,4 @@
+// File: status.relang
+type State = Pending | Paid
+type Pending {}
+type Paid { amount: Int }

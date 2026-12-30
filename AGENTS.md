@@ -76,7 +76,10 @@ Keep planned v0.1 behavior separate from current guarantees.
       correlation, failures and restart behavior.
 - [ ] Verify diagnostics and language intelligence over LSP, TextMate tokenization, and the packaged VS Code and
       IntelliJ integrations in their hosts.
-- [ ] Update user documentation, examples and affected READMEs. Run the examples and build the documentation.
+- [ ] For every user-visible change, update Writerside Reference in the same increment. Apply the
+      [Language Guide criteria](relang-docs/AGENTS.md#language-guide) to language behavior and update
+      affected host references, examples and READMEs. Record chapter links and coverage alongside
+      executable results and the Writerside build. Missing coverage keeps the increment open.
 - [ ] Update `development/LANGUAGE.md` and both tables in `development/COMPLIANCE.md` with evidence.
       Keep current functionality distinct from target coverage. Preserve all specification files and index entries.
 - [ ] Pass full repository verification on the resulting revision, including regression and packaging checks.

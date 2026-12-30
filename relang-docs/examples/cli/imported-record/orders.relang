@@ -1,0 +1,5 @@
+// Module: orders.main [{"$type":"shop.items.Item","price":3}]
+// File: orders.relang
+import Item from shop.items
+fn main(item: Item): Int = item.price
+// Result: 3
