@@ -45,6 +45,11 @@ Connecting an external LSP client there requires separate setup.
   `relatedInformation`. The message includes any help text. The diagnostic
   `data` object carries `relangHelp`, `relangExpected` and `relangActual` when available.
   Use the guidance to choose a declaration, argument or conversion yourself.
+- In the [list access fixture](../relang-textmate/test/list-access.re),
+  `part` has type `[Item]?`, `label` has type `String` and the strict slice
+  `head` has type `[Int]`. Change `items?[0..=1]` to `items?["bad"]` to see
+  `RL2001` on the string literal. The checker validates the index even when
+  the receiver is absent.
 - In the [optional access fixture](../relang-textmate/test/optionals.re),
   hover over `score` to see `Float?` even though both the receiver and its
   field are optional. The safe cast and fallback in `score as? Int ?? 0`

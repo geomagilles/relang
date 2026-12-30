@@ -1,0 +1,9 @@
+import Person as Guest from people
+import Guests as Group from people
+fn main(): String {
+    let people: Group = [Guest("Ada")];
+    let updated = people?.append(Guest("Lin"));
+    let first = people?[0]?.name ?? "missing";
+    let last = updated?[-1]?.name ?? "missing";
+    return "$first/$last"
+}

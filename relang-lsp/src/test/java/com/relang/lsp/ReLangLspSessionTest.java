@@ -286,6 +286,7 @@ class ReLangLspSessionTest {
             assertEquals(range(0, 10, 1), catchAll.get("range"));
             assertTrue(actions(catchAll).isEmpty());
             checkOptionals();
+            checkListAccess();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -310,6 +311,29 @@ class ReLangLspSessionTest {
         change(76, source);
         assertTrue(diagnostics(76).isEmpty());
         for (var entry : Map.of("score", "Float?", "total", "Int").entrySet()) {
+            int column = source.indexOf(entry.getKey());
+            var result = hover(column).getAsJsonObject();
+            assertEquals(range(0, column, entry.getKey().length()), result.get("range"));
+            assertEquals("let " + entry.getKey() + ": " + entry.getValue(),
+                    result.getAsJsonObject("contents").get("value").getAsString());
+        }
+    }
+
+    private void checkListAccess() throws Exception {
+        var source = Files.readString(Path.of("../relang-textmate/test/list-access.re")).strip();
+        int index = source.indexOf("?[") + 2;
+        change(77, source.substring(0, index));
+        assertTrue(diagnostics(77).getFirst().get("code").getAsString().startsWith("RL1"));
+        change(78, source.substring(0, index) + "\"bad\"]");
+        var selector = diagnostics(78).getFirst();
+        assertEquals("RL2001", selector.get("code").getAsString());
+        assertEquals(range(0, index, "\"bad\"".length()), selector.get("range"));
+        assertTrue(actions(selector).isEmpty());
+        change(79, "let xs = [1]; xs[0]?");
+        assertError(79, "RL1001", "let xs = [1]; xs[0]".length(), 1);
+        change(80, source);
+        assertTrue(diagnostics(80).isEmpty());
+        for (var entry : Map.of("part", "[Item]?", "label", "String", "head", "[Int]").entrySet()) {
             int column = source.indexOf(entry.getKey());
             var result = hover(column).getAsJsonObject();
             assertEquals(range(0, column, entry.getKey().length()), result.get("range"));

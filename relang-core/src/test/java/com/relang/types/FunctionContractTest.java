@@ -267,13 +267,12 @@ class FunctionContractTest {
                 fn read() = await request("echo", 0, 1, 1h)
                 fn list(n: [Int]): Int = 1
                 fn pair(n: Int & Int): Int = 1
-                fn empty() = []
                 """;
         for (var code : List.of("list([read()])", "list([read(), 1])", "list([1, read()])", "pair((1 & read()))",
                 "list([read(), await request(\"echo\", 0, 1, 1h)])", "let values = [read()]; list(values)")) {
             assertEquals("RL2001", rejection(declarations + code).getFirst().code(), code);
         }
-        for (var code : List.of("list([])", "let values = []; list(values)", "list(empty())",
+        for (var code : List.of("list([])", "let values = []; list(values)", "fn empty() = []; list(empty())",
                 "list([await request(\"echo\", 0, 1, 1h), 1])", "pair((1 & await request(\"echo\", 0, 1, 1h)))")) {
             assertDoesNotThrow(() -> check(declarations + code), code);
         }

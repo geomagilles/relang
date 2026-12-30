@@ -171,7 +171,7 @@ exports.run = async () => {
     async function executionHover(offset) {
         const results = await vscode.commands.executeCommand('vscode.executeHoverProvider', doc.uri, doc.positionAt(offset));
         return results.flatMap(hover => hover.contents.map(item =>
-            (typeof item === 'string' ? item : item.value).replaceAll('&nbsp;', ' ').replace(/\\([.?:])/g, '$1')));
+            (typeof item === 'string' ? item : item.value).replaceAll('&nbsp;', ' ').replace(/\\([.?:\[\]])/g, '$1')));
     }
     const self = doc.getText();
     for (const [field, type] of Object.entries({id: 'String', parentId: 'String?', createdAt: 'Timestamp'})) {
@@ -297,6 +297,25 @@ exports.run = async () => {
     for (const [name, expected] of [['score', 'let score: Float?'], ['total', 'let total: Int']]) {
         const text = await executionHover(optionalSource.indexOf(name));
         assert.ok(text.some(value => value.includes(expected)), JSON.stringify(text));
+    }
+    const lists = syntaxFixture('list-access.re');
+    const selectorAt = lists.indexOf('?[') + 2;
+    await replace(lists.slice(0, selectorAt));
+    await expectDiagnostics(/^RL1/);
+    await replace(lists.slice(0, selectorAt) + '"bad"]');
+    const invalidIndex = await expectDiagnostics(/^RL2001$/, new vscode.Range(0, selectorAt, 0, selectorAt + 5));
+    assert.equal(doc.getText(invalidIndex.range), '"bad"');
+    assert.ok(!(await actionsAt(invalidIndex)).some(action => action.edit || action.isPreferred));
+    await checkScopes('list-access.re', {
+        'keyword.operator.optional': ['?'],
+        'keyword.operator.optional-access': ['?[', '?[', '?.'],
+        'keyword.operator.coalesce': ['??'],
+        'keyword.operator.range': ['..=', '..'],
+        'punctuation.section.brackets.begin': ['[', '[', '['],
+    });
+    for (const [name, type] of [['part', '[Item]?'], ['label', 'String'], ['head', '[Int]']]) {
+        const text = await executionHover(lists.indexOf(name));
+        assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
     }
     await checkScopes('bindings.re', {'keyword.declaration': ['let', 'var']});
     const bindings = 'let smile = "😀"; ' + doc.getText();

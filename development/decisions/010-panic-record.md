@@ -51,3 +51,17 @@ step API and SDK. Reject unknown codes and unsupported compiled operations.
 Qualify both checkpoint codecs, the standalone and shared runtimes, reopening a terminal
 worker with the same panic ID and resuming a blocked optional conversion. Deploy and
 roll back matching binaries, SDK, artifacts and stores together under 004.
+
+## List bounds in 020
+
+2026-12-30 · Accepted by delegation subject to [020 recovery checks](../versions/020-list-access/verification.md).
+Under [§4.3](../versions/020-list-access/README.md), a reached invalid strict
+list index or slice records `LIST_BOUNDS` at the single UTF-16 unit of the
+opening `[`. This closes the execution once, even after a suspended selector.
+Optional access returns `none` for an invalid position. A panic evaluating a
+selector keeps its original code and location.
+
+Reuse the existing string field and formats. Validate the code in the worker,
+step API and SDK. Reopen both checkpoint codecs and check the same terminal
+identity and absence of speculative commands. Qualify native consumers in 025.
+Deploy and roll back matching builds and stores together under 004.

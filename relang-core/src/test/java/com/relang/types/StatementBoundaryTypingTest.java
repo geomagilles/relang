@@ -166,7 +166,7 @@ class StatementBoundaryTypingTest {
         assertDoesNotThrow(() -> ReLangTypeChecker.parseAndCheck(
                 source("fn empty(): [Int] = []; for n in empty() { n + 1 }")));
         assertEquals("Unit", inferred("for n in [await request(\"echo\", 1, 1, 1h)] { let x: Int = n }"));
-        assertEquals("Int", inferred("for n in (if true { return 7 } else { [] }) { n }"));
+        assertEquals("Int", inferred("for n in (if true { return 7 } else { [1] }) { n }"));
     }
 
     @Test

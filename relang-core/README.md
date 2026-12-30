@@ -36,6 +36,16 @@ optional bindings to the continuation validator. For example, replacing a
 guarded integer with `none` fails validation before a resumed dispatch.
 The saved frame still uses the existing slot keys and value format.
 
+## List access
+
+The [list example](../conformance/collections/list-access/program.re) covers
+immutable append, negative indices and slices. Check bounds before narrowing
+to a host index. Strict access records `LIST_BOUNDS` at the opening bracket.
+Optional access skips selectors when the receiver is absent. Otherwise save
+each evaluated operand, including a missing lower bound, across later waits.
+The [restart example](../conformance/durability/list-access/program.re)
+requires four waits and returns `0/7/30`.
+
 ## Building
 
 ```bash

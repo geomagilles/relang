@@ -26,6 +26,9 @@ in an arm, the typed binding and the arm arrow. This local scope test uses
 `ok` in place of the emoji for the offset limitation described below.
 The [optional access fixture](../relang-textmate/test/optionals.re) uses
 the same substitution and checks distinct scopes for `?`, `?.`, `as?` and `??`.
+The [list fixture](../relang-textmate/test/list-access.re) checks `?[` as
+a single operator alongside strict brackets, `..` and `..=`. In the unfinished
+edit `items?[0`, the local annotator marks the opening bracket until you type `]`.
 The [diagnostic fixture](../conformance/diagnostics/type-unicode/program.re)
 checks the type scope and the exact range of a delimiter typed after an emoji.
 The editor normalizes CRLF to LF. A [nested expression](../conformance/diagnostics/interpolation-effect/program.re)

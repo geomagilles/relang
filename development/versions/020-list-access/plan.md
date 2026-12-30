@@ -11,3 +11,16 @@
 - [ ] Check LSP diagnostics and ranges, TextMate and packaged editor handling of `?[` alongside `?.` and `??`. Update collection examples and migration guidance.
 - [ ] Run the focused tests, `./gradlew conformanceJvm` and `./gradlew --continue verifyFast`. On request and before release, compare native results with `./gradlew conformanceNative` and record native recovery separately.
 - [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and run `./gradlew --continue verifyAll`. Record the revision, results and remaining gaps in [verification](verification.md).
+
+## Implementation notes
+
+- Normalize negative bounds first. A reversed range is invalid. Equal exclusive
+  bounds are empty, even at the end. An explicit inclusive end must name an
+  element. Treat an omitted end as the exclusive length in both spellings.
+  The pinned guides leave these boundary cases implicit.
+- Reuse the parser entry point and binary instruction emitter. The grammar
+  supplies selector nodes and BytecodeLowering emits the branch and operands
+  using existing instructions. No new saved fields or runtime versions.
+- The [RFC 010 amendment](../../decisions/010-panic-record.md#list-bounds-in-020)
+  defines the terminal code and span. Native checks are grouped in
+  [025](../025-transfer-boundary/plan.md) by maintainer request.

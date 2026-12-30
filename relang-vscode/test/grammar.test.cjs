@@ -53,6 +53,22 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
         expect(access, '.', 'punctuation.accessor');
         expect(access, 'None', 'variable.other');
     }
+    const lists = fs.readFileSync(path.join(shared, 'test/list-access.re'), 'utf8').trim();
+    expect(lists, '?[', 'keyword.operator.optional-access');
+    expect(lists, '?.', 'keyword.operator.optional-access');
+    expect(lists, '??', 'keyword.operator.coalesce');
+    expect(lists, '?', 'keyword.operator.optional');
+    expect(lists, '[', 'punctuation.section.brackets.begin');
+    expect(lists, 'append', 'entity.name.function.call');
+    expect(lists, '..=', 'keyword.operator.range');
+    expect(lists, '..', 'keyword.operator.range');
+    expect('xs? [1]', '?', 'keyword.operator.optional');
+    expect('xs? [1]', '[', 'punctuation.section.brackets.begin');
+    expect('"${xs?[0]??0}"', '?[', 'keyword.operator.optional-access');
+    expect('xs??[0]', '??', 'keyword.operator.coalesce');
+    expect('xs??[0]', '[', 'punctuation.section.brackets.begin');
+    expect('"xs?[0]"', 'xs?[0]', 'string.quoted.double');
+    expect('// xs?[0]', '// xs?[0]', 'comment.line.double-slash');
     const optionals = fs.readFileSync(path.join(shared, 'test/optionals.re'), 'utf8').trim();
     expect(optionals, '?.', 'keyword.operator.optional-access');
     expect(optionals, '??', 'keyword.operator.coalesce');

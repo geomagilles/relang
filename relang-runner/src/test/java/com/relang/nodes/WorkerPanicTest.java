@@ -49,7 +49,7 @@ class WorkerPanicTest {
         assertEquals(code, record.getCode());
         assertEquals("module.re", record.getModule());
         assertTrue(record.hasStartUtf16() && record.hasEndUtf16());
-        assertEquals(source.indexOf(operator), record.getStartUtf16());
+        assertEquals(source.lastIndexOf(operator), record.getStartUtf16());
         assertEquals(record.getStartUtf16() + operator.length(), record.getEndUtf16());
         return record;
     }
@@ -70,6 +70,31 @@ class WorkerPanicTest {
         var record = panic(terminal.state(), code, "as", "INVALID_NUMERIC_CAST");
         assertEquals(1, store.commands().size());
         assertEquals(1.5, terminal.state().getAwaitableTable().get(operation).getResult());
+
+        var reopened = worker(new CheckpointStore(path, format), code);
+        var id = first.revision().executionId();
+        assertEquals("Panicked", reopened.describe(id).state());
+        assertEquals(terminal.revision(), reopened.resume(id).revision());
+        assertEquals(record, reopened.load().state().header().getPanic());
+        assertEquals(2, store.consumedCount());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void strictIndexWithTypedReplyCommitsOnePanicAcrossReopen(String format) throws Exception {
+        var code = """
+                let value: Int = await request("echo", 2, 1, 1h);
+                request("speculative", 7, 1, 1h);
+                [7][value];
+                """;
+        var path = temp.resolve("state");
+        var store = new CheckpointStore(path, format);
+        var host = worker(store, code);
+        var first = host.run(null);
+        var operation = first.state().getAwaitedHandleId();
+        var terminal = host.dispatch(operation, request -> request.argument());
+        var record = panic(terminal.state(), code, "[", "LIST_BOUNDS");
+        assertEquals(1, store.commands().size());
+        assertEquals(2L, terminal.state().getAwaitableTable().get(operation).getResult());
 
         var reopened = worker(new CheckpointStore(path, format), code);
         var id = first.revision().executionId();
@@ -181,19 +206,31 @@ class WorkerPanicTest {
             var store = new CheckpointStore(Path.of(args[0]).resolve("state"), args[1], phase -> {
                 if (phase.equals(args[2])) Runtime.getRuntime().halt(86);
             });
-            worker(store, SOURCE).run(store.read());
+            worker(store, Files.readString(Path.of(args[0]).resolve("program.re"))).run(store.read());
             fail("Missed " + args[2]);
         }
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void interruptedReceiptCommitsOnePanicAndFencesQueuedActions(String format) throws Exception {
-        for (var phase : List.of("before-prepare", "after-prepare", "before-checkpoint",
-                "after-checkpoint", "before-finalize", "after-finalize")) {
+        checkInterruptedReceipt(format, SOURCE, "/", "INTEGER_ZERO_DIVISOR", List.of("before-prepare",
+                "after-prepare", "before-checkpoint", "after-checkpoint", "before-finalize", "after-finalize"));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void interruptedListPanicRetainsTheOriginalBoundsSite(String format) throws Exception {
+        var source = SOURCE.replace("divide(n);", "[42][n + 1];");
+        checkInterruptedReceipt(format, source, "[", "LIST_BOUNDS", List.of("before-checkpoint", "after-checkpoint"));
+    }
+
+    private void checkInterruptedReceipt(String format, String source, String operator,
+                                         String code, List<String> phases) throws Exception {
+        for (var phase : phases) {
             var dir = Files.createDirectory(temp.resolve(phase));
+            Files.writeString(dir.resolve("program.re"), source);
             var path = dir.resolve("state");
             var store = new CheckpointStore(path, format);
-            var host = worker(store, SOURCE);
+            var host = worker(store, source);
             var root = host.run(null);
             var id = root.revision().executionId();
             var ids = List.copyOf(root.state().getAwaitableTable().getAll().keySet());
@@ -214,9 +251,9 @@ class WorkerPanicTest {
                     polled.state().header().getCodeVersion(), false));
 
             GoldenRecoveryTest.run(Crash.class, dir, format, phase, 86);
-            var restarted = worker(new CheckpointStore(path, format), SOURCE);
+            var restarted = worker(new CheckpointStore(path, format), source);
             var terminal = restarted.run(restarted.load());
-            var record = panic(terminal.state(), SOURCE, "/");
+            var record = panic(terminal.state(), source, operator, code);
             assertEquals(3, terminal.revision().version());
             assertEquals(2, store.consumedCount());
             assertTrue(store.acknowledged(terminal.revision(), target));

@@ -34,6 +34,13 @@ preserve duplicates and exercise loop bindings. The [resume case](durability/ord
 retains integer and floating-point tags across two suspensions. A [module entry](modules/ordered-pairs)
 binds a pair through an imported alias.
 
+[List access](collections/list-access) checks immutable append, both slice
+forms, negative indices and large bounds. [Imported lists](modules/list-access)
+retain their element identity through optional append and access. [Four waits](durability/list-access)
+check skipped selectors and an absent lower bound followed by a suspended
+upper bound. The list diagnostics cover strict overflow, skipped selector
+types, a missing element type and the obsolete trailing question mark.
+
 ## File launchers
 
 [check.py](check.py) runs each file case against one executable. It excludes the event fixtures and their Java adapter in `src/`.

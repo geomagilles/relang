@@ -762,6 +762,59 @@ for Order { quantity } in [order, Order(43, quantity: 2)] {
 // Result: 42/none/3
 ```
 
+### List access
+
+Give an empty list an element type, as in `let scores: [Int] = []`.
+Write `[7]` for one element. A trailing comma is invalid.
+`append` returns a new list. Positions start at zero and negative positions
+count from the end.
+
+```relang
+let scores = [10, 20];
+let updated = scores.append(30);
+scores[-1] + updated[0]
+// Result: 30
+```
+
+Use `..` to exclude the upper bound or `..=` to include it. Omit the lower
+bound to start at zero or the upper bound to take the rest. An exclusive
+slice may start and end at the list length, giving an empty list. A supplied
+inclusive end must name an element. Reversed bounds after normalization
+and out-of-range positions cause a `LIST_BOUNDS` panic on strict access.
+
+```relang
+let scores = [10, 20, 30];
+scores[1..][-1] + scores[..=1][0]
+// Result: 40
+```
+
+Write `?[` together on the same line as the receiver to get `none` for an
+invalid position or an absent operand. Each step is independent. In
+`people[i]?.name` the index is still strict. Use `people?[i]?.name` to make
+both steps optional. The checker verifies even a skipped selector.
+
+```relang
+let scores: [Int]? = none;
+scores?["first"]
+// Error: RL2001
+```
+
+An absent receiver skips the selectors. A present list evaluates them once
+in source order, even when the lower bound is `none`. A panic in a selector
+still ends execution. To force eager evaluation, bind the list first, then
+the bounds, before using `?[`.
+
+```relang
+fn upper(): Int {
+    await timer(0ms);
+    return 2
+}
+let low: Int? = none;
+let scores = [10, 20];
+scores?[low..upper()]?[0] ?? 7
+// After resume: 7
+```
+
 Lists support `find`, `any` and `all` with a predicate. Use an explicit item name
 or the implicit `it`. A direct `await` in the predicate is unsupported.
 

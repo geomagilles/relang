@@ -62,6 +62,21 @@ total
 Hover over `score` to see `Float?` and `total` to see `Int`. Replace `amount`
 after `?.` with `missing`. The editor highlights just `missing` with `RL2010`.
 
+For lists, write the optional marker before the opening bracket on the same
+line as the list. In `[Int]?` the marker follows the bracket because it is
+part of the type.
+
+```relang
+let values: [Int]? = none
+let part = values?[0..=1]
+let last = part?[-1] ?? 0
+last
+```
+
+Hover over `part` to see `[Int]?`. Replace `-1` with `"bad"` and the editor
+highlights the string even though `part` is absent. Use `values?[0]` for
+optional access. The old trailing form `values[0]?` is invalid.
+
 With the server connected, create `decisions.relang` at the workspace root.
 
 ```relang

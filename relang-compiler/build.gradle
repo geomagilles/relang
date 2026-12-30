@@ -79,7 +79,7 @@ tasks.register('compiledProgramTest', Test) {
     def variants = rootProject.file('conformance/durability/sealed-variants')
     inputs.dir(variants)
     systemProperty 'relang.sealed-variants', variants
-    ['typed-match', 'product-pattern', 'optional-navigation'].each { name ->
+    ['typed-match', 'product-pattern', 'optional-navigation', 'list-access'].each { name ->
         def fixture = rootProject.file("conformance/durability/$name")
         inputs.dir(fixture)
         systemProperty "relang.$name", fixture
@@ -187,6 +187,9 @@ tasks.register('nativeCompilerTest', Exec) {
         "$1" "${15}" -o ./optionals
         actual=$(./optionals)
         test "$actual" = 'Result: 0/7/42/42/false'
+        "$1" "${16}" -o ./lists
+        actual=$(./lists)
+        test "$actual" = 'Result: 20/20/10/30/Ada/7/9'
         "$1" "$7" -o ./divide
         if ./divide 2>divide.log; then
             echo 'Unexpectedly divided by zero' >&2
@@ -225,5 +228,6 @@ tasks.register('nativeCompilerTest', Exec) {
             rootProject.file('conformance/types/constructor-calls/program.re'),
             rootProject.file('conformance/types/sealed-variants/program.re'),
             rootProject.file('conformance/control/typed-match/program.re'),
-            rootProject.file('conformance/types/optional-navigation/program.re')
+            rootProject.file('conformance/types/optional-navigation/program.re'),
+            rootProject.file('conformance/collections/list-access/program.re')
 }

@@ -29,3 +29,7 @@
   modules/optional-navigation and static errors on both CLIs. Compare list-free
   optional navigation and waits in CheckReference, compiledProgramTest and
   the installed Python runner after reopen.
+
+- [ ] For 020, compare collections/list-access and durability/list-access,
+  diagnostics, the compiled standalone and shared step results. Exercise
+  LIST_BOUNDS with the installed Python module and runner across reopen.

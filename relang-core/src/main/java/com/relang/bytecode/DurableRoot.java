@@ -30,6 +30,7 @@ import com.relang.nodes.ReLangProduct;
 import com.relang.nodes.ReLangRecord;
 import com.relang.nodes.ReLangTimestamp;
 import com.relang.nodes.ReLangTypeError;
+import com.relang.nodes.ReLangUnit;
 import com.relang.nodes.RuntimeDiagnostics;
 import com.relang.nodes.ValueTypeCheck;
 
@@ -330,6 +331,14 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             if (op == BinaryKind.IS_TYPE || op == BinaryKind.CHECK_BINDING) {
                 return checkBinding(operator, left, (String) right);
             }
+            if (op == BinaryKind.APPEND) {
+                var values = new java.util.ArrayList<>(((ReLangList) left).elements());
+                values.add(right);
+                return new ReLangList(values);
+            }
+            if (op == BinaryKind.INDEX || op == BinaryKind.SLICE || op == BinaryKind.SLICE_INCLUSIVE) {
+                return access((ReLangList) left, right, op, safe, operator.location());
+            }
             if (op == BinaryKind.ELEMENT) return ((ReLangList) left).elements().get(Math.toIntExact((long) right));
             if (op == BinaryKind.AND || op == BinaryKind.OR) {
                 if (left instanceof AwaitableHandle a) {
@@ -402,6 +411,34 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                 return (op == BinaryKind.EQ) == left.equals(right);
             }
             throw ReLangTypeError.at(operator.location(), RuntimeDiagnostics.invalidBinaryOperands(operator.kind().symbol, left, right));
+        }
+
+        private static Object access(ReLangList list, Object selector, BinaryKind op, boolean safe,
+                                     SourceSection location) {
+            var values = list.elements();
+            int size = values.size();
+            if (op == BinaryKind.INDEX) {
+                int index = position(selector, size);
+                if (index >= 0 && index < size) return values.get(index);
+            } else {
+                var bounds = (ReLangProduct) selector;
+                int start = position(bounds.get(0), size);
+                int end = bounds.get(1) == ReLangUnit.SINGLETON ? size : position(bounds.get(1), size);
+                boolean inclusive = op == BinaryKind.SLICE_INCLUSIVE;
+                if (start >= 0 && start <= end && (!inclusive || end < size)) {
+                    return new ReLangList(values.subList(start, inclusive ? end + 1 : end));
+                }
+            }
+            if (safe) return ReLangNone.SINGLETON;
+            throw GuestPanic.at(location, GuestPanic.Code.LIST_BOUNDS);
+        }
+
+        // Every WideInt exceeds the size of any JVM list, in either direction.
+        // Normalize in long precision and narrow only a valid endpoint.
+        private static int position(Object value, int size) {
+            if (!(value instanceof Long index)) return -1;
+            long offset = index < 0 ? size + index : index;
+            return offset < 0 || offset > size ? -1 : (int) offset;
         }
 
         @TruffleBoundary

@@ -1,0 +1,134 @@
+package com.relang.types;
+
+import com.oracle.truffle.api.source.Source;
+import com.relang.parser.CheckedSource;
+import com.relang.parser.ReLangTypeCheckException;
+import com.relang.parser.ReLangTypeChecker;
+import com.relang.parser.TypeError;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ListAccessTypeTest {
+    private static CheckedSource check(String text) {
+        return ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", text, "lists.re").build());
+    }
+
+    private static TypeError rejects(String text, String at) {
+        var failure = assertThrows(ReLangTypeCheckException.class, () -> check(text), text);
+        var first = failure.getErrors().getFirst();
+        assertEquals("RL2001", first.code(), failure::getMessage);
+        assertEquals(at, first.sourceSnippet(), failure::getMessage);
+        return first;
+    }
+
+    @Test
+    void optionalityAppliesToOneStepAndPreservesTheElementContract() {
+        check("""
+                type Person { name: String }
+                type Rows = [[Int]?]?
+                fn person(xs: [Person?], i: Int): String? = xs[i]?.name
+                fn optional(xs: [Person?]?, i: Int?): String? = xs?[i]?.name
+                fn cell(xs: Rows, row: Int?, col: Int?): Int = xs?[row]?[col] ?? 0
+                fn slice(xs: [Int]?, a: Int?, b: Int?): [Int]? = xs?[a..=b]
+                fn guarded(xs: [Int]?, i: Int?): Int = if xs != none and i != none { xs[i] } else { 0 }
+                fn append(xs: [Int]?, n: Int): [Int]? = xs?.append(n)
+                fn nested(xs: [Int]?): Int? = xs?[xs[0]]
+                fn bounds(xs: [Int]?): [Int]? = xs?[xs[0]..xs[1]]
+                fn literal(): Int? = [1]?[none]
+                """);
+        rejects("fn f(xs: [Int]?) = xs[0]", "xs");
+        rejects("fn f(xs: [Int]?) = xs.append(1)", "xs");
+        rejects("fn f(xs: [Int]?, i: Int?) = xs?[i][0]", "xs?[i]");
+        rejects("fn f(xs: [Int], i: Int?) = xs[i]", "i");
+        rejects("fn f(xs: [Int], i: Int?) = xs[..i]", "i");
+        rejects("fn f(xs: [Int], i: Int?) = xs[i..=]", "i");
+        rejects("fn f(): Int = [1]?[0]", "[1]?[0]");
+        rejects("fn f(): [Int] = [1]?[0..]", "[1]?[0..]");
+        rejects("none?[1]", "none");
+        rejects("42[0]", "42");
+    }
+
+    @Test
+    void reportsEveryInvalidSelectorEvenWhenSkippedOrAfterAnExit() {
+        var prefix = "let xs: [Int]? = none; if xs == none { ";
+        var source = prefix + "xs?[\"bad\"] }";
+        assertEquals(source.indexOf("\"bad\""), rejects(source, "\"bad\"").column());
+        rejects(prefix + "xs?.append(false) }", "false");
+        rejects(prefix + "xs?[none..1.0] }", "1.0");
+        rejects("[1]?[if true { return 1 } else { 0 }..\"bad\"]", "\"bad\"");
+        var failure = assertThrows(ReLangTypeCheckException.class, () -> check("[1]?[true..false]"));
+        assertEquals(List.of("true", "false"), failure.getErrors().stream().map(TypeError::sourceSnippet).toList());
+    }
+
+    @Test
+    void selectorWritesInvalidateFactsOnTheContinuingPathsOnly() {
+        var setup = "var xs: [Int]? = [1]; var n: Int? = 0; ";
+        var write = "(if true { n = none; 0 } else { 1 })";
+        check(setup + "if xs == none and n != none { xs?[" + write + "]; n + 1 }");
+        check(setup + "if xs == none and n != none { xs?.append(" + write + "); n + 1 }");
+        rejects(setup + "if n != none { xs?[" + write + "]; [1][n] }", "n");
+        rejects(setup + "if n != none { xs?[none.." + write + "]; [1][n] }", "n");
+        rejects(setup + "xs?[(if true { xs = none; 0 } else { 1 })..xs[0]]", "xs");
+        check("fn f(xs: [Int]?): Int { xs?[if true { return 1 } else { 0 }]; let n: None = xs; 42 }");
+        rejects("fn f(xs: [Int]?): Int { xs?[if true { return 1 } else { 0 }]; \"bad\" }", "\"bad\"");
+        check("fn f(xs: [Int]): Int { xs?[none..if true { return 1 } else { 0 }]; \"skipped\" }");
+    }
+
+    @Test
+    void unionsDoNotConvertNumericValuesOrWidenAppendSlots() {
+        check("""
+                let mixed: [Int | String] = [1, "two"];
+                let numeric: [Int | Float] = [1.0, 2];
+                let copied: [Int | Float] = numeric.append(3);
+                let value: Int | Float = copied[-1];
+                fn one(xs: [Int] | [String]): Int | String = xs[0]
+                fn rows(xs: [Int] | [Float]): [Int] | [Float] = xs[0..]
+                fn handles(a: *Int, b: *Bool): [*(Int | Bool)] = [a, b]
+                """);
+        rejects("let xs: [Float] = [1]", "1");
+        rejects("let xs: [Int] = [1.0]", "1.0");
+        rejects("[1].append(2.0)", "2.0");
+        rejects("[1.0].append(2)", "2");
+        rejects("fn f(xs: [Int] | [Float]) = xs.append(1)", "1");
+        rejects("let xs: [Int | Float] = [1, 2.0]; let n: Int = xs[1]", "xs[1]");
+    }
+
+    @Test
+    void emptyLiteralsNeedContextAtTheirOwnPosition() {
+        for (var code : List.of("[]", "let xs = []", "fn empty() = []", "let xs = [[]]", "[].append(1)",
+                "[][0]", "[]?[1..]", "let (xs & n) = ([] & 1); n", "for (xs & n) in [([] & 1)] { n }",
+                "let (xs & ys) = ([] & []); let a: [Int] = xs; unit",
+                "let n: Int = 1 ?? []; n", "let n: Int = if true { 1 } else { [] }; n")) {
+            rejects(code, "[]");
+        }
+        check("let xs: [Int] = []; xs.append(1)");
+        check("var (x & y) = ([] & 1); x = []; let a: [Int] = x");
+        rejects("var (x & y) = ([] & []); x = []; let a: [Int] = x", "[]");
+        check("fn empty() = []; let xs = empty(); let ys: [Int] = xs");
+        check("let (xs & n) = ([] & 1); let ys: [Int] = xs; n");
+        check("for (xs & n) in [([] & 1)] { let ys: [Int] = xs; n }");
+        check("let p = (1 & ([] & [])); let (n & (xs & ys)) = p; let a: [Int] = xs; let b: [String] = ys");
+        check("let nested: [[Int]] = [[]]; nested.append([])");
+    }
+
+    @Test
+    void dynamicOperandsKeepRuntimeChecksAndTheReceiverIsPresentInsideSelectors() {
+        var checked = check("""
+                let xs: [Int]? = none;
+                xs?[await request("lo", 0, 1, 1h)];
+                [1][await request("index", 0, 1, 1h)];
+                [1].append(await request("value", 1, 1, 1h))
+                """);
+        assertEquals(3, checked.listOperandTypes().size());
+        for (var entry : checked.listOperandTypes().entrySet()) {
+            var optional = entry.getKey().getText().contains("lo");
+            assertEquals(optional ? "Int?" : "Int", entry.getValue().getFirst().displayName());
+            var facts = checked.resumeTypes().get(entry.getKey());
+            if (optional) assertEquals("[Int]", facts.values().iterator().next().displayName());
+            else assertTrue(facts.isEmpty());
+        }
+    }
+}

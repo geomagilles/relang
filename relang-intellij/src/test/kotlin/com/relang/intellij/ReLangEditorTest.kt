@@ -32,6 +32,27 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testListAccessAndSliceScopes() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/list-access.re").readText().trim()
+            .replace("😀", "ok")
+        myFixture.configureByText("list-access.re", source)
+        assertScope(source.indexOf("]?") + 1, "?", "keyword.operator.optional")
+        assertScope(source.indexOf("?["), "?[", "keyword.operator.optional-access")
+        assertScope(source.lastIndexOf("?["), "?[", "keyword.operator.optional-access")
+        assertScope(source.indexOf("?."), "?.", "keyword.operator.optional-access")
+        assertScope(source.indexOf("??"), "??", "keyword.operator.coalesce")
+        assertScope(source.indexOf("..="), "..=", "keyword.operator.range")
+        assertScope(source.lastIndexOf(".."), "..", "keyword.operator.range")
+        assertScope(source.indexOf("[.."), "[", "punctuation.section.brackets.begin")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+        myFixture.configureByText("partial.re", "items?[0<caret>")
+        val error = myFixture.doHighlighting(HighlightSeverity.ERROR).single()
+        assertEquals("Missing closing delimiter ']'", error.description)
+        assertEquals(6, error.startOffset)
+        myFixture.type("]")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testOptionalAccessAndCastDefault() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/optionals.re").readText().trim()
             .replace("😀", "ok")

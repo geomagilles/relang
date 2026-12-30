@@ -20,6 +20,21 @@ class DurableContinuationTest {
     @TempDir Path dir;
 
     @Test
+    void restoresListSelectorsInOrder() throws Exception {
+        check("""
+                fn load(): [Int]? { effect(1); [40, 2] }
+                fn missing(): Int? { effect(2); none }
+                fn bound(n: Int): Int = await request("quote", effect(n), 1, 1h)
+                let absent: [Int]? = none;
+                absent?[bound(98)..bound(99)];
+                let skipped = load()?[missing()..bound(3)];
+                let xs = load()?[bound(4)..bound(5)] ?? [0];
+                let item = xs[bound(6)];
+                if skipped == none { effect(item + xs[-1]) } else { 0 }
+                """, List.of(1L, 0L, 2L, 0L), List.of(2, 2, 2, 2), 42, List.of(1, 2, 3, 1, 4, 5, 6, 42));
+    }
+
+    @Test
     void restoresOptionalDefaultsAndGuardedReads() throws Exception {
         check("""
                 type Box { value: Int? }
