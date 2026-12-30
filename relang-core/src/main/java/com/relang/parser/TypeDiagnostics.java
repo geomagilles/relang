@@ -436,6 +436,12 @@ final class TypeDiagnostics {
                 safe ? "Give the receiver a list type such as `[Int]?`." : "Check the receiver for absence or use optional navigation.");
     }
 
+    static Spec listElementMismatch(ReLangType expected, ReLangType actual) {
+        return new Spec(DiagnosticCodes.TYPE_MISMATCH,
+                "Expected list element of type " + expected.displayName() + ", got " + actual.displayName(),
+                "Use compatible elements or declare a union element type.").types(expected, actual);
+    }
+
     static Spec untypedList() {
         return new Spec(DiagnosticCodes.TYPE_MISMATCH,
                 "Cannot infer the element type of an empty list",

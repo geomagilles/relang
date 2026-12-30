@@ -91,3 +91,27 @@ argument for the Boolean component. Independent review cleared this fix.
 SHA-256 `14e07cc5cca6111bd65b8fee0bba7944e094b2ac29bc40a4e97745bc87c474e0`.
 450 core, 120 documentation and 58 LSP tests passed without skips.
 All nine targeted cases passed again. Full verification follows review.
+
+## 2026-12-30 · PR #83 inferred and declared contexts
+
+At 9a2cb7a the JVM CLI accepted four unannotated mixed list programs
+and rejected three valid empty returns involving optional rows, multiple
+populated alternatives and an unrelated dynamic result. Reproduced all seven.
+Inferred destinations can now contextualize empty literals without declaring
+their own element union. An incompatible destination reached through an
+unselected branch no longer clears a pending element error.
+
+Local review distinguished an independently known append parameter, which
+accepts a matching inline mixed literal, from feeding a bad literal back
+through its own inferred receiver. The latter was reproduced via an alias.
+The shared diagnostic fixture asserts RL2001 and the exact message and span
+on the incompatible String. It no longer refers to a nonexistent declaration.
+
+`./gradlew --continue :relang-runner:installDist :relang-core:test --tests 'com.relang.types.*' --tests '*ListAccess*' :relang-docs:checkExamples :relang-lsp:test` passed in 12s on 975 inputs,
+SHA-256 `617fe0cc06c50ed6bf4a88d42e19febf27b0e71333f175bbe101226bc423f3b0`.
+452 core, 122 documentation and 58 LSP tests passed without skips.
+Ten targeted JVM cases passed. The CLI rejected both incompatible aliases
+and the circular append. An independent append contract still accepted
+the mixed argument. The checker conservatively withholds that context
+while a mixed literal in the receiver source is unresolved. Independent
+review cleared the corrections. Full verification follows hosted review.

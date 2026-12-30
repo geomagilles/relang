@@ -775,6 +775,24 @@ let scores: [Int]? = none;
 // Result: 7
 ```
 
+To mix unrelated types, give the literal a known union element type.
+A declaration can supply it, as can an existing parameter type. For example,
+when `rows` already has type `[[Int | String]]`, `rows.append([1, "one"])`
+checks its argument against `[Int | String]`. A function result inferred
+from the mixed literal itself supplies no such context.
+
+```relang
+fn labels(): [Int | String] = [1, "one"]
+labels()[0]
+// Result: 1
+```
+
+```relang
+fn labels() = [1, "one"]
+labels()
+// Error: RL2001
+```
+
 Write `[7]` for one element. A trailing comma is invalid.
 `append` returns a new list. Positions start at zero and negative positions
 count from the end.

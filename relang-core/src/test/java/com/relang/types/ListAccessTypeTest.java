@@ -149,6 +149,15 @@ class ListAccessTypeTest {
         check("fn f(a: Bool, xs: [Int] | Failure) { if a { return [] }; return xs } f(true, [1])");
         check("fn f(a: Bool, b: Bool) { if a { return [1] }; if b { return [] }; return \"x\" } f(false, true)");
         check("fn f(a: Bool) { if a { return ([1] & 1) }; return ([] & 2) } f(false)");
+        check("fn f(a: Bool, o: [Int]?) { if a { return (o & 1) }; return ([] & 2) } f(false, none)");
+        check("fn f(a: Bool, b: Bool) { if a { return ([1] & 1) }; if b { return ([\"s\"] & 1) }; "
+                + "return ([] & 2) } f(false, false)");
+        check("fn f(a: Bool, b: Bool) { if a { return await request(\"echo\", 1, 1, 1h) }; "
+                + "if b { return [] }; return [1] } f(false, true)");
+        check("fn f(a: Bool, o: [Int]?) { let x = []; if a { return (o & 1) }; (x & 2) } f(false, none)");
+        check("fn f(a: Bool, b: Bool) { if a { return [await request(\"echo\", 1, 1, 1h)] }; "
+                + "if b { return [] }; return [1] } f(false, true)");
+        rejects("fn f(a: Bool, o: [Int]?) { if a { return (o & 1) }; return (2 & []) } f(true, none)", "[]");
         check("fn f(a: Bool) { if a { return ([[1]] & []) }; return ([[]] & [false]) } f(false)");
         rejects("fn f(a: Bool) { if a { return 1 }; return [] } f(true)", "[]");
         rejects("fn f(a: Bool) { if a { return ([1] & 1) }; return (1 & []) } f(true)", "[]");
@@ -184,6 +193,47 @@ class ListAccessTypeTest {
         var choices = "let rows = [([] & 1 & none), ([false] & none & 2)]; ";
         check(choices + "let row: [Bool] & Int & None | [Bool] & None & Int = rows[0]");
         rejects(choices + "let row: [Bool] & Int & Int = rows[0]", "rows[0]");
+    }
+
+    @Test
+    void inferredContextsCannotAuthorizeAMixedLiteral() {
+        for (var code : List.of(
+                "fn f() = [1, \"x\"] f()",
+                "fn f() { let r = [1, \"x\"]; r } f()",
+                "fn f() { let r = [1, \"x\"]; let alias = r; return alias } f()",
+                "fn f(a: Bool, r: Int | Failure) { let v = r!; if a { return [v, \"x\"] }; return [] } f(true, 1)",
+                "var r = []; r = [1, \"x\"]; r",
+                "var r = []; r = [1, \"x\"]; let s: [Int] = r",
+                "let r: [Int] = [1] ?? [1, \"x\"]; r",
+                "let bad = [1, \"x\"]; let unrelated: [Int] = [1] ?? bad; bad",
+                "fn f() = [1, \"x\"] let unrelated: [Int] = if true { [1] } else { f() }; f()",
+                "var r = if true { [1] } else { [\"s\"] }; r = [1, \"x\"]; r",
+                "let (xs & n) = ([1, \"x\"] & 1); xs",
+                "let r = [1] ?? [1, \"x\"]; r",
+                "fn f(a: Bool) = if a { [[1, \"x\"]] } else { [[]] } f(true)")) {
+            rejects(code, "\"x\"");
+        }
+        rejects("fn f() = [[1], [\"x\"]] f()", "[\"x\"]");
+        check("fn f(): [Int | String] = [1, \"x\"] f()");
+        check("fn f(): [Int | String] { let r = [1, \"x\"]; r } f()");
+        check("fn f(xs: [Int | String]) = xs f([1, \"x\"])");
+        check("type Box { xs: [Int | String] } Box([1, \"x\"])");
+        check("var r: [Int | String] = []; r = [1, \"x\"]; r");
+        check("var r = []; r = [1]; r");
+        check("var r = []; r = [1, \"x\"]; let s: [Int | String] = r");
+        check("let r: [[Int | String]] = []; r.append([1, \"x\"])");
+    }
+
+    @Test
+    void appendNeedsElementEvidenceIndependentOfTheArgument() {
+        var prefix = "let bad = [1, \"x\"]; ";
+        rejects(prefix + "let rows = [bad]; rows.append(bad)", "\"x\"");
+        rejects(prefix + "let rows = [[bad]]; rows.append([bad])", "\"x\"");
+        rejects(prefix + "let a = bad; let rows = [a]; rows.append((a))", "\"x\"");
+        rejects("fn bad() = [1, \"x\"] let rows = [bad()]; rows.append(bad())", "\"x\"");
+        check(prefix + "let rows: [[Int | String]] = []; rows.append(bad)");
+        check("let empty = []; let rows = [[1]]; rows.append(empty)");
+        check("fn f(b: Bool) { let rows = if b { [[1]] } else { [[\"x\"]] }; rows.append([1, \"x\"]) } f(true)");
     }
 
     @Test
