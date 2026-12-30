@@ -22,19 +22,19 @@ This guide follows the [action contract](relang-actions-proposal.md). Plain text
 ## Error Types
 
 ```relang program
-sealed type ShellError = ExecutionFailed | CommandNotFound | PermissionDenied
+type ShellError = ExecutionFailed | CommandNotFound | PermissionDenied
 
-type ExecutionFailed : ShellError {
+type ExecutionFailed {
     exitCode: Int
     stdout: String
     stderr: String
 }
 
-type CommandNotFound : ShellError {
+type CommandNotFound {
     command: String
 }
 
-type PermissionDenied : ShellError {
+type PermissionDenied {
     path: String
 }
 ```

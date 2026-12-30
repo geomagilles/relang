@@ -32,7 +32,7 @@ The family binding maps external responses to the operation's declared result or
 
 ### 3.1 What Is an Action Family?
 
-An action family groups operations under a common namespace and defines a shared sealed error type.
+An action family groups operations under a common namespace and defines a shared error union.
 
 ### 3.2 Built-in Action Families
 
@@ -48,7 +48,7 @@ Each family has a detailed specification document covering API, error types, opt
 
 ### 3.3 Family-Specific Errors
 
-For `ActionFailed`, `actionType` identifies the family and `actionError` must belong to its sealed error type. For example, an HTTP binding can produce `HttpStatus` or `DnsFailure` as declared in [HTTP error types](action-http.md#error-types). The runtime validates these pairs when it constructs or restores failures. A runtime deadline or effective cancellation can resolve a pending action as `ActionTimedOut` or `ActionCanceled` only after any uncertainty about delivery has cleared (§9).
+For `ActionFailed`, `actionType` identifies the family and `actionError` must belong to its error union. For example, an HTTP binding can produce `HttpStatus` or `DnsFailure` as declared in [HTTP error types](action-http.md#error-types). The runtime validates these pairs when it constructs or restores failures. A runtime deadline or effective cancellation can resolve a pending action as `ActionTimedOut` or `ActionCanceled` only after any uncertainty about delivery has cleared (§9).
 
 ---
 
@@ -109,15 +109,15 @@ action family payments {
 This adapter accepts card and amount arguments. The [canonical walkthrough](relang-spec-v0.1-canonique.md#11-short-canonical-example) uses a separate adapter taking an order. Both map a provider's decline code to a business outcome. A connection failure or an unusable protocol response takes the infrastructure path.
 
 ```relang program
-sealed type ChargeResult = Charged | Declined | InsufficientFunds | InvalidCard
-type Charged : ChargeResult { chargeId: String }
-type Declined : ChargeResult { reason: String }
-type InsufficientFunds : ChargeResult { available: Money, required: Money }
-type InvalidCard : ChargeResult { field: String }
+type ChargeResult = Charged | Declined | InsufficientFunds | InvalidCard
+type Charged { chargeId: String }
+type Declined { reason: String }
+type InsufficientFunds { available: Money, required: Money }
+type InvalidCard { field: String }
 
-sealed type PaymentError = ProcessorError | ProcessorUnavailable
-type ProcessorError : PaymentError { code: String, message: String }
-type ProcessorUnavailable : PaymentError { endpoint: String }
+type PaymentError = ProcessorError | ProcessorUnavailable
+type ProcessorError { code: String, message: String }
+type ProcessorUnavailable { endpoint: String }
 ```
 
 ```relang statements
@@ -383,14 +383,14 @@ action family inventory {
 ### 12.2 Domain and infrastructure outcomes
 
 ```relang program
-sealed type ReservationResult = Reserved | OutOfStock | ProductNotFound
-type Reserved : ReservationResult { reservationId: String }
-type OutOfStock : ReservationResult { available: Int }
-type ProductNotFound : ReservationResult { productId: String }
+type ReservationResult = Reserved | OutOfStock | ProductNotFound
+type Reserved { reservationId: String }
+type OutOfStock { available: Int }
+type ProductNotFound { productId: String }
 
-sealed type InventoryError = StoreUnavailable | InvalidStoreResponse
-type StoreUnavailable : InventoryError { endpoint: String }
-type InvalidStoreResponse : InventoryError { message: String }
+type InventoryError = StoreUnavailable | InvalidStoreResponse
+type StoreUnavailable { endpoint: String }
+type InvalidStoreResponse { message: String }
 ```
 
 ### 12.3 Usage
@@ -411,7 +411,7 @@ match await inventory.reserve(productId, quantity) {
 ## 13. Action Constraints
 
 - An action call produces a handle. Use `await` to consume its outcome.
-- The runtime implements each operation. Its interface declares the family, parameters, success type and sealed error type.
+- The runtime implements each operation. Its interface declares the family, parameters, success type and error union.
 - Parameters and results must be serializable across the execution boundary. Local awaitable handles cannot appear in them, even inside another value.
 - A top-level function can start actions using its parameters and locals. The closed-function rule concerns variable access. v0.1 has no purity modifier. The compiler infers purity and checks it for [selection predicates](relang-spec-v0.1-canonique.md#68-selecting-from-a-list).
 

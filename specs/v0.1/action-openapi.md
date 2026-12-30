@@ -22,20 +22,20 @@ This guide follows the [action contract](relang-actions-proposal.md). Plain text
 ## Error Types
 
 ```relang program
-sealed type OpenApiError = ConnectionFailed | ValidationError | ApiError
+type OpenApiError = ConnectionFailed | ValidationError | ApiError
 
-type ConnectionFailed : OpenApiError {
+type ConnectionFailed {
     url: String
     message: String?
 }
 
-type ValidationError : OpenApiError {
+type ValidationError {
     field: String
     message: String
     value: Json?
 }
 
-type ApiError : OpenApiError {
+type ApiError {
     status: Int
     code: String?
     message: String?
@@ -129,10 +129,10 @@ type PetList {
     nextCursor: String?
 }
 
-sealed type PetStatus = Available | Pending | Sold
-type Available : PetStatus {}
-type Pending : PetStatus {}
-type Sold : PetStatus {}
+type PetStatus = Available | Pending | Sold
+type Available {}
+type Pending {}
+type Sold {}
 ```
 
 ---

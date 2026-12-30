@@ -29,26 +29,26 @@ This guide follows the [action contract](relang-actions-proposal.md). Plain text
 ## Error Types
 
 ```relang program
-sealed type ContainerError = ImageNotFound | ImagePullFailed | ContainerFailed | ResourceExhausted
+type ContainerError = ImageNotFound | ImagePullFailed | ContainerFailed | ResourceExhausted
 
-type ImageNotFound : ContainerError {
+type ImageNotFound {
     image: String
     registry: String?
 }
 
-type ImagePullFailed : ContainerError {
+type ImagePullFailed {
     image: String
     message: String
 }
 
-type ContainerFailed : ContainerError {
+type ContainerFailed {
     containerId: String
     exitCode: Int
     stdout: String
     stderr: String
 }
 
-type ResourceExhausted : ContainerError {
+type ResourceExhausted {
     resource: String
     limit: String
     requested: String?
@@ -137,9 +137,9 @@ type Mount {
     readOnly: Bool?
 }
 
-sealed type EnvSource = SecretRef | ConfigMapRef
-type SecretRef : EnvSource { name: String, key: String? }
-type ConfigMapRef : EnvSource { name: String, key: String? }
+type EnvSource = SecretRef | ConfigMapRef
+type SecretRef { name: String, key: String? }
+type ConfigMapRef { name: String, key: String? }
 ```
 
 The built-in `PullPolicy` constants are `Always`, `IfNotPresent` (default) and `Never`.

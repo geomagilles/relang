@@ -162,7 +162,7 @@ With `n = 18446744073709551616`, `0ms * n` and `1ms / n` yield zero milliseconds
 | `>` | Greater than | `a > b` |
 | `>=` | Greater than or equal | `a >= b` |
 
-All six numeric comparisons require operands of the same numeric type. Reject `42 == 42.0` and `42.0 < 43` at compile time. Use `42.0 < 43.0` or `42 < 43`. Comparing `Int` with `String` is also a compile error. [Equality](relang-equality-proposal.md) describes comparisons inside the same union or sealed type. On handles, `==` and `!=` compare [logical identity](relang-equality-proposal.md#11-awaitable-equality).
+All six numeric comparisons require operands of the same numeric type. Reject `42 == 42.0` and `42.0 < 43` at compile time. Use `42.0 < 43.0` or `42 < 43`. Comparing `Int` with `String` is also a compile error. [Equality](relang-equality-proposal.md) describes comparisons inside the same union. On handles, `==` and `!=` compare [logical identity](relang-equality-proposal.md#11-awaitable-equality).
 
 ---
 

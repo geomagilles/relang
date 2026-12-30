@@ -6,7 +6,7 @@
 
 ## 1. Overview
 
-ReLang v0.1 uses nominal records, sealed groups, products and unions. The type checker can determine whether a value may survive a checkpoint or cross an execution boundary from its type. See the [canonical specification](relang-spec-v0.1-canonique.md) for the language contract.
+ReLang v0.1 uses nominal records, products and unions. The type checker can determine whether a value may survive a checkpoint or cross an execution boundary from its type. See the [canonical specification](relang-spec-v0.1-canonique.md) for the language contract.
 
 ## 2. User types
 
@@ -21,7 +21,7 @@ type User {
 
 A record declaration introduces a distinct type. Each field has a declared type and an immutable value. An omitted field takes its declared default, or `none` if optional and no default is specified. Omitting a required field is a compile error. Update a record by constructing a new value with the desired fields. Two record types with identical fields remain distinct.
 
-Construct a record with parentheses. Positional arguments follow field declaration order. After the first named argument, supply every remaining argument by name. Apply the same rules to sealed variants and signal payloads. Supplied arguments evaluate in source order before omitted defaults in declaration order.
+Construct a record with parentheses. Positional arguments follow field declaration order. After the first named argument, supply every remaining argument by name. Apply the same rules to union alternatives and signal payloads. Supplied arguments evaluate in source order before omitted defaults in declaration order.
 
 ```relang statements
 let guest = User("u1")                              // email is none
@@ -45,15 +45,15 @@ fn orderKey(id: OrderId): String = id.value
 
 `orderKey` rejects a `PaymentId`. A record keeps its field on the wire. Extract `id.value` when an adapter expects a string.
 
-### 2.2 Sealed groups
+### 2.2 Union aliases
 
 ```relang program
-sealed type PaymentStatus = Authorized | Declined
-type Authorized : PaymentStatus { authId: String }
-type Declined : PaymentStatus { reason: String }
+type PaymentStatus = Authorized | Declined
+type Authorized { authId: String }
+type Declined { reason: String }
 ```
 
-The header enumerates every variant. Declare each listed record exactly once in the same module with the same visibility and name its parent after `:`. Unlisted variants and extensions in another module are compile errors. This relationship provides a closed set for exhaustive matching. General inheritance is outside v0.1. Construct an individual variant with `Authorized(authId)` or `Declined(reason: message)`. The sealed group `PaymentStatus` has no constructor.
+A union alias names existing alternatives. Construct a concrete record and assign it to the union. A record may participate in several unions. Match all alternatives or supply a fallback.
 
 ```relang statements
 match status {
@@ -167,7 +167,7 @@ See [equality](relang-equality-proposal.md) for numeric comparison, variant comp
 
 ## 7. Checkpoint eligibility
 
-Check a type recursively, including every field, tuple component, list element, map key and value, and every alternative of an optional, union or sealed group. Apply the rule to the entire type even when a particular collection is empty or the active variant contains no handle.
+Check a type recursively, including every field, tuple component, list element, map key and value, and every alternative of an optional, union. Apply the rule to the entire type even when a particular collection is empty or the active variant contains no handle.
 
 | Type | In a checkpoint | Across an execution or external-effect boundary |
 |---|---|---|
@@ -195,6 +195,6 @@ A snapshot is tied to its execution's `codeVersion`. Keep the matching version a
 
 ## 9. Summary
 
-- Records are nominal and immutable. Sealed groups enumerate their variants.
+- Records are nominal and immutable. Union aliases list alternatives.
 - Products preserve order. Unions normalize repeated alternatives.
 - Checkpoints can preserve execution-local handles. Transfer requires a type free of handles.

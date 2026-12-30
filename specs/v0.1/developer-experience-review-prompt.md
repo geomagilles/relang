@@ -218,7 +218,7 @@ Reuse examples across sections to avoid repetition.
    approval request created in `any` with an existing handle. Resume a
    suspended reducer and a sort key, then check ordered effects and ties.
 8. Model order and payment identifiers, compare mixed numbers near the binary64
-   precision boundary, then refactor a record and add a sealed alternative.
+   precision boundary, then refactor a record and add a union alternative.
    Check which call sites and matches require changes. Reorder two fields
    of the same type and compare the diagnostics for positional and named calls.
 9. Resume a suspended workflow after a deployment changes the compiled code or

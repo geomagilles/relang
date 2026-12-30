@@ -141,7 +141,7 @@ For numeric operands the safe forms `+?`, `-?`, `*?`, `/?`, `%?` and unary `-?` 
 
 `None` is the built-in singleton type of the absence literal `none`. It is distinct from `Unit`. Write `None` in types and `none` in expressions and literal patterns.
 
-Every module has `None` in scope. Reject a declaration or import that binds the type name `None`, including a type alias, sealed variant, signal payload type or import alias. Report the collision at the binding. Qualified values such as `ShellOutputMode.None` remain valid.
+Every module has `None` in scope. Reject a declaration or import that binds the type name `None`, including a type alias, union alternative, signal payload type or import alias. Report the collision at the binding. Qualified values such as `ShellOutputMode.None` remain valid.
 
 `T?` expands to `T | None`. A type admits absence exactly when its normalized alternatives include `None`. Parenthesize repeated optionals as `(T?)?` because `??` is the default-value operator. The handle prefix binds more tightly than `?`. Use `*(T?)` for a handle returning an optional and `*T?` for an optional handle.
 
@@ -171,7 +171,7 @@ A union carries one alternative. Expand fallible types, optionals and aliases, f
 
 ### 4.5 Named data
 
-`type` declares an immutable nominal record or a transparent nonrecursive alias. Construct records, user-defined sealed variants and signal payloads with ordinary call syntax (§5.1). Each field is a parameter in declaration order. Allow positional arguments, named arguments or a positional prefix followed by named arguments. A fieldless value uses `Marker()`. An omitted field takes its declared default, or `none` if optional without a default. Reject a missing required field. Construction preserves the declared field names regardless of argument spelling or order.
+`type` declares an immutable nominal record or a transparent nonrecursive alias. Construct records, signal payloads with ordinary call syntax (§5.1). Each field is a parameter in declaration order. Allow positional arguments, named arguments or a positional prefix followed by named arguments. A fieldless value uses `Marker()`. An omitted field takes its declared default, or `none` if optional without a default. Reject a missing required field. Construction preserves the declared field names regardless of argument spelling or order.
 
 ```relang program
 type Point { x: Int, y: Int = 0 }
@@ -184,15 +184,17 @@ fn example(): Move {
 }
 ```
 
-Resolve constructor calls through the same module and import rules as function calls (§5.3). Reject conflicting bindings. A constructor cannot be spawned. A sealed group has no constructor of its own. Runtime-owned failures remain subject to §7.1.
+Resolve constructor calls through the same module and import rules as function calls (§5.3). Reject conflicting bindings. A constructor cannot be spawned. A union of distinct alternatives has no constructor of its own. Runtime-owned failures remain subject to §7.1.
 
 A single-field record such as `type OrderId { value: String }` gives a domain value a distinct type. Construct `OrderId(raw)` and project `id.value` explicitly. A `PaymentId` record with identical fields remains a different type. A transparent alias such as `type Label = String` introduces no distinction. A record retains its field names on the wire.
 
-`sealed type S = A | B` enumerates the complete variant set. Each member is a record declared once with the same visibility in the same module using `type A : S { ... }`. Reject unlisted variants, duplicate names and external extensions. There is no general inheritance or user-defined record method syntax.
+`type S = A | B` is a transparent union alias. The nominal records `A` and `B` have no parent declaration. A record may occur in multiple unions, including unions in importing modules. Each alias fixes its alternatives without modifying the records. There is no inheritance. The former `runtime-owned type` and `type A { ... }` declarations are invalid. `sealed` is an ordinary identifier.
 
-For exhaustiveness, expand aliases, optionals and `!T` and count each reachable sealed variant once, even when both group and member appear. A whole-group arm covers its remaining variants. A `match` on `!Decision` must also cover `Failure`. A final `_` covers future variants deliberately. Only the runtime constructs `Failure` variants (§7.1).
+When saving or transferring a record, retain its concrete qualified type and fields. No union alias or membership tag is stored on the value. Validate the entire expanded type for transfer, then check the concrete alternative and its fields. A record with identical fields and an unrelated name cannot stand in for an alternative.
 
-A record binding `{ x, y }` in `let`, `var`, `for` or a nested product binding takes its type from the static type of the corresponding value, loop element or product component. Evaluate the source once. After resolving aliases and applying flow refinements, require a single concrete record or signal. Reject a type name before the braces. Never select a type by field shape or runtime tag. Refine optional, union, sealed group or unknown values before extracting fields.
+For exhaustiveness, expand aliases, optionals and `!T` and count each reachable union alternative once, even when both group and member appear. A union arm covers its remaining variants. A `match` on `!Decision` must also cover `Failure`. A final `_` covers future variants deliberately. Only the runtime constructs `Failure` variants (§7.1).
+
+A record binding `{ x, y }` in `let`, `var`, `for` or a nested product binding takes its type from the static type of the corresponding value, loop element or product component. Evaluate the source once. After resolving aliases and applying flow refinements, require a single concrete record or signal. Reject a type name before the braces. Never select a type by field shape or runtime tag. Refine optional, union or unknown values before extracting fields.
 
 Select a nonempty subset of declared fields in any order. Each field binds a local of the same name and declared field type. Reject missing fields and duplicate names across the entire binding. Reassigning a `var` local leaves the source record unchanged.
 
@@ -588,7 +590,7 @@ For example, consider A, B and C created in order. With `[b, a].concurrency(1)` 
 
 ### 7.1 Unique type
 
-The [sealed declarations and invariants](relang-failures-proposal.md#2-core-types) define the complete, runtime-owned `Failure` type. It covers unsuccessful orchestrated operations. Only the runtime constructs failures. User code may return, match, handle, discard or propagate existing failures. There is no `raise` statement. A local invariant violation panics instead (§3.6).
+The [union declarations and invariants](relang-failures-proposal.md#2-core-types) define the complete, runtime-owned `Failure` type. It covers unsuccessful orchestrated operations. Only the runtime constructs failures. User code may return, match, handle, discard or propagate existing failures. There is no `raise` statement. A local invariant violation panics instead (§3.6).
 
 | Variant | Meaning |
 |---|---|
@@ -793,9 +795,9 @@ Limit automatic edits to proven behavior-preserving changes. Never silently inse
 This module uses a payment adapter that returns either a receipt or a decline as data. Failure to contact the processor follows the separate failure path.
 
 ```relang program
-sealed type ChargeResult = Receipt | Declined
-type Receipt : ChargeResult { id: String }
-type Declined : ChargeResult { reason: String }
+type ChargeResult = Receipt | Declined
+type Receipt { id: String }
+type Declined { reason: String }
 type Order { id: String, total: Int }
 
 fn charge(order: Order): *ChargeResult {

@@ -8,7 +8,7 @@
 
 ReLang uses structural equality for data and logical identity for handles. Operand types determine whether comparison is allowed. A comparison of comparable records, lists, maps or tuples examines their contents recursively.
 
-Two operands of the same normalized static type may be compared if that type supports equality. Direct comparison of `Int` and `Float` is a compile error. A type that admits absence allows comparison with a value of type `None`. For alternatives of a union or sealed group, use their shared type to compare by variant and payload. Handles can be compared directly across result types (§11). Other unrelated types cause a compile error.
+Two operands of the same normalized static type may be compared if that type supports equality. Direct comparison of `Int` and `Float` is a compile error. A type that admits absence allows comparison with a value of type `None`. For alternatives of a union, use their shared type to compare by variant and payload. Handles can be compared directly across result types (§11). Other unrelated types cause a compile error.
 
 ---
 
@@ -247,15 +247,15 @@ u1 == u3    // false (email differs)
 
 ---
 
-## 8. Sealed Type Equality
+## 8. Union Equality
 
-Sealed types compare by variant and content.
+Unions compare by variant and content.
 
 ```relang
-sealed type Shape = Circle | Square
+type Shape = Circle | Square
 
-type Circle : Shape { radius: Int }
-type Square : Shape { side: Int }
+type Circle { radius: Int }
+type Square { side: Int }
 
 let c1: Shape = Circle(radius: 5)
 let c2: Shape = Circle(radius: 5)
@@ -388,7 +388,7 @@ match name {
 | `Map<K, V>` | Equal key sets and corresponding values |
 | `Json` | Structure + content (objects unordered) |
 | User-defined types | All fields equal |
-| Sealed types | Same variant + content |
+| Unions | Same variant + content |
 | Product (`A & B`) | Component-wise |
 | Sum (`A \| B`) | Same variant + value |
 | Awaitables | Logical identity |
