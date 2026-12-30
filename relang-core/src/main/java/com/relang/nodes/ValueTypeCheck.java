@@ -43,6 +43,10 @@ public record ValueTypeCheck(Map<String, UserTypeInfo> declarations, boolean all
                     // On restore the saved slot holds the handle, not a read of its latest reply.
                     && (restoring || !handle.isResolved() || accepts(awaitable.inner(), handle.getResult()));
             case ReLangType.UserType user -> value instanceof ReLangRecord record && matchesRecord(user.name(), record);
+            case ReLangType.MapType map -> value instanceof ReLangMap input
+                    && (map.key() instanceof ReLangType.StringType && input.keyKind() == ReLangMap.KeyKind.STRING
+                        || map.key() instanceof ReLangType.IntType && input.keyKind() == ReLangMap.KeyKind.INT)
+                    && input.entries().values().stream().allMatch(item -> accepts(map.value(), item));
             case ReLangType.ListType list -> value instanceof ReLangList input
                     && input.elements().stream().allMatch(item -> accepts(list.element(), item));
             case ReLangType.ProductType product -> value instanceof ReLangProduct p && acceptsProduct(product, p);

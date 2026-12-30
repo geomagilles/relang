@@ -84,7 +84,7 @@ class StepProgramTest {
     void checksCompilerIdentityBeforeLoadingInstructions() throws IOException {
         var bytes = StepProgram.compile("42");
         try (var header = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes))) {
-            assertEquals("ReLang-step/8/truffle-25.6.5.1", header.readUTF());
+            assertEquals("ReLang-step/9/truffle-25.6.5.1", header.readUTF());
             var offset = bytes.length - header.available() + Short.BYTES;
             assertEquals(com.relang.RuntimeIdentity.VERSION, header.readUTF());
             assertEquals(42, StepProgram.load(bytes).step(START).getState().getResult().getLongValue());

@@ -39,12 +39,12 @@ Both forms can use [worker snapshots](reference-state-format.md).
 
 Use `relangc --step` to embed the checked step module. The resulting executable
 requires [a binary event request](reference-cli.md#one-event-per-process) on
-each invocation. With a start request in `request.rls2`, run the following
+each invocation. With a start request in `request.rls3`, run the following
 commands from the repository root.
 
 ```bash
 relangc --step conformance/events/queued/program.re -o ./orders-step
-./orders-step --step request.rls2 > response.rls2
+./orders-step --step request.rls3 > response.rls3
 ```
 
 The program emits one binary response and exits. A new process can handle
@@ -63,7 +63,7 @@ a named function in a single file. For a module with imports, call
 `ModuleBundle.load(root, file, Map.of())` and pass the result to
 `StepProgram.compileModule(bundle, entry)`. Use the same compiler build as the library.
 Load the bytecode once per isolate with `relang_load`, then call `relang_step`
-with an [RLS2-framed request](reference-cli.md#one-event-per-process) for each transition.
+with an [RLS3-framed request](reference-cli.md#one-event-per-process) for each transition.
 Supply the integer profile and live control projection. Read the framed response before the next call.
 
 If the compiler identity differs, `relang_load` returns −1 and `relang_last_error`

@@ -33,7 +33,7 @@ public final class StepLibrary {
 
     @CEntryPoint(name = "relang_abi_version")
     public static int abiVersion(IsolateThread thread) {
-        return NativeHandles.ownsThread() ? 2 : -1;
+        return NativeHandles.ownsThread() ? 3 : -1;
     }
 
     /** UTF-8 bytes without a terminating NUL. The caller owns the buffer. */
@@ -109,7 +109,7 @@ public final class StepLibrary {
     }
 
     /**
-     * RLS2 StepRequest -> RLS2 StepResponse, or a negative code from the README.
+     * RLS3 StepRequest -> RLS3 StepResponse, or a negative code from the README.
      * A short buffer returns the required length without writing.
      */
     @CEntryPoint(name = "relang_step")

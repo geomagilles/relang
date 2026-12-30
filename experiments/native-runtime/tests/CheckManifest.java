@@ -51,7 +51,7 @@ final class CheckManifest {
 
     private JsonObject manifest(String id) throws IOException {
         try (var in = new DataInputStream(Files.newInputStream(pointer(id)))) {
-            check(in.readUTF().equals("ReLang-runner/6"), id);
+            check(in.readUTF().equals("ReLang-runner/7"), id);
             var length = in.readLong();
             var digest = in.readUTF();
             var bytes = Files.readAllBytes(directory.resolve("executions/blobs").resolve(digest));

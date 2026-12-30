@@ -109,6 +109,14 @@ public final class IntegerLimits {
                         : value.getProductValue().getComponentsList();
                 for (int i = 0; i < items.size(); i++) checkValue(items.get(i), profile, path + "[" + i + "]", disposition);
             }
+            case MAP_VALUE -> {
+                int i = 0;
+                for (var entry : value.getMapValue().getEntriesList()) {
+                    String prefix = path + "[" + i++ + "]";
+                    checkValue(entry.getKey(), profile, prefix + ".key", disposition);
+                    checkValue(entry.getValue(), profile, prefix + ".value", disposition);
+                }
+            }
             case RECORD_VALUE, FAILURE -> {
                 var record = value.hasFailure() ? value.getFailure() : value.getRecordValue();
                 for (var field : record.getFieldsList()) {

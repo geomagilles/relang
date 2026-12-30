@@ -13,7 +13,7 @@ import static java.lang.foreign.ValueLayout.*;
 
 // Java 25 with no ReLang dependencies. Each isolate runs on a single platform thread.
 public final class Runner implements AutoCloseable {
-    static final int ABI = 2;
+    static final int ABI = 3;
 
     private final Arena arena;
     private final SymbolLookup library;
@@ -161,7 +161,7 @@ public final class Runner implements AutoCloseable {
         }
     }
 
-    // RLS2 StepRequest -> StepResponse. Read a larger response without evaluating a second time.
+    // RLS3 StepRequest -> StepResponse. Read a larger response without evaluating a second time.
     byte[] step(long handle, byte[] request) throws Throwable {
         try (var arena = Arena.ofConfined()) {
             var in = arena.allocateFrom(JAVA_BYTE, request);

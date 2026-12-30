@@ -65,3 +65,7 @@ at `127.0.0.1:8123`. The plugin tests cover local editor features only.
 The [variant fixture](../relang-textmate/test/variants.re) checks highlighting
 of `sealed type`, the family name, the separator and a constructor call.
 Variant completion requires a configured language client.
+
+## Map access
+
+The [map example](../relang-textmate/test/map-access.re) checks highlighting of `Map`, `?[`, `?.` and `??` in the installed plugin.

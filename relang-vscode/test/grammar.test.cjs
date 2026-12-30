@@ -53,6 +53,10 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
         expect(access, '.', 'punctuation.accessor');
         expect(access, 'None', 'variable.other');
     }
+    const maps = fs.readFileSync(path.join(shared, 'test/map-access.re'), 'utf8').trim();
+    expect(maps, 'Map', 'support.type');
+    expect(maps, '?[', 'keyword.operator.optional-access');
+    expect(maps, '??', 'keyword.operator.coalesce');
     const lists = fs.readFileSync(path.join(shared, 'test/list-access.re'), 'utf8').trim();
     expect(lists, '?[', 'keyword.operator.optional-access');
     expect(lists, '?.', 'keyword.operator.optional-access');

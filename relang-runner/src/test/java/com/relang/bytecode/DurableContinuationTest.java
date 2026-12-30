@@ -20,6 +20,25 @@ class DurableContinuationTest {
     @TempDir Path dir;
 
     @Test
+    void restoresMapEntriesAndComputedKeysInOrder() throws Exception {
+        check("""
+                fn read(n: Int): Int = await request("quote", effect(n), 1, 1h)
+                fn load(m: Map<Int,Int>): Map<Int,Int>? { effect(1); m }
+                let absent: Map<Int,Int>? = none;
+                absent?.put(read(98), read(99));
+                absent?[read(97)];
+                let base: Map<Int,Int> = { 2: read(2), 3: effect(3) };
+                let m = load(base)?.put(read(4), read(5)) ?? base;
+                let hit = m[read(6)];
+                let miss = m[read(7)];
+                let safeHit = m?[read(8)];
+                let safeMiss = m?[read(9)];
+                if miss == none and safeMiss == none and (safeHit ?? 0) == 42 { hit ?? 0 } else { 0 }
+                """, List.of(2L, 2L, 42L, 2L, 9L, 2L, 9L), List.of(2, 2, 2, 2, 2, 2, 2),
+                42, List.of(2, 3, 1, 4, 5, 6, 7, 8, 9));
+    }
+
+    @Test
     void restoresListSelectorsInOrder() throws Exception {
         check("""
                 fn load(): [Int]? { effect(1); [40, 2] }

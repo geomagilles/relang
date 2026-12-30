@@ -25,6 +25,22 @@ class StepWireTest {
     }
 
     @Test
+    void requiresTheMapFrameVersionInBothDirections() throws IOException {
+        var program = program("let m: Map<Int, Int> = { 1: 2 }; m");
+        var request = StepWire.request(StepRequest.newBuilder().setStart("map").build());
+        var response = StepWire.step(program, request);
+        assertEquals(0x524c5333, ByteBuffer.wrap(request).getInt());
+        assertEquals(0x524c5333, ByteBuffer.wrap(response).getInt());
+        assertTrue(StepWire.response(response).getState().getResult().hasMapValue());
+        for (byte version : new byte[]{'2', '4'}) {
+            request[3] = version;
+            response[3] = version;
+            assertThrows(StepException.class, () -> StepWire.step(program, request));
+            assertThrows(StepException.class, () -> StepWire.response(response));
+        }
+    }
+
+    @Test
     void preAdmissionAloneUsesZeroRevisionsAndCompletionValidationDoesNotResume() throws IOException {
         var program = program("await dispatch(\"pay\", 1); 1 / 0;");
         var start = StepRequest.newBuilder().setStart("run").setValidateOnly(true);

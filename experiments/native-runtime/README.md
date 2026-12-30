@@ -15,7 +15,7 @@ Run from this directory.
 This builds the [shared library](../../relang-native/README.md#shared-library) and compiles the examples using
 [StepProgram](../../relang-core/README.md#event-driven-execution) in the current checkout.
 The [Java 25 runner](Runner.java) uses the foreign function and memory API. Its `step(long, byte[])`
-method passes the same RLS2 frames as `StepWire.step(program, input)`. Read a buffered response with `relang_step_result` if the initial buffer was too small.
+method passes the same RLS3 frames as `StepWire.step(program, input)`. Read a buffered response with `relang_step_result` if the initial buffer was too small.
 
 [CheckEvents](tests/CheckEvents.java) drives [two HTTP actions and a store](examples/events.re).
 It compares each JVM and native response byte for byte, delivers the second result first,
@@ -169,12 +169,12 @@ identity to test installation refusal and recovery on the original host. The ben
 The runner needs to recover the program and runtime after a process restart. Its local store is
 separate from [worker snapshots](../../relang-core/README.md#durable-execution).
 
-- `ReLang-step/8` modules record the compiler's language identity. Loading fails
+- `ReLang-step/9` modules record the compiler's language identity. Loading fails
   before the first start if it differs from the runtime identity. Modules bind the entire imported source closure, selected module, function and argument contract to the artifact digest. They include source references and structured loops for the instrumented bytecode. The loader
   rejects earlier module formats before reading the instructions. Recompile source for new runs.
 - [StepState](../../relang-core/src/main/proto/step.proto) binds the execution ID, operation counter
   and checked start, continuation or terminal outcome to the module digest. Keep the original module for each execution.
-- [`ReLang-runner/6`](../../development/decisions/012-ordered-products.md) uses snapshot format 5 for ordered pairs and stores
+- [`ReLang-runner/7`](../../development/decisions/011-immutable-map-snapshots.md) uses snapshot format 6 for typed maps and ordered pairs and stores
   the execution ID, original and last-used runtime identities, module digest,
   snapshot format, language identity, action signatures, code version and
   checksummed journal containing the response, inbox, publication status, writer and revision. Supply a stable versioned action manifest with

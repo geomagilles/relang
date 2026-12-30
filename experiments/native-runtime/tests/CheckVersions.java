@@ -91,7 +91,7 @@ public class CheckVersions {
             }
             Files.delete(deployment);
             check(first.response().getState().getModuleId().equals(second.response().getState().getModuleId()));
-            check(first.runtime().abi() == 2 && second.runtime().abi() == 2);
+            check(first.runtime().abi() == 3 && second.runtime().abi() == 3);
             check(first.runtime().version().toString().equals(oldVersion));
             check(second.runtime().version().toString().equals(newVersion));
             check(!first.runtime().sha256().equals(second.runtime().sha256()));

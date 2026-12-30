@@ -24,7 +24,7 @@ import java.util.Map;
 
 import static com.relang.nodes.RunnerSession.Fault;
 
-/** ABI 2 accepts flat calls and one nested integer profile on open. Consume each field exactly once before accessing the store. */
+/** ABI 3 accepts flat calls and one nested integer profile on open. Consume each field exactly once before accessing the store. */
 final class RunnerJson {
     private static final int LIMIT = 16 * 1024 * 1024;
     private final Map<String, Object> fields = new HashMap<>();
@@ -115,7 +115,7 @@ final class RunnerJson {
         var source = input.text("source");
         var bindings = input.text("bindings");
         var path = input.text("path");
-        if (abi != 2 || !RuntimeIdentity.VERSION.equals(semantics)) {
+        if (abi != 3 || !RuntimeIdentity.VERSION.equals(semantics)) {
             throw new Fault(-3, "Incompatible runner ABI or language semantics");
         }
         if (!(input.fields.remove("integerProfile") instanceof IntegerProfile profile)) throw invalid();
@@ -207,6 +207,7 @@ final class RunnerJson {
                 if (!types.accepts(new ReLangType.UserType(record.getTypeName()), record)) throw invalid();
                 record.getFields().values().forEach(field -> validate(field, types));
             }
+            case ReLangMap map -> map.entries().values().forEach(item -> validate(item, types));
             case ReLangList list -> list.elements().forEach(element -> validate(element, types));
             case ReLangProduct product -> {
                 if (product.size() != 2) throw invalid();

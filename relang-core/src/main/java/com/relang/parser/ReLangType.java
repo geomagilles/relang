@@ -13,7 +13,7 @@ import java.util.function.Function;
 public sealed interface ReLangType
         permits ReLangType.IntType, ReLangType.FloatType, ReLangType.BoolType,
                 ReLangType.StringType, ReLangType.UnitType, ReLangType.NoneType,
-                ReLangType.ListType, ReLangType.BytesType, ReLangType.DurationType, ReLangType.TimestampType,
+                ReLangType.ListType, ReLangType.MapType, ReLangType.BytesType, ReLangType.DurationType, ReLangType.TimestampType,
                 ReLangType.JsonType, ReLangType.FailureType,
                 ReLangType.OptionalType, ReLangType.AwaitableType, ReLangType.UserType,
                 ReLangType.ProductType, ReLangType.UnionType,
@@ -44,6 +44,9 @@ public sealed interface ReLangType
     default boolean isAssignableTo(ReLangType target, java.util.function.BiPredicate<String, String> variantOf) {
         if (this.equals(target)) return true;
         if (this instanceof ListType a && target instanceof ListType b) return a.element().isAssignableTo(b.element(), variantOf);
+        if (this instanceof MapType a && target instanceof MapType b) {
+            return a.key().equals(b.key()) && a.value().isAssignableTo(b.value(), variantOf);
+        }
         if (target instanceof UnknownType(var candidates)) {
             return candidates.isEmpty() || isAssignableTo(new UnionType(candidates), variantOf);
         }
@@ -82,6 +85,7 @@ public sealed interface ReLangType
             case NoneType ignored -> true;
             case OptionalType ignored -> true;
             case ListType list -> list.element().containsAbsence();
+            case MapType map -> map.value().containsAbsence();
             case ProductType product -> product.components().stream().anyMatch(ReLangType::containsAbsence);
             case UnionType union -> union.alternatives().stream().anyMatch(ReLangType::containsAbsence);
             default -> false;
@@ -124,7 +128,8 @@ public sealed interface ReLangType
     }
 
     static ReLangType fromTypeRef(ReLangParser.TypeRefContext ctx) {
-        return resolve(ctx, atom -> intrinsic(atom.ID().getText()));
+        return resolve(ctx, atom -> atom.mapType() == null ? intrinsic(atom.ID().getText())
+                : new MapType(fromTypeRef(atom.mapType().typeRef(0)), fromTypeRef(atom.mapType().typeRef(1))));
     }
 
     static ReLangType resolve(ReLangParser.TypeRefContext ctx,
@@ -145,7 +150,7 @@ public sealed interface ReLangType
                                           Function<ReLangParser.TypeRefAtomContext, ReLangType> lookup) {
         int prefixes = 0;
         while (atom.getChild(prefixes).getText().equals("*") || atom.getChild(prefixes).getText().equals("!")) prefixes++;
-        var base = atom.ID() != null ? lookup.apply(atom) : resolve(atom.typeRef(), lookup);
+        var base = atom.typeRef() == null ? lookup.apply(atom) : resolve(atom.typeRef(), lookup);
         if (atom.getChild(prefixes).getText().equals("[")) base = new ListType(base);
         for (int i = prefixes - 1; i >= 0; i--) {
             if (atom.getChild(i).getText().equals("*")) base = new AwaitableType(base);
@@ -245,6 +250,10 @@ public sealed interface ReLangType
 
     record ListType(ReLangType element) implements ReLangType {
         @Override public String displayName() { return "[" + element.displayName() + "]"; }
+    }
+
+    record MapType(ReLangType key, ReLangType value) implements ReLangType {
+        @Override public String displayName() { return "Map<" + key.displayName() + ", " + value.displayName() + ">"; }
     }
 
     record UserType(String name) implements ReLangType {

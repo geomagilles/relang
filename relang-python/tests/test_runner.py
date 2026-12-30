@@ -521,6 +521,18 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(closed.result, 1 << 64)
             self.assertIs(type(closed.result), int)
 
+    async def test_immutable_map_survives_reopen_before_and_after_update(self):
+        source = ('let m: Map<Int, Int?> = { 1: none, -18446744073709551616: 42 }; '
+                  'await timer(0ms); m.put(1, 3)')
+        async with Runner(source, self.path, "v1") as runner:
+            waiting = await runner.start()
+        async with Runner(source, self.path, "v1") as runner:
+            self.assertEqual(waiting, await runner.status())
+            closed = await runner.wake(waiting)
+            self.assertEqual(list(closed.result.entries.items()), [(1, 3), (-(1 << 64), 42)])
+        async with Runner(source, self.path, "v1") as runner:
+            self.assertEqual(closed, await runner.status())
+
     async def test_numeric_cast_panic_survives_restart_at_operator(self):
         prefix = 'let label = "😀"; await timer(0ms); 1.5 '
         source = prefix + "as Int;"

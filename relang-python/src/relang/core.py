@@ -84,7 +84,7 @@ def _frame(message) -> bytes:
     if message.ByteSize() > (1 << 31) - 9:
         raise NativeError(-8, "Step exceeds the ABI transport limit")
     data = message.SerializeToString(deterministic=True)
-    return b"RLS2" + len(data).to_bytes(4, "big") + data
+    return b"RLS3" + len(data).to_bytes(4, "big") + data
 
 
 def _wire_order(data, descriptor):
@@ -121,8 +121,8 @@ def _panic(record, execution_id) -> Panic:
 
 def _response(wire: bytes, profile: IntegerProfile, execution_id: str, validating=False) -> Response:
     try:
-        if wire[:4] != b"RLS2" or int.from_bytes(wire[4:8], "big") != len(wire) - 8:
-            raise ValueError("Invalid ABI 2 frame")
+        if wire[:4] != b"RLS3" or int.from_bytes(wire[4:8], "big") != len(wire) - 8:
+            raise ValueError("Invalid ABI 3 frame")
         message = step.StepResponse.FromString(wire[8:])
         _check_wire(wire[8:], message)
         fields = {field.name for field, _ in message.ListFields()}

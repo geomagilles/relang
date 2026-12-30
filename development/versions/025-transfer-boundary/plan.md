@@ -33,3 +33,8 @@
 - [ ] For 020, compare collections/list-access and durability/list-access,
   diagnostics, the compiled standalone and shared step results. Exercise
   LIST_BOUNDS with the installed Python module and runner across reopen.
+
+- [ ] For 021, qualify ABI 3 and RLS3 on step and managed clients. Compare
+  collections/map-access, collections/json-object and durability/map-access
+  across the JVM, native interpreter, standalone and shared runtime. Reopen
+  the Python runner after updating an integer-key map with stored absence.

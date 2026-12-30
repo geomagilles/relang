@@ -195,7 +195,7 @@
         },
         {
           "name": "support.type.relang",
-          "match": "(Int|Float|Bool|String|Unit|None|Bytes|Duration|Timestamp|Json|Failure)\\b"
+          "match": "(Int|Float|Bool|String|Unit|None|Bytes|Duration|Timestamp|Json|Map|Failure)\\b"
         }
       ]
     },

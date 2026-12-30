@@ -16,7 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.Consumer;
 
-/** Managed ABI 2. No file lock, open context or caller-owned buffer survives a call. */
+/** Managed ABI 3. No file lock, open context or caller-owned buffer survives a call. */
 public final class RunnerSession {
     public static final class Fault extends RuntimeException {
         private final int code;
@@ -51,7 +51,7 @@ public final class RunnerSession {
             NumericRequirements.check(checked, options.profile());
             // Checked expressions include parsed interpolations and function bodies.
             if (checked.types().keySet().stream().anyMatch(ReLangParser.ExprReceiveContext.class::isInstance)) {
-                throw new Fault(-3, "Managed ABI 2 cannot deliver signals to receive expressions");
+                throw new Fault(-3, "Managed ABI 3 cannot deliver signals to receive expressions");
             }
             types = new ValueTypeCheck(new ReLangTypeChecker().collectTypes(checked.tree()), false);
         } catch (Fault unsupported) {
@@ -135,7 +135,7 @@ public final class RunnerSession {
         if (input.op().equals("resume") || input.op().equals("poll")) {
             var action = recovery(view);
             if ("CANCEL".equals(action)) {
-                throw conflict("Input is parked. Cancel the execution. ABI 2 cannot correct a parked input");
+                throw conflict("Input is parked. Cancel the execution. ABI 3 cannot correct a parked input");
             }
             if (input.op().equals("poll") && "RESUME".equals(action)) {
                 throw conflict("Resume the admitted event or ready continuation before polling, or cancel");

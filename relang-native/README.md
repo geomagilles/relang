@@ -55,12 +55,12 @@ Check the ABI on the thread that will perform every operation through teardown.
 
 | C entry point | Contract |
 |---|---|
-| `relang_abi_version(thread)` | Returns 2 on the owner thread and −1 on another thread. Check this before calling the runtime. |
+| `relang_abi_version(thread)` | Returns 3 on the owner thread and −1 on another thread. Check this before calling the runtime. |
 | `relang_runtime_version(thread, output, capacity)` | Returns the length of the UTF-8 runtime version and writes the bytes when the buffer fits, without a trailing NUL. |
 | `relang_runtime_semantics(thread, output, capacity)` | Reads the library's compiler and language build identity using the same UTF-8 buffer convention as `relang_runtime_version`. |
 | `relang_validate(thread, handle, input, length)` | Check a serialized `StepState` against the loaded module. Returns 0 on success or a negative code below. No event, commands or replacement state. |
 | `relang_load(thread, bytes, length)` | Load trusted `.rbc` bytes from the same compiler build as the library. Returns a positive isolate-local handle or −1 on error. A build mismatch sets `relang_last_error` to `IncompatibleCode: compiled build changed`. |
-| `relang_step(thread, handle, input, length, output, capacity)` | Pass an RLS2-framed [StepRequest](../relang-core/src/main/proto/step.proto) and receive a StepResponse. Returns the response length or one of the negative codes below. |
+| `relang_step(thread, handle, input, length, output, capacity)` | Pass an RLS3-framed [StepRequest](../relang-core/src/main/proto/step.proto) and receive a StepResponse. Returns the response length or one of the negative codes below. |
 | `relang_step_result(thread, handle, output, capacity)` | Read the last framed response again without evaluating the event. |
 | `relang_last_error(thread, output, capacity)` | Returns the length of the UTF-8 message for the last `relang_load`, `relang_validate` or `relang_step` and writes it when the buffer fits, without a trailing NUL. The length is 0 after a success. |
 | `relang_unload(thread, handle)` | Release the module. Returns 0 on success or −1 for an unknown handle. |
@@ -85,7 +85,7 @@ An unknown operation or conflicting completion produces a positive-length frame 
 The maximum supported step snapshot budget is 16 MiB.
 
 A rejected step returns no state. Keep the previous one. Resolve both validation and
-semantics symbols when loading the library. Require ABI 2 and a matching build. A runtime missing either symbol cannot qualify a restore.
+semantics symbols when loading the library. Require ABI 3 and a matching build. A runtime missing either symbol cannot qualify a restore.
 Before sending any saved command, check its execution's build and binding identity
 and call `relang_validate`. The JVM equivalent is `StepProgram.validate(state)`.
 Validation checks the module, saved position, handle table, stack and terminal
@@ -93,7 +93,7 @@ values without resuming the program. It can return −1, −2, −3, −6 or −
 
 The caller owns both buffers. A null or short output buffer returns the required length without writing.
 Read the buffered result with `relang_step_result` before the next step. Frame both protobuf
-messages with ASCII `RLS2` and a four-byte big-endian payload length. Include the integer
+messages with ASCII `RLS3` and a four-byte big-endian payload length. Include the integer
 profile and control revision on every request. On a resource suspension retain the prior
 checkpoint and event. A panic closes the execution even if only `terminal_panic` and the
 ordered settlements fit. See [the commit rules](../development/decisions/010-panic-record.md).
@@ -121,7 +121,7 @@ and no JVM installation. Script input supports requests and timers. A script con
 `receive` fails at open because this ABI cannot deliver signals. Ship the production library from `stepLibrary`.
 The separate crash and incompatible builds are test fixtures.
 
-1. Check both ABI versions for 2, the runtime version and the expected semantics.
+1. Check both ABI versions for 3, the runtime version and the expected semantics.
    Pass an existing parent directory and a fresh file name for each execution.
    Keep the same source, bindings identity and entire store on recovery.
 2. Call `relang_runner_open(thread, input, length)` with a UTF-8 JSON object
@@ -131,7 +131,7 @@ The separate crash and incompatible builds are test fixtures.
 3. For each operation call `relang_runner_call(thread, handle, input, length)`
    **once**. Send `{"op":"start"}` for fresh work or `{"op":"status"}` to inspect
    saved work. Copy the returned execution ID and revision into every mutation.
-   See the [ABI 2 amendments](../development/decisions/010-panic-record.md#managed-recovery-and-host-interfaces).
+   See the [ABI 3 map contract](../development/decisions/011-immutable-map-snapshots.md).
 4. On success (zero), read `relang_runner_result(thread, handle, NULL, 0)`,
    allocate the returned number of bytes, then read the result again into
    that buffer. Reads are repeatable until the next call on that handle or

@@ -55,6 +55,31 @@ public final class Literals {
         }
     }
 
+    /** Literal keys never evaluate expressions. Equality is on decoded keys, not token spellings. */
+    public static Object objectKey(ReLangParser.ObjectKeyContext key) {
+        var text = canonicalKey(key);
+        return key.INT() == null ? text : new BigInteger(text);
+    }
+
+    /** Duplicate checking precedes numeric admission. Normalize decimal spelling
+     * without allocating a BigInteger before the input byte limit is checked. */
+    static String canonicalKey(ReLangParser.ObjectKeyContext key) {
+        if (key.INT() != null) {
+            var digits = key.INT().getText().replace("_", "");
+            int first = 0;
+            while (first < digits.length() && digits.charAt(first) == '0') first++;
+            if (first == digits.length()) return "0";
+            return ("-".equals(key.start.getText()) ? "-" : "") + digits.substring(first);
+        }
+        var decoded = new StringBuilder();
+        var position = new StringPosition(key.start);
+        scan(position, part -> decoded.append(part.value()), (text, start, braced) -> {
+            throw position.error(start, "$", TypeDiagnostics.collection("Object keys cannot contain interpolation",
+                    "Escape the dollar sign or use put with a computed key."));
+        });
+        return decoded.toString();
+    }
+
     public static Object integer(ReLangParser.ExprIntContext ctx) {
         return com.relang.nodes.WideInt.compact(new BigInteger(ctx.getText().replace("_", "")));
     }

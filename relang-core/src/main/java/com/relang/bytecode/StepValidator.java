@@ -84,6 +84,7 @@ final class StepValidator {
             case ReLangType.AwaitableType ignored -> true;
             case ReLangType.OptionalType optional -> holdsAwaitable(optional.inner(), visited);
             case ReLangType.ListType list -> holdsAwaitable(list.element(), visited);
+            case ReLangType.MapType map -> holdsAwaitable(map.value(), visited);
             case ReLangType.ProductType product -> product.components().stream().anyMatch(t -> holdsAwaitable(t, visited));
             case ReLangType.UnionType union -> union.alternatives().stream().anyMatch(t -> holdsAwaitable(t, visited));
             case ReLangType.UserType user -> {

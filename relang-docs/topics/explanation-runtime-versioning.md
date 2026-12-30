@@ -72,7 +72,7 @@ the application code identity. For example, `0.1.1` has three parts.
 | Patch (`1`) | Which compatible fix is installed? | A higher patch must read earlier modules and saved states on the same line and preserve results, operation IDs and observable effects. |
 
 The native calling interface (ABI), compiled module format and snapshot format
-have separate compatibility checks. Two libraries can both implement ABI 2
+have separate compatibility checks. Two libraries can both implement ABI 3
 while only one can load your compiled `.rbc` file.
 
 `WorkflowRunner` derives its own `codeVersion` from the SHA-256 digest of

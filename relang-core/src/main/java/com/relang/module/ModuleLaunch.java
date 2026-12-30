@@ -1,6 +1,5 @@
 package com.relang.module;
 
-import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import com.relang.nodes.*;
@@ -12,7 +11,6 @@ import org.graalvm.polyglot.Source;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintWriter;
-import java.io.StringReader;
 import java.math.BigInteger;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -23,7 +21,6 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
 
 /** A named launch is data. Never splice external arguments into executable expressions. */
 public final class ModuleLaunch {
@@ -116,8 +113,7 @@ public final class ModuleLaunch {
     }
 
     public static List<Object> arguments(String json) {
-        try (var reader = new JsonReader(new StringReader(indexedNumbers(json)))) {
-            reader.setStrictness(Strictness.STRICT);
+        try (var reader = JsonNumbers.reader(json)) {
             if (reader.peek() != JsonToken.BEGIN_ARRAY) throw new IllegalArgumentException("Expected a JSON array of arguments");
             var list = array(reader, json, 0);
             if (reader.peek() != JsonToken.END_DOCUMENT) throw new IllegalArgumentException("Trailing argument data");
@@ -132,36 +128,10 @@ public final class ModuleLaunch {
         }
     }
 
-    // Gson's number scanner rejects tokens longer than its 1024-character buffer.
-    // Parse the structure with byte-count-independent placeholders. Each placeholder
-    // is the offset of a strict JSON number in the untouched input, never a guest value.
-    private static final Pattern NUMBER = Pattern.compile("-?(?:0|[1-9][0-9]*+)(?:\\.[0-9]++)?(?:[eE][+-]?[0-9]++)?");
-
-    private static String indexedNumbers(String json) {
-        var result = new StringBuilder();
-        var number = NUMBER.matcher(json);
-        int copied = 0;
-        for (int i = 0; i < json.length(); i++) {
-            char c = json.charAt(i);
-            if (c == '"') {
-                while (++i < json.length() && json.charAt(i) != '"') {
-                    if (json.charAt(i) == '\\') i++;
-                }
-            } else if (c == '-' || c >= '0' && c <= '9') {
-                if (!number.region(i, json.length()).lookingAt()) throw new IllegalArgumentException("Invalid JSON number");
-                // Keep adjacent malformed tokens separate, so [01] and [1-2] still fail.
-                result.append(json, copied, i).append(' ').append(i).append(' ');
-                copied = number.end();
-                i = copied - 1;
-            }
-        }
-        return result.append(json, copied, json.length()).toString();
-    }
-
     private static Object number(JsonReader reader, String json) throws IOException {
         var path = "arguments" + reader.getPath().substring(1);
         int offset = reader.nextInt();
-        var match = NUMBER.matcher(json).region(offset, json.length());
+        var match = JsonNumbers.at(json, offset);
         if (!match.lookingAt()) throw new IllegalArgumentException("Invalid JSON number");
         var profile = IntegerLimits.current();
         int length = match.end() - offset; // JSON numbers contain only ASCII.
@@ -209,6 +179,7 @@ public final class ModuleLaunch {
                     }
                 }
                 reader.endObject();
+                if (fields.containsKey("$map")) yield map(fields);
                 if (!(fields.remove("$type") instanceof String type)) {
                     throw new IllegalArgumentException("Expected a $type tag on an entry object");
                 }
@@ -216,6 +187,23 @@ public final class ModuleLaunch {
             }
             default -> throw new IllegalArgumentException("Invalid entry value");
         };
+    }
+
+    private static ReLangMap map(Map<String, Object> fields) {
+        if (fields.size() != 2 || !(fields.get("keyKind") instanceof String kind)
+                || !(fields.get("$map") instanceof ReLangList entries)) {
+            throw new IllegalArgumentException("Expected $map entries and keyKind INT or STRING");
+        }
+        var values = new LinkedHashMap<Object, Object>();
+        for (var entry : entries.elements()) {
+            if (!(entry instanceof ReLangList pair) || pair.elements().size() != 2) {
+                throw new IllegalArgumentException("Expected a map key and value pair");
+            }
+            if (values.putIfAbsent(pair.elements().getFirst(), pair.elements().getLast()) != null) {
+                throw new IllegalArgumentException("Duplicate map key");
+            }
+        }
+        return new ReLangMap(ReLangMap.KeyKind.valueOf(kind), values);
     }
 
     private static Object tagged(String type, LinkedHashMap<String, Object> fields) {

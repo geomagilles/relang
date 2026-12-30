@@ -27,7 +27,7 @@ class RunnerSessionTest {
 
     private JsonObject options(String script) {
         var open = new JsonObject();
-        open.addProperty("abi", 2);
+        open.addProperty("abi", 3);
         open.add("integerProfile", SnapshotCodec.profile(IntegerLimits.defaults()));
         open.addProperty("semantics", RuntimeIdentity.VERSION);
         open.addProperty("path", temp.resolve("state").toString());
@@ -241,6 +241,25 @@ class RunnerSessionTest {
         var values = new ReLangList(List.of(new ReLangRecord("Item", java.util.Map.of("n", 42L))));
         success.addProperty("value", RunnerJson.encode(values));
         assertEquals(success.get("value"), call(session, success).get("result"));
+    }
+
+    @Test
+    void rejectsInvalidNestedMapRepliesBeforeCommitAndRestoresTypedKeys() {
+        var config = bytes(options("type Item { n: Int }\n" + REQUEST));
+        var session = RunnerSession.open(config);
+        var polled = call(session, poll(call(session, op("start", null)), 0));
+        var success = reply("success", polled);
+        var map = ReLangMap.empty(ReLangMap.KeyKind.INT).put(-1L, ReLangNone.SINGLETON);
+        for (var invalid : List.of(new ReLangRecord("Item", java.util.Map.of("n", "wrong")),
+                new ReLangRecord("Unknown", java.util.Map.of("n", 42L)), new ReLangFailure("hidden"))) {
+            success.addProperty("value", RunnerJson.encode(map.put(1L, invalid)));
+            fault(-2, () -> call(session, success));
+        }
+        var result = RunnerJson.encode(map.put(1L, new ReLangRecord("Item", java.util.Map.of("n", 42L))));
+        success.addProperty("value", result);
+        var completed = call(RunnerSession.open(config), success);
+        assertEquals(result, completed.get("result").getAsString());
+        assertEquals(completed, call(RunnerSession.open(config), op("status", null)));
     }
 
     @Test
@@ -769,7 +788,7 @@ class RunnerSessionTest {
             wrong.addProperty(key, "42;");
             fault(-3, () -> RunnerSession.open(bytes(wrong)));
         }
-        for (int abi : List.of(0, 1, 3)) {
+        for (int abi : List.of(0, 1, 2, 4)) {
             var wrong = config.deepCopy();
             wrong.addProperty("abi", abi);
             fault(-3, () -> RunnerSession.open(bytes(wrong)));

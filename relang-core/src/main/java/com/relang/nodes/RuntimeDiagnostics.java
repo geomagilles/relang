@@ -161,6 +161,7 @@ public final class RuntimeDiagnostics {
             case Double ignored -> "Float";
             case Boolean ignored -> "Bool";
             case String ignored -> "String";
+            case ReLangMap ignored -> "Map";
             case ReLangRecord ignored -> "Record";
             case ReLangProduct ignored -> "Product";
             case ReLangFailure ignored -> "Failure";

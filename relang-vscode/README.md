@@ -137,3 +137,7 @@ check the annotation link after an emoji and CRLF and verify that `RL2014`
 points to `@` in `"😀${1@}"` and after a call. They restart the client, check
 that an unresolved name offers guidance without an edit, and apply the
 duplicate semicolon fix. The server runs on a temporary port.
+
+## Map access
+
+With `let counts: Map<String, Int>? = none`, hover over `score` in `let score = counts?["a"] ?? 0` to see `Int`. Changing the key to `42` produces RL2001 on the key.

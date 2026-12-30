@@ -47,6 +47,10 @@ final class SyntaxDiagnosticTranslator {
         if (message.equals(ReLangParser.UNGROUPED_PRODUCT)) {
             return new Result(DiagnosticCodes.SYNTAX_MISSING_TOKEN, message, "Write a product as (a & b).");
         }
+        if (message.equals(ReLangParser.CONSTRUCTOR_BRACE)) {
+            return new Result(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, message,
+                    "Use a constructor call such as Point(x: 1) or quote the keys in an object literal.");
+        }
         if (message.equals(ReLangParser.MISSING_SEPARATOR)) {
             return new Result(DiagnosticCodes.SYNTAX_MISSING_TOKEN, message,
                     "Move this statement to a new line or insert ';' before it.");

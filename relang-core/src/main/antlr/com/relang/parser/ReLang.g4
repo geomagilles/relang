@@ -23,13 +23,19 @@ package com.relang.parser;
     static final String UNGROUPED_CAST = "A postfix operation after a cast requires parentheses.";
     static final String UNGROUPED_PRODUCT = "Enclose product values in parentheses.";
     static final String MISSING_SEPARATOR = "Expected a newline or ';' between statements.";
+    static final String CONSTRUCTOR_BRACE = "Unexpected '{' after a name. Record constructors take parentheses.";
 
     // Check only after prediction has selected a new statement. A call or subtraction
     // on the same line still belongs to the preceding expression.
     private void checkSeparator(ParserRuleContext previous) {
         if (previous != null && getNumberOfSyntaxErrors() == 0 && previous.stop == _input.LT(-1)
                 && !";".equals(previous.stop.getText()) && sameLine(-1, 1)) {
-            notifyErrorListeners(MISSING_SEPARATOR);
+            // An unquoted label cannot start an object entry. A separator would
+            // still leave invalid constructor syntax, so report the opening brace.
+            if (_input.LA(-1) == ID && "{".equals(_input.LT(1).getText())
+                    && _input.LA(2) == ID && ":".equals(_input.LT(3).getText())) {
+                notifyErrorListeners(CONSTRUCTOR_BRACE);
+            } else notifyErrorListeners(MISSING_SEPARATOR);
         }
     }
 
@@ -158,7 +164,11 @@ typedParam
 
 typeRef : productType ('|' productType)* ;
 productType : typeRefAtom ('&' typeRefAtom)* ;
-typeRefAtom : ('*'|'!')* (ID | '[' typeRef ']' | '(' typeRef ')') '?'? ;
+typeRefAtom : ('*'|'!')* (ID | mapType | '[' typeRef ']' | '(' typeRef ')') '?'? ;
+mapType : 'Map' '<' typeRef ',' typeRef '>' ;
+
+entry : key=objectKey ':' expr ;
+objectKey : STRING | '-'? INT ;
 
 binding : ID | productBinding | recordBinding ;
 recordBinding : name=ID '{' fields+=ID (',' fields+=ID)* '}' ;
@@ -196,6 +206,7 @@ expr
 @after {checkTestOperand($ctx);}
     : 'await' expr                                               # ExprAwait
     | receiver=expr op=('.'|'?.') method=ID {checkMember($method);} '{' (item=ID '->')? predicate=expr '}'   # ExprTraversal
+    | '{' (entry (',' entry)*)? '}'                              # ExprObject
     | '[' (expr (',' expr)* (comma=',' {notifyErrorListeners($comma, TRAILING_LIST_COMMA, null);})?)? ']'
                                                                 # ExprList
     | receiver=expr {sameLine(-1, 1)}? op=('['|'?[')
@@ -204,6 +215,8 @@ expr
         {if ($range != null) {checkBound($lower.ctx); checkBound($upper.ctx);}} # ExprIndex
     | receiver=expr {sameLine(2, 3)}? op=('.'|'?.') method=ID
         {checkMember($method);} '(' value=expr ')'               # ExprAppend
+    | receiver=expr {sameLine(2, 3)}? op=('.'|'?.') method=ID
+        {checkMember($method);} '(' key=expr ',' value=expr ')'  # ExprPut
     | expr {sameLine(2, 3)}? op=('.'|'?.') ID {checkMember($ID);} '(' ')'                       # ExprHandleMethod
     | expr '!'                                                  # ExprPropagate
     | 'receive' '<' ID '>' '(' ')'                              # ExprReceive

@@ -105,7 +105,7 @@ public record EventScenario(String id, Path directory, List<Long> initial, List<
         lifecycle(builder, input, output, errors);
         Files.write(input, new byte[]{(byte) 0x80});
         run(builder, id + " malformed request", 1, errors);
-        if (Files.size(output) != 0 || !Files.readString(errors).contains("Invalid RLS2 frame")) {
+        if (Files.size(output) != 0 || !Files.readString(errors).contains("Invalid RLS3 frame")) {
             throw new AssertionError(id + " expected a rejection without state " + Files.readString(errors));
         }
     }

@@ -14,7 +14,7 @@ relang [options] [file.re | file.relang]
 | `--root DIR` | Resolve the entry module and all imports relative to this directory. Defaults to the source file's parent. |
 | `--entry NAME` | Call a qualified module function. Defaults to `<module>.main`. |
 | `--args JSON` | Pass a positional JSON array to the module entry. Defaults to `[]`. |
-| `--step PATH` | Read one RLS2-framed protobuf `StepRequest` and write an RLS2-framed `StepResponse` to standard output. |
+| `--step PATH` | Read one RLS3-framed protobuf `StepRequest` and write an RLS3-framed `StepResponse` to standard output. |
 | `--state-in PATH` | Verify the checkpoint with `PATH.inbox` and `PATH.blobs`. A pending event also requires `--state-out` to resume. |
 | `--state-out PATH` | Save the checkpoint and its journal on suspension or completion. Use a new path when starting. To update an existing execution, supply the same path for both options. |
 | `--state-format FORMAT` | Select `json` (default) or `protobuf` for the checkpoint. The journal always uses Protobuf. |
@@ -45,6 +45,18 @@ Use `42` for `Int` and `42.0` for `Float`. The launcher preserves that distincti
 JSON strings and booleans supply strings and booleans. Use `null` for `none`, an
 array for a list and a tagged object for a record. You can omit trailing arguments
 with defaults. An explicit `null` supplies a value.
+
+A map argument contains an ordered `$map` array of key and value pairs.
+Specify `keyKind` as `INT` or `STRING`, including for an empty map.
+The two key types stay distinct even when their printed forms match.
+
+```relang
+// Module: orders.count [{"keyKind":"INT","$map":[[1,42]]},{"keyKind":"STRING","$map":[]}]
+fn count(ids: Map<Int, Int>, labels: Map<String, Int>): Int {
+    (ids[1] ?? 0) + (labels["1"] ?? 0)
+}
+// Result: 42
+```
 
 For a [product](reference-language-syntax.md#products-and-unions), pass a
 `$product` object with exactly two components. Nest the tag to preserve
@@ -94,18 +106,18 @@ and retry with the saved state.
 ## One event per process
 
 Use the JVM launcher or native interpreter with a script or module. For example,
-given a binary start request in `request.rls2`, run the queued echo case from the
+given a binary start request in `request.rls3`, run the queued echo case from the
 repository root.
 
 ```bash
-relang --step request.rls2 conformance/events/queued/program.re > response.rls2
+relang --step request.rls3 conformance/events/queued/program.re > response.rls3
 ```
 
 This implementation-specific mode uses [the step protocol](https://github.com/geomagilles/relang/blob/specs/relang-core/src/main/proto/step.proto).
-Frame each protobuf message with the four ASCII bytes `RLS2` and a four-byte big-endian
+Frame each protobuf message with the four ASCII bytes `RLS3` and a four-byte big-endian
 payload length. Include the integer profile and a `Running` control projection with positive
 generation and revision, sorted canceled operation IDs, no blockers and no fault.
-See the [ABI 2 contract](https://github.com/geomagilles/relang/blob/specs/relang-native/README.md#shared-library).
+See the [ABI 3 contract](https://github.com/geomagilles/relang/blob/specs/relang-native/README.md#shared-library).
 
 Supply a unique execution ID and arguments on start. Keep the same source, selected entry,
 profile and build across invocations. Send the previous state with one completion, tick or

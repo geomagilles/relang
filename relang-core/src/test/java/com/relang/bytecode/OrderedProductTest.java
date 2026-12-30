@@ -247,7 +247,7 @@ class OrderedProductTest {
     @Test
     void rejectsUnsupportedCompiledProductLayouts() throws IOException {
         var bytes = StepProgram.compile("1;");
-        for (char version : new char[]{'7', '9'}) {
+        for (char version : new char[]{'7', '8'}) {
             var changed = bytes.clone();
             changed[Short.BYTES + "ReLang-step/".length()] = (byte) version;
             assertThrows(IOException.class, () -> StepProgram.load(changed));

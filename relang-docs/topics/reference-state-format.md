@@ -2,7 +2,7 @@
 
 The same program can use different persistence protocols depending on its host.
 
-## Worker snapshot version 4
+## Worker snapshot version 5
 
 The file launcher, compiled executable and `DurableWorker` use a worker snapshot.
 JSON and Protobuf encode the same logical state. The file extension has no effect on the
@@ -82,9 +82,12 @@ For example, after `if n != none`, the present branch requires an integer for
 `n: Int?`. Replacing the saved integer with `none` makes that continuation
 invalid. The program checks this before resuming the branch.
 
-The compiled module tag is `ReLang-step/8`. The reference runner uses
-`ReLang-runner/6` and `snapshotFormat` 5. Each product in a step value
-also has two components. ABI 2 and the RLS2 frame layout are unchanged.
+The compiled module tag is `ReLang-step/9`. The reference runner uses
+`ReLang-runner/7` and `snapshotFormat` 6. Each product in a step value
+also has two components. Use ABI 3 and RLS3 framing for map-capable clients.
+A map stores its key type and ordered entries, including explicit absence.
+An empty map keeps its key type. The reader rejects duplicate keys or a key
+of the wrong type before dispatch. See the [map decision](https://github.com/geomagilles/relang/blob/specs/development/decisions/011-immutable-map-snapshots.md).
 See the [ordered products decision](https://github.com/geomagilles/relang/blob/specs/development/decisions/012-ordered-products.md).
 
 A runner using `StepProgram` or the native step library persists a Protobuf `StepState`

@@ -132,8 +132,8 @@ class Native:
         try:
             step = lib.relang_abi_version(thread)
             runner = lib.relang_runner_abi_version(thread)
-            if step != 2 or runner != 2:
-                raise LibraryError(f"Expected ABI 2, got step ABI {step} and runner ABI {runner}")
+            if step != 3 or runner != 3:
+                raise LibraryError(f"Expected ABI 3, got step ABI {step} and runner ABI {runner}")
             version = _read(lib.relang_runtime_version, thread)
             if not re.fullmatch(rb"0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version):
                 raise LibraryError(f"Invalid librelang runtime version {version!r}")
@@ -210,7 +210,7 @@ class Native:
         if not isinstance(config, dict):
             raise NativeError(-2, "Expected a runner configuration object")
         options = dict(config)
-        options.setdefault("abi", 2)
+        options.setdefault("abi", 3)
         options.setdefault("integerProfile", IntegerProfile()._json())
         options.setdefault("semantics", self.semantics)
         return self._checked(self._lib.relang_runner_open(self._thread, *_json(options)), managed=True)
