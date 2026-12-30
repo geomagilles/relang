@@ -133,12 +133,11 @@ public final class StepWire {
             throw new StepException(INVALID_REQUEST, "Invalid completion context");
         }
         program.validate(state);
-        if (state.getOperationsList().stream().noneMatch(op ->
-                op.getCommand().getOperationId().equals(completion.getOperationId()) && op.getReplyDigest().isEmpty())) {
-            throw new StepException(INVALID_REQUEST, "Invalid completion correlation");
-        }
+        var operation = state.getOperationsList().stream().filter(op ->
+                op.getCommand().getOperationId().equals(completion.getOperationId()) && op.getReplyDigest().isEmpty())
+                .findFirst().orElseThrow(() -> new StepException(INVALID_REQUEST, "Invalid completion correlation"));
         try {
-            program.validateReply(completion);
+            program.validateReply(completion, state, operation.getCommand());
             IntegerLimits.checkValue(completion.getValue(), request.getIntegerProfile(), "completion.value", "retain");
         } catch (IntegerLimits.Breach breach) {
             return frame(StepResponse.newBuilder().setResourceLimit(breach.diagnostic()).build());

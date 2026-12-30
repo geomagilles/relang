@@ -115,6 +115,7 @@ public final class ManagedTransition {
                     throw new IllegalStateException("Execution closed");
                 }
                 var value = decode(signal.value());
+                FailureGraph.ingress(state, value, false);
                 payloads.signal(signal.type(), value);
                 yield table.signal(signal.id(), signal.type(), value) ? Trigger.DEFER : null;
             }
@@ -148,7 +149,9 @@ public final class ManagedTransition {
                     throw new IllegalStateException("Conflicting completion");
                 }
                 if (state.closed()) throw new IllegalStateException("Execution closed");
-                TransitionEngine.resolve(h, payloads.external(decode(reply.value())));
+                var value = payloads.external(decode(reply.value()));
+                FailureGraph.ingress(state, value, true);
+                TransitionEngine.resolve(h, value);
                 yield Trigger.RESOLUTION;
             }
             case Confirmed reply -> {
@@ -156,7 +159,9 @@ public final class ManagedTransition {
                 if (!h.isPending() && ManagedProtocol.project(before, input, before) instanceof Applied<?>) yield null;
                 h.operation().reconcile(reply.attemptId(), CONFIRMED, reply.receipt());
                 if (deferGuest && state.closed()) table.detachComposites();
-                TransitionEngine.resolve(h, payloads.external(decode(reply.value())));
+                var value = payloads.external(decode(reply.value()));
+                FailureGraph.ingress(state, value, true);
+                TransitionEngine.resolve(h, value);
                 yield Trigger.RESOLUTION;
             }
             case Invalidated proof -> {

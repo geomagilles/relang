@@ -46,7 +46,7 @@ class WorkerJournalReviewTest {
         var program = """
                 let h = request("pay", 42, 2, 3600s);
                 await timer(1s);
-                let bad: Int = Failure("bad").cause; bad;
+                var probe = request("probe", 1, 1, 1s).value(); probe = "bad"; let bad: Int = probe!; bad;
                 await h;
                 """;
         var host = worker(program);

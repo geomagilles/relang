@@ -136,7 +136,20 @@ public class ReLangStateValueTest {
     @ParameterizedTest
     @EnumSource(Format.class)
     void testFailure(Format format) throws Exception {
-        assertEquals("Failure(\"boom\")", display(format, "let f = Failure(\"boom\"); await timer(0ms); f;"));
+        var source = """
+                let f = await request("stock", 1, 1, 1h);
+                await timer(0ms);
+                match f { is ActionFailed -> "ActionFailed", _ -> "unexpected" }
+                """;
+        var first = suspend(source);
+        var table = first.state().getAwaitableTable();
+        var id = first.state().getAwaitedHandleId();
+        table.get(id).fail(com.relang.nodes.ReLangFailure.host(table.executionId(), id, table.now(), "stock", "offline"));
+        try (var context = newContext()) {
+            context.getPolyglotBindings().putMember("resumeState", first);
+            var wait = assertInstanceOf(SuspendedResult.class, context.eval("relang", source).asHostObject());
+            assertEquals("ActionFailed", resume(source, format.roundTrip(wait)));
+        }
     }
 
     @ParameterizedTest

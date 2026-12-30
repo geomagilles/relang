@@ -5,6 +5,7 @@ import com.relang.bytecode.BytecodePlan.Slot;
 import com.relang.diagnostics.DiagnosticCodes;
 import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeCheckException;
+import com.relang.parser.ReLangTypeChecker;
 import com.relang.parser.TransferRules;
 import com.relang.parser.ReLangTypeChecker.UserTypeInfo;
 import com.relang.parser.TypeError;
@@ -37,6 +38,7 @@ final class StepValidator {
     private void operation(BytecodePlan.Op op) {
         var managed = switch (op) {
             case BytecodePlan.Receive ignored -> true;
+            case BytecodePlan.Coordinate ignored -> true;
             case BytecodePlan.Invoke call -> switch (call.function().name()) {
                 case "timer", "request" -> true;
                 case "dispatch" -> {
@@ -70,7 +72,9 @@ final class StepValidator {
                 case BytecodePlan.Return(Slot value) when op != last -> value.type();
                 case BytecodePlan.Copy(Slot target, Slot source) when target.equals(last.value()) -> source.type();
                 case BytecodePlan.Constant constant when constant.target().equals(last.value()) -> new ReLangType.UnitType();
-                case BytecodePlan.Propagate ignored -> new ReLangType.FailureType();
+                // Typed optional unwrapping can panic, but cannot return a failure.
+                case BytecodePlan.Propagate p when p.preserveNone() || ReLangTypeChecker.hasUnknownValue(p.value().type())
+                        -> new ReLangType.FailureType();
                 default -> null;
             };
             if (type == null) continue;

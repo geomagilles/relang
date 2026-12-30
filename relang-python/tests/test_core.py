@@ -86,7 +86,7 @@ class ValuesTest(unittest.TestCase):
         for item in (None, values.UNIT, False, True, 0, -(1 << 63), (1 << 63) - 1, 0.0, -0.0,
                      math.inf, -math.inf, "é🌱", "", b"", b"\0\xff", [], [record], (1, 2),
                      values.Duration(0), values.Timestamp(-1), values.Json('{ "a": 2.0 }'),
-                     record, values.Failure("declined"), values.Failure(record)):
+                     record, values.Failure.dispatch("job", "op", 7, "pay", "offline")):
             with self.subTest(item=item):
                 data = values.encode(item)
                 restored = values.decode(data)
@@ -96,6 +96,49 @@ class ValuesTest(unittest.TestCase):
         self.assertEqual(list(values.decode(values.encode(record)).fields), ["z", "a"])
         self.assertNotEqual(values.encode(0.0), values.encode(-0.0))
         self.assertEqual(values.encode(42), b"\x08\x2a")
+
+    def test_failure_wire_rejects_unknown_tags_and_malformed_action_errors(self):
+        for tag, reason in (("HostError", "offline"), ("DispatchError", 17)):
+            failure = values.Failure.dispatch("job", "op", 1, "read", "offline")
+            failure.message.fields["actionError"] = values.Record(tag, {"reason": reason})
+            with self.assertRaises(ValueError):
+                values.encode(failure)
+            wire = LocalValue(failure=values._record(failure.message, 90)).SerializeToString()
+            for read in (values.decode, values._decode_managed):
+                with self.assertRaises(ValueError):
+                    read(wire)
+        obsolete = values.Record("ValueFailed", {"meta": failure.message.fields["meta"]})
+        with self.assertRaises(ValueError):
+            values.decode(LocalValue(failure=values._record(obsolete, 90)).SerializeToString())
+
+    def test_rejects_conflicting_identities_across_a_container(self):
+        first = values.Failure.dispatch("job", "a", 1, "load", "offline")
+        second = values.Failure.dispatch("job", "a", 2, "load", "offline")
+        self.assertEqual(values.decode(values.encode([first, first])), [first, first])
+        with self.assertRaises(ValueError):
+            values.encode([first, second])
+        wire = values._message([first, second], 90).SerializeToString()
+        for read in (values.decode, values._decode_managed):
+            with self.assertRaises(ValueError):
+                read(wire)
+        wrong = values.Record("FunctionPanicked", {"meta": first.message.fields["meta"], "functionName": "f",
+                                                   "childExecutionId": "child", "panicId": "p1.b3RoZXI"})
+        with self.assertRaises(ValueError):
+            values.encode(values.Failure(wrong))
+
+    def test_shared_race_causes_are_preserved_by_identity(self):
+        value = values.Failure.dispatch("job", "leaf", 0, "load", "offline")
+        for i in range(35):
+            meta = values.Failure.dispatch("job", str(i), i, "race", "offline").message.fields["meta"]
+            value = values.Failure(values.Record("OrFailed", {"causes": [value, value], "meta": meta}))
+        wire = values.encode(value)
+        self.assertLess(len(wire), 32768)
+        restored = values.decode(wire)
+        for _ in range(35):
+            left, right = restored.message.fields["causes"]
+            self.assertIs(left, right)
+            restored = left
+        self.assertEqual(restored.message.type_name, "ActionFailed")
 
     def test_exact_integer_wire_boundaries_and_sign_octets(self):
         for number, payload in (
@@ -162,7 +205,7 @@ class ValuesTest(unittest.TestCase):
 
     def test_rejects_unsupported_and_lossy_values(self):
         for item in (object(), {}, [1, {}], bytearray(), values.Duration(True), values.Json(None),
-                     values.Record("User", {1: "not a field"}), values.Failure(42)):
+                     values.Record("User", {1: "not a field"}), values.Failure(42), values.Failure("old")):
             with self.subTest(item=item), self.assertRaises(TypeError):
                 values.encode(item)
         for item in ((), (1,), values.Timestamp(1 << 63), values.Duration(-(1 << 63) - 1),
@@ -322,6 +365,16 @@ class ModuleTest(unittest.TestCase):
         panic.code = "INVALID_NUMERIC_CAST"
         with self.assertRaises(core.LibraryError):
             read()
+
+    def test_absent_optional_points_at_one_operator(self):
+        panic = PanicRecord(panic_id="p1.am9i", module="main.re", code="ABSENT_OPTIONAL",
+                            start_utf16=5, end_utf16=6)
+        profile = core.IntegerProfile()
+        message = step.StepResponse(terminal_panic=panic)
+        self.assertEqual(core._response(core._frame(message), profile, "job").panic.code, "ABSENT_OPTIONAL")
+        message.terminal_panic.end_utf16 = 7
+        with self.assertRaises(core.LibraryError):
+            core._response(core._frame(message), profile, "job")
 
     def test_numeric_cast_panic_is_a_guest_outcome(self):
         panic = PanicRecord(panic_id="p1.am9i", module="main.re", code="INVALID_NUMERIC_CAST",
@@ -624,7 +677,9 @@ class NativeModuleTest(unittest.TestCase):
     def test_guest_failure_is_a_result_and_invalid_state_is_an_error(self):
         with core.Module(self.artifact) as module:
             waiting = module.start("failed")
-            failure = values.Failure("declined")
+            command = waiting.commands[0]
+            failure = values.Failure.dispatch(waiting.execution_id, command.operation_id, 0,
+                                              command.action, "offline")
             failed = module.complete(waiting.state, waiting.commands[0].operation_id, failure)
             self.assertTrue(failed.done)
             self.assertEqual(failed.result, failure)

@@ -254,6 +254,7 @@ public final class ModuleLinker {
         var token = switch (tree) {
             case ReLangParser.ExprIndexContext access -> access.op;
             case ReLangParser.ExprCastContext cast -> cast.op;
+            case ReLangParser.ExprPropagateContext propagate -> propagate.stop;
             default -> null;
         };
         if (token != null && token.getStartIndex() == point) return token.getText().equals(operator);
@@ -433,7 +434,7 @@ public final class ModuleLinker {
         }
 
         private void add(String alias, Symbol symbol, Token token, boolean exported) {
-            if (builtins.contains(alias) || visible.putIfAbsent(alias, symbol) != null) {
+            if (FailureTypes.reserved(alias) || builtins.contains(alias) || visible.putIfAbsent(alias, symbol) != null) {
                 throw error(token, "Ambiguous or duplicate module binding '" + alias + "'");
             }
             if (exported) exports.put(alias, symbol);

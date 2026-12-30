@@ -30,6 +30,7 @@ class GuestPanicTest {
             "1ms * 18446744073709551616, *, TIME_OVERFLOW",
             "9223372036854775807ms + 1ms, +, TIME_OVERFLOW",
             "-9223372036854775808ms - 1ms, ' - ', TIME_OVERFLOW",
+            "let x: Int? = none; x!, !, ABSENT_OPTIONAL",
             "now() + 1ms, +, TIME_OVERFLOW"
     })
     void locatesTheFailingToken(String source, String token, String code) {

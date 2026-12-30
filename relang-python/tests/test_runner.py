@@ -503,7 +503,11 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
             failed = await runner.deliver(retry, retry.requests[0])
             self.assertEqual(attempts[0].command_key, attempts[1].command_key)
             self.assertNotEqual(attempts[0].attempt_id, attempts[1].attempt_id)
-            self.assertEqual((failed.lifecycle, failed.result), ("FAILED", Failure("declined")))
+            self.assertEqual(failed.lifecycle, "FAILED")
+            self.assertEqual(failed.result.message.type_name, "ActionFailed")
+            fields = failed.result.message.fields
+            self.assertEqual(fields["meta"].fields["sourceId"], request.operation_id)
+            self.assertEqual(fields["actionError"].fields["reason"], "declined")
             self.assertFalse(failed.requests)
 
     async def test_cancel_fences_new_sends_but_accepts_late_evidence(self):
@@ -669,7 +673,7 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
         read.assert_awaited_once()
 
     async def test_timer_and_parked_guest_recovery(self):
-        source = 'await timer(0ms); let bad: Int = Failure("bad").cause; bad;'
+        source = 'await timer(0ms); var probe = request("probe", 1, 1, 1s).value(); probe = "bad"; let bad: Int = probe!; bad;'
         async with Runner(source, self.path, "v1") as runner:
             state = await runner.start()
             self.assertEqual(state.next_wake_at, state.created_at)
@@ -683,7 +687,7 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_failure_inside_success_requires_provider_evidence(self):
         async def invalid(work):
-            return [Failure("declined")]
+            return [Failure.dispatch("foreign", "op", 7, "read", "offline")]
 
         async with Runner(SCRIPT, self.path, "v1", actions={"echo": invalid}) as runner:
             state = await runner.start()
@@ -694,7 +698,7 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
             request, = pending.requests
             self.assertTrue(request.attempt_id)
             done = await runner.failure(pending, request, "declined", evidence="provider receipt")
-            self.assertEqual(Failure("declined"), done.result)
+            self.assertEqual(done.result.message.fields["actionError"].fields["reason"], "declined")
 
     async def test_wrong_build_rejected_before_action(self):
         action = AsyncMock()

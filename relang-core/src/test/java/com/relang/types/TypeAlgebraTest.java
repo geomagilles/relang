@@ -98,7 +98,7 @@ class TypeAlgebraTest {
                 "let x: A & (A & A) = (1 & (none & 3))", "let x: [A | Float] = [none]")) {
             assertEquals("none", rejects("RL2001", prefix + text).sourceSnippet());
         }
-        var checked = check(prefix + "fn f(x: A? | Failure) = x!; fn g(x: A | None) = x!; none!");
+        var checked = check(prefix + "fn f(x: A? | Failure) = x!; fn g(x: A | None) = x!;");
         assertEquals(1, checked.propagatesFailure().size());
         assertEquals("Int?", checked.typeOf(checked.propagatesFailure().iterator().next()).displayName());
     }
@@ -131,6 +131,28 @@ class TypeAlgebraTest {
         assertFalse(checked.flattenJoin(joins.get(5).right, "and"));
         assertNotEquals(checked.typeOf(joins.get(4)), checked.typeOf(joins.get(5)));
         assertEquals(checked.typeOf(joins.get(1)), checked.typeOf(joins.get(5)));
+    }
+
+    @Test
+    void onlyContiguousRacesExpandIntoTheParentOperation() {
+        var checked = check("""
+                let a = timer(1ms)
+                let b = timer(2ms)
+                let pair = a or b
+                let direct = a or b or a
+                let grouped = (a or b) or a
+                let previous = pair or a
+                let repeated = pair or pair
+                """);
+        var races = checked.tree().command().stream()
+                .map(command -> ((ReLangParser.StatementLetContext) command.statement()).expr())
+                .filter(ReLangParser.ExprOrContext.class::isInstance)
+                .map(ReLangParser.ExprOrContext.class::cast).toList();
+        assertTrue(checked.flattenJoin(races.get(1).left, "or"));
+        for (var race : races.subList(2, races.size())) {
+            assertFalse(checked.flattenJoin(race.left, "or"));
+            assertFalse(checked.flattenJoin(race.right, "or"));
+        }
     }
 
     @Test
@@ -449,11 +471,19 @@ class TypeAlgebraTest {
         var error = rejects("RL2020", products + "unit");
         assertEquals("p11 & p11", error.sourceSnippet());
         assertEquals(13, error.line());
-        for (var operator : List.of(" and ", " or ")) {
-            var joins = products.toString().replace("p0 = 1", "p0 = timer(1ms)").replace(" & ", operator);
-            var limit = rejects("RL2020", joins + "unit");
-            assertTrue(limit.sourceSnippet().contains(operator), limit::sourceSnippet);
+        var joins = products.toString().replace("p0 = 1", "p0 = timer(1ms)");
+        var limit = rejects("RL2020", joins.replace(" & ", " and ") + "unit");
+        assertTrue(limit.sourceSnippet().contains(" and "), limit::sourceSnippet);
+        // A named race has one identity. Its two direct edges need no transitive expansion.
+        check(joins.replace(" & ", " or ") + "unit");
+        // A contiguous race counts every direct handle even when all payload types normalize to one.
+        var large = new StringBuilder("type A0 = Int\n");
+        for (int i = 1; i <= 9; i++) {
+            large.append("type A").append(i).append(" = A").append(i - 1).append(" & A").append(i - 1).append("\n");
         }
+        large.append("fn race(a: *A9) = a or a or a");
+        check(large.toString());
+        assertEquals("a or a or a or a", rejects("RL2020", large + " or a").sourceSnippet());
     }
 
     @Test

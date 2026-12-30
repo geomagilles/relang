@@ -47,7 +47,7 @@ public final class TransferRules {
                 case ReLangType.ProductType product -> pending.addAll(product.components());
                 case ReLangType.UnionType union -> pending.addAll(union.alternatives());
                 case ReLangType.UserType nominal -> {
-                    if (!seen.add(nominal.name())) continue;
+                    if (FailureTypes.reserved(nominal.name()) || !seen.add(nominal.name())) continue;
                     var declaration = declarations.get(nominal.name());
                     if (declaration == null) {
                         if (mode == Mode.DIAGNOSTIC) continue;

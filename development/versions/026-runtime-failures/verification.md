@@ -1,3 +1,74 @@
 # 026 — Verification
 
-Not run. Record the date, implementation revision, environment, commands, results, skips and artifacts for the [plan](plan.md).
+See the [plan](plan.md) for required checks.
+
+## 2026-12-30 · Focused checks in progress
+
+Fresh main at a700508402c11a1c85e2f95a0015fa9b30837121 with uncommitted
+026 changes on Linux amd64. No native executable runs in this increment.
+The user delegated RFC acceptance after independent and Claude reviews and
+passing recovery tests. Native qualification follows the entire range.
+
+- Two new negative tests against the original ReLangFailure and StateValueCodec
+  classes reproduced acceptance of a string-only failure and an invalid
+  HostError field. The initial combined Gradle attempts had missing toolchain
+  discovery and concurrent generated file conflicts. Discard those results.
+- Isolated JUnit runs on JDK 21 passed 94 cases across FailureSchemaTest,
+  StepProtocolTest, StepDeadlineTest, StructuralEqualityTest, ExhaustiveMatchTest
+  and ReLangStateValueTest. After adding direct edges the five schema cases
+  passed again, including repeated operands through 35 levels and a cyclic
+  reference rejection. The versioned executable schema requires a new
+  integrated run.
+- StepProgramTest passed 84 cases. The 714 type and primitive tests passed
+  after correcting two outdated expectations. LSP passed 59 tests and
+  TextMate passed both tokenizer and copy checks.
+- `sh relang-python/check.sh unit` passed 51 tests, including the repeated
+  race wire case. The online build obtained both missing GraalVM tools
+  and installed the JVM runner. Full integration, recovery, reviews and
+  RFC validation remain pending.
+
+## 2026-12-30 · Integrated review corrections
+
+Independent reviewers checked the specification and compiler, runtime and
+diagnostics, recovery and host boundaries, editors and documentation, test
+discovery and maintainability. Their follow-up reviews cleared the findings.
+
+- Compare failure IDs across a whole value and against evidence retained
+  between transitions. An incoming list cannot claim a pending sibling has
+  failed. Verify the operation and digest even for a failure stored in a
+  container. Check a new settlement for collisions before admitting it.
+  Rejection leaves the previous checkpoint and journal intact.
+- In a tied join retain the decisive direct child. Reject a substituted
+  sibling cancellation even if the snapshot checksum has been recomputed.
+  Bound graph traversal by sharing causal nodes. Reject a different child's
+  panic ID, a non-string error reason, a forged action family or a hidden
+  correction failure in a success-only reply.
+- Update the runner example, scripting notes and failure tutorial. The
+  matching Java oracle compiled and generated the queued JVM fixtures.
+  The C host assertion now expects typed failure data. Native execution
+  remains deferred.
+- Isolated runs passed 65 aggregate, schema and recovery cases, 310 step
+  and worker cases, 68 additional runner cases, then 94 step cases after
+  the final admission change. Six worker cases checked origins and crash
+  recovery before and after checkpoint writes in JSON and Protobuf.
+  The Python unit suite passed 53 cases. Counts overlap across runs.
+- The first online fast run was superseded by review fixes. A second run
+  compiled StepProgram before the conflict fix but included its regression
+  and failed that test. Restarted with the final code held steady.
+
+## 2026-12-30 · Verification before publication
+
+The combined JDK 21 run with `--parallel --max-workers=4 --continue verifyFast`
+passed all 2,918 JUnit cases without skips (2,132 core, 587 runner, 140
+documentation, 59 LSP), 232 JVM conformance cases, 13 adapter checks and
+53 Python unit tests. The aggregate failed because parallel resolution of
+the compiler classpath in verifyExecutionGraph lacked an exclusive lock.
+The task passed on its own without parallelism. Repeat the standard gate
+without the parallel option. Both structure audits passed, as did the
+22 audit, specification protection and workflow tests.
+
+`./gradlew --max-workers=4 --continue verifyFast` passed on the same
+implementation in 8m42s with 10 tasks executed and 36 up to date. The
+nonparallel run rechecked all 232 JVM cases and the dependency graph,
+and reused the passing JUnit reports without skips. The PR example passed
+ReLangTypeChecker. Full verification and final RFC acceptance remain open.

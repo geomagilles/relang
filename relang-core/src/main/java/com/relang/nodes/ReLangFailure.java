@@ -24,72 +24,93 @@ public final class ReLangFailure implements TruffleObject, Serializable {
     private final ReLangRecord detail;
 
     public ReLangFailure(ReLangRecord variant) {
-        this.detail = variant;
-        this.message = variant.getTypeName();
-        var meta = record(variant, "meta", "FailureMeta");
-        require(validMetadata(meta, false));
-        var source = meta.getFields().get("sourceId");
+        detail = variant;
+        message = variant.getTypeName();
+        require(validMember(record(variant, "meta", "FailureMeta")));
         var fields = variant.getFields();
         if (message.startsWith("Action")) {
             require(text(fields.get("actionType")) && optionalText(fields.get("actionName")));
         }
         if (message.startsWith("Function")) require(text(fields.get("functionName")));
         switch (message) {
-            case "ValueFailed" -> require(source instanceof ReLangNone && fields.get("operation") instanceof String op
-                    && Set.of("unwrap", "convert", "arithmetic").contains(op));
-            case "AndFailed", "OrFailed" -> require(text(source));
-            case "FunctionFailed" -> {
-                require(text(fields.get("childExecutionId")) && fields.get("cause") instanceof ReLangFailure);
-                var cause = (ReLangFailure) fields.get("cause");
-                var ids = new java.util.HashSet<>(Set.of(meta.getField("id")));
-                while (cause.detail != null) {
-                    require(ids.add(((ReLangRecord) cause.detail.getField("meta")).getField("id")));
-                    if (!(cause.detail.getFields().get("cause") instanceof ReLangFailure next)) break;
-                    cause = next;
-                }
+            case "ActionFailed" -> {
+                require(fields.size() == 4 && fields.get("actionError") instanceof ReLangRecord);
+                var error = (ReLangRecord) fields.get("actionError");
+                require(validMember(error) && switch ((String) fields.get("actionType")) {
+                    case "host" -> error.getTypeName().equals("HostError");
+                    case "dispatch" -> error.getTypeName().equals("DispatchError");
+                    default -> false;
+                });
             }
-            case "ActionFailed" -> require(fields.get("actionError") instanceof ReLangRecord error
-                    && error.getTypeName().equalsIgnoreCase(fields.get("actionType") + "Error"));
-            case "ActionTimedOut", "FunctionTimedOut" -> require(fields.get("timeout") instanceof ReLangDuration);
-            case "FunctionCanceled" -> require(fields.get("canceledAt") instanceof ReLangTimestamp);
-            case "ActionCanceled" -> {
-                var reason = record(variant, "reason", "CancellationReason");
-                require(fields.get("canceledAt") instanceof ReLangTimestamp && validReason(reason));
+            case "ActionTimedOut", "FunctionTimedOut" -> require(fields.size() == (message.equals("ActionTimedOut") ? 4 : 3)
+                    && fields.get("timeout") instanceof ReLangDuration duration && duration.toMillis() > 0);
+            case "FunctionCanceled" -> require(fields.size() == 3 && fields.get("canceledAt") instanceof ReLangTimestamp);
+            case "ActionCanceled" -> require(fields.size() == 5 && fields.get("canceledAt") instanceof ReLangTimestamp
+                    && validMember(record(variant, "reason", "CancellationReason")));
+            case "FunctionFailed" -> require(fields.size() == 4 && text(fields.get("childExecutionId"))
+                    && fields.get("cause") instanceof ReLangFailure cause
+                    && cause.executionId().equals(fields.get("childExecutionId")));
+            case "FunctionPanicked" -> require(fields.size() == 4 && text(fields.get("childExecutionId"))
+                    && PanicRecords.id((String) fields.get("childExecutionId")).equals(fields.get("panicId")));
+            case "AndFailed" -> require(fields.size() == 2 && fields.get("cause") instanceof ReLangFailure cause
+                    && executionId().equals(cause.executionId()));
+            case "OrFailed" -> require(fields.size() == 2 && fields.get("causes") instanceof ReLangList list
+                    && list.elements().size() >= 2 && list.elements().stream().allMatch(item ->
+                    item instanceof ReLangFailure cause && executionId().equals(cause.executionId())));
+            case "CompensationFailed" -> {
+                require(fields.size() == 3 && (fields.get("original") instanceof ReLangNone
+                        || fields.get("original") instanceof ReLangFailure));
+                require(fields.get("failures") instanceof ReLangList list && !list.elements().isEmpty());
+                var corrections = new java.util.HashSet<String>();
+                for (var item : ((ReLangList) fields.get("failures")).elements()) {
+                    require(item instanceof ReLangRecord entry && entry.getTypeName().equals("CompensationError")
+                            && validMember(entry) && entry.getField("cause") instanceof ReLangFailure cause
+                            && corrections.add(cause.id()));
+                }
             }
             default -> throw new IllegalArgumentException("Invalid failure variant " + message);
         }
-        if (!message.equals("FunctionFailed")) require(!variant.hasField("cause"));
+        new FailureGraph(false).accept(this);
     }
 
-    /** A failure member stored or transferred separately must have exactly the built-in shape. */
+    private ReLangRecord meta() { return (ReLangRecord) detail.getField("meta"); }
+    public String id() { return (String) meta().getField("id"); }
+    public String sourceId() { return (String) meta().getField("sourceId"); }
+    public String executionId() {
+        return (String) ((ReLangRecord) meta().getField("execution")).getField("executionId");
+    }
+
+    public void requireOrigin(String execution, String operation) {
+        if (!executionId().equals(execution) || !sourceId().equals(operation)) {
+            throw new IllegalArgumentException("Failure does not belong to this operation");
+        }
+    }
+
+    public static void forEach(Object value, java.util.function.Consumer<ReLangFailure> visitor) {
+        var graph = new FailureGraph(false);
+        graph.accept(value);
+        graph.forEach(visitor);
+    }
+
+    public static void requireExternal(Object value) {
+        new FailureGraph(true).accept(value);
+    }
+
     static boolean validMember(ReLangRecord member) {
         var fields = member.getFields();
         return switch (member.getTypeName()) {
-            case "FailureMeta" -> validMetadata(member, true);
-            case "ExecutionRef" -> fields.size() == 3 && validExecution(member);
-            case "CancellationReason" -> fields.size() == 1 && validReason(member);
-            case "HostError" -> fields.size() == 1 && fields.get("reason") instanceof String;
+            case "FailureMeta" -> fields.size() == 4 && text(fields.get("id")) && text(fields.get("sourceId"))
+                    && fields.get("failedAt") instanceof ReLangTimestamp && fields.get("execution") instanceof ReLangRecord ref
+                    && ref.getTypeName().equals("ExecutionRef") && validMember(ref);
+            case "ExecutionRef" -> fields.size() == 3 && text(fields.get("executionId"))
+                    && optionalText(fields.get("functionName")) && optionalText(fields.get("parentExecutionId"));
+            case "CancellationReason" -> fields.size() == 1 && fields.get("code") instanceof String code
+                    && Set.of("requested", "parent", "sibling", "owner", "compensation").contains(code);
+            case "HostError", "DispatchError" -> fields.size() == 1 && fields.get("reason") instanceof String;
+            case "CompensationError" -> fields.size() == 2 && text(fields.get("operationId"))
+                    && fields.get("cause") instanceof ReLangFailure;
             default -> false;
         };
-    }
-
-    private static boolean validMetadata(ReLangRecord meta, boolean exact) {
-        var fields = meta.getFields();
-        return fields.get("execution") instanceof ReLangRecord ref && ref.getTypeName().equals("ExecutionRef")
-                && (!exact || fields.size() == 4 && ref.getFields().size() == 3) && validExecution(ref)
-                && text(fields.get("id")) && optionalText(fields.get("sourceId"))
-                && fields.get("failedAt") instanceof ReLangTimestamp;
-    }
-
-    private static boolean validExecution(ReLangRecord ref) {
-        var fields = ref.getFields();
-        return text(fields.get("executionId")) && optionalText(fields.get("functionName"))
-                && optionalText(fields.get("parentExecutionId"));
-    }
-
-    private static boolean validReason(ReLangRecord reason) {
-        return reason.getFields().get("code") instanceof String code
-                && Set.of("requested", "parent", "sibling", "owner").contains(code);
     }
 
     private static ReLangRecord record(ReLangRecord parent, String key, String type) {
@@ -106,43 +127,42 @@ public final class ReLangFailure implements TruffleObject, Serializable {
     public static ReLangFailure create(String variant, String execution, String source, long time, Map<String, Object> fields) {
         // Each operation can settle only once. Keep its failure identity across replay,
         // even when a sibling cancellation or composite failure propagates recursively.
-        if (source == null) return create(variant, execution, null, time, fields, UUID.randomUUID().toString());
+        require(text(execution) && text(source) && !fields.containsKey("meta"));
         var key = execution.length() + ":" + execution + source + "/" + variant + "/operation-failure";
         var id = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
-        return create(variant, execution, source, time, fields, id);
-    }
-
-    static ReLangFailure create(String variant, String execution, String source, long time,
-                                Map<String, Object> fields, String id) {
         // Protobuf preserves field order, while Map.of iteration varies between JVMs.
         var ref = new ReLangRecord("ExecutionRef", new TreeMap<>(Map.of("executionId", execution,
                 "parentExecutionId", ReLangNone.SINGLETON, "functionName", ReLangNone.SINGLETON)));
         var meta = new ReLangRecord("FailureMeta", new TreeMap<>(Map.of("id", id,
-                "sourceId", source == null ? ReLangNone.SINGLETON : source,
+                "sourceId", source,
                 "execution", ref, "failedAt", new ReLangTimestamp(time))));
         var values = new java.util.LinkedHashMap<>(new TreeMap<>(fields));
         values.put("meta", meta);
         return new ReLangFailure(new ReLangRecord(variant, values));
     }
 
-    static ReLangFailure aggregate(String variant, String execution, String source, long time) {
-        return create(variant, execution, source, time, Map.of());
+    public static ReLangFailure host(String execution, String operation, long time, String name, String reason) {
+        return action(execution, operation, time, name, reason, "host", "HostError");
     }
 
+    public static ReLangFailure dispatch(String execution, String operation, long time, String name, String reason) {
+        return action(execution, operation, time, name, reason, "dispatch", "DispatchError");
+    }
+
+    private static ReLangFailure action(String execution, String operation, long time, String name,
+                                        String reason, String family, String error) {
+        return create("ActionFailed", execution, operation, time, Map.of("actionType", family,
+                "actionName", name, "actionError", new ReLangRecord(error, Map.of("reason", reason))));
+    }
+
+    public ReLangRecord encodedDetail() { return CompositeCauses.encode(this); }
     public ReLangRecord detail() { return detail; }
     public Object member(String name) {
         return member(name, null);
     }
 
     public Object member(String name, SourceSection location) {
-        if (name.equals("message")) return message;
-        if (name.equals("variant")) return detail == null ? "Failure" : message;
-        return detail == null ? ReLangNone.SINGLETON : detail.getField(name, location);
-    }
-
-    public ReLangFailure(String message) {
-        this.message = message;
-        this.detail = null;
+        return detail.getField(name, location);
     }
 
     public String getMessage() { return message; }
@@ -166,12 +186,15 @@ public final class ReLangFailure implements TruffleObject, Serializable {
     public boolean equals(Object o) {
         if (this == o) return true;
         if (!(o instanceof ReLangFailure other)) return false;
-        return message.equals(other.message) && java.util.Objects.equals(detail, other.detail);
+        return ValueEquality.equal(this, other, null);
     }
 
     @Override
-    public int hashCode() { return java.util.Objects.hash(message, detail); }
+    public int hashCode() { return id().hashCode(); }
 
     @Override
-    public String toString() { return detail != null ? detail.toString() : "Failure(\"" + message + "\")"; }
+    public String toString() {
+        // Keep the wire node table private and avoid expanding every path of a shared race.
+        return message + " { meta: " + meta() + " }";
+    }
 }

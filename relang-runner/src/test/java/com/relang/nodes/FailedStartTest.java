@@ -32,7 +32,7 @@ class FailedStartTest {
         var ids = new HashSet<String>();
         var script = """
                 request("speculative", 7, 1, 10s);
-                let bad: Int = Failure("bad").cause; bad;
+                var probe = request("probe", 1, 1, 1s).value(); probe = "bad"; let bad: Int = probe!; bad;
                 """;
         for (int attempt = 0; attempt < 2; attempt++) {
             var store = new CheckpointStore(path, format, phase -> {
@@ -55,7 +55,7 @@ class FailedStartTest {
             var store = new CheckpointStore(Path.of(args[0]).resolve("state"), args[1], phase -> {
                 if (phase.equals(args[2])) Runtime.getRuntime().halt(86);
             });
-            worker(store, "let bad: Int = Failure(\"bad\").cause; bad;").run(null);
+            worker(store, "var probe = request(\"probe\", 1, 1, 1s).value(); probe = \"bad\"; let bad: Int = probe!; bad;").run(null);
         }
     }
 
@@ -68,7 +68,7 @@ class FailedStartTest {
         assertEquals(phase.equals("before-release"), Files.exists(dir.resolve("state.inbox")));
         if (phase.equals("before-release")) {
             assertThrows(SnapshotException.class, () -> worker(store, "42;").run(null));
-            assertThrows(PolyglotException.class, () -> worker(store, "let bad: Int = Failure(\"bad\").cause; bad;").run(null));
+            assertThrows(PolyglotException.class, () -> worker(store, "var probe = request(\"probe\", 1, 1, 1s).value(); probe = \"bad\"; let bad: Int = probe!; bad;").run(null));
         }
         assertEquals(42L, worker(store, "42;").run(null).state().terminalResult());
     }

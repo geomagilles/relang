@@ -166,9 +166,18 @@ public final class RunnerSession {
                 work = input.operation();
             }
             case "success", "failure", "reconcile" -> {
-                var op = request(view, input.operation()).operation();
+                var handle = request(view, input.operation());
+                var op = handle.operation();
                 if (!input.key().equals(view.dispatchKeys().get(input.operation()))) {
                     throw conflict("Mismatched command key");
+                }
+                if (input.op().equals("failure")) {
+                    // A replay must reproduce the original observation time, including after a restart.
+                    var time = handle.getResult() instanceof ReLangFailure previous
+                            ? ((ReLangTimestamp) ((ReLangRecord) previous.member("meta")).getField("failedAt")).toEpochMillis()
+                            : System.currentTimeMillis();
+                    var failure = ReLangFailure.host(input.execution(), input.operation(), time, op.name(), input.failureMessage());
+                    event = new Confirmed(input.operation(), input.attempt(), StateValueCodec.toProto(failure), input.evidence());
                 }
                 if (op.uncertain() && op.attempts().getLast().id().equals(input.attempt())) {
                     if (input.op().equals("success")) RunnerJson.checkJoins(current.state(), (Confirmed) event);

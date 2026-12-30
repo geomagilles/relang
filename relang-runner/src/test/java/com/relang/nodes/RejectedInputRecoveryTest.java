@@ -23,7 +23,7 @@ class RejectedInputRecoveryTest {
         var source = Source.create("relang", """
                 await timer(1s);
                 request("speculative", 7, 1, 10s);
-                let bad: Int = Failure("bad").cause; bad;
+                var probe = request("probe", 1, 1, 1s).value(); probe = "bad"; let bad: Int = probe!; bad;
                 """);
         return new DurableWorker(store, source, "v1", () -> time, ignored -> {});
     }

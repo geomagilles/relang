@@ -94,7 +94,6 @@ public class ResumableState implements Serializable {
                 : previous.toBuilder();
         header = builder.setCapturedAt(time).setStateVersion(Math.incrementExact(builder.getStateVersion()))
                 .setLifecycle(lifecycle).setContinuationHash(continuationHash()).build();
-        table.revision(header.getStateVersion());
     }
 
     void start(String sourceDigest, String entry, String arguments, String bindings, AwaitableTable table) {
@@ -115,7 +114,6 @@ public class ResumableState implements Serializable {
                 .setCapturedAt(awaitableTable.now());
         if (canceled) next.setLifecycle("CANCELED").clearHostBlockers();
         header = next.build();
-        awaitableTable.revision(header.getStateVersion());
     }
 
     void migrateProfile(com.relang.proto.ResumableStateProtos.IntegerProfile profile) {
@@ -178,7 +176,8 @@ public class ResumableState implements Serializable {
         if (!valid) throw new SnapshotException(header, reason);
     }
 
-    private void validateValue(Object value) {
+    private void validateValue(Object value, FailureGraph graph) {
+        graph.accept(value);
         require(StateValueCodec.findUnsupported(value, awaitableTable) == null, "Unsupported value or foreign handle");
     }
 
@@ -219,13 +218,14 @@ public class ResumableState implements Serializable {
             case "PANICKED" -> terminalResult == null && awaitedHandleId == null && isEmpty();
             default -> false;
         }, "Invalid lifecycle or awaited handle");
-        for (var frame : frames) frame.getLocals().values().forEach(this::validateValue);
-        validateValue(terminalResult);
+        var graph = new FailureGraph(false);
+        for (var frame : frames) frame.getLocals().values().forEach(value -> validateValue(value, graph));
+        validateValue(terminalResult, graph);
         var orders = new HashSet<Long>();
         for (var handle : awaitableTable.getAll().values()) {
             var op = handle.operation();
-            validateValue(handle.getResult());
-            validateValue(op.argument());
+            validateValue(handle.getResult(), graph);
+            validateValue(op.argument(), graph);
             require(!handle.getId().isBlank() && handle.sequence() > 0 && orders.add(handle.sequence()), "Invalid handle identity");
             require(handle.observations() >= 0 && (!handle.isPending() || handle.observations() == 0), "Invalid read count");
             require(handle.isPending() ? handle.resolutionOrder() == 0 : handle.resolutionOrder() > 0, "Invalid resolution order");
@@ -239,11 +239,15 @@ public class ResumableState implements Serializable {
             }
             if (op.kind() == Operation.Kind.OR && handle.isResolved()) {
                 require(op.children().contains(op.winner()) && awaitableTable.get(op.winner()).isResolved(), "Missing race winner");
-            } else require(op.winner().isEmpty(), "Unexpected race winner");
-            if (composite && handle.isFailed()) {
-                var failure = (ReLangFailure) handle.getResult();
-                require(failure.detail() != null && failure.getMessage().equals(op.kind() == Operation.Kind.OR ? "OrFailed" : "AndFailed")
-                        && ((ReLangRecord) failure.member("meta")).getField("sourceId").equals(handle.getId()), "Invalid aggregate failure");
+            } else if (op.kind() != Operation.Kind.AND || !handle.isFailed()) {
+                require(op.winner().isEmpty(), "Unexpected composite decision");
+            }
+            if (handle.getResult() instanceof ReLangFailure failure) {
+                try {
+                    handle.checkFailure(failure);
+                } catch (IllegalArgumentException invalid) {
+                    throw new SnapshotException(header, invalid.getMessage());
+                }
             }
             if (op.kind() != Operation.Kind.REQUEST) require(op.timeoutMillis() == null, "Unexpected request timeout");
             if (op.kind() == Operation.Kind.REQUEST) {
@@ -261,13 +265,14 @@ public class ResumableState implements Serializable {
         }
         var deliveries = new HashSet<String>();
         for (var signal : awaitableTable.signals()) {
-            validateValue(signal.value());
+            validateValue(signal.value(), graph);
             if (signal.consumedBy().isEmpty()) continue;
             var target = awaitableTable.get(signal.consumedBy());
             require(deliveries.add(signal.consumedBy()) && target != null && target.isResolved()
                     && target.operation().kind() == Operation.Kind.RECEIVE
                     && target.operation().name().equals(signal.type()), "Invalid signal consumption");
         }
+        graph.checkOrigins(awaitableTable, null);
     }
 
     private void decoded(ByteString checksum) {
@@ -278,7 +283,6 @@ public class ResumableState implements Serializable {
         if (awaitableTable == null) awaitableTable = new AwaitableTable();
         awaitableTable.executionId(header.getExecutionId());
         awaitableTable.createdAt(header.getCreatedAt());
-        awaitableTable.revision(header.getStateVersion());
         validate();
         require(!checksum.isEmpty() && checksum.equals(toProto().getChecksum()), "Corrupt checkpoint checksum");
     }

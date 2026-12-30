@@ -87,9 +87,9 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
 
     @Operation
     public static final class Unwrap {
-        @Specialization static Object run(BytecodeProgram program, Object value, boolean preserveNone) {
+        @Specialization static Object run(SourceSection location, Object value, boolean preserveNone) {
             if (value instanceof ReLangNone && !preserveNone) {
-                return program.handles().failure("ValueFailed", Map.of("operation", "unwrap"));
+                throw GuestPanic.at(location, GuestPanic.Code.ABSENT_OPTIONAL);
             }
             return value;
         }
@@ -168,6 +168,23 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             args[0] = program;
             args[1] = 0L;
             return program.invoke(name, location, args);
+        }
+    }
+
+    @Operation
+    public static final class Coordinate {
+        @Specialization
+        @TruffleBoundary
+        static Object run(boolean all, SourceSection location, @Variadic Object[] values) {
+            var children = new java.util.ArrayList<AwaitableHandle>(values.length);
+            for (var value : values) {
+                if (!(value instanceof AwaitableHandle handle)) {
+                    throw ReLangTypeError.at(location,
+                            RuntimeDiagnostics.logicalOperandMustBeAwaitable(all ? "and" : "or", value));
+                }
+                children.add(handle);
+            }
+            return children.getFirst().owner().combine(all, children);
         }
     }
 
@@ -370,7 +387,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             if (op == BinaryKind.AND || op == BinaryKind.OR) {
                 if (left instanceof AwaitableHandle a) {
                     if (right instanceof AwaitableHandle b) {
-                        return a.owner().combine(op == BinaryKind.AND, a, b, operator.flattenLeft(), operator.flattenRight());
+                        return a.owner().combine(op == BinaryKind.AND, a, b);
                     }
                     throw ReLangTypeError.at(operator.location(), RuntimeDiagnostics.logicalOperandMustBeAwaitable(op.symbol, right));
                 }

@@ -104,3 +104,12 @@ library together. Roll back with their own matching store and catalog.
 Verify current-build success, mismatches, missing or foreign details, and
 recovery around terminal writes in both worker codecs. Exercise the
 installed wheel and external consumer in 025.
+
+## Absent optionals in 026
+
+**2026-12-30 · Proposed under [RFC 014](014-runtime-failures.md).**
+An absent value of optional type at postfix unwrap produces ABSENT_OPTIONAL.
+Preserve the single UTF-16 code unit for the bang and reject a different
+token or width on restore. Omit recordError. A failure already present in
+a fallible value keeps its metadata. A None-only operand is rejected by
+the checker. Apply the same rollout and recovery gates as RFC 014.

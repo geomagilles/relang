@@ -2,7 +2,7 @@
 
 A failure can travel through a program as a value. A malformed program fails before
 execution. The first two examples use a [worker](tutorial-awaitables.md) whose
-`stock` provider replies with `Failure("out of stock")`.
+`stock` provider reports an unavailable inventory service.
 
 ## Inspect a failed handle
 
@@ -13,8 +13,9 @@ outcome.hasFailed()
 // After resume: true
 ```
 
-The implementation helper `Failure(message)` creates a simple failure. The durable worker
-also creates structured failures with metadata, for example `AndFailed` and `OrFailed`.
+The runtime creates an `ActionFailed` value. Its `meta.sourceId` identifies the
+request and `meta.id` identifies the failure. A business result such as an
+out-of-stock item belongs in a successful reply.
 
 ## Propagate the failure
 
@@ -24,12 +25,17 @@ fn reserve() {
     (await stock)!;
     return 42;
 }
-reserve()
-// After resume: Failure("out of stock")
+match reserve() {
+    is ActionFailed -> "ActionFailed",
+    is Failure -> "unavailable",
+    _ -> "available"
+}
+// After resume: ActionFailed
 ```
 
 The postfix `!` returns the failure from `reserve` before reaching the final return.
-Have the provider return `7` to follow the successful path to 42.
+Returning the failure itself closes the execution as Failed. Here the last expression
+reads its variant name, so the execution completes with a string.
 
 ## Recognize a diagnostic
 

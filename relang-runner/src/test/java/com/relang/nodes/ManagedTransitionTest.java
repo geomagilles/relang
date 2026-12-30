@@ -91,7 +91,7 @@ class ManagedTransitionTest {
         var source = Source.create("relang", """
                 await request("echo", 7, 1, 10s);
                 request("speculative", 9, 1, 10s);
-                let bad: Int = Failure("bad").cause; bad;
+                var probe = request("probe", 1, 1, 1s).value(); probe = "bad"; let bad: Int = probe!; bad;
                 """);
         var store = new CheckpointStore(path, format);
         var host = new DurableWorker(store, source);
@@ -117,7 +117,7 @@ class ManagedTransitionTest {
                 request("notify", 7, 1, 10s);
                 await timer(0ms);
                 request("speculative", 9, 1, 10s);
-                let bad: Int = Failure("bad").cause; bad;
+                var probe = request("probe", 1, 1, 1s).value(); probe = "bad"; let bad: Int = probe!; bad;
                 """);
         var store = new CheckpointStore(temp.resolve("state"), format);
         var host = new DurableWorker(store, source, "v1", () -> 100, ignored -> {});

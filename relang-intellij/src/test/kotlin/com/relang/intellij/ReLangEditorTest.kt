@@ -44,6 +44,15 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testFailureScopes() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/failures.re").readText().trim()
+        myFixture.configureByText("failures.re", source)
+        for (name in listOf("Failure", "AndFailed", "FailureMeta")) {
+            assertScope(source.indexOf(name), name, "support.type")
+        }
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testMapAccessScopes() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/map-access.re").readText().trim()
             .replace("😀", "ok")

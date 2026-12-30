@@ -52,6 +52,21 @@ IDs and decimal batch index, separated by dots. An attempt ID can change on retr
 fixed. After an uncertain attempt, obtain a receipt or fenced proof of absence before sending again.
 An interrupted acknowledgment can be repeated independently of the action.
 
+## Failed actions
+
+For a definitive infrastructure failure, return
+`ReLangFailure.host(executionId, request.operationId(), observedAt, request.name(), reason)`
+from a provider. Record `observedAt` in UTC milliseconds. A business refusal can
+remain an ordinary successful value. A failure for another execution or request
+is rejected before receipt admission. Preserve the original value on replay.
+
+An outermost failure closes the execution as `Failed`. A returned list containing
+the same failure closes as `Completed`. Use `worker.describe(executionId)` for a
+redacted view. Its `failureReport(failure)` links attempt summaries by failure ID.
+The report is optional. Obtain `sourceOperation(failure.sourceId())` to distinguish a
+pending action from one with no local history. Recovery reads the checkpoint and
+journal independently of these projections.
+
 ## Managed journal format
 
 [Managed inbox version 2](src/main/proto/managed_inbox.proto) implements the

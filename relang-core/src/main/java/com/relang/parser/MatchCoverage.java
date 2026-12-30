@@ -135,6 +135,11 @@ final class MatchCoverage {
             // (A × B) minus (C × D) = (A minus C) × B, plus (A intersect C) × (B minus D).
             return choice(List.of(pair(subtract(row.left, pattern.left), row.right), pair(left, right)));
         }
+        // Keep the compact Failure domain until a pattern actually distinguishes its tags.
+        if (source instanceof Leaf(ReLangType.FailureType ignored)
+                && test instanceof Leaf(ReLangType.UserType nominal) && FailureTypes.isVariant(nominal.name())) {
+            return filter(choice(FailureTypes.variants().stream().map(Leaf::new).toList()), test, keepMatches);
+        }
         boolean matches = source == test || source instanceof Leaf value && test instanceof Leaf target
                 && !ReLangTypeChecker.hasUnknownValue(value.type) && fits.test(value.type, target.type);
         return matches == keepMatches ? source : Atom.EMPTY;

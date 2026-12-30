@@ -1,0 +1,74 @@
+package com.relang.types;
+
+import com.oracle.truffle.api.source.Source;
+import com.relang.parser.ModuleLinker;
+import com.relang.parser.ReLangTypeCheckException;
+import com.relang.parser.ReLangTypeChecker;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class RuntimeFailureTypeTest {
+    private static void check(String code) {
+        ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", code, "failure.re").build());
+    }
+
+    private static void rejects(String code, String snippet, String diagnostic) {
+        var error = assertThrows(ReLangTypeCheckException.class, () -> check(code), code).getErrors().getFirst();
+        assertEquals(snippet, error.sourceSnippet(), code);
+        assertEquals(diagnostic, error.code(), code);
+    }
+
+    @Test
+    void reservedNamesCannotBeConstructedOrShadowed() {
+        for (var name : List.of("Failure", "FailureMeta", "ExecutionRef", "CancellationReason", "CompensationError",
+                "ActionFailed", "ActionTimedOut", "ActionCanceled", "FunctionFailed", "FunctionPanicked",
+                "FunctionTimedOut", "FunctionCanceled", "AndFailed", "OrFailed", "CompensationFailed",
+                "DispatchError", "HostError")) {
+            rejects(name + "(\"forged\")", name, "RL2004");
+            rejects("type " + name + " {}", name, "RL2020");
+            rejects("signal " + name + " {}", name, "RL2020");
+            rejects("type " + name + " = Int", name, "RL2020");
+            rejects("fn " + name + "() = 0", name, "RL2020");
+        }
+        assertThrows(ModuleLinker.LinkException.class, () -> ModuleLinker.link("main",
+                Map.of("main", "fn ActionFailed() = 0"), List.of()));
+        rejects("type Alias = FailureMeta; Alias()", "Alias", "RL2004");
+        assertThrows(ReLangTypeCheckException.class, () -> check("json(\"{}\") as ExecutionRef"));
+    }
+
+    @Test
+    void exhaustivelyInspectOnlyTheActiveVariantsFields() {
+        check("""
+                fn describe(f: Failure): String = match f {
+                    a: ActionFailed -> a.actionError.reason,
+                    a: ActionTimedOut -> a.actionType,
+                    a: ActionCanceled -> a.reason.code,
+                    a: FunctionFailed -> a.cause.meta.sourceId,
+                    a: FunctionPanicked -> a.panicId,
+                    a: FunctionTimedOut -> a.functionName,
+                    a: FunctionCanceled -> a.meta.execution.executionId,
+                    a: AndFailed -> a.cause.meta.id,
+                    a: OrFailed -> a.causes[0].meta.id,
+                    a: CompensationFailed -> a.failures[0].cause.meta.id
+                }
+                fn forward(f: AndFailed): Failure = f
+                fn inspect(f: Failure): FailureMeta = if f is AndFailed { f.cause.meta } else { f.meta }
+                """);
+        rejects("fn f(a: Failure) = a.cause", "a.cause", "RL2010");
+        rejects("fn f(a: ActionTimedOut) = a.actionError", "a.actionError", "RL2010");
+        rejects("fn f(a: Failure) = a.meta.sourceId == none", "a.meta.sourceId == none", "RL2006");
+    }
+
+    @Test
+    void unwrappingAPlainOptionalCanPanicButCannotReturnFailure() {
+        rejects("none!", "none!", "RL2006");
+        rejects("let missing: None = none; missing!", "missing!", "RL2006");
+        check("fn unwrap(value: Int?): Int = value!");
+        check("fn keep(value: Int? | Failure): Int? | Failure = value!");
+        rejects("fn reject(value: Int? | Failure): Int? = value!", "value!", "RL2001");
+    }
+}

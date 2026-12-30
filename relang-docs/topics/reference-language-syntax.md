@@ -1226,6 +1226,29 @@ match { count == 0 -> "empty", count == 1 -> "single", _ -> "many" }
 - The worker saves a checkpoint when an awaited result is unavailable. See [checkpoint recovery](howto-suspend-resume.md).
 - `dispatch` belongs to the [step compiler](reference-native-builds.md).
 
+### Inspect a failure or unwrap an optional
+
+Only the runtime constructs failures. Match the variant to read its fields.
+All variants carry `meta.id`, `meta.sourceId`, `meta.execution` and `meta.failedAt`.
+An inline return preserves the identity. Returning a failure from the root closes
+the execution as Failed. Returning a list of failures completes with that list.
+
+A postfix bang on a plain optional extracts the present value. If the optional
+is absent, the execution panics with `ABSENT_OPTIONAL` at the bang.
+
+```relang
+let count: Int? = 7;
+count!
+// Result: 7
+```
+
+A bare `none` has no success type to extract.
+
+```relang
+none!
+// Error: RL2006
+```
+
 ### Choosing a timer argument
 
 The checker selects `timer(Duration)` or `timer(Timestamp)` before execution.

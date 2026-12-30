@@ -33,6 +33,8 @@ The [024 amendment](010-panic-record.md#record-decoding-in-024) adds a bounded d
 
 The [RFC 013 declaration amendment](013-transfer-contract.md#declaration-metadata-amendment) reserves the empty parent slot and restricts declaration kinds after the 017 syntax change.
 
+- [RFC 014 — Runtime failures and composite operands](014-runtime-failures.md) (026, draft)
+
 Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the
 [snapshot policy](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md). Describe the exact

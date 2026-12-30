@@ -113,7 +113,8 @@ public class CheckEvents {
         var args = store.getCommands(0).getArgument().getProductValue();
         check(args.getComponents(0).equals(items) && args.getComponents(1).equals(prices));
 
-        var failure = LocalValue.newBuilder().setFailureMessage("store failed").build();
+        var failure = com.relang.nodes.StateValueCodec.toProto(com.relang.nodes.ReLangFailure.dispatch(
+                store.getState().getExecutionId(), store.getCommands(0).getOperationId(), 0, "store", "store failed"));
         var done = step(runner, handle, program, complete(store.getState(), store.getCommands(0).getOperationId(), failure));
         check(done.getState().getResult().equals(failure) && done.getCommandsCount() == 0);
         rejectedState(runner, handle, done.getState().toBuilder()

@@ -39,6 +39,9 @@ public sealed interface ReLangType
      */
     default boolean isAssignableTo(ReLangType target) {
         if (this.equals(target)) return true;
+        if (target instanceof FailureType && this instanceof UserType nominal && FailureTypes.isVariant(nominal.name())) {
+            return true;
+        }
         if (this instanceof ListType a && target instanceof ListType b) return a.element().isAssignableTo(b.element());
         if (this instanceof MapType a && target instanceof MapType b) {
             return a.key().equals(b.key()) && a.value().isAssignableTo(b.value());
@@ -104,6 +107,9 @@ public sealed interface ReLangType
     static ReLangType union(List<? extends ReLangType> alternatives) {
         var unique = new LinkedHashSet<ReLangType>();
         for (var type : alternatives) collectAlternatives(type, unique);
+        if (unique.contains(FailureType.INSTANCE)) {
+            unique.removeIf(t -> t instanceof UserType nominal && FailureTypes.isVariant(nominal.name()));
+        }
         if (unique.size() == 1) return unique.getFirst();
         if (unique.size() == 2 && unique.remove(NoneType.INSTANCE)) return new OptionalType(unique.getFirst());
         return new UnionType(unique.stream().sorted(Comparator.comparing(ReLangType::displayName)).toList());
@@ -172,7 +178,7 @@ public sealed interface ReLangType
             case "Timestamp" -> TimestampType.INSTANCE;
             case "Json" -> JsonType.INSTANCE;
             case "Failure" -> FailureType.INSTANCE;
-            default -> UnknownType.INSTANCE;
+            default -> FailureTypes.reserved(name) ? new UserType(name) : UnknownType.INSTANCE;
         };
     }
 

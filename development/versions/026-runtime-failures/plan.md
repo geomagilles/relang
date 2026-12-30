@@ -20,3 +20,22 @@
   checked as Int) in runner tests, RunnerFixtures.java and Python's parked timer
   test when removing user-created failures. Retain the distinction between an
   uncommitted guest error and a committed panic.
+
+## 2026-12-30 implementation pass
+
+The explicit range starts at 026. Its dependencies 022 and 025 have dated
+verification. The later specification at a700508402c11a1c85e2f95a0015fa9b30837121
+replaces sealed declaration syntax with runtime-owned tags and requires
+validation during transfer and restoration. Preserve the original pin and
+exercise the current syntax. 067 and 068 are independent.
+
+1. Reproduce message-only decoding and acceptance of a malformed HostError in
+   FailureSchemaTest. Reject both before dispatch. A guest call to `Failure("x")`
+   must point at the forbidden constructor.
+2. Check existing host and dispatch families, fixed metadata and exact records.
+   Round-trip nested failures, shared causes and compensation entries in both
+   codecs. Exercise a timeout via `await request("stock", 1, 1, 1ms)`.
+3. Run the focused worker, step, type, documentation and tooling suites.
+   Check the root outcome against a list containing the same value after restart.
+4. Require the reviewed snapshot RFC, verifyFast, Claude review and verifyAll.
+   Defer all native execution until the complete requested range has merged.

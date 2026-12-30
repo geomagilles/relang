@@ -27,8 +27,6 @@ public class AwaitableTable implements Serializable {
     // must not consult ambient entropy or time before installing the host inputs.
     private String executionId;
     private Long createdAt;
-    private transient long baseRevision;
-    private transient long failureOrdinal;
     private transient LongSupplier clock;
     private transient boolean managed;
     private long nextOperation = -1;
@@ -58,7 +56,7 @@ public class AwaitableTable implements Serializable {
 
     /** Supply one immutable emission timestamp for this event, including its awakened guest code. */
     public void beginManaged(String id, long timestamp) {
-        beginManaged(id, timestamp, baseRevision);
+        beginManaged(id, timestamp, 0);
     }
 
     public void beginManaged(String id, long timestamp, long priorVersion) {
@@ -70,12 +68,6 @@ public class AwaitableTable implements Serializable {
         if (createdAt == null) createdAt = timestamp;
         clock = () -> timestamp;
         managed = true;
-        revision(priorVersion);
-    }
-
-    void revision(long version) {
-        baseRevision = version;
-        failureOrdinal = 0;
     }
 
     public void manage(LongSupplier clock) { this.clock = Objects.requireNonNull(clock); managed = true; }
@@ -108,25 +100,12 @@ public class AwaitableTable implements Serializable {
         return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
     }
 
-    // Generated failures and handles share the persisted sequence so retries reproduce both.
+    // Operation ordinals determine both the handle identity and any failure originating there.
     String newId() {
         if (nextOperation < 0) return UUID.randomUUID().toString();
         var id = stepOperationId(executionId, nextOperation);
         nextOperation = Math.incrementExact(nextOperation);
         return id;
-    }
-
-    /** A failure raised by the program itself, with an identity that a retried step reproduces. */
-    public ReLangFailure failure(String variant, Map<String, Object> fields) {
-        // The managed header persists the previous revision. Count guest failures
-        // locally so they never consume a handle's creation ordinal.
-        if (managed) {
-            var key = executionId() + "/" + baseRevision + "/" + failureOrdinal + "/guest-failure";
-            failureOrdinal = Math.incrementExact(failureOrdinal);
-            var id = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
-            return ReLangFailure.create(variant, executionId(), null, now(), fields, id);
-        }
-        return ReLangFailure.create(variant, executionId(), null, now(), fields, newId());
     }
 
     public List<Signal> signals() { return List.copyOf(signals.values()); }
@@ -268,23 +247,19 @@ public class AwaitableTable implements Serializable {
     }
 
     public AwaitableHandle combine(boolean all, AwaitableHandle left, AwaitableHandle right) {
-        return combine(all, left, right, true, true);
+        return combine(all, List.of(left, right));
     }
 
+    /** Operands are direct edges, including each repeated reference. */
     @TruffleBoundary
-    public AwaitableHandle combine(boolean all, AwaitableHandle left, AwaitableHandle right,
-                                   boolean flattenLeft, boolean flattenRight) {
-        // A step host reports only action results, so nothing would resume a wait on the group.
+    public AwaitableHandle combine(boolean all, List<AwaitableHandle> children) {
         if (nextOperation >= 0) throw new UnsupportedOperationException("Combining awaitables requires a durable worker");
+        if (children.size() < 2) throw new IllegalArgumentException("Expected at least two operands");
         var kind = all ? AND : OR;
-        var ids = new ArrayList<String>();
-        // Preserve a hidden composite as one direct child, including its grouped result.
-        for (int i = 0; i < 2; i++) {
-            var child = i == 0 ? left : right;
-            boolean flatten = i == 0 ? flattenLeft : flattenRight;
+        var ids = new ArrayList<String>(children.size());
+        for (var child : children) {
             if (get(child.getId()) != child) throw new IllegalArgumentException("Foreign handle");
-            if (flatten && child.operation().kind() == kind) ids.addAll(child.operation().children());
-            else ids.add(child.getId());
+            ids.add(child.getId());
         }
         var handle = create(new Operation(kind, "", null, 0, 0, ids));
         settle(handle);
@@ -332,14 +307,56 @@ public class AwaitableTable implements Serializable {
                 return;
             }
             if (children.stream().allMatch(AwaitableHandle::isFailed)) {
-                composite.fail(ReLangFailure.aggregate("OrFailed", executionId(), composite.getId(), now()));
+                composite.fail(ReLangFailure.create("OrFailed", executionId(), composite.getId(), now(),
+                        Map.of("causes", causes(children))));
             }
-        } else if (children.stream().anyMatch(AwaitableHandle::isFailed)) {
-            composite.fail(ReLangFailure.aggregate("AndFailed", executionId(), composite.getId(), now()));
+            return;
+        }
+        var decisive = decisiveFailure(children);
+        if (decisive != null) {
+            op.winner(decisive.getId());
+            composite.fail(ReLangFailure.create("AndFailed", executionId(), composite.getId(), now(),
+                    Map.of("cause", decisive.getResult())));
             cancelPendingChildren(composite);
         } else if (children.stream().allMatch(AwaitableHandle::isResolved)) {
             composite.resolve(ReLangProduct.fold(children.stream().map(AwaitableHandle::getResult).toList()));
         }
+    }
+
+    private static ReLangList causes(List<AwaitableHandle> children) {
+        return new ReLangList(children.stream().map(AwaitableHandle::getResult).toList());
+    }
+
+    // A canceled sibling can share the decisive event's resolution order.
+    // Prefer the triggering failure, then source order for simultaneous branches.
+    private static AwaitableHandle decisiveFailure(List<AwaitableHandle> children) {
+        return children.stream().filter(AwaitableHandle::isFailed)
+                .min(Comparator.comparingLong(AwaitableHandle::resolutionOrder)
+                        .thenComparing(AwaitableHandle::cancellationRequested)).orElse(null);
+    }
+
+    boolean validAggregate(AwaitableHandle handle, ReLangFailure failure) {
+        var op = handle.operation();
+        var children = op.children().stream().map(this::get).toList();
+        long order = handle.isPending() ? resolutionSequence : handle.resolutionOrder();
+        if (op.kind() == OR) {
+            return failure.getMessage().equals("OrFailed")
+                    && children.stream().allMatch(child -> child.isFailed() && child.resolutionOrder() <= order)
+                    && causes(children).equals(failure.member("causes"));
+        }
+        if (!failure.getMessage().equals("AndFailed")) return false;
+        var decisive = decisiveFailure(children);
+        // The worker stores cancellation fences outside the checkpoint. They cannot
+        // break ties again during restore. Check the persisted direct edge instead.
+        var cause = (ReLangFailure) failure.member("cause");
+        var source = get(op.winner());
+        if (decisive == null || source == null || !op.children().contains(source.getId())
+                || source.resolutionOrder() != decisive.resolutionOrder()
+                || source.resolutionOrder() > order || !cause.equals(source.getResult())) return false;
+        // A canceled receive is a consequence of a simultaneous request failure.
+        return source.operation().kind() != RECEIVE || children.stream().noneMatch(child ->
+                child.isFailed() && child.operation().kind() == REQUEST
+                        && child.resolutionOrder() == source.resolutionOrder());
     }
 
     // A reference to a losing branch observes its cancellation. An independent pending
@@ -371,11 +388,7 @@ public class AwaitableTable implements Serializable {
     }
 
     private boolean stillNeeded(AwaitableHandle other, AwaitableHandle parent) {
-        if (other == parent || !other.isPending() || other.cancellationRequested()) return false;
-        // combine flattens chains of the same operator. Their intermediate groups
-        // remain in the table but do not protect the same branches from cancellation.
-        return other.operation().kind() != parent.operation().kind()
-                || !parent.operation().children().containsAll(other.operation().children());
+        return other != parent && other.isPending() && !other.cancellationRequested();
     }
 
     void close(boolean cancelExternal) {

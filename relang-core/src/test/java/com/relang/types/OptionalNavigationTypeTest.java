@@ -120,11 +120,11 @@ class OptionalNavigationTypeTest {
 
     @Test
     void failureFieldsMustExistOnEveryPresentAlternative() {
-        check("fn f(x: Failure?) = x?.message ?? \"missing\"");
-        check("type P { message: String } fn f(x: P | Failure | None) = x?.message ?? \"missing\"");
+        check("fn f(x: Failure?) = x?.meta?.id ?? \"missing\"");
+        check("type P { meta: FailureMeta } fn f(x: P | Failure | None) = x?.meta?.id ?? \"missing\"");
         for (var type : List.of("!Int?", "P | Failure | None", "Int | Failure")) {
-            var code = "type P {} fn f(x: " + type + ") = x?.message ?? \"missing\"";
-            assertEquals("message", rejects("RL2010", code).sourceSnippet());
+            var code = "type P {} fn f(x: " + type + ") = x?.meta?.id ?? \"missing\"";
+            assertEquals("meta", rejects("RL2010", code).sourceSnippet());
         }
     }
 

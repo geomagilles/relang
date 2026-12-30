@@ -45,10 +45,13 @@ public record ValueTypeCheck(Map<String, UserTypeInfo> declarations, boolean all
         return switch (value) {
             case null -> false;
             case AwaitableHandle ignored -> false;
-            case ReLangFailure failure -> allowFailure && transferableFailure(failure.detail(), types);
+            case ReLangFailure ignored -> allowFailure;
             case ReLangRecord record -> {
                 var check = types.get();
-                if (!check.declarations().containsKey(record.getTypeName())) yield ReLangFailure.validMember(record);
+                if (!check.declarations().containsKey(record.getTypeName())) {
+                    yield ReLangFailure.validMember(record) && (allowFailure || record.getFields().values().stream()
+                            .allMatch(item -> transferableValue(item, types, false)));
+                }
                 var type = new ReLangType.UserType(record.getTypeName());
                 if (!TransferRules.transferable(type, check.declarations()) || !check.matches(type, record)) yield false;
                 yield record.getFields().values().stream().allMatch(item -> transferableValue(item, types, allowFailure));
@@ -59,24 +62,6 @@ public record ValueTypeCheck(Map<String, UserTypeInfo> declarations, boolean all
                     && transferableValue(pair.get(1), types, allowFailure);
             default -> StateValueCodec.findUnsupported(value) == null;
         };
-    }
-
-    private static boolean transferableFailure(ReLangRecord detail, Supplier<ValueTypeCheck> types) {
-        if (detail == null) return true;
-        // ReLangFailure validates the required metadata and scalar fields. Exempt only
-        // its built-in record positions, never guest records nested in extra fields.
-        for (var field : detail.getFields().entrySet()) {
-            var name = field.getKey();
-            var value = field.getValue();
-            if (name.equals("meta") || detail.getTypeName().equals("ActionCanceled") && name.equals("reason")
-                    || detail.getTypeName().equals("ActionFailed") && name.equals("actionError")
-                    && value instanceof ReLangRecord error && error.getTypeName().equals("HostError")) {
-                if (!(value instanceof ReLangRecord member) || !ReLangFailure.validMember(member)) return false;
-            } else if (!transferableValue(value, types, true)) {
-                return false;
-            }
-        }
-        return true;
     }
 
     private boolean matches(ReLangType type, Object value) {
@@ -96,7 +81,10 @@ public record ValueTypeCheck(Map<String, UserTypeInfo> declarations, boolean all
             case ReLangType.AwaitableType awaitable -> allowHandles && value instanceof AwaitableHandle handle
                     // On restore the saved slot holds the handle, not a read of its latest reply.
                     && (restoring || !handle.isResolved() || matches(awaitable.inner(), handle.getResult()));
-            case ReLangType.UserType user -> value instanceof ReLangRecord record && matchesRecord(user.name(), record);
+            case ReLangType.UserType user -> value instanceof ReLangFailure failure
+                    ? failure.getMessage().equals(user.name())
+                    : value instanceof ReLangRecord record && (matchesRecord(user.name(), record)
+                    || user.name().equals(record.getTypeName()) && ReLangFailure.validMember(record));
             case ReLangType.MapType map -> value instanceof ReLangMap input
                     && (map.key() instanceof ReLangType.StringType && input.keyKind() == ReLangMap.KeyKind.STRING
                         || map.key() instanceof ReLangType.IntType && input.keyKind() == ReLangMap.KeyKind.INT)
@@ -120,7 +108,7 @@ public record ValueTypeCheck(Map<String, UserTypeInfo> declarations, boolean all
             case ReLangList list -> list.elements().stream().allMatch(this::dynamicLocal);
             case ReLangMap map -> map.entries().values().stream().allMatch(this::dynamicLocal);
             case ReLangProduct pair -> dynamicLocal(pair.get(0)) && dynamicLocal(pair.get(1));
-            case ReLangFailure failure -> transferableFailure(failure.detail(), () -> this);
+            case ReLangFailure ignored -> true;
             default -> true;
         };
     }

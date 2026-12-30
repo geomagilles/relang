@@ -72,17 +72,9 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
         private static final Map<String, BinaryKind> BY_SYMBOL = Stream.of(values())
                 .collect(Collectors.toUnmodifiableMap(kind -> kind.symbol, kind -> kind));
     }
-    record BinaryOperator(BinaryKind kind, SourceSection location, boolean flattenLeft, boolean flattenRight) {
-        BinaryOperator(BinaryKind kind, SourceSection location) {
-            this(kind, location, false, false);
-        }
-
+    record BinaryOperator(BinaryKind kind, SourceSection location) {
         BinaryOperator(String symbol, SourceSection location) {
-            this(symbol, location, false, false);
-        }
-
-        BinaryOperator(String symbol, SourceSection location, boolean flattenLeft, boolean flattenRight) {
-            this(BinaryKind.BY_SYMBOL.get(symbol), location, flattenLeft, flattenRight);
+            this(BinaryKind.BY_SYMBOL.get(symbol), location);
             if (kind == null) throw new IllegalArgumentException("Unknown operator " + symbol);
         }
 
@@ -103,6 +95,7 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
     record Invoke(Slot target, FunctionSignature function, List<Slot> arguments, Site site) implements Op {}
     record Await(Slot target, Slot handle, Site site, SourceSection location) implements Op {}
     record Receive(Slot target, String type) implements Op {}
+    record Coordinate(Slot target, boolean all, List<Slot> children, SourceSection location) implements Op {}
     record Propagate(Slot target, Slot value, boolean preserveNone, String returnCheck, SourceSection location) implements Op {}
     record Return(Slot value) implements Op {}
 

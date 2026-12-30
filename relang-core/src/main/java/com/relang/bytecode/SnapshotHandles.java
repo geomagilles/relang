@@ -51,7 +51,8 @@ final class SnapshotHandles {
             case ReLangMap map -> {
                 for (var item : map.entries().values()) visit(item, depth + 3, graph);
             }
-            case ReLangFailure failure -> visit(failure.detail(), depth, graph);
+            // The codec represents a shared cause graph by direct identity edges.
+            case ReLangFailure failure -> visit(failure.encodedDetail(), depth, graph);
             case ReLangProduct product -> {
                 for (var component : product.getComponents()) visit(component, depth + 2, graph);
             }

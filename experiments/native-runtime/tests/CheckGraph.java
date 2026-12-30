@@ -25,7 +25,7 @@ public class CheckGraph {
         var c = new AwaitableHandle();
         a.resolve(new ReLangRecord("Nested", Map.of("member", b)));
         b.resolve(new ReLangProduct(new Object[]{a, c}));
-        c.fail(new ReLangFailure("failed"));
+        c.fail(ReLangFailure.host("graph", c.getId(), 1, "fetch", "offline"));
         var frame = new FrameState(Map.of("a", new ReLangProduct(new Object[]{a, a})), List.of(1));
         var graph = new SnapshotHandles();
         graph.includeFrame(frame);

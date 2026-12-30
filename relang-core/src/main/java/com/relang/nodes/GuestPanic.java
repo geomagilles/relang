@@ -8,7 +8,7 @@ import com.relang.proto.ResumableStateProtos.PanicRecord;
 
 /** Non-catchable guest termination. Record casts carry only the failing schema path, expected type and observed kind. */
 public final class GuestPanic extends ReLangTypeError {
-    public enum Code { INTEGER_ZERO_DIVISOR, TIME_ZERO_DIVISOR, TIME_OVERFLOW, INVALID_REQUEST, NONFINITE_JSON, INVALID_NUMERIC_CAST, INVALID_RECORD_CAST, LIST_BOUNDS }
+    public enum Code { INTEGER_ZERO_DIVISOR, TIME_ZERO_DIVISOR, TIME_OVERFLOW, INVALID_REQUEST, NONFINITE_JSON, INVALID_NUMERIC_CAST, INVALID_RECORD_CAST, LIST_BOUNDS, ABSENT_OPTIONAL }
 
     private final Code code;
     private final SourceSection section;
@@ -50,6 +50,7 @@ public final class GuestPanic extends ReLangTypeError {
             case INVALID_REQUEST -> "Invalid request policy. Use a nonblank name, 1 to 2147483647 attempts and a positive timeout.";
             case INVALID_NUMERIC_CAST -> "Cannot convert Float to Int. The Float must be finite and integral.";
             case INVALID_RECORD_CAST -> throw new IllegalArgumentException("Expected a record decoding error");
+            case ABSENT_OPTIONAL -> "Cannot unwrap an absent optional.";
             case LIST_BOUNDS -> "List index or slice is outside the list bounds.";
             case NONFINITE_JSON -> "Cannot insert a nonfinite Float into Json.";
             case INTEGER_ZERO_DIVISOR -> throw new IllegalArgumentException("Expected an integer operator");

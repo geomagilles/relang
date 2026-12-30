@@ -121,7 +121,11 @@ Use `cancel(state)` to cancel the execution. Inspect `state.blockers` and
 for an earlier attempt. Never invoke a handler again for those requests.
 
 - Return a value for success. Raise `ActionFailure` only for a definitive
-  failure. Use `values.Failure` for direct step replies and decoded output.
+  failure. For a direct step reply, use
+  `values.Failure.dispatch(execution_id, command.operation_id, failed_at, command.action, reason)`.
+  Pass the observation time in milliseconds and retain the same reply for replay.
+  Decoded failures expose their variant and metadata through `failure.message` as a
+  structured record. A plain string cannot identify the failed operation.
   Managed success rejects failures even inside collections. Raise
   `ActionFailure` or call `runner.failure` with evidence. Unexpected exceptions,
   encoding errors, failed confirmations and task cancellation can leave

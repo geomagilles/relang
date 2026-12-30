@@ -74,6 +74,10 @@ final class BytecodeExpressions {
                 refs[b.left().index()]++;
                 refs[b.right().index()]++;
             }
+            case Coordinate c -> {
+                refs[c.target().index()]++;
+                c.children().forEach(slot -> refs[slot.index()]++);
+            }
             case Construct c -> {
                 refs[c.target().index()]++;
                 c.fields().forEach(slot -> refs[slot.index()]++);

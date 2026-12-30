@@ -42,7 +42,7 @@ import java.util.TreeMap;
 /** Trusted compiler output. Truffle serializes instructions, ReLang serializes constants and resume layouts. */
 record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract entry, Map<String, String> sources,
                   ReLangType resultType, NumericRequirements requirements) {
-    private static final String VERSION = "ReLang-step/10/truffle-25.6.5.1";
+    private static final String VERSION = "ReLang-step/11/truffle-25.6.5.1";
 
     record BindingType(ReLangType type, Map<String, UserTypeInfo> declarations) {}
 
@@ -92,7 +92,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
         for (var record : records.values()) {
             out.writeUTF(record.name());
             out.writeUTF(record.kind().name());
-            out.writeUTF(""); // Reserved declaration slot in ReLang-step/10.
+            out.writeUTF(""); // Reserved declaration slot in ReLang-step/11.
             // Only the decoder operand constructs records. Saved declarations stay sorted.
             var fields = decoder ? record.fields() : new TreeMap<>(record.fields());
             out.writeInt(fields.size());
@@ -183,7 +183,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                 out.writeInt(entry.getKey());
                 out.writeUTF(point.function());
                 out.writeUTF(point.callee() == null ? "" : point.callee());
-                out.writeBoolean(false); // Reserved manual-stop bit in ReLang-step/10.
+                out.writeBoolean(false); // Reserved manual-stop bit in ReLang-step/11.
                 writeLocation(out, point.site().location());
                 out.writeInt(point.site().saved().size());
                 for (var slot : point.site().saved()) {
@@ -309,10 +309,6 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                 out.writeUTF(op.kind().name());
                 out.writeBoolean(op.location() != null);
                 if (op.location() != null) writeLocation(out, op.location());
-                if (op.kind() == BinaryKind.AND || op.kind() == BinaryKind.OR) {
-                    out.writeBoolean(op.flattenLeft());
-                    out.writeBoolean(op.flattenRight());
-                }
             }
             case SourceSection section -> { out.writeByte(5); writeLocation(out, section); }
             case RecordShape shape -> {
@@ -337,9 +333,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             case 4 -> {
                 var kind = BinaryKind.valueOf(in.readUTF());
                 var location = in.readBoolean() ? readLocation(in, files) : null;
-                yield kind == BinaryKind.AND || kind == BinaryKind.OR
-                        ? new BinaryOperator(kind, location, in.readBoolean(), in.readBoolean())
-                        : new BinaryOperator(kind, location);
+                yield new BinaryOperator(kind, location);
             }
             case 5 -> readLocation(in, files);
             case 6 -> {

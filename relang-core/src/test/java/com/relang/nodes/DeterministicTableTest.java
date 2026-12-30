@@ -12,23 +12,16 @@ class DeterministicTableTest {
         return (String) ((ReLangRecord) failure.member("meta")).getField("id");
     }
 
-    private static ReLangFailure unwrap(AwaitableTable table) {
-        return table.failure("ValueFailed", Map.of("operation", "unwrap"));
-    }
-
     @Test
-    void failureOrdinalsReplayWithinARevisionAndNeverDisplaceHandles() throws Exception {
+    void failureIdentityAndDecisiveCauseSurviveRecovery() throws Exception {
         var table = new AwaitableTable();
         table.beginManaged("job", 0);
-        var first = unwrap(table);
-        var second = unwrap(table);
-        assertNotEquals(identity(first), identity(second));
         var request = table.request("charge", 7L, 2, new ReLangDuration(10));
         assertEquals(AwaitableTable.stepOperationId("job", 0), request.getId());
         var receive = table.receive("Paid");
-        var join = table.combine(true, request, receive);
+        var join = table.combine(true, receive, request);
         var state = new ResumableState();
-        state.pushFrame(new FrameState(Map.of("first", first, "second", second), List.of(1)));
+        state.pushFrame(new FrameState(Map.of("request", request, "join", join), List.of(1)));
         state.setAwaitedHandleId(join.getId());
         state.capture("source", "bindings", null, table, null);
         var input = state.toProtoBytes();
@@ -41,14 +34,24 @@ class DeterministicTableTest {
             next.beginManaged("job", 10);
             assertEquals(0, next.createdAt());
             assertEquals(10, next.now());
-            assertNotEquals(identity(first), identity(unwrap(next)));
             assertTrue(next.fireDue());
             assertFalse(next.fireDue());
             assertEquals("ActionTimedOut", ((ReLangFailure) next.get(request.getId()).getResult()).getMessage());
-            assertEquals("AndFailed", ((ReLangFailure) next.get(join.getId()).getResult()).getMessage());
+            var aggregate = (ReLangFailure) next.get(join.getId()).getResult();
+            assertEquals("AndFailed", aggregate.getMessage());
+            assertEquals(next.get(request.getId()).getResult(), aggregate.member("cause"));
+            assertNotEquals(identity(aggregate), identity((ReLangFailure) aggregate.member("cause")));
             assertEquals("ActionCanceled", ((ReLangFailure) next.get(receive.getId()).getResult()).getMessage());
             for (var handle : next.getAll().values()) assertEquals(10, handle.resolvedAt());
             restored.advanceRevision(false);
+            assertEquals(request.getId(), next.get(join.getId()).operation().winner());
+            assertEquals("", ExecutionDescription.from(restored, "code").decisions().getFirst().winner());
+            assertEquals(next.get(request.getId()).resolutionOrder(), next.get(receive.getId()).resolutionOrder());
+            assertRejectedCause(restored, join.getId(), (ReLangFailure) next.get(receive.getId()).getResult());
+            for (var copy : List.of(restored.checkpointView(), ResumableState.fromJson(restored.toJson()),
+                    ResumableState.fromProtoBytes(restored.toProtoBytes()))) {
+                assertEquals(aggregate, copy.getAwaitableTable().get(join.getId()).getResult());
+            }
         }
         assertArrayEquals(input, state.toProtoBytes());
         assertEquals(fromJson.toProto(), fromProto.toProto());
@@ -56,16 +59,62 @@ class DeterministicTableTest {
     }
 
     @Test
-    void sameTimestampOnDifferentEventsDoesNotRecycleGuestFailures() {
+    void twoTimeoutsAtTheSameTimeRetainDistinctReplayableIdentities() {
         var table = new AwaitableTable();
-        table.beginManaged("job", 77, 2);
-        var failure = unwrap(table);
         var replay = new AwaitableTable();
-        replay.beginManaged("job", 77, 2);
-        assertEquals(failure, unwrap(replay));
-        replay.beginManaged("job", 77, 3);
-        assertNotEquals(identity(failure), identity(unwrap(replay)));
+        for (var run : List.of(table, replay)) {
+            run.beginManaged("job", 77, 2);
+            var first = run.request("echo", 1L, 1, new ReLangDuration(10));
+            var second = run.request("echo", 1L, 1, new ReLangDuration(10));
+            run.beginManaged("job", 87, 3);
+            assertTrue(run.fireDue());
+            assertTrue(run.fireDue());
+            assertNotEquals(identity((ReLangFailure) first.getResult()), identity((ReLangFailure) second.getResult()));
+        }
+        table.getAll().forEach((id, h) -> assertEquals(h.getResult(), replay.get(id).getResult()));
         assertThrows(IllegalArgumentException.class, () -> replay.beginManaged("other", 77, 4));
+    }
+
+    @Test
+    void joinsChooseEarliestRecordedFailureAndRejectSubstitution() {
+        var table = new AwaitableTable();
+        table.beginManaged("job", 1);
+        var left = table.request("a", 1L, 1, new ReLangDuration(10));
+        var right = table.request("b", 1L, 1, new ReLangDuration(10));
+        var failed = ReLangFailure.host("job", right.getId(), 1, "b", "declined");
+        var race = table.combine(false, left, right);
+        var premature = ReLangFailure.create("OrFailed", "job", race.getId(), 1,
+                Map.of("causes", new ReLangList(List.of(failed, failed))));
+        assertThrows(IllegalArgumentException.class, () -> race.fail(premature));
+        assertTrue(race.isPending());
+        assertThrows(IllegalArgumentException.class, () -> left.fail(failed));
+        assertThrows(IllegalArgumentException.class, () -> right.fail(
+                ReLangFailure.host("other", right.getId(), 1, "b", "declined")));
+        assertThrows(IllegalArgumentException.class, () -> right.fail(
+                ReLangFailure.host("job", right.getId(), 1, "a", "declined")));
+        right.fail(failed);
+        left.fail(ReLangFailure.host("job", left.getId(), 1, "a", "unavailable"));
+        var join = table.combine(true, left, right);
+        assertEquals(failed, ((ReLangFailure) join.getResult()).member("cause"));
+        var state = new ResumableState();
+        state.pushFrame(new FrameState(Map.of(), List.of(1)));
+        state.setAwaitedHandleId(join.getId());
+        state.capture("source", "bindings", null, table, null);
+        assertRejectedCause(state, join.getId(), (ReLangFailure) left.getResult());
+    }
+
+    private static void assertRejectedCause(ResumableState state, String join, ReLangFailure substitute) {
+        var original = state.toProto();
+        var wrong = ReLangFailure.create("AndFailed", "job", join, original.getAwaitablesOrThrow(join).getResolvedAt(), Map.of("cause", substitute));
+        var entry = original.getAwaitablesOrThrow(join).toBuilder().setResult(StateValueCodec.toProto(wrong));
+        for (boolean changeDecision : List.of(false, true)) {
+            if (changeDecision) entry.getOperationBuilder().setWinner(substitute.sourceId());
+            var edited = original.toBuilder().putAwaitables(join, entry.build()).clearChecksum();
+            var invalid = edited.setChecksum(SnapshotCodec.checksum(edited.build())).build();
+            var error = assertThrows(SnapshotException.class, () -> ResumableState.fromProto(invalid));
+            assertTrue(error.getMessage().contains("Invalid aggregate failure"));
+        }
+        assertEquals(original, ResumableState.fromProto(original).toProto());
     }
 
     @Test

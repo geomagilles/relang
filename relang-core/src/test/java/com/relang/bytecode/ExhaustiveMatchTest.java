@@ -108,14 +108,19 @@ class ExhaustiveMatchTest {
 
     @Test
     void distinguishesAbsenceFromAnExistingFailureAndAnInteger() throws IOException {
-        assertEquals(ReLangProduct.fold(List.of(0L, 3L, -1L, true)), result("""
+        var program = StepProgram.load(StepProgram.compile("""
                 fn classify(x: !Int?): Int = match x {
                     is None -> 0,
                     n: Int -> n,
                     err: Failure -> if err is Failure { -1 } else { -2 }
                 };
-                (classify(none) & classify(3) & classify(Failure("failed")) & none is None)
+                (classify(none) & classify(3) & classify(await dispatch("load", 1)) & none is None)
                 """));
+        var start = program.step(START);
+        var id = start.getCommands(0).getOperationId();
+        var failure = com.relang.nodes.ReLangFailure.dispatch("match", id, 1, "load", "offline");
+        var done = program.step(StepProtocol.request(start.getState(), new Completion(id, StateValueCodec.toProto(failure)), 1));
+        assertEquals(ReLangProduct.fold(List.of(0L, 3L, -1L, true)), StateValueCodec.fromProto(done.getState().getResult(), null));
     }
 
     @Test

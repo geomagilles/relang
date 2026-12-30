@@ -1,5 +1,7 @@
 package com.relang.module;
 
+import com.relang.nodes.ReLangFailure;
+import com.relang.nodes.ReLangList;
 import com.relang.nodes.ReLangNone;
 import com.relang.nodes.ValueTypeCheck;
 import com.relang.parser.ModuleLinker;
@@ -65,6 +67,9 @@ public record EntryContract(String module, String selector, String function, Lis
             values.add(omitted ? ReLangNone.SINGLETON : supplied.get(i));
         }
         values.addAll(flags);
-        return List.copyOf(values);
+        var bound = List.copyOf(values);
+        // Validate shared identities across all arguments as one transfer.
+        ReLangFailure.requireExternal(new ReLangList(bound));
+        return bound;
     }
 }
