@@ -269,6 +269,15 @@ class ModuleLinkerTest {
     }
 
     @Test
+    void aUnionArmCoversAnInaccessibleAlternative() {
+        var lib = "type S = A | B type A {} private type B {}";
+        var prefix = "import S, A from lib\nfn f(x: S) = match x { is A -> 1 ";
+        var error = rejects(Map.of("main", prefix + "}", "lib", lib));
+        assertTrue(error.getMessage().contains("Missing: lib.B"), error.getMessage());
+        ModuleLinker.link("main", Map.of("main", prefix + "is S -> 2 }", "lib", lib), List.of());
+    }
+
+    @Test
     void directImportsRespectPrivateRecords() {
         var lib = "private type A {} type S = A | Int fn local(): S = A()";
         ModuleLinker.link("main", Map.of("main", "import S, local from lib\nfn f(): S = local()", "lib", lib), List.of());

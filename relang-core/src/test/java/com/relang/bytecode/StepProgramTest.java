@@ -1223,6 +1223,23 @@ class StepProgramTest {
     }
 
     @Test
+    void validatesAnAnnotatedRecordBeforeExtractingFieldsOnResume() throws IOException {
+        var bytes = StepProgram.compile("""
+                type Point { x: Int }
+                type Other { x: Int }
+                let { x }: Point = await dispatch("read", 1);
+                x
+                """);
+        var first = StepProgram.load(bytes).step(START);
+        var id = first.getCommands(0).getOperationId();
+        var state = StepState.parseFrom(first.getState().toByteArray());
+        var other = StateValueCodec.toProto(new ReLangRecord("Other", Map.of("x", 42L)));
+        assertRejected(PROGRAM_FAILED, StepProgram.load(bytes), reply(state, id, other));
+        var point = StateValueCodec.toProto(new ReLangRecord("Point", Map.of("x", 42L)));
+        assertEquals(number(42), StepProgram.load(bytes).step(reply(state, id, point)).getState().getResult());
+    }
+
+    @Test
     void checksValueFromATypedHandleAfterRestoringItsEarlyReply() throws IOException {
         var bytes = StepProgram.compile(TYPED_HANDLE + "await dispatch(\"gate\", 2); h.value();");
         var program = StepProgram.load(bytes);

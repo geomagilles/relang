@@ -75,9 +75,9 @@ dollar signs literal.
 | `type Name` | type name → `entity.name.type.relang` |
 | `type Decision = Approved \| Declined` | `type` → `keyword.declaration.type.relang`, `Decision` → `entity.name.type.relang` |
 
-In the [closed family example](test/variants.re), each member has its own
+In the [union example](test/variants.re), each record has its own
 `type` declaration. `Approved()` uses the ordinary call scope. The language
-server checks the membership and visibility of each variant.
+server resolves each name independently and checks the union alternatives.
 
 ### Identifiers
 
