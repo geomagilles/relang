@@ -204,9 +204,9 @@ public class NativeInterpreterTest {
                 signal Answer { value: Int }
                 fn twice(x: Int): Int { return x * 2; }
                 fn work(n: Int): Int | Failure {
-                    return twice(n + (await receive<Answer>())!.value) + (await receive<Answer>())!.value;
+                    return twice(n + (await receive<Answer>() catch return).value) + (await receive<Answer>() catch return).value;
                 }
-                fn outer(n: Int): Int | Failure { return work(n)! + 1; }
+                fn outer(n: Int): Int | Failure { return (work(n) catch return) + 1; }
                 outer(10);
                 """);
         var file = tempDir.resolve("state.pb");
@@ -239,8 +239,8 @@ public class NativeInterpreterTest {
                 fn approve(n: Int): Int | Failure {
                     let t = timer(at: now());
                     let approval = receive<Approval>();
-                    let answer = (await approval)!;
-                    let fired = (await t)!;
+                    let answer = await approval catch return;
+                    let fired = await t catch return;
                     return n + answer.amount;
                 }
                 approve(40);

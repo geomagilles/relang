@@ -277,6 +277,17 @@ public record CheckReference(Path store, String library) {
                 throw new AssertionError("Sent after failed closure");
             }), failed);
         }
+        var unwrapCode = "let saved: !(Int?) = none; await dispatch(\"echo\", 2); saved! catch 0";
+        pending(start("unwrap", unwrapCode), List.of(2L));
+        var absent = next("unwrap");
+        var panicSite = absent.getState().getPanic();
+        check(panicSite.getCode().equals("ABSENT_OPTIONAL") && absent.getCommandsCount() == 0, absent);
+        check(panicSite.getStartUtf16() == unwrapCode.lastIndexOf('!')
+                && panicSite.getEndUtf16() == unwrapCode.lastIndexOf('!') + 1, panicSite);
+        check(cli("unwrap", "status").equals(absent), absent);
+        start("kept-failure", "let value: !(Int?) = await dispatch(\"fail\", \"offline\"); value! catch 42");
+        var kept = next("kept-failure");
+        check(kept.getState().getResult().getLongValue() == 42 && kept.getCommandsCount() == 0, kept);
         start("sequence", "let x = await dispatch(\"echo\", 2); await dispatch(\"echo\", x + 3);");
         pending(next("sequence"), List.of(5L));
         check(next("sequence").getState().getResult().getLongValue() == 5, "sequence");

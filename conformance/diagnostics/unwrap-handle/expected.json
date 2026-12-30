@@ -1,0 +1,6 @@
+{
+  "diagnostic": "RL2006",
+  "at": "2:11",
+  "width": 1,
+  "help": "The `!` binds to the handle before `await`. Use `await task catch return` to propagate failure or `(await task catch return)!` to unwrap an optional reply."
+}

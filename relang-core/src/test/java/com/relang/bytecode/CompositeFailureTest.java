@@ -26,7 +26,7 @@ class CompositeFailureTest {
                 fn g(x: Int | ActionFailed, c: Bool) {
                     let r = await request("a", 1, 1, 5ms);
                     let y = if c { x } else { r };
-                    y!;
+                    y catch return;
                     1
                 }
                 """ + (inspect

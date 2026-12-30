@@ -198,7 +198,7 @@ exports.run = async () => {
     await expectDiagnostics(/^RL2006$/, new vscode.Range(0, prefix.length + 2, 0, prefix.length + 7));
     await checkScopes('fallible.re', {
         'keyword.control': ['catch', 'await', 'catch', 'catch', 'return', 'catch'],
-        'keyword.operator.propagate': ['!', '!', '!', '!'],
+        'keyword.operator.bang': ['!', '!', '!', '!'],
     });
     for (const [name, type] of Object.entries({total: 'Int', first: 'Timestamp'})) {
         const text = await executionHover(doc.getText().indexOf(name));
@@ -331,6 +331,23 @@ exports.run = async () => {
     });
     for (const [name, expected] of [['score', 'let score: Float?'], ['total', 'let total: Int']]) {
         const text = await executionHover(optionalSource.indexOf(name));
+        assert.ok(text.some(value => value.includes(expected)), JSON.stringify(text));
+    }
+    const unwrap = syntaxFixture('unwrap.re');
+    await replace(unwrap.slice(0, unwrap.indexOf('.count') + 1));
+    await expectDiagnostics(/^RL1/);
+    const invalidUnwrap = unwrap.replace('!Int?', '!Int');
+    await replace(invalidUnwrap);
+    const bang = invalidUnwrap.lastIndexOf('!');
+    const misplaced = await expectDiagnostics(/^RL2006$/, new vscode.Range(0, bang, 0, bang + 1));
+    assert.match(misplaced.message, /catch return/);
+    assert.ok(!(await actionsAt(misplaced)).some(action => action.edit || action.isPreferred));
+    await checkScopes('unwrap.re', {
+        'keyword.operator.bang': ['!', '!', '!', '!'],
+        'keyword.operator.optional': ['?', '?', '?'],
+    });
+    for (const [name, expected] of [['total', 'let total: Int'], ['outcome', 'let outcome: Failure | Int']]) {
+        const text = await executionHover(unwrap.indexOf(name));
         assert.ok(text.some(value => value.includes(expected)), JSON.stringify(text));
     }
     const equality = syntaxFixture('equality.re');

@@ -193,6 +193,32 @@ class GoldenRecoveryTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"json,true", "protobuf,true", "json,false", "protobuf,false"})
+    void unwrapPreservesSuccessOrFailureAcrossAnotherWait(String format, boolean failed) throws Exception {
+        Files.writeString(temp.resolve("worker.re"), """
+                let reply: !(Int?) = await request("echo", 2, 1, 1h);
+                let preserved = reply!;
+                let base: Int = await request("echo", 40, 1, 1h) catch return;
+                base + (preserved catch 3)
+                """);
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var first = store.read();
+        var primary = first.state().getAwaitedHandleId();
+        run(EchoProcess.class, temp, format, failed ? "fail:" + primary : primary, 0);
+        var saved = store.read().state();
+        var gate = saved.getAwaitedHandleId();
+        assertNotEquals(primary, gate);
+        Object expected = failed ? ReLangFailure.host(first.revision().executionId(), primary, 0, "echo", "offline") : 2L;
+        assertEquals(expected, saved.peekFrame().getLocals().get("preserved"));
+        run(EchoProcess.class, temp, format, gate, 0);
+        assertEquals(failed ? 43L : 42L, store.read().state().terminalResult());
+        for (var trace : List.of("sends", "effects", "acks")) {
+            assertEquals(List.of(primary, gate), Files.readAllLines(temp.resolve(trace)));
+        }
+    }
+
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void restoresTheSameFailureInEachSuspendedHandler(String format) throws Exception {
         Files.writeString(temp.resolve("worker.re"), """

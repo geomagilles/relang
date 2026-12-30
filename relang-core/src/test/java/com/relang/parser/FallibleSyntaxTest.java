@@ -99,8 +99,8 @@ class FallibleSyntaxTest {
         assertInstanceOf(ExprOrContext.class, assertInstanceOf(ExprAwaitContext.class, first.left).expr());
         assertInstanceOf(ExprAwaitContext.class, first.right);
         assertInstanceOf(ExprCoalesceContext.class, outer.right);
-        assertInstanceOf(ExprPropagateContext.class, assertInstanceOf(ExprAwaitContext.class, expression("await h!")).expr());
-        assertInstanceOf(ExprPropagateContext.class, expression("(await h)!"));
+        assertInstanceOf(ExprUnwrapContext.class, assertInstanceOf(ExprAwaitContext.class, expression("await h!")).expr());
+        assertInstanceOf(ExprUnwrapContext.class, expression("(await h)!"));
         assertInstanceOf(ExprBinaryContext.class, expression("x + (await h)"));
         assertInstanceOf(ExprOrContext.class, expression("(await a) or (await b)"));
     }

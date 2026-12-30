@@ -94,7 +94,7 @@ class ListAccessTest {
     @ParameterizedTest
     @ValueSource(strings = {"[1][2]", "xs![2]"})
     void rejectsATypeBracketAsTheSiteOfABoundsPanic(String access) throws IOException {
-        var source = "let xs: ![Int] = [1]; " + access;
+        var source = "let xs: [Int]? = [1]; " + access;
         var program = StepProgram.load(StepProgram.compile(source));
         var state = program.step(StepRequest.newBuilder().setStart("list").build()).getState();
         assertBoundsSite(program, state, source);

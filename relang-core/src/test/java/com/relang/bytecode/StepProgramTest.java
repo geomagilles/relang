@@ -120,11 +120,17 @@ class StepProgramTest {
     }
 
     @Test
+    void lowersUnreachableOuterCatchReturn() throws IOException {
+        var nested = program("fn only(x: Failure): Failure = (x catch return) catch return; 42");
+        assertEquals(number(42), nested.step(START).getState().getResult());
+    }
+
+    @Test
     void syntheticScriptSlotDoesNotWidenTheResultToUnitOrFailure() throws IOException {
         var integer = program("42");
         var done = integer.step(START).getState();
         var unit = LocalValue.newBuilder().setUnitValue(true).build();
-        var fallible = program("(await dispatch(\"read\", 1))!; 42");
+        var fallible = program("await dispatch(\"read\", 1) catch return; 42");
         var first = fallible.step(START);
         var failure = failure(first, 0);
         for (var value : List.of(unit, failure)) {
@@ -1556,20 +1562,54 @@ class StepProgramTest {
     }
 
     @Test
-    void checksDynamicFailurePropagatedFromAFunction() throws IOException {
-        var source = "fn read(): %s { (await dispatch(\"echo\", 7))!; 42; } read();";
-        var required = program(source.formatted("Int"));
-        var first = required.step(START);
-        var id = first.getCommands(0).getOperationId();
-        var failure = failure(first, 0);
-        var error = assertRejected(PROGRAM_FAILED, required, reply(first.getState(), id, failure));
-        assertTrue(error.getMessage().contains("Int, got Failure"), error::getMessage);
-        assertEquals(number(42), required.step(reply(first.getState(), id, number(7))).getState().getResult());
-
+    void onlyFallibleFunctionsCanPropagateADynamicFailure() throws IOException {
+        var source = "fn read(): %s { await dispatch(\"echo\", 7) catch return; 42; } read();";
+        assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile(source.formatted("Int")));
         var fallible = program(source.formatted("Int | Failure"));
         var initial = fallible.step(START);
-        var allowed = fallible.step(reply(initial.getState(), initial.getCommands(0).getOperationId(), failure));
+        var failure = failure(initial, 0);
+        var id = initial.getCommands(0).getOperationId();
+        var allowed = fallible.step(reply(initial.getState(), id, failure));
         assertEquals(failure, allowed.getState().getResult());
+        assertEquals(number(42), fallible.step(reply(initial.getState(), id, number(7))).getState().getResult());
+    }
+
+    @Test
+    void propagatedReplyCannotWidenTheResultToItsSuccessType() throws IOException {
+        var program = program("""
+                let reply: !String = await dispatch("lookup", 1)
+                reply catch return
+                42
+                """);
+        var first = program.step(START);
+        var text = StateValueCodec.toProto("found");
+        var done = program.step(reply(first.getState(), first.getCommands(0).getOperationId(), text)).getState();
+        assertEquals(number(42), done.getResult());
+        var forged = done.toBuilder().setResult(text).build();
+        assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(forged)).kind());
+    }
+
+    @Test
+    void unwrapRetainsFailureAsDataAcrossAnotherSuspension() throws IOException {
+        var bytes = StepProgram.compile("""
+                let outcome: Int? | Failure = await dispatch("read", 1)
+                let present = outcome!
+                await dispatch("later", 2)
+                present
+                """);
+        var first = StepProgram.load(bytes).step(START);
+        var original = failure(first, 0);
+        var pending = StepProgram.load(bytes).step(reply(first.getState(), first.getCommands(0).getOperationId(), original));
+        assertEquals(1, pending.getCommandsCount());
+        assertEquals("later", pending.getCommands(0).getAction());
+        var saved = StepState.parseFrom(pending.getState().toByteArray());
+        var done = StepProgram.load(bytes).step(reply(saved, pending.getCommands(0).getOperationId(), number(2)));
+        assertEquals(original, done.getState().getResult());
+        var absent = LocalValue.newBuilder().setNoneValue(true).build();
+        var panic = StepProgram.load(bytes).step(reply(first.getState(), first.getCommands(0).getOperationId(), absent));
+        assertEquals("ABSENT_OPTIONAL", panic.getState().getPanic().getCode());
+        assertEquals(0, panic.getCommandsCount());
+        StepProgram.load(bytes).validate(StepState.parseFrom(panic.getState().toByteArray()));
     }
 
     @ParameterizedTest

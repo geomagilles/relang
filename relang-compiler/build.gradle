@@ -79,7 +79,7 @@ tasks.register('compiledProgramTest', Test) {
     def variants = rootProject.file('conformance/durability/sealed-variants')
     inputs.dir(variants)
     systemProperty 'relang.sealed-variants', variants
-    ['typed-match', 'product-pattern', 'optional-navigation', 'list-access', 'map-access', 'equality', 'record-decoding', 'transfer-boundary', 'bound-handler'].each { name ->
+    ['typed-match', 'product-pattern', 'optional-navigation', 'list-access', 'map-access', 'equality', 'record-decoding', 'transfer-boundary', 'bound-handler', 'optional-unwrap'].each { name ->
         def fixture = rootProject.file("conformance/durability/$name")
         inputs.dir(fixture)
         systemProperty "relang.$name", fixture

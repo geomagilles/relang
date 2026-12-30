@@ -307,6 +307,7 @@ class ReLangLspSessionTest {
             var handlerHover = hover(binding).getAsJsonObject();
             assertEquals(range(0, binding, 7), handlerHover.get("range"));
             assertEquals("catch problem: Failure", handlerHover.getAsJsonObject("contents").get("value").getAsString());
+            checkUnwrap();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -315,6 +316,28 @@ class ReLangLspSessionTest {
             assertTrue(receive().get("result").isJsonNull());
             send("exit", null, Map.of());
             server.get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private void checkUnwrap() throws Exception {
+        var source = Files.readString(Path.of("../relang-textmate/test/unwrap.re")).strip();
+        change(119, source.substring(0, source.indexOf(".count") + 1));
+        assertTrue(diagnostics(119).getFirst().get("code").getAsString().startsWith("RL1"));
+        var invalid = source.replace("!Int?", "!Int");
+        change(120, invalid);
+        var error = diagnostics(120).getFirst();
+        assertEquals("RL2006", error.get("code").getAsString());
+        assertEquals(range(0, invalid.lastIndexOf('!'), 1), error.get("range"));
+        assertTrue(error.get("message").getAsString().contains("catch return"));
+        assertTrue(actions(error).isEmpty());
+        change(121, source);
+        assertTrue(diagnostics(121).isEmpty());
+        for (var entry : Map.of("total", "Int", "outcome", "Failure | Int").entrySet()) {
+            int column = source.indexOf(entry.getKey());
+            var result = hover(column).getAsJsonObject();
+            assertEquals(range(0, column, entry.getKey().length()), result.get("range"));
+            assertEquals("let " + entry.getKey() + ": " + entry.getValue(),
+                    result.getAsJsonObject("contents").get("value").getAsString());
         }
     }
 

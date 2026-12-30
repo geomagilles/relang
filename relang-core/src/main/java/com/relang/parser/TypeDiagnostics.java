@@ -25,6 +25,18 @@ final class TypeDiagnostics {
                 "Inspect a failure from an operation or return a business outcome as data.");
     }
 
+    static Spec invalidUnwrap(ReLangType operand, boolean fallible) {
+        var help = switch (operand) {
+            case ReLangType.AwaitableType ignored -> "The `!` binds to the handle before `await`. "
+                    + "Use `await task catch return` to propagate failure or `(await task catch return)!` to unwrap an optional reply.";
+            default -> fallible
+                    ? "Use `result catch return` to propagate failure or `result catch fallback` to recover locally."
+                    : "Remove `!` or apply it to an optional value.";
+        };
+        return new Spec(DiagnosticCodes.TYPE_INVALID_OPERATOR,
+                "Postfix `!` requires an optional value, found " + operand.displayName(), help);
+    }
+
     static Spec unwrapNone() {
         return new Spec(DiagnosticCodes.TYPE_INVALID_OPERATOR, "Cannot unwrap a None-only operand",
                 "Use an optional value with a present alternative or supply a fallback with `??`.");

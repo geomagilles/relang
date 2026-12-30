@@ -233,29 +233,13 @@ final class BytecodeCompiler {
                 b.endReceive();
                 b.endStoreLocal();
             }
-            case Propagate propagate -> {
-                b.beginStoreLocal(local(propagate.target()));
+            case Unwrap unwrap -> {
+                b.beginStoreLocal(local(unwrap.target()));
                 b.beginUnwrap();
-                b.emitLoadConstant(propagate.location());
-                load(propagate.value());
-                b.emitLoadConstant(propagate.preserveNone());
+                b.emitLoadConstant(unwrap.location());
+                load(unwrap.value());
                 b.endUnwrap();
                 b.endStoreLocal();
-                b.beginIfThen();
-                b.beginIsFailure();
-                load(propagate.target());
-                b.endIsFailure();
-                b.beginReturn();
-                if (propagate.returnCheck() == null) {
-                    load(propagate.target());
-                } else {
-                    b.beginBinary(new BinaryOperator(BinaryKind.CHECK_BINDING, propagate.location()));
-                    load(propagate.target());
-                    b.emitLoadConstant(propagate.returnCheck());
-                    b.endBinary();
-                }
-                b.endReturn();
-                b.endIfThen();
             }
             case Await(var target, var handle, var site, var location) -> {
                 b.beginStoreLocal(local(target));

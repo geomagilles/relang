@@ -62,7 +62,9 @@ timer fires. The second wait sees the saved result immediately.
 <code-block lang="text" src="../examples/operators/await-field.re"/>
 
 Write `await h catch return` to propagate a failed wait. In `await h!`, the
-postfix operator applies to the handle expression before the wait.
+postfix operator requires an optional handle and unwraps it before the wait.
+To require a present reply instead, [group the wait](reference-awaitables.md#grouping-a-wait)
+as `(await h catch return)!`.
 Likewise, `await a or b catch 0` means `(await (a or b)) catch 0`.
 The two handles [coordinate](reference-coordination.md) before the wait.
 

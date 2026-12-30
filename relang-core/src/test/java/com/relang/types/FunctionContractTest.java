@@ -95,11 +95,11 @@ class FunctionContractTest {
     void onlyEvaluatedBooleanOperandsContributeFailureExits() {
         var seed = "fn seed(): Bool | Failure = true; ";
         for (var operand : List.of("(false) and", "true or")) {
-            assertDoesNotThrow(() -> check(seed + "fn f() { " + operand + " seed()!; 1 } fn g(): Int = f()"));
+            assertDoesNotThrow(() -> check(seed + "fn f() { " + operand + " (seed() catch return); 1 } fn g(): Int = f()"));
             assertEquals("RL2002", rejection("fn f() { " + operand + " missing; 1 }").getFirst().code());
         }
         for (var operand : List.of("true and", "false or")) {
-            assertEquals("RL2001", rejection(seed + "fn f() { " + operand + " seed()!; 1 } fn g(): Int = f()")
+            assertEquals("RL2001", rejection(seed + "fn f() { " + operand + " (seed() catch return); 1 } fn g(): Int = f()")
                     .getFirst().code());
         }
     }
@@ -108,12 +108,12 @@ class FunctionContractTest {
     void onlyReachableWhileBodiesContributeExits() {
         var seed = SEED + "; ";
         var caller = " fn g(): Int = f()";
-        assertDoesNotThrow(() -> check(seed + "fn f() { while false { seed()! }; 1 }" + caller));
+        assertDoesNotThrow(() -> check(seed + "fn f() { while false { (seed() catch return) }; 1 }" + caller));
         assertDoesNotThrow(() -> check("fn f() { while (false) { return none }; 1 }" + caller));
         assertDoesNotThrow(() -> check(
                 "fn f() { while (if true { return 1 } else { false }) { return none }; \"x\" }" + caller));
         assertEquals("RL2002", rejection("fn f() { while false { missing }; 1 }").getFirst().code());
-        assertEquals("RL2001", rejection(seed + "fn f(b: Bool) { while b { seed()! }; 1 } fn g(): Int = f(true)")
+        assertEquals("RL2001", rejection(seed + "fn f(b: Bool) { while b { (seed() catch return) }; 1 } fn g(): Int = f(true)")
                 .getFirst().code());
     }
 
@@ -123,9 +123,9 @@ class FunctionContractTest {
         var caller = " 1 } fn g(): Int = f()";
         for (var method : List.of("any", "all", "find")) {
             var skipped = seed + "fn f() { [(if true { return 1 } else { 0 })]." + method;
-            assertDoesNotThrow(() -> check(skipped + " { seed()! == 1 };" + caller));
+            assertDoesNotThrow(() -> check(skipped + " { (seed() catch return) == 1 };" + caller));
             assertEquals("RL2002", rejection(skipped + " { missing };" + caller).getFirst().code());
-            assertEquals("RL2001", rejection(seed + "fn f() { [1]." + method + " { seed()! == it };" + caller)
+            assertEquals("RL2001", rejection(seed + "fn f() { [1]." + method + " { (seed() catch return) == it };" + caller)
                     .getFirst().code());
         }
     }
@@ -146,7 +146,7 @@ class FunctionContractTest {
 
     @Test
     void aReturningDefaultSkipsLaterDefaultsOnlyWhenOmitted() throws Exception {
-        var foo = "fn foo(a: Int = if true { return 1 } else { 2 }, b: Int = seed()!) = a\n";
+        var foo = "fn foo(a: Int = if true { return 1 } else { 2 }, b: Int = (seed() catch return)) = a\n";
         var seed = SEED + "\n";
         var caller = "fn g(): Int = foo()\n";
         for (var source : List.of(seed + foo + caller, caller + foo + seed)) {
@@ -165,13 +165,13 @@ class FunctionContractTest {
         var terminal = "(if true { return 1 } else { 0 })";
         var caller = " } fn g(): Int = f()";
         for (var op : List.of("..", "..=")) {
-            for (var bounds : List.of(terminal + op + "5", "0" + op + terminal, terminal + op + "seed()!")) {
-                assertDoesNotThrow(() -> check(prefix + bounds + " { seed()! }; 1" + caller));
+            for (var bounds : List.of(terminal + op + "5", "0" + op + terminal, terminal + op + "(seed() catch return)")) {
+                assertDoesNotThrow(() -> check(prefix + bounds + " { (seed() catch return) }; 1" + caller));
             }
-            assertDoesNotThrow(() -> check(prefix + terminal + op + "seed()! { i }" + caller));
+            assertDoesNotThrow(() -> check(prefix + terminal + op + "(seed() catch return) { i }" + caller));
             assertEquals("RL2002", rejection(prefix + terminal + op + "missing { i }" + caller).getFirst().code());
             assertEquals("RL2002", rejection(prefix + terminal + op + "5 { missing }" + caller).getFirst().code());
-            assertEquals("RL2001", rejection(prefix + "0" + op + "5 { seed()! }; 1" + caller).getFirst().code());
+            assertEquals("RL2001", rejection(prefix + "0" + op + "5 { (seed() catch return) }; 1" + caller).getFirst().code());
         }
     }
 
@@ -388,11 +388,11 @@ class FunctionContractTest {
     @Test
     void defaultFailureContributesToInferenceAndOnlyRunsWhenOmitted() throws Exception {
         var seed = SEED + "\n";
-        var source = seed + "fn foo(a: Int = seed()!) = a\n";
+        var source = seed + "fn foo(a: Int = (seed() catch return)) = a\n";
         assertEquals("Failure | Int", check(source + "foo()").functions().get("foo").returnType().displayName());
         assertDoesNotThrow(() -> check(source + "fn supplied(): Int = foo(a: 7)\nsupplied()"));
         assertEquals("RL2001", rejection(source + "fn omitted(): Int = foo()").getFirst().code());
-        assertEquals("RL2001", rejection(seed + "fn foo(a: Int = seed()!): Int = a").getFirst().code());
+        assertEquals("RL2001", rejection(seed + "fn foo(a: Int = (seed() catch return)): Int = a").getFirst().code());
         assertDoesNotThrow(() -> check("fn recursiveDefault(a: Int = recursiveDefault(1)) = a\nrecursiveDefault()"));
         try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
             assertPropagatedTimeout(source, "foo()");
@@ -403,7 +403,7 @@ class FunctionContractTest {
     @Test
     void partialOmissionContributesOnlyTheDefaultsActuallyUsed() throws Exception {
         var seed = SEED + "\n";
-        var foo = "fn foo(a: Int = seed()!, b: Int = 0) = a + b\n";
+        var foo = "fn foo(a: Int = (seed() catch return), b: Int = 0) = a + b\n";
         var caller = "fn bridge() = foo(a: 7)\nfn supplied(): Int = bridge()\n";
         for (var declarations : List.of(seed + foo + caller, caller + foo + seed)) {
             var supplied = check(declarations + "supplied()");
@@ -430,8 +430,8 @@ class FunctionContractTest {
     @Test
     void recursiveDefaultsPropagateKnownFailureAcrossDeclarationOrders() throws Exception {
         var seed = SEED + "\n";
-        var left = "fn left(flag: Bool, v: Int = if flag { right(false)! } else { seed()! }) = v\n";
-        var right = "fn right(flag: Bool, v: Int = if flag { left(false)! } else { 42 }) = v\n";
+        var left = "fn left(flag: Bool, v: Int = if flag { right(false) catch return } else { (seed() catch return) }) = v\n";
+        var right = "fn right(flag: Bool, v: Int = if flag { left(false) catch return } else { 42 }) = v\n";
         var helpers = """
                 fn startLeft() = left(true)
                 fn startRight() = right(true)
@@ -451,8 +451,8 @@ class FunctionContractTest {
 
     @Test
     void recursiveDefaultsWithoutFailureKeepTheirIntResult() {
-        var left = "fn left(flag: Bool, v: Int = if flag { right(false)! } else { 7 }) = v\n";
-        var right = "fn right(flag: Bool, v: Int = if flag { left(false)! } else { 42 }) = v\n";
+        var left = "fn left(flag: Bool, v: Int = if flag { right(false) } else { 7 }) = v\n";
+        var right = "fn right(flag: Bool, v: Int = if flag { left(false) } else { 42 }) = v\n";
         try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
             for (var pair : List.of(left + right, right + left)) {
                 var code = pair + "fn receiveRight(): Int = right(true)\nreceiveRight()";
@@ -466,7 +466,7 @@ class FunctionContractTest {
     void anIndirectDefaultDependencyDoesNotBlockBodyInference() {
         var caller = "fn a() = b(1)\n";
         try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
-            for (var defaultValue : List.of("a()", "a()!")) {
+            for (var defaultValue : List.of("a()", "[a()]?[0]!")) {
                 var callee = "fn b(x: Int = " + defaultValue + ") = x\n";
                 for (var declarations : List.of(caller + callee, callee + caller)) {
                     assertEquals(1, context.eval("relang", declarations + "a()").asInt());

@@ -1032,15 +1032,17 @@ class DurableWorkerTest {
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void rejectsLegacyFutureWrongBindingsAndDamagedStateBeforeDispatch(String format) throws Exception {
-        var host = worker(REQUEST, format);
+        var source = "let saved: !(Int?) = none; " + REQUEST + " saved!;";
+        var host = worker(source, format);
         var initial = host.run(null);
+        assertSame(ReLangNone.SINGLETON, initial.state().peekFrame().getLocals().get("saved"));
         var path = dir.resolve("state");
         var bytes = Files.readAllBytes(path);
         var calls = new AtomicInteger();
-        var other = new DurableWorker(new CheckpointStore(path, format), Source.create("relang", REQUEST));
+        var other = new DurableWorker(new CheckpointStore(path, format), Source.create("relang", source));
         var id = initial.state().getAwaitedHandleId();
         assertThrows(SnapshotException.class, () -> other.dispatch(id, req -> calls.incrementAndGet()));
-        assertThrows(StateCodeMismatchException.class, () -> worker(REQUEST + " ", format).load());
+        assertThrows(StateCodeMismatchException.class, () -> worker(source + " ", format).load());
         assertArrayEquals(bytes, Files.readAllBytes(path));
         var state = initial.state();
         var header = state.header();
@@ -1056,7 +1058,7 @@ class DurableWorkerTest {
                 changed.putAwaitables(id, handle);
             }
             changed.setChecksum(SnapshotCodec.checksum(changed.build()));
-            if (format.equals("protobuf")) Files.write(path, changed.build().toByteArray());
+            if (format.equals("protobuf")) Files.write(path, SnapshotCodec.canonical(changed.build()));
             else {
                 var root = JsonParser.parseString(state.toJson()).getAsJsonObject();
                 root.add("header", SnapshotCodec.header(incompatible));

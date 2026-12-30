@@ -45,10 +45,14 @@ the fallback. Group an await inside arithmetic as `x + (await h catch 0)`.
 Use `await h catch return` to return the same failure from the enclosing
 function. A [bound handler](../conformance/durability/bound-handler/program.re)
 can inspect the failure after a second wait. In `await h!`
-the postfix operator applies to the handle. Rename identifiers named
-`catch`. The name `default` remains available.
+the postfix operator unwraps an optional handle before waiting.
+Use `(await h catch return)!` to require a present optional reply.
+The name `catch` is reserved. The name `default` remains available.
 
 ## Optional values
+
+Postfix `!` requires both `None` and a present alternative. It panics on
+`none` and preserves all other values, including [a failure](../relang-docs/examples/failures/unwrap-result.re).
 
 Read a field through `person?.name` and supply a lazy default with `??`.
 The [optional example](../conformance/types/optional-navigation/program.re)

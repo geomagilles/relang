@@ -96,7 +96,7 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
     record Await(Slot target, Slot handle, Site site, SourceSection location) implements Op {}
     record Receive(Slot target, String type) implements Op {}
     record Coordinate(Slot target, boolean all, List<Slot> children, SourceSection location) implements Op {}
-    record Propagate(Slot target, Slot value, boolean preserveNone, String returnCheck, SourceSection location) implements Op {}
+    record Unwrap(Slot target, Slot value, SourceSection location) implements Op {}
     record Return(Slot value) implements Op {}
 
     // A repeat uses a structured Truffle back edge. All labels are forward targets.

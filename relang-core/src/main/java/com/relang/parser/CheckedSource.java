@@ -20,7 +20,6 @@ public record CheckedSource(Source source, ReLangParser.SourceContext tree,
                             Map<ReLangParser.CallArgContext, Integer> argumentIndices,
                             Map<ReLangParser.ExprIdContext, ReLangParser.ExprContext> constantReads,
                             Set<ReLangParser.ExprFieldAccessContext> executionFields,
-                            Set<ReLangParser.ExprPropagateContext> propagatesFailure,
                             Map<ReLangParser.MatchPatternContext, ReLangType> patternSources,
                             Map<ReLangParser.ExprContext, String> flattenedJoins,
                             Map<ParserRuleContext, Map<SourceRange, ReLangType>> resumeTypes,
@@ -30,7 +29,6 @@ public record CheckedSource(Source source, ReLangParser.SourceContext tree,
         warnings = List.copyOf(warnings);
         resumeTypes = Map.copyOf(resumeTypes);
         listOperandTypes = Map.copyOf(listOperandTypes);
-        propagatesFailure = Set.copyOf(propagatesFailure);
         patternSources = Map.copyOf(patternSources);
         flattenedJoins = Map.copyOf(flattenedJoins);
         executionFields = Set.copyOf(executionFields);

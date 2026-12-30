@@ -243,6 +243,12 @@ class WorkerPanicTest {
         checkInterruptedReceipt(format, source, "!", "ABSENT_OPTIONAL", List.of("before-checkpoint", "after-checkpoint"));
     }
 
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void interruptedSavedAbsencePanicsBeforeFailureFallback(String format) throws Exception {
+        var source = "let saved: !(Int?) = none;\n" + SOURCE.replace("divide(n);", "saved! catch 42;");
+        checkInterruptedReceipt(format, source, "!", "ABSENT_OPTIONAL", List.of("before-checkpoint", "after-checkpoint"));
+    }
+
     private void checkInterruptedReceipt(String format, String source, String operator,
                                          String code, List<String> phases) throws Exception {
         checkInterruptedReceipt(format, source, operator, code, phases, 0L, null);

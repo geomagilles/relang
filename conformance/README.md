@@ -11,6 +11,14 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 | `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued), [minutes](primitives/minutes-separated) and [conversion recovery](durability/int-to-float) |
 | `./gradlew :relang-lsp:test testVSCodeHost` | Shared [type error](diagnostics/type), [minute overflow](diagnostics/minute-overflow) and live edits |
 
+[Optional unwrap](durability/optional-unwrap) unwraps a timer handle before
+waiting and resumes a chain of member access and unwraps. A
+[failed reply](handles/unwrap-failure) reaches its handler unchanged, while
+[absence](diagnostics/unwrap-absent-fallback) panics at the bang before the
+fallback can run. Reject a [plain handle](diagnostics/unwrap-handle),
+[plain value](diagnostics/unwrap-present-only) or
+[nonoptional fallible result](diagnostics/propagated-failure).
+
 [Bound handlers](durability/bound-handler) carry a failure through two suspended
 handlers and compare its ID after restart. [Successful absence](types/handler-absence)
 skips both handlers. [Early return](handles/propagate) skips the rest of the

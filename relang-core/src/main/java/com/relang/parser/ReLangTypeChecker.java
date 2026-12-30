@@ -134,7 +134,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private final Map<String, ReLangParser.DeclAliasContext> aliases = new LinkedHashMap<>();
     private final Map<String, ReLangType> expanded = new HashMap<>();
     private final Set<String> expanding = new HashSet<>();
-    private final Set<ReLangParser.ExprPropagateContext> propagatesFailure = new HashSet<>();
     private final Set<String> typeNames = new HashSet<>();
 
     // Shape is a property of the expression and its unmodified aliases, never of *T alone.
@@ -648,7 +647,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             throw new ReLangTypeCheckException(errors, source.getName(), source.getCharacters().toString());
         }
         return new CheckedSource(source, tree, types, functionSignatures, constructors,
-                templates, callSignatures, argumentIndices, constantReads, executionFields, propagatesFailure,
+                templates, callSignatures, argumentIndices, constantReads, executionFields,
                 patternSources, flattenedJoins, resumeTypes, listOperandTypes, getWarnings());
     }
 
@@ -678,7 +677,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         firstBindingWrites.clear();
         writes.clear();
         executionFields.clear();
-        propagatesFailure.clear();
         flattenedJoins.clear();
         selfReads.clear();
         repeatedReads.clear();
@@ -1099,7 +1097,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         inspected.clear();
         reassigned.clear();
         callSignatures.clear();
-        propagatesFailure.clear();
         flattenedJoins.clear();
         argumentIndices.clear();
     }
@@ -1264,7 +1261,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     private boolean containsEarlyExit(ParseTree tree) {
-        if (tree instanceof ReLangParser.ExprPropagateContext || tree instanceof ReLangParser.StatementReturnContext
+        if (tree instanceof ReLangParser.StatementReturnContext
                 || tree instanceof ReLangParser.ExprCatchContext fallback && fallback.propagate != null) {
             return true;
         }
@@ -2007,7 +2004,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var opaque = successes.remove(ReLangType.UnknownType.INSTANCE);
         if (opaque) successes.add(ReLangType.UnknownType.SUCCESS);
         var failure = opaque || failures.isEmpty() ? ReLangType.FailureType.INSTANCE : ReLangType.union(failures);
+        // Lowering visits both branches even when the left operand always exits.
         if (ctx.handler != null) types.put(ctx.handler, failure);
+        if (ctx.propagate != null) types.put(ctx.catchReturnEnd(), failure);
         var unavailable = nonCompleting.contains(ctx.left) || invalid.contains(ctx.left);
         if (unavailable || !opaque && failures.isEmpty()) {
             if (!unavailable) {
@@ -2827,39 +2826,24 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     @Override
-    public ReLangType visitExprPropagate(ReLangParser.ExprPropagateContext ctx) {
+    public ReLangType visitExprUnwrap(ReLangParser.ExprUnwrapContext ctx) {
         var type = visit(ctx.expr());
+        if (nonCompleting.contains(ctx.expr()) || invalid.contains(ctx.expr())) return ReLangType.UnknownType.INSTANCE;
+
+        // Only a top-level None alternative is removed. Failure remains ordinary data.
         var alternatives = new LinkedHashSet<ReLangType>();
         ReLangType.collectAlternatives(type, alternatives);
-        var failures = alternatives.stream().filter(ReLangTypeChecker::isFailure).toList();
-        var fallible = !failures.isEmpty();
-        alternatives.removeAll(failures);
-        var opaque = alternatives.contains(ReLangType.UnknownType.INSTANCE);
-        var failure = fallible ? ReLangType.union(failures) : ReLangType.FailureType.INSTANCE;
-        // Failure propagation preserves a successful absent result. Ordinary optional unwrap does not.
-        if (fallible) propagatesFailure.add(ctx);
-        else propagatesFailure.remove(ctx);
-        if (!fallible) alternatives.remove(ReLangType.NoneType.INSTANCE);
-        if (!nonCompleting.contains(ctx.expr()) && !invalid.contains(ctx.expr())) {
-            if (!fallible && alternatives.isEmpty()) addError(ctx, TypeDiagnostics.unwrapNone());
-            if (checkingFieldDefault && (fallible || opaque)) {
-                addError(ctx, TypeDiagnostics.fieldDefaultExit("!"));
-            } else if (fallible && currentFunctionReturnType != null
-                    && !fitsSlot(failure, currentFunctionReturnType)) {
-                addError(ctx, TypeDiagnostics.returnTypeMismatch(currentFunctionReturnType, failure));
-            }
-            if (!inferring.isEmpty() && (fallible || opaque)) {
-                // An opaque reply can propagate any failure, even alongside known variants.
-                var exit = opaque ? ReLangType.FailureType.INSTANCE : failure;
-                inferredReturnFromStatements = inferredReturnFromStatements == null
-                        ? exit : unifyTypes(inferredReturnFromStatements, exit);
-            }
-        }
-        if (alternatives.isEmpty()) {
-            nonCompleting.add(ctx);
+        if (!alternatives.remove(ReLangType.NoneType.INSTANCE)) {
+            var fallible = alternatives.stream().anyMatch(ReLangTypeChecker::isFailure)
+                    || alternatives.contains(ReLangType.UnknownType.INSTANCE);
+            addNameError(ctx, ctx.stop, TypeDiagnostics.invalidUnwrap(type, fallible));
             return ReLangType.UnknownType.INSTANCE;
         }
-        return alternatives.size() == 1 ? alternatives.getFirst() : ReLangType.union(List.copyOf(alternatives));
+        if (alternatives.isEmpty()) {
+            addError(ctx, TypeDiagnostics.unwrapNone());
+            return ReLangType.UnknownType.INSTANCE;
+        }
+        return ReLangType.union(List.copyOf(alternatives));
     }
 
     @Override

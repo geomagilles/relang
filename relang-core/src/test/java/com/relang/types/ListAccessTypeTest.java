@@ -142,7 +142,7 @@ class ListAccessTypeTest {
 
     @Test
     void listContextSurvivesIndependentReturnsAndFailurePropagation() {
-        var fallible = "fn f(a: Bool, r: Int | Failure) { let v = r!; if a { return [v] }; return [] } ";
+        var fallible = "fn f(a: Bool, r: Int | Failure) { let v = r catch return; if a { return [v] }; return [] } ";
         check(fallible + "f(false, 1)");
         check(fallible + "let result: [Int] | Failure = f(false, 1)");
         rejects(fallible + "let result: [Int] = f(false, 1)", "f(false, 1)");
@@ -201,7 +201,7 @@ class ListAccessTypeTest {
                 "fn f() = [1, \"x\"] f()",
                 "fn f() { let r = [1, \"x\"]; r } f()",
                 "fn f() { let r = [1, \"x\"]; let alias = r; return alias } f()",
-                "fn f(a: Bool, r: Int | Failure) { let v = r!; if a { return [v, \"x\"] }; return [] } f(true, 1)",
+                "fn f(a: Bool, r: Int | Failure) { let v = r catch return; if a { return [v, \"x\"] }; return [] } f(true, 1)",
                 "var r = []; r = [1, \"x\"]; r",
                 "var r = []; r = [1, \"x\"]; let s: [Int] = r",
                 "let r: [Int] = [1] ?? [1, \"x\"]; r",

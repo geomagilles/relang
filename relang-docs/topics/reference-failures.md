@@ -147,8 +147,13 @@ call returns the provider failure before reaching the fallback.
 
 <code-block lang="text" src="../examples/failures/fallible-optional.re"/>
 
-On a plain `Int?`, postfix `!` [unwraps the optional](reference-optionals.md#unwrapping-an-optional).
-Absence then causes a terminal panic. Choose the operand type deliberately.
+For a reply of type `!Int?`, `reply catch return` leaves an `Int?`.
+In contrast, `reply!` [unwraps the optional](reference-optionals.md#unwrapping-an-optional)
+and leaves an `!Int`. Here the example worker fails the stock request.
+The failure passes through `!` unchanged, so `catch` selects zero.
+A successful `none` would panic at the bang.
+
+<code-block lang="text" src="../examples/failures/unwrap-result.re"/>
 
 ## Inspecting a failure
 
@@ -162,10 +167,10 @@ The inline function forwards the original failure. The first comparison
 checks its identity, the second identifies the request, and the last
 identifies the execution.
 
-Why match the return of `failure()`? Its type is `Failure?`. Postfix `!`
-propagates the failure alternative, so only `None` reaches the field
-access. This attempt to inspect the propagated value produces `RL2010`
-before execution. Bind the failure in a match arm as above.
+If you know the operation failed, `failure()!` unwraps a `Failure?`
+to a `Failure` and lets you read its metadata directly. Here the example
+worker rejects the request. A pending or successful operation would
+yield `none` and the unwrap would panic. Use a match when either is possible.
 
 <code-block lang="text" src="../examples/failures/handle-bang.re"/>
 

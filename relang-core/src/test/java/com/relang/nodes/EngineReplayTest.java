@@ -108,7 +108,7 @@ class EngineReplayTest {
 
     @Test
     void signalIngressDoesNotBypassTheFirstEligibleMatch() {
-        var script = Source.create("relang", "signal Go { n: Int } let x = (await receive<Go>())!; x.n;");
+        var script = Source.create("relang", "signal Go { n: Int } let x = await receive<Go>() catch return; x.n;");
         var waiting = applied(ManagedTransition.apply(script, "v1", null, START)).state();
         var id = waiting.getAwaitedHandleId();
         var one = new SignalAccepted("first", "Go", StateValueCodec.toProto(new ReLangRecord("Go", java.util.Map.of("n", 1L))));
@@ -175,7 +175,7 @@ class EngineReplayTest {
         var script = Source.create("relang", """
                 let all = timer(1ms) and timer(2ms) and timer(3ms);
                 let (ha & hb & hc) = all.awaitables();
-                let (a & b & c) = (await all)!;
+                let (a & b & c) = await all catch return;
                 (a & b & c & ha.value() & hb.value() & hc.value())
                 """);
         var waiting = applied(ManagedTransition.apply(script, "v1", null, START));
@@ -205,7 +205,7 @@ class EngineReplayTest {
         var script = Source.create("relang", """
                 fn pair() = timer(2ms) and timer(3ms);
                 let joined = timer(1ms) and %s;
-                let (a & (b & c)) = (await joined)!;
+                let (a & (b & c)) = await joined catch return;
                 (a & (b & c))
                 """.formatted(operand));
         var waiting = applied(ManagedTransition.apply(script, "v1", null, START));
