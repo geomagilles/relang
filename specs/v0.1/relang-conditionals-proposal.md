@@ -358,7 +358,7 @@ match shape {
 }
 ```
 
-Check coverage after expanding aliases, optionals and `!T`. A match on `!Shape` must cover the three shapes and `Failure`. A union arm covers its remaining variants. Count a variant once even if the group and the variant both appear in a union. The compiler lists uncovered variants. Use `_` deliberately when the same behavior should also apply to future variants.
+Check coverage after expanding aliases, optionals and `!T`. A match on `!Shape` must cover the three shapes and `Failure`. A union arm covers its remaining variants. Count a variant once even if the alias and the alternative both appear in a union. The compiler lists uncovered variants. Use `_` deliberately when the same behavior should also apply to future variants.
 
 ```relang statements
 match shape {

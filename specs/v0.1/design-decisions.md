@@ -3600,7 +3600,7 @@ union that includes `Deferred` leaves existing matches on `Decision` intact.
 **Coverage.** Check normalized alternatives after expanding aliases, optionals
 and `!T` (3b.1). Matching `!Decision` requires covering `Failure` as well as
 the decision variants. A union arm covers its remaining variants.
-Count each variant once even if the group and the variant both appear in
+Count each variant once even if the alias and the alternative both appear in
 the union. A final `_` deliberately accepts future variants. Do not silently
 add it as a fix. Subjectless matches still need their final fallback.
 Include `CompensationFailed` (6.4) in the runtime-owned `Failure` membership
@@ -3963,7 +3963,10 @@ of a particular keyword or from the worker currently running the code.
 | The formerly available type name `None` now denotes built-in absence (§4.2) | Rename conflicting types, aliases, variants, signal payload types, imports and their references. For example, change `type None { reason: String }` and `x: None` to `type Missing { reason: String }` and `x: Missing`. Test rejection of the old declaration and of `import Missing as None from records`, and acceptance of the renamed type and `ShellOutputMode.None`. This typing change leaves the snapshot format unchanged. |
 | The previous draft allowed `none!` and specified a panic. Unwrapping a value of type `None` alone now fails at compile time (§6.2) | Check that the compiler rejects `none!` and `missing!` for `let missing: None = none`. Remove invalid unwraps or supply a fallback. For the increment 029 panic regression, declare `let absent: String? = none` and verify that `absent!` panics. For the legacy `StepProgramTest` fixture that used `none!` to generate failure values, use two failed actions with distinct origins (increment 026). Verify that replay preserves each failure’s identity and the two identities differ. No snapshot format change. |
 | A reassigned `let` becomes immutable | Find writes and change only bindings that require `var`. |
-| Brace construction and field shorthand become calls (12.1) | Convert `Point { y, x: n }` to `Point(y: y, x: n)` in source order. Use `Marker()` for `Marker {}`. Migrate signal payloads too. Keep declarations, bindings, object literals and lambdas unchanged. |
+| Brace construction and field shorthand become calls (12.1) | Convert `Point { y, x: n }` to `Point(y: y, x: n)` in source order. Use `Marker()` for `Marker {}`. Migrate signal payloads too. Keep declarations, object literals and lambdas unchanged. |
+| `sealed type` and record parents become union aliases (§4.5) | Use `type S = A \| B` and independent `type A {}` and `type B {}`. Check exhaustive matches and concrete record tags after restart. Snapshot layout is unchanged. |
+| Record bindings infer their type (§4.5) | Replace `let Point { x } = p` with `let { x } = p`. Check `var`, loops and nested products for removed prefixes. Snapshot layout is unchanged. |
+| Awaitable inspection names change (§6.7) | Replace `data()`, `isSucceeded()` and `isFailed()` with `value()`, `hasSucceeded()` and `hasFailed()`. Check pending, success and failure before and after resumption. Snapshot layout is unchanged. |
 | The old collection method suspended and returned handles | Use `wait tasks.earliest(n)` for a success threshold. Handle `none` on impossibility. Use `await tasks` for positional outcomes including failures. |
 | The earlier source projection was nonblocking and recursive | Use `wait` for direct handles. Review suspension, failure and nesting before migrating. Use status reads for a nonblocking snapshot. Rename identifiers named `wait`. |
 | A predicate previously filtered successes once | Guard data reads on pending and unsuccessful handles. Test acceptance order and the final pass. Use the default form for an early impossibility decision. |

@@ -267,7 +267,7 @@ c1 == c3    // false (same variant, different content)
 c1 == s1    // false (different variants)
 ```
 
-Each binding above has the static type `Shape`. If two variables instead have the distinct static types `Circle` and `Square`, introduce bindings with their shared parent type before comparing them.
+Each binding above has the static type `Shape`. If two variables instead have the distinct static types `Circle` and `Square`, bind both to the union type `Shape` before comparing them.
 
 ---
 

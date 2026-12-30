@@ -140,8 +140,12 @@ class SpecificationGrammarTest {
             var tree = statements(source);
             assertEquals(1, Trees.findAllRuleNodes(tree, ReLangV01Parser.RULE_lambda).size(), source);
         }
-        var binding = statements("let Point { x } = Point(x: 1)").statement(0).binding();
-        assertEquals("Point{x}", binding.getText());
+        var binding = statements("let { x } = Point(x: 1)").statement(0).binding();
+        assertEquals("{x}", binding.getText());
+        for (var old : List.of("let Point { x } = p", "var Point { x } = p",
+                "for Point { x } in ps { x }", "let (Geo.Point { x } & n) = pair")) {
+            checkSyntax("fn bad() { " + old + " }", "reject");
+        }
         checkSyntax("fn bad() = Point { x: 1 }", "reject");
         checkSyntax("fn bad() = Point { x, y }", "reject");
     }
@@ -289,14 +293,14 @@ class SpecificationGrammarTest {
     @Test
     void parseSelectionBeforeAwaitAndCatch() {
         for (var source : List.of("await tasks", "await tasks.earliest()", "tasks.earliest(2)",
-                "tasks.earliest { it.isSucceeded() }", "(wait race catch return) == deadline",
-                "tasks.earliest(2) { it.isSucceeded() } or timer(24h)")) {
+                "tasks.earliest { it.hasSucceeded() }", "(wait race catch return) == deadline",
+                "tasks.earliest(2) { it.hasSucceeded() } or timer(24h)")) {
             assertEquals(1, statements(source).statement().size(), source);
         }
-        var tree = statements("await tasks.earliest(2) { it.isSucceeded() } catch return");
+        var tree = statements("await tasks.earliest(2) { it.hasSucceeded() } catch return");
         assertEquals(1, tree.statement().size());
         var expression = tree.statement(0).expr();
-        assertEquals("awaittasks.earliest(2){it.isSucceeded()}", expression.prefixExpr().getText());
+        assertEquals("awaittasks.earliest(2){it.hasSucceeded()}", expression.prefixExpr().getText());
         assertEquals("catchreturn", expression.catchClause(0).getText());
     }
 
@@ -338,8 +342,8 @@ class SpecificationGrammarTest {
 
     @Test
     void rejectFormerCollectionAwait() {
-        for (var source : List.of("tasks.await()", "tasks.await(2)", "tasks.await(2) { it.isSucceeded() }",
-                "tasks.await { it.isSucceeded() }", "[a, b].await(1)[0]", "tasks?.await(1)")) {
+        for (var source : List.of("tasks.await()", "tasks.await(2)", "tasks.await(2) { it.hasSucceeded() }",
+                "tasks.await { it.hasSucceeded() }", "[a, b].await(1)[0]", "tasks?.await(1)")) {
             checkSyntax("fn bad() = " + source, "reject");
         }
     }
