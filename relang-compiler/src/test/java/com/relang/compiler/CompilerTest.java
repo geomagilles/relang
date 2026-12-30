@@ -225,6 +225,21 @@ public class CompilerTest {
     }
 
     @Test
+    void priceExampleWarnsOnlyWhenTheNamesAreSwapped() throws Exception {
+        var fixture = samplesDir.resolve("ligne.re");
+        var exact = runCompiler(fixture.toString()).stderr();
+        assertTrue(exact.contains("native-image not found"), exact);
+        assertFalse(exact.contains("RL2023"), exact);
+
+        Files.writeString(logs.resolve("swapped.re"), Files.readString(fixture)
+                .replace("ligne(prix, quantite)", "ligne(quantite, prix)"));
+        var swapped = runCompiler("swapped.re").stderr();
+        assertTrue(swapped.contains("native-image not found"), swapped);
+        assertTrue(swapped.contains("warning[RL2023]"), swapped);
+        assertTrue(swapped.contains("prix: quantite, quantite: prix"), swapped);
+    }
+
+    @Test
     void reportsModuleWarningsBeforeNativeImage() throws Exception {
         Files.writeString(logs.resolve("orders.relang"), """
                 fn total(a: Int, b: Int): Int {

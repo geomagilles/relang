@@ -81,7 +81,9 @@ Connecting an external LSP client there requires separate setup.
   Supply the field yourself. The server never guesses a value or inserts
   an argument into a later block, lambda or match arm.
 - For repeated positional types, `RL2023` shows the arguments and suggests
-  labels in source order. Check the mapping before editing. For example,
+  labels from the first affected argument onward. A group of arguments
+  with the same parameter type stays silent when every argument is a bare
+  identifier matching its parameter name exactly. Check the mapping before editing. For example,
   `Point(1, 3)` can become `Point(x: 1, y: 3)` when the fields are `x`
   and `y`. The server leaves the choice of labels to you.
 - To request a quick fix, return the original diagnostics including `data` in

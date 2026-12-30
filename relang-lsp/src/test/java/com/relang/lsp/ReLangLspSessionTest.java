@@ -292,6 +292,7 @@ class ReLangLspSessionTest {
             checkRecordDecoding();
             checkTransfer();
             checkRuntimeFailures();
+            checkPositionalNames();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -340,6 +341,30 @@ class ReLangLspSessionTest {
             assertEquals(range(0, column, entry.getKey().length()), result.get("range"));
             assertEquals(entry.getValue(), result.getAsJsonObject("contents").get("value").getAsString());
         }
+    }
+
+    private void checkPositionalNames() throws IOException {
+        var source = Files.readString(Path.of("src/test/resources/positional-names.re"));
+        change(107, source);
+        var warnings = diagnostics(107);
+        assertEquals(1, warnings.size(), warnings.toString());
+        var warning = warnings.getFirst();
+        assertEquals("RL2023", warning.get("code").getAsString());
+        assertEquals(range(2, 0, "f(x, a, y, other)".length()), warning.get("range"));
+        var notes = warning.getAsJsonArray("relatedInformation");
+        assertEquals(2, notes.size());
+        var second = notes.get(0).getAsJsonObject();
+        var fourth = notes.get(1).getAsJsonObject();
+        assertEquals(range(2, 5, 1), second.getAsJsonObject("location").get("range"));
+        assertEquals(range(2, 11, 5), fourth.getAsJsonObject("location").get("range"));
+        assertEquals("Argument 2 binds to 'a' (String)", second.get("message").getAsString());
+        assertEquals("Argument 4 binds to 'b' (String)", fourth.get("message").getAsString());
+        assertTrue(warning.get("message").getAsString().contains("Use labels in source order: a: a, y: y, b: other."));
+        assertTrue(actions(warning).isEmpty());
+
+        change(108, source.replace("other", "b"));
+        assertTrue(diagnostics(108).isEmpty());
+        assertTrue(actions(warning).isEmpty());
     }
 
     private void checkTransfer() throws Exception {

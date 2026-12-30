@@ -224,9 +224,31 @@ The function evaluates supplied arguments once in the order written, then
 evaluates omitted defaults in parameter order. A default can read earlier
 parameters. This order also applies when an argument or default suspends.
 
-Two positional arguments with the same declared parameter type produce a
-warning. Name the later argument to clarify which parameter it supplies. If
-more positional arguments follow, name them too.
+The compiler groups positional arguments by declared parameter type after
+expanding aliases, even when the arguments are far apart. For each group of
+two or more, every argument must be a bare identifier that matches its
+parameter name exactly, including case, to avoid warning `RL2023`. Named
+arguments and omitted defaults stay outside these groups.
+
+```relang
+type Centimes = Int
+fn ligne(prix: Centimes, quantite: Int): Centimes = prix * quantite
+
+let prix = 1250;
+let quantite = 2;
+ligne(prix, quantite)
+// Result: 2500
+```
+
+Both parameters have type `Int` after alias expansion. The names match, so
+the call is silent. Swapping them to `ligne(quantite, prix)` still gives
+`2500` because multiplication hides the swap, but the compiler warns.
+Parentheses in `ligne((prix), quantite)` also trigger the warning.
+
+One warning covers all affected groups in a call. The compiler suggests
+labels from the first affected argument through the last positional argument.
+Check the mapping before adding labels. Arguments still bind by position and
+run in source order.
 
 ```relang
 fn pick(left: Int, caption: String, right: Int): Int = left;
@@ -785,8 +807,11 @@ Supplied arguments run once in written order. Omitted defaults then run in
 declaration order and can read earlier fields. A suspension in either phase
 keeps the values already computed. A field default cannot use `return` or
 propagate a failure with `!` out of the constructor. Handle early exits in
-a function. Name fields of the same type to avoid
-a warning about ambiguous positions.
+a function.
+
+Constructors follow the [same warning rule as functions](#functions-and-arguments).
+For fields `x: Int` and `y: Int`, `Point(x, y)` is silent and `Point(y, x)`
+warns. Use labels such as `Point(x: 1, y: 2)` for literal values.
 
 Keep braces for declarations and bindings. `Order { id: 42 }` is invalid.
 `Order { id }` in expression position supplies a trailing lambda, which a

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-30 — 067 Matching positional names
+
+- Suppress RL2023 when every positional argument in a repeated type group is a
+  bare identifier matching its parameter. Preserve warnings for swapped or
+  parenthesized arguments and suggest labels from the first affected argument.
+  See [verification](versions/067-positional-names/verification.md).
+
 ### Awaitable inspection
 
 - Read the recorded decision with `hasSucceeded()` and `hasFailed()`. Both return false while pending. `isResolved()` still covers both outcomes.

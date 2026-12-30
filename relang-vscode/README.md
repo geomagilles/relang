@@ -20,7 +20,9 @@ before offering either edit.
 Construct a record with parentheses, for example `Point(x: 1, y: 3)`.
 If a required field is missing, `RL2011` highlights the constructor name.
 If multiple positional arguments share a type, `RL2023` suggests labels
-for review. Choose the field values and labels yourself. Hover over `x`
+for review. With two `Int` fields named `x` and `y`, `Point(x, y)` stays silent.
+Both `Point(y, x)` and `Point((x), y)` warn. Choose the field values and
+labels yourself. Hover over `x`
 in `let { x } = point` to check its type.
 
 In the [failure example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/failures.re),
