@@ -737,7 +737,7 @@ Show each dispatch group's limit, occupied slots and waiting action IDs. For blo
 ### 10.1 Statement and brace boundaries
 
 - Each compound assignment operator (§5.1) is one contiguous token. Only a statement can use it. Reject chained assignments, field and index targets, and split operators such as `+ =`. Report an immutable target at the identifier and an invalid operator combination at the compound token. Locate a panic in the arithmetic itself at that token and preserve the original location of a failure within the right operand.
-- Parse the longest expression allowed by the grammar. Call, index and slice suffixes (`(`, `[` and `?[`) must begin on the same line as the preceding token. A leading `-` on a new line begins a unary expression. The same line rule applies to `-?`. A return value must start on the `return` line. A leading `.` or `?.` can continue a chain across lines. Put a binary minus at the end of the previous line when continuing a subtraction.
+- Parse the longest expression allowed by the grammar. Call, index and slice suffixes (`(`, `[` and `?[`) must begin on the same line as the preceding token. A leading `-` on a new line begins a unary expression. The same line rule applies to `-?`. A return value must start on the `return` line. A new statement after a bare `return` must start on a later line. Reject a same-line assignment after `return` instead of treating it as unreachable code. A leading `.` or `?.` can continue a chain across lines. Put a binary minus at the end of the previous line when continuing a subtraction.
 - Identifiers are case-sensitive. A control statement's body belongs to that statement. A trailing lambda is permitted only at a built-in lambda parameter. Parse `xs.map { it }` as a trailing lambda without name lookup. In expression position `Point { x }` has the same parse and must be rejected when `Point` resolves to a record. Use `Point(x: x)` to construct the record. The binding `let { x } = p` still extracts a field. Braces also remain valid for declarations, blocks and object literals.
 - In a `match` arm an opening brace directly after `->` takes the block interpretation whenever both parses are possible. Thus `_ -> {}` yields `unit` regardless of expected type. Use `_ -> ({})` for the empty object expression and supply a map context for an empty map. A type mismatch never changes the parse.
 - A block ending in an expression yields that value. Other blocks yield `unit`. An `if` without an `else` is a statement. Resolve `return`, `break` and `continue` lexically, applying the immediate and deferred lambda rules in §5.2. Bindings in a `for` iteration are fresh.
@@ -777,6 +777,28 @@ fn split() {
 fn expression(): Int {
     var total = 0
     return (total += 1)
+}
+```
+
+```relang reject
+fn returnUpdate() {
+    var total = 0
+    return total += 1
+}
+```
+
+```relang reject
+fn returnAssignment() {
+    var total = 0
+    return total = 1
+}
+```
+
+```relang program
+fn separate() {
+    var total = 0
+    return
+    total += 1
 }
 ```
 
