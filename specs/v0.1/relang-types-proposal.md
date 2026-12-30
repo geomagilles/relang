@@ -167,7 +167,7 @@ See [equality](relang-equality-proposal.md) for numeric comparison, variant comp
 
 ## 7. Checkpoint eligibility
 
-Check a type recursively, including every field, tuple component, list element, map key and value, and every alternative of an optional, union. Apply the rule to the entire type even when a particular collection is empty or the active variant contains no handle.
+Check a type recursively, including every field, tuple component, list element, map key and value, and every alternative of an optional or union. Apply the rule to the entire type even when a particular collection is empty or the active variant contains no handle.
 
 | Type | In a checkpoint | Across an execution or external-effect boundary |
 |---|---|---|

@@ -30,7 +30,7 @@ The [original report at commit 36bab24](https://github.com/geomagilles/relang/bl
 
 **Addressed.** [Core §10](relang-spec-v0.1-canonique.md#10-source-grammar) adopts an [executable ANTLR grammar](ReLangV01.g4) with separate program and statement entry points. [The test suite](../../relang-core/src/test/java/com/relang/spec/SpecificationGrammarTest.java) parses marked examples and checks syntax rejections. Contextual checks such as exhaustiveness still require a type checker.
 
-### F4 — Runtime-owned declarations
+### F4 — Union aliases
 
 **Addressed.** [Core §4.5](relang-spec-v0.1-canonique.md#45-named-data) defines transparent union aliases over nominal records.
 

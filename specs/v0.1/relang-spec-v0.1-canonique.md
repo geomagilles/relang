@@ -171,7 +171,7 @@ A union carries one alternative. Expand fallible types, optionals and aliases, f
 
 ### 4.5 Named data
 
-`type` declares an immutable nominal record or a transparent nonrecursive alias. Construct records, signal payloads with ordinary call syntax (§5.1). Each field is a parameter in declaration order. Allow positional arguments, named arguments or a positional prefix followed by named arguments. A fieldless value uses `Marker()`. An omitted field takes its declared default, or `none` if optional without a default. Reject a missing required field. Construction preserves the declared field names regardless of argument spelling or order.
+`type` declares an immutable nominal record or a transparent nonrecursive alias. Construct records and signal payloads with ordinary call syntax (§5.1). Each field is a parameter in declaration order. Allow positional arguments, named arguments or a positional prefix followed by named arguments. A fieldless value uses `Marker()`. An omitted field takes its declared default, or `none` if optional without a default. Reject a missing required field. Construction preserves the declared field names regardless of argument spelling or order.
 
 ```relang program
 type Point { x: Int, y: Int = 0 }
@@ -188,11 +188,11 @@ Resolve constructor calls through the same module and import rules as function c
 
 A single-field record such as `type OrderId { value: String }` gives a domain value a distinct type. Construct `OrderId(raw)` and project `id.value` explicitly. A `PaymentId` record with identical fields remains a different type. A transparent alias such as `type Label = String` introduces no distinction. A record retains its field names on the wire.
 
-`type S = A | B` is a transparent union alias. The nominal records `A` and `B` have no parent declaration. A record may occur in multiple unions, including unions in importing modules. Each alias fixes its alternatives without modifying the records. There is no inheritance. The former `runtime-owned type` and `type A { ... }` declarations are invalid. `sealed` is an ordinary identifier.
+`type S = A | B` is a transparent union alias. The nominal records `A` and `B` have no parent declaration. A record may occur in multiple unions, including unions in importing modules. Each alias fixes its alternatives without modifying the records. There is no inheritance. The former `sealed type` and `type A : S { ... }` declarations are invalid. `sealed` is an ordinary identifier.
 
 When saving or transferring a record, retain its concrete qualified type and fields. No union alias or membership tag is stored on the value. Validate the entire expanded type for transfer, then check the concrete alternative and its fields. A record with identical fields and an unrelated name cannot stand in for an alternative.
 
-For exhaustiveness, expand aliases, optionals and `!T` and count each reachable union alternative once, even when both group and member appear. A union arm covers its remaining variants. A `match` on `!Decision` must also cover `Failure`. A final `_` covers future variants deliberately. Only the runtime constructs `Failure` variants (§7.1).
+For exhaustiveness, expand aliases, optionals and `!T` and count each reachable union alternative once, even when both alias and alternative appear. A union arm covers its remaining variants. A `match` on `!Decision` must also cover `Failure`. A final `_` covers future variants deliberately. Only the runtime constructs `Failure` variants (§7.1).
 
 A record binding `{ x, y }` in `let`, `var`, `for` or a nested product binding takes its type from the static type of the corresponding value, loop element or product component. Evaluate the source once. After resolving aliases and applying flow refinements, require a single concrete record or signal. Reject a type name before the braces. Never select a type by field shape or runtime tag. Refine optional, union or unknown values before extracting fields.
 

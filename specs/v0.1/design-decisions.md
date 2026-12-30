@@ -3668,7 +3668,7 @@ wrapper verbose. Positional arguments have their own risk. Swapping the
 sender and recipient of a transfer can still type-check.
 
 **Decision.** Use the same parenthesized argument list for functions,
-record constructors, signal payloads.
+record constructors and signal payloads.
 Allow positional, named and mixed calls regardless of the number of fields.
 Resolve a qualified or unqualified name in the ordinary namespace. Reject
 conflicting declarations. Only functions can be `spawn` targets. Only
@@ -4297,7 +4297,7 @@ validated decisions.
 | Mix `Int` and `Float` in comparisons, strict and safe arithmetic, assignments and calls | Reject both directions, including constants, named arguments and defaults. Accept same-type operands and explicit conversions. | 3c.2.2, 3c.2.4, 10.2 |
 | Save `next`, `cursor` and `next as Float` from the offset example, then resume | Preserve the integer and both floats. The two comparisons still yield `false` and `true`, respectively. | 10.2, 14.2 |
 | Race two different result types and recover before extracting the result | The winning handle retains its identity and the precise original remains usable. | 4.2, 10.3–10.4 |
-| Add a union alternative and recompile a `match` without a wildcard | Report the missing variant. Verify that a group arm still covers every variant of the group. | 11.1, 15.1–15.2 |
+| Add a union alternative and recompile a `match` without a wildcard | Report the missing variant. Verify that a union arm still covers every alternative of the alias. | 11.1, 15.1–15.2 |
 | Match a named decision and the outcome of `await requestDecision()` | Accept `is Declined` and `d: Declined`. Allow `let { reason } = d` in the arm body. Reject `Declined { reason } ->` as an arm pattern. | 11.1–11.2 |
 | Repeat the `Transfer` examples with a constructor, an inline call and a spawned function | Warn on two positional `AccountId` parameters. Repeat with an alias and a signature that separates the two parameters. A named recipient or distinct nominal types remove the warning. | 10.1, 12.1, 15.2 |
 | Supply fields out of order and suspend during the second argument and again during a default | Resume each expression once. Bind by name, evaluate supplied arguments in source order, then defaults in declaration order. Restore the same field values. | 2, 12.1, 14.2 |
