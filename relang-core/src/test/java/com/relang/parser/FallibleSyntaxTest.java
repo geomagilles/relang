@@ -60,12 +60,27 @@ class FallibleSyntaxTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"(x catch return 0) + 1", "[x catch return 0]", "f(x catch return 0)",
-            "x catch return 0", "fn f() = x catch return 0"})
+            "x catch return 0", "fn f() = x catch return 0",
+            "f(1, x catch return 0)", "add(x: a catch return 0, y: 2)",
+            "add(1, (a catch return 0))", "add(1, [a catch return 0])",
+            "if a catch return 0 > 1 { 1 } else { 2 }", "match 1 { _ -> a catch return 0 }",
+            "fn r() { f(g(a catch return 0)) }"})
     void misplacedReplacementGetsTheSameHelpInsideDelimiters(String code) {
         var error = assertThrows(ReLangSyntaxException.class, () -> expression(code)).getErrors().getFirst();
         assertEquals(code.indexOf('0'), error.column());
         assertEquals("RL1002", error.code());
         assertTrue(error.help().contains("catch default"), error::help);
+    }
+
+    @Test
+    void propagationCanEndAConditionOrAnArmWithoutEatingTheNextToken() {
+        expression("if ok catch return { 1 } else { 2 }");
+        expression("match x { 1 -> a catch return 0 -> b, _ -> c }");
+        expression("match x { 1 -> a catch return n: Int -> n }");
+        expression("match x { 1 -> a catch return 0 + 1 -> b, _ -> c }");
+        var source = "let result = x catch return\nuse(result)";
+        assertEquals(2, ReLangTruffleParser.parseAntlr(Source.newBuilder("relang", source, "ok.re").build())
+                .command().size());
     }
 
     @Test

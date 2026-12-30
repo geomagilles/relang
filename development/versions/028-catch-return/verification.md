@@ -82,3 +82,12 @@ corrections returned 8 for input 7. The same Gradle command as the prior
 review passed, including 37 parser tests. Affected independent reviews
 cleared the changes. The guide names the precise `catch return 0` example
 because a minus or opening bracket can instead start a tighter operator.
+
+## 2026-12-30 — Nested recovery diagnostics on 9e409ef
+
+All seven new nested examples failed on 9e409ef. A grammar recovery
+alternative now preserves the enclosing syntax during prediction and
+reports the misplaced value directly. The listener workaround was removed.
+All 45 FallibleSyntaxTest cases, the five JVM diagnostic fixtures, the
+core, LSP and docs suites and independent rechecks passed. Controls cover
+conditions, adjacent match arms and newline-separated statements.

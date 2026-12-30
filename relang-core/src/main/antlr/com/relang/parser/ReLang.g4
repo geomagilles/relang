@@ -31,13 +31,10 @@ package com.relang.parser;
                 && "return".equals(_input.LT(-1).getText());
     }
 
-    // Only classify an already rejected token. Valid braces and delimiters
-    // after a control condition must remain available to the enclosing rule.
-    boolean unexpectedCatchValue(Token token) {
-        if (token != _input.LT(1) || !afterCatchReturn() || !sameLine(-1, 1)) return false;
+    private boolean startsReplacement() {
         var atn = getATN();
-        return atn.nextTokens(atn.ruleToStartState[RULE_expr]).contains(token.getType())
-                && !(token.getType() == ID
+        return sameLine(-1, 1) && atn.nextTokens(atn.ruleToStartState[RULE_expr]).contains(_input.LA(1))
+                && !(_input.LA(1) == ID
                 && atn.nextTokens(atn.ruleToStartState[RULE_assignmentOperator]).contains(_input.LA(2)));
     }
 
@@ -47,7 +44,9 @@ package com.relang.parser;
         // An expression-bodied declaration can also end in catch return.
         var last = _input.LT(-1);
         if (last == null || getNumberOfSyntaxErrors() != 0 || !sameLine(-1, 1)) return;
-        if (afterCatchReturn() || previous != null && previous.stop == last && !";".equals(last.getText())) {
+        if (afterCatchReturn() && startsReplacement()) {
+            notifyErrorListeners(CATCH_RETURN_VALUE);
+        } else if (afterCatchReturn() || previous != null && previous.stop == last && !";".equals(last.getText())) {
             // An unquoted label cannot start an object entry. A separator would
             // still leave invalid constructor syntax, so report the opening brace.
             if (_input.LA(-1) == ID && "{".equals(_input.LT(1).getText())
@@ -232,6 +231,13 @@ block
     : '{' ({checkSeparator($last.ctx);} last=statement)* '}'
     ;
 
+// Prefer ending the clause. Consume a misplaced value only when the
+// enclosing construct cannot continue, so prediction can keep the call,
+// condition or match arm intact and report the value at its own span.
+catchReturnEnd
+    : ({startsReplacement()}? bad=expr {notifyErrorListeners($bad.start, CATCH_RETURN_VALUE, null);})??
+    ;
+
 catchHandler
     : '{' ID '->' last=statement ({checkSeparator($last.ctx);} last=statement)* '}'
     ;
@@ -279,7 +285,7 @@ expr
     | <assoc=right> left=expr '??' right=expr                     # ExprCoalesce
     | 'await' expr                                               # ExprAwait
     | left=expr op='catch' right=expr                            # ExprCatch
-    | left=expr op='catch' (propagate='return' | handler=catchHandler) # ExprCatch
+    | left=expr op='catch' (propagate='return' catchReturnEnd | handler=catchHandler) # ExprCatch
     | left=expr {!(_ctx.getParent() instanceof MatchPatternContext)}? amp='&' right=expr
         {if (!($ctx.getParent() instanceof ExprParenContext))
             notifyErrorListeners($amp, UNGROUPED_PRODUCT, null);} # ExprProduct
