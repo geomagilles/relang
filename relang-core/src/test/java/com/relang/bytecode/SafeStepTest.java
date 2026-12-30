@@ -111,7 +111,7 @@ class SafeStepTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"-? (await dispatch(\"r\", 2))", "-? h.data()"})
+    @ValueSource(strings = {"-? (await dispatch(\"r\", 2))", "-? h.value()"})
     void dynamicNegationIsAlwaysOptional(String expr) {
         var prefix = "let h = dispatch(\"r\", 2); ";
         for (var use : java.util.List.of("let t: Int = %s; t", "(%s) + 1", "let t: Timestamp? = %s; t")) {

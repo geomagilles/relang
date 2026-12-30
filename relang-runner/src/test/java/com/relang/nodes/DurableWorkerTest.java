@@ -1078,7 +1078,7 @@ class DurableWorkerTest {
                 fn pair() = timer(1ms) and timer(2ms)
                 let group = pair() and timer(3ms);
                 let result = await group;
-                [result, group.data()]
+                [result, group.value()]
                 """;
         worker(code, format).run(null);
         var host = worker(code, format);

@@ -1223,8 +1223,8 @@ class StepProgramTest {
     }
 
     @Test
-    void checksDataFromATypedHandleAfterRestoringItsEarlyReply() throws IOException {
-        var bytes = StepProgram.compile(TYPED_HANDLE + "await dispatch(\"gate\", 2); h.data();");
+    void checksValueFromATypedHandleAfterRestoringItsEarlyReply() throws IOException {
+        var bytes = StepProgram.compile(TYPED_HANDLE + "await dispatch(\"gate\", 2); h.value();");
         var program = StepProgram.load(bytes);
         var first = typedHandle(program);
         var id = first.getCommands(0).getOperationId();

@@ -1206,6 +1206,7 @@ match { count == 0 -> "empty", count == 1 -> "single", _ -> "many" }
 
 ## Awaitables and failures
 
+- `handle.value()` returns the available success value or `none` without waiting. Use `handle.failure()` to inspect a failure.
 - `await handle` reads the outcome and can suspend. See [awaitables](tutorial-awaitables.md).
 - With awaitables, `and` joins and `or` races. See [coordination](tutorial-coordination.md).
 - `(await handle)!` propagates a failure. See [failure handling](tutorial-failures.md).

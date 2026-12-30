@@ -2423,7 +2423,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return switch (name) {
             case "put" -> receiver instanceof ReLangType.MapType ? 2 : -1;
             case "append" -> choices(receiver).stream().allMatch(ReLangType.ListType.class::isInstance) ? 1 : -1;
-            case "isResolved", "isSucceeded", "isFailed", "resolvedAt", "data", "failure", "awaitables" ->
+            case "isResolved", "isSucceeded", "isFailed", "resolvedAt", "value", "failure", "awaitables" ->
                     receiver instanceof ReLangType.AwaitableType ? 0 : -1;
             default -> -1;
         };
@@ -2653,7 +2653,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             switch (name) {
                 case "isResolved", "isSucceeded", "isFailed" -> { return navigationResult(ctx.op, ReLangType.BoolType.INSTANCE); }
                 case "resolvedAt" -> { return new ReLangType.OptionalType(ReLangType.TimestampType.INSTANCE); }
-                case "data" -> { return optional(handle.inner()); }
+                case "value" -> { return optional(handle.inner()); }
                 case "failure" -> { return new ReLangType.OptionalType(ReLangType.FailureType.INSTANCE); }
                 case "awaitables" -> {
                     var shape = shapes.get(ctx.expr());

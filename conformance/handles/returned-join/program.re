@@ -18,5 +18,5 @@ let bc = b and c;
 let grouped = await (a and (b and c));
 let named = await (a and bc);
 let chain = await (a and b and c);
-let result = "$grouped/$named/$chain/$first/${three.data()}/$four/$branch/$nested";
+let result = "$grouped/$named/$chain/$first/${three.value()}/$four/$branch/$nested";
 result == "($x & ($y & $z))/($x & ($y & $z))/(($x & $y) & $z)/(($x & $y) & $z)/(($x & $y) & $z)/(($x & $y) & ($x & $y))/(($x & $y) & $z)/(($x & $y) & $z)"
