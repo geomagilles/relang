@@ -71,9 +71,9 @@ class ModuleLinkerTest {
                 import * as Geo from lib
                 import Alias as P from lib
                 fn viaAlias() = P(y: 2)
-                fn extract() { let Geo.Point { x } = P(); x }
-                fn loop() { for Geo.Alias { y } in [Geo.Point()] { y } }
-                fn nested() { let (Geo.Point { x } & n) = (P() & 1); x + n }
+                fn extract() { let { x } = P(); x }
+                fn loop() { for { y } in [Geo.Point()] { y } }
+                fn nested() { let ({ x } & n) = (P() & 1); x + n }
                 fn text() = "${Geo.Point().x}"
                 """, "lib", lib), List.of());
         var checked = linked.checked();
@@ -84,7 +84,7 @@ class ModuleLinkerTest {
         assertThrows(IllegalArgumentException.class, () -> linked.entry("P"));
         rejects(Map.of("main", "import Point as P from lib\nfn P() = 1", "lib", lib));
         rejects(Map.of("main", "import * as Geo from lib\nfn f() = Geo.Secret()", "lib", "private type Secret {}"));
-        rejects(Map.of("main", "import * as Geo from lib\nfn f() { let Geo.Secret { n } = Geo.Point(); n }",
+        rejects(Map.of("main", "import * as Geo from lib\nfn f() { let { n }: Geo.Secret = Geo.Point(); n }",
                 "lib", lib + "\nprivate type Secret { n: Int }"));
     }
 

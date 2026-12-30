@@ -21,7 +21,7 @@ Construct a record with parentheses, for example `Point(x: 1, y: 3)`.
 If a required field is missing, `RL2011` highlights the constructor name.
 If multiple positional arguments share a type, `RL2023` suggests labels
 for review. Choose the field values and labels yourself. Hover over `x`
-in `let Point { x } = point` to check its type.
+in `let { x } = point` to check its type.
 
 ## Installing the extension
 

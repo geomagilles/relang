@@ -110,7 +110,7 @@ match x {
 
 ```rust
 let (a, b) = tuple;
-let Point { x, y } = point;
+let { x, y } = point;
 ```
 
 ```javascript

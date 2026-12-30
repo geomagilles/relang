@@ -79,7 +79,7 @@ class ExhaustiveMatchTypeTest {
                     is Decision -> "ok"
                 }
                 fn body(x: Decision): String = match identity(x) {
-                    d: Declined -> { let Declined { reason } = d; reason }
+                    d: Declined -> { let { reason } = d; reason }
                     a: Approved -> a.reviewer
                 }
                 """);
@@ -303,6 +303,10 @@ class ExhaustiveMatchTypeTest {
         rejects("RL2015", "match { _ -> 1 true -> 2 }");
         for (var pattern : List.of("Declined { reason }", "(Declined { reason } & _)", "f()", "1 + 1")) {
             rejects("RL2015", DECLARATIONS + "match 1 { " + pattern + " -> 1 _ -> 2 }");
+        }
+        for (var pattern : List.of("{ reason }", "({ reason } & _)")) {
+            assertThrows(ReLangSyntaxException.class,
+                    () -> check(DECLARATIONS + "match 1 { " + pattern + " -> 1 _ -> 2 }"));
         }
         check("match true { true -> {} false -> unit }");
         check("match unit { unit -> 1 }");

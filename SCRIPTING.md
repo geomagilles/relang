@@ -81,7 +81,7 @@ come after a labeled argument. Defaults run after the supplied arguments.
 ```relang
 type Line { price: Int, quantity: Int = 1 }
 let item = Line(7, quantity: 3);
-let Line { price, quantity } = item;
+let { price, quantity } = item;
 price * quantity
 // Result: 21
 ```

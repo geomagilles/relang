@@ -257,7 +257,7 @@ class ReLangDiagnosticsEngineTest {
     @Test
     void findsTheImportedConstructorAndHoversBoundFields(@TempDir Path root) throws IOException {
         var declaration = Files.writeString(root.resolve("geo.relang"), "type Point { x: Int, note: String? }");
-        var line = "fn read(): Int { let icon = \"😀\"; let Place { note, x } = Place(1); x }";
+        var line = "fn read(): Int { let icon = \"😀\"; let { note, x } = Place(1); x }";
         var source = "import Point as Place from geo\r\n" + line;
         var buffer = new ReLangDiagnosticsEngine.Buffer(root.resolve("main.relang").toUri().toString(), source);
         var analysis = ReLangDiagnosticsEngine.inspect(buffer, root, Map.of());

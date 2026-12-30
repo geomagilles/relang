@@ -89,7 +89,7 @@ server checks the membership and visibility of each variant.
 
 [Record constructors](test/records.re) use the ordinary call scope, including
 named arguments such as `Point(x: 1)`. Braces still delimit declarations,
-field bindings such as `let Point { x } = point` and loop bodies.
+field bindings such as `let { x } = point` and loop bodies.
 
 A pattern binding such as `rejection: Declined` uses the variable scope.
 The language server checks coverage and reports the missing variants.

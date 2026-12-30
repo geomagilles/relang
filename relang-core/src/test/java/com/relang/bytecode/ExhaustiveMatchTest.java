@@ -125,7 +125,7 @@ class ExhaustiveMatchTest {
                 match decide() {
                     is Approved -> 0,
                     d: Declined -> {
-                        let Declined { reason } = d;
+                        let { reason } = d;
                         let n: Int = await dispatch("arm", 2);
                         (d & reason + n)
                     }

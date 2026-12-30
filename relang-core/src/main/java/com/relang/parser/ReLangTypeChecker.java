@@ -373,7 +373,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
 
         private void declareRecord(ReLangParser.RecordBindingContext binding, ReLangParser.StatementLetContext owner) {
-            if (linker != null) linker.bind(binding.name);
             for (var field : binding.fields) declareLocal(field, owner);
         }
 
@@ -3265,24 +3264,19 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     private void bindRecord(ReLangParser.RecordBindingContext binding, ReLangType value, Scope scope,
                             ReLangParser.ExprContext source, Set<String> names) {
-        var name = nominalName(binding.name.getText());
-        var record = userTypes.get(name);
-        var expected = new ReLangType.UserType(name);
-        types.put(binding, expected);
-        if (record == null) {
-            addNameError(binding, binding.name, TypeDiagnostics.unknownType(name));
-        } else if (record.kind() == DeclarationKind.SEALED) {
-            addNameError(binding, binding.name, TypeDiagnostics.sealedConstructor(name));
-        } else if (!invalid.contains(source) && !nonCompleting.contains(source) && !expected.equals(value)) {
-            addNameError(binding, binding.name, TypeDiagnostics.declaredAssignmentMismatch(expected, value));
+        types.put(binding, value);
+        var record = value instanceof ReLangType.UserType nominal ? userTypes.get(nominal.name()) : null;
+        if (record != null && record.kind() == DeclarationKind.SEALED) record = null;
+        if (record == null && !invalid.contains(source)) {
+            addError(binding, TypeDiagnostics.recordBindingMismatch(value));
         }
         for (var field : binding.fields) {
             var label = field.getText();
             var type = record == null ? null : record.fields().get(label);
             if (!names.add(label)) {
                 addNameError(binding, field, TypeDiagnostics.duplicateDeclaration("Binding", label));
-            } else if (type == null && record != null && record.kind() != DeclarationKind.SEALED) {
-                addNameError(binding, field, TypeDiagnostics.unknownFieldInType(label, name));
+            } else if (type == null && record != null) {
+                addNameError(binding, field, TypeDiagnostics.unknownFieldInType(label, value.displayName()));
             }
             var range = sourceRangeFromToken(field, label);
             scope.define(label, type == null ? ReLangType.UnknownType.INSTANCE : type, range);

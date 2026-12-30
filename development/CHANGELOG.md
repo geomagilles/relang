@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Inferred record bindings
+
+- Write `let { price, quantity } = book` or `for { price } in books`. The same rule applies to `var` and nested product bindings. A type name before the braces is a syntax error.
+- Narrow a union or sealed group to one concrete record before selecting fields. Constructor calls and `match` patterns keep their existing syntax.
+
 ### 2026-12-30 — 025 Recursive transfer checks
 
 - Keep handles local, including shared references in a saved pair. RL2030 rejects a request, dispatch or signal field that can contain a handle, even in an empty collection or inactive alternative.

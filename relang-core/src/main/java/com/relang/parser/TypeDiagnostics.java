@@ -394,6 +394,14 @@ final class TypeDiagnostics {
                 "Use a value compatible with " + expected.displayName() + ".").types(expected, actual);
     }
 
+    static Spec recordBindingMismatch(ReLangType actual) {
+        return new Spec(
+                DiagnosticCodes.TYPE_MISMATCH,
+                "Record binding requires a concrete record or signal, found " + actual.displayName(),
+                "Narrow the value to a single record type before extracting fields."
+        );
+    }
+
     static Spec declaredAssignmentMismatch(ReLangType declared, ReLangType actual) {
         return new Spec(
                 DiagnosticCodes.TYPE_MISMATCH,

@@ -5,6 +5,7 @@ import com.relang.parser.CheckedSource;
 import com.relang.parser.ReLangParser;
 import com.relang.parser.ReLangSyntaxException;
 import com.relang.parser.ReLangTypeCheckException;
+import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeChecker;
 import org.junit.jupiter.api.Test;
 
@@ -28,7 +29,7 @@ class RecordConstructionTypeTest {
 
     @Test
     void fieldsActAsParametersButConstructorsAreNotFunctions() {
-        var checked = check(POINT + "type Pair = P let p = Pair(y: 3, x: 1); let P { x, z } = p; x");
+        var checked = check(POINT + "type Pair = P let p = Pair(y: 3, x: 1); let { x, z } = p; x");
         var signature = checked.constructors().get("P");
         assertFalse(checked.functions().containsKey("P"));
         assertNotNull(signature.declarationRange());
@@ -81,16 +82,40 @@ class RecordConstructionTypeTest {
 
     @Test
     void destructuresNominalRecordsInListsAndNestedProducts() {
-        check(POINT + "type Pair = P let points = [P(1), P(2)]; for Pair { y, x } in points { x + y }");
-        check(POINT + "let (P { x } & b) = (P(1) & 2); x + b");
-        check(POINT + "for (b & P { y }) in [(3 & P(1))] { y + b }");
-        check(POINT + "var P { x } = P(1); x = x + 1");
-        rejects("RL2010", POINT + "for P { w } in [P(1)] { w }", "w");
-        rejects("RL2020", POINT + "for P { x, x } in [P(1)] { x }", "x");
-        rejects("RL2020", POINT + "let (x & P { x }) = (1 & P(2))", "x");
-        rejects("RL2009", POINT + "let Q { x } = P(1)", "Q");
-        rejects("RL2001", POINT + "type Q { x: Int } let Q { x } = P(1)", "Q");
-        rejects("RL2001", POINT + "for P { x } in [1] { x }", "P");
+        check(POINT + "type Pair = P let points = [P(1), P(2)]; for { y, x } in points { x + y }");
+        check(POINT + "let ({ x } & b) = (P(1) & 2); x + b");
+        check(POINT + "for (b & { y }) in [(3 & P(1))] { y + b }");
+        check("signal Seen { id: Int } let { id } = Seen(1); id + 1");
+        check(POINT + "var { x } = P(1); x = x + 1");
+        rejects("RL2010", POINT + "for { w } in [P(1)] { w }", "w");
+        rejects("RL2020", POINT + "for { x, x } in [P(1)] { x }", "x");
+        rejects("RL2020", POINT + "let (x & { x }) = (1 & P(2))", "x");
+        check(POINT + "type Pair = P let { x }: Pair = P(1); x");
+        rejects("RL2001", POINT + "type Q { x: Int } let { x }: Q = P(1)", "P(1)");
+        rejects("RL2001", POINT + "for { x } in [1] { x }", "{ x }");
+        rejects("RL2001", POINT + "fn f(p: P?) { let { x } = p; x }", "{ x }");
+        rejects("RL2001", POINT + "type Q { x: Int } fn f(p: P | Q) { let { x } = p; x }", "{ x }");
+        rejects("RL2001", "sealed type S = A | B type A : S { x: Int } type B : S { x: Int } "
+                + "fn f(s: S) { let { x } = s; x }", "{ x }");
+    }
+
+    @Test
+    void cannotInferARecordFromAnUnknownHostResult() {
+        var host = new ReLangTypeChecker.FunctionSignature("read", List.of(), 0, new ReLangType.UnknownType(), null);
+        var source = Source.newBuilder("relang", POINT + "let { x } = read()", "record.re").build();
+        var failure = assertThrows(ReLangTypeCheckException.class,
+                () -> ReLangTypeChecker.parseAndCheck(source, List.of(host)));
+        var error = failure.getErrors().getFirst();
+        assertEquals("RL2001", error.code());
+        assertEquals("{ x }", error.sourceSnippet());
+    }
+
+    @Test
+    void rejectsPrefixedAndEmptyBindings() {
+        for (var source : List.of("let P { x } = P(1)", "var P { x } = P(1)",
+                "for P { x } in [P(1)] { x }", "let (P { x } & b) = (P(1) & 2)", "let {} = P(1)")) {
+            assertThrows(ReLangSyntaxException.class, () -> check(POINT + source), source);
+        }
     }
 
     @Test

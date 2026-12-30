@@ -814,12 +814,18 @@ payment
 
 Use `signal` to declare a signal record for the worker.
 
+Extract fields with `let { id, note } = order`. The checker uses the static
+type of the value or loop element. Choose distinct fields in any order and
+omit the type name before the braces. For an optional or a union, narrow
+the value to a single record first. With `var`, reassigning an extracted
+local leaves the original record unchanged.
+
 ```relang
 type Order { id: Int, quantity: Int = 1, note: String? }
 let order = Order(id: 42);
-let Order { id, note } = order;
+let { id, note } = order;
 var total = 0;
-for Order { quantity } in [order, Order(43, quantity: 2)] {
+for { quantity } in [order, Order(43, quantity: 2)] {
     total = total + quantity;
 }
 "$id/$note/$total"
@@ -1171,7 +1177,7 @@ fn decide(): Decision {
 match decide() {
     is Approved -> "ok",
     d: Declined -> {
-        let Declined { reason } = d;
+        let { reason } = d;
         await timer(0ms);
         "$reason/${d.reason}"
     }

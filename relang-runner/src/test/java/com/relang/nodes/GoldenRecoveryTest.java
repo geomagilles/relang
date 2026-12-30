@@ -275,7 +275,7 @@ class GoldenRecoveryTest {
                 match decide() {
                     is Approved -> 0,
                     d: Declined -> {
-                        let Declined { reason } = d;
+                        let { reason } = d;
                         let delta: Int = await request("echo", 2, 1, 1h);
                         (d & reason + delta)
                     }

@@ -171,7 +171,7 @@ entry : key=objectKey ':' expr ;
 objectKey : STRING | '-'? INT ;
 
 binding : ID | productBinding | recordBinding ;
-recordBinding : name=ID '{' fields+=ID (',' fields+=ID)* '}' ;
+recordBinding : '{' fields+=ID (',' fields+=ID)* '}' ;
 productBinding : '(' binding ('&' binding)+ ')' ;
 
 command

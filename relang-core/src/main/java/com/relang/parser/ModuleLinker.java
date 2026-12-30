@@ -435,7 +435,6 @@ public final class ModuleLinker {
                     case ReLangParser.TypeRefAtomContext ignored -> {}
                     case ReLangParser.ExprCallContext ignored -> {}
                     case ReLangParser.ExprTrailingLambdaContext ignored -> {}
-                    case ReLangParser.RecordBindingContext binding when binding.name == token -> {}
                     case ReLangParser.ExprReceiveContext ignored -> {}
                     case ReLangParser.ExprIdContext ignored -> {}
                     case ReLangParser.AssignmentContext ignored -> {}

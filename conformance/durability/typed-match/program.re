@@ -8,7 +8,7 @@ fn decide(): Decision {
 match decide() {
     is Approved -> "ok",
     d: Declined -> {
-        let Declined { reason } = d;
+        let { reason } = d;
         await timer(0ms);
         "$reason/${d.reason}"
     }

@@ -102,7 +102,7 @@ Connecting an external LSP client there requires separate setup.
   In the [product fixture](../relang-textmate/test/products.re), hover over
   `left` or `price` in the binding to see `let left: Int` or `for price: Int`.
   In the [record fixture](../relang-textmate/test/records.re), hover
-  over `x` in `let Point { x }` or `y` in `for Point { y }` to see the
+  over `x` in `let { x }` or `y` in `for { y }` to see the
   declared field type. In a module, Go to Definition on a constructor
   follows its import alias to the type declaration.
 - In the [match fixture](../relang-textmate/test/match.re), hover over

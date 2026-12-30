@@ -144,8 +144,8 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     const records = fs.readFileSync(path.join(shared, 'test/records.re'), 'utf8').trim();
     expect(records, 'Point', 'entity.name.type');
     expect(records, 'Point', 'entity.name.function.call');
-    expect('let Point { x } = p', 'x', 'variable.other');
-    expect('for Point { y } in points { y }', 'for', 'keyword.control');
+    expect('let { x } = p', 'x', 'variable.other');
+    expect('for { y } in points { y }', 'for', 'keyword.control');
     expect('"value: ${Point(x: 1).x}"', 'Point', 'entity.name.function.call');
     expect('fn add(a: Int)', 'add', 'entity.name.function');
     expect('let result = add(1)', 'add', 'entity.name.function.call');
