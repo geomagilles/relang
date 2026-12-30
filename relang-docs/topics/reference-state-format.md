@@ -113,7 +113,11 @@ For example, after `if n != none`, the present branch requires an integer for
 `n: Int?`. Replacing the saved integer with `none` makes that continuation
 invalid. The program checks this before resuming the branch.
 
-The compiled module tag is `ReLang-step/11`. The compiled module carries
+After a successful `catch` with an infallible fallback, a saved opaque
+reply can contain nested failures, but a top-level failure is invalid.
+The compiled slot descriptor `SuccessfulUnknown` preserves this check.
+
+The compiled module tag is `ReLang-step/12`. The compiled module carries
 the result type and linked declarations for checking data after restart.
 The reference runner uses
 `ReLang-runner/7` and `snapshotFormat` 6. Each product in a step value

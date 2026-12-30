@@ -64,7 +64,7 @@ class StatementBoundaryExecutionTest {
                     for i in 0..=2 {
                         if i == 0 { continue; }
                         if i == 2 { break; }
-                        sum = sum + effect(x) + await request("quote", 1, 1, 1h);
+                        sum = sum + effect(x) + (await request("quote", 1, 1, 1h));
                     }
                 }
                 sum

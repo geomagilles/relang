@@ -223,9 +223,9 @@ class ExecutionSemanticsTest {
     @Test
     void reportsDynamicOperandErrorsAtTheFailingStatement() {
         assertFailure("let x = await request(\"echo\", 1, 1, 5s);\nx + \"foo\";", "RL3001");
-        assertFailure("not await request(\"echo\", 1, 1, 5s);", "RL3001");
+        assertFailure("not (await request(\"echo\", 1, 1, 5s));", "RL3001");
         assertFailure("-(await request(\"echo\", \"hello\", 1, 5s));", "RL3001");
-        assertFailure("await request(\"echo\", 1.0, 1, 5s) % 2;", "RL3001");
+        assertFailure("(await request(\"echo\", 1.0, 1, 5s)) % 2;", "RL3001");
         assertFailure("type R { a: Int } let x = await request(\"echo\", R(a: 1), 1, 5s);\nx.missing;", "RL3001");
         assertFailure("var h = await request(\"echo\", 1, 1, 5s);\nh = timer(1s); h.xyz;", "RL3001");
         assertFailure("let x: [Int] = await request(\"echo\", 1, 1, 5s);", "RL3001");
@@ -257,14 +257,14 @@ class ExecutionSemanticsTest {
 
     @Test
     void evaluatesBothBoundsBeforeReportingAnInvalidRange() throws Exception {
-        var source = "for i in await request(\"echo\", \"bad\", 1, 5s)..await request(\"load\", 1, 1, 5s) { i; }";
+        var source = "for i in (await request(\"echo\", \"bad\", 1, 5s))..(await request(\"load\", 1, 1, 5s)) { i; }";
         var first = suspend(source);
         resolve(first, "bad");
         var pending = next(source, first);
         resolve(pending, 3L);
         var error = assertThrows(PolyglotException.class, () -> resume(source, pending));
         assertTrue(error.getMessage().contains("Range start must be Int"), error.getMessage());
-        assertEquals("await request(\"echo\", \"bad\", 1, 5s)", error.getSourceLocation().getCharacters().toString());
+        assertEquals("(await request(\"echo\", \"bad\", 1, 5s))", error.getSourceLocation().getCharacters().toString());
     }
 
     @Test
@@ -302,7 +302,7 @@ class ExecutionSemanticsTest {
                         if n == 1 { continue; }
                         if n == 3 { break; }
                         await timer(0ms);
-                        total = total + i + await request("load", 1, 1, 5s);
+                        total = total + i + (await request("load", 1, 1, 5s));
                     }
                 }
                 total;
@@ -321,7 +321,7 @@ class ExecutionSemanticsTest {
     void preservesEarlierEffectsAcrossInlineAwaitsAndNestedCalls() throws Exception {
         var code = """
                 fn plus(n: Int, extra: Int = await request("load", 1, 1, 5s)): Int = n + extra;
-                let x = plus(await request("echo", 3, 1, 5s)) + await request("load", 1, 1, 5s);
+                let x = plus(await request("echo", 3, 1, 5s)) + (await request("load", 1, 1, 5s));
                 x;
                 """;
         var input = suspend(code);

@@ -33,6 +33,10 @@ hover over `sourceId` in the field binding to see `String`. Use a typed
 match arm to inspect a variant such as `AndFailed`. A call to
 `Failure("error")` produces `RL2004` on the constructor name.
 
+In the [fallback example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/fallible.re),
+hover over `total` to see the successful type `Int`. Replace `read(42)`
+with `42` to see `RL2006` on `catch`. A plain integer needs no fallback.
+
 ## Installing the extension
 
 Use Node.js 24 and npm. From the repository root, run

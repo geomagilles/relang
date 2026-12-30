@@ -124,6 +124,8 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     public static final class Await {
         @Specialization
         static Object run(Object value, SourceSection location) {
+            // Obtaining a fallible handle can itself fail before any wait.
+            if (value instanceof ReLangFailure) return value;
             if (!(value instanceof AwaitableHandle handle)) {
                 throw ReLangTypeError.at(location, RuntimeDiagnostics.invalidAwaitOperand(value));
             }

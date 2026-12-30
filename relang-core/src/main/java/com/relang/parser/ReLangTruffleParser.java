@@ -64,6 +64,12 @@ public final class ReLangTruffleParser {
                         && !"<EOF>".equals(token.getText())
                         ? token.getText()
                         : null;
+                if ("catch".equals(sourceSnippet)) {
+                    errors.add(new SyntaxError(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, line, charPositionInLine,
+                            "'catch' is reserved for failure recovery.", sourceSnippet,
+                            "Rename the identifier or use catch after a fallible expression."));
+                    return;
+                }
                 // Recovery can reinterpret a malformed declaration as an expression. Only hint
                 // on the first failure, after the parser has consumed a left operand.
                 if (errors.isEmpty() && "-".equals(sourceSnippet) && offendingSymbol instanceof Token minus) {

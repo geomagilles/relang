@@ -1,4 +1,7 @@
 type Reminder { alarm: *Timestamp }
 let r = Reminder(timer(0ms));
-await r.alarm
-// Error: RL2008
+let alarms = [r.alarm];
+await r.alarm;
+await alarms[0];
+r.alarm.isResolved()
+// After resume: true

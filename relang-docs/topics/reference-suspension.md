@@ -21,6 +21,20 @@ The second restart continues inside the second call. Repeating the
 first call would send an extra request. If both requests should start
 before either wait, create both handles first and [join them](reference-coordination.md).
 
+## Waiting for a backup
+
+A backup request inside `catch` starts only after the primary result is a
+failure. Here the worker reports that the stock service is unavailable.
+Its echo provider then returns an estimate of 20.
+
+<code-block lang="text" src="../examples/suspension/backup.re"/>
+
+At the first restart the worker receives the failure and starts the estimate.
+It saves the earlier operand 3 and the wait inside `estimate`. The second
+restart resumes that wait without calling `price` again. The estimate succeeds,
+so the final fallback of zero is skipped. A successful primary would skip
+both backups and need just one reply. See the [two runs of a stock check](tutorial-failures.md#try-a-backup-only-on-failure).
+
 ## What survives?
 
 The saved execution includes live locals, earlier operands, pending

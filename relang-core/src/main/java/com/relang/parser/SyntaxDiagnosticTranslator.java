@@ -32,9 +32,13 @@ final class SyntaxDiagnosticTranslator {
         if (message.equals(ReLangParser.TRAILING_LIST_COMMA)) {
             return new Result(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, message, "Remove the final comma before ']'.");
         }
-        if (message.equals(ReLangParser.UNGROUPED_SLICE)) {
+        if (message.equals(ReLangParser.UNGROUPED_BOUND)) {
             return new Result(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, message,
                     "Use parentheses around a bound such as (n ?? 1).");
+        }
+        if (message.equals(ReLangParser.UNGROUPED_AWAIT)) {
+            return new Result(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, message,
+                    "Use a grouped operand such as x + (await h catch 0).");
         }
         if (message.equals(ReLangParser.UNGROUPED_TEST)) {
             return new Result(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, message,

@@ -347,6 +347,32 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name) / "execution.pb"
 
+    async def test_lazy_backup_survives_reopen(self):
+        source = ('fn read(n: Int): !Int = await request("echo", n, 1, 1h)\n'
+                  '2 + (read(1) catch read(40) catch 0)')
+        calls = []
+
+        async def echo(work):
+            calls.append(work.argument)
+            if work.argument == 1:
+                raise ActionFailure("offline", evidence="rejected")
+            return work.argument
+
+        async with Runner(source, self.path, "v1", actions={"echo": echo}) as runner:
+            start = await runner.start()
+            primary, = start.requests
+            pending = await runner.deliver(start, primary)
+            backup, = pending.requests
+            self.assertNotEqual(primary.operation_id, backup.operation_id)
+            self.assertEqual(calls, [1])
+
+        async with Runner(source, self.path, "v1", actions={"echo": echo}) as runner:
+            saved = await runner.status()
+            self.assertEqual(saved.requests, (backup,))
+            done = await runner.deliver(saved, backup)
+            self.assertEqual(done.result, 42)
+            self.assertEqual(calls, [1, 40])
+
     async def test_live_cancellation_preserves_success_and_definitive_failure(self):
         for result in ("success", "failure"):
             attempts = []

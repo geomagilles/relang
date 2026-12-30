@@ -51,12 +51,17 @@ affected by each marker explicit.
 | `[Int]?` | A list that can itself be absent |
 | `*Int?` | An optional handle to an integer |
 | `*(Int?)` | A handle whose successful result may be absent |
-| `!(Int?)` | An integer, absence or a failure |
+| `!Int?` or `!(Int?)` | An integer, absence or a failure |
+| `![Int]` | A list of integers or a failure |
+| `[!Int]` | A list whose individual items may be failures |
+| `!(Int & String)` | A complete pair or a failure |
 | `(Int & String)?` | Absence or a complete pair |
 
 Use [pattern matching](reference-match.md) to select a union alternative.
 Use [optional navigation](reference-optionals.md) when only absence needs
-special treatment.
+special treatment. A [failure fallback](reference-failures.md#choosing-a-fallback)
+applies to the whole result. It can replace a failed `![Int]`. For `[!Int]`,
+inspect each item separately because the list itself cannot fail.
 
 ## Checking values from a host
 

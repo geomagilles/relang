@@ -1,0 +1,2 @@
+import read as load from stock
+fn main(): Int = load() catch 42

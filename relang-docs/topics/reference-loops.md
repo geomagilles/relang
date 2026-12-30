@@ -43,6 +43,14 @@ before iteration. The loop variable is immutable and scoped to the body.
 
 <code-block lang="text" src="../examples/loops/empty-range.re"/>
 
+Group an endpoint that uses `await`, `catch` or `??` in parentheses.
+For example, `1..=limit catch 3` produces `RL1001`. In `1..=(limit catch 3)`,
+the [fallback](reference-operators.md) supplies the inclusive endpoint.
+Here the example provider returns `ActionFailed` for `stock`. After the
+worker resumes, the loop visits 1, 2 and 3.
+
+<code-block lang="text" src="../examples/loops/fallback-bound.re"/>
+
 A [list](reference-lists.md) loop evaluates its input once and visits each position in order.
 Each iteration gets a fresh immutable binding. A typed empty list skips the body.
 For example, declare `let xs: [Int] = [];` before using `for n in xs { n }`.

@@ -1,8 +1,9 @@
 # Joining and racing operations
 
 Use `and` when you need both results. Use `or` when either success is
-enough. These operations produce a new handle. Parenthesize the group
-to wait for it as a whole. The worker supports both forms.
+enough. These operations produce a new handle. The expression `await a or b` waits for the
+whole race, just like `await (a or b)`. Group each wait separately to
+combine Boolean results, as in `(await a catch false) or (await b catch false)`. The worker supports both forms.
 
 ## Waiting for both
 

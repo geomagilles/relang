@@ -14,8 +14,9 @@ its failure even though the program recovered and returned a string.
 
 Use `!Int` as shorthand for `Int | Failure`. A function can return either
 alternative directly. A caller can [match the result](reference-match.md)
-or propagate it. Only the runtime creates failures. This deliberate attempt
-to create one produces `RL2004`.
+with a dedicated arm for each case, choose a fallback with `catch` or
+propagate the failure with postfix `!`. Only the runtime creates failures.
+This deliberate attempt to create one produces `RL2004`.
 
 <code-block lang="text" src="../examples/failures/message.re"/>
 
@@ -24,6 +25,36 @@ For a business decision, return an ordinary value such as a
 a provider failure, use the [host interface](reference-step.md#reporting-a-provider-error).
 Failure types and their metadata are reserved. Redeclaring one as a type,
 alias, signal or function produces `RL2020`.
+
+## Choosing a fallback
+
+Use `value catch backup` when you can supply a replacement. Here the
+worker reports that the stock service is unavailable. The caller treats
+that failure as zero available items.
+
+<code-block lang="text" src="../examples/failures/default-count.re"/>
+
+The program evaluates the left side once. Only a failure at the top level
+runs the right side. A list containing a failure still counts as a success.
+The result type includes the successful alternatives on the left and all
+alternatives on the right. For `!Int` and an integer backup, the result is
+`Int`. If the backup can fail too, the result remains fallible.
+
+When the left side is a name such as the parameter `reply` below, the
+backup can use that name as a failure. The worker supplies the failed
+request's ID through its metadata. After the expression, the name keeps
+its original type if both branches can continue. If the backup always
+returns from the function, only the successful type reaches the next line.
+
+<code-block lang="text" src="../examples/failures/source.re"/>
+
+Fallbacks group from the left. In `a catch b catch c`, the last expression
+runs only if both earlier ones fail. A backup can [suspend and resume](reference-suspension.md#waiting-for-a-backup).
+If the left side cannot fail, the checker reports `RL2006` at `catch`.
+Remove the redundant fallback in this example. For a missing optional
+value, use `??` instead.
+
+<code-block lang="text" src="../examples/failures/no-failure.re"/>
 
 ## Propagating a failed wait
 
@@ -47,6 +78,11 @@ for all failures unless you have checked the variant.
 
 ## Root outcomes
 
+A nonfinal expression can produce a failure that the program silently
+discards. Execution continues with the next statement. For example,
+[inspecting a failed operation](reference-awaitables.md#inspecting-a-failed-operation)
+discards the result of `await stock` and then reads the failure from the handle.
+
 The outermost value determines how an execution closes. The `Root` comments
 show the worker lifecycle and a summary of the saved result after reopening.
 Generated IDs and timestamps vary by execution.
@@ -69,7 +105,12 @@ does not interpret the word `declined` as a failure.
 
 ## Absence in a fallible result
 
-A result of type `!(Int?)` can contain an integer, `none` or a failure.
+Both `!Int?` and `!(Int?)` admit an integer, `none` or a failure.
+A successful `none` skips the backup in `catch`. The following program
+therefore uses the replacement for absence, 42, instead of 5.
+
+<code-block lang="text" src="../examples/failures/catch-absence.re"/>
+
 One `!` propagates the failure and leaves a successful optional intact.
 The fallback below runs only for `none`. Zero stays zero, and the last
 call returns the provider failure before reaching the fallback.
@@ -146,7 +187,7 @@ Returning a failure through a normal function preserves the original variant.
 
 A compiler diagnostic such as [RL2001](reference-cli.md#reading-a-diagnostic)
 can prevent execution. A strict out-of-bounds index can panic during execution.
-A panic stops the execution and records its code and source span. A `match`
-on `Failure` cannot recover from it. Use [optional indexing](reference-lists.md#optional-access)
+A panic stops the execution and records its code and source span. Neither `catch`
+nor a `match` on `Failure` can recover from it. Use [optional indexing](reference-lists.md#optional-access)
 when a missing position is expected. See [saved failures](reference-state-format.md#failure-identity-and-causes)
 for the checks performed on restart.

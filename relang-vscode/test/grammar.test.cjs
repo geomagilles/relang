@@ -40,6 +40,15 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect(entry, 'total', 'entity.name.function');
     expect('private const N = 1', 'private', 'keyword.declaration');
     expect('let constant = 1', 'constant', 'variable.other');
+    const fallible = fs.readFileSync(path.join(shared, 'test/fallible.re'), 'utf8').trim();
+    for (const token of ['await', 'catch']) expect(fallible, token, 'keyword.control');
+    expect(fallible, '!', 'keyword.operator.propagate');
+    expect('read()catch(0)', 'catch', 'keyword.control');
+    expect('let catcher = 1', 'catcher', 'variable.other');
+    expect('fn catch()', 'catch', 'keyword.control');
+    expect('"catch"', 'catch', 'string.quoted.double');
+    expect('"$catch"', '$catch', 'invalid.illegal.interpolation');
+    expect('// catch', '// catch', 'comment.line.double-slash');
     const failures = fs.readFileSync(path.join(shared, 'test/failures.re'), 'utf8').trim();
     for (const name of ['Failure', 'AndFailed', 'FailureMeta']) expect(failures, name, 'support.type');
     expect('AndFailedRecord', 'AndFailedRecord', 'variable.other');
@@ -196,8 +205,8 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect('add(b:2)', 'add', 'entity.name.function.call');
     expect('add(b:2)', ':', 'punctuation.separator.colon');
     expect('let name: String?', '?', 'keyword.operator.optional');
-    expect('await receive<Approval>()!', 'receive', 'keyword.control');
-    expect('await receive<Approval>()!', '!', 'keyword.operator.propagate');
+    expect('(await receive<Approval>())!', 'receive', 'keyword.control');
+    expect('(await receive<Approval>())!', '!', 'keyword.operator.propagate');
     expect('if (x!=1e-2)', '!=', 'keyword.operator.comparison');
     expect('if (x!=1e-2)', '1e-2', 'constant.numeric.float');
     expect('1..=4', '..=', 'keyword.operator.range');

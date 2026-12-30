@@ -66,6 +66,23 @@ def complete(state):
     assert not state["requests"] and "work" not in state, state
 
 
+def lazy_backup():
+    path = OUT / "lazy-backup"
+    source = ('fn read(n: Int): !Int = await request("echo", n, 1, 1h)\n'
+              '2 + (read(1) catch read(5) catch 0)')
+    start = invoke(path, "start", source=source)
+    assert len(start["requests"]) == 1
+    first = poll(path, start, source=source)
+    failure = dict(**identity(first["work"]), evidence="rejected", message="offline")
+    invoke(path, "failure", first, source=source, crash="after-admit", **failure)
+    pending = invoke(path, "failure", first, source=source, **failure)
+    assert len(pending["requests"]) == 1
+    backup = poll(path, pending, source=source)
+    assert backup["work"]["operationId"] != first["work"]["operationId"]
+    assert backup["work"]["argument"] == integer(5)
+    complete(invoke(path, "success", backup, source=source, **receipt(backup["work"])))
+
+
 def queued():
     source = (QUEUED / "worker.re").read_text()
     scenario = json.loads((QUEUED / "scenario.json").read_text())
@@ -307,6 +324,7 @@ if __name__ == "__main__":
     invoke(OUT / "unsupported", "start", source=unsupported, expect=-3)
     assert not (OUT / "unsupported").exists()
     queued()
+    lazy_backup()
     race_and_reconcile()
     corrupt_pair()
     scheduling()

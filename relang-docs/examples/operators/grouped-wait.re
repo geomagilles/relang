@@ -1,8 +1,4 @@
-type Reminder { alarm: *Timestamp }
-let r = Reminder(timer(0ms));
-let alarms = [r.alarm];
-await (r.alarm);
-await (alarms[0]);
-let n = 2;
-not (n > 2)
-// After resume: true
+let stock = request("stock", 1, 1, 5s);
+let total: Int = 3 + (await stock catch 0);
+total
+// After resume: 3

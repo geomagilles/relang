@@ -46,10 +46,18 @@ public sealed interface ReLangType
         if (this instanceof MapType a && target instanceof MapType b) {
             return a.key().equals(b.key()) && a.value().isAssignableTo(b.value());
         }
-        if (target instanceof UnknownType(var candidates)) {
+        if (target instanceof UnknownType(var candidates, var excludesFailure)) {
+            if (excludesFailure && mayFail()) return false;
             return candidates.isEmpty() || isAssignableTo(new UnionType(candidates));
         }
-        if (this instanceof UnknownType(var candidates)) {
+        if (this instanceof UnknownType(var candidates, var excludesFailure)) {
+            // An unrestricted reply may carry any failure. A concrete fallback
+            // alongside an opaque success cannot make that reply safe to store.
+            if (!excludesFailure && candidates.isEmpty() && target.containsOpaqueSuccess()) {
+                return FailureType.INSTANCE.isAssignableTo(target);
+            }
+            if (excludesFailure && (target instanceof FailureType
+                    || target instanceof UserType nominal && FailureTypes.isVariant(nominal.name()))) return false;
             return candidates.isEmpty() || candidates.stream().anyMatch(t -> t.isAssignableTo(target));
         }
         if (this instanceof UnionType union) {
@@ -74,6 +82,27 @@ public sealed interface ReLangType
             return true;
         }
         return false;
+    }
+
+    private boolean mayFail() {
+        return switch (this) {
+            case FailureType ignored -> true;
+            case UserType nominal -> FailureTypes.isVariant(nominal.name());
+            case OptionalType optional -> optional.inner().mayFail();
+            case UnionType union -> union.alternatives().stream().anyMatch(ReLangType::mayFail);
+            case UnknownType(var candidates, var excludesFailure) -> !excludesFailure
+                    && (candidates.isEmpty() || candidates.stream().anyMatch(ReLangType::mayFail));
+            default -> false;
+        };
+    }
+
+    private boolean containsOpaqueSuccess() {
+        return switch (this) {
+            case UnknownType unknown -> unknown.excludesFailure();
+            case OptionalType optional -> optional.inner().containsOpaqueSuccess();
+            case UnionType union -> union.alternatives().stream().anyMatch(ReLangType::containsOpaqueSuccess);
+            default -> false;
+        };
     }
 
     default boolean containsAbsence() {
@@ -107,6 +136,7 @@ public sealed interface ReLangType
     static ReLangType union(List<? extends ReLangType> alternatives) {
         var unique = new LinkedHashSet<ReLangType>();
         for (var type : alternatives) collectAlternatives(type, unique);
+        if (unique.contains(UnknownType.INSTANCE)) unique.remove(UnknownType.SUCCESS);
         if (unique.contains(FailureType.INSTANCE)) {
             unique.removeIf(t -> t instanceof UserType nominal && FailureTypes.isVariant(nominal.name()));
         }
@@ -278,12 +308,17 @@ public sealed interface ReLangType
     }
 
     /** Candidate types constrain deferred arithmetic during checking. The emitted guards
-     * enforce bounded choices as a union and leave unrestricted replies unknown. */
-    record UnknownType(java.util.List<ReLangType> candidates) implements ReLangType {
-        public UnknownType() { this(java.util.List.of()); }
-        public UnknownType { candidates = java.util.List.copyOf(candidates); }
+     * enforce bounded choices as a union and leave unrestricted replies unknown.
+     * A successful catch path excludes top-level failure. The SuccessfulUnknown
+     * descriptor preserves that restriction in emitted guards. */
+    record UnknownType(List<ReLangType> candidates, boolean excludesFailure) implements ReLangType {
+        public UnknownType() { this(List.of()); }
+        public UnknownType(List<ReLangType> candidates) { this(candidates, false); }
+        public UnknownType { candidates = List.copyOf(candidates); }
         static final UnknownType INSTANCE = new UnknownType();
+        static final UnknownType SUCCESS = new UnknownType(List.of(), true);
         @Override public String displayName() {
+            if (excludesFailure) return "Unknown (excluding Failure)";
             return candidates.isEmpty() ? "Unknown" : "(" + new UnionType(candidates).displayName() + ")";
         }
     }

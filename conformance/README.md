@@ -11,6 +11,14 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 | `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued), [minutes](primitives/minutes-separated) and [conversion recovery](durability/int-to-float) |
 | `./gradlew :relang-lsp:test testVSCodeHost` | Shared [type error](diagnostics/type), [minute overflow](diagnostics/minute-overflow) and live edits |
 
+[Lazy catch](durability/lazy-catch) resumes a suspended backup while preserving
+an earlier operand. [Successful absence](types/fallible-defaults) skips a
+suspending backup and keeps `default` available as an identifier. Reject
+[plain values](diagnostics/catch-infallible) and explain the
+[reserved name](diagnostics/catch-reserved). The [race](handles/race)
+checks that `await a or b` observes the combined handles. The [module case](modules/lazy-catch)
+recovers from a timeout in an imported function.
+
 [Compound assignment](variables/compound-assignment) checks all five operators.
 [Division by zero](diagnostics/compound-zero) points to the full operator.
 The [timer case](durability/compound-assignment) compares completion with early

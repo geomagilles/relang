@@ -74,6 +74,20 @@ For `let xs = [10, 20, 30]`, negative bounds are relative to the end.
 | `xs[3..3]` | `[]` | An empty slice at the end |
 | `xs?[3]` | `none` | No item at index 3 |
 
+### Expressions in slice bounds
+
+As in a [range loop](reference-loops.md), put parentheses around each
+bound that uses `await`, `catch` or `??`. A slice with an ungrouped
+fallback produces `RL1001`.
+
+<code-block lang="text" src="../examples/lists/ungrouped-bound.re"/>
+
+Group the [fallback](reference-operators.md) with its operand. Here
+`start` is absent, so the slice starts at zero. The upper bound succeeds
+with 2, so the slice stops just before the third element.
+
+<code-block lang="text" src="../examples/lists/fallback-bound.re"/>
+
 ## Optional access
 
 Write `?[` together on the same line as the receiver to get `none` for an

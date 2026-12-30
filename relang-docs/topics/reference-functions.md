@@ -13,9 +13,14 @@ block. An explicit result type applies to both an explicit `return` and the
 result of a block that reaches its end. Omit the result type to infer it for a
 nonrecursive function. Function names are unique.
 
-A result annotation must include `Failure` when the function can propagate one
-through the current postfix `!` operator. For example, use `Int | Failure` when
-an integer result shares the return path with a propagated failure.
+A result annotation must include `Failure` when a function returns a failure
+directly or propagates one with postfix `!`. Write `!Int` or `Int | Failure`
+for either an integer or a failure. The checker infers both alternatives
+when both paths are possible. A caller can [choose a fallback](reference-failures.md)
+to recover locally. The example worker reports a failure for the
+`stock` request, so the caller uses zero.
+
+<code-block lang="text" src="../examples/functions/fallible.re"/>
 
 A recursive function needs a declared result type so the checker can
 type the recursive call before it has finished checking the body.

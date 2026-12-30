@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### 2026-12-30 — 027 Fallible signatures and lazy catch
+
+- Use `!T` for a fallible result and `await h catch 0` for a lazy default.
+  Successful absence skips the default. Group a wait before applying
+  postfix `!` to its result. A suspended backup resumes once.
+- Compiled step modules use /12 to preserve failure-free replies. See
+  [RFC 015](decisions/015-catch-success.md) and
+  [verification](versions/027-fallible-defaults/verification.md).
+
 ### 2026-12-30 — 068 Compound assignment
 
 - Update a mutable local with `+=`, `-=`, `*=`, `/=` or `%=`. The original

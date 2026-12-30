@@ -32,6 +32,12 @@ The names `pending`, `resolved` and `checkpoint` can be ordinary identifiers.
 A word such as `checkpoint` on its own does not save execution. See
 [suspension and recovery](reference-suspension.md).
 
+The keyword `catch` introduces a [failure fallback](reference-failures.md#choosing-a-fallback).
+Using it as a variable name produces `RL1001`. Rename the variable to
+`default`, for example, as in the [optional result](reference-failures.md#absence-in-a-fallible-result).
+
+<code-block lang="text" src="../examples/source/reserved-catch.re"/>
+
 ## Lines and block results
 
 Start a call's opening parenthesis on the same line as the function name.

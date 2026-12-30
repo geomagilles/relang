@@ -9,7 +9,7 @@ Use parentheses to construct a [product](reference-products.md), for example
 
 ## Precedence and evaluation
 
-Read these binary operators from highest to lowest precedence. Parentheses
+Read these operators from highest to lowest precedence. Parentheses
 override the grouping. The [safe arithmetic](reference-numbers.md) forms
 have the same precedence as their strict counterparts.
 
@@ -17,15 +17,19 @@ have the same precedence as their strict counterparts.
 | --- | --- |
 | Multiplication, division and remainder | `*`, `/`, `%` |
 | Addition and subtraction | `+`, `-` |
+| Range and slice bounds | `..`, `..=` |
 | Ordering | `<`, `<=`, `>`, `>=` |
 | Equality | `==`, `!=` |
 | Type test | `is`, `is not` |
 | Conjunction | `and` |
 | Disjunction | `or` |
 | Optional fallback | `??` |
+| Observe a handle | `await` |
+| Failure fallback | `catch` |
 
-Arithmetic at the same level groups from the left. Fallback groups
-from the right, so `a ?? b ?? c` means `a ?? (b ?? c)`. A product needs
+Arithmetic at the same level groups from the left. The optional fallback
+groups from the right, so `a ?? b ?? c` means `a ?? (b ?? c)`. Use ranges
+in [loops](reference-loops.md) and [slices](reference-lists.md). A product needs
 parentheses around the complete construction. For example, `(a + b & c)`
 pairs the sum with `c`.
 
@@ -38,18 +42,6 @@ entire right operand is grouped before applying the update.
 Use `not` for Boolean negation, unary `-` for numbers and durations, and
 `-?` for optional negation. A cast follows unary negation and binds before
 multiplication. Group a cast before indexing, field access or unwrapping.
-`await` binds more tightly than field access, indexing and postfix `!`.
-In `await r.alarm`, the wait applies to `r`. The record itself is not a
-handle, so the checker reports `RL2008`.
-
-<code-block lang="text" src="../examples/operators/await-field.re"/>
-
-Use `await (r.alarm)` to select the field first, or `await (alarms[0])` to
-select a list element. Both waits here refer to the same timer, so only
-the first one suspends. Write `(await h)!` to emphasize that `!` applies
-to the outcome.
-
-<code-block lang="text" src="../examples/operators/grouped-wait.re"/>
 
 `not` binds more tightly than comparison and type tests. Use `not (n > 2)`
 to negate the comparison. Without parentheses the checker rejects `not n`
@@ -59,6 +51,43 @@ or `not (n is Int)`.
 <code-block lang="text" src="../examples/operators/negate-comparison.re"/>
 
 <code-block lang="text" src="../examples/operators/unary.re"/>
+
+### Waiting and handling failure
+
+Field access, indexing and postfix `!` bind more tightly than `await`.
+In `await r.alarm`, the runtime selects the field first. Here the list
+holds the same timer as the field. The worker resumes once when the
+timer fires. The second wait sees the saved result immediately.
+
+<code-block lang="text" src="../examples/operators/await-field.re"/>
+
+Write `(await h)!` to apply `!` to the outcome. In `await h!`, the
+postfix operator applies to the handle expression before the wait.
+Likewise, `await a or b catch 0` means `(await (a or b)) catch 0`.
+The two handles [coordinate](reference-coordination.md) before the wait.
+
+Group a wait when using its result in arithmetic, a comparison or a
+Boolean expression. For example, `3 + await stock catch 0` produces
+`RL1001`. The right operand of `+` needs parentheses around the wait
+and its fallback.
+
+<code-block lang="text" src="../examples/operators/ungrouped-wait.re"/>
+
+<code-block lang="text" src="../examples/operators/grouped-wait.re"/>
+
+The example provider returns `ActionFailed` for `stock`, so the addition
+uses zero. Only a top-level [failure](reference-failures.md) selects the
+right side of `catch`. To supply a separate default for `none`, write
+`(result catch 0) ?? 1` for a result of type `!Int?`. Without parentheses,
+`??` would apply inside the fallback.
+
+Successive fallbacks group from the left. In `a catch b catch c`, the
+second `catch` checks the result of `a catch b`, which must still be able
+to fail. Here the worker starts the backup request only after the first
+failure. On the second resume the provider echoes 7, so the final fallback
+is skipped.
+
+<code-block lang="text" src="../examples/operators/fallback-chain.re"/>
 
 ### Which operands run?
 

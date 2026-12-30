@@ -869,9 +869,9 @@ class DurableWorkerTest {
                 fn helper(n: Int): Int {
                     let h = request("echo", 17, 1, 10s);
                     let alias = h;
-                    return n + await h + await alias;
+                    return n + (await h) + (await alias);
                 }
-                helper(2) + await request("echo", 6, 1, 10s);
+                helper(2) + (await request("echo", 6, 1, 10s));
                 """;
         var first = worker(code, format).run(null);
         var host = worker(code, format);
@@ -1062,7 +1062,7 @@ class DurableWorkerTest {
                 let a = request("echo", 7, 1, 10s);
                 let b = request("echo", 42, 1, 10s);
                 await timer(0ms);
-                await (a or b);
+                await a or b;
                 """, format);
         var handles = host.run(null).state().getAwaitableTable().getAll().keySet().stream().limit(2).toList();
         host.dispatch(handles.getLast(), DurableWorker.Request::argument);

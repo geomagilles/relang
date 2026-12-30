@@ -518,6 +518,22 @@ final class BytecodeLowering {
                 operands.removeLast();
                 body.add(new Binary(result, new BinaryOperator(BinaryKind.APPEND, operatorLocation(a.method)), input, item));
             });
+            case ExprCatchContext c -> {
+                // Branch before evaluating the fallback. A continuation inside it
+                // already knows the outcome, so the primary need not be saved.
+                var value = expression(c.left);
+                var failed = temporary(BoolType.INSTANCE);
+                var descriptor = ModuleFile.encodeBindingType(new ReLangType.FailureType(), declarationsByType);
+                body.add(new Binary(failed, "is", value, constant(descriptor, STRING_TYPE)));
+                var success = label();
+                var end = label();
+                body.add(new BranchUnless(failed, success, span(c.left)));
+                body.add(new Copy(result, expression(c.right)));
+                body.add(new Jump(end));
+                body.add(success);
+                body.add(new Copy(result, value));
+                body.add(end);
+            }
             case ExprCoalesceContext c -> optional(c.left, c.right, result, value -> body.add(new Copy(result, value)));
             case ExprTraversalContext t -> navigate(t.op.getText(), t.receiver, result, value -> traverse(t, value, result));
             case ExprReceiveContext ignored -> {

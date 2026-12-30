@@ -126,6 +126,59 @@ class GoldenRecoveryTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresSelectedBackupInFreshProcesses(String format) throws Exception {
+        Files.writeString(temp.resolve("worker.re"), """
+                fn backup(): !Int = await request("echo", 40, 1, 1h)
+                let primary = request("echo", 1, 1, 1h)
+                let recovered: Int = await primary catch backup() catch 0;
+                2 + recovered
+                """);
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var initial = store.read().state();
+        var primary = initial.getAwaitedHandleId();
+        assertEquals(1, initial.getAwaitableTable().getAll().size());
+        run(EchoProcess.class, temp, format, "fail:" + primary, 0);
+        var suspended = store.read().state();
+        var backup = suspended.getAwaitedHandleId();
+        assertNotEquals(primary, backup);
+        assertTrue(suspended.getAwaitableTable().get(primary).isFailed());
+        assertEquals(40L, suspended.getAwaitableTable().get(backup).operation().argument());
+        run(EchoProcess.class, temp, format, backup, 0);
+        var done = store.read().state();
+        assertEquals(42L, done.terminalResult());
+        assertEquals(2, done.getAwaitableTable().getAll().size());
+        for (var trace : List.of("sends", "effects", "acks")) {
+            assertEquals(List.of(primary, backup), Files.readAllLines(temp.resolve(trace)));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"json,true", "protobuf,true", "json,false", "protobuf,false"})
+    void restoresInferredCatchResultAcrossAnotherWait(String format, boolean failed) throws Exception {
+        Files.writeString(temp.resolve("worker.re"), """
+                let primary = request("echo", 7, 1, 1h);
+                let data = await primary catch 42;
+                await request("echo", 2, 1, 1h);
+                data
+                """);
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var primary = store.read().state().getAwaitedHandleId();
+        run(EchoProcess.class, temp, format, failed ? "fail:" + primary : primary, 0);
+        var saved = store.read().state();
+        var gate = saved.getAwaitedHandleId();
+        assertNotEquals(primary, gate);
+        var expected = failed ? 42L : 7L;
+        assertEquals(expected, saved.framesInnermostFirst().getFirst().getLocals().get("data"));
+        run(EchoProcess.class, temp, format, gate, 0);
+        assertEquals(expected, store.read().state().terminalResult());
+        for (var trace : List.of("sends", "effects", "acks")) {
+            assertEquals(List.of(primary, gate), Files.readAllLines(temp.resolve(trace)));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void restoresEarlierProductOperandsBeforeTheLastReply(String format) throws Exception {
         Files.writeString(temp.resolve("worker.re"), """
                 type Pair = Int & Int
@@ -362,22 +415,27 @@ class GoldenRecoveryTest {
                 worker.run(null);
                 return;
             }
-            worker.dispatch(args[2], new DurableWorker.Provider() {
+            boolean fail = args[2].startsWith("fail:");
+            var id = fail ? args[2].substring("fail:".length()) : args[2];
+            worker.dispatch(id, new DurableWorker.Provider() {
                 @Override public Object send(DurableWorker.Request request) throws IOException {
                     assertEquals("echo", request.name());
-                    assertEquals(args[2], request.operationId());
-                    var committed = worker.load().state().getAwaitableTable().get(args[2]);
+                    assertEquals(id, request.operationId());
+                    var saved = worker.load();
+                    var committed = saved.state().getAwaitableTable().get(id);
                     assertTrue(committed.operation().uncertain());
                     assertEquals(committed.operation().attempts().getLast().id(), request.attemptId());
                     append("sends", request.operationId());
                     append("keys", request.commandKey());
                     var result = assertInstanceOf(Long.class, request.argument());
                     append("effects", request.operationId());
+                    if (fail) return ReLangFailure.host(saved.revision().executionId(), id, 0, request.name(), "offline");
                     return result;
                 }
 
                 @Override public void acknowledge(String id) throws IOException {
-                    assertTrue(worker.load().state().getAwaitableTable().get(id).isResolved());
+                    var handle = worker.load().state().getAwaitableTable().get(id);
+                    assertTrue(fail ? handle.isFailed() : handle.isResolved());
                     append("acks", id);
                 }
 

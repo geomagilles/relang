@@ -112,6 +112,26 @@ class RunnerSessionTest {
         assertEquals(RunnerJson.encode(705L), state.get("result").getAsString());
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2})
+    void exitsOnEachFailedEchoAfterRestart(int index) throws Exception {
+        var config = bytes(options(Files.readString(Path.of("../conformance/events/queued/worker.re"))));
+        var state = call(RunnerSession.open(config), op("start", null));
+        for (int i = 0; i < index; i++) {
+            var work = call(RunnerSession.open(config), poll(state, 0));
+            state = call(RunnerSession.open(config), reply("success", work));
+        }
+        var work = call(RunnerSession.open(config), poll(state, 0));
+        assertEquals(RunnerJson.encode(List.of(7L, 5L, 700L).get(index)), work.getAsJsonObject("work").get("argument").getAsString());
+        var failed = reply("failure", work);
+        failed.addProperty("message", "unavailable");
+        var done = call(RunnerSession.open(config), failed);
+        assertEquals("FAILED", done.get("lifecycle").getAsString());
+        var failure = assertInstanceOf(ReLangFailure.class, StateValueCodec.fromProto(
+                LocalValue.parseFrom(Base64.getDecoder().decode(done.get("result").getAsString())), null));
+        assertEquals(failed.get("operationId").getAsString(), failure.sourceId());
+    }
+
     private static final class Interrupted extends RuntimeException {}
 
     private static RunnerSession interruptAt(byte[] config, String phase) {
@@ -176,6 +196,32 @@ class RunnerSessionTest {
         success.addProperty("evidence", "receipt");
         success.addProperty("value", RunnerJson.encode(41L));
         fault(-4, () -> call(recovered, success));
+    }
+
+    @Test
+    void recoversLazyBackupAfterCrashingOnPrimaryFailure() {
+        var config = bytes(options("""
+                fn read(n: Int): !Int = await request("echo", n, 1, 1h)
+                2 + (read(1) catch read(40) catch 0)
+                """));
+        var session = RunnerSession.open(config);
+        var started = call(session, op("start", null));
+        assertEquals(1, started.getAsJsonArray("requests").size());
+        var primary = call(session, poll(started, 0));
+        var failure = reply("failure", primary);
+        failure.addProperty("message", "unavailable");
+        assertThrows(Interrupted.class, () -> call(interruptAt(config, "after-admit"), failure));
+        var recovered = RunnerSession.open(config);
+        var pending = call(recovered, failure);
+        assertEquals(1, pending.getAsJsonArray("requests").size());
+        var backup = call(RunnerSession.open(config), poll(pending, 0));
+        var success = reply("success", backup);
+        assertNotEquals(failure.get("operationId"), success.get("operationId"));
+        assertEquals(RunnerJson.encode(40L), success.get("value").getAsString());
+        var done = call(RunnerSession.open(config), success);
+        assertEquals("COMPLETED", done.get("lifecycle").getAsString());
+        assertEquals(RunnerJson.encode(42L), done.get("result").getAsString());
+        assertTrue(done.getAsJsonArray("requests").isEmpty());
     }
 
     @Test
