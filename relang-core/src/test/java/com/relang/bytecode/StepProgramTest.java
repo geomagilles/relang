@@ -31,6 +31,16 @@ import static com.relang.bytecode.StepException.Kind.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StepProgramTest {
+    @Test
+    void recordBindingsDoNotProjectAfterReturn() throws IOException {
+        var exit = "if b { return 1 } else { return 2 }";
+        for (var binding : List.of("let { x } = " + exit + "; x", "for { x } in " + exit + " { x }; 0")) {
+            var source = "type P { x: Int } fn f(b: Bool): Int { " + binding + " } ";
+            assertEquals(number(1), program(source + "f(true)").step(START).getState().getResult());
+            assertEquals(number(2), program(source + "f(false)").step(START).getState().getResult());
+        }
+    }
+
     private static final StepRequest START = StepRequest.newBuilder().setStart("job-1").setNowMillis(123).build();
 
     private static StepProgram program(String source) throws IOException {

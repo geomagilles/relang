@@ -14,6 +14,15 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RecordConstructionTypeTest {
+    @Test
+    void unionCallSuggestsAnAlternative() {
+        var error = assertThrows(ReLangTypeCheckException.class,
+                () -> check("type A {} type B {} type S = A | B S()")).getErrors().getFirst();
+        assertEquals("RL2004", error.code());
+        assertTrue(error.message().contains("`S` has no constructor"));
+        assertTrue(error.help().contains("alternative"));
+    }
+
     private static final String POINT = "type P { x: Int, y: Int = 2, z: Int? } ";
 
     private static CheckedSource check(String text) {

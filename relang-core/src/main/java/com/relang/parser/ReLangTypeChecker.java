@@ -2274,6 +2274,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             } else if (hasUnknownValue(element) || hasUnknownValue(type) || element.containsAbsence() || type.containsAbsence()
                     || isNumericValue(element) && isNumericValue(type)) {
                 element = unifyTypes(element, type);
+            } else if (fitsSlot(element, type)) {
+                // A later element can supply the common union even after two distinct records.
+                pendingLists.remove(ctx);
+                element = type;
             } else if (!fitsSlot(type, element)) {
                 pendingLists.putIfAbsent(ctx, new TypeErrorSite(item, TypeDiagnostics.listElementMismatch(element, type)));
                 element = unifyTypes(element, type);
@@ -2799,7 +2803,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var signature = constructors.get(nominalName(name));
         if (signature == null) signature = functionSignatures.get(name);
         if (signature == null) {
-            addError(ctx, TypeDiagnostics.unknownFunction(name));
+            addError(ctx, aliases.containsKey(name)
+                    ? TypeDiagnostics.aliasWithoutConstructor(name, expanded.get(name) instanceof ReLangType.UnionType)
+                    : TypeDiagnostics.unknownFunction(name));
             return ReLangType.UnknownType.INSTANCE;
         }
         if (signature.returnType() == null) {
@@ -3175,7 +3181,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                             ReLangParser.ExprContext source, Set<String> names) {
         types.put(binding, value);
         var record = value instanceof ReLangType.UserType nominal ? userTypes.get(nominal.name()) : null;
-        if (record == null && !invalid.contains(source)) {
+        if (record == null && !invalid.contains(source) && !nonCompleting.contains(source)) {
             addError(binding, TypeDiagnostics.recordBindingMismatch(value));
         }
         for (var field : binding.fields) {

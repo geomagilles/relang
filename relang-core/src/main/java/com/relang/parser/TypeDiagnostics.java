@@ -190,6 +190,13 @@ final class TypeDiagnostics {
                         : "Only built-in operations with a lambda parameter accept a trailing lambda.");
     }
 
+    static Spec aliasWithoutConstructor(String name, boolean union) {
+        return new Spec(DiagnosticCodes.TYPE_UNKNOWN_FUNCTION,
+                "Type alias `" + name + "` has no constructor",
+                union ? "Use a value of one alternative, such as a concrete record constructor."
+                        : "Supply a value of the underlying type.");
+    }
+
     static Spec unknownFunction(String functionName) {
         return new Spec(
                 DiagnosticCodes.TYPE_UNKNOWN_FUNCTION,

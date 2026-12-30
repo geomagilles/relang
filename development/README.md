@@ -2,7 +2,7 @@
 
 | Question | Current answer |
 | --- | --- |
-| What is the target? | [ReLang v0.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/README.md) at `2f7998c`. The numeric, navigation, absence and recovery updates for 012–015, 019–024, 026, 029, 037, 040–043, 048, 050 and 059–066 target `3195b86`. See the [planning basis](ROADMAP.md#planning-basis). |
+| What is the target? | [ReLang v0.1](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/README.md) at `2f7998c`. The numeric, navigation, absence and recovery updates for 012–015, 019–024, 026, 029, 037, 040–043, 048, 050 and 059–066 target `3195b86`. Record bindings, union aliases and handle inspection target `2c307b3`. See the [planning basis](ROADMAP.md#planning-basis). |
 | What has been delivered? | Through [025 — Recursive transfer checks](versions/025-transfer-boundary/README.md), plus [061 — Unified execution protocol](versions/061-execution-protocol/README.md), [062 — Deterministic transition engine](versions/062-transition-engine/README.md), [063 — Separate relang-runner module](versions/063-runner-module/README.md), [066 — Remove manual checkpoints and handle helpers](versions/066-remove-checkpoint-and-helpers/README.md), [064 — Core and runner in one librelang](versions/064-native-runner/README.md) and [065 — Python SDK](versions/065-python-sdk/README.md), **Done** |
 | What is active? | None |
 | Which execution decision applies? | [RFC 008](decisions/008-unified-execution.md) is accepted for 061–063. [RFC 009](decisions/009-native-runner.md) amends the native library dependency for 064. |

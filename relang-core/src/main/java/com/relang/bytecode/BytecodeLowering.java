@@ -236,7 +236,11 @@ final class BytecodeLowering {
     }
 
     private void bindRecord(RecordBindingContext pattern, Slot value) {
-        var type = (ReLangType.UserType) checked.typeOf(pattern);
+        if (!(checked.typeOf(pattern) instanceof ReLangType.UserType type)) {
+            // The initializer exits before any projection. Keep names for unreachable code.
+            for (var field : pattern.fields) declare(field, new ReLangType.UnknownType());
+            return;
+        }
         var record = checkValue(type, value, pattern);
         var fields = declarationsByType.get(type.name()).fields();
         for (var token : pattern.fields) {

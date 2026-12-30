@@ -13,6 +13,16 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class UnionAliasTypeTest {
+    @Test
+    void aUnionElementProvidesListContextInAnyPosition() {
+        var declarations = "type A {} type B {} type S = A | B ";
+        for (var expression : List.of("[s, A()]", "[A(), s]", "[A(), B(), s]", "[[A()], [s]]", "[[s], [A()]]")) {
+            check(declarations + "fn items(s: S) = " + expression);
+        }
+        check(declarations + "let xs: [S] = [A(), B()]; xs");
+        assertThrows(ReLangTypeCheckException.class, () -> check(declarations + "let xs = [A(), B()]; xs"));
+    }
+
     private static CheckedSource check(String text) {
         return ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", text, "family.re").build());
     }
