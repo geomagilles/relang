@@ -97,3 +97,22 @@ receiver must retain the captured list. Both resume twice and return true.
 A third regression caught an intermediate change that discarded the checked
 type of a dynamic argument. Its forged absence is rejected and the genuine
 argument resumes with 40.
+
+## 2026-12-30 · Full verification after the traversal fix
+
+Reviewed revision `23e36fd1d8fa178beea9d303b7a4cfe87bf4b470`, macOS arm64,
+JDK 21, GraalVM 25 on PATH. The preceding 948-input digest matched before and
+after verification. The closing commit changes development records only.
+
+- `./gradlew --continue verifyAll` first failed solely in the unpacked VS Code host
+  after 8m25s. The host exited 1 without a specific failed assertion. The
+  cause is undetermined. Repeating the same command with unchanged inputs
+  passed in 3m08s. Gradle executed 14 tasks and reused 79. Both unpacked and installed VS Code hosts exited 0.
+  IntelliJ packaging, TextMate, examples and Writerside passed. Gradle skipped
+  the conditional Kotlin configuration check and searchable-options tasks.
+- The six build/test-results/test suites reported 1,926 core, 529 runner,
+  18 compiler, 58 LSP, 23 IntelliJ and 115 documentation tests. No JUnit
+  failures or skips. All 197 JVM conformance cases, 13 adapter checks, 43 Python
+  unit tests, both structure audits and 22 audit and workflow tests passed.
+- Native qualification remains scheduled for 025 by maintainer request.
+  No native run, release, migration or automatic hosted CI was attempted.
