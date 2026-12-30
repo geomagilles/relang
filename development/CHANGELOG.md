@@ -2,10 +2,16 @@
 
 ## Unreleased
 
+### Union aliases
+
+- Use `type Decision = Approved | Declined` and declare each record independently. The compiler rejects parent declarations and the former `sealed type` syntax. A single-record alias resolves to its constructor.
+- Check every alternative before transfer and retain qualified record tags on restart. The module declaration slot formerly used for the parent must be empty. Checkpoint layouts and built-in failure handling are unchanged.
+- Completion offers visible record and signal constructors and their aliases. Hovers show expanded union types.
+
 ### Inferred record bindings
 
 - Write `let { price, quantity } = book` or `for { price } in books`. The same rule applies to `var` and nested product bindings. A type name before the braces is a syntax error.
-- Narrow a union or sealed group to one concrete record before selecting fields. Constructor calls and `match` patterns keep their existing syntax.
+- Narrow a union to one concrete record before selecting fields. Constructor calls and `match` patterns keep their existing syntax.
 
 ### 2026-12-30 — 025 Recursive transfer checks
 

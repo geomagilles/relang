@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class MatchPatternExitTest {
     private static final String EXIT = "\"${if true { return 42 } else { 0 }}\"";
 
-    private static final String STATE = "sealed type S = A | B type A:S { n:Int } type B:S {} var x:S=A(1); ";
+    private static final String STATE = "type S = A | B type A { n:Int } type B {} var x:S=A(1); ";
     private static final String WRITE = "\"${if true { x = B(); 0 } else { 0 }}\"";
 
     private static CheckedSource check(String text) {
@@ -87,7 +87,7 @@ class MatchPatternExitTest {
 
     @Test
     void equivalentHandleSpellingsKeepTheSelectedArmReachable() {
-        var family = "sealed type S = A | B type A:S {} type B:S {} ";
+        var family = "type S = A | B type A {} type B {} ";
         mismatch(family + "fn f(x: *S | Int): Int = match x { is *(A | B) -> false, _ -> 0 }", "false");
         mismatch(family + "fn f(x: *(A | B) | Int): Int = match x { h: *S -> false, _ -> 0 }", "false");
         mismatch(family + "fn f(x: (*S & Int) | Int): Int = match x { is (*(A | B) & Int) -> false, _ -> 0 }",
@@ -99,7 +99,7 @@ class MatchPatternExitTest {
     void earlierTypeArmsCanLeaveOnlyAProductForAnExitingPattern() {
         var tail = "(_ & " + EXIT + ") -> false, _ -> false }";
         check("fn f(x: Int | (Int & String)): Int = match x { is Int -> 0, " + tail);
-        var family = "sealed type S = A | B type A:S {} type B:S {} "
+        var family = "type S = A | B type A {} type B {} "
                 + "fn f(x: S | (Int & String)): Int = match x { is A -> 0, ";
         check(family + "is B -> 1, " + tail);
         mismatch(family + tail, "false");

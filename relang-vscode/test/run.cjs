@@ -248,22 +248,22 @@ exports.run = async () => {
         const text = await executionHover(doc.getText().indexOf('{ ' + name + ' }') + 2);
         assert.ok(text.some(value => value.includes(expected)), JSON.stringify(text));
     }
-    await replace('sealed type Decision = Approved |');
+    await replace('type Decision = Approved |');
     await expectDiagnostics(/^RL1/);
     const variants = syntaxFixture('variants.re');
-    const repeatedMember = 'type Icon { value: String = "😀" } ' + variants.replace('| Declined', '| Approved | Declined');
+    const repeatedMember = 'type Icon { value: String = "😀" } ' + 'type Approved {} ' + variants;
     await replace(repeatedMember);
-    const repeatedAt = repeatedMember.indexOf('| Approved') + 2;
+    const repeatedAt = repeatedMember.indexOf('type Approved', repeatedMember.indexOf('type Decision')) + 5;
     const duplicateMember = await expectDiagnostics(/^RL2020$/, new vscode.Range(0, repeatedAt, 0, repeatedAt + 8));
     assert.ok(!(await actionsAt(duplicateMember)).some(action => action.edit || action.isPreferred));
     await checkScopes('variants.re', {
-        'keyword.declaration.type': ['sealed', 'type', 'type', 'type'],
+        'keyword.declaration.type': ['type', 'type', 'type'],
         'entity.name.type': ['Decision', 'Approved', 'Declined'],
         'keyword.operator.union': ['|'],
         'meta.function.call.relang entity.name.function.call': ['Approved'],
     });
     const choice = await executionHover(variants.indexOf('choice'));
-    assert.ok(choice.some(value => value.includes('let choice: Decision')), JSON.stringify(choice));
+    assert.ok(choice.some(value => value.includes('let choice: Approved | Declined')), JSON.stringify(choice));
     const matchSource = syntaxFixture('match.re');
     await replace(matchSource.slice(0, matchSource.indexOf(', rejection:')) + ' }');
     const matchAt = matchSource.indexOf('match');
@@ -499,7 +499,7 @@ exports.run = async () => {
         vscode.Uri.joinPath(root, 'decisions.relang').toString());
     assert.deepEqual(await constructorsAt(allow), ['Allow']);
     const declined = choices.indexOf('Declined(');
-    assert.deepEqual(await constructorsAt(declined), ['Approved', 'Declined']);
+    assert.deepEqual(await constructorsAt(declined), ['Approved', 'Declined', 'Ordinary']);
     await replace(choices.replace('D.Declined(reason: "no")', 'D.De'));
     await expectDiagnostics(/^RL2/);
     assert.deepEqual(await constructorsAt(declined + 2), ['Declined']);

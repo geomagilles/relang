@@ -246,9 +246,9 @@ class RunnerSessionTest {
     @Test
     void rejectsInactiveNontransferableAlternativesBeforeAdmittingAReply() {
         var config = bytes(options("""
-                sealed type Choice = Good | Bad
-                type Good : Choice { n: Int }
-                type Bad : Choice { job: *Int }
+                type Choice = Good | Bad
+                type Good { n: Int }
+                type Bad { job: *Int }
                 type Envelope { choice: Choice }
                 """ + REQUEST));
         var session = RunnerSession.open(config);

@@ -1,6 +1,6 @@
-sealed type Decision = Approved | Declined
-type Approved: Decision {}
-type Declined: Decision { reason: String }
+type Decision = Approved | Declined
+type Approved {}
+type Declined { reason: String }
 type Outcome = Decision | Declined
 fn describe(value: Outcome?): String = match value {
     none -> "missing",

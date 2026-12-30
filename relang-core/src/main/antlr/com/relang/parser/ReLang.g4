@@ -137,12 +137,7 @@ constant
 
 typeDecl
     : PRIVATE? 'type' ID '=' typeRef ';'?                            # DeclAlias
-    | PRIVATE? 'sealed' 'type' ID '=' sealedMembers                    # DeclSealed
-    | PRIVATE? kind=('type' | 'signal') ID (':' ID)? '{' (fieldDecl (','? fieldDecl)* ','?)? '}'  # DeclType
-    ;
-
-sealedMembers
-    : variants+=ID ('|' variants+=ID)*
+    | PRIVATE? kind=('type' | 'signal') ID '{' (fieldDecl (','? fieldDecl)* ','?)? '}'  # DeclType
     ;
 
 fieldDecl
@@ -175,7 +170,8 @@ recordBinding : '{' fields+=ID (',' fields+=ID)* '}' ;
 productBinding : '(' binding ('&' binding)+ ')' ;
 
 command
-    : statement
+    // A removed declaration must not split into an identifier expression and a type.
+    : {!("sealed".equals(_input.LT(1).getText()) && "type".equals(_input.LT(2).getText()))}? statement
     ;
 
 statement

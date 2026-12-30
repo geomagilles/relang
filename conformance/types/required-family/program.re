@@ -1,6 +1,6 @@
-sealed type S = A | C
-type A: S { n: Int }
-type C: S { m: Int }
+type S = A | C
+type A { n: Int }
+type C { m: Int }
 type Box { item: S }
 
 fn direct(): S = A(n: 1);

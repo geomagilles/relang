@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Tests for user type declarations (Issue #6).
- * Covers: type declarations, field access, construction, sealed hierarchies, structural equality,
+ * Covers: type declarations, field access, construction, union aliases, structural equality,
  * and type error detection.
  */
 @DisplayName("User type declarations (Issue #6)")
@@ -214,16 +214,16 @@ public class UserTypeTest {
     }
 
     @Nested
-    @DisplayName("Sealed types")
-    class SealedTypes {
+    @DisplayName("Union types")
+    class UnionTypes {
 
         @Test
-        @DisplayName("sealed type with subtypes - construct and access")
-        void testSealedWithSubtypes() {
+        @DisplayName("type with subtypes - construct and access")
+        void testUnionWithSubtypes() {
             var src = """
-                sealed type PaymentStatus = Authorized | Declined
-                type Authorized : PaymentStatus { authId: String }
-                type Declined : PaymentStatus { reason: String }
+                type PaymentStatus = Authorized | Declined
+                type Authorized { authId: String }
+                type Declined { reason: String }
                 let s = Authorized(authId: "auth-123");
                 s.authId;
             """;
@@ -232,12 +232,12 @@ public class UserTypeTest {
         }
 
         @Test
-        @DisplayName("sealed subtype - Declined variant")
+        @DisplayName("union alternative - Declined variant")
         void testDeclinedVariant() {
             var src = """
-                sealed type PaymentStatus = Authorized | Declined
-                type Authorized : PaymentStatus { authId: String }
-                type Declined : PaymentStatus { reason: String }
+                type PaymentStatus = Authorized | Declined
+                type Authorized { authId: String }
+                type Declined { reason: String }
                 let s = Declined(reason: "insufficient funds");
                 s.reason;
             """;

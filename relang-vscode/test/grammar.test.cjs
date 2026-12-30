@@ -132,11 +132,11 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect('"$island"', 'island', 'variable.other');
     expect('"${value is Int}"', 'is', 'keyword.operator.type-test');
     const variants = fs.readFileSync(path.join(shared, 'test/variants.re'), 'utf8').trim();
-    expect(variants, 'sealed', 'keyword.declaration.type');
+    expect('let sealed = 1', 'sealed', 'variable.other');
     expect(variants, 'Decision', 'entity.name.type');
     expect(variants, '|', 'keyword.operator.union');
     expect(variants, 'Approved', 'entity.name.function.call');
-    expect('private sealed type S = A', 'private', 'keyword.declaration');
+    expect('private type S = A', 'private', 'keyword.declaration');
     expect('let sealedValue = 1', 'sealedValue', 'variable.other');
     expect('"sealed type"', 'sealed type', 'string.quoted.double');
     expect('// sealed type', '// sealed type', 'comment.line.double-slash');

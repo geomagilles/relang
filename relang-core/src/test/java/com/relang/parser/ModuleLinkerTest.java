@@ -215,13 +215,13 @@ class ModuleLinkerTest {
                 }
                 """;
         var lib = """
-                sealed type Decision = Approved | Declined
-                type Approved: Decision { name: String }
-                type Declined: Decision { reason: String }
+                type Decision = Approved | Declined
+                type Approved { name: String }
+                type Declined { reason: String }
                 type Denied = Declined
                 """;
         ModuleLinker.link("main", Map.of("main", client, "lib", lib), List.of());
-        var changed = lib.replace("| Declined", "| Declined | Pending") + "type Pending: Decision {}";
+        var changed = lib.replace("| Declined", "| Declined | Pending") + "type Pending {}";
         var failure = rejects(Map.of("main", client, "lib", changed));
         var error = failure.diagnostics().getFirst();
         assertEquals("RL2028", error.code().value());
@@ -234,18 +234,11 @@ class ModuleLinkerTest {
     }
 
     @Test
-    void sealedVariantsStayInOneFileWithTheSameVisibility() {
-        rejects(Map.of("main", "import T from shared\ntype V: T {}", "shared", "sealed type T = Native\ntype Native: T {}"));
-        var mismatch = rejects(Map.of("main", "private sealed type T = V\ntype V: T {}"));
-        assertTrue(mismatch.getMessage().contains("different visibility"));
-        var unknown = rejects(Map.of("main", "type A: Nope {}"));
-        assertTrue(unknown.getMessage().contains("Unknown parent type 'Nope'"));
-        var ordinary = rejects(Map.of("main", "import Base from shared\ntype V: Base {}", "shared", "type Base {}"));
-        assertTrue(ordinary.getMessage().contains("Parent type 'shared.Base' is not sealed"));
-        assertEquals(4, ordinary.diagnostics().getFirst().primaryRange().endColumn()
-                - ordinary.diagnostics().getFirst().primaryRange().startColumn());
-        ModuleLinker.link("main", Map.of("main", "import * from shared\nfn f(x: V) = x",
-                "shared", "sealed type T = V\ntype V: T {}"), List.of());
+    void combinesImportedRecordsWithoutAParent() {
+        var lib = "type Native {} type T = Native | Int";
+        ModuleLinker.link("main", Map.of("main", "import T, Native from shared\n"
+                + "type V {} type U = T | V fn f(): U = Native()", "shared", lib), List.of());
+        rejects(Map.of("main", "import T from shared\nfn f(): T = Native()", "shared", lib));
     }
 
     @Test
@@ -259,12 +252,12 @@ class ModuleLinkerTest {
                 fn third(): Decision = second()
                 fn read(D: Box): Int = D.Declined
                 """;
-        var lib = "sealed type Decision = Declined type Declined: Decision {} type Refused = Declined";
+        var lib = "type Decision = Declined type Declined {} type Refused = Declined";
         var files = Map.of("main", main, "lib", lib);
         rejects(files);
         var completion = ModuleLinker.completion("main", files, List.of());
-        assertEquals("lib.Decision", completion.nominalName(completion.symbol("Decision")));
-        assertEquals("lib.Decision", completion.sealedParent(completion.visibleSymbols("D").get("Refused")));
+        assertEquals("lib.Declined", completion.nominalName(completion.symbol("Decision")));
+        assertEquals("lib.Declined", completion.recordConstructor(completion.visibleSymbols("D").get("Refused")));
         assertTrue(completion.shadowed(main.codePointCount(0, main.indexOf("D.Declined"))));
         assertFalse(completion.shadowed(main.codePointCount(0, main.indexOf("D.De\n"))));
         var finished = main.replace("unknown()", "1").replace("D.De\n", "D.Declined()\n");
@@ -276,40 +269,26 @@ class ModuleLinkerTest {
     }
 
     @Test
-    void aliasesCannotPublishPrivateSealedConstructorsOrGroups() {
-        var lib = """
-                private sealed type S = A
-                private type A: S {}
-                private type Variant = A
-                private type Family = S
-                fn local(): Family = Variant()
-                """;
-        ModuleLinker.link("main", Map.of("main", "import local from lib", "lib", lib), List.of());
-        for (var target : List.of("A", "S", "Variant", "Family", "A | Variant")) {
-            var error = rejects(Map.of("main", "import Alias from lib", "lib", lib + "type Alias = " + target));
-            assertTrue(error.getMessage().contains("exposes private"), error.getMessage());
-        }
+    void directImportsRespectPrivateRecords() {
+        var lib = "private type A {} type S = A | Int fn local(): S = A()";
+        ModuleLinker.link("main", Map.of("main", "import S, local from lib\nfn f(): S = local()", "lib", lib), List.of());
+        rejects(Map.of("main", "import A from lib", "lib", lib));
     }
 
     @Test
-    void qualifiedParentErrorSpansTheOriginalPath() {
-        for (var spelling : List.of("L . S", "L.\n S")) {
-            var error = rejects(Map.of("main", "import * as L from lib\ntype Added: " + spelling + " {}",
-                    "lib", "sealed type S = A type A: S {}"));
-            var range = error.diagnostics().getFirst().primaryRange();
-            assertEquals(com.relang.diagnostics.SourceRange.fromSnippet(2, 12, spelling), range);
-        }
+    void rejectsQualifiedParentDeclarations() {
+        rejects(Map.of("main", "import * as L from lib\ntype Added: L.S {}", "lib", "type S = Int | String"));
     }
 
     @Test
     void namespaceLookupRespectsVisibilityEvenBeforeFirstUse() {
         var lib = """
-                sealed type S = A | B
-                type A: S {}
-                type B: S {}
+                type S = A | B
+                type A {}
+                type B {}
                 type Alias = B
-                private sealed type Hidden = Secret
-                private type Secret: Hidden {}
+                private type Hidden = Secret
+                private type Secret {}
                 """;
         var linked = ModuleLinker.link("main", Map.of(
                 "main", "import * as Shop from api\nimport Alias as Local from lib\nprivate type Private {}",
@@ -319,33 +298,16 @@ class ModuleLinkerTest {
                 linked.visibleSymbols("Shop.Orders"));
         assertTrue(linked.visibleSymbols("Orders").isEmpty());
         assertEquals("lib.B", linked.nominalName(linked.symbol("Local")));
-        assertEquals("lib.S", linked.sealedParent(linked.symbol("Local")));
-        assertNull(linked.sealedParent("lib.S"));
-        assertEquals("lib.Hidden", linked.sealedParent("lib.Secret"));
-        assertEquals(2, linked.locations().definition("lib", 1, 16).range().startLine());
-        rejects(Map.of("main", "import A from lib\nsealed type T = A", "lib", lib));
+        assertEquals("lib.B", linked.recordConstructor(linked.symbol("Local")));
+        assertNull(linked.recordConstructor("lib.S"));
+        assertEquals("lib.Secret", linked.recordConstructor("lib.Secret"));
+        assertEquals(2, linked.locations().definition("lib", 1, 9).range().startLine());
         rejects(Map.of("main", "import Secret from lib\nfn f() = Secret()", "lib", lib));
-        rejects(Map.of("main", "sealed type S = A\nprivate type A: S {}"));
     }
 
     @Test
-    void aliasesCannotBypassSealedFamilyBoundariesOrSplitReexports() {
-        var declarations = "sealed type Status = Paid\ntype S = Status\ntype Paid: S { id: Int }";
-        var linked = ModuleLinker.link("main", Map.of(
-                "main", "import Status, Paid from lib\nfn value(): Status = Paid(id: 1)",
-                "lib", declarations), List.of());
-        var types = new ReLangTypeChecker().collectTypes(linked.checked().tree());
-        assertEquals("lib.Status", types.get("lib.Paid").sealedParent());
-        rejects(Map.of("main", "private sealed type Status = Paid\ntype S = Status\ntype Paid: S { id: Int }"));
-        rejects(Map.of("main", "import Status from lib\ntype S = Status\ntype Paid: S { id: Int }",
-                "lib", "sealed type Status = Existing type Existing: Status {}"));
-        rejects(Map.of("main", "export S from lib", "lib", declarations));
-        ModuleLinker.link("main", Map.of("main", "export S, Paid from lib", "lib", declarations), List.of());
-    }
-
-    @Test
-    void foreignAliasesAndExplicitReexportsMustExposeTheWholeGroup() {
-        var lib = "sealed type S = A | B type A: S {} type B: S {} type First = A";
+    void foreignAliasesAndReexportsCanSelectIndividualRecords() {
+        var lib = "type S = A | B type A {} type B {} type First = A";
         var main = "import OnlyA from api\nfn f() = OnlyA()";
         var client = "import * as Api from api\nfn f(x: Api.L.S) = Api.OnlyA()\nfn g() = Api.L.B()";
         for (var shortcut : List.of("type OnlyA = L.A", "export A as OnlyA from lib")) {
@@ -358,11 +320,7 @@ class ModuleLinkerTest {
                 "import First from lib\nprivate type Local = First\ntype OnlyA = Local",
                 "import * as L from lib\ntype OnlyA = L.First",
                 "import A, S from lib\ntype OnlyA = A\ntype Family = S")) {
-            var error = rejects(Map.of("main", main, "api", api, "lib", lib));
-            assertTrue(error.getMessage().contains("complete sealed group"), error.getMessage());
-            var at = error.locations().at(error.diagnostics().getFirst().primaryRange());
-            assertEquals("api", at.module());
-            assertEquals(5, at.range().endColumn() - at.range().startColumn());
+            ModuleLinker.link("main", Map.of("main", main, "api", api, "lib", lib), List.of());
         }
         for (var api : List.of("import A from lib\ntype OnlyA = A\nexport S, B from lib",
                 "import * as L from lib\ntype OnlyA = L.First\ntype Other = L.B\ntype Family = L.S",
@@ -472,11 +430,10 @@ class ModuleLinkerTest {
     }
 
     @Test
-    void reexportASealedGroupAsAWholeAcrossDirectivesAndAliases() {
-        var declarations = "sealed type T = V | W\ntype V: T {}\ntype W: T {}";
+    void reexportAnySubsetOfUnionNames() {
+        var declarations = "type T = V | W\ntype V {}\ntype W {}";
         for (var subset : List.of("T", "V", "T, V", "V, W")) {
-            var error = rejects(Map.of("main", "export " + subset + " from shared", "shared", declarations));
-            assertTrue(error.getMessage().contains("sealed group"), error.getMessage());
+            ModuleLinker.link("main", Map.of("main", "export " + subset + " from shared", "shared", declarations), List.of());
         }
         var api = "export T as Family from shared\nexport V, W as Other from shared";
         ModuleLinker.link("main", Map.of("main", "import V from api\nfn run(x: V) = x",

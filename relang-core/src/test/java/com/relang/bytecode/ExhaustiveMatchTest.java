@@ -20,9 +20,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ExhaustiveMatchTest {
     private static final String DECISIONS = """
-            sealed type Decision = Approved | Declined
-            type Approved : Decision {}
-            type Declined : Decision { reason: Int }
+            type Decision = Approved | Declined
+            type Approved {}
+            type Declined { reason: Int }
             """;
     private static final StepRequest START = StepRequest.newBuilder().setStart("match").build();
 
@@ -57,7 +57,7 @@ class ExhaustiveMatchTest {
     }
 
     @Test
-    void listTestsCoverTheWholeSealedFamilyEvenWhenEmpty() throws IOException {
+    void listTestsCoverTheWholeUnionEvenWhenEmpty() throws IOException {
         assertEquals(true, result(DECISIONS + """
                 fn accepts(xs: [Decision]): Bool = xs is [Approved | Declined]
                 fn classify(xs: [Decision]): Bool = match xs { is [Declined | Approved] -> true }
@@ -70,7 +70,7 @@ class ExhaustiveMatchTest {
     }
 
     @Test
-    void listTestsCoverSealedVariantsInProductElements() throws IOException {
+    void listTestsCoverUnionVariantsInProductElements() throws IOException {
         assertEquals(true, result(DECISIONS + """
                 fn accepts(xs: [Decision & Int]): Bool = xs is [(Approved | Declined) & Int]
                 fn split(xs: [Decision & Int]): Bool = xs is [(Approved & Int) | (Declined & Int)]

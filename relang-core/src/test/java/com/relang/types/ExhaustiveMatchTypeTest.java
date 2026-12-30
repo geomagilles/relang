@@ -15,9 +15,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ExhaustiveMatchTypeTest {
     private static final String DECLARATIONS = """
-            sealed type Decision = Approved | Declined
-            type Approved: Decision { reviewer: String }
-            type Declined: Decision { reason: String }
+            type Decision = Approved | Declined
+            type Approved { reviewer: String }
+            type Declined { reason: String }
             type Alias = Declined
             type Choice = Alias | Decision
             """;
@@ -321,7 +321,7 @@ class ExhaustiveMatchTypeTest {
         var binding = checked.patternSources().keySet().stream()
                 .filter(p -> p instanceof ReLangParser.PatternBindingContext && p.start.getText().equals("d"))
                 .findFirst().orElseThrow();
-        assertEquals("Decision", checked.patternSources().get(binding).displayName());
+        assertEquals("Approved | Declined", checked.patternSources().get(binding).displayName());
         assertEquals("Declined", checked.typeOf(binding).displayName());
         rejects("RL2015", "fn f(h: *Int | *String) = h is *Int");
         rejects("RL2015", "fn f(h: (*Int | *String) & Int) = match h { (a: *Int & _) -> 1 _ -> 0 }");
@@ -339,7 +339,7 @@ class ExhaustiveMatchTypeTest {
 
     @Test
     void narrowingCannotOutliveTheValueThatWasTested() {
-        var state = "sealed type S = A | B type A:S { n:Int } type B:S {} var x:S = A(42); ";
+        var state = "type S = A | B type A { n:Int } type B {} var x:S = A(42); ";
         assertThrows(ReLangTypeCheckException.class, () -> check(state + """
                 match x { "${if true { x = B(); 1 } else { 0 }}" -> 0, is A -> x.n, is B -> 1 }
                 """));
@@ -356,7 +356,7 @@ class ExhaustiveMatchTypeTest {
 
     @Test
     void alternativeBodiesDoNotInvalidateEachOthersRefinements() {
-        var prefix = "sealed type S = A | B type A:S { n:Int } type B:S {} fn f(v:S, flag: Bool): Int { var x:S=v; ";
+        var prefix = "type S = A | B type A { n:Int } type B {} fn f(v:S, flag: Bool): Int { var x:S=v; ";
         check(prefix + "match x { is A -> if flag { x = B(); 0 } else { x.n }, is B -> 0 } }");
         check(prefix + "if x is A { match flag { true -> { x = B(); 0 } false -> x.n } } else { 0 } }");
         rejects("RL2010", prefix + "if x is A { if flag { x = B() }; x.n } else { 0 } }");

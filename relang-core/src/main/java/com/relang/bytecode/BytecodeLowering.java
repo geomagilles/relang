@@ -130,7 +130,7 @@ final class BytecodeLowering {
 
     // A constructor owns its defaults and resumable sites, even when called recursively.
     private Function constructor(DeclTypeContext record) {
-        var signature = checked.constructors().get(record.ID(0).getText());
+        var signature = checked.constructors().get(record.ID().getText());
         int count = parameters(signature, i -> record.fieldDecl(i).expr());
         var result = temporary(returnType);
         var names = locals.stream().map(Slot::name).toList();
@@ -836,7 +836,7 @@ final class BytecodeLowering {
             if (candidate instanceof ReLangType.ListType || candidate instanceof ReLangType.MapType
                     || candidate instanceof ReLangType.AwaitableType) {
                 if (inputs.stream().noneMatch(input ->
-                        ReLangTypeChecker.fitsTypeTest(input, candidate, declarationsByType))) continue;
+                        ReLangTypeChecker.fitsTypeTest(input, candidate))) continue;
             } else if (candidate instanceof ReLangType.ProductType product) {
                 var pairs = inputs.stream().filter(ReLangType.ProductType.class::isInstance)
                         .map(ReLangType.ProductType.class::cast).toList();

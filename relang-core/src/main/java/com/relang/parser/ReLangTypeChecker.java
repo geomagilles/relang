@@ -163,17 +163,15 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     /** During return type inference, tracks the type seen in explicit return statements. */
     private ReLangType inferredReturnFromStatements = null;
 
-    /** Registry of user-declared types (both sealed markers and concrete record types). */
     private final Map<String, UserTypeInfo> userTypes = new HashMap<>();
-    private final Map<String, List<ReLangType>> variants = new LinkedHashMap<>();
     private final Map<ReLangParser.MatchPatternContext, ReLangType> patternSources = new IdentityHashMap<>();
     private final Set<SourceRange> patternBindings = new HashSet<>();
     private final Map<String, FunctionSignature> constructors = new LinkedHashMap<>();
     private final Map<String, ReLangParser.DeclTypeContext> records = new LinkedHashMap<>();
 
-    public enum DeclarationKind { SEALED, RECORD, SIGNAL }
+    public enum DeclarationKind { RECORD, SIGNAL }
 
-    public record UserTypeInfo(String name, DeclarationKind kind, String sealedParent,
+    public record UserTypeInfo(String name, DeclarationKind kind,
                                Map<String, ReLangType> fields, SourceRange declarationRange) {}
 
     // ---- Inner classes ----
@@ -588,16 +586,18 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return checkTree(source, ReLangTruffleParser.parseAntlr(source), builtins, null);
     }
 
-    /** Visible variant constructors in a script, independent of unfinished expression bodies. */
-    public static Map<String, String> variantParents(Source source) {
+    Set<String> recordNames() { return constructors.keySet(); }
+
+    /** Constructor names and their concrete record types, including transparent aliases. */
+    public static Map<String, String> recordConstructors(Source source) {
         var checker = new ReLangTypeChecker();
         checker.checkTypeDeclarations(source, ReLangTruffleParser.parseAntlr(source), null);
-        var variants = new LinkedHashMap<String, String>();
+        var names = new LinkedHashMap<String, String>();
         for (var name : checker.typeNames) {
-            var type = checker.userTypes.get(checker.nominalName(name));
-            if (type != null && type.sealedParent() != null) variants.put(name, type.sealedParent());
+            var target = checker.nominalName(name);
+            if (checker.constructors.containsKey(target)) names.put(name, target);
         }
-        return Map.copyOf(variants);
+        return Map.copyOf(names);
     }
 
     Map<String, String> nominalAliases() {
@@ -887,9 +887,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
         }
         aliases.forEach((name, declaration) -> expand(name, declaration));
-        if (linker != null) linker.bindSealedParents(this::nominalName);
         tree.typeDecl().forEach(this::collectTypeDeclaration);
-        checkSealedFamilies(tree);
         for (var record : records.values()) {
             if (!record.kind.getText().equals("signal") || invalid.contains(record)) continue;
             for (var field : record.fieldDecl()) {
@@ -900,58 +898,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
         }
         return Map.copyOf(userTypes);
-    }
-
-    // Check both directions after registration so declaration order has no effect.
-    private void checkSealedFamilies(ReLangParser.SourceContext tree) {
-        var listed = new HashMap<String, Set<String>>();
-        var privateFamilies = new HashSet<String>();
-        for (var declaration : tree.typeDecl()) {
-            if (!(declaration instanceof ReLangParser.DeclSealedContext group)) continue;
-            var family = group.ID().getText();
-            var members = new HashSet<String>();
-            listed.put(family, members);
-            variants.put(family, group.sealedMembers().variants.stream()
-                    .<ReLangType>map(token -> new ReLangType.UserType(token.getText())).toList());
-            if (group.PRIVATE() != null) privateFamilies.add(family);
-            for (var token : group.sealedMembers().variants) {
-                var name = token.getText();
-                var record = records.get(name);
-                var info = userTypes.get(name);
-                if (!members.add(name)) {
-                    addNameError(group, token, TypeDiagnostics.duplicateDeclaration("Variant", name));
-                } else if (record == null) {
-                    addNameError(group, token, TypeDiagnostics.missingVariant(name, family));
-                } else if (info.kind() == DeclarationKind.SIGNAL) {
-                    addNameError(group, token, TypeDiagnostics.signalVariant(name, family));
-                } else if (!family.equals(info.sealedParent())) {
-                    addNameError(group, token, TypeDiagnostics.wrongVariantParent(name, family));
-                } else if ((record.PRIVATE() == null) != (group.PRIVATE() == null)) {
-                    addNameError(group, token, TypeDiagnostics.variantVisibility(name, family));
-                }
-            }
-        }
-        aliases.forEach((name, alias) -> {
-            if (alias.PRIVATE() != null || !(expanded.get(name) instanceof ReLangType.UserType nominal)) return;
-            var target = userTypes.get(nominal.name());
-            if (target != null && (privateFamilies.contains(target.name()) || privateFamilies.contains(target.sealedParent()))) {
-                addNameError(alias, alias.ID().getSymbol(), TypeDiagnostics.privateFamilyAlias(name, target.name()));
-            }
-        });
-        records.forEach((name, record) -> {
-            var family = userTypes.get(name).sealedParent();
-            if (family == null) return;
-            var parent = record.ID(1).getSymbol();
-            var members = listed.get(family);
-            if (members == null) {
-                boolean known = typeNames.contains(family)
-                        || !(ReLangType.intrinsic(family) instanceof ReLangType.UnknownType);
-                addNameError(record, parent, TypeDiagnostics.invalidParent(family, known));
-            } else if (!members.contains(name)) {
-                addNameError(record, parent, userTypes.get(name).kind() == DeclarationKind.SIGNAL
-                        ? TypeDiagnostics.signalVariant(name, family) : TypeDiagnostics.unlistedVariant(name, family));
-            }
-        });
     }
 
     private ReLangType expand(String name, ReLangParser.DeclAliasContext declaration) {
@@ -971,15 +917,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     private void collectTypeDeclaration(ReLangParser.TypeDeclContext ctx) {
         switch (ctx) {
-            case ReLangParser.DeclSealedContext sd -> {
-                var name = sd.ID().getText();
-                userTypes.put(name, new UserTypeInfo(name, DeclarationKind.SEALED, null, Map.of(),
-                        sourceRangeFromToken(sd.ID().getSymbol(), name)));
-            }
             case ReLangParser.DeclTypeContext td -> {
-                var name = td.ID(0).getText();
+                var name = td.ID().getText();
                 var kind = td.kind.getText().equals("signal") ? DeclarationKind.SIGNAL : DeclarationKind.RECORD;
-                String parent = td.ID().size() > 1 ? nominalName(td.ID(1).getText()) : null;
                 var fields = new LinkedHashMap<String, ReLangType>();
                 var parameters = new ArrayList<ParamSignature>();
                 for (var field : td.fieldDecl()) {
@@ -995,8 +935,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                     parameters.add(new ParamSignature(fieldName, fieldType,
                             sourceRangeFromToken(field.ID().getSymbol(), fieldName), omittable));
                 }
-                var range = sourceRangeFromToken(td.ID(0).getSymbol(), name);
-                userTypes.put(name, new UserTypeInfo(name, kind, parent, fields, range));
+                var range = sourceRangeFromToken(td.ID().getSymbol(), name);
+                userTypes.put(name, new UserTypeInfo(name, kind, fields, range));
                 records.put(name, td);
                 int required = (int) parameters.stream().filter(p -> !p.hasDefault()).count();
                 constructors.put(name, new FunctionSignature(name, List.copyOf(parameters), required,
@@ -1429,12 +1369,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     private boolean fitsSlot(ReLangType actual, ReLangType target) {
-        return actual.isAssignableTo(target, (variant, family) -> {
-            var parent = userTypes.get(family);
-            var child = userTypes.get(variant);
-            return parent != null && parent.kind() == DeclarationKind.SEALED
-                    && child != null && family.equals(child.sealedParent());
-        });
+        return actual.isAssignableTo(target);
     }
 
     private boolean fitsCheckedSlot(ParserRuleContext value, ReLangType actual, ReLangType target) {
@@ -1919,7 +1854,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                     && (left.equals(leftSlot) && right.equals(presentType(rightSlot))
                     || right.equals(rightSlot) && left.equals(presentType(leftSlot)));
             if (!same && !guarded) {
-                help = "Compare values with the same type. Use a shared declared type for union or sealed alternatives.";
+                help = "Compare values with the same type. Use a shared declared type for union alternatives.";
             } else {
                 help = comparisonProblem(same ? left : leftSlot);
                 if (help == null) return;
@@ -1933,7 +1868,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 || choices(bindingType(expression, actual)).contains(ReLangType.NoneType.INSTANCE);
     }
 
-    /** Follow each nominal declaration once, even through recursive sealed variants.
+    /** Follow each nominal declaration once, even through recursive records.
      * An empty collection or inactive alternative still contributes its declared type. */
     private String comparisonProblem(ReLangType type) {
         var pending = new ArrayList<ReLangType>();
@@ -1950,7 +1885,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                     var declaration = userTypes.get(nominal.name());
                     if (declaration == null) return "Declare the record type before comparing its values.";
                     pending.addAll(declaration.fields().values());
-                    pending.addAll(variants.getOrDefault(nominal.name(), List.of()));
                 }
                 case ReLangType.ListType list -> pending.add(list.element());
                 case ReLangType.MapType map -> pending.add(map.value());
@@ -1973,7 +1907,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return null;
     }
 
-    // A variant retains its nominal tag even through its sealed parent. Such
+    // A variant retains its nominal tag even within a union. Such
     // values can coincide without losing information. Empty collections cannot
     // distinguish their payload types, unless another component tells them apart.
     private enum Overlap { DISJOINT, SHARED, ERASED }
@@ -2341,12 +2275,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                     || isNumericValue(element) && isNumericValue(type)) {
                 element = unifyTypes(element, type);
             } else if (!fitsSlot(type, element)) {
-                if (familyShape(element).equals(familyShape(type))) {
-                    element = unifyTypes(element, type);
-                } else {
-                    pendingLists.putIfAbsent(ctx, new TypeErrorSite(item, TypeDiagnostics.listElementMismatch(element, type)));
-                    element = unifyTypes(element, type);
-                }
+                pendingLists.putIfAbsent(ctx, new TypeErrorSite(item, TypeDiagnostics.listElementMismatch(element, type)));
+                element = unifyTypes(element, type);
             }
         }
         // An empty literal and a list that exits on its first item both lack an element type.
@@ -2419,26 +2349,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (candidates.size() != 1 || !(candidates.getFirst() instanceof ReLangType.ListType list)
                 || hasUnknownValue(list)) return column;
         return java.util.Collections.nCopies(column.size(), list);
-    }
-
-    // Compare list elements by family without losing concrete types in the inferred result.
-    private ReLangType familyShape(ReLangType type) {
-        return switch (type) {
-            case ReLangType.UserType(var name) -> {
-                var info = userTypes.get(name);
-                if (info == null || info.sealedParent() == null) yield type;
-                var family = new ReLangType.UserType(info.sealedParent());
-                yield fitsSlot(type, family) ? family : type;
-            }
-            case ReLangType.ListType(var element) -> new ReLangType.ListType(familyShape(element));
-            case ReLangType.ProductType(var parts) ->
-                    new ReLangType.ProductType(parts.stream().map(this::familyShape).toList());
-            case ReLangType.UnionType(var alternatives) -> {
-                var shapes = alternatives.stream().map(this::familyShape).distinct().toList();
-                yield shapes.size() == 1 ? shapes.getFirst() : ReLangType.union(shapes);
-            }
-            default -> type;
-        };
     }
 
     @Override
@@ -2889,8 +2799,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var signature = constructors.get(nominalName(name));
         if (signature == null) signature = functionSignatures.get(name);
         if (signature == null) {
-            addError(ctx, userTypes.containsKey(nominalName(name))
-                    ? TypeDiagnostics.sealedConstructor(name) : TypeDiagnostics.unknownFunction(name));
+            addError(ctx, TypeDiagnostics.unknownFunction(name));
             return ReLangType.UnknownType.INSTANCE;
         }
         if (signature.returnType() == null) {
@@ -3266,7 +3175,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                             ReLangParser.ExprContext source, Set<String> names) {
         types.put(binding, value);
         var record = value instanceof ReLangType.UserType nominal ? userTypes.get(nominal.name()) : null;
-        if (record != null && record.kind() == DeclarationKind.SEALED) record = null;
         if (record == null && !invalid.contains(source)) {
             addError(binding, TypeDiagnostics.recordBindingMismatch(value));
         }
@@ -3973,31 +3881,18 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return type instanceof ReLangType.ListType list ? list.element() : ((ReLangType.AwaitableType) type).inner();
     }
 
-    private boolean fitsTypeTest(ReLangType input, ReLangType target) {
-        return fitsTypeTest(input, target, userTypes);
-    }
-
-    /** Empty lists and pending handles do not reveal their payload. Compare their
-     * checked types, including sealed families nested within products. */
-    public static boolean fitsTypeTest(ReLangType input, ReLangType target, Map<String, UserTypeInfo> declarations) {
-        return new TypeTest(declarations).fits(input, target);
+    /** Empty collections and pending handles require a comparison of static payload types. */
+    public static boolean fitsTypeTest(ReLangType input, ReLangType target) {
+        return new TypeTest().fits(input, target);
     }
 
     private static final class TypeTest {
-        private final Map<String, UserTypeInfo> declarations;
         private final Map<ReLangType, Map<ReLangType, Boolean>> handles = new IdentityHashMap<>();
 
         private MatchCoverage coverage;
 
-        TypeTest(Map<String, UserTypeInfo> declarations) {
-            this.declarations = declarations;
-        }
-
         boolean fits(ReLangType input, ReLangType target) {
-            if (input.isAssignableTo(target, (variant, family) -> {
-                var declaration = declarations.get(variant);
-                return declaration != null && family.equals(declaration.sealedParent());
-            })) return true;
+            if (input.isAssignableTo(target)) return true;
             if (input instanceof ReLangType.OptionalType || input instanceof ReLangType.UnionType) {
                 return choices(input).stream().allMatch(item -> fits(item, target));
             }
@@ -4019,27 +3914,13 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                             && fits(product.components().getLast(), candidate.components().getLast());
                 }
                 if (coverage == null) {
-                    var families = new HashMap<String, List<ReLangType>>();
-                    for (var info : declarations.values()) {
-                        if (info.sealedParent() != null) {
-                            families.computeIfAbsent(info.sealedParent(), ignored -> new ArrayList<>())
-                                    .add(new ReLangType.UserType(info.name()));
-                        }
-                    }
-                    coverage = new MatchCoverage(families, Map.of(), this::fits);
+                    coverage = new MatchCoverage(Map.of(), this::fits);
                 }
                 return coverage.coversProduct(product, target);
             }
             if (input instanceof ReLangType.AwaitableType handle) {
                 return choices(target).stream().anyMatch(option -> option instanceof ReLangType.AwaitableType candidate
                         && equivalent(handle.inner(), candidate.inner()));
-            }
-            if (input instanceof ReLangType.UserType nominal) {
-                var declaration = declarations.get(nominal.name());
-                if (declaration != null && declaration.kind() == DeclarationKind.SEALED) {
-                    return declarations.values().stream().filter(info -> nominal.name().equals(info.sealedParent()))
-                            .allMatch(info -> fits(new ReLangType.UserType(info.name()), target));
-                }
             }
             return false;
         }
@@ -4160,8 +4041,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             TypeExpansionLimit.check(alternatives);
             return ReLangType.union(alternatives);
         }
-        // An invariant handle can have two spellings for the same success type
-        // (a sealed group or the union of all its variants). Use the runtime test rule.
         if (input instanceof ReLangType.AwaitableType && target instanceof ReLangType.AwaitableType) {
             return fitsTypeTest(input, target) ? input : null;
         }
@@ -4222,7 +4101,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private void refineProductBindings(ReLangParser.PatternProductContext group, ReLangType input) {
         var rows = choices(input);
         if (rows.size() > 1 && rows.stream().noneMatch(ReLangType.UnknownType.class::isInstance)) {
-            var possible = new MatchCoverage(variants, types, this::fitsTypeTest).possibleRows(rows, group);
+            var possible = new MatchCoverage(types, ReLangTypeChecker::fitsTypeTest).possibleRows(rows, group);
             if (possible.isEmpty()) return;
             input = ReLangType.union(possible);
         }
@@ -4251,12 +4130,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private List<ReLangType> remainingAlternatives(ReLangType input, ReLangType target) {
         var remaining = new LinkedHashSet<ReLangType>();
         boolean removed = false;
-        for (var option : choices(input)) {
-            var items = option instanceof ReLangType.UserType nominal ? variants.get(nominal.name()) : null;
-            for (var item : items == null ? List.of(option) : items) {
-                if (hasUnknownValue(item) || !fitsTypeTest(item, target)) remaining.add(item);
-                else removed = true;
-            }
+        for (var item : choices(input)) {
+            if (hasUnknownValue(item) || !fitsTypeTest(item, target)) remaining.add(item);
+            else removed = true;
         }
         if (!removed) return List.of(input);
         var alternatives = List.copyOf(remaining);
@@ -4335,7 +4211,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (!onlyBindings(pattern, names) || names.isEmpty()) return;
         // A pair of bindings still rejects non-pairs and differently grouped products.
         if (pattern instanceof ReLangParser.PatternProductContext
-                && !new MatchCoverage(variants, types, this::fitsTypeTest).missing(subject, List.of(arm)).isEmpty()) return;
+                && !new MatchCoverage(types, ReLangTypeChecker::fitsTypeTest).missing(subject, List.of(arm)).isEmpty()) return;
         // A binding keeps its local spelling even when an imported type is renamed.
         var tests = names.stream().map(name -> "'is " + name + "'").toList();
         var help = "Move this arm last. If the names denote types, write " + String.join(" and ", tests) + ".";
@@ -4425,7 +4301,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 && !invalid.contains(subject) && !nonCompleting.contains(subject)
                 && arms.stream().noneMatch(arm -> invalid.contains(arm.matchPattern()))) {
             var missing = subject == null ? List.<String>of()
-                    : new MatchCoverage(variants, types, this::fitsTypeTest).missing(types.get(subject), arms);
+                    : new MatchCoverage(types, ReLangTypeChecker::fitsTypeTest).missing(types.get(subject), arms);
             if (subject == null || !missing.isEmpty()) {
                 addNameError(owner, owner.start, TypeDiagnostics.incompleteMatch(missing));
             }

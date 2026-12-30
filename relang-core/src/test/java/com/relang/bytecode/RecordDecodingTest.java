@@ -240,7 +240,7 @@ class RecordDecodingTest {
         int count = 8000;
         for (int i = 0; i < count; i++) {
             var next = new ReLangType.OptionalType(new ReLangType.UserType("R" + (i + 1) % count));
-            declarations.put("R" + i, new UserTypeInfo("R" + i, DeclarationKind.RECORD, null, Map.of("next", next), null));
+            declarations.put("R" + i, new UserTypeInfo("R" + i, DeclarationKind.RECORD, Map.of("next", next), null));
         }
         var encoded = ModuleFile.encodeDecoderType(new ReLangType.UserType("R0"), declarations);
         assertEquals(count, ModuleFile.decodeBindingType(encoded).declarations().size());

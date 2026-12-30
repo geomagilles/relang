@@ -151,9 +151,9 @@ class ScalarTypeTest {
     }
 
     private static final String FAMILY = """
-            sealed type S = A | C
-            type A: S { n: Int }
-            type C: S { m: Int }
+            type S = A | C
+            type A { n: Int }
+            type C { m: Int }
             type Box { s: S? }
             """;
     private static final String CHOICE = "match k { 0 -> none, 1 -> A(n: 1), _ -> C(m: 2) }";
@@ -186,7 +186,7 @@ class ScalarTypeTest {
     }
 
     @Test
-    void acceptsOptionalSealedChoicesAcrossSlots() {
+    void acceptsOptionalUnionChoicesAcrossSlots() {
         check(FAMILY + "fn f(k: Int): S? = " + CHOICE + "; f(2)");
         check(FAMILY + "fn f(k: Int): S? { " + CHOICE + " } f(2)");
         check(FAMILY + "let k = 1; let s: S? = " + CHOICE + "; s");

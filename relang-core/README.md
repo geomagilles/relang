@@ -15,9 +15,9 @@ This module contains:
 
 ## Closed variants
 
-`sealed type Status = Pending | Paid` fixes membership in the declaring module.
+`type Status = Pending | Paid` names a union of two independent records.
 The [executable example](../conformance/types/sealed-variants/program.re) constructs
-both records. A suspended family value retains its concrete record name.
+both records. A suspended union value retains its concrete record name.
 
 [Typed match arms](../conformance/control/typed-match/program.re) select the
 first matching pattern. The checker reports missing cases before execution.

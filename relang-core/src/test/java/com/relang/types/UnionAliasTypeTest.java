@@ -1,0 +1,76 @@
+package com.relang.types;
+
+import com.oracle.truffle.api.source.Source;
+import com.relang.parser.CheckedSource;
+import com.relang.parser.ReLangSyntaxException;
+import com.relang.parser.ReLangTypeCheckException;
+import com.relang.parser.ReLangTypeChecker;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class UnionAliasTypeTest {
+    private static CheckedSource check(String text) {
+        return ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", text, "family.re").build());
+    }
+
+    @Test
+    void declarationsMayPrecedeOrFollowTheFamily() {
+        var checked = check("""
+                type A {}
+                type S = A | B
+                type Alias = S
+                type B { n: Int }
+                fn pick(first: Bool): S = if first { A() } else { B(2) }
+                let s: Alias = pick(false); s
+                """);
+        var types = new ReLangTypeChecker().collectTypes(checked.tree());
+        for (var name : List.of("A", "B")) {
+            assertTrue(types.containsKey(name));
+            assertTrue(checked.constructors().containsKey(name));
+        }
+        assertFalse(checked.constructors().containsKey("S"));
+    }
+
+    @Test
+    void independentUnionsCanShareARecord() {
+        check("type A {} type B {} type C {} type S = A | B type T = B | C "
+                + "let s: S = B(); let t: T = B(); let sealed = 42; sealed");
+        assertThrows(ReLangTypeCheckException.class, () -> check(
+                "type A {} type B {} type C {} type S = A | B let s: S = C()"));
+    }
+
+    @Test
+    void scriptCompletionRecognizesAliasesDespiteUnresolvedCalls() {
+        var source = Source.newBuilder("relang", """
+                type S = A
+                type A {}
+                type Alias = A
+                type Other {}
+                fn second(): S = incomplete()
+                fn third(): S = second()
+                """, "script.re").build();
+        assertEquals(Map.of("A", "A", "Alias", "A", "Other", "Other", "S", "A"), ReLangTypeChecker.recordConstructors(source));
+        assertThrows(ReLangTypeCheckException.class, () -> ReLangTypeChecker.parseAndCheck(source));
+    }
+
+    @Test
+    void aRecordNamedLikeAFailureDetailCannotSatisfyFailure() {
+        check("type A {} type B {} type Decision = A | B "
+                + "let x: !Decision = Failure(\"declined\"); match x { is Decision -> 1 is Failure -> 2 }");
+        assertThrows(ReLangTypeCheckException.class, () -> check(
+                "type ActionFailed { message: String } let x: Failure = ActionFailed(\"forged\")"));
+        assertThrows(ReLangTypeCheckException.class, () -> check("type Failure = Int | String"));
+    }
+
+    @Test
+    void rejectsLegacyDeclarations() {
+        for (var text : List.of("sealed type S = A | B", "type A: S {}", "signal A: S {}",
+                "let sealed = 1; sealed type S = Int | String")) {
+            assertThrows(ReLangSyntaxException.class, () -> check(text), text);
+        }
+    }
+}

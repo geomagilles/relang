@@ -37,7 +37,7 @@ ordinary functions. Both editors use the shared scopes for these identifiers.
 | `import`, `export`, `from`, alias `as` | `keyword.control.module.relang` |
 | Import wildcard `*` | `keyword.operator.wildcard.relang` |
 | Module path in `from shop.items` | `entity.name.namespace.relang` |
-| `type`, `signal`, `sealed` | `keyword.declaration.type.relang` |
+| `type`, `signal` | `keyword.declaration.type.relang` |
 
 ### Type Names
 
@@ -73,7 +73,7 @@ dollar signs literal.
 | Pattern | Scope |
 |---------|-------|
 | `type Name` | type name → `entity.name.type.relang` |
-| `sealed type Decision = Approved \| Declined` | `sealed` and `type` → `keyword.declaration.type.relang`, `Decision` → `entity.name.type.relang` |
+| `type Decision = Approved \| Declined` | `type` → `keyword.declaration.type.relang`, `Decision` → `entity.name.type.relang` |
 
 In the [closed family example](test/variants.re), each member has its own
 `type` declaration. `Approved()` uses the ordinary call scope. The language

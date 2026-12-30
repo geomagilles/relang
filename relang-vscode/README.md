@@ -122,9 +122,9 @@ optional access. The old trailing form `values[0]?` is invalid.
 With the server connected, create `decisions.relang` at the workspace root.
 
 ```relang
-sealed type Decision = Approved | Declined
-type Approved: Decision {}
-type Declined: Decision { reason: String }
+type Decision = Approved | Declined
+type Approved {}
+type Declined { reason: String }
 ```
 
 In `main.relang` in the same folder, enter `import * as D from decisions`.

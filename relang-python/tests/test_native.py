@@ -83,9 +83,9 @@ class NativeTests(unittest.TestCase):
         self.module = self.native.load((self.fixtures / "queued.rbc").read_bytes())
 
     def test_sealed_result_keeps_its_member_tag_after_reopen(self):
-        source = """sealed type Status = Pending | Paid
-                    type Pending: Status {}
-                    type Paid: Status { id: Int }
+        source = """type Status = Pending | Paid
+                    type Pending {}
+                    type Paid { id: Int }
                     let receipt: Status = Paid(42);
                     receipt"""
         with TemporaryDirectory() as directory:

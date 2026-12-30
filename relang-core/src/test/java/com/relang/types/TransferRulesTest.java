@@ -18,9 +18,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class TransferRulesTest {
     private static final String FAMILY = """
-            sealed type State = Ready | Waiting
-            type Ready: State {}
-            type Waiting: State { pending: [*Timestamp] }
+            type State = Ready | Waiting
+            type Ready {}
+            type Waiting { pending: [*Timestamp] }
             """;
 
     private static void check(String text, FunctionSignature... builtins) {
@@ -57,7 +57,7 @@ class TransferRulesTest {
                 "type P { x: Missing } signal S { p: P } 1",
                 "type P { x: Map<Missing, Int> } signal S { p: P } 1",
                 "type P { x: Missing, next: P? } type Outer { ps: [P]? } signal S { p: Outer } signal T { p: P } 1",
-                "sealed type State = A | B type A: State {} type B: State { x: Missing } signal S { p: State } 1")) {
+                "type State = A | B type A {} type B { x: Missing } signal S { p: State } 1")) {
             var errors = assertThrows(ReLangTypeCheckException.class, () -> check(source)).getErrors();
             assertEquals(1, errors.size(), source);
             assertEquals("RL2009", errors.getFirst().code(), source);

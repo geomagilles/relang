@@ -85,7 +85,7 @@ of a pair refer to one timer, resolving it through either reference updates
 what the other observes after restart.
 
 Only data can cross a host boundary. An entry with a parameter of type
-`[*Int]` is invalid even if the caller sends an empty list. A sealed type
+`[*Int]` is invalid even if the caller sends an empty list. A union
 with a handle in one alternative is also invalid as a payload, whichever
 alternative the caller selects. For a field of type `[Float]`, send
 `[42.0]`. The integer tag in `[42]` fails validation. Keep handles inside

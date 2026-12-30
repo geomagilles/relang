@@ -1,5 +1,5 @@
-sealed type State = Ready | Waiting
-type Ready: State {}
-type Waiting: State { pending: [*Timestamp] }
+type State = Ready | Waiting
+type Ready {}
+type Waiting { pending: [*Timestamp] }
 let data: State = Ready();
 request("save", data, 1, 1h)

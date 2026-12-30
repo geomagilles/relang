@@ -629,9 +629,9 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(done.result, "Lin/Ada")
 
     async def test_typed_arm_retains_its_binding_when_reopened(self):
-        source = """sealed type Decision = Approved | Declined
-                    type Approved: Decision {}
-                    type Declined: Decision { reason: String }
+        source = """type Decision = Approved | Declined
+                    type Approved {}
+                    type Declined { reason: String }
                     let value: Decision = Declined("later");
                     match value {
                         is Approved -> "ok",

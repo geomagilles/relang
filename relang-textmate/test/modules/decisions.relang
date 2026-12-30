@@ -1,6 +1,6 @@
-sealed type Decision = Approved | Declined
-type Approved : Decision {}
-type Declined : Decision { reason: String }
-private sealed type Internal = Hidden
-private type Hidden : Internal {}
+type Decision = Approved | Declined
+type Approved {}
+type Declined { reason: String }
+private type Internal = Hidden
+private type Hidden {}
 type Ordinary {}

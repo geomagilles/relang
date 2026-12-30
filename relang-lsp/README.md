@@ -110,10 +110,10 @@ Connecting an external LSP client there requires separate setup.
   binding `reason` inside its arm to see `let reason: String`. If you remove
   the second arm, `RL2028` highlights `match` and names `Declined`. The server
   leaves the choice of handling future variants with `_` to you.
-- Completion suggests visible sealed variant constructors by prefix, including
+- Completion suggests visible record and signal constructors by prefix, including
   transparent aliases. In [choices.relang](../relang-textmate/test/modules/choices.relang),
-  request completion at `Al` to see `Allow` or after `D.` to see `Approved` and
-  `Declined`. Supply the constructor arguments yourself. Partial identifiers
+  request completion at `Al` to see `Allow` or after `D.` to see `Approved`,
+  `Declined` and `Ordinary`. Supply the constructor arguments yourself. Partial identifiers
   work when the surrounding declarations and imports resolve and the rest of
   the file parses.
 - Document symbols are unavailable. Definition requests use

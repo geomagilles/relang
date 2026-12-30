@@ -63,9 +63,9 @@ class EqualityTypeTest {
     @Test
     void aliasesAndRecursiveDataCompareByNormalizedType() {
         check("""
-                sealed type Tree = Branch | Leaf
-                type Branch: Tree { children: [Tree] }
-                type Leaf: Tree { value: Int | Float, metadata: Failure? }
+                type Tree = Branch | Leaf
+                type Branch { children: [Tree] }
+                type Leaf { value: Int | Float, metadata: Failure? }
                 type Scores = Map<String, (Float | Int)?>
                 type Pair = Scores & Tree
                 fn data(a: Pair, b: Map<String, Int | None | Float> & Tree): Bool = a == b
@@ -85,8 +85,8 @@ class EqualityTypeTest {
 
     @Test
     void structuralChecksReachEveryAlternativeAndSurviveCycles() {
-        var declarations = "sealed type Tree = Branch | Leaf type Branch: Tree { children: [Tree] } "
-                + "type Leaf: Tree { ref: *Int } type Node { next: Node?, tree: Tree } ";
+        var declarations = "type Tree = Branch | Leaf type Branch { children: [Tree] } "
+                + "type Leaf { ref: *Int } type Node { next: Node?, tree: Tree } ";
         for (var type : List.of("Tree", "Branch", "Leaf", "Node", "Node?", "Node | String", "[*Int]",
                 "Map<Int, [Node]>", "Bool & (Int & *String)", "[Tree] & Int", "Map<String, *Int?>")) {
             rejects(declarations + "fn f(x: " + type + ") = x == x", "x == x");
@@ -107,7 +107,7 @@ class EqualityTypeTest {
             rejects("fn f(x: " + type + ") = x == x", "x == x");
             check("fn f(x: (" + type + ")?) = x != none");
         }
-        var families = "sealed type S = A | B type A: S {} type B: S {} ";
+        var families = "type S = A | B type A {} type B {} ";
         check(families + "fn f(x: S | A) = x == x");
         check(families + "fn pick(b: Bool, s: S) = if b { s } else { A() } pick(true, B()) == pick(false, B())");
         check(families + "fn f(x: S & Int | A & Int) = x == x");
