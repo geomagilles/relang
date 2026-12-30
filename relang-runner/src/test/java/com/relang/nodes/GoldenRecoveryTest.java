@@ -1,7 +1,9 @@
 package com.relang.nodes;
 
 import com.relang.conformance.EventScenario;
+import com.relang.execution.ExecutionProtocol.Confirmed;
 import com.relang.execution.ExecutionProtocol.Dispatch;
+import com.relang.execution.ExecutionProtocol.Envelope;
 import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
@@ -122,6 +124,118 @@ class GoldenRecoveryTest {
                     }
                 }
             }
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void queuedFailureReturnsBeforeIssuingTheThirdEcho(String format) throws Exception {
+        Files.copy(Path.of("../conformance/events/queued/worker.re"), temp.resolve("worker.re"));
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var before = store.read();
+        var ids = List.copyOf(before.state().getAwaitableTable().getAll().keySet());
+        assertEquals(2, ids.size());
+        var first = ids.getFirst();
+        assertEquals(first, before.state().getAwaitedHandleId());
+        var failure = ReLangFailure.host(before.revision().executionId(), first, 0, "echo", "offline");
+        run(EchoProcess.class, temp, format, "fail:" + first, 0);
+        var done = store.read().state();
+        assertEquals("FAILED", done.header().getLifecycle());
+        assertEquals(failure, done.terminalResult());
+        assertEquals(ids, List.copyOf(done.getAwaitableTable().getAll().keySet()));
+        assertEquals(0, done.getAwaitableTable().get(ids.getLast()).observations());
+        for (var trace : List.of("sends", "effects", "acks")) {
+            assertEquals(List.of(first), Files.readAllLines(temp.resolve(trace)));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void commitsTheBoundFailureAndBackupTogether(String format) throws Exception {
+        var code = """
+                fn load(): !Int = await request("echo", 1, 1, 1h)
+                load() catch { original ->
+                    await request("echo", 2, 1, 1h)
+                    original
+                }
+                """;
+        for (var phase : List.of("before-checkpoint", "after-checkpoint")) {
+            var dir = Files.createDirectory(temp.resolve(phase));
+            Files.writeString(dir.resolve("program.re"), code);
+            var path = dir.resolve("state");
+            var store = new CheckpointStore(path, format);
+            var source = Source.create("relang", code);
+            var worker = new DurableWorker(store, source, "v1", () -> 1000, ignored -> {});
+            var start = worker.run(null);
+            var id = start.revision().executionId();
+            var primary = start.state().getAwaitedHandleId();
+            var intent = worker.beginPoll(start, primary);
+            var attempt = intent.state().getAwaitableTable().get(primary).operation().attempts().getFirst();
+            var failure = ReLangFailure.host(id, primary, 2000, "echo", "offline");
+            var receipt = new Confirmed(primary, attempt.id(), StateValueCodec.toProto(failure), "provider");
+            var event = new Envelope(id, "receipt", 2000, receipt);
+            store.admit(intent.revision(), new CheckpointStore.Ticket("external/provider", 1900, event,
+                    intent.state().header().getCodeVersion(), false));
+
+            run(WorkerPanicTest.Crash.class, dir, format, phase, 86);
+            var reopened = new CheckpointStore(path, format);
+            var recovered = new DurableWorker(reopened, source, "v1", () -> 2000, ignored -> {});
+            var pending = recovered.run(recovered.load());
+            var backup = pending.state().getAwaitedHandleId();
+            assertNotEquals(primary, backup);
+            assertEquals(2L, pending.state().getAwaitableTable().get(backup).operation().argument());
+            assertEquals(failure, pending.state().peekFrame().getLocals().get("original"));
+            assertEquals(pending.revision(), recovered.deliver("provider", 1900, event).revision());
+            assertEquals(2, reopened.commands().size());
+            assertEquals(2, reopened.consumedCount());
+            var done = recovered.dispatch(backup, request -> request.argument());
+            assertEquals(failure, done.state().terminalResult());
+            assertEquals(2, reopened.commands().size());
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresTheSameFailureInEachSuspendedHandler(String format) throws Exception {
+        Files.writeString(temp.resolve("worker.re"), """
+                fn load(): !Int = await request("echo", 1, 1, 1h)
+                fn recover(): !Int {
+                    let n = load()
+                        catch { original ->
+                            let alias = original;
+                            await request("echo", 2, 1, 1h);
+                            alias
+                        }
+                        catch { again ->
+                            await request("echo", 3, 1, 1h);
+                            return again
+                        };
+                    request("echo", 99, 1, 1h);
+                    n
+                }
+                recover()
+                """);
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var start = store.read();
+        var primary = start.state().getAwaitedHandleId();
+        var failure = ReLangFailure.host(start.revision().executionId(), primary, 0, "echo", "offline");
+        run(EchoProcess.class, temp, format, "fail:" + primary, 0);
+        var first = store.read().state();
+        var secondId = first.getAwaitedHandleId();
+        assertEquals(2L, first.getAwaitableTable().get(secondId).operation().argument());
+        assertEquals(failure, first.peekFrame().getLocals().get("alias"));
+        run(EchoProcess.class, temp, format, secondId, 0);
+        var second = store.read().state();
+        var thirdId = second.getAwaitedHandleId();
+        assertEquals(3L, second.getAwaitableTable().get(thirdId).operation().argument());
+        assertEquals(failure, second.peekFrame().getLocals().get("again"));
+        run(EchoProcess.class, temp, format, thirdId, 0);
+        var done = store.read().state();
+        assertEquals("FAILED", done.header().getLifecycle());
+        assertEquals(failure, done.terminalResult());
+        var ids = List.of(primary, secondId, thirdId);
+        assertEquals(ids, List.copyOf(done.getAwaitableTable().getAll().keySet()));
+        for (var trace : List.of("sends", "effects", "acks")) {
+            assertEquals(ids, Files.readAllLines(temp.resolve(trace)));
         }
     }
 

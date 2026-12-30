@@ -1,5 +1,5 @@
 fn load(keep: Bool, value: Int | Failure) {
-    let n = value!;
+    let n = value catch return;
     if keep { return [n] }
     return []
 }

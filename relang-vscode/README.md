@@ -35,7 +35,7 @@ match arm to inspect a variant such as `AndFailed`. A call to
 
 In the [fallback example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/fallible.re),
 hover over `total` to see the successful type `Int`. Replace `read(42)`
-with `42` to see `RL2006` on `catch`. A plain integer needs no fallback.
+with `42` to see `RL2006` on `catch`. Hover over the handler binding `problem` to see `Failure`.
 
 ## Installing the extension
 

@@ -247,6 +247,21 @@ public record CheckReference(Path store, String library) {
         }
         start("failure", "await dispatch(\"fail\", \"offline\");");
         check(next("failure").getState().getResult().getFailure().getTypeName().equals("ActionFailed"), "failure");
+        start("propagate", """
+                fn load(): !Int = await dispatch("fail", "offline")
+                let count = load() catch { original ->
+                    await dispatch("echo", 42)
+                    original
+                } catch return
+                await dispatch("unexpected", count)
+                """);
+        var handling = next("propagate");
+        pending(handling, List.of(42L));
+        var originalFailure = handling.getState().getCheckpoint().getFrames(0).getLocalsOrThrow("original");
+        check(originalFailure.hasFailure(), handling);
+        var propagated = next("propagate");
+        check(propagated.getCommandsCount() == 0 && propagated.getState().getResult().equals(originalFailure), propagated);
+        check(next("propagate").equals(propagated), "Repeated propagation after restart");
         start("late", "let a = dispatch(\"echo\", 1); let b = dispatch(\"echo\", 2); await a;");
         var done = next("late");
         check(done.getState().getResult().getLongValue() == 1 && done.getCommandsCount() == 1, done);

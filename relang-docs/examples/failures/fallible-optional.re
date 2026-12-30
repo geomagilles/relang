@@ -1,5 +1,5 @@
 fn choose(value: !(Int?)): !Int {
-    let present = value!;
+    let present = value catch return;
     present ?? 7
 }
 let reply: !(Int?) = await request("stock", 1, 1, 5s);

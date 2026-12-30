@@ -29,7 +29,7 @@ in an arm, the typed binding and the arm arrow. This local scope test uses
 The [optional access fixture](../relang-textmate/test/optionals.re) uses
 the same substitution and checks distinct scopes for `?`, `?.`, `as?` and `??`.
 The [fallible result fixture](../relang-textmate/test/fallible.re) checks
-`!Int`, `await` and `catch`. The local annotator marks the unmatched parenthesis
+`!Int`, `await`, `catch return` and the handler binding `problem`. The local annotator marks the unmatched parenthesis
 in `read(42) catch (0` until you close it.
 The [failure fixture](../relang-textmate/test/failures.re) checks type
 highlighting for `Failure`, `AndFailed` and `FailureMeta`.

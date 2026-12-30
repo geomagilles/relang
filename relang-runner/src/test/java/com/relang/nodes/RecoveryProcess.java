@@ -21,7 +21,7 @@ public final class RecoveryProcess {
             let proof = ((2 & 3) & pay(40));
             let approval = receive<Approval>();
             let ready = timer(0ms);
-            let vote = (await approval)!;
+            let vote = await approval catch return;
             // Advancing from one existing wait to the next exercises the continuation-only commit.
             await ready;
             let ((left & right) & receipt) = proof;

@@ -1,0 +1,6 @@
+{
+  "diagnostic": "RL2006",
+  "at": "1:47",
+  "width": 5,
+  "help": "Use `a() catch b() catch return` if the backup can fail, or just `a() catch b()` if it cannot."
+}

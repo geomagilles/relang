@@ -16,7 +16,7 @@ fieldless record. Constructors use the same argument rules for variants and sign
 Supplied arguments run once in written order. Omitted defaults then run in
 declaration order and can read earlier fields. A suspension in either phase
 keeps the values already computed. A field default cannot use `return` or
-propagate a failure with `!` out of the constructor. Handle early exits in
+propagate a failure with `catch return` out of the constructor. Handle early exits in
 a function. Constructors follow the [positional name rule](reference-functions.md#matching-positional-names).
 For repeated field types, use labels or matching bare identifiers to avoid `RL2023`.
 

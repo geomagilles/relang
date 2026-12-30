@@ -60,7 +60,7 @@ class ManagedTransitionTest {
         var source = Source.create("relang", """
                 signal Go { n: Int }
                 timer(1s);
-                let reply = (await receive<Go>())!;
+                let reply = await receive<Go>() catch return;
                 reply.n
                 """);
         var root = apply(source, null, new Envelope("job", "start", 10, new Start("job", List.of(), List.of(), false)));

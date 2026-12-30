@@ -1,6 +1,6 @@
-fn reserve() {
+fn reserve(): !Int {
     let stock = request("stock", 1, 1, 1ms);
-    (await stock)!;
+    await stock catch return;
     return 42;
 }
 let result = reserve();

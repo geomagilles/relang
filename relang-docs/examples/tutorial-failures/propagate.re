@@ -1,6 +1,6 @@
 fn reserve() {
     let stock = request("stock", 1, 1, 5s);
-    (await stock)!;
+    await stock catch return;
     return 42;
 }
 match reserve() {

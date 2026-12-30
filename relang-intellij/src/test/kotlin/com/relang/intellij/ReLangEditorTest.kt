@@ -51,6 +51,8 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertScope(source.indexOf('!'), "!", "keyword.operator.propagate")
         assertScope(source.indexOf("catch"), "catch", "keyword.control")
         assertScope(source.indexOf("await"), "await", "keyword.control")
+        assertScope(source.indexOf("return"), "return", "keyword.control")
+        assertScope(source.indexOf("problem"), "problem", "variable.other")
         assertScope(source.lastIndexOf("catch"), "catch", "keyword.control")
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
         myFixture.configureByText("partial.re", "read(42) catch (0<caret>")

@@ -43,7 +43,7 @@ The compiler also checks explicit top-level returns.
 
 A host can complete a command with a failure. Model that possibility
 with `Int | Failure` when a provider normally returns an integer. A
-`match` lets the program recover locally. Applying postfix `!` instead
+`match` lets the program recover locally. Using `catch return` instead
 propagates the failure. A reply with an incompatible data type is a
 separate problem. The typed destination rejects it before code can
 send a dependent command.

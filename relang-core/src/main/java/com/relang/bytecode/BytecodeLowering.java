@@ -332,9 +332,13 @@ final class BytecodeLowering {
     }
 
     private void block(BlockContext block, Slot result) {
+        inScope(() -> statements(block.statement(), result));
+    }
+
+    private void inScope(Runnable emit) {
         var outer = new HashMap<>(variables);
         int base = locals.size();
-        statements(block.statement(), result);
+        emit.run();
         locals.subList(base, locals.size()).clear();
         variables.clear();
         variables.putAll(outer);
@@ -519,8 +523,6 @@ final class BytecodeLowering {
                 body.add(new Binary(result, new BinaryOperator(BinaryKind.APPEND, operatorLocation(a.method)), input, item));
             });
             case ExprCatchContext c -> {
-                // Branch before evaluating the fallback. A continuation inside it
-                // already knows the outcome, so the primary need not be saved.
                 var value = expression(c.left);
                 var failed = temporary(BoolType.INSTANCE);
                 var descriptor = ModuleFile.encodeBindingType(new ReLangType.FailureType(), declarationsByType);
@@ -528,8 +530,22 @@ final class BytecodeLowering {
                 var success = label();
                 var end = label();
                 body.add(new BranchUnless(failed, success, span(c.left)));
-                body.add(new Copy(result, expression(c.right)));
-                body.add(new Jump(end));
+                if (c.propagate != null) {
+                    body.add(new Return(checkValue(returnType, value, c)));
+                } else {
+                    if (c.handler != null) {
+                        inScope(() -> {
+                            // A suspension must retain the original failure even if the
+                            // handler reassigns the variable used as its left operand.
+                            var binding = declare(c.handler.ID().getSymbol(), checked.typeOf(c.handler));
+                            body.add(new Copy(binding, value));
+                            statements(c.handler.statement(), result);
+                        });
+                    } else {
+                        body.add(new Copy(result, expression(c.right)));
+                    }
+                    body.add(new Jump(end));
+                }
                 body.add(success);
                 body.add(new Copy(result, value));
                 body.add(end);

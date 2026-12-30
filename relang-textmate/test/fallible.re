@@ -1,1 +1,1 @@
-fn read(x: !Int): !Int = x; let icon = "😀"; let total = read(42) catch 0; let first = await timer(1ms) or timer(2ms) catch now(); total
+fn read(x: !Int): !Int = x; let icon = "😀"; let total = read(42) catch 0; let first = await timer(1ms) or timer(2ms) catch now(); fn forward(n: !Int): !Int = n catch return; let recovered = forward(total) catch { problem -> let saved = problem; 0 }; recovered

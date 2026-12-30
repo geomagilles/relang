@@ -69,7 +69,10 @@ def complete(state):
 def lazy_backup():
     path = OUT / "lazy-backup"
     source = ('fn read(n: Int): !Int = await request("echo", n, 1, 1h)\n'
-              '2 + (read(1) catch read(5) catch 0)')
+              '2 + (read(1) catch { original -> '
+              'let id = original.meta.id; '
+              'let recovered = read(5) catch return; '
+              'if original.meta.id == id { recovered } else { 0 } })')
     start = invoke(path, "start", source=source)
     assert len(start["requests"]) == 1
     first = poll(path, start, source=source)

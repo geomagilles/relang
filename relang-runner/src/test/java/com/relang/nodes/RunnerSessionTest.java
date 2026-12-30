@@ -838,7 +838,7 @@ class RunnerSessionTest {
     void rejectsSignalIngressAtOpenEvenInsideAnInterpolation() {
         var declaration = "signal Go { n: Int }\n";
         for (var body : List.of("await receive<Go>();", "await timer(0ms); await receive<Go>();",
-                "\"${(await receive<Go>())!.n}\";")) {
+                "\"${(await receive<Go>() catch return).n}\";")) {
             fault(-3, () -> RunnerSession.open(bytes(options(declaration + body))));
         }
         assertFalse(Files.exists(temp.resolve("state.lock")));

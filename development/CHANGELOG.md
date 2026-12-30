@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 2026-12-30 — 028 Bound handlers and early return
+
+- Use `await h catch return` to return the original failure immediately.
+  A handler such as `reply catch { f -> f.meta.id }` can instead recover
+  locally and retain the same failure across waits.
+- [JVM and editor verification](versions/028-catch-return/verification.md)
+  passed. Combined native qualification follows the merge of 036.
+
 ### 2026-12-30 — 027 Fallible signatures and lazy catch
 
 - Use `!T` for a fallible result and `await h catch 0` for a lazy default.

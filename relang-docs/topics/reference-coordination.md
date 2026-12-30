@@ -25,7 +25,7 @@ inner group fails, the outer cause can itself be an `AndFailed`.
 
 ### Reading joined values safely
 
-Apply `!` to the outcome inside a function that can return a failure.
+Use `catch return` inside a function that can return a failure.
 Only the successful path reaches the binding. The worker's echo provider
 returns both inputs, in this case 7 and 3.
 

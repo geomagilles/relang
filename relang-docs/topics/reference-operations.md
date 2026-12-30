@@ -70,7 +70,7 @@ rejects scripts with a receive when opening a session.
 
 The worker in this example delivers `Approval(42)` after the program
 suspends. The function propagates a [failure](reference-failures.md)
-before accessing the field.
+with `catch return` before accessing the field.
 
 <code-block lang="text" src="../examples/operations/approval.re"/>
 

@@ -194,7 +194,7 @@ class WorkerTransferTest {
     void checksNestedNumericAlternativesBeforeQueueingASignal(String format) throws Exception {
         var code = TYPES + """
                 signal Delivery { batch: Batch }
-                let delivery = (await receive<Delivery>())!;
+                let delivery = await receive<Delivery>() catch return;
                 await timer(0ms);
                 delivery.batch;
                 """;

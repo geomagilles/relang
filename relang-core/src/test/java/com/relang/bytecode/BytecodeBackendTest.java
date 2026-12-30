@@ -15,6 +15,54 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BytecodeBackendTest {
     @Test
+    void suspendedHandlerKeepsTheOriginalFailureAndPartialReturn() throws Exception {
+        var code = """
+                fn join(first: String, second: String): String = first + second
+                fn recover(): String {
+                    var reply: !String = await request("primary", 1, 1, 5s)
+                    reply catch { failure ->
+                        reply = "replacement"
+                        return join("failed:", await request("gate", 1, 1, 5s) catch failure.meta.id)
+                    }
+                }
+                recover()
+                """;
+        var first = suspend(code, null);
+        var table = first.state().getAwaitableTable();
+        var primary = table.get(first.state().getAwaitedHandleId());
+        var original = com.relang.nodes.ReLangFailure.host(table.executionId(), primary.getId(),
+                table.now(), "primary", "offline");
+        primary.fail(original);
+        var second = suspend(code, first);
+        var restored = second.state().getAwaitableTable();
+        assertEquals(2, restored.getAll().size());
+        var gate = restored.get(second.state().getAwaitedHandleId());
+        assertEquals("gate", gate.operation().name());
+        gate.fail(com.relang.nodes.ReLangFailure.host(restored.executionId(), gate.getId(),
+                restored.now(), "gate", "offline"));
+        try (var context = context()) {
+            context.getPolyglotBindings().putMember("resumeState", second);
+            assertEquals("failed:" + original.id(), context.eval("relang", code).asString());
+        }
+    }
+
+    @Test
+    void absentSuccessSkipsBothBoundHandlersAndEarlyReturn() {
+        try (var context = context()) {
+            assertEquals(42, context.eval("relang", """
+                    fn maybe(): !Int? = none
+                    fn read(): !Int {
+                        let reply = maybe() catch { first -> await timer(1s); first }
+                            catch { second -> await timer(1s); second }
+                            catch return
+                        reply ?? 42
+                    }
+                    read()
+                    """).asInt());
+        }
+    }
+
+    @Test
     void catchResumesTheSelectedBackupWithTheLeftOperandIntact() throws Exception {
         var code = """
                 fn load(name: String): !Int = await request(name, 1, 1, 5s)

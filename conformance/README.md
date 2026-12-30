@@ -11,6 +11,13 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 | `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued), [minutes](primitives/minutes-separated) and [conversion recovery](durability/int-to-float) |
 | `./gradlew :relang-lsp:test testVSCodeHost` | Shared [type error](diagnostics/type), [minute overflow](diagnostics/minute-overflow) and live edits |
 
+[Bound handlers](durability/bound-handler) carry a failure through two suspended
+handlers and compare its ID after restart. [Successful absence](types/handler-absence)
+skips both handlers. [Early return](handles/propagate) skips the rest of the
+function on timeout. Check the [extra operand](diagnostics/catch-return-value),
+[incompatible return type](diagnostics/catch-return-type) and
+[uncaught panic](diagnostics/handler-panic) at their source locations.
+
 [Lazy catch](durability/lazy-catch) resumes a suspended backup while preserving
 an earlier operand. [Successful absence](types/fallible-defaults) skips a
 suspending backup and keeps `default` available as an identifier. Reject
@@ -159,7 +166,8 @@ Run it with `./gradlew :relang-runner:test --tests com.relang.nodes.GoldenRecove
 The managed worker and
 [CheckReference](../experiments/native-runtime/tests/CheckReference.java)
 use the same schedules. See [queued](events/queued) for both orders of the
-two initial replies and the final result 705.
+two initial replies and the final result 705. Each echo uses `catch return`
+to propagate a failed reply before performing arithmetic.
 
 The initial array identifies commands by unique echo arguments. Each order starts afresh. Each step
 selects a single reply by argument, uses its operation ID and compares the outstanding commands

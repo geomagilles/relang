@@ -197,13 +197,15 @@ exports.run = async () => {
     await replace(prefix + '1 catch 0');
     await expectDiagnostics(/^RL2006$/, new vscode.Range(0, prefix.length + 2, 0, prefix.length + 7));
     await checkScopes('fallible.re', {
-        'keyword.control': ['catch', 'await', 'catch'],
-        'keyword.operator.propagate': ['!', '!'],
+        'keyword.control': ['catch', 'await', 'catch', 'catch', 'return', 'catch'],
+        'keyword.operator.propagate': ['!', '!', '!', '!'],
     });
     for (const [name, type] of Object.entries({total: 'Int', first: 'Timestamp'})) {
         const text = await executionHover(doc.getText().indexOf(name));
         assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
     }
+    const handler = await executionHover(doc.getText().indexOf('problem'));
+    assert.ok(handler.some(value => value.includes('catch problem: Failure')), JSON.stringify(handler));
     await replace(prefix + 'Failure(');
     await expectDiagnostics(/^RL1/);
     await replace(prefix + 'Failure("forged")');

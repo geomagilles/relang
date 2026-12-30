@@ -33,7 +33,7 @@ quantity in one reply and skips the backup.
 
 <code-block lang="text" src="../examples/tutorial-failures/propagate.re"/>
 
-The postfix `!` returns the failure from `reserve` before reaching the final return.
+`catch return` returns the failure from `reserve` before reaching the final return.
 Returning the failure itself closes the execution as Failed. Here the last expression
 reads its variant name, so the execution completes with a string.
 
