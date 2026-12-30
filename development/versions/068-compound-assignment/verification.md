@@ -51,3 +51,25 @@ No drift under specs from `c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14`.
 - `./gradlew --continue :relang-core:test --tests '*CompoundAssignment*' --tests '*GuestPanicTest' --tests '*StepProgramTest' :relang-runner:test --tests '*WorkerPanicTest' --tests '*CompoundAssignmentRecoveryTest'`
   passed 146 core and 35 runner tests with the fix, no skips. Both JSON and
   Protobuf workers reopened the panic. Independent re-review cleared the fix.
+
+## 2026-12-30 — Full verification with 026
+
+[PR #96](https://github.com/geomagilles/relang/pull/96) review 6563988308 cleared
+`eefd2a4fcfaaa08050719931ebc8da621eaefa59` against `c15de90`. On this clean
+revision the cloud verification block ran
+`xvfb-run -a ./gradlew --continue --no-build-cache --rerun-tasks verifyAll`
+with Temurin 21.0.13, Node 24.22.3 and Docker 29.9.2. All 94 tasks executed
+in 41m23s. Log in `/workspace/relang-verification.n2o6yrOn/full.log`.
+
+- All 236 JVM conformance cases passed. JUnit reports show 2,189 core, 595 runner,
+  19 compiler, 144 documentation, 59 LSP and 30 IntelliJ tests with no skips or failures.
+  The compiled JVM step, fresh-process recovery, worker panic and interruption cases passed.
+- The VS Code harness completed with both the unpacked and installed VSIX extension.
+  Initial LSP connection warnings preceded configuration of the test port.
+  Both runs completed diagnostic and tokenization assertions. The packaged IntelliJ
+  plugin ZIP and host tests passed. Gradle skipped the conditional Kotlin configuration
+  error task and three disabled searchable options tasks, which are outside the test suites.
+- Writerside passed 181 inspections without errors or warnings. The rendered syntax
+  page in webHelpRL2-all.zip includes the compound assignment section.
+- The final records change no tested inputs, build configuration, toolchain or artifacts.
+  Native qualification and release checks were outside this request.

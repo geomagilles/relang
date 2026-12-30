@@ -1,7 +1,7 @@
 # Implementation roadmap
 
-**Next** [068 — Update mutable locals with compound assignment](versions/068-compound-assignment/README.md).
-[067](versions/067-positional-names/verification.md) passed.
+**Next** [027 — Fallible signatures and lazy catch](versions/027-fallible-defaults/README.md).
+[067](versions/067-positional-names/verification.md) and [068](versions/068-compound-assignment/verification.md) passed.
 Verified through [026](versions/026-runtime-failures/verification.md), including [022](versions/022-equality/verification.md). [061](versions/061-execution-protocol/verification.md), [062](versions/062-transition-engine/verification.md), [063](versions/063-runner-module/verification.md), [066](versions/066-remove-checkpoint-and-helpers/verification.md), [064](versions/064-native-runner/verification.md) and [065](versions/065-python-sdk/verification.md) also passed.
 Use the [current language](LANGUAGE.md) for what runs today and the
 [target register](COMPLIANCE.md#target-coverage) for the gaps behind this sequence.
@@ -122,7 +122,7 @@ Make local errors predictable, then build typed data that can cross process boun
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
 | 067 | [Recognize matching positional names](versions/067-positional-names/README.md) | [§10.3](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#103-compiler-and-editor-diagnostics) | 005, 016, 025 | Done | [Plan](versions/067-positional-names/plan.md) | [Record](versions/067-positional-names/verification.md) |
-| 068 | [Update mutable locals with compound assignment](versions/068-compound-assignment/README.md) | [§5.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#51-named-functions) | 006, 013, 025 | In progress | [Plan](versions/068-compound-assignment/plan.md) | [Record](versions/068-compound-assignment/verification.md) |
+| 068 | [Update mutable locals with compound assignment](versions/068-compound-assignment/README.md) | [§5.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#51-named-functions) | 006, 013, 025 | Done | [Plan](versions/068-compound-assignment/plan.md) | [Record](versions/068-compound-assignment/verification.md) |
 
 ### Failures and coordination
 
