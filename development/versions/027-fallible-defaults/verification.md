@@ -62,3 +62,13 @@ the new fallback syntax before the grammar change.
   148 docs) passed with zero JUnit skips. Python passed 54 tests and
   the adapter passed 13. All nine focused fallback typing tests passed
   separately. Full verification and final review remain open.
+
+### Second review
+
+- Preserved known numeric alternatives through negation and Bool through
+  logical operations. Regression cases now reject mixed arithmetic and
+  incompatible Bool and String assignments at compile time. Documented
+  grouping for range and slice bounds. Independent re-review found no
+  remaining issues in these changes.
+- ./gradlew --max-workers=4 --continue :relang-core:test :relang-docs:test
+  :relang-lsp:test passed all 2,426 tests without skips in 1m 11s.

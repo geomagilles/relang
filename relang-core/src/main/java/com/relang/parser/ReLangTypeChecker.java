@@ -1711,7 +1711,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (operand instanceof ReLangType.UnknownType) return operand;
         if (isNumericValue(operand) || operand instanceof ReLangType.DurationType) return operand;
         if (partlyOpaque(operand) && operand.isAssignableTo(ReLangType.union(NEGATABLE))) {
-            return ReLangType.UnknownType.SUCCESS;
+            return ReLangType.union(choices(operand).stream()
+                    .map(t -> t instanceof ReLangType.UnknownType ? ReLangType.UnknownType.SUCCESS : t).toList());
         }
         if (!nonCompleting.contains(ctx.expr())) addError(ctx, TypeDiagnostics.invalidNegationOperand(operand));
         return ReLangType.UnknownType.INSTANCE;
@@ -2103,7 +2104,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (!nonCompleting.contains(rightExpr) && !right.isAssignableTo(ReLangType.BoolType.INSTANCE)) {
             addError(ctx, TypeDiagnostics.logicalOperandMustBeBool(operator, right));
         }
-        return deferred ? ReLangType.UnknownType.SUCCESS : ReLangType.BoolType.INSTANCE;
+        return deferred ? ReLangType.union(List.of(ReLangType.BoolType.INSTANCE, ReLangType.UnknownType.SUCCESS))
+                : ReLangType.BoolType.INSTANCE;
     }
 
     // A concrete destination can supply context after the literal was visited, including

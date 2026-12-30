@@ -1171,6 +1171,11 @@ total
 // Result: 10
 ```
 
+Put parentheses around a range bound that uses `await`, `catch`, `??`, `and`,
+`or`, a comparison or a type test. For example, `for i in 0..(n ?? 2) { i }`
+uses two as the upper bound when `n` is absent. The same rule applies to
+slice bounds, as in `xs[..(n ?? 2)]`.
+
 A list loop evaluates its input once and visits each position in order.
 Each iteration gets a fresh immutable binding. A typed empty list skips the body.
 For example, declare `let xs: [Int] = [];` before using `for n in xs { n }`.

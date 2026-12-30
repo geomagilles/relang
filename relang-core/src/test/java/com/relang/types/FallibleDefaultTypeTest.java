@@ -111,6 +111,7 @@ class FallibleDefaultTypeTest {
                 negated = negated + 1
                 """);
         for (var expr : java.util.List.of("1 + (await h catch false)", "(await h catch 0) + 1.0",
+                "-(await h catch 0) + 1.0",
                 "(await a catch false) or (await b catch 1)", "(await a catch 1) and false")) {
             rejects(requests + expr, "RL2006", expr);
         }
@@ -120,6 +121,11 @@ class FallibleDefaultTypeTest {
         rejects(requests + "let r = await h catch 0; r.a", "RL2010", "r.a");
         var code = "fn f(h: !Int) = 1 + (await request(\"a\", 1, 1, 1s) catch h)";
         rejects(code, "RL2006", code.substring(code.indexOf("1 +")));
+        rejects(requests + "let invalid: Bool = -(await h catch 0)", "RL2001", "-(await h catch 0)");
+        for (var operator : java.util.List.of("and", "or")) {
+            var expr = "(await a catch false) " + operator + " false";
+            rejects(requests + "let invalid: String = " + expr, "RL2001", expr);
+        }
         rejects(requests + "let invalid: Bool = await h catch 0", "RL2001", "await h catch 0");
     }
 
