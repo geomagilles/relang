@@ -94,3 +94,37 @@ JDK 21, GraalVM Community 25.6.5.1 and Native Image 25.0.5.1.
   Only test_restart.py changed outside development. The unit branch in
   relang-python/check.sh selects other modules. All verifyAll inputs are
   unchanged. Repeat the native gate after review.
+
+## 2026-12-30 · Combined 017–025 native qualification
+
+Claude and Codex cleared `060a7eccb1a106e1948ed3175e459d44bb7afd5e`.
+The only change outside development since the full pass is the installed-only
+test above. The revised digest matched before and after the repeat.
+On macOS arm64 with the same toolchain,
+`./gradlew --continue --parallel --max-workers=4 :relang-native:runnerTest verifyNative`
+passed in 10m13s. Gradle executed 9 tasks and reused 50. No failed or
+skipped native tests. Both structure audits and 22 workflow tests passed.
+
+| Host | Evidence |
+| --- | --- |
+| Native interpreter | The sorted list of 231 passing cases matched the JVM CLI exactly, including all three transfer-boundary cases. nativeInterpreterTest and nativeBytecodeTest reused 22 and 21 passing tests. |
+| Standalone compiler | nativeCompilerTest rebuilt and ran programs with relangc, including negative diagnostics. compiledProgramTest reused 25 passing cases including separate processes for all 14 restart fixtures. |
+| Shared library | CheckReference compared typed outcomes and waits. A nested Int in orders.Batch failed before creating the execution. A valid Float survived the wait. An invalid queued record left the journal unchanged and a valid retry completed after reopening. |
+| Managed host | managedRunnerTest exercised ABI 3 and recovery with both queued orders returning 705. The external runner passed runtime selection, restart and journal checks. |
+| Installed wheel | All 96 tests passed, including RLS3 step frames, fresh processes, interruption, a confirmed receipt followed by a guest error, and local handle inspection. Both examples returned 705. |
+
+The tests cover 017 sealed tags and aliases, 018 match bindings and product
+patterns, 019 lazy optional navigation, 020 list access and LIST_BOUNDS,
+021 ordered maps with absence and JSON objects, 022 structural equality,
+023 numeric casts, 024 exact decoding and the field path after a strict
+mismatch, and 025 nested transfers. The tests retain the previous
+checkpoint when input is rejected. Crash recovery and rejection of
+unsupported module tags satisfy [RFC 013](../../decisions/013-transfer-contract.md).
+
+Local artifacts include `relang-native/build/native/nativeCompile/relang`,
+`relang-native/build/native/stepLibrary/librelang.dylib`,
+`relang-compiler/build/native/nativeCompile/relangc` and
+`relang-python/build/dist/relang-0.1.0.dev0-py3-none-macosx_26_0_arm64.whl`.
+No release, other platform, migration or automatic hosted CI run.
+Child transfers remain planned for 042. Canonical contract references
+08 and 10 require separate maintainer updates.

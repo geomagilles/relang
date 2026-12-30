@@ -1,6 +1,6 @@
 # RFC 013 — Transfer contracts in compiled programs
 
-**2026-12-30 · Accepted by delegation for 025 subject to recovery checks.**
+**2026-12-30 · Accepted by delegation for 025 after JVM and native recovery checks.**
 
 [§4.6 at 2f7998c](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#46-durability-and-transfer)
 requires recursive validation even for unused alternatives. A result-only
@@ -38,7 +38,7 @@ There is no migration or mixed-version support in this pre-release.
 [025 evidence](../versions/025-transfer-boundary/verification.md) tracks
 wrong-tag rejection, same-build crash and reopen checks, forged input,
 unchanged committed state and a valid retry through the external host.
-Acceptance is conditional on these checks. Canonical updates to
+These checks passed on macOS arm64. Canonical updates to
 [contract 08](../../specs/v0.1/contracts/08-snapshot-v1.md)
 and [contract 10](../../specs/v0.1/contracts/10-runtime-compatibility.md)
 remain separate maintainer work.

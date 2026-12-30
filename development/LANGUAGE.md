@@ -4,6 +4,8 @@ Increment [000](versions/000-baseline/README.md) records the first verification 
 “Supported” applies to the forms and hosts described here. “Partial” identifies an observable
 restriction within a family. See [component evidence and target gaps](COMPLIANCE.md) and
 [executable examples](../relang-docs/topics/reference-language-syntax.md).
+The [025 results](versions/025-transfer-boundary/verification.md) cover the combined
+017–025 native run, including ABI 3 and the installed Python wheel.
 Case paths are relative to [conformance](../conformance). Named tests are Gradle suite names.
 
 | Behavior ID | Syntax and example | Observable semantics and diagnostics | Classification | First verified in | Limitations and evidence |
