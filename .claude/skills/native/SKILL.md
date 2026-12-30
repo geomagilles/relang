@@ -5,9 +5,9 @@ description: Implement or validate ReLang native embedding, the GraalVM interpre
 
 # Verify native execution paths
 
-During delivery, follow the [merge candidate rules](../deliver/SKILL.md#verify-the-final-candidate).
-Run the full suite when review is clear and all other required checks pass. An explicit on-demand request can
-select a different time or a narrower scope.
+During delivery, [`$deliver` owns native timing](../deliver/SKILL.md#native-qualification).
+Check eligibility before any probe or suite. For standalone requests honor the
+requested scope and timing.
 
 Match the toolchain in
 [`relang-native/README.md`](../../../relang-native/README.md), check `native-image --version`
