@@ -1,5 +1,6 @@
 # 059 — Complete the source migration
 
+- [ ] Use the [067–068 grammar](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/ReLangV01.g4) and matching diagnostics alongside the prior scoped requirements. Keep explicit JSON casts and distinguish `await task catch return` from `await task!`.
 - [ ] Start from [SpecificationGrammarTest](../../../relang-core/src/test/java/com/relang/spec/SpecificationGrammarTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
 - [ ] Migrate obsolete list suffixes and preserve eager effects explicitly where needed. Rename type, variant, import and signal payload bindings that collide with `None`. Reject `import Missing as None from records` at the alias. Verify `ShellOutputMode.None` stays legal. Replace invalid None-only unwraps.
 - [ ] Compare pinned grammar and runtime cases for large literals and explicit casts. Keep archived executions on their exact build. Refuse mismatched arithmetic semantics even for small saved values. Test format and profile migration separately.

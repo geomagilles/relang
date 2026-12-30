@@ -1,5 +1,6 @@
 # 060 — Verify v0.1 end to end
 
+- [ ] Include the 067 silent and warning groups, 068 arithmetic across a restart, 072–073 inspection of a retry and 074 offline replay with zero live sends. Validate these extensions alongside the pinned scenarios.
 - [ ] Require passing verification for all prerequisites and inspect subsequent changes. Reconcile the approved resolutions of 056–058 with the candidate specification, coverage register and exclusions.
 - [ ] Replay exact arithmetic, safe time overflow, huge selectors and counts, JSON rounding and insertion panics, and recoverable quota and policy suspension. Compare fresh-process restoration across supported codecs and verify version refusal and rollback against the reviewed RFC.
 - [ ] Extend [CompiledProgramTest](../../../relang-compiler/src/test/java/com/relang/compiler/CompiledProgramTest.java) and the shared corpus with the [acceptance scenarios](README.md#acceptance). Replay the design decision scenarios with fixed inputs and fresh processes.
@@ -8,7 +9,7 @@
 - [ ] Record which build and spec tree each suite used. Require proof the external consumer, native interpreter and standalone binary ran their own steps. Check fresh VSIX installation separately from the unpacked extension host, and IntelliJ plugin behavior separately from packaged bytes. Check real Writerside inspections and example discovery counts.
 - [ ] Require an actual fixture and report per assigned scenario in the audit coverage table. Compare attempts, provider effects and consumed resolutions across both worker codecs and applicable native hosts. Record exclusions, owners, recovery differences and reviewed dispositions in development without updating governance files.
 - [ ] Execute the failure model’s aggregate inspection loop over `failed.causes` and compare source order, metadata and local observations with optional telemetry removed.
-- [ ] Measure retained manifest and blob growth across repeated waits. Protect active readers and transfers before reclaiming unreachable blobs. Verify interrupted copies, prepared commits and recovery after a crash.
+- [ ] Measure retained manifest and blob growth across repeated waits. Protect active readers, transfers and history required by the accepted 074 RFC before reclaiming unreachable blobs. Replay a retained run after collection and compare the same outcomes. Verify interrupted copies, prepared commits and recovery after a crash.
 - [ ] Run warmed JVM workloads, debugger stepping and mixed-process restore checks from Governance 09. Record throughput, restoration latency and size separately from native execution. Identify any pending deployment hardware qualification. The aggregate verification task alone does not run the benchmark.
 - [ ] Replay the complete ADR 10.2, 10.6, 11.2 and 12.1 cases with the final grammar and real runtime. Include mixed strict and safe arithmetic, suspended conversion results, whole-record arms, labeled arguments, failed binding before effects and exactly one warning per affected call.
 - [ ] Run `./gradlew --continue verifyRelease` on the candidate and run the new focused tests.
