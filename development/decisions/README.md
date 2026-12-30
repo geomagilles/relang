@@ -31,6 +31,8 @@ The [024 amendment](010-panic-record.md#record-decoding-in-024) adds a bounded d
 
 - [RFC 013 — Transfer contracts in compiled programs](013-transfer-contract.md) (025, accepted by delegation after [recovery checks](../versions/025-transfer-boundary/verification.md))
 
+The [RFC 013 declaration amendment](013-transfer-contract.md#declaration-metadata-amendment) reserves the empty parent slot and restricts declaration kinds after the 017 syntax change.
+
 Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the
 [snapshot policy](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md). Describe the exact

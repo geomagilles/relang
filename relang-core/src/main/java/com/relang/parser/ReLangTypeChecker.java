@@ -2312,25 +2312,32 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         // Fully polymorphic rows obtain their positions from later assignments in joinResults.
         if (present.stream().allMatch(e -> hasUnknownValue(e.type()))) return null;
         var candidate = present.getFirst();
-        for (var entry : present) {
-            if (!fitsSlot(entry.type(), candidate.type())) candidate = entry;
-        }
         ListMismatch mismatch = null;
-        for (var entry : present) {
-            if (!fitsSlot(entry.type(), candidate.type())) {
-                mismatch = new ListMismatch(entry.index(), candidate.index());
-                break;
+        for (int i = 1; i < present.size(); i++) {
+            var entry = present.get(i);
+            if (fitsSlot(entry.type(), candidate.type())) continue;
+            if (fitsSlot(candidate.type(), entry.type())) {
+                // A later union can justify the entire prefix before a different error.
+                if (mismatch != null && !hasUnknownValue(entry.type())
+                        && present.subList(0, i).stream().allMatch(e -> fitsSlot(e.type(), entry.type()))) {
+                    mismatch = null;
+                }
+            } else if (mismatch == null) {
+                mismatch = new ListMismatch(candidate.index(), entry.index());
             }
+            candidate = entry;
         }
-        if (mismatch == null && !hasUnknownValue(candidate.type())) return null;
+        var target = candidate.type();
+        if (!hasUnknownValue(target) && present.stream().allMatch(e -> fitsSlot(e.type(), target))) return null;
         if (present.stream().allMatch(e -> isNumericValue(e.type()))
                 || present.stream().allMatch(e -> awaitableShape(e.type()) != null)) return null;
-        if (present.stream().allMatch(e -> e.type() instanceof ReLangType.ListType)) {
-            return listMismatch(present.stream().map(e -> e.project(((ReLangType.ListType) e.type()).element())).toList());
+        var rows = present.stream().map(e -> e.project(collectionShape(e.type()))).toList();
+        if (rows.stream().allMatch(e -> e.type() instanceof ReLangType.ListType)) {
+            return listMismatch(rows.stream().map(e -> e.project(((ReLangType.ListType) e.type()).element())).toList());
         }
-        if (candidate.type() instanceof ReLangType.MapType map && present.stream().allMatch(
+        if (rows.getFirst().type() instanceof ReLangType.MapType map && rows.stream().allMatch(
                 e -> e.type() instanceof ReLangType.MapType other && other.key().equals(map.key()))) {
-            return listMismatch(present.stream().map(e -> e.project(((ReLangType.MapType) e.type()).value())).toList());
+            return listMismatch(rows.stream().map(e -> e.project(((ReLangType.MapType) e.type()).value())).toList());
         }
         if (present.stream().allMatch(e -> productShape(e.type()) != null)) {
             for (int position = 0; position < 2; position++) {
@@ -2342,6 +2349,22 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             return null;
         }
         return mismatch;
+    }
+
+    // Project only for compatibility. The result type retains the original alternatives.
+    private static ReLangType collectionShape(ReLangType type) {
+        if (!(type instanceof ReLangType.UnionType union)) return type;
+        var arms = union.alternatives();
+        if (arms.stream().allMatch(t -> t instanceof ReLangType.ListType)) {
+            return new ReLangType.ListType(ReLangType.union(arms.stream()
+                    .map(t -> ((ReLangType.ListType) t).element()).toList()));
+        }
+        if (!arms.isEmpty() && arms.getFirst() instanceof ReLangType.MapType map
+                && arms.stream().allMatch(t -> t instanceof ReLangType.MapType other && other.key().equals(map.key()))) {
+            return new ReLangType.MapType(map.key(), ReLangType.union(arms.stream()
+                    .map(t -> ((ReLangType.MapType) t).value()).toList()));
+        }
+        return type;
     }
 
     private ReLangType joinListElement(ReLangType previous, ReLangType next) {

@@ -32,6 +32,46 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class StepProgramTest {
     @Test
+    void rejectsUnsupportedDeclarationMetadataOnLoad() throws IOException {
+        var bytes = StepProgram.compile("type Packet {} Packet()");
+        StepProgram.load(bytes);
+        // ISO-8859-1 maps each byte to one character so the fixture can replace only this UTF tuple.
+        var charset = java.nio.charset.StandardCharsets.ISO_8859_1;
+        var encoded = new String(bytes, charset);
+        var tuple = "\000\006Packet\000\006RECORD\000\000";
+        assertTrue(encoded.contains(tuple));
+        for (var kind : List.of("SEALED", "FUTURE")) {
+            var changed = encoded.replace(tuple, tuple.replace("RECORD", kind)).getBytes(charset);
+            assertEquals("Unknown declaration kind", assertThrows(IOException.class, () -> StepProgram.load(changed)).getMessage());
+        }
+        var parent = encoded.replace(tuple, "\000\006Packet\000\006RECORD\000\001S").getBytes(charset);
+        assertEquals("Unexpected declaration metadata", assertThrows(IOException.class, () -> StepProgram.load(parent)).getMessage());
+    }
+
+    @Test
+    void rejectsUnsupportedParameterDeclarationOnLoad() throws IOException {
+        var bytes = StepProgram.compileModule("shop", "type Packet {} fn f(p: Packet): Int = 1", "shop.f");
+        try (var header = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes))) {
+            header.readUTF(); // version
+            header.readUTF(); // build
+            assertTrue(header.readBoolean());
+            header.readUTF(); // module
+            header.readUTF(); // selector
+            header.readUTF(); // function
+            assertEquals(1, header.readInt());
+            header.readBoolean(); // default
+            int length = header.readInt();
+            int offset = bytes.length - header.available();
+            var charset = java.nio.charset.StandardCharsets.ISO_8859_1;
+            var descriptor = new String(java.util.Base64.getDecoder().decode(header.readNBytes(length)), charset);
+            assertTrue(descriptor.contains("RECORD"));
+            var altered = java.util.Base64.getEncoder().encode(descriptor.replace("RECORD", "SEALED").getBytes(charset));
+            System.arraycopy(altered, 0, bytes, offset, length);
+            assertEquals("Unknown declaration kind", assertThrows(IOException.class, () -> StepProgram.load(bytes)).getMessage());
+        }
+    }
+
+    @Test
     void recordBindingsDoNotProjectAfterReturn() throws IOException {
         var exit = "if b { return 1 } else { return 2 }";
         for (var binding : List.of("let { x } = " + exit + "; x", "for { x } in " + exit + " { x }; 0")) {

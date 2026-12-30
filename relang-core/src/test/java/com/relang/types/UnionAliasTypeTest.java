@@ -43,6 +43,32 @@ class UnionAliasTypeTest {
     }
 
     @Test
+    void reportsTheFirstIncompatibleElementEvenWhenLaterValuesFit() {
+        var scalar = assertThrows(ReLangTypeCheckException.class,
+                () -> check("fn f() = [1, 2, \"x\", 3, 4]")).getErrors().getFirst();
+        assertEquals("\"x\"", scalar.sourceSnippet());
+        assertEquals("Expected list element of type Int, got String", scalar.message());
+        var union = assertThrows(ReLangTypeCheckException.class, () -> check(
+                "type A {} type B {} type S = A | B fn f(s: S, a: A) = [s, 1, a]")).getErrors().getFirst();
+        assertEquals("1", union.sourceSnippet());
+        var prefix = assertThrows(ReLangTypeCheckException.class, () -> check(
+                "type A {} type B {} type S = A | B fn f(s: S) = [A(), B(), s, 1]")).getErrors().getFirst();
+        assertEquals("1", prefix.sourceSnippet());
+        assertEquals(union.message(), prefix.message());
+        assertEquals("Expected list element of type A | B, got Int", union.message());
+    }
+
+    @Test
+    void comparesCollectionsInsideAnExistingUnion() {
+        check("fn f(b: Bool, m: Map<String, Int>, n: Map<String, Float>, o: Map<String, Int?>) = [if b { m } else { n }, o]");
+        check("fn f(x: [Int] | [Float], o: [Int?]) = [x, o]");
+        for (var rows : List.of("[[], a, x]", "[a, [], x]", "[a, x, []]")) {
+            assertThrows(ReLangTypeCheckException.class,
+                    () -> check("type A {} fn f(a: [A], x: [Int] | [Float]) = " + rows));
+        }
+    }
+
+    @Test
     void checksEveryPositionAcrossTheOriginalRows() {
         var declarations = "type A {} type B {} type S = A | B ";
         for (var rows : List.of("[m, n, o]", "[m, o, n]", "[n, o, m]", "[o, n, m]", "[n, m, o]", "[o, m, n]")) {

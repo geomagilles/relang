@@ -42,3 +42,39 @@ These checks passed on macOS arm64. Canonical updates to
 [contract 08](../../specs/v0.1/contracts/08-snapshot-v1.md)
 and [contract 10](../../specs/v0.1/contracts/10-runtime-compatibility.md)
 remain separate maintainer work.
+
+## Declaration metadata amendment
+
+**2026-12-30 · Accepted by delegation subject to recovery checks and review in [PR #89](https://github.com/geomagilles/relang/pull/89).**
+
+[§4.5 at 2c307b3](https://github.com/geomagilles/relang/blob/2c307b3b76f79ced8fe517919d0e904a5884f753/specs/v0.1/relang-spec-v0.1-canonique.md#45-named-data)
+replaces the declaration model of 017. A record may belong to several
+transparent aliases. Storing one parent would misrepresent that relationship.
+This amends the declaration invariant above for 017 and 025 under the
+[snapshot policy](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md).
+
+Keep the byte layout of `ReLang-step/10` in the module table, binding
+descriptors and decoder operands. Each declaration writes its UTF name,
+UTF kind (`RECORD` or `SIGNAL`), a reserved empty UTF string and the
+existing field count and fields. Removing the slot would shift the count.
+Reject `SEALED`, any unknown kind and any nonempty reserved string on
+read. Never infer a parent or discard unexpected metadata. Union values
+retain their concrete qualified names. The transfer rules for `Failure`,
+the checkpoint fields, wire tags and runtime ABI remain unchanged.
+
+The matching-build rule in [004](004-matching-build.md) applies in both
+directions. Readers reject a different build before decoding instructions.
+This pre-release admits no mixed-build rollout or conversion. Deploy the
+compiler and runtime together, recompile sources for new executions and
+keep the original artifacts and stores for a paired rollback. A rejected
+load must leave the journal untouched and issue no commands.
+
+[StepProgramTest](../../relang-core/src/test/java/com/relang/bytecode/StepProgramTest.java)
+checks current round trips, mismatched build identity, removed and future
+kind markers and a nonempty slot using current-build fixtures.
+[GoldenRecoveryTest](../../relang-runner/src/test/java/com/relang/nodes/GoldenRecoveryTest.java)
+restores concrete tags through unions in fresh processes with JSON and
+Protobuf. [InboxCrashTest](../../relang-runner/src/test/java/com/relang/nodes/InboxCrashTest.java)
+checks interruption, single consumption and retention of prepared input
+on incompatible reads. The separate canonical work for contracts 08 and
+10 described above remains open.

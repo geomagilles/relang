@@ -70,11 +70,19 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
     }
 
     static BindingType decodeBindingType(String value) {
+        try {
+            return readBindingType(value);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static BindingType readBindingType(String value) throws IOException {
         try (var in = reader(Base64.getDecoder().decode(value))) {
             var type = readType(in);
             return new BindingType(type, readDeclarations(in));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        } catch (IllegalArgumentException malformed) {
+            throw new IOException("Malformed binding descriptor", malformed);
         }
     }
 
@@ -99,7 +107,12 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
         var declarations = new HashMap<String, UserTypeInfo>();
         for (int i = readCount(in); i > 0; i--) {
             var name = in.readUTF();
-            var kind = DeclarationKind.valueOf(in.readUTF());
+            DeclarationKind kind;
+            try {
+                kind = DeclarationKind.valueOf(in.readUTF());
+            } catch (IllegalArgumentException unknown) {
+                throw new IOException("Unknown declaration kind", unknown);
+            }
             if (!in.readUTF().isEmpty()) throw new IOException("Unexpected declaration metadata");
             var fields = new LinkedHashMap<String, ReLangType>();
             for (int j = readCount(in); j > 0; j--) fields.put(in.readUTF(), readType(in));
@@ -212,7 +225,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             var parameters = new ArrayList<EntryContract.Parameter>();
             for (int i = readCount(in); i > 0; i--) {
                 boolean hasDefault = in.readBoolean();
-                var binding = decodeBindingType(new String(readBytes(in), StandardCharsets.US_ASCII));
+                var binding = readBindingType(new String(readBytes(in), StandardCharsets.US_ASCII));
                 parameters.add(new EntryContract.Parameter(binding.type(), hasDefault, binding.declarations()));
             }
             contract = new EntryContract(module, selector, function, parameters);
