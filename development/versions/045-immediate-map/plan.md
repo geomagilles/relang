@@ -1,5 +1,6 @@
 # 045 — Sequential map with suspending bodies
 
+- [ ] Exercise 068 inside an immediate lambda. Suspend in the right operand of `total += delta(it)`. Resume once per position and verify the enclosing variable and write analysis.
 - [ ] Start from [collections/predicates](../../../conformance/collections/predicates/program.re). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
 - [ ] Resolve trailing braces by built-in signature. Preserve fresh locals and enclosing slots. Warn through helpers about serial fresh requests, never for observing existing handles.
 - [ ] Resume a shared total partway through position two and repeat with a shadowed local. Invalidate optional guard facts after a write from a traversal. A write reachable only in a fallback still counts for var diagnostics. Confirm an explicit return abandons every nested immediate traversal.
