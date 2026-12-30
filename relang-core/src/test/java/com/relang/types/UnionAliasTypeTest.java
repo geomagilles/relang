@@ -43,6 +43,25 @@ class UnionAliasTypeTest {
     }
 
     @Test
+    void checksEveryPositionAcrossTheOriginalRows() {
+        var declarations = "type A {} type B {} type S = A | B ";
+        for (var rows : List.of("[m, n, o]", "[m, o, n]", "[n, o, m]", "[o, n, m]", "[n, m, o]", "[o, m, n]")) {
+            check(declarations + "fn f(m: Map<String, S>, n: Map<String, A?>, o: Map<String, B?>) = " + rows);
+            check("fn f(m: Map<String, Int>, n: Map<String, Int?>, o: Map<String, Float>) = " + rows);
+            check("let m = ([1] & 1); let n = ([none] & 1); let o = ([2.5] & 1); " + rows);
+            for (var value : List.of("2.5", "none")) {
+                check(declarations + "fn f(s: S) { let m = (s & " + value
+                        + "); let n = (A() & 1); let o = (B() & 1); " + rows + " }");
+            }
+        }
+        for (var rows : List.of("[[A()], [B()], []]", "[[A()], [], [B()]]", "[[], [A()], [B()]]",
+                "[(A() & []), (B() & [1])]")) {
+            var error = assertThrows(ReLangTypeCheckException.class, () -> check(declarations + "fn f() = " + rows));
+            assertEquals("RL2001", error.getErrors().getFirst().code());
+        }
+    }
+
+    @Test
     void nestedAbsenceDoesNotAuthorizeUnrelatedElements() {
         var declarations = "type A {} type B {} type C {} type S = A | B ";
         for (var expression : List.of("[(A() & none), B(), C()]", "[B(), C(), (A() & none)]",
