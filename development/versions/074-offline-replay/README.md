@@ -10,7 +10,7 @@
 
 **Inventory** [WORK, SAVE, HOST, STEP](../../LANGUAGE.md)
 
-Blocked pending a reviewed [history RFC](../../decisions/README.md#snapshot-and-runtime-compatibility-rfcs). This tooling extension needs a complete input history. A checkpoint, a trace or replay of one pending event alone cannot establish that history.
+Blocked pending a reviewed [history RFC](../../decisions/README.md#snapshot-and-runtime-compatibility-rfcs). Assess the [managed journal](../../../relang-runner/README.md#managed-journal-format) first. Its ledger retains consumed entries with original inputs and ordered publications. This tooling extension needs a complete input history. A checkpoint, a trace or replay of one pending event alone cannot establish that history.
 
 ## Acceptance
 

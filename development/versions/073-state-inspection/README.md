@@ -14,6 +14,6 @@ Expose a read-only summary of a saved execution. Keep this separate from source 
 
 ## Acceptance
 
-- Inspect running, blocked, suspended, uncertain, cancelled, panicked and completed fixtures. Report build identity, revision, blockers, outstanding operations and delivery status without displaying raw values.
+- Inspect `Running` and `Suspended` fixtures, including simultaneous blockers and an uncertain delivery. Distinguish all terminal outcomes (`Completed`, `Failed`, `Canceled`, `Panicked`). For a top-level failure show its category and ID without revealing provider payloads, messages or nested causes. A failure nested in a successful result remains `Completed`. Report build identity, revision, blockers, outstanding operations and delivery status without displaying raw values.
 - Repeat inspection on a read-only copy. Compare all file contents before and after. No guest evaluation, journal repair, input consumption or provider calls may occur.
 - Diagnose an incompatible build, damaged input and an inconsistent concurrent read. An interrupted write must never appear as an accepted commit.
