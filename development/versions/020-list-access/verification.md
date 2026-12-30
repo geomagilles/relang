@@ -115,3 +115,23 @@ and the circular append. An independent append contract still accepted
 the mixed argument. The checker conservatively withholds that context
 while a mixed literal in the receiver source is unresolved. Independent
 review cleared the corrections. Full verification follows hosted review.
+
+## 2026-12-30 · Full verification
+
+Reviewed revision `3a1038168bb95cfea3e5ac90417fd661216b0b9c`, macOS arm64,
+JDK 21, GraalVM 25 on PATH. The preceding 975-input digest matched before and
+after verification. Both hosted reviews cleared the implementation. All six
+threads were resolved. The closing commit changes development records only.
+
+- `./gradlew --continue verifyAll` passed in 8m13s. Gradle executed 35 tasks
+  and reused 58. Both unpacked and installed VS Code hosts exited 0.
+  IntelliJ packaging, TextMate, examples and Writerside passed despite the
+  XDG_RUNTIME_DIR warning. Gradle skipped the conditional Kotlin configuration
+  check and searchable-options tasks.
+- The six build/test-results/test suites reported 1,981 core, 536 runner,
+  18 compiler, 58 LSP, 24 IntelliJ and 122 documentation tests. No JUnit
+  failures or skips. All 208 JVM conformance cases, 13 adapter checks, 44 Python
+  unit tests, both structure audits and 22 audit and workflow tests passed.
+- Native qualification remains scheduled for 025 by maintainer request.
+  No native run, release, migration or automatic hosted CI was attempted.
+  The low-precedence await change remains in 027.
