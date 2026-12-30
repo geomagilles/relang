@@ -1,7 +1,11 @@
 package com.relang.types;
 
 import com.oracle.truffle.api.source.Source;
+import com.relang.bytecode.StepProgram;
 import com.relang.diagnostics.DiagnosticSeverity;
+import com.relang.proto.StepProtos.ActionTimeout;
+import com.relang.proto.StepProtos.StepRequest;
+import com.relang.proto.StepProtos.Tick;
 import com.relang.diagnostics.SourceRange;
 import com.relang.parser.CheckedSource;
 import com.relang.parser.ReLangTruffleParser;
@@ -23,6 +27,25 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FunctionContractTest {
+    private static final String SEED = "fn seed(): Int | Failure = 17";
+
+    /** Exercise the inferred early return with a real operation and a fresh program after suspension. */
+    private static void assertPropagatedTimeout(String declarations, String call) throws Exception {
+        var source = declarations.replace(SEED, """
+                fn seed(): Int | Failure {
+                    let result: Int | Failure = await dispatch("probe", 1)
+                    result
+                }
+                """) + "match " + call + " { f: ActionTimedOut -> f.meta.sourceId, _ -> \"unexpected\" }";
+        var bytes = StepProgram.compile(source);
+        var first = StepProgram.load(bytes).step(StepRequest.newBuilder().setStart("run").setNowMillis(1)
+                .addActionTimeouts(ActionTimeout.newBuilder().setActionName("probe").setTimeoutMillis(2)).build());
+        assertEquals(1, first.getCommandsCount());
+        var done = StepProgram.load(bytes).step(StepRequest.newBuilder().setState(first.getState()).setNowMillis(3)
+                .setTick(Tick.newBuilder().setFiredAt(3)).build());
+        assertEquals(first.getCommands(0).getOperationId(), done.getState().getResult().getStringValue());
+    }
+
     @Test
     void requiredParametersCanFollowDefaults() {
         var declaration = "fn f(a: Int = 1, b: Int): Int = a + b\n";
@@ -70,7 +93,7 @@ class FunctionContractTest {
 
     @Test
     void onlyEvaluatedBooleanOperandsContributeFailureExits() {
-        var seed = "fn seed(): Bool | Failure = Failure(\"ouch\"); ";
+        var seed = "fn seed(): Bool | Failure = true; ";
         for (var operand : List.of("(false) and", "true or")) {
             assertDoesNotThrow(() -> check(seed + "fn f() { " + operand + " seed()!; 1 } fn g(): Int = f()"));
             assertEquals("RL2002", rejection("fn f() { " + operand + " missing; 1 }").getFirst().code());
@@ -83,7 +106,7 @@ class FunctionContractTest {
 
     @Test
     void onlyReachableWhileBodiesContributeExits() {
-        var seed = "fn seed(): Int | Failure = Failure(\"o\"); ";
+        var seed = SEED + "; ";
         var caller = " fn g(): Int = f()";
         assertDoesNotThrow(() -> check(seed + "fn f() { while false { seed()! }; 1 }" + caller));
         assertDoesNotThrow(() -> check("fn f() { while (false) { return none }; 1 }" + caller));
@@ -96,7 +119,7 @@ class FunctionContractTest {
 
     @Test
     void terminatingReceiversSkipPredicateExitsButKeepDiagnostics() {
-        var seed = "fn seed(): Int | Failure = Failure(\"o\"); ";
+        var seed = SEED + "; ";
         var caller = " 1 } fn g(): Int = f()";
         for (var method : List.of("any", "all", "find")) {
             var skipped = seed + "fn f() { [(if true { return 1 } else { 0 })]." + method;
@@ -122,23 +145,23 @@ class FunctionContractTest {
     }
 
     @Test
-    void aReturningDefaultSkipsLaterDefaultsOnlyWhenOmitted() {
+    void aReturningDefaultSkipsLaterDefaultsOnlyWhenOmitted() throws Exception {
         var foo = "fn foo(a: Int = if true { return 1 } else { 2 }, b: Int = seed()!) = a\n";
-        var seed = "fn seed(): Int | Failure = Failure(\"o\")\n";
+        var seed = SEED + "\n";
         var caller = "fn g(): Int = foo()\n";
         for (var source : List.of(seed + foo + caller, caller + foo + seed)) {
             assertDoesNotThrow(() -> check(source + "g()"));
             assertEquals("RL2001", rejection(source + "fn h(): Int = foo(a: 2)").getFirst().code());
             try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
                 assertEquals(1, context.eval("relang", source + "g()").asInt());
-                assertTrue(context.eval("relang", source + "foo(a: 2)").toString().contains("Failure"));
+                assertPropagatedTimeout(source, "foo(a: 2)");
             }
         }
     }
 
     @Test
     void rangeBoundsStopInferenceInEvaluationOrder() {
-        var prefix = "fn seed(): Int | Failure = Failure(\"o\"); fn f() { for i in ";
+        var prefix = SEED + "; fn f() { for i in ";
         var terminal = "(if true { return 1 } else { 0 })";
         var caller = " } fn g(): Int = f()";
         for (var op : List.of("..", "..=")) {
@@ -363,8 +386,8 @@ class FunctionContractTest {
     }
 
     @Test
-    void defaultFailureContributesToInferenceAndOnlyRunsWhenOmitted() {
-        var seed = "fn seed(): Int | Failure = Failure(\"ouch\")\n";
+    void defaultFailureContributesToInferenceAndOnlyRunsWhenOmitted() throws Exception {
+        var seed = SEED + "\n";
         var source = seed + "fn foo(a: Int = seed()!) = a\n";
         assertEquals("Failure | Int", check(source + "foo()").functions().get("foo").returnType().displayName());
         assertDoesNotThrow(() -> check(source + "fn supplied(): Int = foo(a: 7)\nsupplied()"));
@@ -372,14 +395,14 @@ class FunctionContractTest {
         assertEquals("RL2001", rejection(seed + "fn foo(a: Int = seed()!): Int = a").getFirst().code());
         assertDoesNotThrow(() -> check("fn recursiveDefault(a: Int = recursiveDefault(1)) = a\nrecursiveDefault()"));
         try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
-            assertTrue(context.eval("relang", source + "foo()").toString().contains("ouch"));
+            assertPropagatedTimeout(source, "foo()");
             assertEquals(7, context.eval("relang", source + "foo(7)").asInt());
         }
     }
 
     @Test
-    void partialOmissionContributesOnlyTheDefaultsActuallyUsed() {
-        var seed = "fn seed(): Int | Failure = Failure(\"ouch\")\n";
+    void partialOmissionContributesOnlyTheDefaultsActuallyUsed() throws Exception {
+        var seed = SEED + "\n";
         var foo = "fn foo(a: Int = seed()!, b: Int = 0) = a + b\n";
         var caller = "fn bridge() = foo(a: 7)\nfn supplied(): Int = bridge()\n";
         for (var declarations : List.of(seed + foo + caller, caller + foo + seed)) {
@@ -389,7 +412,7 @@ class FunctionContractTest {
             assertEquals("RL2001", rejection(declarations + "fn omitted(): Int = foo(b: 2)").getFirst().code());
             try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
                 assertEquals(7, context.eval("relang", declarations + "supplied()").asInt());
-                assertTrue(context.eval("relang", declarations + "foo(b: 2)").toString().contains("ouch"));
+                assertPropagatedTimeout(declarations, "foo(b: 2)");
             }
         }
     }
@@ -405,8 +428,8 @@ class FunctionContractTest {
     }
 
     @Test
-    void recursiveDefaultsPropagateKnownFailureAcrossDeclarationOrders() {
-        var seed = "fn seed(): Int | Failure = Failure(\"ouch\")\n";
+    void recursiveDefaultsPropagateKnownFailureAcrossDeclarationOrders() throws Exception {
+        var seed = SEED + "\n";
         var left = "fn left(flag: Bool, v: Int = if flag { right(false)! } else { seed()! }) = v\n";
         var right = "fn right(flag: Bool, v: Int = if flag { left(false)! } else { 42 }) = v\n";
         var helpers = """
@@ -420,7 +443,7 @@ class FunctionContractTest {
                 var checked = check(declarations + "receiveRight()");
                 assertEquals("Failure | Int", checked.functions().get("startRight").returnType().displayName());
                 assertEquals("RL2001", rejection(declarations + "fn required(): Int = startRight()").getFirst().code());
-                assertTrue(context.eval("relang", declarations + "receiveRight()").toString().contains("ouch"));
+                assertPropagatedTimeout(declarations, "receiveRight()");
                 assertEquals(42, context.eval("relang", declarations + "startLeft()").asInt());
             }
         }

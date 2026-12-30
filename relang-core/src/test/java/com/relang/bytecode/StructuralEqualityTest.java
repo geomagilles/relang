@@ -102,17 +102,18 @@ class StructuralEqualityTest {
 
     @Test
     void comparesInspectedFailureFields() throws IOException {
-        check("""
-                let f = Failure("error");
-                f.message == "error" and f.variant == "Failure"
-                """);
-        check("""
-                fn fail(): !Int { return none! }
-                match fail() {
-                    f: Failure -> f.operation == "unwrap" and f.meta.id == f.meta.id and f.meta.sourceId == none,
+        var program = StepProgram.load(StepProgram.compile("""
+                let h = dispatch("load", 1);
+                match await h {
+                    f: Failure -> f.meta.id == f.meta.id and f.meta.sourceId == h.id,
                     _ -> false
                 }
-                """);
+                """));
+        var start = program.step(StepRequest.newBuilder().setStart("comparison").build());
+        var id = start.getCommands(0).getOperationId();
+        var error = ReLangFailure.dispatch("comparison", id, 1, "load", "offline");
+        var done = program.step(StepProtocol.request(start.getState(), new Completion(id, StateValueCodec.toProto(error)), 1));
+        assertEquals(StateValueCodec.toProto(true), done.getState().getResult());
     }
 
     @Test
@@ -128,8 +129,8 @@ class StructuralEqualityTest {
 
     @Test
     void failureMetadataAndNestedCausesParticipate() {
-        var cause = ReLangFailure.create("ValueFailed", "one", null, 5, Map.of("operation", "unwrap"));
-        var other = ReLangFailure.create("ValueFailed", "one", null, 5, Map.of("operation", "unwrap"));
+        var cause = ReLangFailure.host("child", "a", 5, "fetch", "offline");
+        var other = ReLangFailure.host("child", "b", 5, "fetch", "offline");
         var first = failure(cause, 10);
         assertTrue(ValueEquality.equal(first, failure(cause, 10), null));
         assertFalse(ValueEquality.equal(first, failure(other, 10), null));

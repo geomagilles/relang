@@ -151,8 +151,7 @@ The checker rejects mixed arithmetic. Use an explicit cast at the point
 where you want rounding to happen. The keyword `as` is reserved.
 Replace repeated separators such as `1__0` with `1_0`.
 
-An untyped value can come from a host reply or a `Failure` field such as
-`message`. If a helper returns one, a typed caller can report `RL2001`
+An untyped value can come from a host reply. If a helper returns one, a typed caller can report `RL2001`
 because the inferred result is `Unknown`. Declare the helper's result type
 so the runtime checks the value before returning it to the caller.
 The following examples use a [worker](relang-runner/README.md) with an
@@ -179,17 +178,17 @@ x + 1
 // After resume: 3
 ```
 
-For a failure message, annotate the helper or the binding that selects
+For a status message, annotate the helper or the binding that selects
 between the message and a default. For a list, declare its element type
 before using a predicate that needs a specific type.
 
 ```relang
-fn describe(f: Failure): String = f.message
-let f = Failure("q");
+fn describe(status: String): String = status
+let status = "offline";
 let ok = 1 == 2;
-let text: String = if ok { "ok" } else { f.message };
+let text: String = if ok { "ok" } else { status };
 let xs: [Int] = [1, await request("echo", 2, 1, 5s)];
-text == describe(f) and xs.any { it > 1 }
+text == describe(status) and xs.any { it > 1 }
 // After resume: true
 ```
 

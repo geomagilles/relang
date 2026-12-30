@@ -17,7 +17,6 @@ import com.relang.nodes.IntegerLimits;
 import com.relang.nodes.NumericRequirements;
 import com.relang.nodes.ReLangBytes;
 import com.relang.nodes.ReLangDuration;
-import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ReLangJson;
 import com.relang.nodes.ReLangNone;
 import com.relang.nodes.ValueTypeCheck;
@@ -159,7 +158,6 @@ public final class BytecodeProgram {
             }
             case "now" -> new ReLangTimestamp(handles.now());
             case "json" -> new ReLangJson(args[2].toString());
-            case "Failure" -> new ReLangFailure(args[2].toString());
             default -> invokeResumable(name, args);
         };
     }

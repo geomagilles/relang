@@ -23,6 +23,10 @@ For a strict record cast, `INVALID_RECORD_CAST` carries a bounded
 `recordError` string such as `$.items[0].id expected Int observed string`.
 The protobuf field is `record_error` (6). Other panics omit it.
 A managed store can retain a blocked start before it has a checkpoint.
+A typed optional unwrap on absence records `ABSENT_OPTIONAL` at the bang.
+A failed operation retains its failure ID, operation ID, timestamp and execution.
+A failed join retains the decisive cause. A failed race retains all causes in
+operand order. Recovery rejects a failure missing its operation ID.
 
 A [product](reference-language-syntax.md#products-and-unions) stores exactly two
 ordered components. Both encodings preserve each nested pair. If execution
@@ -98,7 +102,7 @@ For example, after `if n != none`, the present branch requires an integer for
 `n: Int?`. Replacing the saved integer with `none` makes that continuation
 invalid. The program checks this before resuming the branch.
 
-The compiled module tag is `ReLang-step/10`. The compiled module carries
+The compiled module tag is `ReLang-step/11`. The compiled module carries
 the result type and linked declarations for checking data after restart.
 The reference runner uses
 `ReLang-runner/7` and `snapshotFormat` 6. Each product in a step value

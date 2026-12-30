@@ -131,7 +131,7 @@ class StepDeadlineTest {
         var first = send(program, start(0).addActionTimeouts(ActionTimeout.newBuilder().setActionName("pay")));
         assertFalse(first.getCommands(0).hasTimeoutMillis());
         var id = first.getCommands(0).getOperationId();
-        var failure = LocalValue.newBuilder().setFailureMessage("Dispatch attempts exhausted").build();
+        var failure = StateValueCodec.toProto(ReLangFailure.dispatch("run", id, 5, "pay", "Dispatch attempts exhausted"));
         var request = StepRequest.newBuilder().setState(first.getState()).setNowMillis(5)
                 .setNoEffect(NoEffect.newBuilder().setOperationId(id).setFailure(failure));
         var result = send(program, request);

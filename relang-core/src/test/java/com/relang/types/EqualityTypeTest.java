@@ -122,45 +122,34 @@ class EqualityTypeTest {
     }
 
     @Test
-    void failureInspectionProvidesEvidenceOnlyForKnownPaths() {
+    void failureMetadataHasConcreteComparableTypes() {
         check("""
                 fn same(a: Failure, b: Failure): Bool {
-                    let meta = a.meta;
-                    a.message == "error" and b.variant != "Failure" and a.operation == "unwrap"
-                        and a.operation != none and a.cause == b and none == a.cause
-                        and a.meta == b.meta and meta.id == b.meta.id and a.meta.sourceId == none
+                    var meta = a.meta;
+                    meta = b.meta;
+                    a.meta == b.meta and meta.id == b.meta.id and a.meta.sourceId == b.meta.sourceId
                         and a.meta.failedAt == b.meta.failedAt and a.meta.execution == b.meta.execution
                         and a.meta.execution.executionId == b.meta.execution.executionId
                         and a.meta.execution.parentExecutionId != none and b.meta.execution.functionName == none
-                        and a.cause.meta.id == b.meta.id
                 }
-                let f = Failure("error");
-                f.message == "error"
+                fn related(a: AndFailed, b: Failure) = a.cause == b and a.cause.meta.id == b.meta.id
                 """);
-        rejects("fn f(a: Failure) = a.operation == 1", "a.operation == 1");
         rejects("fn f(a: Failure) = a.meta == a.meta.execution", "a.meta == a.meta.execution");
-        rejects("fn f(a: Failure) = a.cause == false", "a.cause == false");
+        rejects("fn f(a: AndFailed) = a.cause == false", "a.cause == false");
         rejects("let x = await request(\"echo\", 1, 1, 1h); x.meta.id == \"a\"", "x.meta.id == \"a\"");
-        rejects("let f = Failure(\"a\"); let x = await request(\"echo\", 1, 1, 1h); f.meta == x", "f.meta == x");
+        rejects("fn f(a: Failure) { let x = await request(\"echo\", 1, 1, 1h); a.meta == x }", "a.meta == x");
     }
 
     @Test
     void safeFailureInspectionKeepsTheOptionalResult() {
-        check("fn f(x: Failure?) = x?.meta?.id == none and x?.cause?.message == none");
-        check("fn f(x: Failure?, op: String?, cause: Failure?) = x?.operation == op and cause == x?.cause");
-        for (String expr : List.of("x?.meta.id", "x?.cause.message")) {
-            var failure = assertThrows(ReLangTypeCheckException.class, () -> check("fn f(x: Failure?) = " + expr));
+        check("fn f(x: AndFailed?) = x?.meta?.id == none and x?.cause?.meta == none");
+        check("fn f(x: AndFailed?, cause: Failure?) = cause == x?.cause");
+        for (String expr : List.of("x?.meta.id", "x?.cause.meta")) {
+            var failure = assertThrows(ReLangTypeCheckException.class, () -> check("fn f(x: AndFailed?) = " + expr));
             assertEquals(expr, failure.getErrors().getFirst().sourceSnippet());
         }
-        rejects("fn f(x: Failure?) = x?.operation == \"unwrap\"", "x?.operation == \"unwrap\"");
-        rejects("fn f(x: Failure?, y: Failure) = x?.cause == y", "x?.cause == y");
-        rejects("fn f(x: Failure?) { let op = x?.operation; op == \"x\" }", "op == \"x\"");
-    }
-
-    @Test
-    void failureMetadataIsKnownOnlyBeforeReassignment() {
-        check("fn f(a: Failure, b: Failure): Bool { var m = a.meta; let ok = m.id == \"x\"; m = b.meta; ok }");
-        rejects("fn f(a: Failure, b: Failure) { var m = a.meta; m = b.operation; m.id == \"x\" }", "m.id == \"x\"");
+        rejects("fn f(x: AndFailed?, y: Failure) = x?.cause == y", "x?.cause == y");
+        rejects("fn f(x: Failure?) { let op = x?.meta?.sourceId; op == \"x\" }", "op == \"x\"");
     }
 
     @Test

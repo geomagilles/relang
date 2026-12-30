@@ -199,6 +199,15 @@ final class BytecodeCompiler {
                 emitValue(value);
                 b.endStoreLocal();
             }
+            case Coordinate group -> {
+                b.beginStoreLocal(local(group.target()));
+                b.beginCoordinate();
+                b.emitLoadConstant(group.all());
+                b.emitLoadConstant(group.location());
+                group.children().forEach(this::load);
+                b.endCoordinate();
+                b.endStoreLocal();
+            }
             case Construct record -> {
                 b.beginStoreLocal(local(record.target()));
                 b.beginConstruct();
@@ -227,7 +236,7 @@ final class BytecodeCompiler {
             case Propagate propagate -> {
                 b.beginStoreLocal(local(propagate.target()));
                 b.beginUnwrap();
-                b.emitLoadArgument(0);
+                b.emitLoadConstant(propagate.location());
                 load(propagate.value());
                 b.emitLoadConstant(propagate.preserveNone());
                 b.endUnwrap();

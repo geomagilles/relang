@@ -103,8 +103,32 @@ public class AwaitableHandle implements TruffleObject, Serializable {
     }
 
     public void fail(Object failure) {
-        if (!(failure instanceof ReLangFailure)) throw new IllegalArgumentException("Expected Failure");
+        if (!(failure instanceof ReLangFailure value)) throw new IllegalArgumentException("Expected Failure");
+        if (owner != null) checkFailure(value);
         complete(Status.FAILED, failure);
+    }
+
+    void checkFailure(ReLangFailure failure) {
+        switch (operation.kind()) {
+            case REQUEST -> {
+                var family = operation.argument() == null ? "dispatch" : "host";
+                TransitionEngine.checkAction(failure, owner.executionId(), id, family, operation.name(), operation.timeoutMillis());
+            }
+            case RECEIVE -> {
+                TransitionEngine.checkAction(failure, owner.executionId(), id, "receive", operation.name());
+                // Worker checkpoint bytes omit the host cancellation fence.
+                if (!failure.getMessage().equals("ActionCanceled")
+                        || !"sibling".equals(((ReLangRecord) failure.member("reason")).getField("code"))) {
+                    throw new IllegalArgumentException("Invalid receive failure");
+                }
+            }
+            case TIMER -> throw new IllegalArgumentException("A timer cannot fail");
+            case AND, OR -> {
+                failure.requireOrigin(owner.executionId(), id);
+                if (!owner.validAggregate(this, failure)) throw new IllegalArgumentException("Invalid aggregate failure");
+            }
+            case LOCAL -> failure.requireOrigin(owner.executionId(), id);
+        }
     }
 
     private void complete(Status terminal, Object value) {
@@ -114,7 +138,7 @@ public class AwaitableHandle implements TruffleObject, Serializable {
         result = value;
         resolvedAt = owner == null ? System.currentTimeMillis() : owner.now();
         if (owner != null) {
-            resolutionOrder = owner.nextResolutionOrder();
+            resolutionOrder = owner.nextResolutionOrder(terminal == Status.FAILED);
             owner.transitioned(this);
         }
     }

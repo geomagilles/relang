@@ -1,7 +1,11 @@
 package com.relang.nodes;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.stream.Stream;
 
 /** A payload-free projection of a committed execution, never a view of live guest data. */
 public record ExecutionDescription(String executionId, String parentId, long createdAt, String codeVersion,
@@ -76,7 +80,7 @@ public record ExecutionDescription(String executionId, String parentId, long cre
                     : canceled ? "ActionCanceled" : handle.getStatus().name();
             if (!op.children().isEmpty()) {
                 if (!handle.isPending()) decisions.add(new Decision(handle.getId(), op.kind().name(),
-                        op.children(), op.winner(), outcome));
+                        op.children(), op.kind() == Operation.Kind.OR ? op.winner() : "", outcome));
                 continue;
             }
             var attempts = op.attempts().stream()
@@ -97,11 +101,47 @@ public record ExecutionDescription(String executionId, String parentId, long cre
                 causes(saved.terminalResult()), header.hasPanic() ? header.getPanic().getPanicId() : null, List.copyOf(details));
     }
 
+    /** A redacted projection. No report is persisted or required to restore the execution. */
+    public record FailureReport(String failureId, List<Attempt> actionAttempts) {}
+
+    /** A pending action still has a work record. Missing or foreign actions do not. */
+    public Optional<Work> sourceOperation(String sourceId) {
+        return Stream.concat(outstanding.stream(), history.stream()).filter(work -> work.id().equals(sourceId)).findFirst();
+    }
+
+    public Optional<FailureReport> failureReport(ReLangFailure failure) {
+        if (!executionId.equals(failure.executionId())) return Optional.empty();
+        return sourceOperation(failure.sourceId())
+                .filter(work -> "REQUEST".equals(work.kind()) && !work.causeIds().isEmpty()
+                        && work.causeIds().getFirst().equals(failure.id()))
+                .map(work -> new FailureReport(failure.id(), work.attempts()));
+    }
+
+    /** Preserve each edge in source order but expand a shared subtree only once. */
     public static List<String> causes(Object value) {
+        if (!(value instanceof ReLangFailure root)) return List.of();
         var ids = new ArrayList<String>();
-        while (value instanceof ReLangFailure failure && failure.detail() != null) {
-            ids.add((String) ((ReLangRecord) failure.member("meta")).getField("id"));
-            value = failure.detail().getFields().get("cause");
+        var seen = new HashSet<String>();
+        var stack = new ArrayDeque<ReLangFailure>();
+        stack.push(root);
+        while (!stack.isEmpty()) {
+            var failure = stack.pop();
+            ids.add(failure.id());
+            if (!seen.add(failure.id())) continue;
+            switch (failure.getMessage()) {
+                case "FunctionFailed", "AndFailed" -> stack.push((ReLangFailure) failure.member("cause"));
+                case "OrFailed" -> {
+                    var causes = (ReLangList) failure.member("causes");
+                    for (var item : causes.elements().reversed()) stack.push((ReLangFailure) item);
+                }
+                case "CompensationFailed" -> {
+                    var failures = (ReLangList) failure.member("failures");
+                    for (var item : failures.elements().reversed()) {
+                        stack.push((ReLangFailure) ((ReLangRecord) item).getField("cause"));
+                    }
+                    if (failure.member("original") instanceof ReLangFailure original) stack.push(original);
+                }
+            }
         }
         return List.copyOf(ids);
     }

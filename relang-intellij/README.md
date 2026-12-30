@@ -26,6 +26,8 @@ in an arm, the typed binding and the arm arrow. This local scope test uses
 `ok` in place of the emoji for the offset limitation described below.
 The [optional access fixture](../relang-textmate/test/optionals.re) uses
 the same substitution and checks distinct scopes for `?`, `?.`, `as?` and `??`.
+The [failure fixture](../relang-textmate/test/failures.re) checks type
+highlighting for `Failure`, `AndFailed` and `FailureMeta`.
 The [transfer fixture](../relang-textmate/test/transfer.re) checks the
 `signal` keyword, the declared name `Update` and the item type in `[Int]`.
 The [record decoding fixture](../relang-textmate/test/record-decoding.re)

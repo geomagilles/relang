@@ -768,7 +768,7 @@ final class WorkflowStore {
             deliveries(journal, state);
             var blockers = blockers(journal, state, false);
             var lifecycle = switch (state.getPositionCase()) {
-                case RESULT -> state.getResult().hasFailure() || state.getResult().hasFailureMessage() ? "Failed" : "Completed";
+                case RESULT -> state.getResult().hasFailure() ? "Failed" : "Completed";
                 case CANCELED -> "Canceled";
                 case PANIC -> "Panicked";
                 case START, CHECKPOINT -> !blockers.isEmpty() || state.hasCheckpoint() || !journal.getFault().isEmpty()

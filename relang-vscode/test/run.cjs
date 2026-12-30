@@ -192,6 +192,15 @@ exports.run = async () => {
     }
     const shadowed = await executionHover(self.indexOf('self.id') + 5);
     assert.ok(!shadowed.some(value => value.includes('self.id: String')), JSON.stringify(shadowed));
+    await replace(prefix + 'Failure(');
+    await expectDiagnostics(/^RL1/);
+    await replace(prefix + 'Failure("forged")');
+    await expectDiagnostics(/^RL2004$/, new vscode.Range(0, prefix.length, 0, prefix.length + 'Failure'.length));
+    await checkScopes('failures.re', {
+        'support.type': ['Failure', 'String', 'AndFailed', 'FailureMeta'],
+    });
+    const origin = await executionHover(doc.getText().indexOf('sourceId'));
+    assert.ok(origin.some(value => value.includes('let sourceId: String')), JSON.stringify(origin));
     await replace(prefix + 'Int.parse(');
     await expectDiagnostics(/^RL1/);
     const mixed = 'Int.parse("4") +? 2.0';

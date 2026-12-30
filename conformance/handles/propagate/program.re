@@ -4,4 +4,4 @@ fn reserve() {
     return 42;
 }
 let result = reserve();
-result.variant
+match result { is ActionTimedOut -> "ActionTimedOut", _ -> "unexpected" }

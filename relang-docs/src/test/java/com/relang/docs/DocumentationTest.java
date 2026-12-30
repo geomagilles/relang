@@ -209,7 +209,8 @@ class DocumentationTest {
                 } else {
                     run = restarted.dispatch(next.getId(), request -> switch (request.name()) {
                         case "echo" -> request.argument();
-                        case "stock" -> new ReLangFailure("out of stock");
+                        case "stock" -> ReLangFailure.host(state.header().getExecutionId(), next.getId(),
+                                clock.get(), request.name(), "inventory unavailable");
                         default -> fail("No example provider for " + request.name());
                     });
                 }

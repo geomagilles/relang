@@ -166,9 +166,15 @@ public final class RunnerSession {
                 work = input.operation();
             }
             case "success", "failure", "reconcile" -> {
-                var op = request(view, input.operation()).operation();
+                var handle = request(view, input.operation());
+                var op = handle.operation();
                 if (!input.key().equals(view.dispatchKeys().get(input.operation()))) {
                     throw conflict("Mismatched command key");
+                }
+                if (input.op().equals("failure")) {
+                    var time = failureTime(view, input, handle);
+                    var failure = ReLangFailure.host(input.execution(), input.operation(), time, op.name(), input.failureMessage());
+                    event = new Confirmed(input.operation(), input.attempt(), StateValueCodec.toProto(failure), input.evidence());
                 }
                 if (op.uncertain() && op.attempts().getLast().id().equals(input.attempt())) {
                     if (input.op().equals("success")) RunnerJson.checkJoins(current.state(), (Confirmed) event);
@@ -192,6 +198,25 @@ public final class RunnerSession {
             throw conflict("Execution advanced during call. Inspect status before proceeding");
         }
         return describe(committed, work);
+    }
+
+    private long failureTime(View view, RunnerJson.Call input, AwaitableHandle handle) throws IOException {
+        if (handle.getResult() instanceof ReLangFailure previous) return failedAt(previous);
+        // Before checkpoint commit the original observation exists only in the pending or retained inbox.
+        if (view.pending() != null) {
+            for (var event : store.verdictsAt(view.loaded().revision())) {
+                if (event instanceof Confirmed receipt && receipt.operationId().equals(input.operation())
+                        && receipt.attemptId().equals(input.attempt()) && receipt.value().hasFailure()) {
+                    return failedAt((ReLangFailure) StateValueCodec.fromProto(receipt.value(), null));
+                }
+            }
+        }
+        return System.currentTimeMillis();
+    }
+
+    private static long failedAt(ReLangFailure failure) {
+        var meta = (ReLangRecord) failure.member("meta");
+        return ((ReLangTimestamp) meta.getField("failedAt")).toEpochMillis();
     }
 
     private static AwaitableHandle request(View view, String id) {

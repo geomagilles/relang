@@ -191,10 +191,12 @@ class WorkerLifecycleTest {
         var store = new CheckpointStore(dir.resolve("state"), format);
         var source = org.graalvm.polyglot.Source.create("relang", """
                 request("unsent", "secret", 1, 10s);
-                Failure("secret failure")
+                await request("charge", 1, 1, 10s)
                 """);
-        var failed = new DurableWorker(store, source).run(null);
         var host = new DurableWorker(store, source);
+        var waiting = host.run(null);
+        var failed = host.dispatch(waiting.state().getAwaitedHandleId(), req -> ReLangFailure.host(
+                waiting.revision().executionId(), req.operationId(), System.currentTimeMillis(), req.name(), "secret failure"));
         var description = host.describe(failed.revision().executionId());
         assertEquals("Failed", description.state());
         assertFalse(description.toString().contains("secret"));

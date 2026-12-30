@@ -246,7 +246,7 @@ public record CheckReference(Path store, String library) {
             check(next("idle").equals(idle), "unknown changed state");
         }
         start("failure", "await dispatch(\"fail\", \"offline\");");
-        check(next("failure").getState().getResult().getFailureMessage().equals("offline"), "failure");
+        check(next("failure").getState().getResult().getFailure().getTypeName().equals("ActionFailed"), "failure");
         start("late", "let a = dispatch(\"echo\", 1); let b = dispatch(\"echo\", 2); await a;");
         var done = next("late");
         check(done.getState().getResult().getLongValue() == 1 && done.getCommandsCount() == 1, done);
@@ -255,7 +255,7 @@ public record CheckReference(Path store, String library) {
         check(next("late").equals(late), "late delivery repeated");
         start("failed-owner", "let a = dispatch(\"fail\", \"offline\"); let b = dispatch(\"echo\", 2); await a;");
         var failed = next("failed-owner");
-        check(failed.getState().getResult().hasFailureMessage() && failed.getCommandsCount() == 1, failed);
+        check(failed.getState().getResult().hasFailure() && failed.getCommandsCount() == 1, failed);
         check(next("failed-owner").equals(failed), "Delivered after failed closure");
         try (var host = new WorkflowRunner(store)) {
             check(!host.publish("failed-owner", failed.getCommands(0).getOperationId(), command -> {
@@ -351,10 +351,8 @@ public record CheckReference(Path store, String library) {
         check(cli(id, "resume").equals(reconciled), reconciled);
 
         var request = start("causes", "await dispatch(\"echo\", 1);").getCommands(0);
-        var cause = com.relang.nodes.ReLangFailure.create("ValueFailed", "child", null, 20,
-                java.util.Map.of("operation", "convert"));
-        var failure = com.relang.nodes.ReLangFailure.create("FunctionFailed", "causes", "first", 30,
-                java.util.Map.of("functionName", "privateName", "childExecutionId", "child", "cause", cause));
+        var failure = com.relang.nodes.ReLangFailure.dispatch("causes", request.getOperationId(), 30,
+                "echo", "privateName");
         try (var host = new WorkflowRunner(store)) {
             host.complete("causes", echo(request).toBuilder()
                     .setValue(com.relang.nodes.StateValueCodec.toProto(failure)).build(), 31);
@@ -363,7 +361,7 @@ public record CheckReference(Path store, String library) {
         var info = JSON.fromJson(failed, WorkflowRunner.Description.class);
         check(!failed.contains("privateName") && info.state().equals("Failed")
                 && info.causeIds().equals(com.relang.nodes.ExecutionDescription.causes(failure))
-                && info.causeIds().size() == 2, failed);
+                && info.causeIds().size() == 1, failed);
 
         var held = start("held", "await dispatch(\"echo\", 7);").getCommands(0);
         try (var host = new WorkflowRunner(store)) {

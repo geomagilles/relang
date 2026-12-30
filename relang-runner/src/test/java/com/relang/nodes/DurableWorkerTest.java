@@ -238,7 +238,7 @@ class DurableWorkerTest {
         var host = worker(code, format);
         host.run(null);
         var fields = new java.util.HashMap<String, Object>(Map.of(
-                "error", new ReLangFailure("failed"), "amount", 1.0,
+                "error", ReLangFailure.host("other", "h", 1, "pay", "failed"), "amount", 1.0,
                 "done", ReLangUnit.SINGLETON, "missing", ReLangNone.SINGLETON));
         for (var invalid : List.of(new ReLangRecord("Other", Map.of("n", 1L)),
                 new ReLangRecord("Ok", Map.of("n", false)), new ReLangRecord("R", Map.of()))) {
@@ -288,17 +288,18 @@ class DurableWorkerTest {
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void restoresDynamicValuesInTypedSlots(String format) throws Exception {
         var code = """
-                fn unwrap(x: Int?): Int | Failure { return x!; }
                 fn implicit(): Int { let n = 1; n }
                 let n: Int | String = await request("echo", "s", 1, 10s);
-                let y = unwrap(none);
+                let y: Int | Failure = await request("read", 1, 1, 10s);
                 let v = implicit();
                 await timer(0ms);
                 v;
                 """;
         var host = worker(code, format);
         host.run(null);
-        var saved = echo(host);
+        var wait = echo(host);
+        var saved = host.dispatch(wait.state().getAwaitedHandleId(), req ->
+                ReLangFailure.host(wait.revision().executionId(), req.operationId(), time.get(), req.name(), "offline"));
         assertEquals("s", saved.state().peekFrame().getLocals().get("n"));
         assertInstanceOf(ReLangFailure.class, saved.state().peekFrame().getLocals().get("y"));
         assertEquals(1L, host.run(saved).state().terminalResult());
@@ -360,7 +361,7 @@ class DurableWorkerTest {
         var nested = table.combine(false, shared, sibling);
         var failure = table.pending();
         table.combine(true, failure, nested);
-        failure.fail(new ReLangFailure("failed"));
+        failure.fail(ReLangFailure.host(table.executionId(), failure.getId(), 1, "pay", "failed"));
         assertTrue(nested.cancellationRequested());
         assertTrue(sibling.cancellationRequested());
         assertFalse(shared.cancellationRequested());
@@ -432,20 +433,22 @@ class DurableWorkerTest {
         var host = worker("""
                 type P { a: Int | String }
                 fn g(x: Int | String | Failure): Int { await timer(0ms); return 1; }
-                fn unwrap(x: Int?): Int | Failure { return x!; }
                 let l: [Int | String] = [await request("echo", "s", 1, 10s)];
                 let x: String? = await request("echo", "s", 1, 10s);
                 let y = x!;
                 let p = P(a: await request("echo", "s", 1, 10s));
                 let z = p.a;
                 g(await request("echo", "s", 1, 10s));
-                g(unwrap(none));
+                g(await request("fail", 42, 1, 10s));
                 await timer(0ms);
                 1;
                 """, format);
         host.run(null);
         for (int i = 0; i < 4; i++) echo(host);
-        for (int i = 0; i < 3; i++) {
+        var wait = host.run(host.load());
+        host.dispatch(wait.state().getAwaitedHandleId(), req ->
+                ReLangFailure.host(wait.revision().executionId(), req.operationId(), time.get(), req.name(), "offline"));
+        for (int i = 0; i < 2; i++) {
             var saved = host.load();
             assertEquals("WAITING", saved.state().header().getLifecycle());
             host.run(saved);
@@ -543,7 +546,7 @@ class DurableWorkerTest {
                 let r: Int | Failure = await h;
                 let n = r!;
                 request("speculative", n, 1, 10s);
-                let bad: Int = Failure("bad").cause; bad;
+                var probe = request("probe", 1, 1, 1s).value(); probe = "bad"; let bad: Int = probe!; bad;
                 """;
         var host = worker(code, format);
         var waiting = host.run(null);
@@ -575,7 +578,7 @@ class DurableWorkerTest {
                 let h = request("pay", 7, 1, 10s);
                 let r: Int | Failure = await h;
                 request("speculative", 8, 1, 10s);
-                let bad: Int = Failure("bad").cause; bad;
+                var probe = request("probe", 1, 1, 1s).value(); probe = "bad"; let bad: Int = probe!; bad;
                 """;
         var host = worker(code, format);
         var waiting = host.run(null);
@@ -1256,12 +1259,14 @@ class DurableWorkerTest {
         var snapshot = host.run(null).state();
         var join = snapshot.getAwaitableTable().get(snapshot.getAwaitedHandleId());
         var ids = join.operation().children();
-        host.dispatch(ids.getLast(), ignored -> new ReLangFailure("failed"));
+        host.dispatch(ids.getLast(), req -> ReLangFailure.host(snapshot.header().getExecutionId(),
+                req.operationId(), time.get(), req.name(), "failed"));
         var restored = host.load().state().getAwaitableTable();
         assertTrue(restored.get(ids.getFirst()).isPending());
         assertTrue(restored.get(ids.getFirst()).cancellationRequested());
         var error = (ReLangFailure) restored.get(join.getId()).getResult();
         assertEquals("AndFailed", error.getMessage());
+        assertEquals(restored.get(ids.getLast()).getResult(), error.member("cause"));
         assertEquals(join.getId(), ((ReLangRecord) error.member("meta")).getField("sourceId"));
         assertThrows(IllegalStateException.class, () -> host.dispatch(ids.getFirst(), req -> fail("canceled sibling was sent")));
         host.run(host.load());
@@ -1274,12 +1279,18 @@ class DurableWorkerTest {
         var worker = worker("await (request(\"a\", 1, 1, 10s) or request(\"b\", 2, 1, 10s));", "json");
         var state = worker.run(null).state();
         var ids = state.getAwaitableTable().get(state.getAwaitedHandleId()).operation().children();
-        worker.dispatch(ids.getLast(), ignored -> new ReLangFailure("first finished"));
+        var first = ReLangFailure.host(state.header().getExecutionId(), ids.getLast(), time.get(), "b", "first finished");
+        worker.dispatch(ids.getLast(), ignored -> first);
         assertFalse(worker.run(worker.load()).state().closed());
-        worker.dispatch(ids.getFirst(), ignored -> succeeds ? 42L : new ReLangFailure("last finished"));
+        var last = ReLangFailure.host(state.header().getExecutionId(), ids.getFirst(), time.get(), "a", "last finished");
+        worker.dispatch(ids.getFirst(), ignored -> succeeds ? 42L : last);
         var result = worker.run(worker.load()).state().terminalResult();
         if (succeeds) assertEquals(42L, result);
-        else assertEquals("OrFailed", ((ReLangFailure) result).getMessage());
+        else {
+            var failure = assertInstanceOf(ReLangFailure.class, result);
+            assertEquals("OrFailed", failure.getMessage());
+            assertEquals(new ReLangList(List.of(last, first)), failure.member("causes"));
+        }
     }
 
     @Test
@@ -1293,6 +1304,23 @@ class DurableWorkerTest {
                 var error = assertThrows(PolyglotException.class, () -> context.eval("relang", code), code);
                 assertTrue(error.getMessage().contains("RL20"), error.getMessage());
             }
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void refusesFailureFromAnotherRequestBeforeAdmittingTheReceipt(String format) throws Exception {
+        var host = worker(REQUEST, format);
+        var wait = host.run(null);
+        var id = wait.state().getAwaitedHandleId();
+        var intent = host.beginPoll(wait, id);
+        var attempt = intent.state().getAwaitableTable().get(id).operation().attempts().getFirst().id();
+        var execution = wait.revision().executionId();
+        for (var origin : List.of(List.of(execution, "sibling"), List.of("other", id))) {
+            var forged = ReLangFailure.create("ActionFailed", origin.getFirst(), origin.getLast(), time.get(),
+                    Map.of("actionType", "host", "actionName", "pay",
+                            "actionError", new ReLangRecord("HostError", Map.of("reason", "offline"))));
+            assertThrows(IllegalArgumentException.class, () -> host.confirm(id, attempt, forged, "receipt"));
+            assertEquals(intent.revision(), host.load().revision());
         }
     }
 
@@ -1314,26 +1342,32 @@ class DurableWorkerTest {
         var host = worker(REQUEST, format);
         var wait = host.run(null).state();
         var id = wait.getAwaitedHandleId();
-        var execution = wait.header().getExecutionId();
+        var execution = "parent";
         var timeout = new ReLangDuration(10);
         var canceled = new ReLangTimestamp(1500);
-        var value = ReLangFailure.create("ValueFailed", "child", null, 1200, Map.of("operation", "convert"));
+        var value = ReLangFailure.host("child", "charge", 1200, "pay", "offline");
         var child = ReLangFailure.create("FunctionFailed", "middle", "first", 1300,
                 Map.of("functionName", "buy", "childExecutionId", "child", "cause", value));
+        var other = ReLangFailure.create("ActionTimedOut", "child", "lookup", 1500,
+                Map.of("actionType", "host", "actionName", "read", "timeout", timeout));
         var failures = new ReLangList(List.of(
-                value, child,
-                ReLangFailure.create("FunctionFailed", execution, id, 1400,
+                value, child, other,
+                ReLangFailure.create("FunctionFailed", execution, "spawn", 1400,
                         Map.of("functionName", "pay", "childExecutionId", "middle", "cause", child)),
-                ReLangFailure.create("FunctionTimedOut", execution, id, 1500, Map.of("functionName", "pay", "timeout", timeout)),
-                ReLangFailure.create("FunctionCanceled", execution, id, 1500, Map.of("functionName", "pay", "canceledAt", canceled)),
-                ReLangFailure.create("ActionFailed", execution, id, 1500, Map.of("actionType", "host", "actionName", "pay",
-                        "actionError", new ReLangRecord("HostError", Map.of("reason", "declined")))),
-                ReLangFailure.create("ActionTimedOut", execution, id, 1500,
-                        Map.of("actionType", "host", "actionName", ReLangNone.SINGLETON, "timeout", timeout)),
-                ReLangFailure.create("ActionCanceled", execution, id, 1500, Map.of("actionType", "host", "actionName", "pay",
-                        "canceledAt", canceled, "reason", new ReLangRecord("CancellationReason", Map.of("code", "sibling")))),
-                ReLangFailure.aggregate("OrFailed", "child", "race", 1200),
-                ReLangFailure.aggregate("AndFailed", "child", "join", 1200)));
+                ReLangFailure.create("FunctionTimedOut", execution, "deadline", 1500,
+                        Map.of("functionName", "pay", "timeout", timeout)),
+                ReLangFailure.create("FunctionCanceled", execution, "stopped", 1500,
+                        Map.of("functionName", "pay", "canceledAt", canceled)),
+                ReLangFailure.create("FunctionPanicked", execution, "crash", 1500,
+                        Map.of("functionName", "pay", "childExecutionId", "failed-child", "panicId", "p1.ZmFpbGVkLWNoaWxk")),
+                ReLangFailure.create("ActionCanceled", execution, "canceled", 1500, Map.of("actionType", "host",
+                        "actionName", "pay", "canceledAt", canceled,
+                        "reason", new ReLangRecord("CancellationReason", Map.of("code", "requested")))),
+                ReLangFailure.create("OrFailed", "child", "race", 1500, Map.of("causes", new ReLangList(List.of(other, value)))),
+                ReLangFailure.create("AndFailed", "child", "join", 1500, Map.of("cause", value)),
+                ReLangFailure.create("CompensationFailed", "child", "rollback", 1600,
+                        Map.of("original", value, "failures", new ReLangList(List.of(
+                                new ReLangRecord("CompensationError", Map.of("operationId", "forward", "cause", other))))))));
         host.dispatch(id, ignored -> failures);
         host.run(host.load());
         var result = host.load().state();

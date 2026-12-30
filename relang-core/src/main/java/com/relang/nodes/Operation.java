@@ -18,6 +18,7 @@ public final class Operation implements Serializable {
     private final int maxAttempts;
     private final List<String> children;
     private final List<Attempt> attempts = new ArrayList<>();
+    // Direct deciding operand for a successful OR or a failed AND.
     private String winner = "";
 
     Operation(Kind kind, String name, Object argument, long deadline, int maxAttempts, List<String> children) {

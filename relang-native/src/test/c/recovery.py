@@ -183,7 +183,9 @@ def terminal_and_late_evidence():
     work = intent["work"]
     declined = invoke(path, "failure", intent, **identity(work), message="denied", evidence="refusal")
     assert declined["lifecycle"] == "FAILED", declined
-    assert base64.b64decode(declined["result"]) == b"\x62\x06denied"
+    # Decode the native result with the matching JVM codec after this host exits.
+    (OUT / "failure.pb").write_bytes(base64.b64decode(declined["result"], validate=True))
+    (OUT / "origin.txt").write_text(declined["executionId"] + "\n" + work["operationId"])
     assert declined == invoke(path, "status")
 
     path = OUT / "late"

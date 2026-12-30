@@ -66,10 +66,7 @@ public final class ValueEquality {
                             || !entries(record.getFields(), other.getFields(), pending)) return false;
                 }
                 case ReLangFailure failure -> {
-                    var other = (ReLangFailure) b;
-                    if (!failure.getMessage().equals(other.getMessage())
-                            || (failure.detail() == null) != (other.detail() == null)) return false;
-                    if (failure.detail() != null) pending.push(new Pair(failure.detail(), other.detail()));
+                    pending.push(new Pair(failure.detail(), ((ReLangFailure) b).detail()));
                 }
                 case ReLangJson json -> {
                     if (!JsonEquality.equal(json.getJsonText(), ((ReLangJson) b).getJsonText(), location)) return false;

@@ -13,6 +13,7 @@ import com.relang.nodes.WideInt;
 import com.relang.module.ModuleBundle;
 import com.relang.parser.ModuleLinker;
 import com.relang.parser.CheckedSource;
+import com.relang.parser.FailureTypes;
 import com.relang.parser.Literals;
 import com.relang.parser.ReLangParser.*;
 import com.relang.parser.ReLangTruffleParser;
@@ -242,7 +243,8 @@ final class BytecodeLowering {
             return;
         }
         var record = checkValue(type, value, pattern);
-        var fields = declarationsByType.get(type.name()).fields();
+        var declaration = declarationsByType.get(type.name());
+        var fields = declaration == null ? FailureTypes.fields(type.name()) : declaration.fields();
         for (var token : pattern.fields) {
             var name = token.getText();
             body.add(new Field(declare(token, fields.get(name)), record, name, operatorLocation(token)));
@@ -457,8 +459,8 @@ final class BytecodeLowering {
             case ExprNotContext n -> body.add(new Unary(result, NOT, expression(n.expr()), location(n)));
             case ExprBinaryContext b -> binary(result, b.op.getText(), b.left, b.right);
             case ExprProductContext p -> binary(result, "&", p.left, p.right);
-            case ExprAndContext a when type instanceof ReLangType.AwaitableType -> binary(result, "and", a.left, a.right);
-            case ExprOrContext o when type instanceof ReLangType.AwaitableType -> binary(result, "or", o.left, o.right);
+            case ExprAndContext a when type instanceof ReLangType.AwaitableType -> coordinate(result, "and", a);
+            case ExprOrContext o when type instanceof ReLangType.AwaitableType -> coordinate(result, "or", o);
             case ExprAndContext a when type instanceof ReLangType.UnknownType -> dynamicLogical(result, AND, a.left, a.right);
             case ExprOrContext o when type instanceof ReLangType.UnknownType -> dynamicLogical(result, OR, o.left, o.right);
             case ExprAndContext a -> logical(result, AND, a.left, a.right);
@@ -517,7 +519,7 @@ final class BytecodeLowering {
                 var descriptor = returnType instanceof ReLangType.UnknownType ? null
                         : ModuleFile.encodeBindingType(returnType, declarationsByType);
                 body.add(new Propagate(result, expression(p.expr()),
-                        checked.propagatesFailure().contains(p), descriptor, location(p)));
+                        checked.propagatesFailure().contains(p), descriptor, operatorLocation(p.stop)));
             }
             case ExprCallContext call -> invoke(call, result);
             case ExprIfElseContext c -> branch(c.expr(), c.block(), result);
@@ -721,6 +723,28 @@ final class BytecodeLowering {
         return value;
     }
 
+    // Allocate one operation for a contiguous chain. Retain the already evaluated
+    // handles across suspension, without settling a prefix or canceling its siblings.
+    private void coordinate(Slot result, String kind, ExprContext chain) {
+        int base = operands.size();
+        retainChildren(kind, chain);
+        var children = operands.subList(base, operands.size());
+        body.add(new Coordinate(result, kind.equals("and"), List.copyOf(children), location(chain)));
+        children.clear();
+    }
+
+    private void retainChildren(String kind, ExprContext chain) {
+        var children = switch (chain) {
+            case ExprAndContext and -> List.of(and.left, and.right);
+            case ExprOrContext or -> List.of(or.left, or.right);
+            default -> throw unsupported(chain);
+        };
+        for (var child : children) {
+            if (checked.flattenJoin(child, kind)) retainChildren(kind, child);
+            else retain(child);
+        }
+    }
+
     private void binary(Slot result, String operator, ExprContext left, ExprContext right) {
         var first = retain(left);
         var second = expression(right);
@@ -740,8 +764,7 @@ final class BytecodeLowering {
         var section = left.getParent() instanceof ExprBinaryContext binary
                 && ("+-*/%".contains(operator) || operator.endsWith("?"))
                 ? operatorLocation(binary.op) : location(left.getParent());
-        var operation = new BinaryOperator(operator, section,
-                checked.flattenJoin(left, operator), checked.flattenJoin(right, operator));
+        var operation = new BinaryOperator(operator, section);
         body.add(new Binary(result, operation, first, second));
     }
 

@@ -1,5 +1,6 @@
 package com.relang.bytecode;
 
+import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ReLangProduct;
 import com.relang.nodes.StateValueCodec;
 import com.relang.proto.ResumableStateProtos.LocalValue;
@@ -175,17 +176,35 @@ class OrderedProductTest {
     }
 
     @Test
-    void propagationPreservesNoneWhileOptionalUnwrapFails() throws IOException {
+    void propagationPreservesNoneWhileOptionalUnwrapPanics() throws IOException {
         var fallible = StepProgram.load(StepProgram.compile("""
                 fn read(x: Int? | Failure) = x!;
                 read(none)
                 """));
         assertTrue(fallible.step(START).getState().getResult().getNoneValue());
-        var optional = StepProgram.load(StepProgram.compile("""
+        var source = """
                 fn read(x: Int | None) = x!;
                 read(none)
-                """));
-        assertTrue(optional.step(START).getState().getResult().hasFailure());
+                """;
+        var module = StepProgram.compile(source);
+        var state = StepProgram.load(module).step(START).getState();
+        assertEquals("ABSENT_OPTIONAL", state.getPanic().getCode());
+        assertEquals(source.indexOf('!'), state.getPanic().getStartUtf16());
+        assertEquals(source.indexOf('!') + 1, state.getPanic().getEndUtf16());
+        var restored = StepProgram.load(module);
+        restored.validate(state);
+        var forged = state.toBuilder().setPanic(state.getPanic().toBuilder().setStartUtf16(0).setEndUtf16(1));
+        assertThrows(StepException.class, () -> restored.validate(forged.build()));
+    }
+
+    @Test
+    void optionalUnwrapCannotWidenTheScriptResultToFailure() throws IOException {
+        var program = StepProgram.load(StepProgram.compile("let x: Int? = 1; x!; 42"));
+        var state = program.step(START).getState();
+        assertEquals(number(42), state.getResult());
+        var failure = ReLangFailure.dispatch("products", "unrelated", 0, "fetch", "offline");
+        var forged = state.toBuilder().setResult(StateValueCodec.toProto(failure)).build();
+        assertThrows(StepException.class, () -> program.validate(forged));
     }
 
     @Test
@@ -249,11 +268,11 @@ class OrderedProductTest {
         var bytes = StepProgram.compile("1;");
         try (var input = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes))) {
             var version = input.readUTF();
-            assertTrue(version.contains("/10/"));
+            assertTrue(version.contains("/11/"));
             var body = input.readAllBytes();
-            for (var unsupported : new String[]{"/9/", "/11/"}) {
+            for (var unsupported : new String[]{"/10/", "/12/"}) {
                 var out = new java.io.ByteArrayOutputStream();
-                new java.io.DataOutputStream(out).writeUTF(version.replace("/10/", unsupported));
+                new java.io.DataOutputStream(out).writeUTF(version.replace("/11/", unsupported));
                 out.write(body);
                 assertThrows(IOException.class, () -> StepProgram.load(out.toByteArray()));
             }
