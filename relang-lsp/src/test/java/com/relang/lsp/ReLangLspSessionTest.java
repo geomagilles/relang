@@ -295,6 +295,18 @@ class ReLangLspSessionTest {
             checkPositionalNames();
             checkFallibleDefaults();
             checkCompoundAssignments(prefix);
+            var handlers = Files.readString(Path.of("../relang-textmate/test/fallible.re")).strip();
+            change(116, handlers.substring(0, handlers.indexOf("->") + 2));
+            assertTrue(diagnostics(116).getFirst().get("code").getAsString().startsWith("RL1"));
+            var invalidReturn = handlers.replace("catch return", "catch return 123");
+            change(117, invalidReturn);
+            assertError(117, "RL1002", invalidReturn.indexOf("123"), 3);
+            change(118, handlers);
+            assertTrue(diagnostics(118).isEmpty());
+            int binding = handlers.indexOf("problem");
+            var handlerHover = hover(binding).getAsJsonObject();
+            assertEquals(range(0, binding, 7), handlerHover.get("range"));
+            assertEquals("catch problem: Failure", handlerHover.getAsJsonObject("contents").get("value").getAsString());
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());

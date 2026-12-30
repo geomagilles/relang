@@ -1,3 +1,61 @@
 # 028 — Verification
 
-Not run. Record the date, implementation revision, environment, commands, results, skips and artifacts for the [plan](plan.md).
+## 2026-12-30 — Implementation
+
+Started from `04070f3f564a2b9d348ac3017ebccc7f5917afb0` after #98 and #99.
+The 028 pin retains the same early return and failure identity rules.
+The newer optional projection rules are for 029. On macOS arm64 with
+GraalVM CE 25.0.1, the new chain in `FallibleSyntaxTest` failed before
+the grammar change. All 18 parser cases then passed. All three new
+`CatchReturnTypeTest` tests failed before handler typing.
+
+### Focused verification and independent review
+
+The working changes above the merged base use Corretto 21.0.6 for tests,
+Node 24.22.1 and Python 3.13.9. No change to snapshot layout or the
+persisted type vocabulary was needed. Lowering uses the existing local
+slots, result checks, branches and return instructions.
+
+- `:relang-core:test` with FallibleSyntaxTest, CatchReturnTypeTest,
+  FallibleDefaultTypeTest, StepProgramTest and BytecodeBackendTest checked
+  both forms, inferred and declared returns, source ranges, successful
+  absence and rejection of an invalid saved binding.
+- `:relang-runner:test` with GoldenRecoveryTest, DurableWorkerTest,
+  ManagedTransitionTest, WorkerTransferTest, SignalBudgetTest and
+  RunnerSessionTest passed 268 tests. Both codecs preserve the original
+  failure in resumed handlers. The two queued orders produce 705.
+  Failure skips later arithmetic and dispatch. An uncertain reply
+  does not invoke a handler.
+- `:relang-lsp:test --tests '*.ReLangLspSessionTest'` exposed a split
+  at an expression-bodied declaration. The fix rejects a same-line operand
+  with RL1002. Both protocol tests passed including UTF-16 hover over
+  the failure binding. Two isolated grammar copies matched after changing
+  the source between runs.
+- The initial JVM conformance run picked up a stale RL1001 expectation
+  and a concurrent launcher replacement. With RL1002 and an uninterrupted
+  installation, all 246 cases passed.
+- Independent reviews covered semantics, compiler and diagnostics,
+  recovery and hosts, documentation and editors, test coverage and
+  maintainability. Rechecks cleared the grouping regression for ungrouped
+  suffixes and subtraction, the propagation examples and missing deferred
+  native cases. See [coverage by chapter](plan.md#language-guide-coverage).
+  The guide's failure chapter now checks bound-handler.re, propagate.re,
+  metadata.re, result-contract.re and return-operand.re. Related tutorial,
+  suspension, precedence and host guidance use the same return rule.
+
+## Pending native qualification
+
+UNVERIFIED for 028 until all 026–036 merges. Run `./gradlew --continue verifyNative`
+on the merged 036 revision, including propagation, bound handlers, suspended
+recovery and queued replies. Include the installed wheel and external consumer.
+
+## 2026-12-30 — Pre-publication
+
+The initial aggregate could not launch npm from a reused daemon.
+`./gradlew --no-daemon --continue verifyFast` passed on the working changes.
+Reports include 2,236 core, 612 runner, 59 LSP and 277 docs tests, all
+without failures or skips. The rerun reused unchanged JUnit outputs.
+All 246 JVM cases, 54 Python tests, 13 adapter checks, two tokenizer
+tests, VS Code lint and compilation passed. Local skill and roadmap
+checks and 24 audit tests passed. Full verification, Writerside,
+packaged editor checks and current-head PR review remain pending.

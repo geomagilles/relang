@@ -25,7 +25,7 @@ have the same precedence as their strict counterparts.
 | Disjunction | `or` |
 | Optional fallback | `??` |
 | Observe a handle | `await` |
-| Failure fallback | `catch` |
+| Failure handling | `catch`, `catch { f -> … }`, `catch return` |
 
 Arithmetic at the same level groups from the left. The optional fallback
 groups from the right, so `a ?? b ?? c` means `a ?? (b ?? c)`. Use ranges
@@ -61,7 +61,7 @@ timer fires. The second wait sees the saved result immediately.
 
 <code-block lang="text" src="../examples/operators/await-field.re"/>
 
-Write `(await h)!` to apply `!` to the outcome. In `await h!`, the
+Write `await h catch return` to propagate a failed wait. In `await h!`, the
 postfix operator applies to the handle expression before the wait.
 Likewise, `await a or b catch 0` means `(await (a or b)) catch 0`.
 The two handles [coordinate](reference-coordination.md) before the wait.

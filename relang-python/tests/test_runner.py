@@ -349,7 +349,10 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_lazy_backup_survives_reopen(self):
         source = ('fn read(n: Int): !Int = await request("echo", n, 1, 1h)\n'
-                  '2 + (read(1) catch read(40) catch 0)')
+                  '2 + (read(1) catch { original -> '
+                  'let id = original.meta.id; '
+                  'let recovered = read(40) catch return; '
+                  'if original.meta.id == id { recovered } else { 0 } })')
         calls = []
 
         async def echo(work):

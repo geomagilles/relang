@@ -28,8 +28,11 @@ package com.relang.parser;
     // Check only after prediction has selected a new statement. A call or subtraction
     // on the same line still belongs to the preceding expression.
     private void checkSeparator(ParserRuleContext previous) {
-        if (previous != null && getNumberOfSyntaxErrors() == 0 && previous.stop == _input.LT(-1)
-                && !";".equals(previous.stop.getText()) && sameLine(-1, 1)) {
+        // An expression-bodied declaration can also end in catch return.
+        var last = _input.LT(-1);
+        if (last != null && getNumberOfSyntaxErrors() == 0 && sameLine(-1, 1)
+                && ("return".equals(last.getText())
+                || previous != null && previous.stop == last && !";".equals(last.getText()))) {
             // An unquoted label cannot start an object entry. A separator would
             // still leave invalid constructor syntax, so report the opening brace.
             if (_input.LA(-1) == ID && "{".equals(_input.LT(1).getText())
@@ -76,12 +79,19 @@ package com.relang.parser;
         }
     }
 
+    static final String UNGROUPED_CATCH = "Group the catch expression before this operator.";
     static final String UNGROUPED_TEST = "A type test needs parentheses before this operator.";
 
     // testExpr permits one type test, after equality. Left-recursive operators are
     // folded into a single expression call, so check the spine built by this call.
     private void checkTestOperand(ExprContext expression) {
         while (expression.getChild(0) instanceof ExprContext left) {
+            if (left instanceof ExprCatchContext && !(expression instanceof ExprCatchContext
+                    || expression instanceof ExprProductContext)
+                    && expression.getChild(1) instanceof org.antlr.v4.runtime.tree.TerminalNode operator) {
+                notifyErrorListeners(operator.getSymbol(), UNGROUPED_CATCH, null);
+                return;
+            }
             if (left instanceof ExprIsContext && !(expression instanceof ExprAndContext
                     || expression instanceof ExprOrContext || expression instanceof ExprCoalesceContext
                     || expression instanceof ExprCatchContext || expression instanceof ExprProductContext)
@@ -207,6 +217,10 @@ block
     : '{' ({checkSeparator($last.ctx);} last=statement)* '}'
     ;
 
+catchHandler
+    : '{' ID '->' last=statement ({checkSeparator($last.ctx);} last=statement)* '}'
+    ;
+
 assignment
     : ID assignmentOperator expr
     ;
@@ -250,6 +264,7 @@ expr
     | <assoc=right> left=expr '??' right=expr                     # ExprCoalesce
     | 'await' expr                                               # ExprAwait
     | left=expr op='catch' right=expr                            # ExprCatch
+    | left=expr op='catch' (propagate='return' | handler=catchHandler) # ExprCatch
     | left=expr {!(_ctx.getParent() instanceof MatchPatternContext)}? amp='&' right=expr
         {if (!($ctx.getParent() instanceof ExprParenContext))
             notifyErrorListeners($amp, UNGROUPED_PRODUCT, null);} # ExprProduct

@@ -18,7 +18,7 @@ class SignalBudgetTest {
         var source = ModuleLaunch.prepare("orders", """
                 private signal Reply { n: Int }
                 fn main(): Int | Failure {
-                    let reply = (await receive<Reply>())!
+                    let reply = await receive<Reply>() catch return
                     return reply.n
                 }
                 """, "orders.main", "[]");

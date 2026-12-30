@@ -80,7 +80,7 @@ class DurableWorkerTest {
         var replies = """
                 signal Reply { n: Int }
                 fn read(): Int | Failure {
-                    let reply = (await receive<Reply>())!
+                    let reply = await receive<Reply>() catch return
                     return reply.n
                 }
                 """;
@@ -108,7 +108,7 @@ class DurableWorkerTest {
                 private signal Reply { n: Int }
                 private fn total(n: Int): Int = n + OFFSET
                 fn main(): Int | Failure {
-                    let reply = (await receive<Reply>())!
+                    let reply = await receive<Reply>() catch return
                     return total(reply.n)
                 }
                 """, "orders.main", "[]");
@@ -193,8 +193,8 @@ class DurableWorkerTest {
     void resumesATypedEchoRequestThroughTheProvider(String format) throws Exception {
         var code = """
                 fn echo(value: Int) = request("echo", value, 1, 10s);
-                let result: Int | Failure = await echo(7);
-                result! * 10;
+                let result: Int = await echo(7) catch return;
+                result * 10;
                 """;
         var first = worker(code, format).run(null);
         var id = first.state().getAwaitedHandleId();
@@ -207,6 +207,34 @@ class DurableWorkerTest {
         });
         var restarted = worker(code, format);
         assertEquals(70L, restarted.run(restarted.load()).state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void uncertainSendCannotEnterTheHandlerBeforeReconciliation(String format) throws Exception {
+        var code = """
+                let primary = request("pay", 7, 1, 10s);
+                await primary catch { failure -> await request("echo", 42, 1, 1h) }
+                """;
+        var host = worker(code, format);
+        var id = host.run(null).state().getAwaitedHandleId();
+        assertThrows(IOException.class, () -> host.dispatch(id, req -> { throw new IOException("lost reply"); }));
+        time.set(11001);
+        var restored = worker(code, format);
+        var pending = restored.fireTimers().state();
+        var table = pending.getAwaitableTable();
+        assertTrue(table.blocked());
+        assertTrue(table.get(id).isPending());
+        assertTrue(table.get(id).operation().uncertain());
+        assertEquals(id, pending.getAwaitedHandleId());
+        assertEquals(1, table.getAll().size());
+        var attempt = table.get(id).operation().attempts().getFirst();
+        restored.invalidate(id, new DurableWorker.Invalidation(attempt.id(), "provider fence", true, true));
+        var selected = restored.run(restored.load()).state();
+        assertTrue(selected.getAwaitableTable().get(id).isFailed());
+        assertEquals(2, selected.getAwaitableTable().getAll().size());
+        var backup = selected.getAwaitableTable().get(selected.getAwaitedHandleId());
+        assertEquals(42L, backup.operation().argument());
+        assertEquals(42L, echo(restored).state().terminalResult());
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
@@ -255,7 +283,7 @@ class DurableWorkerTest {
     void validatesNumericSignalTagsBeforeQueueingAndPreservesThemOnRestart(String format) throws Exception {
         var code = """
                 signal Reply { whole: Int, amount: Float, divisor: Float }
-                let reply = (await receive<Reply>())!;
+                let reply = await receive<Reply>() catch return;
                 await timer(0ms);
                 (reply.whole & (reply.amount / reply.divisor));
                 """;
@@ -543,8 +571,7 @@ class DurableWorkerTest {
     void retainsReceiptWithoutSpeculativeWorkOnGuestError(String format) throws Exception {
         var code = """
                 let h = request("pay", 7, 2, 10s);
-                let r: Int | Failure = await h;
-                let n = r!;
+                let n: Int = await h catch return;
                 request("speculative", n, 1, 10s);
                 var probe = request("probe", 1, 1, 1s).value(); probe = "bad"; let bad: Int = probe!; bad;
                 """;
@@ -699,10 +726,10 @@ class DurableWorkerTest {
     void resumesAndRegistersTheNextReceiveBeforeMatchingTheSecondSignal(String format) throws Exception {
         var code = """
                 signal Go { n: Int }
-                let first = (await receive<Go>())!;
+                let first = await receive<Go>() catch return;
                 let next = receive<Go>();
                 let observed = next.isResolved();
-                let second = (await next)!;
+                let second = await next catch return;
                 (first.n & observed & second.n)
                 """;
         var host = worker(code, format);
@@ -1250,7 +1277,7 @@ class DurableWorkerTest {
         var code = """
                 fn check() {
                     let joined = request("a", 1, 1, 10s) and request("b", 2, 1, 10s);
-                    (await joined)!;
+                    await joined catch return;
                     return 99;
                 }
                 check();

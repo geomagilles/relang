@@ -35,6 +35,10 @@ restart resumes that wait without calling `price` again. The estimate succeeds,
 so the final fallback of zero is skipped. A successful primary would skip
 both backups and need just one reply. See the [two runs of a stock check](tutorial-failures.md#try-a-backup-only-on-failure).
 
+A [named handler](reference-failures.md#naming-a-failure) also keeps the
+original failure across its own waits. With `await stock catch return`,
+a failed wait exits the enclosing function before any later request starts.
+
 ## What survives?
 
 The saved execution includes live locals, earlier operands, pending

@@ -126,6 +126,74 @@ class GoldenRecoveryTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void queuedFailureReturnsBeforeIssuingTheThirdEcho(String format) throws Exception {
+        Files.copy(Path.of("../conformance/events/queued/worker.re"), temp.resolve("worker.re"));
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var before = store.read();
+        var ids = List.copyOf(before.state().getAwaitableTable().getAll().keySet());
+        assertEquals(2, ids.size());
+        var first = ids.getFirst();
+        assertEquals(first, before.state().getAwaitedHandleId());
+        var failure = ReLangFailure.host(before.revision().executionId(), first, 0, "echo", "offline");
+        run(EchoProcess.class, temp, format, "fail:" + first, 0);
+        var done = store.read().state();
+        assertEquals("FAILED", done.header().getLifecycle());
+        assertEquals(failure, done.terminalResult());
+        assertEquals(ids, List.copyOf(done.getAwaitableTable().getAll().keySet()));
+        assertEquals(0, done.getAwaitableTable().get(ids.getLast()).observations());
+        for (var trace : List.of("sends", "effects", "acks")) {
+            assertEquals(List.of(first), Files.readAllLines(temp.resolve(trace)));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresTheSameFailureInEachSuspendedHandler(String format) throws Exception {
+        Files.writeString(temp.resolve("worker.re"), """
+                fn load(): !Int = await request("echo", 1, 1, 1h)
+                fn recover(): !Int {
+                    let n = load()
+                        catch { original ->
+                            let alias = original;
+                            await request("echo", 2, 1, 1h);
+                            alias
+                        }
+                        catch { again ->
+                            await request("echo", 3, 1, 1h);
+                            return again
+                        };
+                    request("echo", 99, 1, 1h);
+                    n
+                }
+                recover()
+                """);
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var start = store.read();
+        var primary = start.state().getAwaitedHandleId();
+        var failure = ReLangFailure.host(start.revision().executionId(), primary, 0, "echo", "offline");
+        run(EchoProcess.class, temp, format, "fail:" + primary, 0);
+        var first = store.read().state();
+        var secondId = first.getAwaitedHandleId();
+        assertEquals(2L, first.getAwaitableTable().get(secondId).operation().argument());
+        assertEquals(failure, first.peekFrame().getLocals().get("alias"));
+        run(EchoProcess.class, temp, format, secondId, 0);
+        var second = store.read().state();
+        var thirdId = second.getAwaitedHandleId();
+        assertEquals(3L, second.getAwaitableTable().get(thirdId).operation().argument());
+        assertEquals(failure, second.peekFrame().getLocals().get("again"));
+        run(EchoProcess.class, temp, format, thirdId, 0);
+        var done = store.read().state();
+        assertEquals("FAILED", done.header().getLifecycle());
+        assertEquals(failure, done.terminalResult());
+        var ids = List.of(primary, secondId, thirdId);
+        assertEquals(ids, List.copyOf(done.getAwaitableTable().getAll().keySet()));
+        for (var trace : List.of("sends", "effects", "acks")) {
+            assertEquals(ids, Files.readAllLines(temp.resolve(trace)));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void restoresSelectedBackupInFreshProcesses(String format) throws Exception {
         Files.writeString(temp.resolve("worker.re"), """
                 fn backup(): !Int = await request("echo", 40, 1, 1h)

@@ -1,4 +1,4 @@
 fn read(): !Int {
-    (await request("stock", 1, 1, 1ms))!;
+    await request("stock", 1, 1, 1ms) catch return;
     0
 }

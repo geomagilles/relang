@@ -15,7 +15,7 @@ its failure even though the program recovered and returned a string.
 Use `!Int` as shorthand for `Int | Failure`. A function can return either
 alternative directly. A caller can [match the result](reference-match.md)
 with a dedicated arm for each case, choose a fallback with `catch` or
-propagate the failure with postfix `!`. Only the runtime creates failures.
+propagate the failure with `catch return`. Only the runtime creates failures.
 This deliberate attempt to create one produces `RL2004`.
 
 <code-block lang="text" src="../examples/failures/message.re"/>
@@ -56,17 +56,42 @@ value, use `??` instead.
 
 <code-block lang="text" src="../examples/failures/no-failure.re"/>
 
+## Naming a failure
+
+Use `catch { problem -> … }` when the replacement depends on the failure.
+The name is immutable and visible only inside the braces. Its type contains
+just the failure alternatives of the operand. For a reply of type `!String`,
+the name has type `Failure`. For `String | ActionFailed`, it has type
+`ActionFailed`, so you can read `actionError` directly.
+
+<code-block lang="text" src="../examples/failures/bound-handler.re"/>
+
+The worker reports a stock failure and then answers the echo request.
+The handler [resumes](reference-suspension.md#waiting-for-a-backup) with
+the original failure. Its last expression supplies the replacement string,
+so the comparison returns `true`. A successful stock reply would skip the
+echo request. A panic or an operation still awaiting a definitive outcome
+cannot select this handler.
+
 ## Propagating a failed wait
 
-`await` obtains the outcome. On a fallible operand, postfix `!` returns
+`await` obtains the outcome. On a fallible operand, `catch return` returns
 the failure from the enclosing function immediately. A success continues
 with its value. Below, the failed request skips the addition. The script
 returns the function result directly.
 
 <code-block lang="text" src="../examples/failures/propagate.re"/>
 
-The prefix in `!Int` describes the possible results. The postfix in
-`count!` changes control flow. A narrower signature can name specific
+The shorthand means `catch { f -> return f }`. Both forms preserve the
+failure ID and skip later operands in the enclosing function. Its caller
+can still recover. In a script, an early return at the top level ends
+the script. To recover with zero, write `catch 0`. Adding a value after
+`catch return` on the same line produces `RL1002`.
+
+<code-block lang="text" src="../examples/failures/return-operand.re"/>
+
+Without a result annotation, the compiler includes the propagated failures
+in the inferred result. The prefix in `!Int` describes the possible results. A narrower signature can name specific
 alternatives, such as `Int | ActionTimedOut`. Each propagated alternative
 must fit the function result, even if a particular call supplies an integer.
 
@@ -111,13 +136,13 @@ therefore uses the replacement for absence, 42, instead of 5.
 
 <code-block lang="text" src="../examples/failures/catch-absence.re"/>
 
-One `!` propagates the failure and leaves a successful optional intact.
+`catch return` propagates the failure and leaves a successful optional intact.
 The fallback below runs only for `none`. Zero stays zero, and the last
 call returns the provider failure before reaching the fallback.
 
 <code-block lang="text" src="../examples/failures/fallible-optional.re"/>
 
-On a plain `Int?`, the same operator [unwraps the optional](reference-optionals.md#unwrapping-an-optional).
+On a plain `Int?`, postfix `!` [unwraps the optional](reference-optionals.md#unwrapping-an-optional).
 Absence then causes a terminal panic. Choose the operand type deliberately.
 
 ## Inspecting a failure

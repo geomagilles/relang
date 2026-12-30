@@ -24,6 +24,29 @@ class FallibleSyntaxTest {
     }
 
     @Test
+    void boundAndReturningHandlersChainAfterAValueFallback() {
+        expression("await a catch await b\n catch { f -> let saved = f; return saved } catch return");
+        expression("x catch {}");
+        expression("x catch { f -> f } catch 0");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"x catch return value", "x catch { f -> }", "x catch { f -> 1 2 }"})
+    void rejectsMalformedHandlers(String code) {
+        assertThrows(ReLangSyntaxException.class, () -> expression(code));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-1", "[0]", ".name", "!", "+ 1"})
+    void operatorsOnAHandlerResultRequireGrouping(String suffix) {
+        for (var base : java.util.List.of("x catch return", "x catch { f -> 0 }")) {
+            var error = assertThrows(ReLangSyntaxException.class, () -> expression(base + " " + suffix));
+            assertEquals(base.length() + 1, error.getErrors().getFirst().column());
+            expression("(" + base + ") " + suffix);
+        }
+    }
+
+    @Test
     void catchGroupsFromTheLeftBelowAwaitAndCoalescing() {
         var outer = assertInstanceOf(ExprCatchContext.class, expression("await a or b catch await c\n catch d ?? e"));
         var first = assertInstanceOf(ExprCatchContext.class, outer.left);

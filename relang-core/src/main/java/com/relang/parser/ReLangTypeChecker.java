@@ -330,6 +330,13 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             return withScope(scope, () -> super.visitBlock(ctx));
         }
 
+        @Override public Void visitCatchHandler(ReLangParser.CatchHandlerContext ctx) {
+            return withScope(scope, () -> {
+                declare(ctx.ID().getSymbol(), ctx.ID().getText());
+                super.visitCatchHandler(ctx);
+            });
+        }
+
         @Override public Void visitDeclType(ReLangParser.DeclTypeContext ctx) {
             return withScope(null, () -> {
                 for (var field : ctx.fieldDecl()) {
@@ -529,7 +536,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             if (inferring.isEmpty() && (node instanceof ReLangParser.ExprAwaitContext || node instanceof ReLangParser.ExprCallContext)) {
                 resumeTypes.put(node, resumeFacts());
             }
-            if (!(node instanceof ReLangParser.ExprCallContext || node instanceof ReLangParser.ExprTraversalContext
+            if (node instanceof ReLangParser.ExprCatchContext fallback && fallback.handler != null) {
+                inheritLegacyDynamic(node, type, List.of(fallback.left, fallback.handler.statement().getLast()));
+            } else if (!(node instanceof ReLangParser.ExprCallContext || node instanceof ReLangParser.ExprTraversalContext
                     || node instanceof ReLangParser.ExprIfElseContext
                     || node instanceof ReLangParser.StatementIfContext || node instanceof ReLangParser.StatementIfNoParensContext
                     || node instanceof ReLangParser.ExprMatchSubjectContext || node instanceof ReLangParser.ExprMatchSubjectlessContext)) {
@@ -563,9 +572,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             case ReLangParser.ExprOrContext or -> nonCompleting.contains(or.left)
                     || (types.get(or) instanceof ReLangType.AwaitableType
                     || withoutParens(or.left) instanceof ReLangParser.ExprFalseContext) && nonCompleting.contains(or.right);
-            case ReLangParser.ExprCatchContext fallback -> nonCompleting.contains(fallback.left)
-                    || nonCompleting.contains(fallback.right)
-                    && choices(types.get(fallback.left)).stream().allMatch(ReLangTypeChecker::isFailure);
+            // The checker marks a terminating handler only when no success path exists.
+            case ReLangParser.ExprCatchContext fallback -> nonCompleting.contains(fallback.left);
             case ReLangParser.ExprCoalesceContext fallback -> nonCompleting.contains(fallback.left)
                     || types.get(fallback.left) instanceof ReLangType.NoneType && nonCompleting.contains(fallback.right);
             // List steps account for skipped selectors and abrupt exits in visitCollectionStep.
@@ -1256,7 +1264,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     private boolean containsEarlyExit(ParseTree tree) {
-        if (tree instanceof ReLangParser.ExprPropagateContext || tree instanceof ReLangParser.StatementReturnContext) {
+        if (tree instanceof ReLangParser.ExprPropagateContext || tree instanceof ReLangParser.StatementReturnContext
+                || tree instanceof ReLangParser.ExprCatchContext fallback && fallback.propagate != null) {
             return true;
         }
         if (tree instanceof ReLangParser.ExprStringContext string) {
@@ -1545,6 +1554,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             case ReLangParser.StatementAssignmentContext ignored -> List.of();
             case ReLangParser.BlockContext block when !block.statement().isEmpty() ->
                     branchResults(block.statement().getLast());
+            case ReLangParser.CatchHandlerContext handler -> branchResults(handler.statement().getLast());
             case ReLangParser.MatchBodyContext body -> body.expr() == null ? branchResults(matchValue(body)) : List.of(body.expr());
             default -> {
                 if (value instanceof ReLangParser.ExprIfElseContext || value instanceof ReLangParser.StatementIfContext
@@ -1987,32 +1997,51 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     @Override
     public ReLangType visitExprCatch(ReLangParser.ExprCatchContext ctx) {
         var left = visit(ctx.left);
-        if (nonCompleting.contains(ctx.left) || invalid.contains(ctx.left)) {
-            visitUnreachable(ctx.right);
-            return ReLangType.UnknownType.INSTANCE;
-        }
+        ParserRuleContext fallback = ctx.handler == null ? ctx.right : ctx.handler;
         var successes = new LinkedHashSet<ReLangType>();
         ReLangType.collectAlternatives(left, successes);
-        boolean fallible = successes.removeIf(ReLangTypeChecker::isFailure);
-        // An opaque successful reply cannot select another handler. Its fallback
-        // is joined separately and can still supply an unrestricted reply or failure.
-        if (successes.remove(ReLangType.UnknownType.INSTANCE)) {
-            successes.add(ReLangType.UnknownType.SUCCESS);
-        } else if (!fallible) {
-            addNameError(ctx, ctx.op, TypeDiagnostics.invalidCatchOperand(left));
-            visitUnreachable(ctx.right);
+        var failures = successes.stream().filter(ReLangTypeChecker::isFailure).toList();
+        successes.removeAll(failures);
+        // An opaque reply can fail with any variant. Once selected as a success it
+        // cannot enter a second handler unless the fallback supplies another failure.
+        var opaque = successes.remove(ReLangType.UnknownType.INSTANCE);
+        if (opaque) successes.add(ReLangType.UnknownType.SUCCESS);
+        var failure = opaque || failures.isEmpty() ? ReLangType.FailureType.INSTANCE : ReLangType.union(failures);
+        if (ctx.handler != null) types.put(ctx.handler, failure);
+        var unavailable = nonCompleting.contains(ctx.left) || invalid.contains(ctx.left);
+        if (unavailable || !opaque && failures.isEmpty()) {
+            if (!unavailable) {
+                addNameError(ctx, ctx.op, TypeDiagnostics.invalidCatchOperand(left));
+            }
+            if (fallback != null) visitUnreachable(fallback);
             return ReLangType.UnknownType.INSTANCE;
         }
-        expectObjects(ctx.right, bindingType(ctx.left, left));
-        var right = visitOperand(ctx.right, successes.isEmpty() ? OperandExecution.ALWAYS : OperandExecution.CONDITIONAL,
-                () -> refineSubject(ctx.left, ReLangType.FailureType.INSTANCE, true));
-        if (successes.isEmpty()) return right;
-        var success = ReLangType.union(List.copyOf(successes));
-        if (nonCompleting.contains(ctx.right)) {
-            refineSubject(ctx.left, ReLangType.FailureType.INSTANCE, false);
-            return success;
+
+        if (ctx.propagate != null) {
+            if (checkingFieldDefault) {
+                addNameError(ctx, ctx.propagate, TypeDiagnostics.fieldDefaultExit("return"));
+            } else if (currentFunctionReturnType != null && !fitsSlot(failure, currentFunctionReturnType)) {
+                addNameError(ctx, ctx.propagate, TypeDiagnostics.returnTypeMismatch(currentFunctionReturnType, failure));
+            }
+            if (!inferring.isEmpty()) inferredReturnFromStatements = inferredReturnFromStatements == null
+                    ? failure : unifyTypes(inferredReturnFromStatements, failure);
+        } else {
+            expectObjects(fallback, bindingType(ctx.left, left));
+            var right = visitOperand(fallback, successes.isEmpty() ? OperandExecution.ALWAYS : OperandExecution.CONDITIONAL,
+                    () -> refineSubject(ctx.left, ReLangType.FailureType.INSTANCE, true));
+            if (!nonCompleting.contains(fallback)) {
+                if (successes.isEmpty()) return right;
+                var site = ctx.handler == null ? ctx.right : ctx.handler.statement().getLast();
+                return joinResults(ctx, List.of(ReLangType.union(List.copyOf(successes)), right),
+                        List.of(ctx.left, site), List.of());
+            }
         }
-        return joinResults(ctx, List.of(success, right), List.of(ctx.left, ctx.right), List.of());
+        if (successes.isEmpty()) {
+            nonCompleting.add(ctx);
+            return ReLangType.UnknownType.INSTANCE;
+        }
+        refineSubject(ctx.left, ReLangType.FailureType.INSTANCE, false);
+        return ReLangType.union(List.copyOf(successes));
     }
 
     @Override
@@ -2057,7 +2086,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     private enum OperandExecution { ALWAYS, CONDITIONAL, NEVER }
 
-    private ReLangType visitOperand(ReLangParser.ExprContext expression, OperandExecution execution, Runnable refine) {
+    private ReLangType visitOperand(ParserRuleContext expression, OperandExecution execution, Runnable refine) {
         var outer = currentScope;
         var operand = new Scope(outer);
         currentScope = operand;
@@ -2182,7 +2211,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 }
                 case ReLangParser.ExprCatchContext fallback -> {
                     pending.add(new ListContext(fallback.left, expected));
-                    pending.add(new ListContext(fallback.right, expected));
+                    if (fallback.right != null) pending.add(new ListContext(fallback.right, expected));
+                    if (fallback.handler != null) pending.add(new ListContext(fallback.handler.statement().getLast(), expected));
                 }
                 case ReLangParser.ExprCoalesceContext fallback -> {
                     pending.add(new ListContext(fallback.left, expected));
@@ -2240,7 +2270,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
             case ReLangParser.ExprCatchContext fallback -> {
                 expectObjects(fallback.left, expected);
-                expectObjects(fallback.right, expected);
+                if (fallback.right != null) expectObjects(fallback.right, expected);
+                if (fallback.handler != null) expectObjects(fallback.handler, expected);
             }
             case ReLangParser.ExprCoalesceContext fallback -> {
                 expectObjects(fallback.left, expected);
@@ -3892,12 +3923,28 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     @Override
     public ReLangType visitBlock(ReLangParser.BlockContext ctx) {
-        var blockScope = new Scope(currentScope);
+        var result = visitStatements(ctx, ctx.statement(), new Scope(currentScope));
+        types.put(ctx, result);
+        return result;
+    }
+
+    @Override
+    public ReLangType visitCatchHandler(ReLangParser.CatchHandlerContext ctx) {
+        var scope = new Scope(currentScope);
+        var name = ctx.ID().getText();
+        var range = sourceRangeFromToken(ctx.ID().getSymbol(), name);
+        scope.define(name, types.get(ctx), range);
+        patternBindings.add(range);
+        return visitStatements(ctx, ctx.statement(), scope);
+    }
+
+    private ReLangType visitStatements(ParserRuleContext ctx, List<ReLangParser.StatementContext> statements,
+                                       Scope blockScope) {
         var savedScope = currentScope;
         currentScope = blockScope;
 
         ReLangType lastType = ReLangType.UnitType.INSTANCE;
-        for (var stmt : ctx.statement()) {
+        for (var stmt : statements) {
             if (nonCompleting.contains(ctx)) {
                 visitUnreachable(stmt);
             } else {
@@ -3914,8 +3961,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             currentScope.refinements.putAll(blockScope.refinements);
         }
         registerOutOfScopeDeclarations(blockScope);
-        types.put(ctx, lastType);
-        if (!ctx.statement().isEmpty()) inheritLegacyDynamic(ctx, lastType, List.of(ctx.statement().getLast()));
+        if (!statements.isEmpty()) inheritLegacyDynamic(ctx, lastType, List.of(statements.getLast()));
         return lastType;
     }
 
@@ -3927,7 +3973,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (currentReturnInferred) currentFunctionReturnType = null;
         // A skipped expression is checked for diagnostics, but its writes never reach the caller.
         var outer = currentScope;
-        if (tree instanceof ReLangParser.ExprContext) {
+        if (tree instanceof ReLangParser.ExprContext || tree instanceof ReLangParser.CatchHandlerContext) {
             currentScope = new Scope(outer);
             currentScope.branchWrites = new HashSet<>();
         }

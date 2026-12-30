@@ -1020,6 +1020,68 @@ class StepProgramTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"return", "{ failure -> return failure }"})
+    void catchReturnsOnlyFromTheCalleeAndSkipsLaterOperands(String handler) throws IOException {
+        var bytes = StepProgram.compile("""
+                fn read(): !Int = await dispatch("read", 1)
+                fn compute(): !Int {
+                    let value = read() catch %s
+                    await dispatch("later", value)
+                    value + 1
+                }
+                [compute()]
+                """.formatted(handler));
+        var first = StepProgram.load(bytes).step(START);
+        assertEquals(1, first.getCommandsCount());
+        var read = first.getCommands(0);
+        assertEquals("read", read.getAction());
+        var original = failure(first, 0);
+        var saved = StepState.parseFrom(first.getState().toByteArray());
+        var failed = StepProgram.load(bytes).step(reply(saved, read.getOperationId(), original));
+        assertEquals(0, failed.getCommandsCount());
+        assertEquals(List.of(original), failed.getState().getResult().getListValue().getElementsList());
+        var continued = StepProgram.load(bytes).step(reply(saved, read.getOperationId(), number(41)));
+        assertEquals(1, continued.getCommandsCount());
+        var later = continued.getCommands(0);
+        assertEquals("later", later.getAction());
+        var done = StepProgram.load(bytes).step(reply(continued.getState(), later.getOperationId(), number(0)));
+        assertEquals(List.of(number(42)), done.getState().getResult().getListValue().getElementsList());
+    }
+
+    @Test
+    void chainedHandlersSaveOnlyTheirOwnBindingAcrossRestarts() throws IOException {
+        var bytes = StepProgram.compile("""
+                fn read(): !Int = await dispatch("read", 1)
+                40 + (read() catch { first ->
+                    await dispatch("backup", 1)
+                    first
+                } catch { second ->
+                    await dispatch("recover", 2)
+                    2
+                })
+                """);
+        var start = StepProgram.load(bytes).step(START);
+        var original = failure(start, 0);
+        var pending = StepProgram.load(bytes).step(reply(start.getState(), start.getCommands(0).getOperationId(), original));
+        for (var name : List.of("first", "second")) {
+            assertEquals(1, pending.getCommandsCount());
+            var command = pending.getCommands(0);
+            assertEquals(name.equals("first") ? "backup" : "recover", command.getAction());
+            var saved = StepState.parseFrom(pending.getState().toByteArray());
+            var frame = saved.getCheckpoint().getFrames(0);
+            assertEquals(original, frame.getLocalsOrThrow(name));
+            assertFalse(frame.containsLocals(name.equals("first") ? "second" : "first"));
+            var forged = saved.toBuilder();
+            forged.getCheckpointBuilder().getFramesBuilder(0).putLocals(name, number(3));
+            var restored = StepProgram.load(bytes);
+            assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> restored.validate(forged.build())).kind());
+            pending = restored.step(reply(saved, command.getOperationId(), number(0)));
+        }
+        assertEquals(0, pending.getCommandsCount());
+        assertEquals(number(42), pending.getState().getResult());
+    }
+
     @Test
     void selectsOneFallbackAcrossStepRestarts() throws IOException {
         var bytes = StepProgram.compile("""
@@ -1366,13 +1428,13 @@ class StepProgramTest {
         var a = first.getCommands(0);
         var wrong = LocalValue.newBuilder().setDoubleValue(7.5).build();
         var error = assertRejected(PROGRAM_FAILED, program, reply(first.getState(), a.getOperationId(), wrong));
-        assertTrue(error.getMessage().contains("Failure | Int, got Float"), error::getMessage);
-        assertTrue(error.getMessage().contains("module.re:5:24"), error::getMessage);
+        assertTrue(error.getMessage().contains("requires Int, got Float"), error::getMessage);
+        assertTrue(error.getMessage().contains("module.re:5:22"), error::getMessage);
 
         var none = LocalValue.newBuilder().setNoneValue(true).build();
         var missing = assertRejected(PROGRAM_FAILED, program, reply(first.getState(), a.getOperationId(), none));
-        assertTrue(missing.getMessage().contains("Failure | Int, got None"), missing::getMessage);
-        assertTrue(missing.getMessage().contains("module.re:5:24"), missing::getMessage);
+        assertTrue(missing.getMessage().contains("requires Int, got None"), missing::getMessage);
+        assertTrue(missing.getMessage().contains("module.re:5:22"), missing::getMessage);
 
         var recovered = StepProgram.load(bytes).step(reply(first.getState(), a.getOperationId(), a.getArgument()));
         assertEquals(1, recovered.getCommandsCount());

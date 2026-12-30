@@ -35,7 +35,7 @@ so the result is the firing time. A failed race would return the start time.
 
 Postfix `!` also binds before `await`. Writing `await h!` applies `!` to
 the handle. To [propagate a failed wait](reference-failures.md#propagating-a-failed-wait),
-write `(await h)!`. To add a price after handling failure, write
+write `await h catch return`. To add a price after handling failure, write
 `3 + (await price catch 0)`. For Boolean replies, `(await a catch false) or
 (await b catch false)` skips the second wait if the first result is true.
 A handle created before that expression already exists even if the wait is skipped.

@@ -14,7 +14,7 @@ result of a block that reaches its end. Omit the result type to infer it for a
 nonrecursive function. Function names are unique.
 
 A result annotation must include `Failure` when a function returns a failure
-directly or propagates one with postfix `!`. Write `!Int` or `Int | Failure`
+directly or propagates one with `catch return`. Write `!Int` or `Int | Failure`
 for either an integer or a failure. The checker infers both alternatives
 when both paths are possible. A caller can [choose a fallback](reference-failures.md)
 to recover locally. The example worker reports a failure for the

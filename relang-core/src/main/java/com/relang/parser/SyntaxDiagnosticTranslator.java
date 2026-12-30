@@ -40,6 +40,10 @@ final class SyntaxDiagnosticTranslator {
             return new Result(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, message,
                     "Use a grouped operand such as x + (await h catch 0).");
         }
+        if (message.equals(ReLangParser.UNGROUPED_CATCH)) {
+            return new Result(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, message,
+                    "Use a grouped operand such as (value catch return) + 1.");
+        }
         if (message.equals(ReLangParser.UNGROUPED_TEST)) {
             return new Result(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, message,
                     "Group the type test first, for example (value is Int) == true.");

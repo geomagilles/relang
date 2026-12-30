@@ -41,7 +41,8 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect('private const N = 1', 'private', 'keyword.declaration');
     expect('let constant = 1', 'constant', 'variable.other');
     const fallible = fs.readFileSync(path.join(shared, 'test/fallible.re'), 'utf8').trim();
-    for (const token of ['await', 'catch']) expect(fallible, token, 'keyword.control');
+    for (const token of ['await', 'catch', 'return']) expect(fallible, token, 'keyword.control');
+    expect(fallible, 'problem', 'variable.other');
     expect(fallible, '!', 'keyword.operator.propagate');
     expect('read()catch(0)', 'catch', 'keyword.control');
     expect('let catcher = 1', 'catcher', 'variable.other');

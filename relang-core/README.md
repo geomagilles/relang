@@ -42,7 +42,9 @@ resumes at its own wait with earlier operands intact.
 
 `await a or b catch default` observes the combined handles before applying
 the fallback. Group an await inside arithmetic as `x + (await h catch 0)`.
-Use `(await h)!` for the transitional failure projection. In `await h!`
+Use `await h catch return` to return the same failure from the enclosing
+function. A [bound handler](../conformance/durability/bound-handler/program.re)
+can inspect the failure after a second wait. In `await h!`
 the postfix operator applies to the handle. Rename identifiers named
 `catch`. The name `default` remains available.
 
