@@ -65,3 +65,24 @@ and returns true with safe steps and an absent receiver.
 passed in 15s on the integrated corrections. All 2,038 core, 59 LSP and
 133 documentation tests passed without skips. The 1,017-file digest is
 `17bfd3d8cfc470f842cb84ae4ae631cfb3d758b31f746c9222fe06e1872c3fcd`.
+
+## 2026-12-30 · Full verification
+
+Reviewed revision `f5d6b9671663a12ea0fb5019a4a6fd58fcea0d97`, macOS arm64,
+JDK 21, GraalVM 25 on PATH. The preceding 1,017-input digest matched before and
+after verification. Both hosted reviews cleared the implementation. Both
+threads were resolved. The closing commit changes development records only.
+
+- `./gradlew --continue verifyAll` passed in 8m51s. Gradle executed 34 tasks
+  and reused 59. Both unpacked and installed VS Code hosts exited 0.
+  IntelliJ packaging, TextMate, examples and Writerside passed despite the
+  XDG_RUNTIME_DIR warning. Gradle skipped the conditional Kotlin configuration
+  check and searchable-options tasks.
+- The six build/test-results/test suites reported 2,038 core, 546 runner,
+  18 compiler, 59 LSP, 26 IntelliJ and 133 documentation tests. No JUnit
+  failures or skips. All 222 JVM conformance cases, 13 adapter checks, 47 Python
+  unit tests, both structure audits and 22 audit and workflow tests passed.
+- Native qualification remains scheduled for 025 by maintainer request.
+  No native run, release, migration or automatic hosted CI was attempted.
+  Failure metadata returned through a helper or branch can lose its type.
+  Full Failure typing remains in 026. Direct handle identity follows in 031.
