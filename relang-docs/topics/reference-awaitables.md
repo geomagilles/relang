@@ -14,6 +14,9 @@ outcome. Here the caller keeps the timer and passes it to a second function.
 
 <code-block lang="text" src="../examples/awaitables/wait-for-timer.re"/>
 
+Here `start` creates work immediately. The ordinary call `finish(alarm)`
+can suspend because it waits inside its body. See [which calls can suspend](reference-functions.md#which-calls-can-suspend).
+
 If a branch produces one of several handle types, awaiting the result
 admits the successful alternatives and failure. For operations with
 dynamic replies, check the reply at a [typed binding](reference-types.md#checking-values-from-a-host).
@@ -83,7 +86,8 @@ as a `String` and `h.createdAt` gives its creation time as a `Timestamp`. The fo
 
 A successful operation can return `none`. Test `hasSucceeded()` when
 that distinction matters. An earlier observation stays fixed even if the
-handle changes state later.
+handle changes state later. A [snapshot read](reference-functions.md#purity-and-snapshot-reads)
+can therefore return a different answer after an event.
 
 <code-block lang="text" src="../examples/awaitables/resolution-time.re"/>
 

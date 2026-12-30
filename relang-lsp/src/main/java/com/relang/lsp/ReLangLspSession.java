@@ -7,6 +7,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import com.relang.lsp.LspCodeActionMapper.Document;
 import com.relang.lsp.ReLangDiagnosticsEngine.Buffer;
 
@@ -32,6 +33,9 @@ final class ReLangLspSession implements Closeable {
     private static final String JSON_RPC = "2.0";
 
     private Path root;
+    private FunctionInsights.Settings hints = FunctionInsights.Settings.read(null);
+    private boolean refreshSupported;
+    private long refreshId;
     private final Socket socket;
     private final BufferedInputStream in;
     private final BufferedOutputStream out;
@@ -89,6 +93,8 @@ final class ReLangLspSession implements Closeable {
             case "textDocument/didClose" -> handleDidClose(message.getAsJsonObject("params"));
             case "textDocument/hover", "textDocument/definition", "textDocument/completion" ->
                     handlePosition(id, message.getAsJsonObject("params"), method);
+            case "textDocument/inlayHint" -> handleHints(id, message.getAsJsonObject("params"));
+            case "workspace/didChangeConfiguration" -> handleConfiguration(message.getAsJsonObject("params"));
             case "textDocument/codeAction" -> handleCodeAction(id, message.getAsJsonObject("params"));
             case "shutdown" -> sendResponse(id, null);
             case "exit" -> close();
@@ -109,6 +115,13 @@ final class ReLangLspSession implements Closeable {
                 // Use the document directory for clients without a usable local root.
             }
         }
+        if (params != null && params.get("initializationOptions") instanceof JsonObject options) {
+            hints = FunctionInsights.Settings.read(options);
+        }
+        refreshSupported = params != null && params.get("capabilities") instanceof JsonObject client
+                && client.get("workspace") instanceof JsonObject workspace
+                && workspace.get("inlayHint") instanceof JsonObject inlay
+                && new JsonPrimitive(true).equals(inlay.get("refreshSupport"));
         var capabilities = new JsonObject();
         var textDocumentSync = new JsonObject();
         textDocumentSync.addProperty("openClose", true);
@@ -116,6 +129,7 @@ final class ReLangLspSession implements Closeable {
         capabilities.add("textDocumentSync", textDocumentSync);
         capabilities.addProperty("codeActionProvider", true);
         capabilities.addProperty("hoverProvider", true);
+        capabilities.addProperty("inlayHintProvider", true);
         capabilities.addProperty("definitionProvider", true);
         capabilities.add("completionProvider", GSON.toJsonTree(Map.of("triggerCharacters", java.util.List.of("."))));
         capabilities.addProperty("positionEncoding", "utf-16");
@@ -204,6 +218,38 @@ final class ReLangLspSession implements Closeable {
         }
     }
 
+    private void handleHints(JsonElement id, JsonObject params) throws IOException {
+        if (id == null) return;
+        if (params != null && params.get("textDocument") instanceof JsonObject target
+                && params.get("range") instanceof JsonObject range) {
+            var document = documents.get(readString(target.get("uri")));
+            if (document != null && (!target.has("version")
+                    || java.util.Objects.equals(document.version(), Document.readInteger(target.get("version"))))) {
+                sendResponse(id, GSON.toJsonTree(document.analysis().hints(range, hints)));
+                return;
+            }
+        }
+        sendResponse(id, new JsonArray());
+    }
+
+    private void handleConfiguration(JsonObject params) throws IOException {
+        if (params == null || !(params.get("settings") instanceof JsonObject settings)) return;
+        var updated = FunctionInsights.Settings.read(settings);
+        if (!updated.equals(hints)) {
+            hints = updated;
+            refreshHints();
+        }
+    }
+
+    private void refreshHints() throws IOException {
+        if (!refreshSupported || documents.isEmpty()) return;
+        var request = new JsonObject();
+        request.addProperty("jsonrpc", JSON_RPC);
+        request.addProperty("id", "relang-hints-" + ++refreshId);
+        request.addProperty("method", "workspace/inlayHint/refresh");
+        writeMessage(request);
+    }
+
     private void handleCodeAction(JsonElement id, JsonObject params) throws IOException {
         if (id == null) {
             return;
@@ -230,6 +276,7 @@ final class ReLangLspSession implements Closeable {
 
     private void refreshImporters(Buffer changed) throws IOException {
         var disk = new HashMap<String, JsonArray>();
+        boolean refreshed = false;
         for (var entry : documents.entrySet()) {
             var document = entry.getValue();
             if (document.analysis().source().modulePath() == null) continue;
@@ -240,6 +287,7 @@ final class ReLangLspSession implements Closeable {
                     || graph.files().values().stream().anyMatch(file -> file.path().equals(changed.path())))) {
                 document = new Document(analysis.source(), document.version(), root, buffers);
                 entry.setValue(document);
+                refreshed = true;
                 sendDiagnostics(document.uri(), document.version(), document.diagnostics());
                 analysis = document.analysis();
                 graph = analysis.graph();
@@ -267,6 +315,7 @@ final class ReLangLspSession implements Closeable {
             }
         }
         diskDiagnostics = disk;
+        if (refreshed) refreshHints();
     }
 
     private void sendDiagnostics(String uri, Integer version, JsonArray diagnostics) throws IOException {

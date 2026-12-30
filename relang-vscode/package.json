@@ -44,6 +44,16 @@
     "configuration": {
       "title": "ReLang",
       "properties": {
+        "relang.inlayHints.implicitWaits": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show which ordinary calls can suspend."
+        },
+        "relang.inlayHints.collectionTypes": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show inferred list and map types at calls and local declarations."
+        },
         "relang.lsp.enabled": {
           "type": "boolean",
           "default": true,

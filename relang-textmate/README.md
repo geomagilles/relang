@@ -150,3 +150,7 @@ ahead of the standalone `fn` keyword and comparison operators ahead of `!`.
 
 After changing the grammar, run the [VS Code](../relang-vscode/README.md#verification)
 and [IntelliJ](../relang-intellij/README.md) package and host checks.
+
+The [effects fixture](test/effects.re) checks that `rows()` and the call
+in its parameter default use ordinary function call highlighting. The
+language server infers which calls can suspend.

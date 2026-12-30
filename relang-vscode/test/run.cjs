@@ -333,6 +333,40 @@ exports.run = async () => {
         const text = await executionHover(optionalSource.indexOf(name));
         assert.ok(text.some(value => value.includes(expected)), JSON.stringify(text));
     }
+    const effects = syntaxFixture('effects.re');
+    const rows = effects.lastIndexOf('rows');
+    await replace(effects.slice(0, rows + 5));
+    await expectDiagnostics(/^RL1/);
+    await replace(effects.replace('rows()', 'rows(false)'));
+    await expectDiagnostics(/^RL2001$/, new vscode.Range(0, rows + 5, 0, rows + 10));
+    await checkScopes('effects.re', {'keyword.control': ['await']});
+    const rowsHover = await executionHover(rows);
+    assert.ok(rowsHover.some(text => text.includes('[Int]') && text.includes('may suspend, impure')),
+        JSON.stringify(rowsHover));
+    async function expectHints(start, expected) {
+        const scope = new vscode.Range(doc.positionAt(start), doc.positionAt(doc.getText().length));
+        const deadline = Date.now() + 10000;
+        while (true) {
+            const hints = await vscode.commands.executeCommand('vscode.executeInlayHintProvider', doc.uri, scope);
+            const actual = hints.map(h => [doc.offsetAt(h.position), h.label]);
+            if (JSON.stringify(actual) === JSON.stringify(expected)) return;
+            if (Date.now() >= deadline) assert.deepEqual(actual, expected);
+            await delay(100);
+        }
+    }
+    const wait = [rows, 'may suspend'];
+    const collection = [rows + 6, ': [Int]'];
+    await expectHints(rows, [wait, collection]);
+    const settings = vscode.workspace.getConfiguration('relang.inlayHints');
+    await settings.update('implicitWaits', false, vscode.ConfigurationTarget.Workspace);
+    await expectHints(rows, [collection]);
+    await settings.update('collectionTypes', false, vscode.ConfigurationTarget.Workspace);
+    await expectHints(rows, []);
+    await settings.update('implicitWaits', true, vscode.ConfigurationTarget.Workspace);
+    await expectHints(rows, [wait]);
+    await settings.update('collectionTypes', true, vscode.ConfigurationTarget.Workspace);
+    await replace(effects.replace('rows()', 'rows(7)'));
+    await expectHints(rows, [[rows + 7, ': [Int]']]);
     const unwrap = syntaxFixture('unwrap.re');
     await replace(unwrap.slice(0, unwrap.indexOf('.count') + 1));
     await expectDiagnostics(/^RL1/);
@@ -606,6 +640,19 @@ exports.run = async () => {
     assert.equal((definition.uri ?? definition.targetUri).toString(), items.toString());
     const location = definition.range ?? definition.targetSelectionRange;
     assert.equal(fs.readFileSync(items.fsPath, 'utf8').indexOf('price'), location.start.character);
+    const imported = await vscode.workspace.openTextDocument(items);
+    const original = imported.getText();
+    const cost = caller.indexOf('cost(');
+    async function editPrice(text) {
+        const edit = new vscode.WorkspaceEdit();
+        edit.replace(items, new vscode.Range(imported.positionAt(0), imported.positionAt(imported.getText().length)), text);
+        assert.ok(await vscode.workspace.applyEdit(edit));
+    }
+    await editPrice('fn price(n: Int): Int { await timer(1ms); n }');
+    await expectHints(cost, [[cost, 'may suspend']]);
+    await editPrice(original);
+    await expectHints(cost, []);
+    assert.ok(await imported.save());
     assert.ok(await doc.save());
     await switchFile('program.re');
     await replace('missing');

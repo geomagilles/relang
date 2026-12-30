@@ -565,6 +565,18 @@ The interpreter supports both function forms, named and default arguments, lexic
 scope, loops, lazy boolean operators, string interpolation, records, products, pattern
 matching and builtins. An `await` can suspend inside nested calls.
 
+The compiler infers [suspension and purity](../relang-docs/topics/reference-functions.md#which-calls-can-suspend)
+through recursive calls, fallback expressions and omitted defaults.
+An ordinary call keeps every active caller across a wait. A read of
+recorded handle state can be pure for one snapshot even if a later
+event changes the answer. See [function hover and hints](../relang-docs/topics/reference-editors.md#reading-function-effects).
+
+Use [`FunctionEffects.analyze(checked)`](src/main/java/com/relang/parser/FunctionEffects.java)
+to query a declaration or call. A call summary excludes evaluation of supplied
+arguments. To check a whole expression, `requirePure` follows its arguments
+and helpers and reports the call path for a forbidden or unproven effect.
+Ordinary function calls require no purity annotation.
+
 For [string interpolation](../relang-docs/topics/reference-strings.md#string-interpolation),
 the checker resolves both `$name` and `${expression}` in the surrounding scope.
 If an embedded call suspends, the saved state retains the prefix already computed.

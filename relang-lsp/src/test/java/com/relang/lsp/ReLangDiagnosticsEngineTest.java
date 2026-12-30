@@ -23,6 +23,42 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ReLangDiagnosticsEngineTest {
 
     @Test
+    void exposesRecursiveFallbackEffectsAndSnapshotReads() {
+        var source = """
+                fn first(x: !Int): Int = second(x)
+                fn second(x: !Int): Int = x catch { failure -> await timer(1ms); first(0) }
+                fn read(task: *Timestamp) = task.isResolved()
+                fn ready(task: *Timestamp, check: Bool) = check and read(task)
+                fn start() = timer(1ms)
+                """;
+        var analysis = ReLangDiagnosticsEngine.inspect(new ReLangDiagnosticsEngine.Buffer("file:///example.re", source),
+                null, Map.of());
+        assertTrue(analysis.diagnostics().isEmpty(), analysis.diagnostics().toString());
+        var expected = List.of("first → Int\nmay suspend, impure", "second → Int\nmay suspend, impure",
+                "read → Bool\ndoes not suspend, pure, reads the current snapshot",
+                "ready → Bool\ndoes not suspend, pure, may read the current snapshot conditionally",
+                "start → Awaitable<Timestamp>\ndoes not suspend, impure");
+        for (int line = 0; line < expected.size(); line++) {
+            var hover = analysis.hover(line, 3);
+            assertEquals(expected.get(line), hover.getAsJsonObject("contents").get("value").getAsString());
+        }
+    }
+
+    @Test
+    void infersLocalCollectionsAndIgnoresExplicitBindings() {
+        var text = "let data: Map<String, Int>? = none; let copy = data; let list = [1]; list";
+        var analysis = ReLangDiagnosticsEngine.inspect(new ReLangDiagnosticsEngine.Buffer("file:///example.re", text),
+                null, Map.of());
+        assertTrue(analysis.diagnostics().isEmpty());
+        var range = com.google.gson.JsonParser.parseString("""
+                {"start":{"line":0,"character":0},"end":{"line":1,"character":0}}
+                """).getAsJsonObject();
+        var hints = analysis.hints(range, FunctionInsights.Settings.read(null));
+        assertEquals(List.of(": Map<String, Int>?", ": [Int]"), hints.stream().map(FunctionInsights.Hint::label).toList());
+        assertEquals(text.indexOf("copy") + 4, hints.getFirst().position().character());
+    }
+
+    @Test
     void completesPartialVariantsInReferencedExpressions(@TempDir Path root) throws IOException {
         var family = "type Choice = Yes | No type Yes {} type No {} type Allow = Yes ";
         var script = family + "let x = Al; x";

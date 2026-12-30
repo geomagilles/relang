@@ -1,0 +1,170 @@
+package com.relang.parser;
+
+import com.oracle.truffle.api.source.Source;
+import com.relang.parser.ReLangParser.ExprCallContext;
+import com.relang.parser.ReLangTypeChecker.FunctionSignature;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class FunctionEffectsTest {
+    private static CheckedSource check(String text, FunctionSignature... builtins) {
+        return ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", text, "effects.re").build(), List.of(builtins));
+    }
+
+    private static ExprCallContext call(CheckedSource source, String text) {
+        return source.callSignatures().keySet().stream().filter(c -> c.getText().equals(text)).findFirst().orElseThrow();
+    }
+
+    @Test
+    void solvesRecursiveComponentsWithoutAnInliningLimit() {
+        var chain = new StringBuilder();
+        for (int i = 0; i < 33; i++) chain.append("fn f%d(): Int = f%d()\n".formatted(i, i + 1));
+        var end = """
+                fn f33(): Int = f0()
+                fn other(): Int = 0
+                """;
+        var pure = FunctionEffects.analyze(check(chain + end));
+        assertTrue(pure.function("f0").pure());
+        assertFalse(pure.function("f33").maySuspend());
+        var changed = check(chain + end.replace("f0()", "if true { f0() } else { await timer(0ms); 1 }"));
+        var effects = FunctionEffects.analyze(changed);
+        assertTrue(effects.function("other").pure());
+        for (int i = 0; i <= 33; i++) {
+            assertTrue(effects.function("f" + i).maySuspend());
+            assertFalse(effects.function("f" + i).pure());
+        }
+        var error = assertThrows(ReLangTypeCheckException.class, () -> effects.requirePure(call(changed, "f1()")));
+        assertEquals(33, error.getErrors().getFirst().notes().size());
+        assertEquals("Effect through await", error.getErrors().getFirst().notes().getLast().message());
+    }
+
+    @Test
+    void includesOnlyOmittedDefaultsAndSeparatesArgumentsFromInvocation() {
+        var source = check("""
+                type Box { item: Int = delay() }
+                type Alias = Box
+                fn delay(): Int { await timer(1ms); 42 }
+                fn pick(x: Int = delay(), y: Int = 0) = x + y
+                fn indirect() = pick(y: 2)
+                fn direct() = pick(x: 2)
+                fn boxed() = Alias()
+                fn ready() = Box(42)
+                fn caller() = pick(delay())
+                """);
+        var effects = FunctionEffects.analyze(source);
+        for (var name : List.of("delay", "pick", "indirect", "boxed", "caller")) {
+            assertTrue(effects.function(name).maySuspend(), name);
+        }
+        assertTrue(effects.function("ready").pure());
+        assertTrue(effects.function("direct").pure());
+        var nested = call(source, "pick(delay())");
+        assertTrue(effects.call(nested).pure());
+        assertThrows(ReLangTypeCheckException.class, () -> effects.requirePure(nested));
+        effects.requirePure(call(source, "pick(x:2)"));
+    }
+
+    @Test
+    void accountsForHandlersTraversalsSnapshotReadsAndInterpolation() {
+        var source = check("""
+                fn read(h: *Timestamp) = h.isResolved()
+                fn guarded(h: *Timestamp, flag: Bool) = flag and read(h)
+                fn fallback(h: *Timestamp, x: !Bool) = x catch { f -> read(h) }
+                fn checkAll(h: *Timestamp) = [1].all { read(h) }
+                fn observed(h: *Timestamp) { await h; await h }
+                fn start() = timer(1s)
+                fn text() = "😀 ${start().isResolved()}"
+                fn fail(x: !Timestamp) = x catch now()
+                fn local(): Int { var x = 1; x += 2; x }
+                fn workflow() = self.id
+                """);
+        var effects = FunctionEffects.analyze(source);
+        assertTrue(effects.function("read").readsSnapshot());
+        assertFalse(effects.function("read").conditionalSnapshotRead());
+        for (var name : List.of("guarded", "fallback", "checkAll")) {
+            var summary = effects.function(name);
+            assertTrue(summary.pure(), name);
+            assertTrue(summary.conditionalSnapshotRead(), name);
+        }
+        assertTrue(effects.function("observed").maySuspend());
+        assertTrue(effects.function("local").pure());
+        assertTrue(effects.function("workflow").readsSnapshot());
+        for (var name : List.of("text", "fail", "start")) {
+            assertFalse(effects.function(name).pure(), name);
+            assertFalse(effects.function(name).maySuspend(), name);
+        }
+        var error = assertThrows(ReLangTypeCheckException.class, () -> effects.requirePure(call(source, "start()")));
+        assertEquals("start", error.getErrors().getFirst().sourceSnippet());
+        assertEquals(1, error.getErrors().getFirst().notes().size());
+    }
+
+    @Test
+    void rejectsUnprovenEffectsAndLocatesImportedHelpers() {
+        var unknown = new FunctionSignature("custom", List.of(), 0, ReLangType.BoolType.INSTANCE, null);
+        var source = check("fn helper() = custom(); helper()", unknown);
+        var effects = FunctionEffects.analyze(source);
+        var summary = effects.function("helper");
+        assertFalse(summary.proven());
+        assertFalse(summary.pure());
+        var error = assertThrows(ReLangTypeCheckException.class, () -> effects.requirePure(call(source, "helper()")));
+        assertTrue(error.getMessage().contains("cannot prove"));
+        var linked = ModuleLinker.link("main", Map.of(
+                "main", "import eligible from policy\nfn main() = eligible()",
+                "policy", "import lookup from data\nfn eligible() = lookup()",
+                "data", "fn lookup() = timer(1ms).isResolved()"), List.of());
+        var graph = FunctionEffects.analyze(linked.checked());
+        var entry = linked.checked().callSignatures().keySet().stream()
+                .filter(c -> c.start.getLine() == 2).findFirst().orElseThrow();
+        var diagnostic = assertThrows(ReLangTypeCheckException.class, () -> graph.requirePure(entry))
+                .getErrors().getFirst();
+        assertEquals("eligible", diagnostic.sourceSnippet());
+        assertEquals(List.of("policy", "data"), diagnostic.notes().stream()
+                .map(n -> linked.locations().at(n.range()).module()).toList());
+        assertEquals(List.of("Effect through lookup", "Effect through timer"),
+                diagnostic.notes().stream().map(n -> n.message()).toList());
+    }
+
+    @Test
+    void treatsExtraHostSignaturesAsUnprovenEvenWhenNamesOverlap() {
+        for (var name : List.of("bodySize", "json")) {
+            var host = new FunctionSignature(name, List.of(), 0, ReLangType.BoolType.INSTANCE, null);
+            var source = check("fn helper() = " + name + "(); helper()", host);
+            var effects = FunctionEffects.analyze(source);
+            assertFalse(effects.function("helper").proven());
+            assertThrows(ReLangTypeCheckException.class, () -> effects.requirePure(call(source, "helper()")));
+        }
+        var normal = check("fn decode() = json(\"42\")");
+        assertTrue(FunctionEffects.analyze(normal).function("decode").pure());
+    }
+
+    @Test
+    void ordersWitnessesBySourceAndRejectsStaleTrees() {
+        var foreign = check("\"${now()}\"");
+        var expression = ((ReLangParser.StatementExprContext) foreign.tree().command(0).statement()).expr();
+        for (int i = 0; i < 10; i++) {
+            var source = check("fn both() { timer(1s); timer(2s) } both()");
+            var effects = FunctionEffects.analyze(source);
+            assertThrows(IllegalArgumentException.class, () -> effects.requirePure(expression));
+            var error = assertThrows(ReLangTypeCheckException.class, () -> effects.requirePure(call(source, "both()")));
+            assertEquals(12, error.getErrors().getFirst().notes().getFirst().range().startColumn());
+        }
+    }
+
+    @Test
+    void earlyReturnsCanSkipSnapshotReads() {
+        var effects = FunctionEffects.analyze(check("""
+                fn read(h: *Timestamp) = h.isResolved()
+                fn forward(x: !(*Timestamp)): !Bool = read(x catch return)
+                fn receiver(x: !(*Timestamp)): !Bool = (x catch return).isResolved()
+                fn guard(h: *Timestamp, stop: Bool): Bool { if stop { return false }; h.isResolved() }
+                fn check(h: *Timestamp, x: !Int): !Bool { x catch return; h.isResolved() }
+                """));
+        assertTrue(effects.function("forward").conditionalSnapshotRead());
+        assertTrue(effects.function("receiver").conditionalSnapshotRead());
+        assertTrue(effects.function("guard").conditionalSnapshotRead());
+        assertTrue(effects.function("check").conditionalSnapshotRead());
+    }
+}

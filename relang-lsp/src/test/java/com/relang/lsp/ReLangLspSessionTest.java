@@ -668,6 +668,147 @@ class ReLangLspSessionTest {
         }
     }
 
+    @Test
+    void refreshesEffectHintsAcrossSettingsDefaultsAndImportedEdits(@TempDir Path root) throws Exception {
+        var fixture = Path.of("../relang-textmate/test");
+        var source = Files.readString(fixture.resolve("effects.re")).strip();
+        int call = source.lastIndexOf("rows");
+        var scope = range(0, call, source.length() - call);
+        try (var tasks = Executors.newSingleThreadExecutor();
+             var listener = new ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress());
+             var client = new Socket(listener.getInetAddress(), listener.getLocalPort())) {
+            socket = client;
+            client.setSoTimeout(10000);
+            var server = tasks.submit(() -> {
+                try (var session = new ReLangLspSession(listener.accept())) {
+                    session.run();
+                }
+                return null;
+            });
+            send("initialize", 1, Map.of("rootUri", root.toUri().toString(),
+                    "initializationOptions", hintSettings(true, false),
+                    "capabilities", Map.of(
+                            "textDocument", Map.of("inlayHint", Map.of(), "hover", Map.of()),
+                            "workspace", Map.of("inlayHint", Map.of("refreshSupport", true)))));
+            var caps = receive().getAsJsonObject("result").getAsJsonObject("capabilities");
+            assertTrue(caps.get("hoverProvider").getAsBoolean());
+            assertTrue(caps.get("inlayHintProvider").getAsBoolean());
+            send("initialized", null, Map.of());
+            open(URI, source);
+            assertTrue(diagnostics(1).isEmpty());
+            assertEquals("rows → [Int]\nmay suspend, impure", effectHover(URI, 0, call, 4));
+            assertEquals("rows → [Int]\nmay suspend, impure", effectHover(URI, 0, source.indexOf("rows"), 4));
+            var waits = hints(URI, scope);
+            assertEquals(1, waits.size());
+            assertHint(waits, 0, 0, call, "may suspend");
+            send("workspace/didChangeConfiguration", null, Map.of("settings", hintSettings(false, true)));
+            expectRefresh();
+            var lists = hints(URI, scope);
+            assertEquals(1, lists.size());
+            assertHint(lists, 0, 0, call + "rows()".length(), ": [Int]");
+            assertTrue(hints(URI, range(0, call, "rows()".length())).isEmpty());
+            send("workspace/didChangeConfiguration", null, Map.of("settings", hintSettings(true, true)));
+            expectRefresh();
+            change(2, source.substring(0, call) + "rows(");
+            assertTrue(diagnostics(2).getFirst().get("code").getAsString().startsWith("RL1"));
+            assertTrue(hints(URI, scope).isEmpty());
+            change(3, source.replace("rows()", "rows(false)"));
+            assertError(3, "RL2001", call + 5, 5);
+            assertTrue(hover(call).isJsonNull());
+            change(4, source.replace("rows()", "rows(5)"));
+            assertTrue(diagnostics(4).isEmpty());
+            assertEquals("rows → [Int]\ndoes not suspend, pure", effectHover(URI, 0, call, 4));
+            var corrected = hints(URI, scope);
+            assertEquals(1, corrected.size());
+            assertHint(corrected, 0, 0, call + "rows(5)".length(), ": [Int]");
+            var last = "fn values() = [1]; values()";
+            change(5, last);
+            assertTrue(diagnostics(5).isEmpty());
+            var end = hints(URI, range(0, 0, last.length()));
+            assertEquals(1, end.size());
+            assertHint(end, 0, 0, last.length(), ": [Int]");
+
+            Files.createDirectory(root.resolve("shop"));
+            for (var file : java.util.List.of("catalog.relang", "shop/items.relang")) {
+                Files.copy(fixture.resolve("modules").resolve(file), root.resolve(file));
+            }
+            var module = root.resolve("main.relang").toUri().toString();
+            var items = root.resolve("shop/items.relang").toUri().toString();
+            var caller = Files.readString(fixture.resolve("modules/main.relang")).replace("\n", "\r\n");
+            int column = caller.lines().toList().getLast().indexOf("cost");
+            var target = range(1, 0, column + 7);
+            open(module, caller);
+            assertTrue(diagnostics(module, 1).isEmpty());
+            assertEquals("cost → Int\ndoes not suspend, pure", effectHover(module, 1, column, 4));
+            assertTrue(hints(module, target).isEmpty());
+            var dependency = "fn price(n: Int): Int { run(); n }\nfn run() { await timer(1ms); 0 }";
+            open(items, dependency);
+            assertTrue(diagnostics(items, 1).isEmpty());
+            assertTrue(diagnostics(module, 1).isEmpty());
+            expectRefresh();
+            // The first line beyond this buffer contains price in the linked graph.
+            send("textDocument/hover", 9, Map.of("textDocument", Map.of("uri", module),
+                    "position", Map.of("line", caller.split("\n", -1).length, "character", 3)));
+            assertTrue(receive().get("result").isJsonNull());
+            assertEquals("cost → Int\nmay suspend, impure", effectHover(module, 1, column, 4));
+            assertEquals("main → Int\nmay suspend, impure", effectHover(module, 1, 3, 4));
+            var imported = hints(module, target);
+            assertEquals(1, imported.size());
+            assertHint(imported, 0, 1, column, "may suspend");
+            change(items, 2, "\n" + dependency.replace("await timer(1ms); ", ""));
+            assertTrue(diagnostics(items, 2).isEmpty());
+            assertTrue(diagnostics(module, 1).isEmpty());
+            expectRefresh();
+            assertTrue(hints(module, target).isEmpty());
+            assertEquals("cost → Int\ndoes not suspend, pure", effectHover(module, 1, column, 4));
+            var declaration = definition(module, 1, column);
+            assertEquals(items, declaration.get("uri").getAsString());
+            assertEquals(range(1, 3, 5), declaration.get("range"));
+            send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", items)));
+            assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
+            assertTrue(diagnostics(module, 1).isEmpty());
+            expectRefresh();
+            assertTrue(hints(module, target).isEmpty());
+            send("shutdown", 3, Map.of());
+            assertTrue(receive().get("result").isJsonNull());
+            send("exit", null, Map.of());
+            server.get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private static Map<String, ?> hintSettings(boolean waits, boolean collections) {
+        return Map.of("relang", Map.of("inlayHints", Map.of("implicitWaits", waits, "collectionTypes", collections)));
+    }
+
+    private String effectHover(String uri, int line, int column, int width) throws IOException {
+        send("textDocument/hover", 7, Map.of("textDocument", Map.of("uri", uri),
+                "position", Map.of("line", line, "character", column)));
+        var result = receive().getAsJsonObject("result");
+        assertEquals(range(line, column, width), result.get("range"));
+        return result.getAsJsonObject("contents").get("value").getAsString();
+    }
+
+    private JsonArray hints(String uri, JsonObject scope) throws IOException {
+        send("textDocument/inlayHint", 8, Map.of("textDocument", Map.of("uri", uri), "range", scope));
+        return receive().getAsJsonArray("result");
+    }
+
+    private static void assertHint(JsonArray hints, int index, int line, int column, String label) {
+        var hint = hints.get(index).getAsJsonObject();
+        assertEquals(range(line, column, 0).get("start"), hint.get("position"));
+        assertEquals(label, hint.get("label").getAsString());
+    }
+
+    private void expectRefresh() throws IOException {
+        var request = receive();
+        assertEquals("workspace/inlayHint/refresh", request.get("method").getAsString());
+        var response = new JsonObject();
+        response.addProperty("jsonrpc", "2.0");
+        response.add("id", request.get("id"));
+        response.add("result", com.google.gson.JsonNull.INSTANCE);
+        write(response);
+    }
+
     private void open(String uri, String source) throws IOException {
         send("textDocument/didOpen", null, Map.of("textDocument", Map.of("uri", uri, "version", 1, "text", source)));
     }
@@ -905,6 +1046,10 @@ class ReLangLspSessionTest {
         if (id != null) message.addProperty("id", id);
         message.addProperty("method", method);
         message.add("params", GSON.toJsonTree(params));
+        write(message);
+    }
+
+    private void write(JsonObject message) throws IOException {
         var body = GSON.toJson(message).getBytes(UTF_8);
         var out = socket.getOutputStream();
         out.write(("Content-Length: " + body.length + "\r\n\r\n").getBytes(US_ASCII));

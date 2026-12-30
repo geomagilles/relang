@@ -26,6 +26,10 @@ The first process saves the pending addition and the call to `shipping()`.
 After the timer expires, a second process returns `5` from that call and
 finishes the addition using the saved `37`.
 
+The compiler follows calls through helpers to infer which ones can suspend.
+In VS Code, [hover over a function](relang-docs/topics/reference-editors.md#reading-function-effects)
+to see its result type, possible suspension and purity.
+
 ![Process one saves order.json and exits with code 75. Process two resumes and prints Result: 42.](assets/resume.gif)
 
 ## Why ReLang?

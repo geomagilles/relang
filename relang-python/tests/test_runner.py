@@ -347,6 +347,27 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name) / "execution.pb"
 
+    async def test_recursive_callers_survive_failed_default_and_reopen(self):
+        source = (Path(FIXTURES) / "transitive-calls.re").read_text(encoding="utf-8")
+        observed = []
+
+        async def echo(work):
+            observed.append(work.argument)
+            if work.argument == 4:
+                raise ActionFailure("offline", evidence="rejected")
+            return work.argument
+
+        async with Runner(source, self.path, "v1") as runner:
+            state = await runner.start()
+        for expected in (4, 14, 16):
+            async with Runner(source, self.path, "v1", actions={"echo": echo}) as runner:
+                self.assertEqual(await runner.status(), state)
+                pending, = state.requests
+                self.assertEqual(pending.argument, expected)
+                state = await runner.deliver(state, pending)
+        self.assertEqual((state.lifecycle, state.result), ("COMPLETED", 52))
+        self.assertEqual(observed, [4, 14, 16])
+
     async def test_lazy_backup_survives_reopen(self):
         source = ('fn read(n: Int): !Int = await request("echo", n, 1, 1h)\n'
                   '2 + (read(1) catch { original -> '

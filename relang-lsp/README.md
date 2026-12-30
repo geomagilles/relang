@@ -33,6 +33,19 @@ Connecting an external LSP client there requires separate setup.
   or duplicate file before checking the linked source.
   Hover over the declaration name in `const N = 3`
   to see `const N: Int`. The server checks declarations without launching an entry.
+- Hover over a named function or call to see its result, possible suspension,
+  purity and snapshot reads. For example, in the [effects fixture](../relang-textmate/test/effects.re)
+  the call `rows()` can suspend while evaluating the omitted default.
+  Change it to `rows(5)` to see a pure call that does not suspend.
+  Call summaries exclude effects of explicitly supplied arguments.
+- Send `textDocument/inlayHint` with a UTF-16 range. Hints mark calls that
+  may suspend and show inferred list and map types after calls or on
+  unannotated local names for other initializers. Configure both options
+  under `initializationOptions` or `workspace/didChangeConfiguration` settings,
+  for example `{"relang":{"inlayHints":{"implicitWaits":true,"collectionTypes":false}}}`.
+  Both default to true. Clients advertising `workspace.inlayHint.refreshSupport`
+  receive `workspace/inlayHint/refresh` requests after a settings change
+  or a change to an open module that affects another open document.
 - Use **Go to Definition** on module references, including imported aliases,
   to open the original declaration through re-exports. Set the workspace
   root to the source root used by the launcher.

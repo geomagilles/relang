@@ -33,6 +33,70 @@ return the integer `0` or change the declared result type to `String`.
 
 <code-block lang="text" src="../examples/functions/wrong-result.re"/>
 
+## Which calls can suspend?
+
+Call a function that waits just like any other function. Here `total`
+returns an `Int`. To compute it, `shipping` waits for the worker to fire
+a timer. The worker saves both calls and the value 37. After a restart,
+`shipping` returns 5 and `total` finishes the addition.
+
+<code-block lang="text" src="../examples/functions/shipping.re"/>
+
+The compiler follows calls through helpers and imports. It infers that both
+`shipping` and `total` may suspend, even though only `shipping` contains
+`await`. Neither declaration needs a modifier. The [editor](reference-editors.md#reading-function-effects)
+shows the result type and possible suspension together.
+
+Writing `await shipping()` asks for a second wait on the integer that
+`shipping` returns. The checker reports `RL2008`. Use `shipping()` on
+its own as above. Use [`await`](reference-awaitables.md#reading-an-awaitable-type)
+when the returned value is a handle.
+
+<code-block lang="text" src="../examples/functions/extra-await.re"/>
+
+### A wait in a fallback
+
+The compiler considers both a successful path and the [failure handler](reference-failures.md).
+It also follows calls in both directions when functions call each other.
+Here `estimate` adds a fee of one to another quote. A failed quote calls
+`estimate` with one fewer attempt.
+
+<code-block lang="text" src="../examples/functions/quote.re"/>
+
+Both functions may suspend. A particular call can still finish immediately.
+`quote(0)` returns 20 without contacting the provider. For `quote(2)`,
+the example worker reports two stock failures. Each failure starts a
+call to `estimate`. The innermost `quote(0)` returns 20, then the two
+pending additions give 21 and 22.
+The [saved calls](reference-suspension.md#which-parts-run-again) retain
+the earlier result and each unfinished addition.
+
+## Purity and snapshot reads
+
+Creating work and waiting for it are separate effects. A helper that
+starts a timer is impure even if it immediately returns the handle.
+A helper that only inspects the recorded state of an existing handle
+can be pure for the current snapshot.
+
+<code-block lang="text" src="../examples/functions/status.re"/>
+
+| Function | What the compiler can infer |
+| --- | --- |
+| `start` | Creates a timer. It is impure and does not suspend. |
+| `ready` | Reads the snapshot only if `check` is true. It is pure for that snapshot and does not suspend. |
+| `finish` | May suspend at `await`, even when another caller already waited for the same handle. |
+
+Before the timer fires, `ready(true, alarm)` returns false. The first
+`finish` waits for the worker. The second sees the saved result, so one
+event suffices. Now `ready(false, alarm)` short-circuits without checking
+the handle and `ready(true, alarm)` observes success.
+
+Purity also follows helper calls. Wrapping `start` in another function
+still creates work. Calling [`now()`](reference-time.md#computing-a-deadline)
+reads the clock and also makes a helper impure. Pure recursion, such as
+`sumTo` above, stays pure. A pure calculation can still [panic](reference-failures.md),
+for example when dividing an integer by zero.
+
 ## Named arguments and defaults
 
 Supply positional arguments first, then named arguments in any order. Each
@@ -92,6 +156,11 @@ without sending a request. The second call waits for the worker's echo reply.
 The left component survives that wait.
 
 <code-block lang="text" src="../examples/functions/suspended-default.re"/>
+
+The declaration of `price` allows a wait. At the call site the compiler
+can be more precise. Supplying `fee: 0` leaves only integer addition.
+Omitting `fee` includes the request and its wait. Any expression you
+supply as an argument can itself call a suspending function.
 
 See [requests](reference-operations.md) and [failure propagation](reference-failures.md).
 

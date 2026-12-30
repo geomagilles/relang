@@ -128,6 +128,34 @@ class GoldenRecoveryTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresRecursiveCallersAcrossASuspendedDefaultFallback(String format) throws Exception {
+        Files.copy(Path.of("../conformance/events/transitive-calls/worker.re"), temp.resolve("worker.re"));
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var start = store.read().state();
+        var first = start.getAwaitedHandleId();
+        assertEquals(4L, start.getAwaitableTable().get(first).operation().argument());
+        run(EchoProcess.class, temp, format, "fail:" + first, 0);
+        var saved = store.read().state();
+        var backup = saved.getAwaitedHandleId();
+        assertEquals(14L, saved.getAwaitableTable().get(backup).operation().argument());
+        var frames = saved.framesInnermostFirst();
+        assertEquals(6, frames.size());
+        assertEquals(List.of(0L, 1L, 2L),
+                frames.subList(2, 5).stream().map(f -> f.getLocals().get("depth")).toList());
+        run(EchoProcess.class, temp, format, backup, 0);
+        var resumed = store.read().state();
+        assertEquals(4, resumed.getFrameCount());
+        var last = resumed.getAwaitedHandleId();
+        assertEquals(16L, resumed.getAwaitableTable().get(last).operation().argument());
+        run(EchoProcess.class, temp, format, last, 0);
+        assertEquals(52L, store.read().state().terminalResult());
+        for (var trace : List.of("sends", "effects", "acks")) {
+            assertEquals(List.of(first, backup, last), Files.readAllLines(temp.resolve(trace)));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void queuedFailureReturnsBeforeIssuingTheThirdEcho(String format) throws Exception {
         Files.copy(Path.of("../conformance/events/queued/worker.re"), temp.resolve("worker.re"));
         run(EchoProcess.class, temp, format, "start", 0);

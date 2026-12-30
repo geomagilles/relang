@@ -54,7 +54,24 @@ final class ReLangDiagnosticsEngine {
         }
     }
 
-    record Analysis(Buffer source, List<ReLangDiagnostic> diagnostics, Graph graph) {
+    // A session handles one request at a time and replaces the whole analysis after
+    // edits to this document or an import. Share one lazy model across editor queries.
+    static final class Analysis {
+        private final Buffer source;
+        private final List<ReLangDiagnostic> diagnostics;
+        private final Graph graph;
+        private FunctionInsights insights;
+
+        Analysis(Buffer source, List<ReLangDiagnostic> diagnostics, Graph graph) {
+            this.source = source;
+            this.diagnostics = diagnostics;
+            this.graph = graph;
+        }
+
+        Buffer source() { return source; }
+        List<ReLangDiagnostic> diagnostics() { return diagnostics; }
+        Graph graph() { return graph; }
+
         List<ReLangDiagnostic> local() {
             if (graph == null) return diagnostics;
             return diagnostics.stream().filter(d -> graph.local(d.primaryRange())).toList();
@@ -65,14 +82,29 @@ final class ReLangDiagnosticsEngine {
                     : LspDiagnosticMapper.toLspDiagnostic(diagnostic, graph::location);
         }
 
-        JsonObject hover(int line, int column) {
-            if (graph != null) return bindingHover(source.text(), graph.checked(), line, column);
+        private FunctionInsights insights() {
+            if (insights != null) return insights;
             try {
-                var checked = ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", source.text(), source.uri()).build());
-                return bindingHover(source.text(), checked, line, column);
+                var checked = graph != null ? graph.checked() : ReLangTypeChecker.parseAndCheck(
+                        Source.newBuilder("relang", source.text(), source.uri()).build());
+                if (checked != null) insights = new FunctionInsights(checked, source.text());
+                return insights;
             } catch (ReLangSyntaxException | ReLangTypeCheckException | IllegalArgumentException ignored) {
                 return null;
             }
+        }
+
+        JsonObject hover(int line, int column) {
+            var model = insights();
+            if (model == null) return null;
+            var binding = bindingHover(source.text(), model.checked(), line, column);
+            return binding != null ? binding : model.hover(line, column);
+        }
+
+        List<FunctionInsights.Hint> hints(JsonObject range, FunctionInsights.Settings settings) {
+            if (!settings.implicitWaits() && !settings.collectionTypes()) return List.of();
+            var model = insights();
+            return model == null ? List.of() : model.hints(range, settings);
         }
     }
 
