@@ -1760,6 +1760,12 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (op.endsWith("?") && (invalid.contains(ctx.left) || invalid.contains(ctx.right))) {
             return ReLangType.UnknownType.INSTANCE;
         }
+        switch (op) {
+            case "==", "!=", "<", "<=", ">", ">=" -> {
+                if (!invalid.contains(ctx)) checkComparison(op, leftType, rightType, ctx);
+                return ReLangType.BoolType.INSTANCE;
+            }
+        }
         if (leftType instanceof ReLangType.UnknownType || rightType instanceof ReLangType.UnknownType) {
             if (op.endsWith("?")) return checkArithmetic(op, leftType, rightType, ctx);
             return ReLangType.UnknownType.INSTANCE;
@@ -1768,8 +1774,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return switch (op) {
             case "+", "-", "*", "/", "+?", "-?", "*?", "/?", "%?" -> checkArithmetic(op, leftType, rightType, ctx);
             case "%" -> checkModulo(leftType, rightType, ctx);
-            case "<", "<=", ">", ">=" -> checkOrdering(op, leftType, rightType, ctx);
-            case "==", "!=" -> checkEquality(op, leftType, rightType, ctx);
             default -> {
                 addError(ctx, TypeDiagnostics.unknownOperator(op));
                 yield ReLangType.UnknownType.INSTANCE;
@@ -1846,32 +1850,98 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return ReLangType.UnknownType.INSTANCE;
     }
 
-    private ReLangType checkOrdering(String op, ReLangType left, ReLangType right, ReLangParser.ExprBinaryContext ctx) {
-        if (isNumericValue(left) && isNumericValue(right)) return ReLangType.BoolType.INSTANCE;
-        addError(ctx, TypeDiagnostics.invalidBinaryOperator(op, left, right, "Use numeric operands for ordering comparisons."));
-        return ReLangType.BoolType.INSTANCE;
+    private void checkComparison(String op, ReLangType left, ReLangType right, ReLangParser.ExprBinaryContext ctx) {
+        if (left.isNumeric() && left.equals(right)) return;
+        boolean equality = op.equals("==") || op.equals("!=");
+        // Testing absence does not inspect a payload, even an opaque reply inside a handle.
+        if (equality && (left instanceof ReLangType.NoneType && admitsNoneTest(ctx.right, right)
+                || right instanceof ReLangType.NoneType && admitsNoneTest(ctx.left, left))) return;
+        String help;
+        if (hasUnknownValue(left) || hasUnknownValue(right)) {
+            help = "Give each operand a checked type before comparing values.";
+        } else if (isNumericValue(left) && isNumericValue(right) && !left.equals(right)) {
+            help = "Choose one numeric type and convert explicitly. Conversion can change the value.";
+        } else if (!equality) {
+            help = "Use two Int operands or two Float operands for ordering.";
+        } else {
+            var leftSlot = bindingType(ctx.left, left);
+            var rightSlot = bindingType(ctx.right, right);
+            // Keep a valid optional comparison after a preceding presence guard.
+            var same = normalizedType(left).equals(normalizedType(right));
+            var guarded = admitsAbsence(leftSlot) && leftSlot.equals(rightSlot)
+                    && (left.equals(leftSlot) && right.equals(presentType(rightSlot))
+                    || right.equals(rightSlot) && left.equals(presentType(leftSlot)));
+            if (!same && !guarded) {
+                help = "Compare values with the same type. Use a shared declared type for union or sealed alternatives.";
+            } else {
+                help = comparisonProblem(same ? left : leftSlot);
+                if (help == null) return;
+            }
+        }
+        addError(ctx, TypeDiagnostics.invalidBinaryOperator(op, left, right, help));
     }
 
-    private ReLangType checkEquality(String op, ReLangType left, ReLangType right, ReLangParser.ExprBinaryContext ctx) {
-        if (isNumericValue(left) && isNumericValue(right)) return ReLangType.BoolType.INSTANCE;
-        if (left instanceof ReLangType.BoolType && right instanceof ReLangType.BoolType) return ReLangType.BoolType.INSTANCE;
-        if (left instanceof ReLangType.StringType && right instanceof ReLangType.StringType) return ReLangType.BoolType.INSTANCE;
-        // Narrowing must not invalidate an otherwise valid comparison on the original bindings.
-        var leftSlot = bindingType(ctx.left, left);
-        var rightSlot = bindingType(ctx.right, right);
-        if (left instanceof ReLangType.TimestampType && right instanceof ReLangType.TimestampType
-                || leftSlot.equals(OPTIONAL_STRING) && leftSlot.equals(rightSlot)
-                || left instanceof ReLangType.NoneType && (admitsAbsence(right) || admitsAbsence(rightSlot))
-                || right instanceof ReLangType.NoneType && (admitsAbsence(left) || admitsAbsence(leftSlot))) {
-            return ReLangType.BoolType.INSTANCE;
+    private boolean admitsNoneTest(ReLangParser.ExprContext expression, ReLangType actual) {
+        return choices(actual).contains(ReLangType.NoneType.INSTANCE)
+                || choices(bindingType(expression, actual)).contains(ReLangType.NoneType.INSTANCE);
+    }
+
+    /** Follow each nominal declaration once, even through recursive sealed variants.
+     * An empty collection or inactive alternative still contributes its declared type. */
+    private String comparisonProblem(ReLangType type) {
+        var pending = new ArrayList<ReLangType>();
+        var seen = new HashSet<String>();
+        pending.add(type);
+        while (!pending.isEmpty()) {
+            switch (pending.removeLast()) {
+                case ReLangType.AwaitableType ignored -> {
+                    return "Compare data that contains no handles, including all fields and alternatives.";
+                }
+                case ReLangType.UnknownType ignored -> { return "Give each operand a checked type before comparing values."; }
+                case ReLangType.UserType nominal -> {
+                    if (!seen.add(nominal.name())) continue;
+                    var declaration = userTypes.get(nominal.name());
+                    if (declaration == null) return "Declare the record type before comparing its values.";
+                    pending.addAll(declaration.fields().values());
+                    pending.addAll(variants.getOrDefault(nominal.name(), List.of()));
+                }
+                case ReLangType.ListType list -> pending.add(list.element());
+                case ReLangType.MapType map -> pending.add(map.value());
+                case ReLangType.OptionalType optional -> pending.add(optional.inner());
+                case ReLangType.ProductType product -> pending.addAll(product.components());
+                case ReLangType.UnionType union -> {
+                    var choices = union.alternatives();
+                    for (int i = 0; i < choices.size(); i++) {
+                        for (int j = 0; j < i; j++) {
+                            if (overlappingValues(choices.get(i), choices.get(j))) {
+                                return "Use distinguishable union alternatives. These alternatives can have the same runtime representation.";
+                            }
+                        }
+                    }
+                    pending.addAll(choices);
+                }
+                default -> {} // Primitive data and Failure have no user-defined payload types.
+            }
         }
-        // Structural equality for user-defined record types (same type name)
-        if (left instanceof ReLangType.UserType utL && right instanceof ReLangType.UserType utR
-                && utL.name().equals(utR.name())) return ReLangType.BoolType.INSTANCE;
-        // Product equality
-        if (left instanceof ReLangType.ProductType && right instanceof ReLangType.ProductType) return ReLangType.BoolType.INSTANCE;
-        addError(ctx, TypeDiagnostics.invalidBinaryOperator(op, left, right, "Compare values with compatible types."));
-        return ReLangType.BoolType.INSTANCE;
+        return null;
+    }
+
+    // Like a type test, equality cannot recover the payload type of an empty
+    // collection. Products still distinguish alternatives if either side does.
+    private boolean overlappingValues(ReLangType a, ReLangType b) {
+        if (a instanceof ReLangType.UnionType || a instanceof ReLangType.OptionalType) {
+            return choices(a).stream().anyMatch(t -> overlappingValues(t, b));
+        }
+        if (b instanceof ReLangType.UnionType || b instanceof ReLangType.OptionalType) {
+            return choices(b).stream().anyMatch(t -> overlappingValues(a, t));
+        }
+        if (a instanceof ReLangType.ListType && b instanceof ReLangType.ListType) return true;
+        if (a instanceof ReLangType.MapType x && b instanceof ReLangType.MapType y) return x.key().equals(y.key());
+        if (a instanceof ReLangType.ProductType x && b instanceof ReLangType.ProductType y) {
+            return overlappingValues(x.components().getFirst(), y.components().getFirst())
+                    && overlappingValues(x.components().getLast(), y.components().getLast());
+        }
+        return fitsSlot(a, b) || fitsSlot(b, a);
     }
 
     private ReLangType bindingType(ReLangParser.ExprContext expression, ReLangType actual) {

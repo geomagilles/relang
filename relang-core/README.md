@@ -94,6 +94,12 @@ Run `"$bin"` without a file for the REPL. See the [CLI reference](../relang-docs
 
 ### Type aliases
 
+[Structural equality](../conformance/types/equality/program.re) compares
+normalized data types, including map entries regardless of insertion order.
+The [restart case](../conformance/durability/equality/program.re) keeps raw
+JSON decimals exact. Direct mixed numeric comparisons require an explicit
+conversion. See [comparing values](../relang-docs/topics/reference-language-syntax.md#comparing-values).
+
 The checker expands aliases before comparing types. Each type expression
 can expand to 4,096 nodes and 128 levels. Repeated occurrences count
 separately before union normalization. Up to 128 alias declarations may

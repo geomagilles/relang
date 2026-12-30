@@ -49,6 +49,22 @@ Changing either setting restarts or stops the client.
 Try `let n: Int = "oops";` and replace the string with `42`.
 The type error should disappear. Hover is available on local declaration names in valid documents.
 
+Numeric comparisons require matching operand types. Try these two casts
+in a `.re` script.
+
+```relang
+let next = 9007199254740993
+let cursor = 9007199254740992.0
+let rounded = (next as Float) > cursor
+let exact = next > (cursor as Int)
+(rounded & exact)
+```
+
+Both declarations have type `Bool`. The first comparison returns `false`
+because the cast rounds `next` to the same binary64 value as `cursor`.
+The second returns `true`. Replace either comparison with `next > cursor`
+to see `RL2006`. Quick Fix leaves the conversion choice to you.
+
 Try optional navigation and a safe numeric cast in a `.re` script.
 
 ```relang

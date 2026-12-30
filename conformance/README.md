@@ -41,6 +41,10 @@ check skipped selectors and an absent lower bound followed by a suspended
 upper bound. The list diagnostics cover strict overflow, skipped selector
 types, a missing element type and the obsolete trailing question mark.
 
+[Structural equality](types/equality) compares records, maps, list elements,
+numeric variants and nested NaN. [Suspended comparisons](durability/equality)
+keep exact JSON numbers and distinguish explicit numeric conversions.
+
 [Map access](collections/map-access) preserves typed keys and stored absence.
 [Five waits](durability/map-access) exercise the receiver, key and value
 paths across restart. [JSON construction](collections/json-object) checks

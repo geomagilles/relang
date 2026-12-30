@@ -34,6 +34,7 @@ import com.relang.nodes.ReLangTimestamp;
 import com.relang.nodes.ReLangTypeError;
 import com.relang.nodes.ReLangUnit;
 import com.relang.nodes.RuntimeDiagnostics;
+import com.relang.nodes.ValueEquality;
 import com.relang.nodes.ValueTypeCheck;
 
 import java.math.BigDecimal;
@@ -374,7 +375,9 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                         RuntimeDiagnostics.logicalOperandMustBeBool(op.symbol, left instanceof Boolean ? right : left));
             }
             if (op == BinaryKind.PRODUCT) return ReLangProduct.combine(left, right);
-            if (op == BinaryKind.MATCHES) return valuesEqual(left, right);
+            if (op == BinaryKind.MATCHES || op == BinaryKind.EQ || op == BinaryKind.NE) {
+                return (op != BinaryKind.NE) == ValueEquality.equal(left, right, operator.location());
+            }
             if (WideInt.isInt(left) && WideInt.isInt(right)) {
                 if ((op == BinaryKind.DIV || op == BinaryKind.MOD) && right.equals(0L)) {
                     if (safe) return ReLangNone.SINGLETON;
@@ -391,10 +394,6 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             }
             if (left instanceof Double a && right instanceof Double b && op != BinaryKind.MOD) {
                 return floats(op, a, b);
-            }
-            if (operator.comparison()) {
-                if (left instanceof Double a && WideInt.isInt(right)) return floats(op, a, WideInt.exact(right).doubleValue());
-                if (right instanceof Double b && WideInt.isInt(left)) return floats(op, WideInt.exact(left).doubleValue(), b);
             }
             try {
                 if (left instanceof ReLangDuration d) {
@@ -428,9 +427,6 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                 throw GuestPanic.at(operator.location(), GuestPanic.Code.TIME_OVERFLOW);
             }
             if (!safe && op == BinaryKind.ADD && left instanceof String a && right instanceof String b) return a + b;
-            if ((op == BinaryKind.EQ || op == BinaryKind.NE) && comparable(left, right)) {
-                return (op == BinaryKind.EQ) == left.equals(right);
-            }
             throw ReLangTypeError.at(operator.location(), RuntimeDiagnostics.invalidBinaryOperands(operator.kind().symbol, left, right));
         }
 
@@ -473,16 +469,6 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             throw ReLangTypeError.at(op.location(), RuntimeDiagnostics.invalidTypedBinding(expected.type().displayName(), value));
         }
 
-        private static boolean comparable(Object left, Object right) {
-            return left instanceof ReLangNone || right instanceof ReLangNone
-                    || left instanceof ReLangTimestamp && right instanceof ReLangTimestamp
-                    || left instanceof String && right instanceof String
-                    || left instanceof Boolean && right instanceof Boolean
-                    || left instanceof ReLangMap && right instanceof ReLangMap
-                    || left instanceof ReLangProduct && right instanceof ReLangProduct
-                    || left instanceof ReLangRecord && right instanceof ReLangRecord;
-        }
-
         private static Object floats(BinaryKind op, double a, double b) {
             return switch (op) {
                 case ADD -> a + b;
@@ -493,8 +479,6 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                 case LE -> a <= b;
                 case GT -> a > b;
                 case GE -> a >= b;
-                case EQ -> a == b;
-                case NE -> a != b;
                 default -> throw new UnsupportedOperationException(op.symbol);
             };
         }
@@ -513,8 +497,6 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                 case LE -> a.compareTo(b) <= 0;
                 case GT -> a.compareTo(b) > 0;
                 case GE -> a.compareTo(b) >= 0;
-                case EQ -> a.equals(b);
-                case NE -> !a.equals(b);
                 default -> throw new UnsupportedOperationException(op.symbol);
             };
         }
@@ -530,8 +512,6 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                 case LE -> a <= b;
                 case GT -> a > b;
                 case GE -> a >= b;
-                case EQ -> a == b;
-                case NE -> a != b;
                 default -> throw new UnsupportedOperationException(op.symbol);
             };
         }
@@ -545,8 +525,4 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
         return Double.toString(value);
     }
 
-    private static boolean valuesEqual(Object a, Object b) {
-        if (a instanceof Double da && b instanceof Double db) return da.doubleValue() == db.doubleValue();
-        return a.equals(b);
-    }
 }

@@ -55,6 +55,12 @@ Connecting an external LSP client there requires separate setup.
   field are optional. The safe cast and fallback in `score as? Int ?? 0`
   give `total` type `Int`. Changing `amount` in `reading?.amount` to an
   unknown field puts `RL2010` on that field alone.
+- In the [comparison example](../relang-textmate/test/equality.re), hover
+  over `rounded`, `exact`, `ordered` and `distinct` to see `Bool`. Comparing
+  `next > cursor` directly produces `RL2006` over the full comparison.
+  Converting `next` to `Float` rounds it down to the value of `cursor`.
+  Converting `cursor` to `Int` preserves the difference. The server leaves
+  that choice to the author.
 - For [numeric casts](../relang-textmate/test/casts.re), hover over the
   declared name in `let n = 1.5 as? Int` to see `let n: Int?`. The checker
   rejects unsupported pairs with `RL2022`. Whether a supported cast yields

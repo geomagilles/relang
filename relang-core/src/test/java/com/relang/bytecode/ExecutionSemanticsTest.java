@@ -163,7 +163,7 @@ class ExecutionSemanticsTest {
                 let item = Item(label: "item", n: 4);
                 let pair = (item & (item.label & 2s));
                 let result = match item.n {
-                    4 -> pair == (item & ("item" & 2s)) and pair != (item & "item" & 2s),
+                    4 -> pair == (item & ("item" & 2s)) and pair != (item & ("item" & 3s)),
                     _ -> 1 / 0 == 1
                 };
                 match { result -> true, _ -> false };
@@ -213,11 +213,18 @@ class ExecutionSemanticsTest {
     }
 
     @Test
+    void rejectsUntypedRepliesAndDifferentProductGroupingBeforeExecution() {
+        for (var code : List.of("(await request(\"echo\", true, 1, 5s)) == 1;", "(1 & (2 & 3)) != (1 & 2 & 3);")) {
+            var failure = assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile(code));
+            assertTrue(failure.getMessage().contains("RL2006"), failure.getMessage());
+        }
+    }
+
+    @Test
     void reportsDynamicOperandErrorsAtTheFailingStatement() {
         assertFailure("let x = await request(\"echo\", 1, 1, 5s);\nx + \"foo\";", "RL3001");
         assertFailure("not await request(\"echo\", 1, 1, 5s);", "RL3001");
         assertFailure("-(await request(\"echo\", \"hello\", 1, 5s));", "RL3001");
-        assertFailure("(await request(\"echo\", true, 1, 5s)) == 1;", "RL3001");
         assertFailure("await request(\"echo\", 1.0, 1, 5s) % 2;", "RL3001");
         assertFailure("type R { a: Int } let x = await request(\"echo\", R(a: 1), 1, 5s);\nx.missing;", "RL3001");
         assertFailure("var h = await request(\"echo\", 1, 1, 5s);\nh = timer(1s); h.xyz;", "RL3001");
@@ -354,8 +361,8 @@ class ExecutionSemanticsTest {
     }
 
     @Test
-    void restoresLeftGroupedProductsOfDynamicallyTypedOperands() throws Exception {
-        var source = "let p = ((await request(\"echo\", (1 & 2), 1, 5s)) & 3); await timer(0ms); p == (1 & 2 & 3);";
+    void restoresLeftGroupedProductsOfCheckedReplies() throws Exception {
+        var source = "let pair: Int & Int = await request(\"echo\", (1 & 2), 1, 5s); let p = (pair & 3); await timer(0ms); p == (1 & 2 & 3);";
         var input = suspend(source);
         var state = input.state();
         resolve(input, state.getAwaitableTable().get(state.getAwaitedHandleId()).operation().argument());

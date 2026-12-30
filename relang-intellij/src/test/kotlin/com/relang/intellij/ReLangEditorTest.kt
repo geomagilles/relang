@@ -32,6 +32,18 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testComparisonOperatorsAndExplicitCasts() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/equality.re").readText().trim()
+            .replace("😀", "ok")
+        myFixture.configureByText("equality.re", source)
+        for (operator in listOf("==", "!=", "<", "<=", ">", ">=")) {
+            assertScope(source.indexOf(" $operator ") + 1, operator, "keyword.operator.comparison")
+        }
+        assertScope(source.indexOf("as Float"), "as", "keyword.operator.cast")
+        assertScope(source.indexOf("as Int"), "as", "keyword.operator.cast")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testMapAccessScopes() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/map-access.re").readText().trim()
             .replace("😀", "ok")

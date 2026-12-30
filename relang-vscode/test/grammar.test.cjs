@@ -57,6 +57,13 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect(maps, 'Map', 'support.type');
     expect(maps, '?[', 'keyword.operator.optional-access');
     expect(maps, '??', 'keyword.operator.coalesce');
+    const equality = fs.readFileSync(path.join(shared, 'test/equality.re'), 'utf8').trim();
+    for (const operator of ['==', '!=', '<', '<=', '>', '>=']) {
+        expect(equality, operator, 'keyword.operator.comparison');
+        expect('a' + operator + 'b', operator, 'keyword.operator.comparison');
+    }
+    expect('"a!=b"', 'a!=b', 'string.quoted.double');
+    expect('// a==b', '// a==b', 'comment.line.double-slash');
     const lists = fs.readFileSync(path.join(shared, 'test/list-access.re'), 'utf8').trim();
     expect(lists, '?[', 'keyword.operator.optional-access');
     expect(lists, '?.', 'keyword.operator.optional-access');

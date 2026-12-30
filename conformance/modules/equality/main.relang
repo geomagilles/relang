@@ -1,0 +1,8 @@
+import Item as Row from model
+import Items as Rows from model
+fn main(): Bool {
+    let a: Rows = [Row(42)];
+    await timer(0ms);
+    let b: [Row] = [Row(42)];
+    return a == b
+}

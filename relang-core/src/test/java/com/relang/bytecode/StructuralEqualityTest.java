@@ -1,0 +1,136 @@
+package com.relang.bytecode;
+
+import com.relang.diagnostics.DiagnosticCodes;
+import com.relang.diagnostics.SourceRange;
+import com.relang.execution.ExecutionProtocol.Completion;
+import com.relang.nodes.ReLangTypeError;
+import com.relang.nodes.ReLangFailure;
+import com.relang.nodes.ReLangJson;
+import com.relang.nodes.ValueEquality;
+import com.relang.nodes.StateValueCodec;
+import com.relang.proto.StepProtos.StepRequest;
+import com.relang.proto.StepProtos.StepState;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class StructuralEqualityTest {
+    private static void check(String source) throws IOException {
+        var program = StepProgram.load(StepProgram.compile(source));
+        var state = program.step(StepRequest.newBuilder().setStart("comparison").build()).getState();
+        assertEquals(StateValueCodec.toProto(true), state.getResult(), source);
+    }
+
+    @Test
+    void comparesNestedValuesWithoutJavaIdentityOrBoxedFloatRules() throws IOException {
+        check("""
+                type Box { xs: [Float] }
+                let nan = 0.0 / 0.0;
+                let b = Box([nan]);
+                let m: Map<String,Box> = { "b": b };
+                let pair = (b & m);
+                nan != nan and b != b and m != m and pair != pair and Box([-0.0]) == Box([0.0])
+                """);
+    }
+
+    @Test
+    void comparesOrderedListsAndUnorderedMapsWithExactKeys() throws IOException {
+        check("""
+                let a: Map<Int,[Int]> = { 9007199254740993: [1,2], 9007199254740992: [2,1] };
+                let b: Map<Int,[Int]> = { 9007199254740992: [2,1], 9007199254740993: [1,2] };
+                a == b and a != b.put(9007199254740993, [2,1]) and [1,2] != [2,1]
+                """);
+    }
+
+    @Test
+    void comparesActiveVariantsAndStoredAbsence() throws IOException {
+        check("""
+                type A : S { value: Int }
+                type B : S { value: Int }
+                sealed type S = A | B
+                let a: S = A(1);
+                let b: S = B(1);
+                let again: S = A(1);
+                let first: Map<String,Int?> = { "x": none };
+                let second: Map<String,Int?> = { "y": none };
+                let left: Int | Float = 42;
+                let right: Int | Float = 42.0;
+                a != b and a == again and first != second and first["x"] == none
+                    and (left & a) != (right & again)
+                """);
+    }
+
+    @Test
+    void comparesRestoredJsonAtArbitraryPrecisionAndDepth() throws IOException {
+        var bytes = StepProgram.compile("""
+                let a: Json = await dispatch("first", 1);
+                let b: Json = await dispatch("second", 2);
+                a == b and b == a
+                """);
+        var first = StepProgram.load(bytes).step(StepRequest.newBuilder().setStart("comparison").build());
+        var depth = 1024;
+        var prefix = "[".repeat(depth);
+        var suffix = "]".repeat(depth);
+        var left = prefix + "{\"a\":1e99999999999999999999,\"b\":[-0,1.0,1e0]}" + suffix;
+        var right = prefix + "{\"b\":[0,1,1],\"a\":10e99999999999999999998}" + suffix;
+        var one = new Completion(first.getCommands(0).getOperationId(), StateValueCodec.toProto(new ReLangJson(left)));
+        var next = StepProgram.load(bytes).step(StepProtocol.request(first.getState(), one, 10));
+        var state = StepState.parseFrom(next.getState().toByteArray());
+        for (var input : new String[]{right, right.replace("0,1,1", "0,1.00000000000000001,1"),
+                right.replace("0,1,1", "1,0,1"), right.replace("10e", "11e")}) {
+            var two = new Completion(next.getCommands(0).getOperationId(), StateValueCodec.toProto(new ReLangJson(input)));
+            var done = StepProgram.load(bytes).step(StepProtocol.request(state, two, 20));
+            assertEquals(StateValueCodec.toProto(input.equals(right)), done.getState().getResult());
+        }
+    }
+
+    @Test
+    void comparesProviderObjectsWithoutLosingDuplicateKeys() {
+        var a = new ReLangJson("{\"x\":1,\"x\":2,\"b\":null}");
+        var b = new ReLangJson("{\"b\":null,\"x\":1.0,\"x\":2e0}");
+        var c = new ReLangJson("{\"b\":null,\"x\":2}");
+        assertTrue(ValueEquality.equal(a, b, null));
+        assertFalse(ValueEquality.equal(a, c, null));
+        assertFalse(ValueEquality.equal(new ReLangJson("{}"), new ReLangJson("[]"), null));
+        var digits = "9".repeat(4096);
+        assertTrue(ValueEquality.equal(new ReLangJson(digits + "e-4000"), new ReLangJson(digits + "0e-4001"), null));
+        assertFalse(ValueEquality.equal(new ReLangJson(digits), new ReLangJson(digits + "0"), null));
+    }
+
+    @Test
+    void failureMetadataAndNestedCausesParticipate() {
+        var cause = ReLangFailure.create("ValueFailed", "one", null, 5, Map.of("operation", "unwrap"));
+        var other = ReLangFailure.create("ValueFailed", "one", null, 5, Map.of("operation", "unwrap"));
+        var first = failure(cause, 10);
+        assertTrue(ValueEquality.equal(first, failure(cause, 10), null));
+        assertFalse(ValueEquality.equal(first, failure(other, 10), null));
+        assertFalse(ValueEquality.equal(first, failure(cause, 11), null));
+    }
+
+    private static ReLangFailure failure(ReLangFailure cause, long at) {
+        return ReLangFailure.create("FunctionFailed", "one", "operation", at,
+                Map.of("functionName", "fetch", "childExecutionId", "child", "cause", cause));
+    }
+
+    @Test
+    void rejectsMalformedJsonDuringComparison() throws IOException {
+        for (String invalid : new String[]{"[1,]", "\uFEFF1"}) {
+            var code = "json(\"" + invalid + "\") == json(\"1\")";
+            var failure = assertThrows(StepException.class, () -> check(code));
+            var diagnostic = assertInstanceOf(ReLangTypeError.class, failure.getCause()).getDiagnostic();
+            assertEquals(DiagnosticCodes.RUNTIME_INVALID_OPERATION, diagnostic.code());
+            assertEquals("Cannot compare malformed JSON.", diagnostic.message());
+            assertEquals(new SourceRange(1, 0, 1, code.length()), diagnostic.primaryRange());
+        }
+    }
+
+    @Test
+    void comparesJsonByExactValue() throws IOException {
+        check("""
+                json("1.0") == json("1e0") and json("1") != json("1.00000000000000001")
+                """);
+    }
+}

@@ -1,3 +1,46 @@
 # 022 — Verification
 
-Not run. Record the date, implementation revision, environment, commands, results, skips and artifacts for the [plan](plan.md).
+## 2026-12-30 · Baseline
+
+On 626726f the installed JVM CLI returned true for both `42 == 42.0`
+and a pair of `Int | Float` variables holding 42 and 42.0. It rejected
+`true == 1 < 2`, `json("1") == json("1.0")`, equality on two maps and
+`[x] == [x]` with NaN x. The target remains 3195b86 with no specification drift.
+
+## 2026-12-30 · Integration on macOS arm64
+
+- Base 626726f, JDK 21, GraalVM 25 on PATH. The CLI reproduced the
+  failures in types/equality, durability/equality and diagnostics/comparison-mixed.
+  Adapted types/ordered-pairs to name the shared union before the statements.
+  The two groupings remain unequal and the match still selects the nested arm.
+- `./gradlew --continue :relang-core:test --tests '*.FloatPrimitiveTest' --tests '*.StructuralEqualityTest' --tests '*.EqualityTypeTest' --tests '*.ExecutionSemanticsTest' :relang-runner:installDist :relang-docs:test :relang-lsp:test :relang-intellij:test testVSCodeHost`
+  passed the editor hosts including both VS Code modes and 26 IntelliJ tests.
+  Four core cases failed. Two lacked parentheses around products, one compared
+  differently grouped products directly and one still expected a dynamic
+  comparison to reach runtime. Use typed bindings for unknown replies. Cover
+  rejection at compile time. Typed wrappers also preserve the original order
+  and short-circuit assertions in three runner cases.
+- `./gradlew --continue :relang-core:test --tests '*.FloatPrimitiveTest' --tests '*.StructuralEqualityTest' --tests '*.EqualityTypeTest' --tests '*.ExecutionSemanticsTest' :relang-runner:installDist :relang-docs:test :relang-lsp:test :relang-runner:test --tests '*.GoldenRecoveryTest.restoresStructural*' --tests '*.DurableContinuationTest'`
+  passed in 38s. XML reported 94 core, 22 runner, 133 documentation and 59
+  LSP tests without failures or skips. Nine selected JVM cases passed, including
+  imported aliases, ordered products, comparison diagnostics and recovery.
+- Runtime representations distinguish numeric variants and map key kinds.
+  As in 018, an empty list has no element tag. Equality reports RL2006 for
+  unions with indistinguishable alternatives. Repeated JSON names retain
+  occurrence order per name while distinct keys are unordered. Direct handle
+  identity remains in 031. No snapshot schema, compiled tag or ABI change.
+  Native qualification remains scheduled for 025.
+
+## 2026-12-30 · Fast gate and independent review
+
+- `./gradlew --continue verifyFast` passed in 7m25s, 13 tasks executed,
+  33 up to date. All 222 JVM cases, 13 adapter checks and 47 Python tests
+  passed. Unchanged digest over 1,017 inputs outside development and specs
+  `889d4f350c1e3c188389bb419de21598a85858458089b488786d27d415ca80f9`.
+- Review identified two missing CheckReference registrations for 025 and
+  an inaccurate insertion diagnostic when comparing malformed JSON. The CLI
+  also treated a leading BOM as valid. Both probes now emit RL3001 on the
+  comparison. `./gradlew --continue :relang-core:test --tests '*.StructuralEqualityTest' --tests '*.MapExecutionTest' :relang-runner:installDist`
+  passed in 3s, 19 tests without skips, on 1,017 inputs with digest
+  `c0cb23b9401c10a8fd6b4e3b50632bcf1f90207a771b88ff3e6cef3b86640312`.
+  Full verification follows hosted review.

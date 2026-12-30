@@ -284,28 +284,27 @@ public class FloatPrimitiveTest {
             assertEval("(7 / 2) as Float;", 3.0);
         }
 
-        @Test
-        @DisplayName("Int < Float: 1 < 2.0 -> true")
-        void testIntLtFloat() {
-            assertEval("1 < 2.0;", true);
+        @ParameterizedTest
+        @ValueSource(strings = {"==", "!=", "<", ">", "<=", ">="})
+        void rejectsMixedComparisonsInBothOrders(String op) {
+            for (var pair : new String[]{"42 %s 42.0", "42.0 %s 42"}) {
+                var source = Source.create("relang", pair.formatted(op) + ";");
+                var error = assertThrows(PolyglotException.class, () -> context.parse(source));
+                assertTrue(error.getMessage().contains("RL2006"), error::getMessage);
+            }
         }
 
         @Test
-        @DisplayName("Float > Int: 2.0 > 1 -> true")
-        void testFloatGtInt() {
-            assertEval("2.0 > 1;", true);
+        void explicitCastsChooseWhichPrecisionToCompare() {
+            assertEval("(42 as Float) == 42.0;", true);
+            assertEval("(9007199254740993 as Float) > 9007199254740992.0;", false);
+            assertEval("9007199254740993 > (9007199254740992.0 as Int);", true);
+            assertEval("true == 1 < 2;", true);
         }
 
         @Test
-        @DisplayName("Int == Float: 1 == 1.0 -> true")
-        void testIntEqFloat() {
-            assertEval("1 == 1.0;", true);
-        }
-
-        @Test
-        @DisplayName("Int != Float: 1 != 2.0 -> true")
-        void testIntNeFloat() {
-            assertEval("1 != 2.0;", true);
+        void activeNumericAlternativesAreDistinct() {
+            assertEval("let i: Int | Float = 42; let f: Float | Int = 42.0; i != f and f != i;", true);
         }
 
         @Test

@@ -99,7 +99,7 @@ class FunctionContractTest {
         var caller = " 1 } fn g(): Int = f()";
         for (var method : List.of("any", "all", "find")) {
             var skipped = seed + "fn f() { [(if true { return 1 } else { 0 })]." + method;
-            assertDoesNotThrow(() -> check(skipped + " { seed()! == it };" + caller));
+            assertDoesNotThrow(() -> check(skipped + " { seed()! == 1 };" + caller));
             assertEquals("RL2002", rejection(skipped + " { missing };" + caller).getFirst().code());
             assertEquals("RL2001", rejection(seed + "fn f() { [1]." + method + " { seed()! == it };" + caller)
                     .getFirst().code());
@@ -243,8 +243,9 @@ class FunctionContractTest {
     @Test
     void numericAlternativesRequireOneKnownTypeForBinaryArithmetic() {
         var declarations = "fn n(b: Bool) = if b { 1 } else { 1.0 }\n";
-        assertDoesNotThrow(() -> check(declarations + "n(false) < 2; n(false) == 1; -n(true)"));
-        for (var expr : List.of("n(true) + 2.0", "n(true) + 1", "2 * n(false)", "n(true) / n(false)")) {
+        assertDoesNotThrow(() -> check(declarations + "n(false) == n(true); -n(true)"));
+        for (var expr : List.of("n(false) < 2", "n(false) == 1",
+                "n(true) + 2.0", "n(true) + 1", "2 * n(false)", "n(true) / n(false)")) {
             assertEquals("RL2006", rejection(declarations + expr).getFirst().code(), expr);
         }
         assertEquals("RL2001", rejection(declarations + "fn f(): Int = -n(false)").getFirst().code());

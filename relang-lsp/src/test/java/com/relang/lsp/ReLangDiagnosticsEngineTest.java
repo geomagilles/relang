@@ -51,6 +51,33 @@ class ReLangDiagnosticsEngineTest {
     }
 
     @Test
+    void distinguishesComparableAndHandleBearingProducts() {
+        var uri = "file:///example.re";
+        var maps = """
+                type Counts = Map<String, Int>
+                let left: Counts = { "a": 1, "b": 2 }
+                let right: Counts = { "b": 2, "a": 1 }
+                let direct = left == right
+                let nested = ([left] & 1) == ([right] & 1)
+                direct and nested
+                """;
+        var result = ReLangDiagnosticsEngine.analyze(uri, maps);
+        assertTrue(result.isEmpty(), result.toString());
+        var invalid = """
+                let task = timer(1ms)
+                let pair = ([task] & 1)
+                pair == pair
+                """;
+        var issues = ReLangDiagnosticsEngine.analyze(uri, invalid);
+        assertEquals(1, issues.size(), issues.toString());
+        var issue = issues.getFirst();
+        assertEquals("RL2006", issue.code().value());
+        assertEquals(3, issue.primaryRange().startLine());
+        assertEquals(0, issue.primaryRange().startColumn());
+        assertEquals("pair == pair".length(), issue.primaryRange().endColumn());
+    }
+
+    @Test
     void optionalAccessDoesNotCompleteUnrelatedVariantConstructors(@TempDir Path root) {
         var family = "sealed type Choice = Yes | No type Yes : Choice {} type No : Choice {} ";
         var body = "fn read(value: Yes?) = value?.";

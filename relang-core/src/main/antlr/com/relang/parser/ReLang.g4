@@ -230,7 +230,8 @@ expr
             notifyErrorListeners(UNGROUPED_CAST);}              # ExprCast
     | left=expr op=('*'|'/'|'%'|'*?'|'/?'|'%?') right=expr      # ExprBinary
     | left=expr {binarySign()}? op=('+'|'-'|'+?'|'-?') right=expr # ExprBinary
-    | left=expr op=('<'|'<='|'>'|'>='|'=='|'!=') right=expr     # ExprBinary
+    | left=expr op=('<'|'<='|'>'|'>=') right=expr               # ExprBinary
+    | left=expr op=('=='|'!=') right=expr                        # ExprBinary
     | expr 'is' negated='not'? typeRefAtom                       # ExprIs
     | left=expr 'and' right=expr                                 # ExprAnd
     | left=expr 'or' right=expr                                  # ExprOr

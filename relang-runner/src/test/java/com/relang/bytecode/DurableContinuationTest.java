@@ -20,6 +20,25 @@ class DurableContinuationTest {
     @TempDir Path dir;
 
     @Test
+    void restoresEqualityOperandsInOrder() throws Exception {
+        check("""
+                fn left(): Map<Int,Int> {
+                    effect(1);
+                    let m: Map<Int,Int> = { 9007199254740993: 42, 9007199254740992: 40 };
+                    m
+                }
+                fn right(): Map<Int,Int> {
+                    let answer: Int = await request("quote", effect(2), 1, 1h);
+                    let m: Map<Int,Int> = { 9007199254740992: 40, 9007199254740993: answer };
+                    m
+                }
+                let exact = json("1.00000000000000001");
+                let equal = left() == right();
+                if equal and exact != json("1") and json("1e0") == json("1.0") { effect(42) } else { 0 }
+                """, List.of(42L), List.of(2), 42, List.of(1, 2, 42));
+    }
+
+    @Test
     void restoresMapEntriesAndComputedKeysInOrder() throws Exception {
         check("""
                 fn read(n: Int): Int = await request("quote", effect(n), 1, 1h)
@@ -145,8 +164,9 @@ class DurableContinuationTest {
     @Test
     void skipsPreviousConditionsAndRestoresTheLoopBackEdge() throws Exception {
         check("""
+                fn checked(n: Int): Int = n
                 var i = 0;
-                while (effect(i) < await request("quote", 1, 1, 1h)) {
+                while (effect(i) < checked(await request("quote", 1, 1, 1h))) {
                     if (effect(i + 10) == 10) {
                         i = i + await request("quote", 1, 1, 1h);
                     } else {
@@ -194,6 +214,7 @@ class DurableContinuationTest {
     void restoresNamedArgumentsDefaultsRecordsAndOrderedConditions() throws Exception {
         check("""
                 type Box { a: Int, b: Int }
+                fn checked(n: Int): Int = n
                 fn make(x: Int, delta: Int = effect(2) + await request("quote", 1, 1, 1h), extra: Int = effect(99)): Int {
                     return x + delta + extra;
                 }
@@ -201,7 +222,7 @@ class DurableContinuationTest {
                 let box = Box(a: effect(value), b: effect(4) + await request("quote", 1, 1, 1h));
                 let subject = effect(box.a);
                 match {
-                    subject == effect(7) + (await request("quote", 1, 1, 1h)) -> effect(box.a + box.b),
+                    subject == effect(7) + checked(await request("quote", 1, 1, 1h)) -> effect(box.a + box.b),
                     effect(98) == subject -> 0,
                     _ -> effect(99)
                 };
@@ -237,10 +258,11 @@ class DurableContinuationTest {
     @Test
     void skipsShortCircuitedEffectsAndRestoresInterpolationAndProductOperands() throws Exception {
         check("""
-                let skip = true or (effect(99) == await request("quote", 1, 1, 1h));
+                fn checked(n: Int): Int = n
+                let skip = true or (effect(99) == checked(await request("quote", 1, 1, 1h)));
                 let action = "quote";
                 let message = "a=${effect(1)},b=${await request(action, 1, 1, 1h)},c=${effect(2) + await request(action, 1, 1, 1h)}";
-                let product = (effect(3) & await request("quote", 1, 1, 1h));
+                let product = (effect(3) & checked(await request("quote", 1, 1, 1h)));
                 match {
                     message == "a=1,b=7,c=10" and product == (3 & 9) -> effect(42),
                     _ -> effect(99)

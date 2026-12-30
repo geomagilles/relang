@@ -40,12 +40,7 @@ public final class ReLangJson implements TruffleObject, Serializable {
     /** Preserve imported spelling, but require one complete value before embedding it. */
     private String fragment(SourceSection location) {
         if (!validated) {
-            // Gson consumes an initial BOM as a document prefix. Inside an object it is invalid.
-            if (jsonText.startsWith("\uFEFF")) throw invalidFragment(location);
-            try (var reader = JsonNumbers.reader(jsonText)) {
-                // Restored values can exceed Gson's default depth. Iterative skipping needs
-                // at most one stack entry per opening delimiter, plus the document itself.
-                reader.setNestingLimit(1 + jsonText.length() / 2);
+            try (var reader = JsonNumbers.valueReader(jsonText)) {
                 reader.skipValue();
                 if (reader.peek() != JsonToken.END_DOCUMENT) throw invalidFragment(location);
             } catch (IOException | IllegalStateException | IllegalArgumentException invalid) {
