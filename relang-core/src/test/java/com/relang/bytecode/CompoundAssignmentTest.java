@@ -5,9 +5,12 @@ import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.GuestPanic;
 import com.relang.nodes.ResumableState;
 import com.relang.parser.ReLangTypeChecker;
+import com.relang.proto.StepProtos.StepRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+
+import java.io.IOException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -59,6 +62,21 @@ class CompoundAssignmentTest {
         assertEquals("INTEGER_ZERO_DIVISOR", panic.getCode());
         assertEquals(source.indexOf(token), panic.getStartUtf16());
         assertEquals(source.indexOf(token) + token.length(), panic.getEndUtf16());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"7, /=, INTEGER_ZERO_DIVISOR", "7, %=, INTEGER_ZERO_DIVISOR", "7ms, /=, TIME_ZERO_DIVISOR"})
+    void compiledStepRequiresTheWholePanicToken(String initial, String op, String code) throws IOException {
+        var source = "let label = \"🌍\"; var n = " + initial + "; n " + op + " 0";
+        var module = StepProgram.compile(source);
+        var saved = StepProgram.load(module).step(StepRequest.newBuilder().setStart("run").build()).getState();
+        var panic = saved.getPanic();
+        assertEquals(code, panic.getCode());
+        assertEquals(op, source.substring(panic.getStartUtf16(), panic.getEndUtf16()));
+        var reopened = StepProgram.load(module);
+        reopened.validate(saved.toByteArray());
+        var truncated = saved.toBuilder().setPanic(panic.toBuilder().setEndUtf16(panic.getEndUtf16() - 1));
+        assertThrows(StepException.class, () -> reopened.validate(truncated.build()));
     }
 
     @Test

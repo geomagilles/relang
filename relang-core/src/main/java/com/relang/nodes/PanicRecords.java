@@ -88,8 +88,11 @@ public final class PanicRecords {
         }
         var token = source.substring(record.getStartUtf16(), record.getEndUtf16());
         boolean valid = switch (record.getCode()) {
-            case "INTEGER_ZERO_DIVISOR" -> token.equals("/") || token.equals("%");
-            case "TIME_ZERO_DIVISOR" -> token.equals("/");
+            case "INTEGER_ZERO_DIVISOR", "TIME_ZERO_DIVISOR" ->
+                    (token.equals("/") || token.equals("/=")
+                            || record.getCode().equals("INTEGER_ZERO_DIVISOR") && (token.equals("%") || token.equals("%=")))
+                    && ModuleLinker.strictOperatorAt(sources, record.getModule(),
+                            source.codePointCount(0, record.getStartUtf16()), token);
             case "ABSENT_OPTIONAL", "LIST_BOUNDS", "INVALID_NUMERIC_CAST", "INVALID_RECORD_CAST" -> token.equals(switch (record.getCode()) {
                 case "ABSENT_OPTIONAL" -> "!";
                 case "LIST_BOUNDS" -> "[";

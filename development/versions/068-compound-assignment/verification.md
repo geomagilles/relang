@@ -31,3 +31,23 @@ No drift under specs from `c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14`.
   The compiler and DurableRoot already handle these operations, including UpdateLocal.
   No persisted invariant changed. Native and release suites are outside this request.
   Hosted review and full verification including packaged editors and Writerside remain pending.
+
+## 2026-12-30 — Integrating 026 and validating saved panics
+
+- On reviewed `5210ad4` the full cloud verification block passed 94 tasks,
+  235 conformance cases, both hosts and 181 Writerside inspections. Log in
+  `/workspace/relang-verification.hqPYr3yW/full.log`. Superseded by the merge of
+  026 into main during verification. The combined candidate requires another full run.
+- Integrated `c15de907249e8f437c0aec07697ef65b74e5bffd` in `e4d611c` without
+  specification drift. Preserved 026 failure handling and sequenced both editor
+  checks. `./gradlew --continue :relang-core:test --tests '*CompoundAssignment*' --tests '*StatementBoundary*' --tests '*IntegerAccountingTest' :relang-runner:test --tests '*CompoundAssignmentRecoveryTest' --tests '*DurableContinuationTest.compoundUpdateKeepsTheOriginalOperandAndRunsEachEffectOnce' :relang-lsp:test --tests '*ReLangLspSessionTest'` passed.
+- Independent re-review found that reopening a valid compound zero-divisor
+  panic rejected its full operator span. Reproduced three compiled step
+  failures and two worker failures on `e4d611c` with the tests in this commit.
+  Validate the actual strict binary or compound token as required by
+  [RFC 010](../../decisions/010-panic-record.md). This preserves the existing
+  panic identity, code, fields and source-span contract. A truncated operator
+  remains invalid.
+- `./gradlew --continue :relang-core:test --tests '*CompoundAssignment*' --tests '*GuestPanicTest' --tests '*StepProgramTest' :relang-runner:test --tests '*WorkerPanicTest' --tests '*CompoundAssignmentRecoveryTest'`
+  passed 146 core and 35 runner tests with the fix, no skips. Both JSON and
+  Protobuf workers reopened the panic. Independent re-review cleared the fix.
