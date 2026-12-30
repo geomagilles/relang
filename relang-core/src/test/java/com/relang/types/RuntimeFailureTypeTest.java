@@ -81,6 +81,23 @@ class RuntimeFailureTypeTest {
     }
 
     @Test
+    void opaqueReplyCanPropagateFailuresOutsideTheKnownVariants() {
+        var source = """
+                fn g(x: Int | ActionFailed, c: Bool) {
+                    let r = await request("a", 1, 1, 5ms)
+                    let y = if c { x } else { r }
+                    y!
+                    1
+                }
+                """;
+        var arms = "match g(1, false) { n: Int -> 1, e: ActionFailed -> 2";
+        rejects(source + arms + " }", "match", "RL2028");
+        check(source + arms + ", is Failure -> 3 }");
+        var checked = ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", source, "opaque.re").build());
+        assertEquals("Failure | Int", checked.functions().get("g").returnType().displayName());
+    }
+
+    @Test
     void unwrappingAPlainOptionalCanPanicButCannotReturnFailure() {
         rejects("none!", "none!", "RL2006");
         rejects("let missing: None = none; missing!", "missing!", "RL2006");

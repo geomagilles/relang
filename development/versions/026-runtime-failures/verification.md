@@ -105,3 +105,17 @@ independently of 068. On the integrated sources, JDK 21 Gradle passed
 FunctionContractTest and RuntimeFailureTypeTest (40 tests) and the entire
 :relang-lsp:test suite (59 tests) in 41s without skips. Independent review
 confirmed both editor checks remained active.
+
+## 2026-12-30 · Opaque replies after 93041dc
+
+The second review found that a known variant beside an opaque reply
+narrowed inferred returns too far. Reproduced RL3001 on a timeout in both
+the direct return and match forms. The incomplete two-arm match also
+passed incorrectly. Include Failure during inference whenever the reply
+is opaque. Fully known alternatives retain their concrete types.
+
+JDK 21 Gradle :relang-core:test with RuntimeFailureTypeTest,
+CompositeFailureTest, FunctionContractTest and TypeAnnotationTest passed
+83 tests without skips in 33s. Checked RL2028 and the identical timeout
+object after in-memory, JSON and Protobuf resume. Independent language and
+recovery reviews cleared this delta. Full verification remains pending.

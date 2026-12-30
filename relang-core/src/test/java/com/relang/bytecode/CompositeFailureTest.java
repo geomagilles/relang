@@ -20,6 +20,36 @@ class CompositeFailureTest {
     }
 
     @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void opaqueAlternativePropagatesTheActualTimeout(boolean inspect) throws Exception {
+        var source = """
+                fn g(x: Int | ActionFailed, c: Bool) {
+                    let r = await request("a", 1, 1, 5ms);
+                    let y = if c { x } else { r };
+                    y!;
+                    1
+                }
+                """ + (inspect
+                ? "match g(1, false) { n: Int -> \"ok\", e: ActionFailed -> \"failed\", _ -> \"other\" }"
+                : "g(1, false)");
+        var table = new AwaitableTable();
+        table.beginManaged("run", 0);
+        var run = program(source, table);
+        var state = run.capture(run.start(), new ResumableState());
+        for (var copy : List.of(state, ResumableState.fromJson(state.toJson()),
+                ResumableState.fromProtoBytes(state.toProtoBytes()))) {
+            var restored = copy.getAwaitableTable();
+            restored.beginManaged("run", 5);
+            assertTrue(restored.fireDue());
+            var timeout = assertInstanceOf(ReLangFailure.class, restored.get(copy.getAwaitedHandleId()).getResult());
+            assertEquals("ActionTimedOut", timeout.getMessage());
+            var result = program(source, restored).resume(copy);
+            if (inspect) assertEquals("other", result);
+            else assertSame(timeout, result);
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"r and x", "x and r"})
     void fencedTimeoutDecidesARepeatedJoinInEitherOrder(String operands) throws Exception {
         var source = """

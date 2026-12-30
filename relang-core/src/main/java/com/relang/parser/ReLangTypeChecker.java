@@ -2726,7 +2726,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var failures = alternatives.stream().filter(ReLangTypeChecker::isFailure).toList();
         var fallible = !failures.isEmpty();
         alternatives.removeAll(failures);
-        // An opaque reply can still propagate any failure during return inference.
+        var opaque = alternatives.contains(ReLangType.UnknownType.INSTANCE);
         var failure = fallible ? ReLangType.union(failures) : ReLangType.FailureType.INSTANCE;
         // Failure propagation preserves a successful absent result. Ordinary optional unwrap does not.
         if (fallible) propagatesFailure.add(ctx);
@@ -2734,15 +2734,17 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (!fallible) alternatives.remove(ReLangType.NoneType.INSTANCE);
         if (!nonCompleting.contains(ctx.expr()) && !invalid.contains(ctx.expr())) {
             if (!fallible && alternatives.isEmpty()) addError(ctx, TypeDiagnostics.unwrapNone());
-            if (checkingFieldDefault && (fallible || alternatives.contains(ReLangType.UnknownType.INSTANCE))) {
+            if (checkingFieldDefault && (fallible || opaque)) {
                 addError(ctx, TypeDiagnostics.fieldDefaultExit("!"));
             } else if (fallible && currentFunctionReturnType != null
                     && !fitsSlot(failure, currentFunctionReturnType)) {
                 addError(ctx, TypeDiagnostics.returnTypeMismatch(currentFunctionReturnType, failure));
             }
-            if (!inferring.isEmpty() && (fallible || alternatives.contains(ReLangType.UnknownType.INSTANCE))) {
+            if (!inferring.isEmpty() && (fallible || opaque)) {
+                // An opaque reply can propagate any failure, even alongside known variants.
+                var exit = opaque ? ReLangType.FailureType.INSTANCE : failure;
                 inferredReturnFromStatements = inferredReturnFromStatements == null
-                        ? failure : unifyTypes(inferredReturnFromStatements, failure);
+                        ? exit : unifyTypes(inferredReturnFromStatements, exit);
             }
         }
         if (alternatives.isEmpty()) {
