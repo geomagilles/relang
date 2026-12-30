@@ -29,8 +29,9 @@ and resumed PRs. Fix confirmed in-scope issues without waiting for another promp
    Collect nonblocking findings from the current review into one batch and one push.
    Add a regression for each confirmed defect. Run focused tests and repeat affected
    independent reviews on the combined change. Refresh evidence and PR details.
-   Use `$commit` and the [protected push procedure](../SKILL.md#publish-for-review) for each batch. Confirm
-   the new head before closing its threads. If a fix invalidates a previous pass, keep
+   Apply [verification reuse](../../verify/SKILL.md#coordinate-delivery-checks).
+   Use the [protected push procedure](../SKILL.md#protected-push) for each batch.
+   Confirm the new head before closing its threads. If a fix invalidates a previous pass, keep
    completion open until verification succeeds again.
 4. **Resolve individually.** Re-read the head and each thread immediately before
    resolving it by thread ID. If either changed, reassess first. Resolve only when

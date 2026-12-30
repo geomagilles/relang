@@ -35,6 +35,7 @@ exist and fill coverage gaps with available checks. Leave implementation unchang
 - **Full**. Run `./gradlew --continue verifyAll` with JDK 21, Docker and a display. Include JVM restart and step API scenarios, JVM compiler validation, both editor host and packaging tests, and a real Writerside build.
 - **Native**. Use [`$native`](../native/SKILL.md) and `./gradlew --continue verifyNative` for native compilation and execution checks.
 - **Release**. Run `./gradlew --continue verifyRelease` on the release candidate with JDK 21 and the matching GraalVM toolchain. Follow [`$release`](../release/SKILL.md) for release evidence.
+- **Documentation**. Use `./gradlew --continue verifyDocs` for examples and Writerside. For the site alone use `:relang-docs:buildDocs` and inspect the rendered output.
 - **Tooling**, **durability** or another component. Use the matching skill and actual module tasks. Keep the requested scope.
 
 ## Coordinate delivery checks
@@ -44,9 +45,13 @@ During `$deliver`, follow the [candidate rules](../deliver/SKILL.md#verify-the-f
 | Stage | Checks |
 | --- | --- |
 | Implementation or review fix | Reproduce the case and run affected regressions. |
-| Integrated changes | Run fast verification and the [local audits](../../../CONTRIBUTING.md#github-actions) before pushing. |
+| Initial integrated implementation | Run fast verification. |
+| Review batch | Rerun affected checks. Refresh fast verification when its inputs change or equivalence is uncertain. |
+| Documentation or evidence only | Check changed links and examples as applicable. Preserve matching suite results. A changed Writerside input invalidates full verification. |
 | Reviewed candidate for each PR | Run full verification once, including a real Writerside build. |
-| Explicit range | Defer all native execution, including probes, until the last PR clears review and all other required checks. Include deferred cases from earlier IDs. |
+| Native scope | Apply [delivery timing](../deliver/SKILL.md#native-qualification) before any probe or suite. |
+
+Every push still requires [protected push checks](../deliver/SKILL.md#protected-push).
 
 Keep explicit verification requests within their requested scope.
 A later change to standard suite inputs requires a new full pass on the revised candidate.

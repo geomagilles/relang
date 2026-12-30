@@ -1,13 +1,23 @@
 ---
 name: docs
-description: Synchronize ReLang user documentation and runnable examples with implemented behavior. Reorganize Markdown developer guides only on explicit request.
+description: Synchronize ReLang user documentation and runnable examples with implemented behavior. Validate Markdown guides read-only or reorganize them on explicit request.
 ---
 
 # Update ReLang documentation
 
-Use feature synchronization for language changes and corrections. For an explicit
-request to restructure developer guides, follow the [reorganization procedure](references/reorganization.md).
 Keep `specs/` read-only and follow [repository protections](../../../AGENTS.md#specification-protection).
+
+- For language changes and corrections, use [feature synchronization](#feature-synchronization).
+- For `$docs validate a guide`, use [read-only validation](#validate-a-guide).
+- Only for explicit restructuring, follow the [reorganization procedure](references/reorganization.md).
+
+## Validate a guide
+
+Set `guide_dir` to the requested Markdown directory. From the repository root run
+`python3 -B .claude/skills/docs/scripts/check_guide.py "$guide_dir"`.
+The [checker](scripts/check_guide.py) requires a README and enforces 100 lines
+per README and 200 per other Markdown file. Check links and anchors separately.
+Report results and locations in chat. Leave files unchanged.
 
 ## Feature synchronization
 
@@ -25,9 +35,9 @@ behavior, relevant tests and `development/LANGUAGE.md`. Read
 3. Keep complete examples in the executable corpus or run extracted snippets with
    their stated setup. Compare values, output and diagnostic ranges with the text.
    Check links and anchors after edits.
-4. Build with Writerside. During feature work, use the real build in that
-   increment's full verification. Report it as pending until the build succeeds.
-   A placeholder task cannot establish success.
+4. For feature work, consume the Writerside result from `$verify full`.
+   Keep it pending until the real build passes. For standalone synchronization,
+   request the scoped Writerside check from `$verify`. Reject placeholder tasks.
 
 Return changed pages, example commands and outcomes, link and build results,
 and remaining gaps. Explain any inapplicable updates. If review changes behavior,

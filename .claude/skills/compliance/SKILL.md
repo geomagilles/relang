@@ -20,10 +20,12 @@ Return findings in chat. The calling workflow owns record updates.
    `specs/v0.1/conformance/conformance-matrix-v0.1.csv`. Preserve governance statuses
    under `02-conformance-matrix.md`. A historical done or waived entry cannot
    establish a current component pass.
-3. Match each result to a case, consumer, revision and command or report. If
-   execution is permitted, use scoped `$verify` checks for missing evidence only.
-   Respect the caller's verification timing and return results without writing records.
-   For example, a JVM pass leaves deferred native execution UNVERIFIED.
+3. Match each result to a case, consumer, revision and command or report.
+   During implementation or delivery, evaluate supplied evidence only. Return
+   gaps and the smallest closing checks to the caller without launching builds.
+   For standalone audits, use scoped `$verify` only when execution is permitted
+   and evidence is missing. Keep all records unchanged. A JVM pass leaves
+   deferred native execution UNVERIFIED.
 
 ## Evidence statuses
 

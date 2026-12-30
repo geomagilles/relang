@@ -161,21 +161,7 @@ After adding/moving docs:
 
 ### Step 5 — Validate
 
-Set `guide_dir` to the requested directory. Check links and run this check for Markdown guides.
-
-```bash
-python3 - "$guide_dir" <<'PYTHON'
-from pathlib import Path
-import sys
-root = Path(sys.argv[1])
-if not sys.argv[1] or not (root / "README.md").is_file():
-    raise SystemExit("Missing guide directory or README.md")
-oversized = [str(p) for p in root.rglob("*.md")
-             if len(p.read_text(encoding="utf-8").splitlines()) > (100 if p.name == "README.md" else 200)]
-if oversized:
-    raise SystemExit("\n".join(oversized))
-PYTHON
-```
+Run [read-only validation](../SKILL.md#validate-a-guide) on the updated directory.
 
 ## Line Count Limits
 

@@ -45,6 +45,11 @@ coverage. Identify shared file owners and decisions needing early review. Includ
 documentation and full verification for each increment. List native cases separately
 for on-demand, range-end and release checks.
 
-Return the first case and command ready for `$feature`, or the decision needed to
-proceed. If the scope cannot deliver a usable increment, propose a coherent split
-with dependencies.
+## Implementation readiness
+
+Before handing off, confirm scope and exclusions, dependencies, affected consumers,
+persistence and compatibility impact, and the disposition of blocking decisions.
+Require a first executable case with an expected result, nearby code or test and
+a focused command. Return the case and command, or identify the missing decision
+or evidence. Keep affected work blocked until resolved. If the scope cannot
+deliver a usable increment, propose a coherent split with dependencies.
