@@ -2,6 +2,9 @@
 name: docs
 description: Synchronize ReLang documentation and executable examples with implemented features, or reorganize developer guides.
 ---
+> For published ReLang examples, follow the [mandatory file and execution checks](references/relang-examples.md).
+> Extract snippets only to check a display against its tested source or to validate existing prose
+> during a read-only audit. Every published program needs its own independent source file.
 
 # Docs Command
 
