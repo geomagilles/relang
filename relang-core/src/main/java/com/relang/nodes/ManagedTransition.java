@@ -38,7 +38,7 @@ public final class ManagedTransition {
     public static Result<ResumableStateProto> apply(Source source, String bindings, ResumableStateProto before,
                                                    Envelope input) {
         try {
-            return evaluate(source, bindings, before, input, contextBuilder()).result();
+            return evaluate(new ManagedPayloads(source), bindings, before, input, contextBuilder()).result();
         } catch (IllegalArgumentException | IllegalStateException | StateCodeMismatchException | PolyglotException error) {
             return new Rejected<>(error.getMessage());
         }
@@ -51,20 +51,20 @@ public final class ManagedTransition {
     // Preserve the original language diagnostic for the embedding API, separately from the semantic result.
     record Decision(Result<ResumableStateProto> result, PolyglotException error, boolean advanced) {}
 
-    static Decision evaluate(Source source, String bindings, ResumableStateProto before, Envelope input,
+    static Decision evaluate(ManagedPayloads payloads, String bindings, ResumableStateProto before, Envelope input,
                              Context.Builder builder) {
         var profile = before == null ? IntegerLimits.current() : before.getHeader().getIntegerProfile();
-        return IntegerLimits.evaluate(profile, prepare(source, bindings, before, input, builder));
+        return IntegerLimits.evaluate(profile, prepare(payloads, bindings, before, input, builder));
     }
 
     /** Validate on a private graph. The host can durably admit the input before invoking guest code. */
-    static Supplier<Decision> prepare(Source source, String bindings, ResumableStateProto before, Envelope input,
+    static Supplier<Decision> prepare(ManagedPayloads payloads, String bindings, ResumableStateProto before, Envelope input,
                                       Context.Builder builder) {
-        return prepare(source, bindings, before, input, builder, false);
+        return prepare(payloads, bindings, before, input, builder, false);
     }
 
     /** Evidence can settle a handle while a different guest input owns the next evaluation. */
-    static Supplier<Decision> prepare(Source source, String bindings, ResumableStateProto before, Envelope input,
+    static Supplier<Decision> prepare(ManagedPayloads payloads, String bindings, ResumableStateProto before, Envelope input,
                                       Context.Builder builder, boolean deferGuest) {
         if (bindings.isBlank()) throw new IllegalArgumentException("Binding version required");
         var event = input.event();
@@ -74,7 +74,7 @@ public final class ManagedTransition {
             var table = new AwaitableTable();
             table.beginManaged(input.executionId(), input.timestamp(), 0);
             return () -> TransitionEngine.advance(table, null, false, false, Trigger.START,
-                    () -> execute(source, bindings, null, input, null, table, builder),
+                    () -> execute(payloads, bindings, null, input, null, table, builder),
                     () -> { throw new IllegalStateException("Start cannot be parked"); });
         }
         ResumableState state;
@@ -83,8 +83,7 @@ public final class ManagedTransition {
         } catch (NullPointerException malformed) {
             throw new IllegalArgumentException("Invalid managed state", malformed);
         }
-        state.verify(source.getCharacters().toString(), bindings);
-        var payloads = new ManagedPayloads(source);
+        state.verify(payloads.source().getCharacters().toString(), bindings);
         payloads.validate(state);
         if (!before.equals(state.toProto())) throw new IllegalArgumentException("Unsupported managed state");
         if (!input.executionId().equals(state.header().getExecutionId())) {
@@ -179,7 +178,7 @@ public final class ManagedTransition {
         };
         if (trigger == null) return () -> unchanged(before);
         return () -> TransitionEngine.advance(table, state.getAwaitedHandleId(), state.closed(), state.hostBlocked() || deferGuest, trigger,
-                () -> execute(source, bindings, before, input, state, table, builder),
+                () -> execute(payloads, bindings, before, input, state, table, builder),
                 () -> {
                     if (trigger == Trigger.RESUME) return unchanged(before);
                     state.advanceRevision(event instanceof Cancel);
@@ -205,8 +204,9 @@ public final class ManagedTransition {
         }
     }
 
-    private static Decision execute(Source source, String bindings, ResumableStateProto before, Envelope input,
+    private static Decision execute(ManagedPayloads payloads, String bindings, ResumableStateProto before, Envelope input,
                                     ResumableState state, AwaitableTable table, Context.Builder builder) {
+        var source = payloads.source();
         var verified = input.event() instanceof Confirmed || input.event() instanceof Invalidated
                 || input.event() instanceof Withdrawn;
         // Only the input's resolution graph may survive a panic. The guest mutates
@@ -232,7 +232,7 @@ public final class ManagedTransition {
                 }
             }
             next.validate();
-            new ManagedPayloads(source).validate(next);
+            payloads.validate(next);
             return new Decision(ManagedProtocol.project(before, input, next.toProto()), null, true);
         } catch (PolyglotException error) {
             if (session.breach() != null) throw session.breach();

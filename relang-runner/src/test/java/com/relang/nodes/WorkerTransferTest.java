@@ -5,6 +5,7 @@ import com.relang.execution.ExecutionProtocol.*;
 import com.relang.module.EntryContract;
 import com.relang.parser.ReLangType;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
+import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -15,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -61,6 +63,66 @@ class WorkerTransferTest {
         assertEquals(intent.revision(), host.load().revision());
         var valid = ReLangFailure.create("ValueFailed", "e", null, 0, Map.of("operation", "unwrap"));
         assertEquals(valid, host.confirm(id, attempt, valid, "receipt").state().terminalResult());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void invalidDynamicRequestKeepsConfirmedReceiptAndOriginalContinuation(String format) throws Exception {
+        var code = """
+                var d = await request("read", 1, 1, 1h);
+                d = timer(1h);
+                request("send", d, 1, 1h);
+                5
+                """;
+        var host = worker(code, format);
+        var first = host.run(null);
+        var id = first.state().getAwaitedHandleId();
+        var intent = host.beginPoll(first, id);
+        var attempt = intent.state().getAwaitableTable().get(id).operation().attempts().getFirst().id();
+        var failure = assertThrows(PolyglotException.class, () -> host.confirm(id, attempt, 7L, "receipt"));
+        assertTrue(failure.isGuestException());
+        assertTrue(failure.getMessage().contains("RL3001"), failure::getMessage);
+        assertEquals(3, failure.getSourceLocation().getStartLine());
+
+        var restarted = worker(code, format);
+        var saved = restarted.load();
+        assertEquals(intent.revision().version() + 1, saved.revision().version());
+        assertEquals(intent.state().toProto().getFramesList(), saved.state().toProto().getFramesList());
+        var table = saved.state().getAwaitableTable();
+        assertFalse(table.blocked());
+        assertEquals(1, table.getAll().size());
+        assertEquals(7L, table.get(id).getResult());
+        var confirmed = table.get(id).operation().attempts().getFirst();
+        assertEquals(Operation.Outcome.CONFIRMED, confirmed.outcome());
+        assertEquals("receipt", confirmed.evidence());
+        assertEquals(1, new CheckpointStore(dir.resolve("state"), format).commands().size());
+        assertEquals(saved.revision(), restarted.confirm(id, attempt, 7L, "receipt").revision());
+        assertEquals("CANCELED", restarted.cancel().state().header().getLifecycle());
+    }
+
+    @Test
+    void collectsDeclarationsOnceAcrossAdmissionExecutionAndLoads() throws Exception {
+        var source = Source.create("relang", TYPES + """
+                let data = await request("read", 1, 1, 1h);
+                await timer(0ms);
+                data;
+                """);
+        var collections = new AtomicInteger();
+        var payloads = new ManagedPayloads(source, () -> {
+            collections.incrementAndGet();
+            return ManagedPayloads.collect(source);
+        });
+        var host = new DurableWorker(new CheckpointStore(dir.resolve("state"), "protobuf"), payloads,
+                "provider-v1", () -> 1000, ignored -> {});
+        var id = host.run(null).state().getAwaitedHandleId();
+        assertEquals(0, collections.get());
+        var reply = batch(1L, 2.0);
+        host.dispatch(id, req -> reply);
+        assertEquals(1, collections.get());
+        var waiting = host.load();
+        assertEquals(waiting.revision(), host.load().revision());
+        assertEquals(reply, host.run(waiting).state().terminalResult());
+        assertEquals(reply, host.load().state().terminalResult());
+        assertEquals(1, collections.get());
     }
 
     private static ReLangRecord batch(Object id, Object amount) {

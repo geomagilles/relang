@@ -52,3 +52,19 @@ specs was identical before and after the run,
 `6d27923c109f3ad1887084df740cdff8af61211045eda6e5a770676480e8f258`.
 Full verification follows review. The combined native run, including
 the external consumer and installed wheel, is pending.
+
+## 2026-12-30 · Review of 59e725f
+
+All three findings in [PR 87](https://github.com/geomagilles/relang/pull/87)
+were confirmed. A dynamic handle now fails at the outgoing request with
+a located RL3001. After reopen both codecs retain the verified receipt,
+without the speculative command. One worker reuses the declaration index
+across admission, execution and repeated loads. Missing types inside a
+signal's record produce RL2009 alone unless a real handle is also present.
+
+`./gradlew --continue :relang-core:test --tests '*.TransferRulesTest' --tests '*.StepProgramTest' :relang-runner:test --tests '*.WorkerTransferTest' --tests '*.RunnerSessionTest' --tests '*.DurableWorkerTest' :relang-lsp:test`
+passed in 1m12s with 86 core, 177 runner and 59 LSP tests, no failures or skips.
+`sh relang-python/check.sh unit` passed 49 tests. The new installed-wheel
+receipt test awaits the batch qualification. The 1,044-input digest was
+`6b0cd74da7e19cd8c1bd82eb94d9e1e3f6456b865859e4f7685810a25f50f8d3` before and after.
+Independent reviewers confirmed the corrections. Full and native checks remain pending.

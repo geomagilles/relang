@@ -52,6 +52,23 @@ class TransferRulesTest {
     }
 
     @Test
+    void unresolvedFieldsDoNotImplyHandlesInDependentSignals() {
+        for (var source : List.of(
+                "type P { x: Missing } signal S { p: P } 1",
+                "type P { x: Map<Missing, Int> } signal S { p: P } 1",
+                "type P { x: Missing, next: P? } type Outer { ps: [P]? } signal S { p: Outer } signal T { p: P } 1",
+                "sealed type State = A | B type A: State {} type B: State { x: Missing } signal S { p: State } 1")) {
+            var errors = assertThrows(ReLangTypeCheckException.class, () -> check(source)).getErrors();
+            assertEquals(1, errors.size(), source);
+            assertEquals("RL2009", errors.getFirst().code(), source);
+            assertEquals("Missing", errors.getFirst().sourceSnippet(), source);
+        }
+        var invalid = "type P { x: Missing, h: [*Int] } signal S { p: P } 1";
+        var errors = assertThrows(ReLangTypeCheckException.class, () -> check(invalid)).getErrors();
+        assertTrue(errors.stream().anyMatch(e -> e.code().equals("RL2030") && e.sourceSnippet().equals("P")));
+    }
+
+    @Test
     void distinguishesRuntimeDispatchFromInlineCallsAndLocalStorage() {
         var unknown = new ReLangType.UnknownType();
         var dispatch = new FunctionSignature("dispatch", List.of(

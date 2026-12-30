@@ -1,34 +1,43 @@
 package com.relang.nodes;
 
-import com.oracle.truffle.api.source.Source;
 import com.relang.module.ModuleLaunch;
 import com.relang.parser.ReLangTruffleParser;
 import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeChecker;
+import org.graalvm.polyglot.Source;
+
+import java.util.function.Supplier;
 
 import static com.relang.parser.ReLangTypeChecker.DeclarationKind.SIGNAL;
 
 /** External records use this execution's declarations. Local slots keep their own handle graph. */
 final class ManagedPayloads {
-    private final org.graalvm.polyglot.Source source;
+    private final Source source;
+    private final Supplier<ValueTypeCheck> declarations;
     private ValueTypeCheck types;
 
-    ManagedPayloads(org.graalvm.polyglot.Source source) {
+    ManagedPayloads(Source source) {
+        this(source, () -> collect(source));
+    }
+
+    ManagedPayloads(Source source, Supplier<ValueTypeCheck> declarations) {
         this.source = source;
+        this.declarations = declarations;
     }
 
-    ManagedPayloads(ValueTypeCheck types) {
-        this.source = null;
-        this.types = types;
+    Source source() { return source; }
+
+    static ValueTypeCheck collect(Source source) {
+        var tree = "relang-entry".equals(source.getURI().getScheme())
+                ? ModuleLaunch.decode(source.getCharacters().toString()).checked().tree()
+                : ReLangTruffleParser.parseAntlr(com.oracle.truffle.api.source.Source
+                        .newBuilder("relang", source.getCharacters(), source.getName()).build());
+        return new ValueTypeCheck(new ReLangTypeChecker().collectTypes(tree), false);
     }
 
-    private ValueTypeCheck types() {
-        if (types == null) {
-            var tree = "relang-entry".equals(source.getURI().getScheme())
-                    ? ModuleLaunch.decode(source.getCharacters().toString()).checked().tree()
-                    : ReLangTruffleParser.parseAntlr(Source.newBuilder("relang", source.getCharacters(), source.getName()).build());
-            types = new ValueTypeCheck(new ReLangTypeChecker().collectTypes(tree), false);
-        }
+    // One immutable source per worker. Concurrent host calls can share its declaration index.
+    private synchronized ValueTypeCheck types() {
+        if (types == null) types = declarations.get();
         return types;
     }
 

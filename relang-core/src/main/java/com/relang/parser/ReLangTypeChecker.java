@@ -895,7 +895,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             if (!record.kind.getText().equals("signal") || invalid.contains(record)) continue;
             for (var field : record.fieldDecl()) {
                 var type = types.get(field);
-                if (type != null && !hasUnknownValue(type) && !TransferRules.transferable(type, userTypes)) {
+                if (type != null && TransferRules.containsHandle(type, userTypes)) {
                     addError(field.typeRef(), TypeDiagnostics.notTransferable(type));
                 }
             }
@@ -2869,7 +2869,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             if (signature.declarationRange() == null && argument.index() == 1
                     && (signature.name().equals("request") || signature.name().equals("dispatch"))
                     && !invalid.contains(expression) && !nonCompleting.contains(expression)
-                    && !TransferRules.transferablePayload(actual, userTypes)) {
+                    && TransferRules.containsHandle(actual, userTypes)) {
                 addError(expression, TypeDiagnostics.notTransferable(actual));
             }
             if (!fitsCheckedSlot(expression, actual, parameter.type())) {

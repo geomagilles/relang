@@ -13,15 +13,22 @@ public final class TransferRules {
     private TransferRules() {}
 
     public static boolean transferable(ReLangType type, Map<String, UserTypeInfo> declarations) {
-        return check(type, declarations, false);
+        return check(type, declarations, Mode.SIGNATURE);
     }
 
     /** Legacy request and dispatch results have no declared type. Check their actual values at runtime. */
     public static boolean transferablePayload(ReLangType type, Map<String, UserTypeInfo> declarations) {
-        return check(type, declarations, true);
+        return check(type, declarations, Mode.PAYLOAD);
     }
 
-    private static boolean check(ReLangType type, Map<String, UserTypeInfo> declarations, boolean dynamic) {
+    /** While reporting source errors, unresolved types and invalid keys already have their own diagnostics. */
+    static boolean containsHandle(ReLangType type, Map<String, UserTypeInfo> declarations) {
+        return !check(type, declarations, Mode.DIAGNOSTIC);
+    }
+
+    private enum Mode { SIGNATURE, PAYLOAD, DIAGNOSTIC }
+
+    private static boolean check(ReLangType type, Map<String, UserTypeInfo> declarations, Mode mode) {
         var pending = new ArrayDeque<ReLangType>();
         var seen = new HashSet<String>();
         pending.push(type);
@@ -29,13 +36,14 @@ public final class TransferRules {
             switch (pending.pop()) {
                 case ReLangType.AwaitableType ignored -> { return false; }
                 case ReLangType.UnknownType unknown -> {
-                    if (!dynamic) return false;
+                    if (mode == Mode.SIGNATURE) return false;
                     pending.addAll(unknown.candidates());
                 }
                 case ReLangType.OptionalType optional -> pending.push(optional.inner());
                 case ReLangType.ListType list -> pending.push(list.element());
                 case ReLangType.MapType map -> {
-                    if (!(map.key() instanceof ReLangType.IntType || map.key() instanceof ReLangType.StringType)) return false;
+                    if (mode != Mode.DIAGNOSTIC && !(map.key() instanceof ReLangType.IntType
+                            || map.key() instanceof ReLangType.StringType)) return false;
                     pending.push(map.value());
                 }
                 case ReLangType.ProductType product -> pending.addAll(product.components());
@@ -43,7 +51,10 @@ public final class TransferRules {
                 case ReLangType.UserType nominal -> {
                     if (!seen.add(nominal.name())) continue;
                     var declaration = declarations.get(nominal.name());
-                    if (declaration == null) return false;
+                    if (declaration == null) {
+                        if (mode == Mode.DIAGNOSTIC) continue;
+                        return false;
+                    }
                     pending.addAll(declaration.fields().values());
                     if (declaration.kind() == SEALED) {
                         boolean found = false;
@@ -53,7 +64,7 @@ public final class TransferRules {
                                 found = true;
                             }
                         }
-                        if (!found) return false;
+                        if (!found && mode != Mode.DIAGNOSTIC) return false;
                     }
                 }
                 default -> {} // All scalar data types can cross the boundary.
