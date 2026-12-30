@@ -285,6 +285,7 @@ class ReLangLspSessionTest {
             assertEquals(2, catchAll.get("severity").getAsInt());
             assertEquals(range(0, 10, 1), catchAll.get("range"));
             assertTrue(actions(catchAll).isEmpty());
+            checkOptionals();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -293,6 +294,27 @@ class ReLangLspSessionTest {
             assertTrue(receive().get("result").isJsonNull());
             send("exit", null, Map.of());
             server.get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private void checkOptionals() throws Exception {
+        var source = Files.readString(Path.of("../relang-textmate/test/optionals.re")).strip();
+        int member = source.indexOf("?.") + 2;
+        change(74, source.substring(0, member));
+        assertTrue(diagnostics(74).getFirst().get("code").getAsString().startsWith("RL1"));
+        change(75, source.substring(0, member) + "missing");
+        var unknown = diagnostics(75).getFirst();
+        assertEquals("RL2010", unknown.get("code").getAsString());
+        assertEquals(range(0, member, "missing".length()), unknown.get("range"));
+        assertTrue(actions(unknown).isEmpty());
+        change(76, source);
+        assertTrue(diagnostics(76).isEmpty());
+        for (var entry : Map.of("score", "Float?", "total", "Int").entrySet()) {
+            int column = source.indexOf(entry.getKey());
+            var result = hover(column).getAsJsonObject();
+            assertEquals(range(0, column, entry.getKey().length()), result.get("range"));
+            assertEquals("let " + entry.getKey() + ": " + entry.getValue(),
+                    result.getAsJsonObject("contents").get("value").getAsString());
         }
     }
 

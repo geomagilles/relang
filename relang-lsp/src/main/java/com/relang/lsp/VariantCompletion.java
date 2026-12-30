@@ -48,6 +48,8 @@ final class VariantCompletion {
             i -= 2;
             path.addFirst(tokens.get(i).getText());
         }
+        // Safe navigation selects a member of a value, never a module namespace.
+        if (i > 0 && tokens.get(i - 1).getText().equals("?.")) return List.of();
         var head = tokens.get(i).getStartIndex();
         var names = visible(analysis, probe, path, head);
         if (names == null) {

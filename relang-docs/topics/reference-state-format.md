@@ -77,6 +77,11 @@ can still update the operation history.
 
 ## Step protocol
 
+A suspended branch may require a more specific value than a local declaration.
+For example, after `if n != none`, the present branch requires an integer for
+`n: Int?`. Replacing the saved integer with `none` makes that continuation
+invalid. The program checks this before resuming the branch.
+
 The compiled module tag is `ReLang-step/8`. The reference runner uses
 `ReLang-runner/6` and `snapshotFormat` 5. Each product in a step value
 also has two components. ABI 2 and the RLS2 frame layout are unchanged.

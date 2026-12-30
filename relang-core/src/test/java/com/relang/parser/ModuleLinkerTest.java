@@ -9,6 +9,30 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ModuleLinkerTest {
     @Test
+    void namespaceFoldingNeverTurnsAReservedMemberIntoAnIdentifier() {
+        var main = "import * as D from lib\nfn main(): Int = D.wait()";
+        rejects(Map.of("lib", "fn wait(): Int = 42", "main", main));
+        var direct = rejects(Map.of("lib", "fn run(): Int = 42", "main", main));
+        assertEquals("RL1001", direct.diagnostics().getFirst().code().value());
+        var nested = rejects(Map.of("lib", "export * as N from inner", "inner", "fn run(): Int = 42",
+                "main", main.replace("D.wait", "D.N.wait")));
+        var location = nested.locations().at(nested.diagnostics().getFirst().primaryRange());
+        assertEquals("main", location.module());
+        assertEquals("fn main(): Int = D.N.".length(), location.range().startColumn());
+    }
+
+    @Test
+    void optionalMembersKeepTheirNameEvenWhenTheyLookLikeAnImportedPath() {
+        var linked = ModuleLinker.link("main", Map.of("main", """
+                import * as Geo from lib
+                type Box { Geo: Geo.Point }
+                fn read(b: Box?) = (b?.Geo ?? Geo.Point(0)).x
+                fn label(b: Box?) = "${b?.Geo?.x ?? 0}"
+                """, "lib", "type Point { x: Int }"), List.of());
+        assertEquals("Int", linked.checked().functions().get("main.read").returnType().displayName());
+    }
+
+    @Test
     void catchAllHelpPreservesTheLocalSpellingOfAnImportedType() {
         var checked = ModuleLinker.link("main", Map.of("main", """
                 import Flag as Enabled from lib

@@ -530,7 +530,7 @@ public final class ModuleLinker {
                 int position = first.getStartIndex() + (embedded ? interpolationOffset : offset);
                 if (first.getType() == ReLangParser.ID && !shadowed.contains(position)
                         && (i == 0 || all.get(i - 1).getType() != ReLangParser.FROM
-                        && !all.get(i - 1).getText().equals("."))) {
+                        && !all.get(i - 1).getText().equals(".") && !all.get(i - 1).getText().equals("?."))) {
                     while (member != null && member.namespace != null && i + 2 < all.size()
                             && all.get(i + 1).getText().equals(".") && all.get(i + 2).getType() == ReLangParser.ID) {
                         i += 2;

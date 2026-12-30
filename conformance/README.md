@@ -11,6 +11,13 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 | `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued), [minutes](primitives/minutes-separated) and [conversion recovery](durability/int-to-float) |
 | `./gradlew :relang-lsp:test testVSCodeHost` | Shared [type error](diagnostics/type), [minute overflow](diagnostics/minute-overflow) and live edits |
 
+[Optional navigation](types/optional-navigation) checks chained fields, guards,
+zero and false. [Three waits](durability/optional-navigation) distinguish a
+skipped fallback from a selected one and restore a guarded read. The
+[module case](modules/optional-navigation) uses an imported optional alias.
+Check [unknown members](diagnostics/optional-member), [writes after guards](diagnostics/optional-write)
+and [unreachable defaults](diagnostics/optional-fallback) before execution.
+
 The [closed family](types/sealed-variants) has a fieldless and a data-bearing member.
 [Restore the second member](durability/sealed-variants) after a timer and
 [retain its module identity](modules/sealed-variants) through an imported alias.

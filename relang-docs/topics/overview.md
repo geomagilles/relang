@@ -23,5 +23,6 @@ defines the target language. Some examples in that specification use distributed
 The current file launcher executes top-level statements and saves suspended
 waits when you supply `--state-out`.
 
+For defaults that can suspend, see [optional values](reference-language-syntax.md#optional-values).
 For the supported forms, see the [syntax reference](reference-language-syntax.md).
 For the distinction between persistence models, see [state formats](reference-state-format.md).

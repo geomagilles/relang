@@ -26,6 +26,9 @@ final class SyntaxDiagnosticTranslator {
         }
 
         var message = antlrMessage.trim();
+        if (message.equals(ReLangParser.WAIT_MEMBER)) {
+            return new Result(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, message, "Choose a different member name.");
+        }
         if (message.equals(ReLangParser.UNGROUPED_TEST)) {
             return new Result(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, message,
                     "Group the type test first, for example (value is Int) == true.");

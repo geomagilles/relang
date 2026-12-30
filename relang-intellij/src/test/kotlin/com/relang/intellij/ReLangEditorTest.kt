@@ -32,6 +32,18 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testOptionalAccessAndCastDefault() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/optionals.re").readText().trim()
+            .replace("😀", "ok")
+        myFixture.configureByText("optionals.re", source)
+        assertScope(source.indexOf('?'), "?", "keyword.operator.optional")
+        assertScope(source.indexOf(")?") + 1, "?", "keyword.operator.optional")
+        assertScope(source.indexOf("?."), "?.", "keyword.operator.optional-access")
+        assertScope(source.indexOf("as?"), "as?", "keyword.operator.cast")
+        assertScope(source.indexOf("??"), "??", "keyword.operator.coalesce")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testMatchPatternsAndTypeTests() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/match.re").readText().trim()
             .replace("😀", "ok")

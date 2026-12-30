@@ -2,6 +2,7 @@ package com.relang.parser;
 
 import com.oracle.truffle.api.source.Source;
 import com.relang.diagnostics.ReLangDiagnostic;
+import com.relang.diagnostics.SourceRange;
 import com.relang.parser.ReLangTypeChecker.FunctionSignature;
 import org.antlr.v4.runtime.ParserRuleContext;
 
@@ -22,9 +23,11 @@ public record CheckedSource(Source source, ReLangParser.SourceContext tree,
                             Set<ReLangParser.ExprPropagateContext> propagatesFailure,
                             Map<ReLangParser.MatchPatternContext, ReLangType> patternSources,
                             Map<ReLangParser.ExprContext, String> flattenedJoins,
+                            Map<ParserRuleContext, Map<SourceRange, ReLangType>> resumeTypes,
                             List<ReLangDiagnostic> warnings) {
     public CheckedSource {
         warnings = List.copyOf(warnings);
+        resumeTypes = Map.copyOf(resumeTypes);
         propagatesFailure = Set.copyOf(propagatesFailure);
         patternSources = Map.copyOf(patternSources);
         flattenedJoins = Map.copyOf(flattenedJoins);

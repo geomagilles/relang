@@ -49,6 +49,19 @@ Changing either setting restarts or stops the client.
 Try `let n: Int = "oops";` and replace the string with `42`.
 The type error should disappear. Hover is available on local declaration names in valid documents.
 
+Try optional navigation and a safe numeric cast in a `.re` script.
+
+```relang
+type Reading { amount: (Float?)? }
+let reading: Reading? = none
+let score = reading?.amount
+let total = score as? Int ?? 0
+total
+```
+
+Hover over `score` to see `Float?` and `total` to see `Int`. Replace `amount`
+after `?.` with `missing`. The editor highlights just `missing` with `RL2010`.
+
 With the server connected, create `decisions.relang` at the workspace root.
 
 ```relang

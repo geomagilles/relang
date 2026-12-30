@@ -51,6 +51,16 @@ class ReLangDiagnosticsEngineTest {
     }
 
     @Test
+    void optionalAccessDoesNotCompleteUnrelatedVariantConstructors(@TempDir Path root) {
+        var family = "sealed type Choice = Yes | No type Yes : Choice {} type No : Choice {} ";
+        var body = "fn read(value: Yes?) = value?.";
+        for (var file : List.of("main.re", "main.relang")) {
+            assertTrue(variants(root, file, family + "\r\n" + body, 1, body.length()).isEmpty());
+            assertTrue(variants(root, file, family + "\r\n" + body + "Y", 1, body.length() + 1).isEmpty());
+        }
+    }
+
+    @Test
     void completesAliasTargetsAndFieldTypes(@TempDir Path root) throws IOException {
         var family = "sealed type Choice = Yes | No type Yes : Choice {} type No : Choice {} ";
         for (var file : List.of("main.re", "main.relang")) {

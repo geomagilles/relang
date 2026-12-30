@@ -106,7 +106,9 @@ as a literal. After a dot, as in `ShellOutputMode.None`, `None` is a member.
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | `keyword.operator.comparison.relang` |
 | `as`, `as?` in [numeric casts](test/casts.re) | `keyword.operator.cast.relang` |
 | `as!` | `invalid.illegal.cast.relang` |
-| `?` | `keyword.operator.optional.relang` |
+| `?` in `(T?)?` | `keyword.operator.optional.relang` |
+| `?.` in [optional navigation](test/optionals.re) | `keyword.operator.optional-access.relang` |
+| `??` in `score as? Int ?? 0` | `keyword.operator.coalesce.relang` |
 | `!` | `keyword.operator.propagate.relang` |
 | `=` | `keyword.operator.assignment.relang` |
 | `is` in [match arms and type tests](test/match.re) | `keyword.operator.type-test.relang` |

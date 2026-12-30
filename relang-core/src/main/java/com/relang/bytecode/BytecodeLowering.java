@@ -22,6 +22,7 @@ import com.relang.parser.ReLangTypeChecker.FunctionSignature;
 import com.relang.parser.ReLangTypeChecker.UserTypeInfo;
 import com.relang.parser.TypeError;
 import org.antlr.v4.runtime.ParserRuleContext;
+import org.antlr.v4.runtime.Token;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -30,6 +31,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.IntFunction;
 
 import static com.relang.bytecode.BytecodePlan.Operator.*;
@@ -72,6 +74,7 @@ final class BytecodeLowering {
     private final List<Slot> slots = new ArrayList<>();
     private final Map<String, Slot> variables = new HashMap<>();
     private final Map<String, Integer> declarations = new HashMap<>();
+    private final Map<Slot, SourceRange> bindingSites = new HashMap<>();
     private final List<Slot> locals = new ArrayList<>();
     private final List<Slot> operands = new ArrayList<>();
     private Loop loop;
@@ -136,7 +139,7 @@ final class BytecodeLowering {
 
     private int parameters(FunctionSignature signature, IntFunction<ExprContext> defaultAt) {
         returnType = signature.returnType();
-        for (var param : signature.params()) declare(param.name(), param.type());
+        for (var param : signature.params()) declare(param.name(), param.type(), param.declarationRange());
         // Presence flags distinguish an omitted argument from an explicit none. Keep later
         // arguments and flags live if an earlier default suspends.
         var omitted = new Slot[locals.size()];
@@ -193,7 +196,7 @@ final class BytecodeLowering {
                     if (s.recordBinding() != null) {
                         bindRecord(s.recordBinding(), value);
                     } else if (s.productBinding() == null) {
-                        var binding = declare(s.ID().getText(), checked.typeOf(s));
+                        var binding = declare(s.ID().getSymbol(), checked.typeOf(s));
                         storeBinding(binding, value, s.expr());
                     } else {
                         bindProduct(s.productBinding(), checkValue(checked.typeOf(s), value, s.expr()));
@@ -214,7 +217,7 @@ final class BytecodeLowering {
                 case StatementForRangeContext s -> range(s, s.ID().getText(), s.expr(), s.block(), false, target);
                 case StatementForRangeInclusiveContext s -> range(s, s.ID().getText(), s.expr(), s.block(), true, target);
                 case StatementForListContext s -> {
-                    iterateList(s, s.expr(), s.ID() == null ? null : s.ID().getText(), (item, labels) -> {
+                    iterateList(s, s.expr(), expression(s.expr()), s.ID() == null ? null : s.ID().getSymbol(), (item, labels) -> {
                         if (s.recordBinding() != null) bindRecord(s.recordBinding(), item);
                         else if (s.productBinding() != null) bindProduct(s.productBinding(), item);
                         loopBody(s.block(), labels);
@@ -236,7 +239,7 @@ final class BytecodeLowering {
         var fields = declarationsByType.get(type.name()).fields();
         for (var token : pattern.fields) {
             var name = token.getText();
-            body.add(new Field(declare(name, fields.get(name)), record, name, operatorLocation(token)));
+            body.add(new Field(declare(token, fields.get(name)), record, name, operatorLocation(token)));
         }
     }
 
@@ -257,7 +260,7 @@ final class BytecodeLowering {
             var part = bindings.get(i);
             if (part.recordBinding() != null) bindRecord(part.recordBinding(), values[i]);
             else if (part.productBinding() != null) bindProduct(part.productBinding(), values[i]);
-            else body.add(new Copy(declare(part.ID().getText(), checked.typeOf(part)), values[i]));
+            else body.add(new Copy(declare(part.ID().getSymbol(), checked.typeOf(part)), values[i]));
         }
     }
 
@@ -353,7 +356,7 @@ final class BytecodeLowering {
         operands.add(counter);
         operands.add(limit);
         var outer = variables.get(name);
-        var variable = declare(name, IntType.INSTANCE);
+        var variable = declare(name, IntType.INSTANCE, null);
         int startIndex = body.size();
         var exit = label();
         var advance = label();
@@ -457,20 +460,20 @@ final class BytecodeLowering {
                 body.add(new Construct(result, new RecordShape("<list>", List.of()), List.copyOf(values)));
                 values.clear();
             }
-            case ExprTraversalContext traversal -> traverse(traversal, result);
+            case ExprCoalesceContext c -> optional(c.left, c.right, result, value -> body.add(new Copy(result, value)));
+            case ExprTraversalContext t -> navigate(t.op.getText(), t.receiver, result, value -> traverse(t, value, result));
             case ExprReceiveContext ignored -> {
                 var payload = (ReLangType.UserType) ((ReLangType.AwaitableType) type).inner();
                 body.add(new Receive(result, payload.name()));
             }
-            case ExprHandleMethodContext m -> {
+            case ExprHandleMethodContext m -> navigate(m.op.getText(), m.expr(), result, handle -> {
                 var name = m.ID().getText();
-                var handle = expression(m.expr());
                 if (name.equals("data") && !hasUnknownValue(type)) {
                     var observed = temporary(new ReLangType.UnknownType());
                     body.add(new Field(observed, handle, name, location(m)));
                     emitCheck(result, observed, m);
                 } else body.add(new Field(result, handle, name, location(m)));
-            }
+            });
             case ExprPropagateContext p -> {
                 var descriptor = returnType instanceof ReLangType.UnknownType ? null
                         : ModuleFile.encodeBindingType(returnType, declarationsByType);
@@ -481,7 +484,8 @@ final class BytecodeLowering {
             case ExprIfElseContext c -> branch(c.expr(), c.block(), result);
             case ExprFieldAccessContext f when checked.executionFields().contains(f) ->
                     body.add(new ExecutionField(result, f.ID().getText(), location(f)));
-            case ExprFieldAccessContext f -> body.add(new Field(result, expression(f.expr()), f.ID().getText(), location(f)));
+            case ExprFieldAccessContext f -> navigate(f.op.getText(), f.expr(), result,
+                    value -> body.add(new Field(result, value, f.ID().getText(), location(f))));
             case ExprMatchSubjectContext m -> match(m, m.expr(), m.matchArm(), result);
             case ExprMatchSubjectlessContext m -> match(m, null, m.matchArm(), result);
             default -> throw unsupported(expr);
@@ -489,11 +493,30 @@ final class BytecodeLowering {
         return result;
     }
 
-    private void traverse(ExprTraversalContext traversal, Slot result) {
-        var name = traversal.item == null ? "it" : traversal.item.getText();
+    private void navigate(String op, ExprContext receiver, Slot result, Consumer<Slot> access) {
+        if (op.equals("?.")) optional(receiver, null, result, access);
+        else access.accept(expression(receiver));
+    }
+
+    private void optional(ExprContext receiver, ExprContext fallback, Slot result, Consumer<Slot> present) {
+        var value = expression(receiver);
+        var absent = temporary(BoolType.INSTANCE);
+        var access = label();
+        var end = label();
+        body.add(new Binary(absent, "matches", value, constant(ReLangNone.SINGLETON, new ReLangType.NoneType())));
+        body.add(new BranchUnless(absent, access, span(receiver)));
+        // A suspension in the fallback resumes inside this branch without reading the receiver again.
+        body.add(new Copy(result, fallback == null ? value : expression(fallback)));
+        body.add(new Jump(end));
+        body.add(access);
+        present.accept(value);
+        body.add(end);
+    }
+
+    private void traverse(ExprTraversalContext traversal, Slot receiver, Slot result) {
         var method = traversal.method.getText();
         var end = label();
-        iterateList(traversal, traversal.receiver, name, (item, labels) -> {
+        iterateList(traversal, traversal.receiver, receiver, traversal.item, (item, labels) -> {
             var predicate = test(traversal.predicate, CONDITION);
             if (method.equals("all")) {
                 var inverted = temporary(BoolType.INSTANCE);
@@ -509,10 +532,14 @@ final class BytecodeLowering {
         body.add(end);
     }
 
-    private void iterateList(ParserRuleContext owner, ExprContext receiver, String name, BiConsumer<Slot, Loop> emitBody) {
+    private void iterateList(ParserRuleContext owner, ExprContext receiver, Slot value, Token binding,
+                             BiConsumer<Slot, Loop> emitBody) {
         int base = operands.size();
         // Keep the original list and cursor live even if the body replaces the source binding.
-        var input = retain(receiver);
+        // Safe navigation has already taken the present branch. The captured
+        // list stays present even if the original variable is reassigned.
+        var listType = checked.typeOf(receiver).unwrapOptional();
+        var input = retain(value, listType);
         var cursor = new Slot(slots.size(), "$cursor" + slots.size(), IntType.INSTANCE);
         slots.add(cursor);
         body.add(new Constant(cursor, 0L));
@@ -523,9 +550,11 @@ final class BytecodeLowering {
         operands.add(limit);
         var outer = new HashMap<>(variables);
         int localsBase = locals.size();
-        var element = checked.typeOf(receiver) instanceof ReLangType.ListType list
+        var element = listType instanceof ReLangType.ListType list
                 ? list.element() : new ReLangType.UnknownType();
-        var item = name == null ? temporary(element) : declare(name, element);
+        var item = binding != null ? declare(binding, element)
+                : owner instanceof ExprTraversalContext traversal ? declare(traversal.method, "it", element)
+                : temporary(element);
         int startIndex = body.size();
         var exit = label();
         var advance = label();
@@ -546,14 +575,24 @@ final class BytecodeLowering {
 
     // Snapshot an earlier read before evaluating a sibling that may mutate the binding or yield.
     private Slot retain(ExprContext expr) {
-        return retain(expression(expr));
+        return retain(expression(expr), expr);
     }
 
-    private Slot retain(Slot value) {
+    private Slot retain(Slot value, ExprContext read) {
+        // A temporary may already carry the destination type from a dynamic argument check.
+        return retain(value, value.name() == null ? value.type() : checked.typeOf(read));
+    }
+
+    private Slot retain(Slot value, ReLangType type) {
         if (value.name() != null) {
-            var snapshot = temporary(value.type());
+            // A captured argument must keep its own guard even if a later operand
+            // reassigns the local before suspending.
+            var snapshot = temporary(type);
             body.add(new Copy(snapshot, value));
             value = snapshot;
+        } else if (!value.type().equals(type)) {
+            // A computed receiver already owns a temporary. Keep its saved key.
+            value = new Slot(value.index(), null, type);
         }
         operands.add(value);
         return value;
@@ -713,7 +752,7 @@ final class BytecodeLowering {
             case PatternIsContext p -> requireType(value, p, p.typeRefAtom(), next);
             case PatternBindingContext p -> {
                 if (p.typeRefAtom() != null) requireType(value, p, p.typeRefAtom(), next);
-                body.add(new Copy(declare(p.ID().getText(), checked.typeOf(p)), value));
+                body.add(new Copy(declare(p.ID().getSymbol(), checked.typeOf(p)), value));
             }
             case PatternProductContext p -> productPattern(p, value, next);
             default -> throw unsupported(pattern);
@@ -758,7 +797,7 @@ final class BytecodeLowering {
                 var expr = arg instanceof CallArgPositionalContext pos ? pos.expr() : ((CallArgNamedContext) arg).expr();
                 var index = checked.argumentIndices().get(arg);
                 var expected = function.params().get(index).type();
-                bound[index] = retain(checkValue(expected, expression(expr), expr));
+                bound[index] = retain(checkValue(expected, expression(expr), expr), expr);
             }
         }
         operands.subList(base, operands.size()).clear();
@@ -787,7 +826,15 @@ final class BytecodeLowering {
     }
 
     private Site site(ParserRuleContext expr) {
-        var saved = new ArrayList<>(locals);
+        // Preserve the type proven at this specific wait or caller continuation. A name
+        // can be shadowed while its outer binding is still live across the suspension.
+        var facts = checked.resumeTypes().getOrDefault(expr, Map.of());
+        var saved = new ArrayList<Slot>(locals.size() + operands.size());
+        for (var slot : locals) {
+            var declaration = bindingSites.get(slot);
+            var refined = declaration == null ? null : facts.get(declaration);
+            saved.add(refined == null ? slot : new Slot(slot.index(), slot.name(), refined));
+        }
         saved.addAll(operands);
         return new Site(++sites.next, location(expr), List.copyOf(saved));
     }
@@ -804,12 +851,22 @@ final class BytecodeLowering {
         return slot;
     }
 
-    private Slot declare(String name, ReLangType type) {
+    private Slot declare(Token token, ReLangType type) {
+        return declare(token, token.getText(), type);
+    }
+
+    private Slot declare(Token token, String name, ReLangType type) {
+        // The checker anchors implicit "it" at the method token but uses the binding's length.
+        return declare(name, type, SourceRange.fromSnippet(token.getLine(), token.getCharPositionInLine(), name));
+    }
+
+    private Slot declare(String name, ReLangType type, SourceRange declaration) {
         int count = declarations.merge(name, 1, Integer::sum);
         var slot = new Slot(slots.size(), count == 1 ? name : name + "#" + count, type);
         slots.add(slot);
         locals.add(slot);
         variables.put(name, slot);
+        if (declaration != null) bindingSites.put(slot, declaration);
         return slot;
     }
 
