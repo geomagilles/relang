@@ -86,7 +86,7 @@ Only built-ins may publish multiple signatures. Filter candidates by names and a
 
 #### Repeated positional types
 
-The compiler warns when two or more positional arguments bind to parameters of the same normalized declared type, even in nonadjacent positions. A call remains valid. This applies to functions, including `spawn`, built-ins and actions, and to record and signal constructors. Compare the resolved parameter types after expanding aliases. Distinct nominal types remain different.
+The compiler warns when two or more positional arguments bind to parameters of the same normalized declared type, even in nonadjacent positions. A repeated group is exempt when every argument is a bare identifier spelled exactly like its own parameter, including case. A call remains valid. This applies to functions, including `spawn`, built-ins and actions, and to record and signal constructors. Compare the resolved parameter types after expanding aliases. Distinct nominal types remain different.
 
 ```relang program
 type Airport = String
@@ -97,6 +97,10 @@ fn route(origin: Airport, stops: Int, destination: String): String {
 ```
 
 ```relang statements
+let origin = "CDG"
+let destination = "LHR"
+let outward = route(origin, 0, destination)         // OK. Both names match.
+let back = route(destination, 0, origin)            // Warning. Check both names.
 let direct = route("CDG", 0, "LHR")                 // Warning. Arguments 1 and 3 both bind to String.
 let labeled = route("CDG", 0, destination: "LHR")    // OK
 let child = spawn route("CDG", 0, "LHR")            // Same warning
@@ -286,7 +290,7 @@ fn findFirst(list: [Int], target: Int): Int? {
 }
 ```
 
-`return` is only needed for early exit. Start the return value on the same line. Prefer implicit return otherwise.
+`return` is only needed for early exit. Start the return value on the same line. After a bare `return`, start any separate statement on a new line. Prefer implicit return otherwise.
 
 A `return` inside an [immediate collection lambda](relang-lambdas-proposal.md#86-returning-from-map) exits the nearest enclosing `fn`. This also applies to `catch return`. Extracting the body into a named helper gives the helper its own return boundary.
 

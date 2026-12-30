@@ -100,12 +100,18 @@ operation a name refers to after resume.
 Parameters and loop iteration bindings are immutable. Warn when a `var` is never
 reassigned. Keep `const` for compile-time constants.
 
+**Compound assignment.** Allow `+=`, `-=`, `*=`, `/=` and `%=` on the same
+mutable identifiers as plain assignment. Keep them statement-only. A read
+before the right operand gives the same order as explicit reassignment,
+including when a lambda mutates the binding or a call suspends. Preserve
+that operand through recovery as specified in [§5.1](relang-spec-v0.1-canonique.md#51-named-functions).
+
 ```relang
 fn countApproved(reviews: [Review]): Int {
     var count = 0
     for review in reviews {
         if review.approved {
-            count = count + 1
+            count += 1
         }
     }
     return count
@@ -3707,9 +3713,11 @@ if optional without a default. A function parameter still needs an
 explicit default to be omitted.
 
 **Compiler warning.** After resolving a valid call, group the parameters
-supplied positionally by their normalized declared type. Warn once per
-call if any group contains at least two parameters, even when separated
-by other types. Include all affected names, argument locations and types.
+supplied positionally by their normalized declared type, even across intervening
+types. Ignore a repeated group when every argument is a bare identifier
+spelled exactly like its corresponding parameter. These names already show
+the mapping. Warn once per call for the remaining repeated groups and
+include their affected names, argument locations and types (§10.3).
 Apply the rule to constructors and function calls, including `spawn`,
 built-ins and action bindings. Exclude the receiver, named arguments and
 omitted defaults. Transparent aliases count as their underlying type.
@@ -3760,8 +3768,9 @@ continue the preceding expression on the next line. After `catch`, consume
 the single token `return` for propagation (3b.3). It takes no argument.
 Require a new line before a separate statement immediately following
 `catch return`. Otherwise `catch return default` could silently start a
-second statement with `default`. Ordinary `return` statements keep their
-existing syntax. There is no prefix `try` operator.
+second statement with `default`. A separate statement after an ordinary bare
+`return` must also start on a new line (§10.1). A return value must start
+on the same line as `return`. There is no prefix `try` operator.
 
 In the local forms (3b.2), `{ name -> ... }` introduces a handler with one
 binding. Other fallbacks are ordinary expressions, including identifiers
@@ -4302,7 +4311,8 @@ validated decisions.
 | Race two different result types and recover before extracting the result | The winning handle retains its identity and the precise original remains usable. | 4.2, 10.3–10.4 |
 | Add a union alternative and recompile a `match` without a wildcard | Report the missing variant. Verify that a union arm still covers every alternative of the alias. | 11.1, 15.1–15.2 |
 | Match a named decision and the outcome of `await requestDecision()` | Accept `is Declined` and `d: Declined`. Allow `let { reason } = d` in the arm body. Reject `Declined { reason } ->` as an arm pattern. | 11.1–11.2 |
-| Repeat the `Transfer` examples with a constructor, an inline call and a spawned function | Warn on two positional `AccountId` parameters. Repeat with an alias and a signature that separates the two parameters. A named recipient or distinct nominal types remove the warning. | 10.1, 12.1, 15.2 |
+| Start `total` at 10. In the right operand of `total += …`, set `total` to 40 and suspend awaiting a single reply. | Restart in a fresh process. Deliver the same success event carrying 3 twice. The saved left operand gives 13, never 43. Observe one logical request and one final store. In a separate run return `total` early from the operand after the inner write. The function returns 40 without the outer store. | 1, 2, 14.2 |
+| Repeat the `Transfer` examples with a constructor, an inline call and a spawned function | Warn on two positional `AccountId` parameters supplied as `alice, bob`. Check that `sender, recipient` is silent for matching names and that reversing them warns. Repeat with an alias and a signature that separates the two parameters. A named recipient or distinct nominal types remove the warning. | 10.1, 12.1, 15.2 |
 | Supply fields out of order and suspend during the second argument and again during a default | Resume each expression once. Bind by name, evaluate supplied arguments in source order, then defaults in declaration order. Restore the same field values. | 2, 12.1, 14.2 |
 | Decode a record with an invalid nested field | A strict cast reports the field path and kinds without the payload. The optional cast yields only `none`. | 3c.2.4, 10.5 |
 | Widen a list of request and timer handles, then hide one source | Keep the union of success types in both cases. Only the fully visible list retains the source union. Both preserve identity and methods. | 4.10, 10.3–10.4 |

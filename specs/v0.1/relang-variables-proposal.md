@@ -52,6 +52,16 @@ let limit = 10
 
 Function parameters and loop iteration bindings are immutable. The compiler warns when a `var` is never reassigned. Use `const` for [compile-time constants](relang-modules-proposal.md#101-no-implicit-initialization).
 
+Use [compound assignment](relang-spec-v0.1-canonique.md#51-named-functions) to update a mutable local using its current value. Read that value before the right side runs, even if it suspends.
+
+```relang statements
+var total = 10
+total += 2 * 3          // 16
+total /= 4              // 4
+// total += 0.5         // Compile error. No implicit Int to Float conversion.
+// let copy = total += 1  // Syntax error. Assignment is a statement.
+```
+
 Reassignment also works with immutable collections. Keep the updated collection by rebinding the local variable.
 
 ```relang statements

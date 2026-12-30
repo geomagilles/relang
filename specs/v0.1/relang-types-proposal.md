@@ -30,7 +30,7 @@ let copy = User(email: member.email, id: member.id)
 let { id } = copy                              // Field binding
 ```
 
-With two or more positional arguments for the same declared type, the compiler [warns about a possible mix-up](relang-functions.md#repeated-positional-types). Adding labels documents the mapping and protects it against field reordering. Keep braces for declarations and bindings. Replace an old shorthand initializer such as `User { id }` with `User(id: id)`.
+For each repeated positional type, unless all arguments in the group are bare identifiers matching their respective field names exactly, the compiler [warns about a possible mix-up](relang-functions.md#repeated-positional-types). Adding labels documents the mapping and protects it against field reordering. Keep braces for declarations and bindings. Replace an old shorthand initializer such as `User { id }` with `User(id: id)`.
 
 A transparent alias still accepts its underlying type. Use a single-field record when accidentally swapping IDs would be a programming error.
 

@@ -11,11 +11,11 @@ package com.relang.spec;
         return _input.LT(-1).getLine() == _input.LT(1).getLine();
     }
 
-    // Neither "catch return value" nor old "try await task" can silently split
-    // into adjacent statements. The identifier try remains available.
+    // A bare return cannot split a same-line expression into a new statement.
+    // Also reject the old "try await task" spelling while keeping try as an identifier.
     private boolean startsStatement() {
         if (_input.index() == 0 || !sameLine()) return true;
-        if (_input.index() > 1 && _input.LA(-1) == RETURN && _input.LA(-2) == CATCH) return false;
+        if (_input.LA(-1) == RETURN) return false;
         return !"try".equals(_input.LT(-1).getText())
                 || (_input.LA(1) != AWAIT && _input.LA(1) != WAIT && _input.LA(1) != ID);
     }
@@ -46,7 +46,7 @@ typeAtom    : ('*' | '!')* (path | '[' typeRef ']' | ('Map' | 'Awaitable') '<' t
 block       : '{' statement* '}' ;
 statement   : {startsStatement()}? (
               ('let' | 'var') binding (':' typeRef)? '=' expr
-            | ID '=' expr
+            | ID ('=' | '+=' | '-=' | '*=' | '/=' | '%=') expr
             | returnStmt
             | 'for' binding 'in' expr block
             | 'while' expr block
