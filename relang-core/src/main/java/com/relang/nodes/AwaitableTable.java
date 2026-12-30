@@ -34,9 +34,13 @@ public class AwaitableTable implements Serializable {
     private long resolutionSequence;
     private transient TreeSet<AwaitableHandle> settling;
 
-    long nextResolutionOrder() {
-        if (settling == null) resolutionSequence = Math.incrementExact(resolutionSequence);
-        return resolutionSequence;
+    private transient long triggeringOrder;
+
+    long nextResolutionOrder(boolean failed) {
+        // Successes from one input tie in a race. Failures must retain their
+        // actual order, including cancellations caused by another failure.
+        if (settling != null && !failed) return triggeringOrder;
+        return resolutionSequence = Math.incrementExact(resolutionSequence);
     }
 
     void restoreResolutionOrder(long order) { resolutionSequence = Math.max(resolutionSequence, order); }
@@ -279,7 +283,8 @@ public class AwaitableTable implements Serializable {
             return;
         }
         // Children precede their parents in creation order. Propagate a single event
-        // through all its branches before deciding their race, using one resolution order.
+        // through all its branches before deciding their race.
+        triggeringOrder = child.resolutionOrder();
         settling = new TreeSet<>(Comparator.comparingLong(AwaitableHandle::sequence));
         try {
             settling.addAll(dependents);
@@ -327,36 +332,25 @@ public class AwaitableTable implements Serializable {
         return new ReLangList(children.stream().map(AwaitableHandle::getResult).toList());
     }
 
-    // A canceled sibling can share the decisive event's resolution order.
-    // Prefer the triggering failure, then source order for simultaneous branches.
     private static AwaitableHandle decisiveFailure(List<AwaitableHandle> children) {
         return children.stream().filter(AwaitableHandle::isFailed)
-                .min(Comparator.comparingLong(AwaitableHandle::resolutionOrder)
-                        .thenComparing(AwaitableHandle::cancellationRequested)).orElse(null);
+                .min(Comparator.comparingLong(AwaitableHandle::resolutionOrder)).orElse(null);
     }
 
     boolean validAggregate(AwaitableHandle handle, ReLangFailure failure) {
         var op = handle.operation();
         var children = op.children().stream().map(this::get).toList();
-        long order = handle.isPending() ? resolutionSequence : handle.resolutionOrder();
+        // A live decision has not yet been assigned its own order.
+        long latest = handle.isPending() ? resolutionSequence : handle.resolutionOrder() - 1;
         if (op.kind() == OR) {
             return failure.getMessage().equals("OrFailed")
-                    && children.stream().allMatch(child -> child.isFailed() && child.resolutionOrder() <= order)
+                    && children.stream().allMatch(child -> child.isFailed() && child.resolutionOrder() <= latest)
                     && causes(children).equals(failure.member("causes"));
         }
-        if (!failure.getMessage().equals("AndFailed")) return false;
         var decisive = decisiveFailure(children);
-        // The worker stores cancellation fences outside the checkpoint. They cannot
-        // break ties again during restore. Check the persisted direct edge instead.
-        var cause = (ReLangFailure) failure.member("cause");
-        var source = get(op.winner());
-        if (decisive == null || source == null || !op.children().contains(source.getId())
-                || source.resolutionOrder() != decisive.resolutionOrder()
-                || source.resolutionOrder() > order || !cause.equals(source.getResult())) return false;
-        // A canceled receive is a consequence of a simultaneous request failure.
-        return source.operation().kind() != RECEIVE || children.stream().noneMatch(child ->
-                child.isFailed() && child.operation().kind() == REQUEST
-                        && child.resolutionOrder() == source.resolutionOrder());
+        return failure.getMessage().equals("AndFailed") && decisive != null
+                && decisive.resolutionOrder() <= latest && decisive.getId().equals(op.winner())
+                && decisive.getResult().equals(failure.member("cause"));
     }
 
     // A reference to a losing branch observes its cancellation. An independent pending

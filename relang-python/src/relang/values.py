@@ -75,6 +75,43 @@ class Failure:
 
     message: Record
 
+    def __repr__(self):
+        if not isinstance(self.message, Record):
+            return "Failure(<invalid>)"
+        meta = self.message.fields.get("meta")
+        identity = meta.fields.get("id") if isinstance(meta, Record) else None
+        return f"Failure({self.message.type_name!r}, id={identity!r})"
+
+    def __eq__(self, other):
+        if not isinstance(other, Failure):
+            return NotImplemented
+        # A shared child may be reachable along exponentially many paths.
+        pending = [(self, other)]
+        seen = set()
+        while pending:
+            left, right = pending.pop()
+            if left is right:
+                continue
+            if type(left) is not type(right):
+                return False
+            if isinstance(left, Failure):
+                pair = (id(left), id(right))
+                if pair in seen:
+                    continue
+                seen.add(pair)
+                pending.append((left.message, right.message))
+            elif isinstance(left, Record):
+                if left.type_name != right.type_name or left.fields.keys() != right.fields.keys():
+                    return False
+                pending.extend((value, right.fields[key]) for key, value in left.fields.items())
+            elif isinstance(left, list):
+                if len(left) != len(right):
+                    return False
+                pending.extend(zip(left, right))
+            elif left != right:
+                return False
+        return True
+
     @classmethod
     def dispatch(cls, execution_id: str, operation_id: str, failed_at: int, action: str, reason: str):
         """Create a failed step reply for a specific dispatch. Retain the same observation on replay."""

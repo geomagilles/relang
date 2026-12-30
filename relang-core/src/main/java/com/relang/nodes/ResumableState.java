@@ -222,6 +222,7 @@ public class ResumableState implements Serializable {
         for (var frame : frames) frame.getLocals().values().forEach(value -> validateValue(value, graph));
         validateValue(terminalResult, graph);
         var orders = new HashSet<Long>();
+        var failureOrders = new HashSet<Long>();
         for (var handle : awaitableTable.getAll().values()) {
             var op = handle.operation();
             validateValue(handle.getResult(), graph);
@@ -229,6 +230,7 @@ public class ResumableState implements Serializable {
             require(!handle.getId().isBlank() && handle.sequence() > 0 && orders.add(handle.sequence()), "Invalid handle identity");
             require(handle.observations() >= 0 && (!handle.isPending() || handle.observations() == 0), "Invalid read count");
             require(handle.isPending() ? handle.resolutionOrder() == 0 : handle.resolutionOrder() > 0, "Invalid resolution order");
+            require(!handle.isFailed() || failureOrders.add(handle.resolutionOrder()), "Duplicate failure order");
             require(handle.isPending() == (handle.getResult() == null)
                     && handle.isFailed() == (handle.getResult() instanceof ReLangFailure), "Invalid resolution");
             var composite = op.kind() == Operation.Kind.AND || op.kind() == Operation.Kind.OR;

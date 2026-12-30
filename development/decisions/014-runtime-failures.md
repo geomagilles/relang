@@ -30,8 +30,13 @@ Record direct child IDs in order, preserving duplicates. Lower a contiguous
 chain to one operation. A group or a bound intermediate owns its own ID.
 AndFailed.cause is the decisive failure. A failed join records the
 direct child ID in the existing operation winner slot. Check it against
-the cause and the recorded event order. A sibling canceled by that same
-decision cannot become the trigger. Only races expose a winner to users. OrFailed.causes preserves one entry
+the cause and the recorded resolution order. Give each failed handle a
+distinct resolution order, including nested groups and cancellations in
+the same transition. Reject duplicate failure orders on restore. This
+preserves the first failure if a later join reuses its operands. A sibling
+canceled by that same decision cannot become the trigger. Successful
+branches of a shared event still tie and use source order. Only races
+expose a winner to users. OrFailed.causes preserves one entry
 per operand in source order. The decision retains those values even after
 the remaining siblings settle. CompensationFailed carries an optional
 original and a nonempty list of CompensationError records. Each entry

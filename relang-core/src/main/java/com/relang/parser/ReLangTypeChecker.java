@@ -1227,7 +1227,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 var joined = joinResults(null, resultSites.stream().map(types::get).toList(), resultSites, List.of());
                 // Propagation and bare returns have no result expression in resultSites.
                 for (var exit : choices(type)) {
-                    if (exit instanceof ReLangType.FailureType || exit instanceof ReLangType.UnitType) {
+                    if (isFailure(exit) || exit instanceof ReLangType.UnitType) {
                         joined = unifyTypes(joined, exit);
                     }
                 }
@@ -2713,14 +2713,21 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return new ReLangType.AwaitableType(new ReLangType.UserType(name));
     }
 
+    private static boolean isFailure(ReLangType type) {
+        return type instanceof ReLangType.FailureType
+                || type instanceof ReLangType.UserType nominal && FailureTypes.isVariant(nominal.name());
+    }
+
     @Override
     public ReLangType visitExprPropagate(ReLangParser.ExprPropagateContext ctx) {
         var type = visit(ctx.expr());
         var alternatives = new LinkedHashSet<ReLangType>();
         ReLangType.collectAlternatives(type, alternatives);
-        var failure = ReLangType.FailureType.INSTANCE;
-        var fallible = alternatives.removeIf(t -> t instanceof ReLangType.FailureType
-                || t instanceof ReLangType.UserType nominal && FailureTypes.isVariant(nominal.name()));
+        var failures = alternatives.stream().filter(ReLangTypeChecker::isFailure).toList();
+        var fallible = !failures.isEmpty();
+        alternatives.removeAll(failures);
+        // An opaque reply can still propagate any failure during return inference.
+        var failure = fallible ? ReLangType.union(failures) : ReLangType.FailureType.INSTANCE;
         // Failure propagation preserves a successful absent result. Ordinary optional unwrap does not.
         if (fallible) propagatesFailure.add(ctx);
         else propagatesFailure.remove(ctx);

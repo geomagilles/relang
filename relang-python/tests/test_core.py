@@ -134,11 +134,39 @@ class ValuesTest(unittest.TestCase):
         wire = values.encode(value)
         self.assertLess(len(wire), 32768)
         restored = values.decode(wire)
+        self.assertEqual(value, restored)
+        self.assertLess(len(repr(restored)), 512)
         for _ in range(35):
             left, right = restored.message.fields["causes"]
             self.assertIs(left, right)
             restored = left
         self.assertEqual(restored.message.type_name, "ActionFailed")
+
+    def test_wrappers_compare_shared_causes_by_identity(self):
+        value = values.Failure.dispatch("job", "leaf", 0, "load", "offline")
+        for i in range(35):
+            meta = values.Failure.dispatch("job", str(i), i, "race", "offline").message.fields["meta"]
+            value = values.Failure(values.Record("OrFailed", {"causes": [value, value], "meta": meta}))
+        meta = values.Failure.dispatch("job", "wrapper", 40, "run", "offline").message.fields["meta"]
+        for wrapper in (
+            values.Record("FunctionFailed", {"meta": meta, "functionName": "run",
+                                             "childExecutionId": "job", "cause": value}),
+            values.Record("CompensationFailed", {"meta": meta, "original": value, "failures": [
+                values.Record("CompensationError", {"operationId": "undo", "cause": value})]}),
+        ):
+            item = values.Failure(wrapper)
+            race = values.Failure(values.Record("OrFailed", {"meta": values.Failure.dispatch(
+                "job", "outer", 41, "race", "offline").message.fields["meta"],
+                "causes": [item, values.decode(values.encode(item))]}))
+            wire = values.encode([item, item, race])
+            for read in (values.decode, values._decode_managed):
+                copies = read(wire)
+                self.assertEqual(values.encode(copies), wire)
+                cause = copies[1].message.fields.get("cause") or copies[1].message.fields["original"]
+                cause.message.fields["meta"].fields["failedAt"] = values.Timestamp(99)
+                self.assertNotEqual(copies[0], copies[1])
+                with self.assertRaisesRegex(ValueError, "Conflicting failure identity"):
+                    values.encode(copies)
 
     def test_exact_integer_wire_boundaries_and_sign_octets(self):
         for number, payload in (

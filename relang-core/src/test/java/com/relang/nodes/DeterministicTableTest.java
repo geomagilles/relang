@@ -46,7 +46,7 @@ class DeterministicTableTest {
             restored.advanceRevision(false);
             assertEquals(request.getId(), next.get(join.getId()).operation().winner());
             assertEquals("", ExecutionDescription.from(restored, "code").decisions().getFirst().winner());
-            assertEquals(next.get(request.getId()).resolutionOrder(), next.get(receive.getId()).resolutionOrder());
+            assertTrue(next.get(request.getId()).resolutionOrder() < next.get(receive.getId()).resolutionOrder());
             assertRejectedCause(restored, join.getId(), (ReLangFailure) next.get(receive.getId()).getResult());
             for (var copy : List.of(restored.checkpointView(), ResumableState.fromJson(restored.toJson()),
                     ResumableState.fromProtoBytes(restored.toProtoBytes()))) {
@@ -73,6 +73,26 @@ class DeterministicTableTest {
         }
         table.getAll().forEach((id, h) -> assertEquals(h.getResult(), replay.get(id).getResult()));
         assertThrows(IllegalArgumentException.class, () -> replay.beginManaged("other", 77, 4));
+    }
+
+    @Test
+    void duplicateFailureOrderIsRejectedInBothCodecs() {
+        var table = new AwaitableTable();
+        table.beginManaged("job", 0);
+        var first = table.request("a", 1L, 1, new ReLangDuration(10));
+        var second = table.request("b", 2L, 1, new ReLangDuration(10));
+        table.beginManaged("job", 10);
+        assertTrue(table.fireDue());
+        assertTrue(table.fireDue());
+        var state = new ResumableState();
+        state.capture("source", "bindings", null, table, first.getResult());
+        second.restoreResult(second.getResult(), second.resolvedAt(), first.resolutionOrder());
+        var json = state.toJson();
+        var proto = state.toProto();
+        assertTrue(assertThrows(SnapshotException.class, () -> ResumableState.fromJson(json))
+                .getMessage().contains("Duplicate failure order"));
+        assertTrue(assertThrows(SnapshotException.class, () -> ResumableState.fromProto(proto))
+                .getMessage().contains("Duplicate failure order"));
     }
 
     @Test
@@ -103,6 +123,59 @@ class DeterministicTableTest {
         assertRejectedCause(state, join.getId(), (ReLangFailure) left.getResult());
     }
 
+    @Test
+    void canceledNestedOperandCannotReplaceTheTriggerEvenWithARewrittenWinner() {
+        for (boolean all : List.of(true, false)) {
+            var table = new AwaitableTable();
+            table.beginManaged("job", 0);
+            var nested = table.combine(all, table.receive("Go"), table.receive("Go"));
+            var request = table.request("charge", 1L, 1, new ReLangDuration(5));
+            var join = table.combine(true, nested, request);
+            var state = new ResumableState();
+            state.pushFrame(new FrameState(Map.of(), List.of(1)));
+            state.setAwaitedHandleId(join.getId());
+            state.capture("source", "bindings", null, table, null);
+            table.beginManaged("job", 5);
+            assertTrue(table.fireDue());
+            assertEquals(request.getId(), join.operation().winner());
+            assertRejectedCause(state, join.getId(), (ReLangFailure) nested.getResult());
+        }
+    }
+
+    @Test
+    void canceledReceiveCannotReplaceAnEarlierFailedNestedJoin() {
+        var table = new AwaitableTable();
+        table.beginManaged("job", 0);
+        var request = table.request("charge", 1L, 1, new ReLangDuration(5));
+        var nested = table.combine(true, request, request);
+        var receive = table.receive("Go");
+        var join = table.combine(true, nested, receive);
+        var state = new ResumableState();
+        state.pushFrame(new FrameState(Map.of(), List.of(1)));
+        state.setAwaitedHandleId(join.getId());
+        state.capture("source", "bindings", null, table, null);
+        table.beginManaged("job", 5);
+        assertTrue(table.fireDue());
+        assertEquals(nested.getId(), join.operation().winner());
+        assertRejectedCause(state, join.getId(), (ReLangFailure) receive.getResult());
+    }
+
+    @Test
+    void cancellationBetweenSuccessesPreservesRaceTies() {
+        var table = new AwaitableTable();
+        table.beginManaged("job", 0);
+        var timer = table.timer(new ReLangDuration(1));
+        var receive = table.receive("Go");
+        var first = table.combine(false, timer, receive);
+        var second = table.combine(true, timer, timer);
+        var winner = table.combine(false, second, first);
+        table.beginManaged("job", 1);
+        assertTrue(table.fireDue());
+        assertTrue(receive.isFailed());
+        assertEquals(first.resolutionOrder(), second.resolutionOrder());
+        assertEquals(second.getId(), winner.operation().winner());
+    }
+
     private static void assertRejectedCause(ResumableState state, String join, ReLangFailure substitute) {
         var original = state.toProto();
         var wrong = ReLangFailure.create("AndFailed", "job", join, original.getAwaitablesOrThrow(join).getResolvedAt(), Map.of("cause", substitute));
@@ -113,6 +186,13 @@ class DeterministicTableTest {
             var invalid = edited.setChecksum(SnapshotCodec.checksum(edited.build())).build();
             var error = assertThrows(SnapshotException.class, () -> ResumableState.fromProto(invalid));
             assertTrue(error.getMessage().contains("Invalid aggregate failure"));
+            var copy = ResumableState.fromProto(original);
+            var handle = copy.getAwaitableTable().get(join);
+            handle.restoreResult(wrong, handle.resolvedAt(), handle.resolutionOrder());
+            if (changeDecision) handle.operation().winner(substitute.sourceId());
+            var json = copy.toJson();
+            var jsonError = assertThrows(SnapshotException.class, () -> ResumableState.fromJson(json));
+            assertTrue(jsonError.getMessage().contains("Invalid aggregate failure"));
         }
         assertEquals(original, ResumableState.fromProto(original).toProto());
     }

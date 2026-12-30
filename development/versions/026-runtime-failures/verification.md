@@ -72,3 +72,26 @@ implementation in 8m42s with 10 tasks executed and 36 up to date. The
 nonparallel run rechecked all 232 JVM cases and the dependency graph,
 and reused the passing JUnit reports without skips. The PR example passed
 ReLangTypeChecker. Full verification and final RFC acceptance remain open.
+
+## 2026-12-30 · PR 95 review fixes on 9a6ab71
+
+Reproduced the four review findings. A fenced timeout could lose to
+a canceled receive. A retried failure could lose its original timestamp
+between admission and checkpoint commit. Propagation widened concrete
+failure variants. Comparing separately decoded wrappers around 35 shared
+race levels timed out after five seconds.
+
+The revised RFC records distinct failure orders. Independent follow-up
+review also caught nested cancellation, swapped causes and public Python
+value comparisons. Added regressions for both codecs, repeated joins,
+success ties, conflicting receipts and shared evidence. Independent
+re-review cleared the fixes.
+
+On JDK 21, the focused Gradle run passed all 83 tests without skips in
+45s. Ran :relang-core:test for CompositeFailureTest, DeterministicTableTest,
+FailureSchemaTest and RuntimeFailureTypeTest plus :relang-runner:test for
+RunnerSessionTest and DurableWorkerTest.oneSharedFiringDecidesBothBranchesInSourceOrder.
+The command sh relang-python/check.sh unit passed all 54 tests. The
+earlier verifyFast result covers the initial head. Full verification and
+RFC acceptance await review of this revision. Native execution is deferred
+until integration of the entire requested range.

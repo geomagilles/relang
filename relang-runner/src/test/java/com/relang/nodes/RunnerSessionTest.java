@@ -179,6 +179,28 @@ class RunnerSessionTest {
     }
 
     @Test
+    void retriesAdmittedFailureAfterRestartWithoutChangingItsObservationTime() {
+        var config = bytes(options(REQUEST));
+        var session = RunnerSession.open(config);
+        var polled = call(session, poll(call(session, op("start", null)), 0));
+        var failure = reply("failure", polled);
+        failure.addProperty("message", "unavailable");
+        assertThrows(Interrupted.class, () -> call(interruptAt(config, "after-admit"), failure));
+
+        var recovered = RunnerSession.open(config);
+        for (var field : List.of("message", "evidence")) {
+            var conflict = failure.deepCopy();
+            conflict.addProperty(field, "different");
+            fault(-4, () -> call(recovered, conflict));
+        }
+        var done = call(recovered, failure);
+        assertEquals("FAILED", done.get("lifecycle").getAsString());
+        assertTrue(done.getAsJsonArray("requests").isEmpty());
+        failure.add("revision", done.get("revision"));
+        assertEquals(done, call(RunnerSession.open(config), failure));
+    }
+
+    @Test
     void manualHoldAllowsAdmittedReceiptRecoveryAndAcknowledgment() throws Exception {
         var config = bytes(options(REQUEST));
         var session = RunnerSession.open(config);

@@ -138,7 +138,7 @@ public class AwaitableHandle implements TruffleObject, Serializable {
         result = value;
         resolvedAt = owner == null ? System.currentTimeMillis() : owner.now();
         if (owner != null) {
-            resolutionOrder = owner.nextResolutionOrder();
+            resolutionOrder = owner.nextResolutionOrder(terminal == Status.FAILED);
             owner.transitioned(this);
         }
     }

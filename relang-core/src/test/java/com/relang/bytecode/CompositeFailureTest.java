@@ -6,6 +6,7 @@ import com.relang.parser.ReLangTypeChecker;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,74 @@ class CompositeFailureTest {
     private static BytecodeProgram program(String source, AwaitableTable table) {
         var checked = ReLangTypeChecker.parseAndCheck(Source.newBuilder("relang", source, "module.re").build());
         return new BytecodeProgram(source, BytecodeCompiler.compile(null, BytecodeLowering.lower(checked)), table);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"r and x", "x and r"})
+    void fencedTimeoutDecidesARepeatedJoinInEitherOrder(String operands) throws Exception {
+        var source = """
+                signal Go { n: Int }
+                let x = request("x", 1, 1, 5ms);
+                await (timer(1ms) or x);
+                let r = receive<Go>();
+                await (x and r);
+                await (%s)
+                """.formatted(operands);
+        var table = new AwaitableTable();
+        table.beginManaged("run", 0);
+        var run = program(source, table);
+        var state = run.capture(run.start(), new ResumableState());
+        table.beginManaged("run", 1);
+        assertTrue(table.fireDue());
+        var next = program(source, table);
+        var waiting = next.capture(next.resume(state), state);
+        table.beginManaged("run", 5);
+        assertTrue(table.fireDue());
+        var inputs = table.get(waiting.getAwaitedHandleId()).operation().children();
+        var request = table.get(inputs.getFirst());
+        var receive = table.get(inputs.getLast());
+        assertTrue(request.cancellationRequested() && receive.cancellationRequested());
+        assertTrue(request.resolutionOrder() < receive.resolutionOrder());
+        for (var copy : List.of(waiting, ResumableState.fromJson(waiting.toJson()),
+                ResumableState.fromProtoBytes(waiting.toProtoBytes()))) {
+            var restored = copy.getAwaitableTable();
+            restored.beginManaged("run", 5);
+            var result = assertInstanceOf(ReLangFailure.class, program(source, restored).resume(copy));
+            assertEquals("AndFailed", result.getMessage());
+            assertEquals(request.getResult(), result.member("cause"));
+            assertEquals(request.getId(), restored.get(result.sourceId()).operation().winner());
+            var terminal = new ResumableState();
+            terminal.capture("source", "bindings", null, restored, result);
+            assertEquals(result, ResumableState.fromProtoBytes(terminal.toProtoBytes()).terminalResult());
+        }
+    }
+
+    @Test
+    void nestedSiblingSettledByCancellationCannotReplaceTheOriginalDecision() throws Exception {
+        var source = """
+                signal Go { n: Int }
+                let nested = receive<Go>() and receive<Go>();
+                let x = request("x", 1, 1, 5ms);
+                await (nested and x);
+                await (nested and x)
+                """;
+        var table = new AwaitableTable();
+        table.beginManaged("run", 0);
+        var run = program(source, table);
+        var state = run.capture(run.start(), new ResumableState());
+        table.beginManaged("run", 5);
+        assertTrue(table.fireDue());
+        var saved = ResumableState.fromProtoBytes(state.toProtoBytes());
+        var restored = saved.getAwaitableTable();
+        var group = restored.get(saved.getAwaitedHandleId());
+        var nested = restored.get(group.operation().children().getFirst());
+        assertTrue(nested.isFailed());
+        assertTrue(group.resolutionOrder() < nested.resolutionOrder());
+        var result = assertInstanceOf(ReLangFailure.class, program(source, restored).resume(saved));
+        assertNotEquals(group.getId(), result.sourceId());
+        var cause = assertInstanceOf(ReLangFailure.class, result.member("cause"));
+        assertEquals("ActionTimedOut", cause.getMessage());
+        assertEquals(group.operation().children().getLast(), cause.sourceId());
     }
 
     @Test

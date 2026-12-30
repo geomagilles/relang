@@ -64,6 +64,23 @@ class RuntimeFailureTypeTest {
     }
 
     @Test
+    void propagationPreservesTheDeclaredAndInferredFailureAlternatives() {
+        check("""
+                fn explicit(x: Int | ActionFailed): Int | ActionFailed { x!; 1 }
+                fn inferred(x: Int | ActionFailed) = x!
+                fn several(x: Int? | ActionFailed | ActionTimedOut) = x!
+                let first: Int | ActionFailed = explicit(1)
+                let second: Int | ActionFailed = inferred(1)
+                let third: Int? | ActionFailed | ActionTimedOut = several(none)
+                """);
+        var code = "fn wrong(x: Int | ActionTimedOut): Int | ActionFailed { x!; 1 }";
+        var error = assertThrows(ReLangTypeCheckException.class, () -> check(code)).getErrors().getFirst();
+        assertEquals("RL2001", error.code());
+        assertEquals("x!", error.sourceSnippet());
+        assertTrue(error.message().endsWith("got ActionTimedOut"), error::message);
+    }
+
+    @Test
     void unwrappingAPlainOptionalCanPanicButCannotReturnFailure() {
         rejects("none!", "none!", "RL2006");
         rejects("let missing: None = none; missing!", "missing!", "RL2006");
