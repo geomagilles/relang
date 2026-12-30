@@ -43,7 +43,7 @@ exist and fill coverage gaps with available checks. Leave implementation unchang
 For delivery and release checks, reconcile the [dashboard](../../../development/README.md)
 with explicit deferrals in Done increments' `development/versions/*/verification.md`
 and `development/COMPLIANCE.md`. Include missing entries even if the dashboard
-has no list. Exclude cases closed by later matching evidence. An out-of-scope
+has no list. Exclude cases meeting their specific closure rules. An out-of-scope
 run alone creates no obligation.
 
 Return each outstanding case, originating ID, record link and timing constraint.
@@ -52,8 +52,7 @@ update. Read-only calls report them in chat. Honor explicit deferrals such as
 026's installed wheel and external consumer after eleven merges. If the trigger
 cannot be confirmed, keep the case pending and report the missing evidence.
 Apply the [hold recovery rules](../deliver/SKILL.md#native-qualification) for
-unreachable triggers and post-merge revisions. A later release check requires
-its own candidate evidence and cannot replace a pending post-merge run.
+unreachable triggers, initial post-merge runs and corrected revisions.
 
 ### Release evidence
 
@@ -62,7 +61,10 @@ against local or CI reports for the exact release revision. Require a passing
 result for each case, including cases outside the aggregate. During verification,
 run eligible uncovered cases separately. Respect outstanding execution holds
 before launching any suite that would exercise those cases. Report case-level results to the release owner.
-Missing or failed cases block qualification. Leave dashboard updates to the owner.
+Missing or failed cases and unresolved post-merge obligations block readiness.
+Release evidence can also serve as initial or corrective evidence only if it meets
+the same revision, coverage and integration requirements in the hold recovery
+rules. Leave dashboard updates to the owner.
 
 ## Coordinate delivery checks
 

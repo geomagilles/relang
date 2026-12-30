@@ -205,24 +205,28 @@ against the pinned contract, accepted decisions and acceptance criteria.
   scope. Keep the final ID In progress and block handoff until requalification
   passes. Leave unrelated prerequisite checks intact.
 
-**After-merge holds.** Before selecting new work, recover any outstanding
-post-merge run. Always use the exact target SHA that completed the required
-integrations, even after interruption. Recover it from merge history and record
-it with the pending cases. If ambiguous, report the missing evidence. Never
-transfer these cases to a later PR. An independent 037 may proceed alongside
-qualification using isolated build outputs and the repository's specification
-protections. Wait for qualification if it is a prerequisite or isolation is
-unavailable. Continue monitoring open PRs.
+**After-merge holds.** Before selecting new work, recover the last recorded
+stage from the dashboard and linked results. Keep this obligation separate from
+unrelated PRs. Independent work may proceed in isolation under repository
+protections. Wait if qualification is a prerequisite or isolation is unavailable.
+Continue monitoring open PRs.
 
-For example, 026–036 defers native execution until
-all eleven merges. Let 027 and subsequent IDs proceed on their own gates.
-Hand off 036 with qualification still pending. Once integration of all eleven
-IDs is confirmed, run the combined native checks once on the merged target
-revision, including the installed wheel and external consumer. Report the
-tested SHA and results by ID. If interrupted, resume from the dashboard.
-Keep qualification open until passing evidence is recorded. Use a follow-up
-branch for evidence and any regression fixes. Preserve merged IDs and closed
-PRs. The hold grants no merge authority.
+1. For the initial run, pin the exact target SHA that completed the required
+   integrations. Recover it from merge history after interruption. If ambiguous,
+   report the missing evidence. For 026–036, let 027 proceed and hand off 036
+   on their own gates. After all eleven merges, run the combined native checks
+   on that merged revision, including the installed wheel and external consumer.
+2. Record results by case, originating ID and SHA. Retry infrastructure failures
+   on the same inputs. For a confirmed defect, preserve the original failure and
+   fix it with regression coverage on a dedicated follow-up PR. Requalify all
+   affected cases on its reviewed candidate after other checks pass. Record both
+   the failing and corrected SHAs. On resumption, continue the fix or recheck
+   the corrected candidate. Repeat if inputs change.
+3. Clear passing initial cases with recorded evidence. Keep failed cases pending
+   until the verified fix is integrated and its tested inputs still match.
+   Recheck changed inputs on the integrated revision. Preserve merged IDs and
+   closed PRs. A later release pass alone cannot close this obligation.
+   Use a follow-up branch for record updates. No hold grants merge authority.
 
 **Changed ranges.** If shortening or abandoning a range makes a trigger
 unreachable, report the affected cases and ask the user to replace the trigger
