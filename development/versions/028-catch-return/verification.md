@@ -99,3 +99,27 @@ a list, a grouped operand and a call. Returning control to the enclosing
 rule restored the expected comma or closing delimiter in all three cases.
 All 48 parser tests and the five existing diagnostic fixtures passed,
 as did core, LSP, docs and the affected independent reviews.
+
+## 2026-12-30 — Full verification on d696e6b
+
+[PR #100](https://github.com/geomagilles/relang/pull/100) had no remaining
+findings on `d696e6b1dc4b2e5c06c3c9b9127434d6d603f335`. All six threads
+were resolved. The clean implementation passed
+`./gradlew --no-daemon --continue verifyAll` in 13m 42s on macOS arm64
+with the same toolchains as above and Docker 29.10.2.
+
+- JUnit reports show 2,261 core, 612 runner, 19 compiler, 59 LSP,
+  277 documentation and 31 IntelliJ tests with no skips or failures.
+  All 249 JVM conformance cases, 13 adapter checks, 54 Python tests,
+  two tokenizer tests, VS Code lint and compilation passed.
+- The installed VSIX host exited successfully. The packaged IntelliJ
+  ZIP passed integrity inspection and its unpacked plugin ran in the
+  test IDE. The Kotlin configuration check and three conditional
+  searchable-options tasks were skipped. No required check was skipped.
+- Writerside passed 181 inspections without errors or warnings.
+  Inspected the rendered failures, operators and suspension chapters in
+  `webHelpRL2-all.zip` and the bound handler example. The [coverage
+  review](plan.md#language-guide-coverage) and both compliance tables
+  include the current evidence and the remaining optional unwrap work.
+- Only development records changed after this run. The [native
+  hold](#pending-native-qualification) remains in force.

@@ -5,7 +5,7 @@
 - [x] Migrate `(await h)!` propagation to `await h catch return` with the same enclosing return type. Test chained suspended fallbacks with the same failure ID and absence bypassing both. Keep the 000 propagation spelling working through this step.
 - [x] Migrate the 011 echo fixtures to `await h catch return` inside a fallible entry before consuming an Int. Preserve the queued command order, and return the original failure instead of evaluating later arithmetic on that path.
 - [x] Run `./gradlew conformanceJvm` and the new focused tests.
-- [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+- [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
 
 Native conformance and hosts remain [deferred](verification.md#pending-native-qualification)
 until the merge of 036. Handler bindings use ordinary local slots and existing return
