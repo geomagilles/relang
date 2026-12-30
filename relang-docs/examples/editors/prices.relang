@@ -1,0 +1,2 @@
+// File: prices.relang
+fn label(value: Int): Int = value

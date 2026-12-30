@@ -3,7 +3,9 @@ name: compliance
 description: Audit ReLang behavior and target coverage for an increment, construct or the repository. Return read-only findings and gaps without changing records.
 ---
 
-# Audit current behavior
+# Audit current behavior and documentation coverage
+
+For documentation, assess [Language Guide coverage](../../../relang-docs/AGENTS.md#language-guide) separately from the build. Link the section that explains each behavior. Passing examples alone leave completeness unverified.
 
 ## Establish scope and evidence
 

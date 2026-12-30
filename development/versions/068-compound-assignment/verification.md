@@ -73,3 +73,30 @@ in 41m23s. Log in `/workspace/relang-verification.n2o6yrOn/full.log`.
   page in webHelpRL2-all.zip includes the compound assignment section.
 - The final records change no tested inputs, build configuration, toolchain or artifacts.
   Native qualification and release checks were outside this request.
+
+## 2026-12-30 — Language Guide integration
+
+Reviewed the local merge of `6b6d6ba` with `main` at `3d0aea7`, including
+the resolved guide index and the following chapter and example changes.
+
+- [Compound assignment](../../../relang-docs/topics/reference-bindings.md#compound-assignment)
+  covers the five tokens, mutable targets, diagnostic locations, write tracking,
+  type compatibility, truncation and panic behavior. The [operator chapter](../../../relang-docs/topics/reference-operators.md#precedence-and-evaluation)
+  explains grouping. In [bindings](../../../relang-docs/examples/bindings/),
+  `compound-arithmetic.re` returns 2, `compound-mixed.re` reports RL2006,
+  `compound-fraction.re` returns 10.5 and `compound-scale.re` returns 10ms.
+- [Evaluation across a wait](../../../relang-docs/topics/reference-bindings.md#evaluation-across-a-wait)
+  distinguishes the saved operand from the live binding. `compound-saved.re`
+  resumes to 13 and `compound-early-return.re` returns 40. The recovery tests
+  separately exercise restart and duplicate delivery.
+- [Block results and return](../../../relang-docs/topics/reference-source.md#block-results-and-return)
+  distinguishes a bare return from a same-line assignment or declaration.
+  The first run exposed an incorrect expectation in `compound-return-error.re`.
+  The corrected example checks RL1002 at the statement boundary.
+
+`./gradlew --no-daemon :relang-core:test --tests '*CompoundAssignment*' --tests '*StatementBoundary*' :relang-runner:test --tests '*CompoundAssignmentRecoveryTest'`
+passed 54 core and four runner tests. `./gradlew --no-daemon --continue verifyDocs`
+passed 260 documentation tests including 231 Writerside cases. All 181 inspections
+passed without warnings or errors. Checked the seven rendered examples and 305
+internal links across 43 pages. This documentation pass did not rerun full,
+native or editor host verification.

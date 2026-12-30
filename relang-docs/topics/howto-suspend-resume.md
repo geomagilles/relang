@@ -1,7 +1,7 @@
 # Save and resume a checkpoint
 
 Save the [shipping example](tutorial-execution-control.md) as `order.re`. Work in a
-directory where `run.json`, `run.json.inbox` and `run.json.blobs` are all unused. Run each command separately in a shell
+directory where `run.json`, `run.json.inbox`, `run.json.blobs` and `run.json.lock` are all unused. Run each command separately in a shell
 that accepts nonzero exit codes.
 
 ## Start a new execution
@@ -14,7 +14,7 @@ echo "$?"
 ```
 
 Look for `State saved to: run.json` and exit code 75. Keep `run.json`,
-`run.json.inbox` and the directory `run.json.blobs` together. The second file records events and commands. Resume with
+`run.json.inbox` and the directory `run.json.blobs` together. The second file records events and commands. Leave the sibling `run.json.lock` file in place so processes lock the same file. Resume with
 the same runtime build, source and host bindings. A plain Gradle `run` task treats 75 as a build failure.
 
 ## Continue in another process

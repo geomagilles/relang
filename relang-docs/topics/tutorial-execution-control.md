@@ -7,15 +7,7 @@ The wait suspends inside a function while its caller holds a subtotal.
 
 Save this program as `order.re`.
 
-```relang
-fn shipping(): Int {
-    await timer(1s);
-    return 5;
-}
-let subtotal = 37;
-subtotal + shipping()
-// After resume: 42
-```
+<code-block lang="text" src="../examples/tutorial-execution-control/order.re"/>
 
 Run the [checkpoint commands](howto-suspend-resume.md) for `order.re`. The first
 process stops inside `shipping`. It must remember both the caller's subtotal

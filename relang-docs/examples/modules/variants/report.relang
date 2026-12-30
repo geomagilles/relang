@@ -1,0 +1,8 @@
+// Module: report.main
+// File: report.relang
+import State, Paid as Payment from status
+fn main(): Int {
+    let state: State = Payment(21);
+    match state { item: Payment -> item.amount, _ -> 0 }
+}
+// Result: 21

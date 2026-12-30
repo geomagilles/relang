@@ -22,23 +22,17 @@ This guide shows how to [specific goal] in ReLang.
 
 [Brief explanation]
 
-```relang
-[Code]
-```
+<code-block lang="text" src="../examples/topic/example-1.re"/>
 
 ### Step 2: [Action]
 
 [Brief explanation]
 
-```relang
-[Code]
-```
+<code-block lang="text" src="../examples/topic/example-2.re"/>
 
 ### Complete Example
 
-```relang
-[Full working code combining all steps]
-```
+<code-block lang="text" src="../examples/topic/example-3.re"/>
 
 ## Variations
 
@@ -46,17 +40,13 @@ This guide shows how to [specific goal] in ReLang.
 
 [When to use this variation]
 
-```relang
-[Code for variation]
-```
+<code-block lang="text" src="../examples/topic/example-4.re"/>
 
 ### [Variation 2 Name]
 
 [When to use this variation]
 
-```relang
-[Code for variation]
-```
+<code-block lang="text" src="../examples/topic/example-5.re"/>
 
 ## Troubleshooting
 

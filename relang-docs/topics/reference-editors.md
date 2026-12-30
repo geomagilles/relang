@@ -1,0 +1,70 @@
+# Editor diagnostics and navigation
+
+Open a local `.re` script or `.relang` module with the ReLang extension in VS Code.
+The language server checks open documents as you edit. IntelliJ provides local
+highlighting through the ReLang plugin. The server features below require a
+separately configured language client there.
+
+## Changing a binding
+
+The following assignment deliberately produces `RL2026`. The initializer gives
+`count` an integer value, but `let` forbids replacing it.
+
+<code-block lang="text" src="../examples/bindings/immutable-local.re"/>
+
+If the value should change, request a quick fix on the assignment. The server
+can change the declaration to `var`. The following program reads back the new value.
+
+<code-block lang="text" src="../examples/editors/count.re"/>
+
+The reverse edit is useful when you only read a mutable local.
+
+<code-block lang="text" src="../examples/editors/constant.re"/>
+
+The addition reads `count` and leaves the binding unchanged. The result is 2,
+and `RL2027` warns that the variable is never reassigned. Change `var` to `let`
+to express that intent. Hover over the declared name to check the inferred type.
+
+## When a quick fix is available
+
+A diagnostic can explain a problem even when the editor cannot safely fix it.
+For example, the server can remove the second semicolon in a final `;;` if the
+unexpected token is exactly that last semicolon. Only whitespace may follow.
+The server offers no such fix inside a block, before another statement or
+before a trailing comment.
+
+For both punctuation and binding edits, the server checks the proposed source
+again. A remaining error prevents the edit. A warning can remain. For a numeric
+mismatch, choose the conversion yourself after considering [rounding and range](reference-casts.md).
+
+If an action disappears after editing, wait for fresh diagnostics and select
+the reported range again. Clients must return the original diagnostic, including
+`data`, with the code action request. The server checks the file, version, text
+and range. Reopening the file invalidates earlier diagnostics.
+
+## Navigating unsaved modules
+
+Open the source root used by [the launcher](reference-cli.md#module-arguments)
+as your workspace. Save the two files below in that directory.
+
+<code-block lang="text" src="../examples/editors/prices.relang"/>
+
+<code-block lang="text" src="../examples/editors/receipt.relang"/>
+
+The caller returns 7. Use Go to Definition on `price` in the call to
+find `label` in `prices.relang`. The [import alias](reference-modules.md#imports-and-re-exports)
+only changes the name used by the caller.
+
+1. Insert a blank line above the definition in the open dependency. Navigate
+   again from the caller. The target moves with the unsaved declaration.
+2. To see a type mismatch, temporarily change both occurrences of `Int`
+   in `prices.relang` to `String`. The function still returns its argument,
+   but the caller passes an integer. The server refreshes `receipt.relang`.
+   Look for `RL2001` on the argument and a note pointing to the parameter.
+3. Discard the change and close the dependency. The server reads its saved
+   contents again and clears errors caused by the discarded edit.
+
+Open documents override disk contents within the same connection. The file
+launcher reads disk files. Save changes before comparing the two.
+[Diagnostic positions](reference-cli.md#reading-a-diagnostic) use UTF-16 in both,
+with zero-based positions in the editor protocol.

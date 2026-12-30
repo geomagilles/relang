@@ -23,10 +23,49 @@
 
     <!-- Reference: Information-oriented -->
     <toc-element toc-title="Reference">
+        <toc-element topic="reference-language-syntax.md">
+            <toc-element toc-title="Getting started with the language">
+                <toc-element topic="reference-source.md"/>
+                <toc-element topic="reference-modules.md"/>
+                <toc-element topic="reference-bindings.md"/>
+                <toc-element topic="reference-functions.md"/>
+            </toc-element>
+            <toc-element toc-title="Types and values">
+                <toc-element topic="reference-types.md"/>
+                <toc-element topic="reference-numbers.md"/>
+                <toc-element topic="reference-casts.md"/>
+                <toc-element topic="reference-strings.md"/>
+                <toc-element topic="reference-time.md"/>
+                <toc-element topic="reference-optionals.md"/>
+                <toc-element topic="reference-products.md"/>
+                <toc-element topic="reference-records.md"/>
+            </toc-element>
+            <toc-element toc-title="Collections and JSON">
+                <toc-element topic="reference-lists.md"/>
+                <toc-element topic="reference-maps.md"/>
+                <toc-element topic="reference-decoding.md"/>
+            </toc-element>
+            <toc-element toc-title="Expressions and control flow">
+                <toc-element topic="reference-operators.md"/>
+                <toc-element topic="reference-loops.md"/>
+                <toc-element topic="reference-match.md"/>
+            </toc-element>
+            <toc-element toc-title="Awaitables and failures">
+                <toc-element topic="reference-awaitables.md"/>
+                <toc-element topic="reference-operations.md"/>
+                <toc-element topic="reference-coordination.md"/>
+                <toc-element topic="reference-failures.md"/>
+                <toc-element topic="reference-suspension.md"/>
+                <toc-element topic="reference-step.md"/>
+            </toc-element>
+        </toc-element>
         <toc-element topic="reference-cli.md"/>
+        <toc-element topic="reference-editors.md"/>
+        <toc-element topic="reference-runner.md"/>
         <toc-element topic="reference-state-format.md"/>
-        <toc-element topic="reference-language-syntax.md"/>
+        <toc-element topic="reference-recovery.md"/>
         <toc-element topic="reference-native-builds.md"/>
+        <toc-element topic="reference-python.md"/>
     </toc-element>
 
     <!-- Explanation: Understanding-oriented -->

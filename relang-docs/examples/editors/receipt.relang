@@ -1,0 +1,5 @@
+// Module: receipt.main
+// File: receipt.relang
+import label as price from prices
+fn main(): Int = price(7)
+// Result: 7

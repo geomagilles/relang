@@ -1,0 +1,5 @@
+// Module: orders.count [{"keyKind":"INT","$map":[[1,42]]},{"keyKind":"STRING","$map":[]}]
+fn count(ids: Map<Int, Int>, labels: Map<String, Int>): Int {
+    (ids[1] ?? 0) + (labels["1"] ?? 0)
+}
+// Result: 42

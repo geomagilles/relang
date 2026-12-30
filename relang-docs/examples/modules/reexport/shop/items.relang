@@ -1,0 +1,3 @@
+// File: shop/items.relang
+private const UNIT_PRICE: Int = 21
+fn price(): Int = UNIT_PRICE

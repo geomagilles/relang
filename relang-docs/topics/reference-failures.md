@@ -1,0 +1,193 @@
+# Failures and propagation
+
+An inventory service can report that no items are left, or it can fail
+to answer. Model the first case as a successful business reply. In the
+second case, the runtime supplies a `Failure`. Here the example worker
+reports an unavailable service. The caller handles it locally.
+
+<code-block lang="text" src="../examples/failures/match.re"/>
+
+The result is the string `inventory offline`. The failed request keeps
+its failure even though the program recovered and returned a string.
+
+## Returning a failure
+
+Use `!Int` as shorthand for `Int | Failure`. A function can return either
+alternative directly. A caller can [match the result](reference-match.md)
+with a dedicated arm for each case, choose a fallback with `catch` or
+propagate the failure with postfix `!`. Only the runtime creates failures.
+This deliberate attempt to create one produces `RL2004`.
+
+<code-block lang="text" src="../examples/failures/message.re"/>
+
+For a business decision, return an ordinary value such as a
+[record variant](reference-records.md#variants-and-aliases). To report
+a provider failure, use the [host interface](reference-step.md#reporting-a-provider-error).
+Failure types and their metadata are reserved. Redeclaring one as a type,
+alias, signal or function produces `RL2020`.
+
+## Choosing a fallback
+
+Use `value catch backup` when you can supply a replacement. Here the
+worker reports that the stock service is unavailable. The caller treats
+that failure as zero available items.
+
+<code-block lang="text" src="../examples/failures/default-count.re"/>
+
+The program evaluates the left side once. Only a failure at the top level
+runs the right side. A list containing a failure still counts as a success.
+The result type includes the successful alternatives on the left and all
+alternatives on the right. For `!Int` and an integer backup, the result is
+`Int`. If the backup can fail too, the result remains fallible.
+
+When the left side is a name such as the parameter `reply` below, the
+backup can use that name as a failure. The worker supplies the failed
+request's ID through its metadata. After the expression, the name keeps
+its original type if both branches can continue. If the backup always
+returns from the function, only the successful type reaches the next line.
+
+<code-block lang="text" src="../examples/failures/source.re"/>
+
+Fallbacks group from the left. In `a catch b catch c`, the last expression
+runs only if both earlier ones fail. A backup can [suspend and resume](reference-suspension.md#waiting-for-a-backup).
+If the left side cannot fail, the checker reports `RL2006` at `catch`.
+Remove the redundant fallback in this example. For a missing optional
+value, use `??` instead.
+
+<code-block lang="text" src="../examples/failures/no-failure.re"/>
+
+## Propagating a failed wait
+
+`await` obtains the outcome. On a fallible operand, postfix `!` returns
+the failure from the enclosing function immediately. A success continues
+with its value. Below, the failed request skips the addition. The script
+returns the function result directly.
+
+<code-block lang="text" src="../examples/failures/propagate.re"/>
+
+The prefix in `!Int` describes the possible results. The postfix in
+`count!` changes control flow. A narrower signature can name specific
+alternatives, such as `Int | ActionTimedOut`. Each propagated alternative
+must fit the function result, even if a particular call supplies an integer.
+
+<code-block lang="text" src="../examples/failures/result-contract.re"/>
+
+This declaration produces `RL2001`. Include `ActionTimedOut` in the result
+or handle it inside the function. For an opaque provider reply, leave room
+for all failures unless you have checked the variant.
+
+## Root outcomes
+
+A nonfinal expression can produce a failure that the program silently
+discards. Execution continues with the next statement. For example,
+[inspecting a failed operation](reference-awaitables.md#inspecting-a-failed-operation)
+discards the result of `await stock` and then reads the failure from the handle.
+
+The outermost value determines how an execution closes. The `Root` comments
+show the worker lifecycle and a summary of the saved result after reopening.
+Generated IDs and timestamps vary by execution.
+
+| Final value | Lifecycle | What the caller receives |
+| --- | --- | --- |
+| A failure returned directly | `FAILED` | The same failure with its identity intact |
+| A list containing that failure | `COMPLETED` | The list, including its failed item |
+| A business decline returned successfully | `COMPLETED` | The business value |
+
+Wrapping the result changes the root outcome. It leaves the request
+itself failed. This worker returns a list with one `ActionFailed`.
+
+<code-block lang="text" src="../examples/failures/nested.re"/>
+
+Here the provider successfully echoes a business decision. The runtime
+does not interpret the word `declined` as a failure.
+
+<code-block lang="text" src="../examples/failures/decline.re"/>
+
+## Absence in a fallible result
+
+Both `!Int?` and `!(Int?)` admit an integer, `none` or a failure.
+A successful `none` skips the backup in `catch`. The following program
+therefore uses the replacement for absence, 42, instead of 5.
+
+<code-block lang="text" src="../examples/failures/catch-absence.re"/>
+
+One `!` propagates the failure and leaves a successful optional intact.
+The fallback below runs only for `none`. Zero stays zero, and the last
+call returns the provider failure before reaching the fallback.
+
+<code-block lang="text" src="../examples/failures/fallible-optional.re"/>
+
+On a plain `Int?`, the same operator [unwraps the optional](reference-optionals.md#unwrapping-an-optional).
+Absence then causes a terminal panic. Choose the operand type deliberately.
+
+## Inspecting a failure
+
+Use `failure()` to inspect a [handle](reference-awaitables.md#inspecting-a-failed-operation)
+without waiting. Match a variant before reading its specific fields.
+Every failure exposes `meta`, even when its precise variant is unknown.
+
+<code-block lang="text" src="../examples/failures/metadata.re"/>
+
+The inline function forwards the original failure. The first comparison
+checks its identity, the second identifies the request, and the last
+identifies the execution.
+
+Why match the return of `failure()`? Its type is `Failure?`. Postfix `!`
+propagates the failure alternative, so only `None` reaches the field
+access. This attempt to inspect the propagated value produces `RL2010`
+before execution. Bind the failure in a match arm as above.
+
+<code-block lang="text" src="../examples/failures/handle-bang.re"/>
+
+| Field | Meaning |
+| --- | --- |
+| `meta.id` | Unique failure ID |
+| `meta.sourceId` | Required ID of the operation or group that failed |
+| `meta.failedAt` | Timestamp of the failure |
+| `meta.execution.executionId` | Execution that recorded the failure |
+| `meta.execution.parentExecutionId` | Optional parent execution ID |
+| `meta.execution.functionName` | Optional function name |
+
+Two identical requests can fail with the same reason at the same time.
+Their failures still differ. The worker below resumes twice, retaining
+the first failure while waiting for the second.
+
+<code-block lang="text" src="../examples/failures/identity.re"/>
+
+[Equality](reference-operators.md#structural-equality) includes metadata,
+variant fields and nested causes. To classify an error, test its variant
+or compare the specific field you care about.
+
+## Failure variants
+
+The type checker recognizes ten alternatives. A field such as `cause` is
+unavailable on an arbitrary `Failure`. A direct read produces `RL2010`.
+Use a typed match arm to bind the variant.
+
+| Variant | Details in addition to `meta` |
+| --- | --- |
+| `ActionFailed` | `actionType`, optional `actionName` and `actionError` with a string `reason` |
+| `ActionTimedOut` | `actionType`, optional `actionName` and positive `timeout` |
+| `ActionCanceled` | `actionType`, optional `actionName`, `canceledAt` and cancellation `reason` |
+| `AndFailed` | The decisive `cause` of a failed join |
+| `OrFailed` | `causes` in operand order for a failed race |
+| `FunctionFailed` | `functionName`, `childExecutionId` and the child failure in `cause` |
+| `FunctionPanicked` | `functionName`, `childExecutionId` and `panicId` |
+| `FunctionTimedOut` | `functionName` and positive `timeout` |
+| `FunctionCanceled` | `functionName` and `canceledAt` |
+| `CompensationFailed` | Optional `original` and nonempty `failures` containing `operationId` and `cause` for each failed correction |
+
+The worker uses `HostError` for the `host` family. Compiled dispatch uses
+`DispatchError` for `dispatch`. See [failed groups](reference-coordination.md#inspecting-a-failed-group)
+for cause order. The schema also describes child and compensation failures.
+The current language has no operation to start a child or register a correction.
+Returning a failure through a normal function preserves the original variant.
+
+## Diagnostics and panics
+
+A compiler diagnostic such as [RL2001](reference-cli.md#reading-a-diagnostic)
+can prevent execution. A strict out-of-bounds index can panic during execution.
+A panic stops the execution and records its code and source span. Neither `catch`
+nor a `match` on `Failure` can recover from it. Use [optional indexing](reference-lists.md#optional-access)
+when a missing position is expected. See [saved failures](reference-state-format.md#failure-identity-and-causes)
+for the checks performed on restart.

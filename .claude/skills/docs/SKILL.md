@@ -2,6 +2,9 @@
 name: docs
 description: Synchronize ReLang user documentation and runnable examples with implemented behavior. Validate Markdown guides read-only or reorganize them on explicit request.
 ---
+> For published ReLang examples, follow the [mandatory file and execution checks](references/relang-examples.md).
+> Extract snippets only to check a display against its tested source or to validate existing prose
+> during a read-only audit. Every published program needs its own independent source file.
 
 # Update ReLang documentation
 

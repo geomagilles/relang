@@ -87,11 +87,11 @@ Docker 29.9.2, GRAALVM_HOME unset. RELANG_CORE_OPTS used
   All 94 actionable tasks executed in 25m 37s. Evidence is in
   `/workspace/relang-verification.fMQ9kHuk/full.log` and module
   `build/test-results/test` reports.
-- All 3,063 JUnit tests passed without skips. Core ran 2,219 including
+- All 3,082 JUnit tests passed without skips. Core ran 2,219 including
   TypeAnnotationTest and module refusal. Runner ran 606 including
   JSON and Protobuf fresh-process recovery, repeated suspension,
   queued replies, one-event delivery and incompatible state refusal.
-  LSP ran 59, docs 148 and the packaged IntelliJ host 31.
+  Compiler ran 19, LSP 59, docs 148 and the packaged IntelliJ host 31.
 - All 241 JVM conformance cases, 54 Python tests, 13 adapter checks,
   both tokenizer tests and installed VSIX host checks passed. The VSIX
   was temporary. The IntelliJ plugin ZIP in `relang-intellij/build/distributions`
@@ -123,3 +123,42 @@ Check /12 refusal of incompatible modules, queued 705 and failure paths,
 restart and event traces in the shared library, installed Python wheel
 and external runner. Include the [026 cases](../026-runtime-failures/verification.md)
 for failure identity, composite causes and absent-option panics.
+
+## 2026-12-30 · Language Guide integration
+
+The first full run includes 19 passing compiler tests confirmed in
+`relang-compiler/build/test-results/test`. Corrected the total above.
+Main at 15dffb8 replaced the single reference page with chapters.
+The new Writerside inputs require another full build before completion.
+
+### Coverage review
+
+Followed Reference → [Language Guide](../../../relang-docs/topics/reference-language-syntax.md)
+and checked the chapter order against rl.tree. Mapped reader questions
+to the following sections separately from checking the build.
+
+- Which result can fail? [Types](../../../relang-docs/topics/reference-types.md#how-types-combine)
+  distinguishes list placement. [Functions](../../../relang-docs/topics/reference-functions.md#parameters-and-results)
+  explains declared and inferred results. See fallible.re and result-contract.re.
+- When does a backup run? [Failures](../../../relang-docs/topics/reference-failures.md#choosing-a-fallback)
+  covers default-count.re, source.re and no-failure.re. The absence
+  section checks catch-absence.re. Root outcomes covers silent discard.
+  [Names](../../../relang-docs/topics/reference-source.md#identifiers-and-comments)
+  covers reserved-catch.re and the ordinary identifier default.
+- What does the wait observe? [Awaitables](../../../relang-docs/topics/reference-awaitables.md#grouping-a-wait)
+  covers fallback.re and postfix projection. [Operators](../../../relang-docs/topics/reference-operators.md#waiting-and-handling-failure)
+  covers await-field.re, ungrouped-wait.re and fallback-chain.re.
+  [Loops](../../../relang-docs/topics/reference-loops.md#iterating-over-ranges-and-lists)
+  and [slices](../../../relang-docs/topics/reference-lists.md#expressions-in-slice-bounds)
+  each check fallback-bound.re.
+- What survives restart? [Suspension](../../../relang-docs/topics/reference-suspension.md#waiting-for-a-backup)
+  and the [tutorial](../../../relang-docs/topics/tutorial-failures.md#try-a-backup-only-on-failure)
+  check backup.re and skip-backup.re with the worker's stock and echo
+  providers. [State formats](../../../relang-docs/topics/reference-state-format.md#step-protocol)
+  covers the compiled descriptor. No provider is assumed in the file launcher.
+
+The first checkExamples run caught unsupported ordering of two timestamps.
+Changed the race example to compare for inequality. The rerun passed.
+After independent review, clarified the stock failure and silent discard.
+The final focused `:relang-docs:checkExamples` run passed all 275 tests
+without skips. Full verification of the new inputs remains open.

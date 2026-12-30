@@ -1,0 +1,3 @@
+// Module: shop.orders.total [2,1.5]
+fn total(quantity: Int, price: Float): Float = (quantity as Float) * price
+// Result: 3.0

@@ -1,0 +1,10 @@
+// Module: counter.count [5]
+fn count(limit: Int): Int {
+    var x = 0
+    while (x < limit) {
+        x = x + 1
+        await timer(0ms)
+    }
+    return x
+}
+// After 5 resumes: 5

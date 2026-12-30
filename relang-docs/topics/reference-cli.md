@@ -31,11 +31,7 @@ Save this file as `src/shop/orders.relang`. Each directory under the root and th
 file stem must be a valid ReLang identifier. The path gives the module its name,
 `shop.orders`. The three module options apply only to `.relang` files.
 
-```relang
-// Module: shop.orders.total [2,1.5]
-fn total(quantity: Int, price: Float): Float = (quantity as Float) * price
-// Result: 3.0
-```
+<code-block lang="text" src="../examples/cli/arguments/shop/orders.relang"/>
 
 ```bash
 relang --root src --entry shop.orders.total --args '[2,1.5]' src/shop/orders.relang
@@ -50,26 +46,13 @@ A map argument contains an ordered `$map` array of key and value pairs.
 Specify `keyKind` as `INT` or `STRING`, including for an empty map.
 The two key types stay distinct even when their printed forms match.
 
-```relang
-// Module: orders.count [{"keyKind":"INT","$map":[[1,42]]},{"keyKind":"STRING","$map":[]}]
-fn count(ids: Map<Int, Int>, labels: Map<String, Int>): Int {
-    (ids[1] ?? 0) + (labels["1"] ?? 0)
-}
-// Result: 42
-```
+<code-block lang="text" src="../examples/cli/map-arguments/orders.relang"/>
 
-For a [product](reference-language-syntax.md#products-and-unions), pass a
+For a [product](reference-products.md), pass a
 `$product` object with exactly two components. Nest the tag to preserve
 grouping. Here the second component is a price and quantity pair.
 
-```relang
-// Module: orders.total [{"$type":"$product","value":["tea",{"$type":"$product","value":[7,2]}]}]
-fn total(line: String & (Int & Int)): Int {
-    let (label & (price & quantity)) = line;
-    price * quantity
-}
-// Result: 14
-```
+<code-block lang="text" src="../examples/cli/product-argument/orders.relang"/>
 
 In a single file without imports or re-exports, use the record name as the tag,
 for example `{"$type":"Item","price":3}`. In a linked program, qualify the tag
@@ -79,16 +62,9 @@ entry module. An import alias does not change the tag.
 Save these two files under `src/`. The declaration in `shop/items.relang` gives
 the record its tag `shop.items.Item`.
 
-```relang
-// Module: orders.main [{"$type":"shop.items.Item","price":3}]
-// File: shop/items.relang
-type Item { price: Int }
+<code-block lang="text" src="../examples/cli/imported-record/shop/items.relang"/>
 
-// File: orders.relang
-import Item from shop.items
-fn main(item: Item): Int = item.price
-// Result: 3
-```
+<code-block lang="text" src="../examples/cli/imported-record/orders.relang"/>
 
 ```bash
 relang --root src --args '[{"$type":"shop.items.Item","price":3}]' src/orders.relang
@@ -99,7 +75,7 @@ defaults or saving state. A handle anywhere in the entry signature prevents laun
 even with an empty list for `[*Int]` or an integer for `Int | *Int`. Handles can
 still be used inside functions. When resuming, supply the same module, entry and
 argument text as on the initial launch. The launcher checks every file reached
-through [imports and re-exports](reference-language-syntax.md#imports-and-re-exports).
+through [imports and re-exports](reference-modules.md#imports-and-re-exports).
 Changing even one imported file prevents resume. Restore its original contents
 and retry with the saved state.
 
@@ -137,7 +113,7 @@ The following codes apply to ordinary file execution.
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | Evaluation finished. An ordinary result can itself be a failure value. |
+| 0 | The launcher returned a result. A direct failure can still mean a [failed execution](reference-failures.md#root-outcomes). |
 | 1 | An error prevented completion, for example a parse error, invalid state or missing file. |
 | 75 | Execution suspended at an unresolved wait. The launcher saves progress only with `--state-out`. |
 
@@ -148,10 +124,7 @@ See [Run a program](howto-run-programs.md) and [Save and resume a checkpoint](ho
 Save this program as `program.re`. The launcher reports `RL2001` and exits with
 status 1 because the initializer is a string and the declaration requires an integer.
 
-```relang
-let n: Int = "oops";
-// Error: RL2001
-```
+<code-block lang="text" src="../examples/cli/program.re"/>
 
 The diagnostic on standard error includes these lines.
 
@@ -178,4 +151,4 @@ A warning allows evaluation to continue. Read the exit status to tell whether
 evaluation finished, suspended or failed. Review suggested edits against the
 current file. A numeric mismatch requires a decision about precision or range.
 For example, `1.5` cannot be represented exactly as an integer. The diagnostic
-leaves that choice to you.
+leaves that choice to you. See [when the editor offers a quick fix](reference-editors.md#when-a-quick-fix-is-available).

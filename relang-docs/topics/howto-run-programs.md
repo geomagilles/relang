@@ -12,11 +12,7 @@ bin=./relang-runner/build/install/relang-core/bin/relang-core
 
 Save this program as `total.re`.
 
-```relang
-fn total(price: Int, quantity: Int): Int = price * quantity;
-total(quantity: 2, price: 21)
-// Result: 42
-```
+<code-block lang="text" src="../examples/howto-run-programs/total.re"/>
 
 ```bash
 "$bin" total.re
