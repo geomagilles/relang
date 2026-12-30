@@ -6,7 +6,7 @@
 - [x] Rename existing identifiers that collide with catch before reserving it. Compare `!T?` with an explicit optional plus Failure in match and fallback typing.
 - [x] Keep the three `(await h)!` projections in the typed 005 and 011 echo fixtures explicitly grouped across the prefix change. Require the same failures and 705 result before moving to catch return in 028.
 - [x] Run `./gradlew :relang-core:test --tests '*.TypeAnnotationTest'` and the new focused tests.
-- [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+- [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md) including the integrated Language Guide and Writerside build.
 
 ## 2026-12-30 · Implementation pass
 
