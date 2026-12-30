@@ -76,7 +76,7 @@ session. Always perform required protection checks and fresh remote reads.
 | Publication was interrupted | Compare local and remote commits and search for the PR before retrying any write. |
 | Scope or tests are underspecified | Use `$feature-plan <ID>` to fill those gaps in the existing records. |
 | A planned case fails or lacks focused evidence | Run the smallest check that can distinguish the expected behavior from the current behavior. |
-| All planned implementation cases pass focused checks | [Review the integrated diff](#review-the-integrated-diff), then [publish](#publish-for-review). |
+| All planned implementation cases pass focused checks | [Update documentation for this increment](#update-documentation-for-every-increment) before [independent review](#review-the-integrated-diff) and [publication](#publish-for-review). |
 
 ## Implement one observable behavior at a time
 
@@ -93,8 +93,8 @@ and evidence in the existing increment files. Keep roadmap and dashboard in sync
    execution and diagnostics. Make the smallest complete change for that case.
    Rerun the focused check and adjacent positive, negative and boundary cases.
    Cover each confirmed defect with a regression. Continue through the entire plan.
-3. Exercise affected paths with `$durability`, `$runner`, `$tooling` and feature
-   synchronization in `$docs`. Include unchanged consumers. Compare uninterrupted
+3. Exercise affected paths with `$durability`, `$runner` and `$tooling`.
+   Include unchanged consumers. Compare uninterrupted
    execution with fresh-process recovery, including partially evaluated operands
    and repeated effects. Plan native cases now and follow [candidate timing](#verify-the-final-candidate).
 4. Apply the pre-release rule in AGENTS.md to older plans and feedback. Record
@@ -113,6 +113,20 @@ changed files, observed results and open risks. Assign one owner per shared file
 Keep shared records, integration, Git and publication with the coordinator.
 Preserve concurrent edits. Run independent reads together and serialize work
 that shares mutable build outputs or depends on an unsettled interface.
+
+## Update documentation for every increment
+
+Include documentation in each increment's own PR, including intermediate PRs
+in an explicit range. Repeat this step if review changes the documented behavior.
+
+1. Follow [`$docs` feature synchronization](../docs/SKILL.md#feature-synchronization).
+   Update affected user guides, reference topics, CLI help, executable examples
+   and READMEs to match the implemented behavior. Explain any inapplicable updates.
+2. Run the affected examples against this increment and check their output and
+   diagnostics. Verify links. Confirm a real Writerside build during `$verify full`
+   for this PR. A placeholder task cannot establish success.
+3. Record commands, revision, results and any pending checks in the increment's
+   `verification.md`. Keep the increment open until required documentation checks pass.
 
 ## Review the integrated diff
 
