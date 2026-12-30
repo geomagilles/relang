@@ -117,6 +117,18 @@ exports.run = async () => {
     assert.ok(!(await actionsAt(warning)).some(action => action.edit || action.isPreferred));
     await replace(positional.replace('2, true', 'b: 2, more: true'));
     await expectDiagnostics(null);
+    const groups = fs.readFileSync(path.join(__dirname, '../../relang-lsp/src/test/resources/positional-names.re'), 'utf8');
+    await replace(groups);
+    const grouped = await expectDiagnostics(/^RL2023$/, new vscode.Range(2, 0, 2, 'f(x, a, y, other)'.length));
+    assert.deepEqual(grouped.relatedInformation.map(note => [note.location.range.start.character,
+        doc.getText(note.location.range), note.message]), [
+        [5, 'a', "Argument 2 binds to 'a' (String)"],
+        [11, 'other', "Argument 4 binds to 'b' (String)"]
+    ]);
+    assert.ok(grouped.message.includes('Use labels in source order: a: a, y: y, b: other.'));
+    assert.ok(!(await actionsAt(grouped)).some(action => action.edit || action.isPreferred));
+    await replace(groups.replaceAll('other', 'b'));
+    await expectDiagnostics(null);
     await replace('7 / 2.0');
     await expectDiagnostics(/^RL2006$/);
     await replace('(7 as Float) / 2.0');

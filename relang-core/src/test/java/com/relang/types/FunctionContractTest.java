@@ -18,6 +18,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -219,6 +220,77 @@ class FunctionContractTest {
         assertEquals("Use labels in source order: a: 1, s: \"x\", b: 2, tail: true.", warning.help());
         assertTrue(warning.fixes().isEmpty());
         assertTrue(check(declaration + "pick(1, \"x\", b: 2, tail: true)").warnings().isEmpty());
+    }
+
+    @Test
+    void onlyBareExactNamesSilenceTheWholeAliasGroup() {
+        var prefix = """
+                type Centimes = Int
+                type Book { prix: Centimes }
+                fn ligne(prix: Centimes, quantite: Int): Centimes = prix * quantite
+                let prix = 1250
+                let quantite = 2
+                """;
+        var exact = prefix + "ligne(prix, quantite)";
+        assertTrue(check(exact).warnings().isEmpty());
+        try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
+            assertEquals(2500, context.eval("relang", exact).asInt());
+        }
+        var bindings = prefix + "let q = 2; let Prix = prix; let book = Book(prix); ";
+        for (var args : List.of("quantite, prix", "prix, q", "Prix, quantite", "(prix), quantite",
+                "book.prix, quantite", "prix, quantite + 1", "1250, 2")) {
+            var warnings = check(bindings + "ligne(" + args + ")").warnings();
+            assertEquals(1, warnings.size(), args);
+            assertEquals("RL2023", warnings.getFirst().code().value(), args);
+            assertEquals(2, warnings.getFirst().notes().size(), args);
+        }
+        assertTrue(check(bindings + "ligne(prix: Prix, quantite: q)").warnings().isEmpty());
+    }
+
+    @Test
+    void transferNamesAreCheckedInSourceOrderForConstructorsAndFunctions() {
+        var declarations = """
+                type AccountId { value: String }
+                type Id = AccountId
+                type Transfer { sender: AccountId, amount: Int, recipient: Id }
+                fn transfer(sender: AccountId, amount: Int, recipient: Id): Transfer =
+                    Transfer(sender, amount, recipient)
+                let alice = AccountId("alice")
+                let bob = AccountId("bob")
+                let sender = alice
+                let recipient = bob
+                """;
+        for (var name : List.of("Transfer", "transfer")) {
+            var call = declarations + name;
+            assertTrue(check(call + "(sender, 100, recipient)").warnings().isEmpty(), name);
+            assertTrue(check(call + "(alice, 100, recipient: bob)").warnings().isEmpty(), name);
+            for (var args : List.of("recipient, 100, sender", "alice, 100, bob")) {
+                var warnings = check(call + "(" + args + ")").warnings();
+                assertEquals(1, warnings.size(), args);
+                var warning = warnings.getFirst();
+                assertEquals("RL2023", warning.code().value());
+                assertEquals(List.of("Argument 1 binds to 'sender' (AccountId)",
+                                "Argument 3 binds to 'recipient' (AccountId)"),
+                        warning.notes().stream().map(note -> note.message()).toList());
+            }
+        }
+    }
+
+    @Test
+    void exemptGroupsOnlyNeedLabelsAfterTheFirstAffectedArgument() {
+        var prefix = """
+                fn f(x: Int, a: String, y: Int, b: String): Int = x - y
+                let x = 5; let y = 2; let a = "a"; let other = "b"
+                """;
+        var warnings = check(prefix + "f(x, a, y, other)").warnings();
+        assertEquals(1, warnings.size());
+        var warning = warnings.getFirst();
+        assertEquals(List.of(new SourceRange(3, 5, 3, 6), new SourceRange(3, 11, 3, 16)),
+                warning.notes().stream().map(note -> note.range()).toList());
+        assertEquals("Use labels in source order: a: a, y: y, b: other.", warning.help());
+        try (var context = Context.newBuilder("relang").option("engine.WarnInterpreterOnly", "false").build()) {
+            assertEquals(-3, context.eval("relang", prefix + "f(y, a, x, other)").asInt());
+        }
     }
 
     @Test
@@ -438,6 +510,22 @@ class FunctionContractTest {
     }
 
     @Test
+    void missingRuntimeParameterNamePreventsExemption() {
+        var ints = new ReLangType.IntType();
+        var probe = new FunctionSignature("probe", List.of(
+                new ParamSignature("first", ints, null), new ParamSignature(null, ints, null),
+                new ParamSignature("tail", ints, null)), 3, ints, null);
+        var call = source("let first = 1; let last = 2; probe(first, last, tail: 3)");
+        var warnings = ReLangTypeChecker.parseAndCheck(call, List.of(probe)).warnings();
+        assertEquals(1, warnings.size());
+        assertEquals("RL2023", warnings.getFirst().code().value());
+        assertEquals(2, warnings.getFirst().notes().size());
+        assertFalse(warnings.getFirst().help().contains("null:"));
+        assertThrows(ReLangTypeCheckException.class, () -> ReLangTypeChecker.parseAndCheck(
+                source("probe(1, 2, unknown: 3)"), List.of(probe)));
+    }
+
+    @Test
     void selectedRuntimeSignatureWarnsOnceForAllRepeatedGroups() {
         var ints = new ReLangType.IntType();
         var floats = new ReLangType.FloatType();
@@ -448,6 +536,11 @@ class FunctionContractTest {
                 new ParamSignature("tail", floats, null), new ParamSignature("omitted", ints, null, true)),
                 5, ints, null);
         var other = runtime("only", floats);
+        var exact = source("""
+                let first = 1; let last = 2; let enabled = true; let visible = false
+                probe(first, enabled, last, visible, 3.0)
+                """);
+        assertTrue(ReLangTypeChecker.parseAndCheck(exact, List.of(other, selected)).warnings().isEmpty());
         var checked = ReLangTypeChecker.parseAndCheck(source("probe(1, true, 2, false, 3.0)"), List.of(other, selected));
         assertEquals(selected, checked.callSignatures().values().iterator().next());
         assertEquals(1, checked.warnings().size());

@@ -1,6 +1,7 @@
 # Implementation roadmap
 
-**Next** [067 — Recognize matching positional names](versions/067-positional-names/README.md).
+**Next** [068 — Update mutable locals with compound assignment](versions/068-compound-assignment/README.md).
+[067](versions/067-positional-names/verification.md) passed.
 Verified through [025](versions/025-transfer-boundary/verification.md), including [022](versions/022-equality/verification.md). [061](versions/061-execution-protocol/verification.md), [062](versions/062-transition-engine/verification.md), [063](versions/063-runner-module/verification.md), [066](versions/066-remove-checkpoint-and-helpers/verification.md), [064](versions/064-native-runner/verification.md) and [065](versions/065-python-sdk/verification.md) also passed.
 Use the [current language](LANGUAGE.md) for what runs today and the
 [target register](COMPLIANCE.md#target-coverage) for the gaps behind this sequence.
@@ -120,7 +121,7 @@ Deliver 067 and 068 before resuming the failure work at 026. Neither requires ne
 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| 067 | [Recognize matching positional names](versions/067-positional-names/README.md) | [§10.3](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#103-compiler-and-editor-diagnostics) | 005, 016, 025 | Not started | [Plan](versions/067-positional-names/plan.md) | [Record](versions/067-positional-names/verification.md) |
+| 067 | [Recognize matching positional names](versions/067-positional-names/README.md) | [§10.3](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#103-compiler-and-editor-diagnostics) | 005, 016, 025 | Done | [Plan](versions/067-positional-names/plan.md) | [Record](versions/067-positional-names/verification.md) |
 | 068 | [Update mutable locals with compound assignment](versions/068-compound-assignment/README.md) | [§5.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#51-named-functions) | 006, 013, 025 | Not started | [Plan](versions/068-compound-assignment/plan.md) | [Record](versions/068-compound-assignment/verification.md) |
 
 ### Failures and coordination
