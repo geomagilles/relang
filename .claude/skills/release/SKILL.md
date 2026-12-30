@@ -133,6 +133,16 @@ with **Include native verification** enabled on the candidate. A release tag als
 triggers the combined checks. A failed, skipped or missing suite leaves release
 readiness open. Report the tested revision, platform, reports and any gaps.
 
+Apply the [`$verify release` evidence rules](../verify/SKILL.md#release-evidence)
+to all pending native cases, including unlisted deferrals, even with green CI. Require passing
+evidence for each case on the exact release revision. Missing or failed cases
+block readiness. For notes only, inspect existing evidence and report gaps
+without running builds or editing the dashboard. During authorized release
+preparation, obtain missing results through `$verify release`. The release owner
+clears only proven entries in a follow-up record update. For post-merge cases,
+require the initial result and, after a defect, evidence of integrated correction
+as well. Preserve both SHAs. A green later release alone cannot clear these cases.
+
 Confirm:
 
 - [ ] All user-facing changes documented
