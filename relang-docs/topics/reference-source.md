@@ -69,6 +69,18 @@ must supply a value. End a block with a read of a local to yield its value.
 Start a return value on the same line as `return`. A bare `return` exits
 the function with `unit`. The next line is a separate statement.
 
+A value after `return` must be an expression. The parser rejects a
+declaration or assignment on the same line, including `return let x = 1`,
+`return total = 1` and the compound update below.
+
+<code-block lang="text" src="../examples/bindings/compound-return-error.re"/>
+
+Here `RL1002` marks `total` as the start of a separate statement.
+First update the variable, then return its value as in
+[compound assignment](reference-bindings.md#compound-assignment).
+A statement on the next line after a bare `return` parses separately
+and never runs.
+
 <code-block lang="text" src="../examples/source/bare-return.re"/>
 
 ## Returning from a script

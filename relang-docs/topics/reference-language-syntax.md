@@ -38,7 +38,7 @@ the events your own program needs.
 
 - [Scripts and blocks](reference-source.md) — Separate statements and determine the result of a block.
 - [Modules and imports](reference-modules.md) — Expose declarations and call a module entry point.
-- [Variables and scope](reference-bindings.md) — Choose between `let` and `var` and follow a name through nested blocks.
+- [Variables and scope](reference-bindings.md) — Choose between `let` and `var`, use compound assignment and follow names through nested blocks.
 - [Functions and arguments](reference-functions.md) — Define a function, pass arguments by name and supply defaults.
 
 ## Types and values

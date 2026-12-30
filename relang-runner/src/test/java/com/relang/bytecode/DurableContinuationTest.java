@@ -20,6 +20,23 @@ class DurableContinuationTest {
     @TempDir Path dir;
 
     @Test
+    void compoundUpdateKeepsTheOriginalOperandAndRunsEachEffectOnce() throws Exception {
+        check("""
+                fn adjust(): Int {
+                    var total = effect(10)
+                    total += if total == 10 {
+                        total = effect(40)
+                        let delta: Int = await request("quote", effect(3), 1, 1h)
+                        if delta == 0 { return total }
+                        effect(delta)
+                    } else { 0 }
+                    effect(total)
+                }
+                adjust() * 100 + adjust()
+                """, List.of(3L, 0L), List.of(2, 2), 1340, List.of(10, 40, 3, 3, 13, 10, 40, 3));
+    }
+
+    @Test
     void restoresRawJsonBeforeDecodingRecords() throws Exception {
         check("""
                 type Box { id: Int?, amount: Float }

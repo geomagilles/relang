@@ -29,6 +29,10 @@ from the right, so `a ?? b ?? c` means `a ?? (b ?? c)`. A product needs
 parentheses around the complete construction. For example, `(a + b & c)`
 pairs the sum with `c`.
 
+[Compound assignments](reference-bindings.md#compound-assignment) such as
+`+=` and `*=` are statements. They have no expression precedence. The
+entire right operand is grouped before applying the update.
+
 ### Prefixes, casts and postfix operations
 
 Use `not` for Boolean negation, unary `-` for numbers and durations, and

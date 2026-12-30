@@ -1,24 +1,61 @@
 ---
 name: feature
-description: Implement one complete ReLang language increment by name, roadmap ID or next, including tests, documentation and tooling.
+description: Implement one ReLang increment by ID, name or next, including tests, documentation and tooling. Use deliver for publication and PR review.
 ---
 
-# Deliver a feature
+# Implement one increment
 
-Read `development/README.md` and `development/ROADMAP.md`. Both named and automatic implementation
-require verified completion of 000. If missing, report the prerequisite without starting 000.
-For `next`, follow roadmap selection rules. For a named implementation request missing from the
-roadmap, use `roadmap` to assign a stable ID and add only that entry first. Check dependencies,
-then use `feature-plan` to fill a missing plan before implementation. Keep `specs/` strictly read-only and follow the
-fingerprint checks in AGENTS.md. Check the pinned specification for drift before implementing.
-For the selected `development/versions/NNN-slug/`, follow `README.md`, maintain `plan.md` and
-append evidence to `verification.md`. Keep roadmap and dashboard synchronized during work.
+## Establish the starting point
 
-1. Confirm semantics from the applicable spec and decisions. Apply the pre-release rule in AGENTS.md. Update current callers and fixtures with the implementation. Add missing `conformance` cases and focused JUnit tests with `test`. Reproduce actual gaps first. Preserve unaffected behavior and avoid unnecessary implementation changes.
-2. Implement core semantics through the grammar, parser, type checker, bytecode lowering, compiler and runtime. Exercise error recovery and source ranges. Run focused tests after each change.
-3. Follow `durability` and `runner` for affected JVM state and host behavior. Use `native` on request or to qualify native behavior. For standalone work, run applicable native checks on the integrated candidate and record any missing evidence. When called by `deliver`, follow the [merge candidate rules](../deliver/SKILL.md#verify-the-final-candidate) for timing. Record which consumers exercised the new cases.
-4. Follow `tooling` and the feature synchronization mode of `docs`. Keep examples executable with the delivered revision.
-5. Apply the inventory and matrix rules in the root Definition of Done using `compliance` evidence. For standalone feature work, run `verify full` on the integrated candidate and record outcomes and blockers. When called by `deliver`, hand over the integrated candidate and its focused evidence for independent review, PR feedback and final verification. The workflow that verifies completion updates `development/CHANGELOG.md`, the roadmap and the dashboard together.
+Read the [dashboard](../../../development/README.md) and [roadmap](../../../development/ROADMAP.md#selection-rules).
+Confirm verified completion of 000 and all dependencies. Report missing prerequisites
+without starting 000. For a standalone named request absent from the roadmap,
+use `$roadmap` to assign only that entry. Under `$deliver`, retain its selected ID.
 
-For persisted state or compatibility changes, follow [the snapshot RFC workflow](../../../development/decisions/README.md).
-Report changed behavior, example usage, verification and outstanding gaps. Keep completion open when required evidence is missing.
+Follow [specification protections](../../../AGENTS.md#specification-protection).
+Check the pin for drift and consult accepted decisions. Confirm
+[implementation readiness](../feature-plan/SKILL.md#implementation-readiness)
+before editing code. Reuse the coordinator's current assessment or invoke
+`$feature-plan` to fill gaps. In `development/versions/NNN-slug/`, follow `README.md`.
+On resume, compare the diff and prior evidence with the plan. Start at the first uncovered case.
+For standalone work, maintain `plan.md`, append dated results to `verification.md`
+and keep roadmap and dashboard synchronized. During delivery, send those updates
+to the coordinator. Respect [native eligibility](../deliver/SKILL.md#native-qualification)
+when selecting cases to execute.
+
+## Implement and test each case
+
+1. Use `$test` and `$conformance` for focused JUnit and shared cases. Confirm the
+   intended test ran and reproduced the expected gap. If it passes, verify it
+   exercises the relevant path and retain that evidence. For confirmed defects,
+   add a regression. Include valid, invalid and boundary cases. For example,
+   [025](../../../development/versions/025-transfer-boundary/README.md) rejects
+   even an empty handle list before dispatch. A populated list alone could
+   miss a check that only inspects values.
+2. Follow the nearest construct through grammar, parsing, name resolution, typing,
+   bytecode lowering and emission, execution and diagnostics. Change affected layers
+   and check unchanged consumers. Update current callers and fixtures under the
+   pre-release rule. Run focused tests after each change, including negative cases,
+   error recovery, source ranges and regressions.
+3. Use `$durability` and `$runner` to compare uninterrupted execution with
+   fresh-process restoration. Check partially evaluated operands, effect counts
+   and one event per transition. Follow the [RFC process](../../../development/decisions/README.md)
+   before changing persisted formats, runtime tags or compatibility contracts.
+4. Check language intelligence and packaged editors with `$tooling`. Record which
+   consumers exercised each case and any missing evidence.
+
+## Hand off evidence
+
+Report behavior, affected consumers, example usage, focused results and gaps.
+
+- **Under `$deliver`** — Return the integrated diff, documentation inputs and
+  deferred cases to the coordinator. It owns shared records, the
+  [documentation step](../deliver/SKILL.md#update-documentation-for-every-increment),
+  compliance audit, candidate verification and publication.
+- **Standalone** — Invoke [`$docs`](../docs/SKILL.md#feature-synchronization),
+  run `$verify full` and use `$native` on request or to qualify native behavior.
+  Submit the evidence to `$compliance`. Close gaps and update `development/LANGUAGE.md`
+  and both `development/COMPLIANCE.md` tables. Apply the full Definition of Done.
+
+Only the workflow that verifies completion updates the changelog, roadmap and
+dashboard together.

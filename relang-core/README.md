@@ -13,6 +13,14 @@ This module contains:
 - **Resumability** - Checkpoint/resume state management
 - **[Runner](../relang-runner/README.md)** - separate module for the CLI, REPL and durable worker
 
+## Compound assignment
+
+A statement such as `total += delta` reads a mutable local before evaluating
+the right operand. Lowering retains the original read in the same operand
+slots used by a binary expression. A simple update can use `UpdateLocal`.
+A suspending operand saves both the local and the original read, even when
+the operand changes the local. See the [recovery example](../conformance/durability/compound-assignment/program.re).
+
 ## Closed variants
 
 `type Status = Pending | Paid` names a union of two independent records.

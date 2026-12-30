@@ -5,6 +5,10 @@ description: Deliver one planned ReLang increment through implementation, verifi
 
 # Deliver one increment
 
+Deliver the selected behavior with reproducible evidence on the reviewed head.
+Stop before merge unless the user explicitly authorizes it. Honor narrower stops.
+Keep the same ID, branch and PR across retries.
+
 ## Select the scope
 
 Use the current session by default. Honor an explicit environment request and
@@ -14,12 +18,14 @@ environment. Report missing prerequisites and keep affected checks open.
 Environment setup or verification alone never authorizes delivery.
 
 `$deliver next` resumes eligible work or selects the next roadmap entry. `$deliver 001`
-targets that ID. A unique planned name also works. Keep the same ID through retries.
-Stay with its PR through the review loop below. Stop before merge unless the user explicitly authorizes it.
+targets that ID. A unique planned name also works.
 Do not release or run baseline as a side effect of delivery.
 
 For an explicit range such as `$deliver 005 to 012`, run single-increment deliveries
-in roadmap order. Continue to the next requested ID only after the preceding delivery
+in roadmap order. Keep the requested endpoint across retries. Run standard checks
+and review for each PR. Before implementation check the whole range against
+the [native acceptance rules](#native-qualification) and flag incompatible prerequisites.
+Continue to the next requested ID only after the preceding delivery
 has cleared review and verification and its merge into the target is confirmed.
 While waiting, prepare acceptance cases and scope questions for the remaining IDs
 without implementing them or changing their status.
@@ -58,27 +64,49 @@ throughout, including in delegated work.
    files or index entries, report a blocker for the maintainer and continue independent
    analysis. Resume on the integrated revision with a fresh fingerprint and drift check.
 
-## Implement and review
+## Choose the next action
 
-Use `$feature-plan <ID>` to refine the existing scope, edge cases, ordered tasks and
-verification commands. Then run `$feature <ID>` for that same increment. Keep the roadmap
-and dashboard in sync. Reserve completion for the checks below. Follow the
-[RFC process](../../../development/decisions/README.md#snapshot-and-runtime-compatibility-rfcs)
-for persisted formats, runtime tags or compatibility contracts. Surface decisions that
-need a maintainer early enough for review to proceed alongside independent work.
+After preparation, use the existing plan, diff, verification record and live PR to
+find the first unmet requirement. Revalidate assumptions when inputs change.
+Reuse the selected ID, pin, base and dependency evidence across skills in this
+session. Always perform required protection checks and fresh remote reads.
 
-- Use `$test` and `$conformance` to reproduce gaps before fixing them. Use the pinned
-  specification and current acceptance cases to distinguish defects from intended changes.
-  Apply the pre-release rule in AGENTS.md to older roadmap checklists and review feedback.
-  Record why a legacy-only request is out of scope. Cover each confirmed defect with a regression test.
-  Implement the whole path from source through execution and diagnostics.
-- Apply `$durability`, `$runner` and `$tooling` to affected paths. Plan applicable native cases now.
-  Defer native qualification to the [final candidate](#verify-the-final-candidate). Use the feature synchronization
-  mode of `$docs`. Include unchanged consumers in the checks.
-- Use independent implementation agents where tasks can be separated. Give each a
-  disjoint file scope, the same pin and protection rules. Give each shared file one owner
-  for the batch. Keep shared records, integration, Git and publication with the coordinator.
-  Do not overwrite another contributor's edits.
+| Current evidence | Next action |
+| --- | --- |
+| An after-merge hold has lifted | [Resume qualification](#native-qualification) on its merged revision, independently of the next PR. |
+| An open PR exists | [Resume review](#follow-the-pr-through-review) immediately. Address gaps on that branch. |
+| Publication was interrupted | Compare local and remote commits and search for the PR before retrying any write. |
+| Plan is incomplete or stale | Apply the [readiness check](../feature-plan/SKILL.md#implementation-readiness) before starting or resuming implementation. |
+| A case lacks applicable focused evidence | [Coordinate implementation](#coordinate-implementation) for the next unblocked case. |
+| All currently due cases pass | [Update documentation](#update-documentation-for-every-increment), [review](#review-the-integrated-diff) and [publish](#publish-for-review). |
+
+## Coordinate implementation
+
+Confirm [implementation readiness](../feature-plan/SKILL.md#implementation-readiness)
+for the selected ID. Use `$feature-plan` to fill gaps. Give `$feature` the pin,
+approved scope, prior evidence and ordered cases. Let it own the
+[implementation loop](../feature/SKILL.md#implement-and-test-each-case).
+Track uncovered cases and blocked decisions. Apply the pre-release rule to older
+plans and review feedback, explaining exclusions. Escalate unresolved RFCs early.
+Maintain `plan.md` and dated `verification.md` for the ID. Keep the roadmap and dashboard synchronized.
+
+Use independent implementation agents for separable work. Give each the same pin,
+protection rules, expected result, disjoint files and focused command. Ask for
+changed files, observed results and open risks. Assign one owner per shared file.
+Keep shared records, integration, Git and publication with the coordinator.
+Preserve concurrent edits. Run independent reads together and serialize work
+that shares mutable build outputs or depends on an unsettled interface.
+
+## Update documentation for every increment
+
+For every PR, including intermediate IDs, give [`$docs`](../docs/SKILL.md#feature-synchronization)
+the changed behavior and examples from `$feature`. Require updated user documentation,
+examples and affected READMEs or justified exclusions. Check example and link
+results. Reuse matching evidence and revisit only affected pages after review fixes.
+Record results and pending checks in the increment's `verification.md`. Require
+the real Writerside result from `$verify full` before completion.
+
+## Review the integrated diff
 
 Give independent read-only reviewers the same integrated diff, pin, plan and test evidence.
 Assign each area to a reviewer who did not implement it. Withhold other findings
@@ -92,28 +120,39 @@ until each reports. Cover these five perspectives in parallel or successive wave
 
 Request reproducible findings with severity, location and impact. Investigate every
 finding, correct confirmed defects and repeat affected independent reviews. Run focused
-checks during fixes. Review the combined changes before each push.
+checks during fixes.
 Record rejected findings with evidence. P0 (unsafe or unusable behavior) and P1 (incorrect
-behavior or missing required evidence) must be cleared. Report unavailable independent
-review as an open step. Never weaken the acceptance criteria to close a finding.
+behavior or missing required evidence) must be cleared. If any perspective is unavailable,
+record the gap. After the other publication checks, only a draft explicitly
+listing missing reviews may be opened. Require independent coverage of all five perspectives
+and affected rechecks before requesting review, marking ready for review,
+declaring completion or handing off for merge. Preserve a user-requested draft.
+Never weaken acceptance criteria to close a finding.
 
 ## Publish for review
 
-1. Check scope with `$compliance <ID>` read-only. Reproduce each confirmed defect,
-   add regression coverage and run affected tests. Run `$verify fast` for the integrated
-   implementation. Fix known failures before pushing. Reserve full local verification
-   for the [final candidate](#verify-the-final-candidate).
-2. Keep the increment **In progress** until verified. Append dated focused evidence
-   in `verification.md` and state which checks remain pending in the PR. A review PR
-   may be open while final checks are pending. Never report it as complete.
-3. Use `$commit` for scoped commits. Before each commit and at completion rerun
+For initial publication, run `$verify fast` on the integrated implementation.
+Give `$compliance <ID>` the results and focused evidence. Route missing checks
+to `$verify` at the appropriate stage. Send confirmed defects to `$feature` for
+regression coverage and fixes. Repeat affected checks and independent reviews.
+Clear known failures before pushing. Keep the increment **In progress** and
+list pending final checks in the PR and dated `verification.md`.
+
+Use the [protected push procedure](#protected-push) for every push.
+For subsequent batches, apply [verification reuse](../verify/SKILL.md#coordinate-delivery-checks)
+and refresh only affected compliance findings. Reassess the whole scope if it changes.
+
+## Protected push
+
+1. Review the combined diff and run the [local audits](../../../CONTRIBUTING.md#github-actions).
+2. Use `$commit` for scoped commits. Before each commit and at completion rerun
    `python3 .claude/skills/spec-diff/scripts/spec_state.py --expect <fingerprint>`.
    Before pushing and at completion run `python3 -B .claude/skills/spec-diff/scripts/spec_history.py <base>`
    and `git diff --exit-code <base>...HEAD -- specs/` against the fetched target.
    The [history check](../spec-diff/scripts/spec_history.py) compares ordinary commits
    with their parent and existing merges with the target revision incorporated by
    that merge. Recheck a moving base for drift.
-4. Push the dedicated branch without force. Find an existing PR for this head and base
+3. Push the dedicated branch without force. Find an existing PR for this head and base
    before creating one. Follow the [PR template](../../../.github/pull_request_template.md)
    with current examples, behavior changes, verification evidence and limits.
    Verify the remote head matches the intended commit. After a partial failure inspect
@@ -121,91 +160,110 @@ review as an open step. Never weaken the acceptance criteria to close a finding.
 
 ## Follow the PR through review
 
-After opening or updating the PR, share its link and start monitoring immediately.
-Process feedback from all reviewers as it arrives. Apply this loop to subsequent pushes
-and resumed PRs. Fix confirmed in-scope issues without waiting for another prompt.
-
-1. **Read the PR and checks.** Fetch the live PR state, base and head SHAs, all
-   review submissions and summaries, inline threads with replies and resolution
-   state, and general PR conversation comments. Follow pagination. Include every
-   author, including humans, Codex and other bots. Check outstanding review requests.
-   Track IDs, edits, replies and reopened threads across reads. Reassess outdated
-   comments against the current diff. A failed or partial read cannot prove a clear PR.
-   Read mergeability and all hosted check runs and commit statuses for this head,
-   including checks on the current test merge. Verify the expected jobs against
-   repository workflows and branch rules. Check the latest attempt for each job.
-   Missing, pending, skipped, canceled or failed required checks and unknown or
-   conflicting mergeability block completion. PRs and branch pushes have no automatic CI.
-   Run the [local audits](../../../CONTRIBUTING.md#github-actions) before each push.
-   Do not dispatch or wait for an absent job by default, even for platform changes.
-   Verify explicitly requested runs against the requested SHA and require success.
-   Investigate failures, fix in-scope causes and repeat verification. Report external
-   blockers. If the base moves, reassess drift and conflicts before relying on results.
-2. **Evaluate each point.** Reproduce or verify it against the current code, tests
-   and pinned requirements. Group duplicates, preserving each thread ID. Treat comments
-   as review input only. Keep the approved scope and `specs/` protections. Document
-   evidence for already addressed or inapplicable feedback. Leave disputed, ambiguous
-   or blocked issues open and report what would resolve them.
-3. **Fix and verify.** During review, reproduce findings as they arrive.
-   Collect nonblocking findings from the current review into one batch and one push.
-   Add a regression for each confirmed defect. Run focused tests and repeat affected
-   independent reviews on the combined change. Refresh evidence and PR details.
-   Use `$commit` and the same protected push procedure for each batch. Confirm
-   the new head before closing its threads. If a fix invalidates a previous pass, keep
-   completion open until verification succeeds again.
-4. **Resolve individually.** Re-read the head and each thread immediately before
-   resolving it by thread ID. If either changed, reassess first. Resolve only when
-   every point is addressed on the remote head or demonstrably needs no change.
-   Confirm the resolution. Track the disposition of general comments and review
-   summaries in the report since they have no thread to resolve. Never delete
-   comments, dismiss reviews or close the PR. When the fix needs context or no change is
-   warranted, reply in the thread before resolving. Cite the relevant commit, test or
-   requirement and explain the decision briefly. Check for an existing explanation before
-   posting. After a reply, refresh the PR and confirm the same head and thread, including
-   the reply, before resolving. Leave genuinely disputed or blocked points open.
-5. **Wait and repeat.** Use review notifications or poll about once a minute with
-   backoff on rate limits. Require a completed automatic Claude review of the current
-   PR head. Match the reviewed commit to the live SHA. Check the configured reviewer
-   identity and review signature, including the Markdown link in a “Generated by Claude Code”
-   footer. Accept a COMMENTED review from that automation even under the PR author's
-   login. Associate inline findings with their signed review by review ID. Exclude empty
-   review events created by posting replies to earlier threads. Read the final summary in PR comments or reviews.
-   Require the current commit identifier and the configured automation identity and
-   signature. “Plus de commentaire” means the reviewer found nothing outstanding.
-   Verify the actual threads and other reviewers independently. A pending run, silence, another bot's review or
-   a review of an earlier head cannot establish completion. Check for failed or missing
-   automation and report a blocker if it cannot run.
-   No separate manual confirmation is required. Respect explicit review requests,
-   required approvals and maintainer decisions on compatibility RFCs. A resolved thread
-   does not clear a formal request for changes. Never dismiss one on a reviewer's behalf.
-   After every push, edit, reply or resolution, restart the checks from step 1.
+On opening, updating or resuming a PR, immediately read and follow the
+[complete review procedure](references/review.md). Honor an explicit stop at
+creation. Keep this loop active through fixes and evidence pushes. Require
+current-head Claude review, all applicable checks and resolution of every point
+before handoff. Follow the interruption and completion rules below.
 
 ## Verify the final candidate
 
 Once the current review is complete and no implementation changes are pending,
 run `$verify full` once on the integrated candidate before merge or ready-for-merge
-handoff. Follow the [verification reuse rules](../verify/SKILL.md)
+handoff. Follow the [verification reuse rules](../verify/SKILL.md#validate-and-report-evidence)
 for later changes.
 
-Use `$native` on request or to qualify native behavior. Reserve the full native
-suite for the merge candidate. Start only after
-review of the current head is clear, other required checks have passed and the PR is otherwise
-ready to merge. Before then, use a focused native probe only when needed to
-reproduce or verify a specific defect. Never chain the native suite to fast checks
-or launch it speculatively during review. If qualification exposes a defect, add a
+### Native qualification
+
+**Execution holds take precedence.** [Recover pending cases](../verify/SKILL.md#find-pending-native-cases)
+on every delivery, including `$deliver next`. Keep held cases UNVERIFIED on
+the dashboard. They block an ID only if its own acceptance or a prerequisite
+requires that evidence. Otherwise proceed through review, standard verification
+and handoff, including for the endpoint. Never run a suite that would execute
+held cases. Carry inseparable native checks forward with the hold.
+
+**Explicit range.** Implement native tests with each increment. Classify cases
+against the pinned contract, accepted decisions and acceptance criteria.
+
+- If an intermediate ID requires native execution to prove acceptance or satisfy
+  a dependency, report the conflict before starting that ID. Keep it blocked and
+  its dependents ineligible. Propose a range ending at that ID. Never silently
+  split the range, run early or waive required evidence.
+- Otherwise record each deferred case, originating ID, command and final ID in
+  the increment's `verification.md` and PR as UNVERIFIED. Before each intermediate
+  handoff, link those records under pending native qualification on the
+  [dashboard](../../../development/README.md). The increment can be
+  Done after all its own gates pass. Confirm integration before using it as a
+  dependency. Keep cumulative qualification pending across interruptions.
+- For eligible cases, run `$native` once on the combined
+  candidate after the final PR clears review and all other required checks.
+  Defer even focused native probes until then. Check every eligible case ran.
+  Record results by originating ID and tested SHA in the final increment.
+  For a failure, keep merged IDs Done and preserve their historical evidence.
+  Record the originating ID and failure in the final increment's `plan.md`,
+  `verification.md` and the dashboard. Fix it on that final PR within range
+  scope. Keep the final ID In progress and block handoff until requalification
+  passes. Leave unrelated prerequisite checks intact.
+
+**After-merge holds.** Before selecting new work, recover the last recorded
+stage from the dashboard and linked results. Keep this obligation separate from
+unrelated PRs. Independent work may proceed in isolation under repository
+protections. Wait if qualification is a prerequisite or isolation is unavailable.
+Continue monitoring open PRs.
+
+1. For the initial run, pin the exact target SHA that completed the required
+   integrations. Recover it from merge history after interruption. If ambiguous,
+   report the missing evidence. For 026–036, let 027 proceed and hand off 036
+   on their own gates. After all eleven merges, run the combined native checks
+   on that merged revision, including the installed wheel and external consumer.
+2. Record results by case, originating ID and SHA. Retry infrastructure failures
+   on the same inputs. For a confirmed defect, preserve the original failure and
+   fix it with regression coverage on a dedicated follow-up PR. Requalify all
+   affected cases on its reviewed candidate after other checks pass. Record both
+   the failing and corrected SHAs. On resumption, continue the fix or recheck
+   the corrected candidate. Repeat if inputs change.
+3. Clear passing initial cases with recorded evidence. Keep failed cases pending
+   until the verified fix is integrated and its tested inputs still match.
+   Recheck changed inputs on the integrated revision. Preserve merged IDs and
+   closed PRs. A later release pass alone cannot close this obligation.
+   Use a follow-up branch for record updates. No hold grants merge authority.
+
+**Changed ranges.** If shortening or abandoning a range makes a trigger
+unreachable, report the affected cases and ask the user to replace the trigger
+or lift the hold. Keep it in force pending an answer. Record the decision on
+the dashboard with the affected IDs and follow the revised timing.
+
+Only for cases without an after-merge obligation, reassign eligible pending
+cases to the new endpoint
+on the dashboard. If the range stops or the endpoint is already merged, retain
+the links for the next eligible delivery or release verification. A subsequent
+single delivery includes only eligible cases at its reviewed candidate. A new range
+carries them to its endpoint. Remove pending entries only after recording passing
+evidence by case and revision. Never rewrite a merged increment's original result.
+
+**Single increment.** Use `$native` on request or to qualify native behavior.
+Reserve the full suite for the reviewed, otherwise merge-ready candidate.
+Earlier focused probes are allowed only to reproduce or verify a specific defect.
+
+Never chain the native suite to fast checks or launch it speculatively during
+review. If pre-merge qualification exposes a defect, add a
 regression, fix it, push and repeat the review loop. Recheck the affected gates
 on the reviewed head using the verification reuse rules. An explicit request for
 an earlier native run takes precedence. Release checks remain mandatory.
 
-Apply the [Definition of Done](../../../AGENTS.md#definition-of-done) and
+### Complete the increment
+
+Require all [independent reviews](#review-the-integrated-diff), the
+[Definition of Done](../../../AGENTS.md#definition-of-done) and
 [cross-component checks](../../../development/ROADMAP.md#every-increment).
 Inspect reports and artifacts. Missing, skipped, placeholder or failing required checks
 keep delivery open. Fix failures, run targeted regressions and repeat affected gates.
 
+Refresh affected `$compliance` findings with final evidence before updating records.
 Record commands, environment, revision, inputs, skips and results in `verification.md`.
 Update LANGUAGE, both COMPLIANCE tables, changelog, roadmap and dashboard together.
-Combine evidence-only edits in one commit if needed. Follow the same protected push
-procedure and repeat review and inspect applicable checks on the new head. Reuse matching local
+Combine evidence-only edits in one commit if needed. Follow the [protected push procedure](#protected-push).
+Repeat review and inspect applicable checks on the new head. Reuse matching local
 results without creating another evidence commit for the same inputs.
 
 Finish only after two complete reads at least a minute apart show the same verified
@@ -221,5 +279,9 @@ If monitoring is interrupted or access is unavailable, report review as pending 
 the PR link, last checked head and remaining items so the same loop can resume.
 If someone closes or merges the PR, stop mutating it and report its actual state.
 At completion repeat the protection checks. Report the ID, behavior, verification,
-PR link, final commit, fixes, no-change decisions and remaining blockers. When explicitly authorized, merge only the verified head, confirm integration
-and refresh the target. Continue only within the requested range.
+PR link, final commit, fixes, no-change decisions and remaining blockers.
+
+Only with explicit user authorization, merge the verified head using an
+expected-head SHA guard. If the head or base changes, repeat the affected
+checks and review first. Confirm integration and refresh the target before
+continuing within the requested range.

@@ -195,7 +195,11 @@ block
     ;
 
 assignment
-    : ID '=' expr
+    : ID assignmentOperator expr
+    ;
+
+assignmentOperator
+    : '=' | '+=' | '-=' | '*=' | '/=' | '%='
     ;
 
 expr

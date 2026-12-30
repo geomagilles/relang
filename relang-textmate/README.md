@@ -112,7 +112,7 @@ as a literal. After a dot, as in `ShellOutputMode.None`, `None` is a member.
 | `?.` in [optional navigation](test/optionals.re) and `?[` in [list access](test/list-access.re) and [map lookup](test/map-access.re) | `keyword.operator.optional-access.relang` |
 | `??` in `score as? Int ?? 0` | `keyword.operator.coalesce.relang` |
 | `!` | `keyword.operator.propagate.relang` |
-| `=` | `keyword.operator.assignment.relang` |
+| `=` and [compound assignments](test/compound-assignment.re) `+=`, `-=`, `*=`, `/=`, `%=` | `keyword.operator.assignment.relang` |
 | `is` in [match arms and type tests](test/match.re) | `keyword.operator.type-test.relang` |
 | `and`, `or`, `not` (including `is not`) | `keyword.operator.logical.relang` |
 | `..`, `..=` | `keyword.operator.range.relang` |

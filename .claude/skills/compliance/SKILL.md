@@ -1,26 +1,53 @@
 ---
 name: compliance
-description: Audit ReLang feature coverage across components and report evidence and gaps. Use for read-only baseline or feature reviews.
+description: Audit ReLang behavior and target coverage for an increment, construct or the repository. Return read-only findings and gaps without changing records.
 ---
 
 # Audit current behavior and documentation coverage
 
 For documentation, assess [Language Guide coverage](../../../relang-docs/AGENTS.md#language-guide) separately from the build. Link the section that explains each behavior. Passing examples alone leave completeness unverified.
 
-Scope to the named construct or the entire repository. Keep `specs/` strictly read-only.
-Compare `development/LANGUAGE.md` and both tables in `development/COMPLIANCE.md` with observed
-behavior and pinned target requirements. Report component compliance and target coverage separately.
-An unmeasured denominator yields unknown coverage. Return findings in chat without modifying records.
-The calling baseline or feature workflow owns any record updates.
+## Establish scope and evidence
 
-1. Trace grammar alternatives in `relang-core/src/main/antlr/com/relang/parser/ReLang.g4` through typing, bytecode lowering and emission, execution and state handling. Include built-ins, CLI and host behavior outside the grammar.
-2. Compare tests, examples, READMEs and editor support. Check `specs/v0.1/README.md` and linked decisions for intent. Keep future-only constructs separate from regressions. Record conflicting evidence explicitly.
-3. Classify each construct as supported, partial, broken, planned or obsolete. Require evidence of supersession before calling something obsolete. Include a minimal example and limitations.
-4. Build a matrix with one row per behavior and one column per relevant Definition of Done check. Separate JVM, library, interpreter, compiled program, runner, LSP, TextMate, both editors and docs.
-5. Use `verify` to obtain scoped evidence when execution is permitted. Link each result to a test case and command or revision-specific report.
+For an ID, read its pinned requirements, acceptance cases and dated verification.
+For a construct, trace the named behavior. In every scope, include applicable built-ins,
+CLI and host behavior outside the grammar. Keep `specs/` strictly read-only.
+Return findings in chat. The calling workflow owns record updates.
 
-Cross-reference applicable ReqIDs in `specs/v0.1/conformance/conformance-matrix-v0.1.csv`. Preserve its governance statuses per `02-conformance-matrix.md`. A historical done or waived requirement cannot establish a current component pass. Report conflicts with revision-specific results.
+1. Compare `development/LANGUAGE.md` and both `development/COMPLIANCE.md` tables
+   with the implementation. Trace relevant alternatives in
+   `relang-core/src/main/antlr/com/relang/parser/ReLang.g4` through typing, lowering,
+   emission, execution and state handling. Check tests, examples, READMEs and editors.
+2. Check the pinned `specs/v0.1/README.md`, linked decisions and ReqIDs in
+   `specs/v0.1/conformance/conformance-matrix-v0.1.csv`. Preserve governance statuses
+   under `02-conformance-matrix.md`. A historical done or waived entry cannot
+   establish a current component pass.
+3. Match each result to a case, consumer, revision and command or report.
+   During implementation or delivery, evaluate supplied evidence only. Return
+   gaps and the smallest closing checks to the caller without launching builds.
+   For standalone audits, use scoped `$verify` only when execution is permitted
+   and evidence is missing. Keep all records unchanged. A JVM pass leaves
+   deferred native execution UNVERIFIED.
 
-Use PASS for demonstrated success, FAIL for observed mismatches, PARTIAL for incomplete coverage, BLOCKED for an identified obstacle, UNVERIFIED for missing evidence and N/A for a justified exclusion. Preserve failures even if other cases pass.
+## Evidence statuses
 
-Prioritize gaps by user impact and dependencies. Include reproducers, expected versus actual results and the smallest check that would close each gap.
+| Status | Required evidence |
+| --- | --- |
+| PASS | Demonstrated success for this case and consumer |
+| FAIL | Observed mismatch, preserved even when other cases pass |
+| PARTIAL | Some required cases covered, with gaps identified |
+| BLOCKED | A specific obstacle prevents verification |
+| UNVERIFIED | No applicable evidence |
+| N/A | Justified exclusion |
+
+## Report the audit
+
+Lead with gaps ordered by impact and dependencies. Include minimal reproducers,
+expected and observed behavior, conflicting evidence and the smallest closing check.
+Classify constructs as supported, partial, broken, planned or obsolete. Distinguish
+future-only behavior from regressions and require proof of supersession for obsolete items.
+
+Show one row per behavior and one column per relevant Definition of Done check.
+Separate JVM, library, interpreter, compiled program, runner, LSP, TextMate, both
+editor hosts and documentation. Report current component compliance separately
+from target coverage. Leave coverage unknown when the denominator is unmeasured.
