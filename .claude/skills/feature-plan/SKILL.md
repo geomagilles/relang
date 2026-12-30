@@ -1,29 +1,50 @@
 ---
 name: feature-plan
-description: Plan one ReLang feature by name, roadmap ID or next. Use for impact analysis and acceptance criteria without implementing the change.
+description: Plan one ReLang increment by ID, name or next. Define acceptance cases, dependencies, implementation order and verification without implementing the change.
 ---
 
 # Plan one increment
 
-Use `development/ROADMAP.md` for IDs, names and dependencies. For `next` follow its selection
-rules. Resolve external ticket IDs as references only. Never edit `specs/` or start 000.
-For analysis-only requests, unassigned features or an unresolved selection, return the plan or blocker
-in chat without creating a milestone. Keep code, completion status and historical plans unchanged.
-When a user queues several increments, prepare acceptance cases and scope questions for later
-IDs before their prerequisites are integrated. Mark the outstanding dependencies and keep the work
-at the planning stage.
+## Resolve scope before writing
 
-For an assigned future increment create or update `development/versions/NNN-slug/README.md` and
-`plan.md` following the structure of 000. Initialize `verification.md` as Not run only if missing.
-Link the files from the roadmap. Preserve completed checklist items and existing evidence. Record
-the full specification commit, target version, requirement references, dependencies and exclusions in
-the README. Separate local drafts from the committed pin. Put acceptance examples there and concrete
-ordered work, test commands and blockers in the plan. Follow root specification protection checks.
+Use [roadmap selection rules](../../../development/ROADMAP.md#selection-rules) for
+`next`, names, stable IDs and dependencies. Treat external tickets as references.
+Follow [repository protections](../../../AGENTS.md#specification-protection).
+Never edit `specs/`, start 000, implement code or change completion status.
 
-1. State the observable change, non-goals, affected consumers and exact specification references.
-2. Supply minimal valid, invalid and boundary programs with expected values or diagnostic ranges. Apply the pre-release rule in AGENTS.md when an older plan asks for migrations or archived builds. Include command and event traces when relevant.
-3. Trace the nearest existing construct through concrete files and tests. Map each Definition of Done item to a change, a verification-only check or a justified exclusion.
-4. Identify suspension points, intermediate values to preserve, snapshot impact and restart cases. Specify how to detect repeated effects.
-5. Order the work by dependency, reproducing gaps first and retaining passing coverage. Identify shared files that need one owner and design decisions that can be reviewed early. Give focused commands for iteration and end with standard full verification. List native cases separately for on-demand and release verification.
+- For analysis only, an unassigned feature or ambiguous selection, return the plan
+  or blocker in chat. Preserve historical plans.
+- For queued IDs awaiting integration, prepare acceptance cases and scope questions
+  only. Identify the unmet prerequisites.
+- For an assigned future increment, reuse `development/versions/NNN-slug/` and
+  the structure of 000. Compare the existing plan with the pin, decisions and
+  current implementation. Fill gaps while preserving completed items and evidence.
+  Initialize `verification.md` as Not run only if missing. Link records from the roadmap.
 
-If the scope cannot leave a usable language increment, propose a smaller coherent split and explain dependencies.
+## Define observable outcomes in README.md
+
+Record the full specification commit, target version, requirement references,
+dependencies, exclusions, affected consumers and intended behavior change. Separate
+local drafts from the committed pin. Apply the pre-release rule in AGENTS.md.
+
+Give minimal valid, invalid and boundary programs with expected values or diagnostic
+ranges. Include command and event traces where applicable. For suspension, specify
+the partially evaluated state, snapshot impact and expected fresh-process result.
+For example, count an effect before suspension and require the count to remain one
+after restoration.
+
+## Order executable tasks in plan.md
+
+Trace the nearest construct through concrete files and tests. Map each
+[Definition of Done](../../../AGENTS.md#definition-of-done) item to a change,
+a verification-only check or a justified exclusion. For each task identify the
+case, affected files, focused command, expected result and blockers.
+
+Start with the unblocked case that resolves the most uncertainty. Preserve passing
+coverage. Identify shared file owners and decisions needing early review. Include
+documentation and full verification for each increment. List native cases separately
+for on-demand, range-end and release checks.
+
+Return the first case and command ready for `$feature`, or the decision needed to
+proceed. If the scope cannot deliver a usable increment, propose a coherent split
+with dependencies.
