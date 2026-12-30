@@ -150,6 +150,29 @@ class GoldenRecoveryTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresStructuralAndNumericComparisons(String format) throws Exception {
+        Files.writeString(temp.resolve("worker.re"), """
+                let next = 9007199254740993;
+                let cursor = 9007199254740992.0;
+                let a: Map<Int,Int> = { 9007199254740993: 9007199254740992, 9007199254740992: next };
+                let b: Map<Int,Int> = { 9007199254740992: next, 9007199254740993: 9007199254740992 };
+                let raw = json("1.00000000000000001");
+                let one = json("1e0");
+                let before = a == b and raw != one and one == json("1.0")
+                    and not ((next as Float) > cursor) and next > (cursor as Int);
+                await request("echo", 1, 1, 1h);
+                before and b == a and b != a.put(next, next) and one != raw and json("1") == one
+                    and not ((next as Float) > cursor) and next > (cursor as Int)
+                """);
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var id = store.read().state().getAwaitedHandleId();
+        run(EchoProcess.class, temp, format, id, 0);
+        assertEquals(true, store.read().state().terminalResult());
+        assertEquals(List.of(id), Files.readAllLines(temp.resolve("effects")));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void restoresMapConstructionAndLookup(String format) throws Exception {
         Files.writeString(temp.resolve("worker.re"), """
                 fn read(n: Int): Int = await request("echo", n, 1, 1h)

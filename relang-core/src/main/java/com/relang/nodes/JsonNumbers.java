@@ -17,6 +17,15 @@ public final class JsonNumbers {
         return reader;
     }
 
+    static JsonReader valueReader(String text) {
+        // Gson otherwise consumes an initial BOM even inside a guest value.
+        if (text.startsWith("\uFEFF")) throw new IllegalArgumentException("Invalid JSON value");
+        var reader = reader(text);
+        // Both readers are iterative. Allow one frame per opening delimiter plus the document.
+        reader.setNestingLimit(1 + text.length() / 2);
+        return reader;
+    }
+
     public static Matcher at(String json, int offset) {
         return NUMBER.matcher(json).region(offset, json.length());
     }

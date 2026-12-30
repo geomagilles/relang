@@ -38,3 +38,8 @@
   collections/map-access, collections/json-object and durability/map-access
   across the JVM, native interpreter, standalone and shared runtime. Reopen
   the Python runner after updating an integer-key map with stored absence.
+
+- [ ] For 022, compare structural equality, exact JSON numbers, explicit
+  numeric conversions and mixed-operand diagnostics on the JVM and native CLI. Run types/equality
+  and durability/equality through CheckReference, the standalone compiler
+  example and the compiled restart case.

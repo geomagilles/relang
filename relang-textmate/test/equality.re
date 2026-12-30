@@ -1,0 +1,1 @@
+let smile = "😀"; let next = 9007199254740993; let cursor = 9007199254740992.0; let rounded = (next as Float) > cursor; let exact = next > (cursor as Int); let ordered = true == 1 < 2; let a: Int | Float = 42; let b: Float | Int = 42.0; let distinct = a != b; (rounded & exact & ordered & distinct & next >= 0 & cursor <= 1.0)

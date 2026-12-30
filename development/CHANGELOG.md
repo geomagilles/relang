@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 2026-12-30 — 022 Structural equality and numeric comparisons
+
+- Use an explicit cast to compare an Int with a Float. Ordering binds before equality.
+- Compare records, lists, maps, products, failure metadata and exact JSON numbers recursively. Map key order does not affect equality. Use a typed binding for dynamic replies. Unions with indistinguishable alternatives and data containing handles report `RL2006`.
+- [Verification](versions/022-equality/verification.md) checks operand order and numeric precision across JVM recovery. Native checks follow in 025. The saved formats are unchanged.
+
 ### 2026-12-30 — 021 Immutable maps and JSON object literals
 
 - Use `m.put(k, v)` to produce a new map. Maps keep Int or String keys in insertion order. Missing entries and stored `none` both return `none` on lookup. An absent receiver skips the key in `m?[key()]`.

@@ -20,7 +20,7 @@ application {
 tasks.named('test') {
     inputs.dir(project(':relang-textmate').file('test/modules'))
     inputs.files(rootProject.files('conformance/modules/named/orders.relang',
-            'relang-textmate/test/list-access.re',
+            'relang-textmate/test/equality.re', 'relang-textmate/test/list-access.re',
             'relang-textmate/test/map-access.re',
             'relang-textmate/test/optionals.re', 'relang-textmate/test/variants.re', 'relang-textmate/test/match.re',
             'relang-textmate/test/records.re', 'relang-textmate/test/record-fields.re',

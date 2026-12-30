@@ -288,6 +288,7 @@ class ReLangLspSessionTest {
             checkOptionals();
             checkListAccess();
             checkMapAccess();
+            checkEquality();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -317,6 +318,33 @@ class ReLangLspSessionTest {
             assertEquals(range(0, column, entry.getKey().length()), result.get("range"));
             assertEquals("let " + entry.getKey() + ": " + entry.getValue(),
                     result.getAsJsonObject("contents").get("value").getAsString());
+        }
+    }
+
+    private void checkEquality() throws Exception {
+        var source = Files.readString(Path.of("../relang-textmate/test/equality.re")).strip();
+        var declarations = source.substring(0, source.indexOf("let rounded"));
+        int version = 83;
+        change(version, declarations + "next >");
+        assertTrue(diagnostics(version).getFirst().get("code").getAsString().startsWith("RL1"));
+        for (var operator : java.util.List.of("==", "!=", "<", "<=", ">", ">=")) {
+            for (var expression : java.util.List.of("next " + operator + " cursor", "cursor " + operator + " next")) {
+                change(++version, declarations + expression);
+                var issues = diagnostics(version);
+                assertEquals(1, issues.size(), expression + " " + issues);
+                var diagnostic = issues.getFirst();
+                assertEquals("RL2006", diagnostic.get("code").getAsString(), expression);
+                assertEquals(range(0, declarations.length(), expression.length()), diagnostic.get("range"));
+                assertTrue(actions(diagnostic).isEmpty(), expression);
+            }
+        }
+        change(++version, source);
+        assertTrue(diagnostics(version).isEmpty());
+        for (var name : java.util.List.of("rounded", "exact", "ordered", "distinct")) {
+            int column = source.indexOf(name);
+            var result = hover(column).getAsJsonObject();
+            assertEquals(range(0, column, name.length()), result.get("range"));
+            assertEquals("let " + name + ": Bool", result.getAsJsonObject("contents").get("value").getAsString());
         }
     }
 

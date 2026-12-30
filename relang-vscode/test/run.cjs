@@ -298,6 +298,24 @@ exports.run = async () => {
         const text = await executionHover(optionalSource.indexOf(name));
         assert.ok(text.some(value => value.includes(expected)), JSON.stringify(text));
     }
+    const equality = syntaxFixture('equality.re');
+    const declarations = equality.slice(0, equality.indexOf('let rounded'));
+    await replace(declarations + 'next >');
+    await expectDiagnostics(/^RL1/);
+    const comparison = 'next > cursor';
+    await replace(declarations + comparison);
+    const mixedComparison = await expectDiagnostics(/^RL2006$/,
+        new vscode.Range(0, declarations.length, 0, declarations.length + comparison.length));
+    assert.equal(doc.getText(mixedComparison.range), comparison);
+    assert.ok(!(await actionsAt(mixedComparison)).some(action => action.edit || action.isPreferred));
+    await checkScopes('equality.re', {
+        'keyword.operator.comparison': ['>', '>', '==', '<', '!=', '>=', '<='],
+        'keyword.operator.cast': ['as', 'as'],
+    });
+    for (const name of ['rounded', 'exact', 'ordered', 'distinct']) {
+        const text = await executionHover(equality.indexOf(name));
+        assert.ok(text.some(value => value.includes('let ' + name + ': Bool')), JSON.stringify(text));
+    }
     const maps = syntaxFixture('map-access.re');
     const mapKey = maps.indexOf('?[') + 2;
     await replace(maps.slice(0, mapKey) + '42]');

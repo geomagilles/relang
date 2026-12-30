@@ -108,15 +108,15 @@ public class PrimitiveTypeTest {
         }
 
         @Test
-        @DisplayName("Int < Float: 1 < 2.0 -> true")
+        @DisplayName("(1 as Float) < 2.0 -> true")
         void testIntLtFloat() {
-            assertEval("1 < 2.0;", true);
+            assertEval("(1 as Float) < 2.0;", true);
         }
 
         @Test
-        @DisplayName("Int == Float: 1 == 1.0 -> true")
+        @DisplayName("1 == (1.0 as Int) -> true")
         void testIntEqFloat() {
-            assertEval("1 == 1.0;", true);
+            assertEval("1 == (1.0 as Int);", true);
         }
     }
 

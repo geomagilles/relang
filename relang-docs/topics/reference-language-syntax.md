@@ -925,6 +925,76 @@ and `>=` for comparisons. Boolean expressions use `not`, `and` and `or`.
 Use parentheses to construct a [product](#products-and-unions), for example
 `(price & count)`. A bare `price & count` is invalid as a value expression.
 
+### Comparing values
+
+Use the same numeric type on both sides of each comparison. Choose a
+conversion explicitly. Near the precision limit of a Float, that choice
+can change the result. Ordering binds more tightly than equality.
+
+```relang
+let next = 9007199254740993;
+let cursor = 9007199254740992.0;
+let rounded = (next as Float) > cursor;
+let exact = next > (cursor as Int);
+let grouped = true == 1 < 2;
+"$rounded/$exact/$grouped"
+// Result: false/true/true
+```
+
+```relang
+42 == 42.0
+// Error: RL2006
+```
+
+Compare data of the same normalized type with `==` or `!=`. Aliases
+expand to their underlying types. You can also compare an optional
+with `none`. For a union, compare the active alternatives first.
+An Int and a Float in the same union are different alternatives.
+A sealed variant retains its name when seen through its parent type.
+Two instances of the same variant compare by their fields. Equality on
+failures includes metadata and nested causes. Compare individual fields
+when you only need one property.
+
+The current runtime has no element tag on an empty list. The checker
+reports `RL2006` for equality on unions whose alternatives can share
+the same stored representation, such as `[Int] | [String]`. Use distinct
+named record variants to keep the alternatives identifiable. A dynamically
+typed reply also needs a typed binding before comparison.
+
+```relang
+let x: Int | Float = 42;
+let y: Float | Int = 42.0;
+x == y
+// Result: false
+```
+
+Equality checks record fields, product components and list elements
+recursively. List order matters. Map insertion order does not. A key
+whose value is `none` differs from a missing key. Data containing
+operation handles does not support structural equality. A NaN compares
+unequal even to itself inside a list.
+
+```relang
+let a: Map<String, Int?> = { "x": 1, "y": none };
+let b = a.put("x", 1);
+let c: Map<String, Int?> = { "x": 1 };
+a == b and a != c
+// Result: true
+```
+
+JSON numbers compare by exact value. Array order matters. Object
+names may appear in any order. For repeated names, the implementation
+compares their values in occurrence order.
+
+```relang
+let one = json("1.0") == json("1e0");
+let more = json("1.00000000000000001") != json("1");
+one and more
+// Result: true
+```
+
+### Branches and loops
+
 Use `if` and `else` to select a branch. Loops support `while`, `for`,
 `break` and `continue`. A range excludes the upper bound with `..` and includes it with `..=`.
 
