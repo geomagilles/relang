@@ -135,3 +135,10 @@ threads were resolved. The closing commit changes development records only.
 - Native qualification remains scheduled for 025 by maintainer request.
   No native run, release, migration or automatic hosted CI was attempted.
   The low-precedence await change remains in 027.
+
+## 2026-12-30 · Decision status
+
+Review of 5053a42 found conditional wording in RFC 010 after the JVM
+recovery checks had passed. The amendment and both indexes now record
+acceptance. This records-only correction keeps the verified inputs unchanged.
+Native qualification remains scheduled for 025.

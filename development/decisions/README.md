@@ -22,7 +22,7 @@ An implementation decision does not change the target language.
 
 - [RFC 007 — Exact integer snapshots and resource limits](007-arbitrary-integer-snapshots.md) (accepted 2026-12-28, [recovery amendment accepted 2026-12-28](007-arbitrary-integer-snapshots.md#recovery-amendment-for-013))
 
-- [RFC 010 — Terminal panic and retained host diagnostics](010-panic-record.md) (accepted 2026-12-29 for 013 after [crash recovery verification](../versions/013-integer-panic/verification.md)). The [023 amendment](010-panic-record.md#numeric-casts-in-023) adding `INVALID_NUMERIC_CAST` was accepted after [recovery checks](../versions/023-numeric-casts/verification.md). The [020 amendment](010-panic-record.md#list-bounds-in-020) adds `LIST_BOUNDS` subject to recovery checks.
+- [RFC 010 — Terminal panic and retained host diagnostics](010-panic-record.md) (accepted 2026-12-29 for 013 after [crash recovery verification](../versions/013-integer-panic/verification.md)). The [023 amendment](010-panic-record.md#numeric-casts-in-023) adding `INVALID_NUMERIC_CAST` was accepted after [recovery checks](../versions/023-numeric-casts/verification.md). The [020 amendment](010-panic-record.md#list-bounds-in-020) adding `LIST_BOUNDS` was accepted after [JVM recovery checks](../versions/020-list-access/verification.md).
 
 - [RFC 012 — Ordered product snapshots](012-ordered-products.md) (accepted 2026-12-29 after 015 recovery verification)
 

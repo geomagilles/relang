@@ -54,7 +54,7 @@ roll back matching binaries, SDK, artifacts and stores together under 004.
 
 ## List bounds in 020
 
-2026-12-30 · Accepted by delegation subject to [020 recovery checks](../versions/020-list-access/verification.md).
+2026-12-30 · Accepted by delegation after [020 recovery checks](../versions/020-list-access/verification.md).
 Under [§4.3](../versions/020-list-access/README.md), a reached invalid strict
 list index or slice records `LIST_BOUNDS` at the single UTF-16 unit of the
 opening `[`. This closes the execution once, even after a suspended selector.
