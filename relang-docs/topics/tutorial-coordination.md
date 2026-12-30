@@ -5,12 +5,7 @@ order and returns its argument. Both waits begin with two requests.
 
 ## Wait for both results
 
-```relang
-let price = request("echo", 21, 1, 5s);
-let count = request("echo", 2, 1, 5s);
-await (price and count)
-// After 2 resumes: (21 & 2)
-```
+<code-block lang="text" src="../examples/tutorial-coordination/join.re"/>
 
 On success, `and` returns a product in operand order. If a child fails, the join
 can fail immediately with `AndFailed`. The host may still need to reconcile work
@@ -28,12 +23,7 @@ The second component is still the pair `(2 & 3)`.
 
 ## Take the first success
 
-```relang
-let primary = request("echo", 21, 1, 5s);
-let backup = request("echo", 22, 1, 5s);
-await (primary or backup)
-// After resume: 21
-```
+<code-block lang="text" src="../examples/tutorial-coordination/race.re"/>
 
 The primary reply arrives first. A failure in one arm
 leaves the others eligible. If all children fail, the race produces `OrFailed`.
@@ -43,9 +33,6 @@ A cancellation request cannot undo an effect.
 In these examples both operands are handles. With Boolean operands, `and` and `or`
 instead short-circuit. Try running this program.
 
-```relang
-false and (1 / 0 == 0)
-// Result: false
-```
+<code-block lang="text" src="../examples/tutorial-coordination/short-circuit.re"/>
 
 The division never runs. Next, [handle a failure](tutorial-failures.md).

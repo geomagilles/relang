@@ -29,7 +29,7 @@ class ExampleSurfaceTest {
         var files = System.getProperty("relang.examples").lines().map(Path::of).toList();
         assertTrue(files.stream().anyMatch(p -> p.endsWith("samples/checkpoint_basic.re")));
         assertTrue(files.stream().anyMatch(p -> p.endsWith("examples/quote.re")));
-        assertTrue(files.stream().anyMatch(p -> p.endsWith("topics/tutorial-awaitables.md")));
+        assertTrue(files.stream().anyMatch(p -> p.endsWith("examples/tutorial-awaitables/price.re")));
         assertTrue(files.stream().anyMatch(p -> p.endsWith("test/identifiers.re")));
         var failures = new ArrayList<String>();
         for (var path : files) {

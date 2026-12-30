@@ -3,7 +3,9 @@ name: feature-plan
 description: Plan one ReLang increment by ID, name or next. Define acceptance cases, dependencies, implementation order and verification without implementing the change.
 ---
 
-# Plan one increment
+# Plan one increment and document coverage
+
+Map each user-visible rule to a [Writerside chapter](../../../relang-docs/AGENTS.md#language-guide), reader question and example with an expected outcome. Include related chapters and host-specific limits. Explain any exclusion.
 
 ## Resolve scope before writing
 

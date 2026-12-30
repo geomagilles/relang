@@ -1,0 +1,126 @@
+# Lists
+
+A list holds values in order. Write the element type in square brackets.
+Use an index to read one item or a slice to read a range.
+
+<code-block lang="text" src="../examples/lists/index.re"/>
+
+## Inferring the element type
+
+Give an empty list an element type, as in `let scores: [Int] = []`.
+The other branch of a conditional or the left side of `??` can provide the
+element type. For example, when `scores` has type `[Int]?`, `scores ?? []`
+produces a list of integers. An empty list by itself has no element type.
+
+<code-block lang="text" src="../examples/lists/fallback.re"/>
+
+To mix unrelated types, give the literal a known union element type.
+A declaration can supply it, as can an existing parameter type. For example,
+when `rows` already has type `[[Int | String]]`, `rows.append([1, "one"])`
+checks its argument against `[Int | String]`. A function result inferred
+from the mixed literal itself supplies no such context.
+
+<code-block lang="text" src="../examples/lists/union.re"/>
+
+<code-block lang="text" src="../examples/lists/missing-context.re"/>
+
+### When inference has to wait
+
+The checker can learn an element type from the corresponding position
+of another branch. This works inside a product too. Here the empty list
+and `[7]` occupy the same position, so both branches supply a list of
+integers.
+
+<code-block lang="text" src="../examples/lists/nested-inference.re"/>
+
+You can replace the whole value of a variable initialized with `[]`.
+A later typed destination checks the elements of the assigned list.
+
+<code-block lang="text" src="../examples/lists/reassign.re"/>
+
+Calling `append` requires a known element type at the call site. A later
+annotation cannot supply it retroactively, so this call produces `RL2001`.
+
+<code-block lang="text" src="../examples/lists/unknown-append.re"/>
+
+Declare the element type on the variable before appending.
+
+<code-block lang="text" src="../examples/lists/typed-append.re"/>
+
+## Positions and slices
+
+Write `[7]` for one element. A trailing comma is invalid.
+`append` returns a new list. Positions start at zero and negative positions
+count from the end.
+
+<code-block lang="text" src="../examples/lists/append.re"/>
+
+Use `..` to exclude the upper bound or `..=` to include it. Omit the lower
+bound to start at zero or the upper bound to take the rest. An exclusive
+slice may start and end at the list length, giving an empty list. A supplied
+inclusive end must name an element. Reversed bounds after normalization
+and out-of-range positions cause a `LIST_BOUNDS` panic on strict access.
+
+<code-block lang="text" src="../examples/lists/slice.re"/>
+
+For `let xs = [10, 20, 30]`, negative bounds are relative to the end.
+
+| Expression | Result | Reason |
+| --- | --- | --- |
+| `xs[-1]` | `30` | The final position |
+| `xs[0..2]` | `[10, 20]` | Stop before index 2 |
+| `xs[1..=2]` | `[20, 30]` | Include index 2 |
+| `xs[-2..]` | `[20, 30]` | Start two positions from the end |
+| `xs[3..3]` | `[]` | An empty slice at the end |
+| `xs?[3]` | `none` | No item at index 3 |
+
+## Optional access
+
+Write `?[` together on the same line as the receiver to get `none` for an
+invalid position or an absent operand. Each step is independent. In
+`people[i]?.name` the index is still strict. Use `people?[i]?.name` to make
+both steps optional. The checker verifies even a skipped selector.
+
+<code-block lang="text" src="../examples/lists/invalid-selector.re"/>
+
+An absent receiver skips the selectors. A present list evaluates them once
+in source order, even when the lower bound is `none`. A panic in a selector
+still ends execution. To force eager evaluation, bind the list first, then
+the bounds, before using `?[`.
+
+<code-block lang="text" src="../examples/lists/saved-selector.re"/>
+
+## Searching a list
+
+Lists support `find`, `any` and `all` with a predicate. Use an explicit item name
+or the implicit `it`. A direct `await` in the predicate is unsupported.
+
+<code-block lang="text" src="../examples/lists/predicates.re"/>
+
+`find` returns the first matching item or `none`. Use `any` when you only need
+to know whether a match exists. Use `all` to check a condition for every item.
+On an empty list, `any` is false and `all` is true.
+
+<code-block lang="text" src="../examples/lists/find.re"/>
+
+See [loops](reference-loops.md) for processing items in order.
+
+### How much of the list is visited?
+
+For a list of `T`, `find` gives `T?` and `any` and `all` give `Bool`.
+The predicate must produce a Boolean. Each method stops as soon as the
+answer is known. The zero in this example is never used as a divisor.
+
+<code-block lang="text" src="../examples/lists/short-circuit.re"/>
+
+### Predicates and suspension
+
+You cannot write `await` directly in the predicate. A named function
+called by the predicate can suspend. On restart the worker continues
+with the same item. The example visits 1 and 2, then stops at the
+first match without waiting a third time.
+
+<code-block lang="text" src="../examples/lists/suspended-predicate.re"/>
+
+Name the outer item when nesting predicates. The inner `it` denotes the
+inner item. Use an ordinary loop if the body needs to await an operation.

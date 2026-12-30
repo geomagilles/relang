@@ -115,7 +115,7 @@ until each reports. Cover these five perspectives in parallel or successive wave
 1. Specification, language semantics and current guarantees.
 2. Parser, typing, lowering, compiler, runtime and diagnostics.
 3. Suspension, fresh-process restoration, native hosts and one-event runner traces.
-4. LSP, TextMate, packaged editors, runnable examples and documentation.
+4. LSP, TextMate, packaged editors, runnable examples and documentation. Review [Language Guide coverage](../../../relang-docs/AGENTS.md#language-guide) against each user-visible acceptance case, including navigation, examples and host restrictions.
 5. Test discovery, missing cases, regressions and maintainability.
 
 Request reproducible findings with severity, location and impact. Investigate every

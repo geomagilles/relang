@@ -28,24 +28,44 @@ A failed operation retains its failure ID, operation ID, timestamp and execution
 A failed join retains the decisive cause. A failed race retains all causes in
 operand order. Recovery rejects a failure missing its operation ID.
 
-A [product](reference-language-syntax.md#products-and-unions) stores exactly two
+A [product](reference-products.md) stores exactly two
 ordered components. Both encodings preserve each nested pair. If execution
 pauses while computing the last component, the worker retains the earlier
 operands and their grouping.
 
-```relang
-fn quantity(): Int = await request("echo", 2, 1, 5s)
-let (label & (price & count)) = ("tea" & (7 & quantity()));
-price * count
-// After resume: 14
-```
+<code-block lang="text" src="../examples/state-format/saved-pair.re"/>
 
 This example uses a worker with an `echo` provider that returns its argument.
+
+## Failure identity and causes
+
+A [failure](reference-failures.md#failure-variants) has a nonempty ID and
+source operation ID. The worker preserves both when forwarding a failure.
+Keep the original execution reference and timestamp. A host action uses
+`HostError` and a step dispatch uses `DispatchError`. Each error contains
+one string field, `reason`. A missing source, wrong family, malformed field
+or a conflicting definition of an existing failure ID invalidates the input.
+
+A failed join retains the decisive direct child and its resolution order.
+If two operands of a race refer to one operation, both positions remain
+in `causes`. JSON and Protobuf store shared composite causes by ID with
+a private `$nodes` table. References must resolve to earlier nodes.
+Cycles, duplicate definitions and unreachable entries are rejected.
+In a `FunctionFailed` value the cause belongs to the child execution.
+A compensation record can name the same forward operation more than once,
+but each failed correction needs its own failure ID.
+
+Use the JVM worker's `describe` result to look up `sourceOperation(sourceId)`
+across pending and past work. For a known failed request in this execution,
+`failureReport(failure)` returns a redacted ID and attempt history. It can
+be empty for an unrelated failure. This optional report is diagnostic only.
+Recovery uses the saved failure and operation state.
 
 ## Managed worker journal
 
 The `relang-runner` module stores a binary Protobuf journal beside each checkpoint.
 For example, `--state-out run.json` creates `run.json`, `run.json.inbox` and the directory `run.json.blobs`.
+Leave the sibling `run.json.lock` in place. The worker uses it to serialize store updates.
 The journal format is `ReLang-managed-inbox/2`. It keeps the original event and
 its emission time, committed command identities and delivery acknowledgments.
 A restart can then use the original event time even when the host clock has advanced.
@@ -54,7 +74,7 @@ Pass the checkpoint path to `--state-in`. The worker checks the journal against
 the checkpoint revision and checksum. Keep the entire store together with the matching
 source, runtime build and host bindings. Back up all three paths while the worker is stopped.
 Protect all three paths as application data because they can contain provider inputs
-and outcomes. Use the store API for updates.
+and outcomes. Use the store API for updates. See [reopening a JVM worker](reference-recovery.md#reopening-a-jvm-worker) for admitted and parked events.
 
 ## Execution identity
 
@@ -65,16 +85,7 @@ fixed when the host supplies a new clock on resume.
 This single-file step module receives the integer 7. The first resume leaves
 the wait pending. The reply to command 0 lets the function return its owner's ID.
 
-```relang
-// Step module: orders.notify [7]
-fn notify(n: Int): String {
-    let reply = await dispatch("echo", n);
-    return self.id;
-}
-// Event: 100 start echo(7) wait=0
-// Event: 200 resume wait=0
-// Event: 300 0=7 result=job-1
-```
+<code-block lang="text" src="../examples/state-format/lifecycle/orders.relang"/>
 
 Use the host's `describe` operation to inspect the code version, suspension
 reasons, wait IDs, committed decisions and outstanding work. A host blocker

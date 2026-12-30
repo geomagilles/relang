@@ -195,6 +195,8 @@ The `EmbeddedRunner` class loads the step module directly for a step build. For 
 
 Save the following as `counter.relang` at the repository root.
 
+[Source](../examples/guides/counter.relang)
+
 ```relang
 // Module: counter.count [5]
 fn count(limit: Int): Int {

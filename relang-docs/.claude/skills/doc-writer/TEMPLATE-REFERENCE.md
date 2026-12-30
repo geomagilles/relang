@@ -1,6 +1,10 @@
 # Reference Template
 
-Use this template for information-oriented, technical documentation.
+For a Language Guide chapter follow the [guide criteria](../../../AGENTS.md#language-guide).
+Open with a problem and a complete example. Use concept-specific headings to introduce
+each variation, explain its result and show how to diagnose mistakes.
+
+Use the following template for API entries. Replace placeholders before publication.
 
 ````markdown
 # [Feature Name]
@@ -9,7 +13,7 @@ Use this template for information-oriented, technical documentation.
 
 ## Syntax
 
-```relang
+```text
 [Formal syntax]
 ```
 
@@ -36,15 +40,11 @@ Returns `Type`. [Description of what it represents]
 
 ### Basic Usage
 
-```relang
-[Simple example]
-```
+<code-block lang="text" src="../examples/topic/example-1.re"/>
 
 ### [Specific Use Case]
 
-```relang
-[Example for that case]
-```
+<code-block lang="text" src="../examples/topic/example-2.re"/>
 
 ## Edge Cases
 
@@ -71,7 +71,7 @@ Returns `Type`. [Description of what it represents]
 ## Writing Tips
 
 - Use tables for parameters and options
-- Be exhaustive; document everything
+- Cover supported forms and their limits
 - Use consistent format across all reference pages
 - Link to explanations for "why" questions
 - Include type signatures

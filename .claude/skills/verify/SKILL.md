@@ -13,6 +13,8 @@ results for an explicit increment or a calling implementation workflow, append d
 `development/versions/NNN-slug/verification.md` with exact revision and local changes. Preserve prior
 runs and leave completion decisions to the calling workflow.
 
+For increment and documentation verification, check [guide coverage](../../../relang-docs/AGENTS.md#language-guide) against each reader question in the plan. Report missing sections separately from test and build outcomes.
+
 Use the current session by default. If the user names an environment, check
 the session against it before any writes. Stop on a mismatch without falling
 back to another machine. Local verification has no dependency on Codex Cloud.

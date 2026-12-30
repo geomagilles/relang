@@ -8,13 +8,7 @@ later. The first example uses a worker with an `echo` provider that returns its 
 The worker saves the wait before sending the request. When the reply arrives,
 the program multiplies the returned price by the quantity.
 
-```relang
-let price = request("echo", 21, 1, 5s);
-let quantity = 2;
-let amount: Int = await price;
-amount * quantity
-// After resume: 42
-```
+<code-block lang="text" src="../examples/tutorial-awaitables/price.re"/>
 
 `price` is the handle. `amount` holds the value obtained by `await`. Waiting on the
 same resolved handle a second time returns its saved outcome.
@@ -25,15 +19,7 @@ same resolved handle a second time returns its saved outcome.
 while the operation is pending, on failure or when the success value is
 itself `none`. Check `hasSucceeded()` or `failure()` to distinguish these cases.
 
-```relang
-let alarm = timer(5s);
-let alias = alarm;
-let waiting = not (alarm.isResolved()) and alarm.value() == none;
-await alarm;
-await alias;
-waiting and alias.isResolved() and alias.hasSucceeded() and alias.value() != none
-// After resume: true
-```
+<code-block lang="text" src="../examples/tutorial-awaitables/alias.re"/>
 
 Run this example with the [checkpoint commands](howto-suspend-resume.md), waiting
 five seconds before resuming. The two names refer to the same timer. The worker
@@ -47,7 +33,7 @@ attempt and a five-second timeout. The host supplies the provider. The launcher 
 contact a service named `quote`.
 
 A worker can also fire due timers. For a one-minute wait, pass `1m` or `1min`
-to `timer`. Both [duration literals](reference-language-syntax.md#duration-literals)
+to `timer`. Both [duration literals](reference-time.md#duration-literals)
 set the deadline 60,000 milliseconds after timer creation.
 
 A worker can deliver records to `receive<Approval>()` after

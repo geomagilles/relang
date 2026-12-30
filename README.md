@@ -10,6 +10,8 @@ pick up the same call, including its local values and the work left to do.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-6456da)](LICENSE)
 
+[Source](examples/order.re)
+
 ```relang
 fn shipping(): Int {
     await timer(1s);
@@ -79,6 +81,8 @@ See [checkpoint recovery](relang-docs/topics/howto-suspend-resume.md) for detail
 A handle represents a future outcome. Two references to the same timer
 share one result, so this program suspends only once.
 
+[Source](examples/reminder.re)
+
 ```relang
 let alarm = timer(1s);
 let reminder = alarm;
@@ -90,6 +94,8 @@ reminder.hasSucceeded()
 
 With a worker that echoes requests, you can start two operations before
 waiting for either. The result follows operand order.
+
+[Source](examples/guides/join.re)
 
 ```relang
 let price = request("echo", 21, 1, 5s);

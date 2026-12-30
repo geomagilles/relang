@@ -14,20 +14,10 @@ dependencies on first use.
 
 Save the following as `hello.re` at the repository root.
 
-```relang
-type Greeting { message: String }
-
-fn greet(name: String): Greeting {
-    return Greeting(message: "Hello, $name");
-}
-
-let greeting = greet("ReLang");
-greeting.message
-// Result: Hello, ReLang
-```
+<code-block lang="text" src="../examples/tutorial-getting-started/hello.re"/>
 
 The type defines a record with one field. The function inserts the value of
-`name` into the greeting using [string interpolation](reference-language-syntax.md#string-interpolation).
+`name` into the greeting using [string interpolation](reference-strings.md#string-interpolation).
 The final expression reads that field. The launcher evaluates top-level expressions in order. A
 function named `main` runs only if you call it.
 

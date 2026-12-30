@@ -1,0 +1,6 @@
+// Module: orders.main
+// File: orders.relang
+import price as cost from shop.items
+import * as Catalog from catalog
+fn main(): Int = cost() + Catalog.retail()
+// Result: 42

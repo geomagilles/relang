@@ -1,12 +1,19 @@
 # ReLang documentation
 
-Start with the [overview](topics/overview.md). The [Writerside table of contents](rl.tree)
+Start with the [overview](topics/overview.md). The [Language Guide](topics/reference-language-syntax.md) introduces the current language by concept.
+Follow the [chapter criteria](AGENTS.md#language-guide) for every increment.
+The [Writerside table of contents](rl.tree)
 groups tutorials, how-to guides, reference and explanations by reader need.
 
 These pages describe the current implementation. Check the [language inventory](../development/LANGUAGE.md)
 and [verification evidence](../development/COMPLIANCE.md) when changing a support claim.
 The [v0.1 specification](../specs/v0.1/README.md) defines the target. Label any
 implementation-specific behavior and keep the specification tree read-only.
+
+Each Language Guide chapter needs an executable example. List chapters as Markdown
+bullet links in reading order on the [guide page](topics/reference-language-syntax.md).
+[LanguageGuideTest](src/test/java/com/relang/docs/LanguageGuideTest.java) compares them with
+the navigation tree. Review the content against the implementation separately.
 
 ## Check the examples
 
@@ -16,30 +23,46 @@ From the repository root with the JDK 21 toolchain, run
 ./gradlew :relang-docs:checkExamples
 ```
 
-[DocumentationTest](src/test/java/com/relang/docs/DocumentationTest.java) runs each
-`relang` fenced program in `topics/`, the [root README](../README.md),
-the [script guide](../SCRIPTING.md), the standalone [examples](../examples/),
-the [core README](../relang-core/README.md) and the [compiler README](../relang-compiler/README.md).
-Write a complete program in each fence. Start a module with a comment such as
+### Add a Writerside example
+
+Keep the source and its expected outcome together in [examples/](examples/).
+Write a complete script in a `.re` file or a module in a `.relang` file.
+Use a descriptive name under the topic directory. The [greeting script](examples/tutorial-getting-started/hello.re)
+is a minimal example. Include it from a topic on a line of its own.
+
+```xml
+<code-block lang="text" src="../examples/tutorial-getting-started/hello.re"/>
+```
+
+Use this exact form. Writerside displays the file as plain text. The same file
+goes through the ReLang parser and evaluator in [DocumentationTest](src/test/java/com/relang/docs/DocumentationTest.java).
+A missing file, an unpublished source or an inline ReLang fence fails the tests.
+The same example can appear in more than one topic.
+
+For a module, start the entry file with a comment such as
 `// Module: orders.total [2,3]` giving its qualified entry and optional positional
-JSON arguments. Fences without this header run as scripts.
-For [multi-file examples](topics/reference-language-syntax.md#modules), put
-`// File: orders.relang` immediately after the module header. Start each file with
-its own marker and a path relative to the source root. The test creates a fresh
-source tree, loads the entry and checks that every file is reachable.
-End it with an expectation on its own line.
+JSON arguments. The entry path relative to its source root must be `orders.relang`.
+For [multiple files](examples/modules/reexport/), put each module in its own file.
+Start dependencies with `// File: shop/items.relang` using their path from the source
+root. Include the entry and every dependency on the same page. The production module
+loader follows imports and re-exports from disk. The test rejects unreachable files.
+
+End each script or entry module with a checked expectation on its own line.
+Keep the output in this comment so readers see the expectation that the test verifies.
 
 | Last line | Check |
 | --- | --- |
 | `// Result: 42` | Evaluate in a fresh JVM polyglot context and compare its displayed result |
-| `// Error: RL2001` | Require the named diagnostic |
+| `// Error: RL2001` | Require the first diagnostic to have the named code |
 | `// After resume: 42` | Reopen the saved worker files and deliver one event |
+| `// After resume: Root FAILED ActionFailed` | Reopen the terminal state and check its lifecycle and result. Summarize a failure or a list of failures by variant name, omitting generated metadata. |
 | `// After 5 resumes: 5` | Require five suspensions and restart from disk for each event |
 | `// Event: 789 0=10 result=30` | Check the final event in a step trace |
 
 The worker examples process pending operations in creation order. The test clock
 advances to the next timer deadline. The example provider returns the argument
-for `echo` and a failure with message `out of stock` for `stock`.
+for `echo` and a runtime `ActionFailed` with a `HostError` reason of `inventory unavailable`
+for `stock`. The signal fixture delivers `Approval(42)`.
 
 Start a step example with `// Step script` or `// Step module: orders.notify [7]`.
 End with one line per event. Give the clock in UTC milliseconds, then `start`,
@@ -48,10 +71,23 @@ List new commands in order and the expected wait index or terminal outcome.
 See [state formats](topics/reference-state-format.md).
 
 [ExampleSurfaceTest](src/test/java/com/relang/docs/ExampleSurfaceTest.java)
-also scans ReLang fences, resource samples, native runner examples, TextMate
+also scans ReLang sources, resource samples, native runner examples, TextMate
 fixtures and editor snippet bodies for manual pauses and synthetic handles.
-The test report identifies examples by path and starting line. Shell commands and
-host-language integration snippets are outside this source example test.
+The report names both the Writerside topic and its tested file.
+
+### Publish an example in a repository guide
+
+The [root README](../README.md), [script guide](../SCRIPTING.md),
+[core README](../relang-core/README.md) and [compiler README](../relang-compiler/README.md)
+display generated copies because GitHub Markdown cannot include a source file directly.
+Reuse a [standalone example](../examples/) or add a complete file in
+[`examples/guides/`](../examples/guides/). Use a relative link labeled `Source`,
+one blank line and a fenced `relang` block. Run
+`./gradlew :relang-docs:syncGuideExamples` to fill the block from the file.
+Edit the file and regenerate whenever the example changes.
+
+`checkExamples` rejects missing links and stale displays and runs the files themselves.
+Shell commands and host-language integration snippets are outside this source example test.
 
 ## Build the site
 
@@ -64,10 +100,9 @@ image `jetbrains/writerside-builder:2026.08.0328` downloads on first use.
 ./gradlew :relang-docs:build
 ```
 
-The first command renders the site. The second runs the module checks and the site build.
-The container receives a staged copy of the Writerside sources and an output directory.
-During staging, ReLang fences become plain text because Writerside has no ReLang highlighter.
-The program text stays unchanged.
+Both commands require `checkExamples` before rendering. The container reads a staged
+copy of the topics and their source files. The build compares each rendered example
+with its file, including the expectation. The second command also builds the module.
 
 Add each new topic under `topics/` and register it in `rl.tree`. The build rejects
 inspection errors, warnings and missing topic pages. Find the site in

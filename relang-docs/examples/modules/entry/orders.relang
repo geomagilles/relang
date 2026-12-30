@@ -1,0 +1,5 @@
+// Module: orders.main
+private const PRICE: Int = 3
+private fn total(n: Int): Int = PRICE * n
+fn main(): Int = total(2)
+// Result: 6

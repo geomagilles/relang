@@ -1,0 +1,72 @@
+# Awaitables
+
+An awaitable represents one operation or a group of operations.
+`*Int` describes a handle to an integer result. Creating a handle lets
+the program continue with other work. Use `await` where the result becomes
+necessary. If the operation is still pending, execution can suspend there.
+
+## Reading an awaitable type
+
+If `h` has type `*T`, `await h` can produce a `T` or a `Failure`.
+Write `!T` for that result type. A function can return a handle to let
+its caller decide when to wait, or wait inside its body and return the
+outcome. Here the caller keeps the timer and passes it to a second function.
+
+<code-block lang="text" src="../examples/awaitables/wait-for-timer.re"/>
+
+If a branch produces one of several handle types, awaiting the result
+admits the successful alternatives and failure. For operations with
+dynamic replies, check the reply at a [typed binding](reference-types.md#checking-values-from-a-host).
+
+`await` needs an operation. To wait for a duration, first turn it into
+a timer with `await timer(1s)`.
+
+<code-block lang="text" src="../examples/awaitables/invalid-await.re"/>
+
+## Waiting twice
+
+Assigning a handle to another name keeps the same operation. Both names
+observe the same result after a restart. In this example the worker needs
+only one reply from the echo provider.
+
+<code-block lang="text" src="../examples/awaitables/shared-handle.re"/>
+
+## Inspecting a handle without waiting
+
+When the checker knows the handle is primitive, `h.id` identifies the operation
+as a `String` and `h.createdAt` gives its creation time as a `Timestamp`. The following methods read the current state.
+
+| Expression | Pending | Succeeded | Failed |
+| --- | --- | --- | --- |
+| `h.isResolved()` | false | true | true |
+| `h.hasSucceeded()` | false | true | false |
+| `h.hasFailed()` | false | false | true |
+| `h.resolvedAt()` | `none` | Resolution time | Resolution time |
+| `h.value()` | `none` | Returned value | `none` |
+| `h.failure()` | `none` | `none` | Failure value |
+
+A successful operation can return `none`. Test `hasSucceeded()` when
+that distinction matters. An earlier observation stays fixed even if the
+handle changes state later.
+
+<code-block lang="text" src="../examples/awaitables/resolution-time.re"/>
+
+Use [coordination](reference-coordination.md) to inspect a group or
+[handle a failure](reference-failures.md) to choose an early return.
+
+## Inspecting a failed operation
+
+For `h: *T`, `value()` returns `T?`, `failure()` returns `Failure?`
+and `resolvedAt()` returns `Timestamp?`. The three status tests return
+`Bool`. The example worker reports an unavailable inventory service.
+The program matches `ActionFailed` to read `actionError.reason` without
+issuing a second request. A successful business decline would leave
+`failure()` empty. See [root outcomes](reference-failures.md#root-outcomes).
+
+<code-block lang="text" src="../examples/awaitables/failed-request.re"/>
+
+`*Timestamp` tells you about a result. It does not establish whether the
+handle came from one timer or a race. Keep the original inferred binding
+if you need properties specific to a primitive operation or the children
+of a group. Handles stay local to the execution. Send their results
+across a [host boundary](reference-operations.md#sending-data-across-a-boundary).
