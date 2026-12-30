@@ -97,6 +97,63 @@ class ListAccessTypeTest {
     }
 
     @Test
+    void siblingListsSupplyTheElementTypeInEitherOrder() {
+        check("""
+                fn values(xs: [Int]?) = xs ?? []
+                fn choose(flag: Bool) { if flag { return [1] }; return [] }
+                fn reverse(flag: Bool) { if flag { return [] }; [1] }
+                fn select(flag: Bool) = match { flag -> [2], _ -> [] }
+                fn branch(flag: Bool) = if flag { [] } else { [3] }
+                let xs: [Int]? = [1];
+                let ys = xs ?? [];
+                let zs = if true { [1] } else { [] };
+                let rs = if false { [1] } else { [] };
+                let ns: [Int] = [ys[0], zs[0], rs[0], (xs ?? []).append(2)[0],
+                    values(none)[0], choose(false)[0], reverse(true)[0], select(false)[0], branch(true)[0]]
+                """);
+        check("let xs: [Int]? = [1]; let ys = xs ?? []; ys");
+        check("let ys = if true { [1] } else { [] }; ys");
+        check("let ys = match { true -> [], _ -> [1] }; ys");
+        check("fn g(xs: [Int]?) = xs ?? []; g(none)");
+        rejects("fn f(c: Bool) = (if c { [] } else { [1] }).append(false)", "false");
+        rejects("let p = ([1] & []); p", "[]");
+        rejects("fn f(c: Bool) = if c { [] } else { [await request(\"echo\", 1, 1, 1h)] }", "[]");
+    }
+
+    @Test
+    void optionalReturnsAndDeclaredTargetsSupplyListContextBeforeDeadArms() {
+        check("""
+                fn f(a: Bool, b: Bool) { if a { return [1] }; if b { return [] }; return none }
+                let xs: [Int] = if true { [] } else { ["dead"] };
+                let ys: [Int] = match { true -> [], _ -> ["dead"] };
+                f(false, true)?.append(1)
+                """);
+        for (var values : List.of(List.of("none", "[]", "[1]"), List.of("[]", "none", "[1]"))) {
+            check("""
+                    fn f(a: Bool, b: Bool) { if a { return %s }; if b { return %s }; return %s }
+                    f(false, true)?.append(2)
+                    """.formatted(values.toArray()));
+        }
+        check("fn f(c: Bool, xs: [Int]?) = if c { xs } else { [] } f(false, none)");
+        check("fn f(): [Int] = if true { [] } else { [false] }");
+        check("fn f() = if true { [] } else { [1] } f().append(2)");
+        rejects("let xs: [Int] = if false { [] } else { [false] }", "false");
+    }
+
+    @Test
+    void oneArgumentCallsReportTheMemberAndKeepTheOptionalListHint() {
+        var setup = "type Person { name: String } let p = Person(\"a\"); ";
+        for (var name : List.of("rename", "append", "isResolved")) {
+            var text = (name.equals("isResolved") ? "let h = timer(1ms); h." : setup + "p.") + name + "(1)";
+            var error = assertThrows(ReLangTypeCheckException.class, () -> check(text)).getErrors().getFirst();
+            assertEquals(name.equals("isResolved") ? "RL2003" : "RL2010", error.code(), error::message);
+            assertEquals(name, error.sourceSnippet());
+            assertEquals(text.indexOf(name), error.column());
+        }
+        assertTrue(rejects("let xs: [Int]? = none; xs.append(1)", "xs").help().contains("optional navigation"));
+    }
+
+    @Test
     void emptyLiteralsNeedContextAtTheirOwnPosition() {
         for (var code : List.of("[]", "let xs = []", "fn empty() = []", "let xs = [[]]", "[].append(1)",
                 "[][0]", "[]?[1..]", "let (xs & n) = ([] & 1); n", "for (xs & n) in [([] & 1)] { n }",

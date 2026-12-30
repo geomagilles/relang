@@ -765,6 +765,16 @@ for Order { quantity } in [order, Order(43, quantity: 2)] {
 ### List access
 
 Give an empty list an element type, as in `let scores: [Int] = []`.
+The other branch of a conditional or the left side of `??` can provide the
+element type. For example, when `scores` has type `[Int]?`, `scores ?? []`
+produces a list of integers. An empty list by itself has no element type.
+
+```relang
+let scores: [Int]? = none;
+(scores ?? []).append(7)[0]
+// Result: 7
+```
+
 Write `[7]` for one element. A trailing comma is invalid.
 `append` returns a new list. Positions start at zero and negative positions
 count from the end.

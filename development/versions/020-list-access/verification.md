@@ -52,3 +52,21 @@ The digest matched before and after the second run.
   119 documentation tests. No JUnit skips or failures in these suites.
   Independent reviews cleared the corrected cases. Full verification and
   hosted review follow. No native run.
+
+## 2026-12-30 · PR #83
+
+On 634c09f the CLI reproduced RL2001 for a typed optional list with an empty
+default and for mixed empty and populated returns. It also suggested a list
+for an unknown record method and an extra argument on a timer handle.
+The first fix passed targeted tests but local review found two more cases.
+An intervening none return suppressed context, and an unreachable list
+could override an explicit element type. Both were reproduced and fixed.
+
+- 971 inputs using the same digest method, `acc7f39fd2f52bdfd9656782145b94de3e2ca2a5a40c323de859e936a5ac1f80`.
+- `./gradlew --continue :relang-runner:installDist :relang-core:test --tests 'com.relang.types.*' --tests '*ListAccess*' :relang-docs:checkExamples :relang-lsp:test` passed in 15s on the corrected tree.
+  447 core, 120 documentation and 58 LSP tests passed without skips.
+- The CLI returned empty lists for optional returns and for both annotated
+  dead-branch cases. The new collections/list-context case returns 4/5/6/7.
+  The record diagnostic is now RL2010 at rename and the handle diagnostic
+  RL2003 at isResolved. Independent review cleared the corrections.
+  Full verification remains pending on the reviewed candidate.
