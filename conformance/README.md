@@ -15,7 +15,7 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 waiting and resumes a chain of member access and unwraps. A
 [failed reply](handles/unwrap-failure) reaches its handler unchanged, while
 [absence](diagnostics/unwrap-absent-fallback) panics at the bang before the
-fallback can run. Reject a [plain handle](diagnostics/unwrap-handle),
+fallback can run. Reject a [timer](diagnostics/unwrap-handle), [dynamic request](diagnostics/unwrap-request),
 [plain value](diagnostics/unwrap-present-only) or
 [nonoptional fallible result](diagnostics/propagated-failure).
 

@@ -124,7 +124,17 @@ class TypeAlgebraTest {
         assertTrue(failure.help().contains("result catch fallback"));
         var handle = rejects("RL2006", "fn bad(task: *Int) = await task!");
         assertTrue(handle.help().contains("before `await`"));
-        assertTrue(handle.help().contains("(await task catch return)!"));
+        assertFalse(handle.help().contains("(await task catch return)!"));
+        var optional = rejects("RL2006", "fn bad(task: *(Int?)) = await task!");
+        assertTrue(optional.help().contains("(await task catch return)!"));
+        for (var type : List.of("None", "Failure?", "[Int?]")) {
+            var plain = rejects("RL2006", "fn bad(task: *(" + type + ")) = await task!");
+            assertFalse(plain.help().contains("(await task catch return)!"));
+        }
+        for (var suffix : List.of("", " catch return")) {
+            var opaque = rejects("RL2006", "fn bad() = (await request(\"echo\", 1, 1, 1h)" + suffix + ")!");
+            assertTrue(opaque.help().contains("explicit optional type"));
+        }
     }
 
     @Test

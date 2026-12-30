@@ -2820,7 +2820,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return new ReLangType.AwaitableType(new ReLangType.UserType(name));
     }
 
-    private static boolean isFailure(ReLangType type) {
+    static boolean isFailure(ReLangType type) {
         return type instanceof ReLangType.FailureType
                 || type instanceof ReLangType.UserType nominal && FailureTypes.isVariant(nominal.name());
     }

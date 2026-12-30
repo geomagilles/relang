@@ -72,3 +72,13 @@ without skips. All 254 JVM conformance cases, 13 adapter checks, 54 Python
 tests, tokenizer tests, client lint and compilation passed. Pending PR
 review and full standard verification including both packaged editor
 hosts and Writerside. Native execution remains deferred as above.
+
+## 2026-12-30 — Guidance review
+
+On top of d56d289, corrected both findings from [PR 101](https://github.com/geomagilles/relang/pull/101).
+RL2006 now offers reply unwrapping only for optional successes and advises
+an explicit annotation for unknown replies. The contributor and language
+design instructions use `catch return` for propagation. Independent reviews
+cleared the diagnostic, guide and tests. The focused TypeAlgebraTest and
+`./gradlew --no-daemon --continue verifyFast` passed (9m 38s), including
+all 255 JVM fixtures with separate timer and dynamic request advice.

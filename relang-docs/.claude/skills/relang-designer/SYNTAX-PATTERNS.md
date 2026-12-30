@@ -173,7 +173,7 @@ val x = operation()!!   // Kotlin: throw on null
 
 ReLang:
 ```relang
-let x = (await operation())!   // Propagate Failure
+let x = await operation() catch return   // Propagate failure
 ```
 
 ### Pattern: Try-Catch Alternative
@@ -379,7 +379,7 @@ x?.y     // Safe navigation
 
 ReLang:
 ```relang
-x!       // Propagate failure
+x!       // Unwrap an optional or panic on absence
 ```
 
 ## Module Patterns

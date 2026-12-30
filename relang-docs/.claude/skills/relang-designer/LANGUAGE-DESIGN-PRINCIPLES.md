@@ -132,8 +132,8 @@ match result {
 ### Huffman Coding Principle
 
 Common operations should have short syntax:
-- `!` for failure propagation (very common)
-- `.await()` for resolution (common)
+- `!` for optional unwrapping and `catch return` for failure propagation
+- `await e` for resolution (common)
 - `shield(t)` for cancellation control (less common)
 
 ### Familiarity vs Innovation
@@ -153,7 +153,7 @@ ReLang sigils:
 - `*` — awaitable type (pointer-like, "points to future")
 - `&` — product type (reference-like, "this AND that")
 - `|` — sum type (union, "this OR that")
-- `!` — propagate failure (bang = might explode)
+- Postfix `!` — unwrap an optional or panic on absence
 
 Good sigils have **mnemonic value** and **visual distinctiveness**.
 

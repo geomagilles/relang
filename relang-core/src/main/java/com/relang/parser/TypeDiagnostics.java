@@ -3,6 +3,7 @@ package com.relang.parser;
 import com.relang.diagnostics.DiagnosticCode;
 import com.relang.diagnostics.DiagnosticCodes;
 
+import java.util.HashSet;
 import java.util.List;
 
 /**
@@ -27,14 +28,29 @@ final class TypeDiagnostics {
 
     static Spec invalidUnwrap(ReLangType operand, boolean fallible) {
         var help = switch (operand) {
-            case ReLangType.AwaitableType ignored -> "The `!` binds to the handle before `await`. "
-                    + "Use `await task catch return` to propagate failure or `(await task catch return)!` to unwrap an optional reply.";
+            case ReLangType.AwaitableType(var reply) ->
+                    "The `!` binds to the handle before `await`. " + handleUnwrapHelp(reply);
+            case ReLangType.UnknownType ignored ->
+                    "Give the value an explicit optional type before unwrapping it.";
             default -> fallible
                     ? "Use `result catch return` to propagate failure or `result catch fallback` to recover locally."
                     : "Remove `!` or apply it to an optional value.";
         };
         return new Spec(DiagnosticCodes.TYPE_INVALID_OPERATOR,
                 "Postfix `!` requires an optional value, found " + operand.displayName(), help);
+    }
+
+    private static String handleUnwrapHelp(ReLangType reply) {
+        if (reply instanceof ReLangType.UnknownType) {
+            return "Give the reply an explicit optional type first, for example `let reply: !Int? = await task`.";
+        }
+        var successes = new HashSet<ReLangType>();
+        ReLangType.collectAlternatives(reply, successes);
+        successes.removeIf(ReLangTypeChecker::isFailure);
+        if (successes.remove(ReLangType.NoneType.INSTANCE) && !successes.isEmpty()) {
+            return "Use `(await task catch return)!` to unwrap an optional reply.";
+        }
+        return "Use `await task` to wait or `await task catch return` to propagate failure.";
     }
 
     static Spec unwrapNone() {

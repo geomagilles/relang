@@ -24,7 +24,7 @@ Do not treat historical drafts in `old/` as normative.
 
 ## v0.1 Key Rules
 
-- `await` is explicit: `await e` or `await e!`
+- Use `await e` to wait and `await e catch return` to propagate a failure. In `await e!`, `!` unwraps an optional handle first.
 - No `checkpoint;` keyword in canonical surface syntax
 - No language-level `retry` construct in core v0.1
 - Timeout pattern uses coordination (`task or timer(d)`)

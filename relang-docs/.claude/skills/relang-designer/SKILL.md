@@ -208,7 +208,7 @@ Follow ReLang's failure model:
 - `await` returns `T | Failure`
 - Action families define error unions
 - Pattern matching for handling
-- `\!` for propagation
+- `catch return` for failure propagation and postfix `!` for optional unwrapping
 
 ## Anti-patterns to Avoid
 
