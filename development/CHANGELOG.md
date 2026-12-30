@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 2026-12-30 — 026 Runtime-owned failures and root outcomes
+
+- Preserve typed failures and their operation identities through propagation,
+  composite decisions, retries and recovery. A direct failure closes the root
+  as Failed. Nested failures remain data. Unwrapping an absent optional panics
+  at the bang. See [verification](versions/026-runtime-failures/verification.md)
+  and [RFC 014](decisions/014-runtime-failures.md) for compatibility limits.
+
 ### 2026-12-30 — 067 Matching positional names
 
 - Suppress RL2023 when every positional argument in a repeated type group is a

@@ -28,6 +28,11 @@ Both `Point(y, x)` and `Point((x), y)` warn. Choose the field values and
 labels yourself. Hover over `x`
 in `let { x } = point` to check its type.
 
+In the [failure example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/failures.re),
+hover over `sourceId` in the field binding to see `String`. Use a typed
+match arm to inspect a variant such as `AndFailed`. A call to
+`Failure("error")` produces `RL2004` on the constructor name.
+
 ## Installing the extension
 
 Use Node.js 24 and npm. From the repository root, run

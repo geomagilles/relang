@@ -3,6 +3,10 @@ import com.relang.bytecode.StepException;
 import com.relang.bytecode.StepProgram;
 import com.relang.bytecode.StepWire;
 import com.relang.conformance.EventScenario;
+import com.relang.nodes.ReLangFailure;
+import com.relang.nodes.ReLangTimestamp;
+import com.relang.nodes.StateValueCodec;
+import com.relang.proto.ResumableStateProtos.LocalValue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,6 +14,17 @@ import java.nio.file.Path;
 /** Build-time oracle. The standalone C client needs only these files and librelang. */
 public final class RunnerFixtures {
     public static void main(String[] args) throws Exception {
+        if (args[0].equals("check-failure")) {
+            var out = Path.of(args[1]);
+            var origin = Files.readAllLines(out.resolve("origin.txt"));
+            var result = LocalValue.parseFrom(Files.readAllBytes(out.resolve("failure.pb")));
+            var failure = (ReLangFailure) StateValueCodec.fromProto(result, null);
+            var meta = (com.relang.nodes.ReLangRecord) failure.member("meta");
+            var time = ((ReLangTimestamp) meta.getField("failedAt")).toEpochMillis();
+            var expected = ReLangFailure.host(origin.getFirst(), origin.getLast(), time, "echo", "denied");
+            if (!failure.equals(expected)) throw new AssertionError("Wrong typed failure or operation identity");
+            return;
+        }
         var queued = EventScenario.discover(Path.of(args[0])).stream()
                 .filter(s -> s.id().equals("queued")).findFirst().orElseThrow();
         var out = Files.createDirectories(Path.of(args[1]));
@@ -25,7 +40,7 @@ public final class RunnerFixtures {
         var response = StepWire.step(StepProgram.load(panic), start);
         if (!StepWire.response(response).getState().hasPanic()) throw new AssertionError("Expected terminal panic");
         Files.write(out.resolve("panic.output"), response);
-        var fault = StepProgram.compile("let bad: Int = Failure(\"bad\").cause; bad;");
+        var fault = StepProgram.compile("var d = dispatch(\"probe\", 1).value(); d = \"bad\"; let bad: Int = d!; bad;");
         try {
             StepWire.step(StepProgram.load(fault), start);
             throw new AssertionError("Expected a rejected step rather than a terminal panic");

@@ -103,7 +103,7 @@ class ManagedProtocolTest {
                 let reply: Int | Failure = await request("echo", 7, 1, 10s);
                 let n = reply!;
                 request("speculative", n, 1, 10s);
-                let bad: Int = Failure("bad").cause; bad;
+                var probe = request("probe", 1, 1, 1s).value(); probe = "bad"; let bad: Int = probe!; bad;
                 """;
         var host = worker(code, store);
         var id = host.run(null).state().getAwaitedHandleId();
@@ -299,10 +299,17 @@ class ManagedProtocolTest {
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void publishesOnlyIntentsSurvivingSameStepClosure(String format) throws Exception {
-        var code = "fn fail() { return none!; } request(\"notify\", 7, 1, 10s); ";
-        var failed = snapshot(worker(code + "fail();", new CheckpointStore(temp.resolve("failure"), format)).run(null));
+        var code = "request(\"notify\", 7, 1, 10s); ";
+        var host = worker("let failure = await request(\"pay\", 1, 1, 10s); " + code + "failure;",
+                new CheckpointStore(temp.resolve("failure"), format));
+        var idToFail = host.run(null).state().getAwaitedHandleId();
+        var intent = interrupted(host, idToFail);
+        var failure = ReLangFailure.host(intent.getHeader().getExecutionId(), idToFail, time.get(), "pay", "offline");
+        var attempt = attempt(intent, idToFail);
+        var failed = snapshot(host.confirm(idToFail, attempt, failure, "receipt"));
         assertEquals("FAILED", failed.getHeader().getLifecycle());
-        assertEquals(new Applied<>(failed, List.of()), project(null, ManagedProtocol.start(failed), failed));
+        var event = new Confirmed(idToFail, attempt, toProto(failure), "receipt");
+        assertEquals(new Applied<>(failed, List.of()), project(intent, event, failed));
         var done = snapshot(worker(code + "42;", new CheckpointStore(temp.resolve("success"), format)).run(null));
         var id = done.getAwaitablesMap().keySet().iterator().next();
         assertEquals(new Applied<>(done, List.of(new Dispatch(id, "notify", toProto(7L), new Managed("v1", 1, 10100)))),
@@ -318,7 +325,7 @@ class ManagedProtocolTest {
                     let b = %s;
                     await (a or b);
                     request("speculative", 9, 1, 10s);
-                    let bad: Int = Failure("bad").cause; bad;
+                    var probe = request("probe", 1, 1, 1s).value(); probe = "bad"; let bad: Int = probe!; bad;
                     """.formatted(sibling);
             var store = new CheckpointStore(Files.createTempDirectory(temp, "race").resolve("state"), format);
             var host = worker(code, store);
@@ -353,7 +360,7 @@ class ManagedProtocolTest {
             var code = """
                     request("a", 7, 2, 10s);
                     await timer(0ms);
-                    """ + (guestError ? "request(\"c\", 9, 1, 10s); let bad: Int = Failure(\"bad\").cause; bad;" : "await request(\"c\", 9, 1, 10s);");
+                    """ + (guestError ? "request(\"c\", 9, 1, 10s); var probe = request(\"probe\", 1, 1, 1s).value(); probe = \"bad\"; let bad: Int = probe!; bad;" : "await request(\"c\", 9, 1, 10s);");
             var store = new CheckpointStore(temp.resolve("state-" + guestError), format);
             var host = worker(code, store);
             var root = host.run(null).state();
@@ -444,7 +451,7 @@ class ManagedProtocolTest {
                     let k = g and timer(9s);
                     let ready = timer(0ms);
                     await ready;
-                    await (g or ready);
+                    await (k or ready);
                     42;
                     """.formatted(child, child);
             var store = new CheckpointStore(Files.createTempDirectory(temp, "resume").resolve("state"), format);
@@ -459,7 +466,7 @@ class ManagedProtocolTest {
             assertInstanceOf(Applied.class, project(snapshot(prior), new Resume(), snapshot(done)));
             if (child.startsWith("receive")) {
                 var groups = done.state().getAwaitableTable().getAll().values().stream()
-                        .filter(h -> h.isFailed() && !h.cancellationRequested())
+                        .filter(h -> h.isFailed() && !h.operation().children().isEmpty())
                         .map(h -> ((ReLangFailure) h.getResult()).getMessage()).toList();
                 assertEquals(List.of("OrFailed", "AndFailed"), groups);
             }

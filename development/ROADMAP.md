@@ -2,7 +2,7 @@
 
 **Next** [068 — Update mutable locals with compound assignment](versions/068-compound-assignment/README.md).
 [067](versions/067-positional-names/verification.md) passed.
-Verified through [025](versions/025-transfer-boundary/verification.md), including [022](versions/022-equality/verification.md). [061](versions/061-execution-protocol/verification.md), [062](versions/062-transition-engine/verification.md), [063](versions/063-runner-module/verification.md), [066](versions/066-remove-checkpoint-and-helpers/verification.md), [064](versions/064-native-runner/verification.md) and [065](versions/065-python-sdk/verification.md) also passed.
+Verified through [026](versions/026-runtime-failures/verification.md), including [022](versions/022-equality/verification.md). [061](versions/061-execution-protocol/verification.md), [062](versions/062-transition-engine/verification.md), [063](versions/063-runner-module/verification.md), [066](versions/066-remove-checkpoint-and-helpers/verification.md), [064](versions/064-native-runner/verification.md) and [065](versions/065-python-sdk/verification.md) also passed.
 Use the [current language](LANGUAGE.md) for what runs today and the
 [target register](COMPLIANCE.md#target-coverage) for the gaps behind this sequence.
 
@@ -117,7 +117,7 @@ Make local errors predictable, then build typed data that can cross process boun
 
 ### Call diagnostics and mutable locals
 
-Deliver 067 and 068 before resuming the failure work at 026. Neither requires new failure syntax.
+067 and 068 are independent of failure syntax. The explicit 026–036 delivery request starts 026 before 068 without changing the prerequisites of either increment.
 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -130,7 +130,7 @@ Provide an explicit propagation path before changing `!`. Provide cancellation b
 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| 026 | [Runtime-owned failures and root outcomes](versions/026-runtime-failures/README.md) | [§7.1](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#71-unique-type) | 022, 025 | Not started | [Plan](versions/026-runtime-failures/plan.md) | [Record](versions/026-runtime-failures/verification.md) |
+| 026 | [Runtime-owned failures and root outcomes](versions/026-runtime-failures/README.md) | [§7.1](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#71-unique-type) | 022, 025 | Done | [Plan](versions/026-runtime-failures/plan.md) | [Record](versions/026-runtime-failures/verification.md) |
 | 027 | [Fallible signatures and lazy catch](versions/027-fallible-defaults/README.md) | [§6.2](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#62-wait-await-and-propagation) | 026 | Not started | [Plan](versions/027-fallible-defaults/plan.md) | [Record](versions/027-fallible-defaults/verification.md) |
 | 028 | [Bound handlers and early return](versions/028-catch-return/README.md) | [§6.2](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#62-wait-await-and-propagation) | 027 | Not started | [Plan](versions/028-catch-return/plan.md) | [Record](versions/028-catch-return/verification.md) |
 | 029 | [Make postfix bang unwrap an optional](versions/029-optional-unwrap/README.md) | [§6.2](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#62-wait-await-and-propagation) | 028 | Not started | [Plan](versions/029-optional-unwrap/plan.md) | [Record](versions/029-optional-unwrap/verification.md) |

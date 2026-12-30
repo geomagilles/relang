@@ -29,7 +29,8 @@ final class RunnerJson {
     private final Map<String, Object> fields = new HashMap<>();
 
     record Options(String source, String bindings, Path path, IntegerProfile profile) {}
-    record Call(String op, String execution, long revision, String operation, String attempt, String key, Event event) {}
+    record Call(String op, String execution, long revision, String operation, String attempt, String key, Event event,
+                String failureMessage, String evidence) {}
 
     private RunnerJson(byte[] bytes) {
         if (bytes == null || bytes.length == 0 || bytes.length > LIMIT) throw invalid();
@@ -135,7 +136,7 @@ final class RunnerJson {
     static Call call(byte[] bytes, ValueTypeCheck types) {
         var input = new RunnerJson(bytes);
         var op = input.text("op");
-        String execution = null, operation = null, attempt = null, key = null;
+        String execution = null, operation = null, attempt = null, key = null, message = null, evidence = null;
         long revision = 0;
         Event event = null;
         if (!op.equals("status") && !op.equals("start")) {
@@ -155,22 +156,22 @@ final class RunnerJson {
                     operation = input.text("operationId");
                     attempt = input.text("attemptId");
                     key = input.text("commandKey");
-                    var evidence = input.text("evidence");
+                    evidence = input.text("evidence");
                     if (op.equals("reconcile")) {
                         if (!Boolean.TRUE.equals(input.fields.remove("noEffect"))
                                 || !Boolean.TRUE.equals(input.fields.remove("fenced"))) throw invalid();
                         event = new Invalidated(operation, attempt, evidence, true, true);
+                    } else if (op.equals("failure")) {
+                        message = input.text("message");
                     } else {
-                        var value = op.equals("success") ? decode(input.text("value"), types)
-                                : StateValueCodec.toProto(new ReLangFailure(input.text("message")));
-                        event = new Confirmed(operation, attempt, value, evidence);
+                        event = new Confirmed(operation, attempt, decode(input.text("value"), types), evidence);
                     }
                 }
                 default -> throw invalid();
             }
         }
         input.end();
-        return new Call(op, execution, revision, operation, attempt, key, event);
+        return new Call(op, execution, revision, operation, attempt, key, event, message, evidence);
     }
 
     static String encode(Object value) {

@@ -187,12 +187,15 @@ class StepProtocolTest {
     @Test
     void neverPublishWorkWithdrawnDuringTheCreatingStep() throws IOException {
         var failed = StepProgram.load(StepProgram.compile("""
-                fn fail() { return none!; }
+                let outcome = await dispatch("load", 1);
                 dispatch("notify", 1);
-                fail();
+                outcome
                 """));
-        var result = apply(failed, null, START, 0);
-        assertTrue(result.state().getOperations(0).getCancellationRequested());
+        var first = apply(failed, null, START, 0);
+        var id = echo(first.commands().getFirst()).operationId();
+        var failure = com.relang.nodes.ReLangFailure.dispatch("job", id, 1, "load", "offline");
+        var result = apply(failed, first.state(), new Completion(id, com.relang.nodes.StateValueCodec.toProto(failure)), 1);
+        assertTrue(result.state().getOperations(1).getCancellationRequested());
         assertEquals(List.of(), result.commands());
         var completed = StepProgram.load(StepProgram.compile("dispatch(\"notify\", 1); 7;"));
         var success = apply(completed, null, START, 0);

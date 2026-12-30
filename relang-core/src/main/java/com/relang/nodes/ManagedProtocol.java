@@ -158,9 +158,10 @@ public final class ManagedProtocol {
         var children = prior.getOperation().getChildrenList().stream().map(after::getAwaitablesOrThrow);
         return switch (prior.getOperation().getKind()) {
             case "OR" -> next.getResult().getFailure().getTypeName().equals("OrFailed")
-                    && children.allMatch(child -> child.getResult().hasFailure() || child.getResult().hasFailureMessage());
+                    && children.allMatch(child -> child.getResult().hasFailure());
             case "AND" -> next.getResult().getFailure().getTypeName().equals("AndFailed")
-                    && children.anyMatch(child -> child.getResult().hasFailure() || child.getResult().hasFailureMessage());
+                    && children.anyMatch(child -> child.getId().equals(next.getOperation().getWinner())
+                            && child.getResult().hasFailure());
             default -> false;
         };
     }

@@ -365,7 +365,7 @@ public final class WorkflowRunner implements AutoCloseable {
         var command = operation.getCommand();
         var value = completion.getValue();
         if (operation.getReplyDigest().isEmpty() && DEFAULT_BINDINGS.equals(bindings) && command.getAction().equals("echo")
-                && !value.hasFailure() && !value.hasFailureMessage()
+                && !value.hasFailure()
                 && !value.equals(command.getArgument())) {
             throw new IllegalArgumentException("Invalid echo reply for " + command.getOperationId());
         }
@@ -403,7 +403,8 @@ public final class WorkflowRunner implements AutoCloseable {
         if (size > StepProgram.MAX_REQUEST_BYTES) {
             throw new IllegalArgumentException("Oversized queued completion");
         }
-        moduleValidator(admitted.saved().moduleId()).validateReply(completion);
+        moduleValidator(admitted.saved().moduleId()).validateReply(completion, state,
+                operation(admitted.response(), completion.getOperationId()).getCommand());
     }
 
     private StepProgram moduleValidator(String moduleId) throws IOException {
@@ -632,8 +633,10 @@ public final class WorkflowRunner implements AutoCloseable {
                 continue;
             }
             try {
-                moduleValidator(response.getState().getModuleId()).validateReply(reply);
-                checkBinding(operation(response, reply.getOperationId()), reply);
+                var request = operation(response, reply.getOperationId());
+                moduleValidator(response.getState().getModuleId()).validateReply(reply,
+                        response.getState(), request.getCommand());
+                checkBinding(request, reply);
             } catch (StepException invalid) {
                 throw new IOException("Invalid inbox value", invalid);
             }
@@ -678,7 +681,7 @@ public final class WorkflowRunner implements AutoCloseable {
         var status = switch (state.getPositionCase()) {
             case CANCELED -> "Canceled";
             case PANIC -> "Panicked";
-            case RESULT -> state.getResult().hasFailure() || state.getResult().hasFailureMessage() ? "Failed" : "Completed";
+            case RESULT -> state.getResult().hasFailure() ? "Failed" : "Completed";
             case START, CHECKPOINT -> reasons.isEmpty() ? "Running" : "Suspended";
             default -> throw new IOException("Unknown execution position");
         };

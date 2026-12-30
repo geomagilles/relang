@@ -12,7 +12,8 @@ import java.util.regex.Pattern;
 /** Validate a terminal outcome before treating its execution as closed. */
 public final class PanicRecords {
     private static final Set<String> CODES = Set.of("INTEGER_ZERO_DIVISOR", "TIME_ZERO_DIVISOR",
-            "TIME_OVERFLOW", "INVALID_REQUEST", "NONFINITE_JSON", "INVALID_NUMERIC_CAST", "INVALID_RECORD_CAST", "LIST_BOUNDS");
+            "TIME_OVERFLOW", "INVALID_REQUEST", "NONFINITE_JSON", "INVALID_NUMERIC_CAST", "INVALID_RECORD_CAST", "LIST_BOUNDS",
+            "ABSENT_OPTIONAL");
     public static final int MAX_RECORD_ERROR_BYTES = 512;
     private static final String ID = "[A-Za-z_][A-Za-z0-9_]*+";
     private static final Pattern PATH = Pattern.compile("\\$(?:\\." + ID + "|\\[(?:0|[1-9][0-9]*+)\\])*+");
@@ -65,7 +66,8 @@ public final class PanicRecords {
         if (!record.getPanicId().equals(id(executionId)) || !CODES.contains(record.getCode())
                 || !record.hasStartUtf16() || !record.hasEndUtf16() || record.getStartUtf16() < 0
                 || record.getEndUtf16() <= record.getStartUtf16() || !record.getUnknownFields().asMap().isEmpty()
-                || record.getCode().equals("LIST_BOUNDS") && record.getEndUtf16() - record.getStartUtf16() != 1
+                || (record.getCode().equals("LIST_BOUNDS") || record.getCode().equals("ABSENT_OPTIONAL"))
+                && record.getEndUtf16() - record.getStartUtf16() != 1
                 || recordCast != record.hasRecordError()
                 || recordCast && record.getEndUtf16() - record.getStartUtf16() != 2
                 || path.contains("\\") || path.contains(":") || path.indexOf(0) >= 0) {
@@ -88,7 +90,11 @@ public final class PanicRecords {
         boolean valid = switch (record.getCode()) {
             case "INTEGER_ZERO_DIVISOR" -> token.equals("/") || token.equals("%");
             case "TIME_ZERO_DIVISOR" -> token.equals("/");
-            case "LIST_BOUNDS", "INVALID_NUMERIC_CAST", "INVALID_RECORD_CAST" -> token.equals(record.getCode().equals("LIST_BOUNDS") ? "[" : "as")
+            case "ABSENT_OPTIONAL", "LIST_BOUNDS", "INVALID_NUMERIC_CAST", "INVALID_RECORD_CAST" -> token.equals(switch (record.getCode()) {
+                case "ABSENT_OPTIONAL" -> "!";
+                case "LIST_BOUNDS" -> "[";
+                default -> "as";
+            })
                     && ModuleLinker.strictOperatorAt(sources, record.getModule(),
                             source.codePointCount(0, record.getStartUtf16()), token);
             default -> !token.isBlank();

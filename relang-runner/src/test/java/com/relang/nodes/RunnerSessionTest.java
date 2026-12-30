@@ -179,6 +179,28 @@ class RunnerSessionTest {
     }
 
     @Test
+    void retriesAdmittedFailureAfterRestartWithoutChangingItsObservationTime() {
+        var config = bytes(options(REQUEST));
+        var session = RunnerSession.open(config);
+        var polled = call(session, poll(call(session, op("start", null)), 0));
+        var failure = reply("failure", polled);
+        failure.addProperty("message", "unavailable");
+        assertThrows(Interrupted.class, () -> call(interruptAt(config, "after-admit"), failure));
+
+        var recovered = RunnerSession.open(config);
+        for (var field : List.of("message", "evidence")) {
+            var conflict = failure.deepCopy();
+            conflict.addProperty(field, "different");
+            fault(-4, () -> call(recovered, conflict));
+        }
+        var done = call(recovered, failure);
+        assertEquals("FAILED", done.get("lifecycle").getAsString());
+        assertTrue(done.getAsJsonArray("requests").isEmpty());
+        failure.add("revision", done.get("revision"));
+        assertEquals(done, call(RunnerSession.open(config), failure));
+    }
+
+    @Test
     void manualHoldAllowsAdmittedReceiptRecoveryAndAcknowledgment() throws Exception {
         var config = bytes(options(REQUEST));
         var session = RunnerSession.open(config);
@@ -234,7 +256,7 @@ class RunnerSessionTest {
         var polled = call(session, poll(call(session, op("start", null)), 0));
         var success = reply("success", polled);
         for (var invalid : List.of(new ReLangRecord("Item", java.util.Map.of("n", "wrong")),
-                new ReLangRecord("Unknown", java.util.Map.of("n", 42L)), new ReLangFailure("hidden"))) {
+                new ReLangRecord("Unknown", java.util.Map.of("n", 42L)), ReLangFailure.host("e", "h", 1, "read", "hidden"))) {
             success.addProperty("value", RunnerJson.encode(new ReLangList(List.of(invalid))));
             fault(-2, () -> call(session, success));
         }
@@ -270,7 +292,7 @@ class RunnerSessionTest {
         var success = reply("success", polled);
         var map = ReLangMap.empty(ReLangMap.KeyKind.INT).put(-1L, ReLangNone.SINGLETON);
         for (var invalid : List.of(new ReLangRecord("Item", java.util.Map.of("n", "wrong")),
-                new ReLangRecord("Unknown", java.util.Map.of("n", 42L)), new ReLangFailure("hidden"))) {
+                new ReLangRecord("Unknown", java.util.Map.of("n", 42L)), ReLangFailure.host("e", "h", 1, "read", "hidden"))) {
             success.addProperty("value", RunnerJson.encode(map.put(1L, invalid)));
             fault(-2, () -> call(session, success));
         }
@@ -306,6 +328,10 @@ class RunnerSessionTest {
         var done = call(reopened, failure);
         assertEquals("FAILED", done.get("lifecycle").getAsString());
         assertTrue(done.getAsJsonArray("requests").isEmpty());
+        failure.add("revision", done.get("revision"));
+        assertEquals(done, call(RunnerSession.open(config), failure));
+        failure.addProperty("message", "another error");
+        fault(-4, () -> call(reopened, failure));
     }
 
     private static String nested(int depth) {
@@ -638,7 +664,7 @@ class RunnerSessionTest {
 
     @Test
     void guestFailureBeforeFirstCheckpointLeavesNoExecution() {
-        var session = RunnerSession.open(bytes(options("let bad: Int = Failure(\"bad\").cause; bad;")));
+        var session = RunnerSession.open(bytes(options("var probe = request(\"probe\", 1, 1, 1s).value(); probe = \"bad\"; let bad: Int = probe!; bad;")));
         var error = assertThrows(RunnerSession.Fault.class, () -> call(session, op("start", null)));
         assertEquals(-6, error.code());
         assertTrue(error.getMessage().contains("RL3001"));
@@ -687,7 +713,7 @@ class RunnerSessionTest {
 
     @Test
     void parkedTimerFencesAPollThatAlreadyReadTheSameRevision() throws Exception {
-        var script = "let h = request(\"b\", 2, 2, 1h); await timer(0ms); let bad: Int = Failure(\"bad\").cause; bad;";
+        var script = "let h = request(\"b\", 2, 2, 1h); await timer(0ms); var probe = request(\"probe\", 1, 1, 1s).value(); probe = \"bad\"; let bad: Int = probe!; bad;";
         var session = RunnerSession.open(bytes(options(script)));
         var state = call(session, op("start", null));
         var store = new CheckpointStore(temp.resolve("state"), "protobuf");
@@ -792,7 +818,7 @@ class RunnerSessionTest {
         for (int i = 1; i <= 3; i++) flat.getProductValueBuilder().addComponentsBuilder().setLongValue(i);
         var triple = Base64.getEncoder().encodeToString(flat.build().toByteArray());
         for (var invalid : List.of(triple, "", "?", "CCo", "CCp=", "CCoIKA==", "AA==",
-                "agQKAAoA", "ggECCgA=", "cg0KBEl0ZW0SBQoBbhIA", RunnerJson.encode(new ReLangFailure("bad")))) {
+                "agQKAAoA", "ggECCgA=", "cg0KBEl0ZW0SBQoBbhIA", RunnerJson.encode(ReLangFailure.host("e", "h", 1, "read", "bad")))) {
             reply.addProperty("value", invalid);
             fault(-2, () -> call(session, reply));
         }

@@ -77,7 +77,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private final Set<ParserRuleContext> invalid = new HashSet<>();
     private final Set<ParserRuleContext> nonCompleting = new HashSet<>();
     private final Set<ParserRuleContext> legacyDynamicValues = new HashSet<>();
-    private final Map<ReLangParser.ExprContext, FailureMember> failureMembers = new IdentityHashMap<>();
     private final Set<SourceRange> legacyDynamicBindings = new HashSet<>();
     private final Set<ParserRuleContext> contextualEmptyValues = new HashSet<>();
     private final Map<ParserRuleContext, List<ParserRuleContext>> listSources = new IdentityHashMap<>();
@@ -674,7 +673,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         repeatedReads.clear();
         initialReadTypes.clear();
         legacyDynamicValues.clear();
-        failureMembers.clear();
         legacyDynamicBindings.clear();
         contextualEmptyValues.clear();
         contextualEmptyBindings.clear();
@@ -725,7 +723,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         bindingAlternativesBySource.clear();
         initialReadTypes.clear();
         legacyDynamicValues.clear();
-        failureMembers.clear();
         legacyDynamicBindings.clear();
         contextualEmptyValues.clear();
         contextualEmptyBindings.clear();
@@ -850,14 +847,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 ReLangType.TimestampType.INSTANCE,
                 null
         ));
-        // Failure(message: String) -> Failure
-        registerRuntime(new FunctionSignature(
-                "Failure",
-                List.of(new ParamSignature("message", ReLangType.StringType.INSTANCE, null)),
-                1,
-                ReLangType.FailureType.INSTANCE,
-                null
-        ));
         // json(text: String) -> Json
         registerRuntime(new FunctionSignature(
                 "json",
@@ -883,7 +872,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             // Script record constructors may share intrinsic spellings. None is reserved everywhere.
             var reserved = (tree.module || name.equals("None") || decl instanceof ReLangParser.DeclAliasContext)
                     && !(ReLangType.intrinsic(name) instanceof ReLangType.UnknownType);
-            if (!typeNames.add(name) || reserved) {
+            if (FailureTypes.reserved(name)) {
+                addNameError(decl, token, TypeDiagnostics.runtimeDeclaration(name));
+            } else if (!typeNames.add(name) || reserved) {
                 addNameError(decl, token, TypeDiagnostics.duplicateDeclaration("Type", name));
             } else if (decl instanceof ReLangParser.DeclAliasContext alias) {
                 aliases.put(name, alias);
@@ -922,6 +913,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         switch (ctx) {
             case ReLangParser.DeclTypeContext td -> {
                 var name = td.ID().getText();
+                if (FailureTypes.reserved(name)) return;
                 var kind = td.kind.getText().equals("signal") ? DeclarationKind.SIGNAL : DeclarationKind.RECORD;
                 var fields = new LinkedHashMap<String, ReLangType>();
                 var parameters = new ArrayList<ParamSignature>();
@@ -989,6 +981,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var params = func.getRuleContext(ReLangParser.TypedParametersContext.class, 0);
         var annotation = func.getRuleContext(ReLangParser.TypeRefContext.class, 0);
         var name = id.getText();
+        if (FailureTypes.reserved(name)) {
+            addNameError(func, id.getSymbol(), TypeDiagnostics.runtimeDeclaration(name));
+            return;
+        }
         if (functionSignatures.containsKey(name) || typeNames.contains(name)) {
             addError(func, TypeDiagnostics.duplicateDeclaration("Function", name));
             return;
@@ -1077,7 +1073,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         recursiveDefaults.clear();
         nonCompleting.clear();
         legacyDynamicValues.clear();
-        failureMembers.clear();
         legacyDynamicBindings.clear();
         contextualEmptyValues.clear();
         contextualEmptyBindings.clear();
@@ -1235,7 +1230,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 var joined = joinResults(null, resultSites.stream().map(types::get).toList(), resultSites, List.of());
                 // Propagation and bare returns have no result expression in resultSites.
                 for (var exit : choices(type)) {
-                    if (exit instanceof ReLangType.FailureType || exit instanceof ReLangType.UnitType) {
+                    if (isFailure(exit) || exit instanceof ReLangType.UnitType) {
                         joined = unifyTypes(joined, exit);
                     }
                 }
@@ -1839,7 +1834,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 || right instanceof ReLangType.NoneType && admitsNoneTest(ctx.left, left))) return;
         String help;
         if (hasUnknownValue(left) || hasUnknownValue(right)) {
-            if (equality && comparableFailureMembers(ctx, left, right)) return;
             help = "Give each operand a checked type before comparing values.";
         } else if (isNumericValue(left) && isNumericValue(right) && !left.equals(right)) {
             help = "Choose one numeric type and convert explicitly. Conversion can change the value.";
@@ -1881,7 +1875,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 }
                 case ReLangType.UnknownType ignored -> { return "Give each operand a checked type before comparing values."; }
                 case ReLangType.UserType nominal -> {
-                    if (!seen.add(nominal.name())) continue;
+                    if (FailureTypes.reserved(nominal.name()) || !seen.add(nominal.name())) continue;
                     var declaration = userTypes.get(nominal.name());
                     if (declaration == null) return "Declare the record type before comparing its values.";
                     pending.addAll(declaration.fields().values());
@@ -2691,9 +2685,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private void appendOperand(List<ReLangType> children, String kind, ReLangParser.ExprContext operand,
                                ReLangType.AwaitableType type) {
         var shape = shapes.get(operand);
-        // Only a contiguous and-chain yields a left-folded product. A named or
-        // parenthesized pair contributes its entire payload at one position.
-        boolean chain = !kind.equals("and") || operand instanceof ReLangParser.ExprAndContext;
+        // A grouped or named operation has its own identity, even with an identical payload type.
+        boolean chain = kind.equals("and") ? operand instanceof ReLangParser.ExprAndContext
+                : operand instanceof ReLangParser.ExprOrContext;
         if (chain && shape != null && kind.equals(shape.kind())
                 && shape.aliases().stream().noneMatch(firstBindingWrites::containsKey)) {
             children.addAll(shape.children());
@@ -2719,28 +2713,38 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return new ReLangType.AwaitableType(new ReLangType.UserType(name));
     }
 
+    private static boolean isFailure(ReLangType type) {
+        return type instanceof ReLangType.FailureType
+                || type instanceof ReLangType.UserType nominal && FailureTypes.isVariant(nominal.name());
+    }
+
     @Override
     public ReLangType visitExprPropagate(ReLangParser.ExprPropagateContext ctx) {
         var type = visit(ctx.expr());
         var alternatives = new LinkedHashSet<ReLangType>();
         ReLangType.collectAlternatives(type, alternatives);
-        var failure = ReLangType.FailureType.INSTANCE;
-        var fallible = alternatives.remove(failure);
+        var failures = alternatives.stream().filter(ReLangTypeChecker::isFailure).toList();
+        var fallible = !failures.isEmpty();
+        alternatives.removeAll(failures);
+        var opaque = alternatives.contains(ReLangType.UnknownType.INSTANCE);
+        var failure = fallible ? ReLangType.union(failures) : ReLangType.FailureType.INSTANCE;
         // Failure propagation preserves a successful absent result. Ordinary optional unwrap does not.
         if (fallible) propagatesFailure.add(ctx);
         else propagatesFailure.remove(ctx);
-        var unwrapsAbsence = !fallible && alternatives.remove(ReLangType.NoneType.INSTANCE);
+        if (!fallible) alternatives.remove(ReLangType.NoneType.INSTANCE);
         if (!nonCompleting.contains(ctx.expr()) && !invalid.contains(ctx.expr())) {
-            var knownFailureExit = fallible || unwrapsAbsence;
-            if (checkingFieldDefault && (knownFailureExit || alternatives.contains(ReLangType.UnknownType.INSTANCE))) {
+            if (!fallible && alternatives.isEmpty()) addError(ctx, TypeDiagnostics.unwrapNone());
+            if (checkingFieldDefault && (fallible || opaque)) {
                 addError(ctx, TypeDiagnostics.fieldDefaultExit("!"));
-            } else if (knownFailureExit && currentFunctionReturnType != null
+            } else if (fallible && currentFunctionReturnType != null
                     && !fitsSlot(failure, currentFunctionReturnType)) {
                 addError(ctx, TypeDiagnostics.returnTypeMismatch(currentFunctionReturnType, failure));
             }
-            if (!inferring.isEmpty() && (knownFailureExit || alternatives.contains(ReLangType.UnknownType.INSTANCE))) {
+            if (!inferring.isEmpty() && (fallible || opaque)) {
+                // An opaque reply can propagate any failure, even alongside known variants.
+                var exit = opaque ? ReLangType.FailureType.INSTANCE : failure;
                 inferredReturnFromStatements = inferredReturnFromStatements == null
-                        ? failure : unifyTypes(inferredReturnFromStatements, failure);
+                        ? exit : unifyTypes(inferredReturnFromStatements, exit);
             }
         }
         if (alternatives.isEmpty()) {
@@ -2800,10 +2804,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var declaration = currentScope.lookupDeclaration(name);
         var local = locals.get(declaration);
         boolean readsInitial = readsInitialValue(ctx, declaration);
-        if (readsInitial && local != null && local.owner().ID() != null && local.owner().typeRef() == null) {
-            var member = failureMembers.get(withoutParens(local.owner().expr()));
-            if (member != null) failureMembers.put(ctx, member);
-        }
         var projection = projectedBindings.get(declaration);
         if (projection != null && projection.binding() != null) listSource(ctx, projection.binding());
         else if (projection != null) projectedReads.put(ctx, projection);
@@ -2910,6 +2910,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     @Override
     public ReLangType visitExprCall(ReLangParser.ExprCallContext ctx) {
         var name = ctx.ID().getText();
+        if (FailureTypes.reserved(nominalName(name)) || expanded.get(name) instanceof ReLangType.FailureType) {
+            addNameError(ctx, ctx.ID().getSymbol(), TypeDiagnostics.runtimeConstructor(name));
+            return ReLangType.UnknownType.INSTANCE;
+        }
         var signature = constructors.get(nominalName(name));
         if (signature == null) signature = functionSignatures.get(name);
         if (signature == null) {
@@ -3157,30 +3161,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return navigationResult(ctx.op, fieldType(ctx));
     }
 
-    // Legacy failures can omit variant-specific members. Keep their existing
-    // storage slots until the full failure schema, and track only proven reads.
-    private enum FailureMember { META, EXECUTION, OPERATION, CAUSE }
-
-    private boolean comparableFailureMembers(ReLangParser.ExprBinaryContext ctx, ReLangType left, ReLangType right) {
-        var a = failureMembers.get(withoutParens(ctx.left));
-        var b = failureMembers.get(withoutParens(ctx.right));
-        if (a == null && b == null) return false;
-        var other = a == null ? left : right;
-        if (other instanceof ReLangType.NoneType) return true;
-        if (choices(left).contains(ReLangType.NoneType.INSTANCE)
-                != choices(right).contains(ReLangType.NoneType.INSTANCE)) return false;
-        if (a != null && b != null) return a == b;
-        return switch (a == null ? b : a) {
-            case OPERATION -> presentType(other) instanceof ReLangType.StringType;
-            case CAUSE -> presentType(other) instanceof ReLangType.FailureType;
-            default -> false;
-        };
-    }
-
-    private ReLangType failureMember(ReLangParser.ExprFieldAccessContext ctx, FailureMember member) {
-        failureMembers.put(ctx, member);
-        legacyDynamicValues.add(ctx);
-        return ReLangType.UnknownType.INSTANCE;
+    private Map<String, ReLangType> recordFields(ReLangType type) {
+        if (!(type instanceof ReLangType.UserType nominal)) return null;
+        if (FailureTypes.reserved(nominal.name())) return FailureTypes.fields(nominal.name());
+        var declaration = userTypes.get(nominal.name());
+        return declaration == null ? null : declaration.fields();
     }
 
     private ReLangType fieldType(ReLangParser.ExprFieldAccessContext ctx) {
@@ -3210,64 +3195,19 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 return fieldName.equals("id") ? ReLangType.StringType.INSTANCE : ReLangType.TimestampType.INSTANCE;
             }
         }
-        var failureField = Set.of("meta", "variant", "message", "operation", "cause").contains(fieldName);
-        // Only a present receiver can expose metadata. A strict step after
-        // safe navigation still needs a presence guard or a second safe step.
-        var parent = receiverType instanceof ReLangType.UnknownType
-                ? failureMembers.get(withoutParens(ctx.expr())) : null;
-        if (parent == FailureMember.META) {
-            switch (fieldName) {
-                case "id" -> { return ReLangType.StringType.INSTANCE; }
-                case "failedAt" -> { return ReLangType.TimestampType.INSTANCE; }
-                case "sourceId" -> { return OPTIONAL_STRING; }
-                case "execution" -> { return failureMember(ctx, FailureMember.EXECUTION); }
-            }
+        var fields = new ArrayList<ReLangType>();
+        var alternatives = choices(receiverType);
+        for (var alternative : alternatives) {
+            var members = alternative instanceof ReLangType.FailureType
+                    ? FailureTypes.fields("Failure") : recordFields(alternative);
+            if (members == null || !members.containsKey(fieldName)) break;
+            fields.add(members.get(fieldName));
         }
-        if (parent == FailureMember.EXECUTION) {
-            switch (fieldName) {
-                case "executionId" -> { return ReLangType.StringType.INSTANCE; }
-                case "functionName", "parentExecutionId" -> { return OPTIONAL_STRING; }
-            }
-        }
-        if (receiverType instanceof ReLangType.FailureType || parent == FailureMember.CAUSE) {
-            switch (fieldName) {
-                case "message", "variant" -> { return ReLangType.StringType.INSTANCE; }
-                case "meta" -> { return failureMember(ctx, FailureMember.META); }
-                case "operation" -> { return failureMember(ctx, FailureMember.OPERATION); }
-                case "cause" -> { return failureMember(ctx, FailureMember.CAUSE); }
-            }
-        }
-        if (receiverType instanceof ReLangType.UnionType union && !union.alternatives().isEmpty()) {
-            var fields = new ArrayList<ReLangType>();
-            for (var alternative : union.alternatives()) {
-                if (alternative instanceof ReLangType.FailureType && failureField) {
-                    if (fieldName.equals("message") || fieldName.equals("variant")) {
-                        fields.add(ReLangType.StringType.INSTANCE);
-                    } else {
-                        legacyDynamicValues.add(ctx);
-                        fields.add(ReLangType.UnknownType.INSTANCE);
-                    }
-                    continue;
-                }
-                if (!(alternative instanceof ReLangType.UserType nominal)) break;
-                var declaration = userTypes.get(nominal.name());
-                if (declaration == null || !declaration.fields().containsKey(fieldName)) break;
-                fields.add(declaration.fields().get(fieldName));
-            }
-            if (fields.size() == union.alternatives().size()) return fields.stream().reduce(this::unifyTypes).orElseThrow();
-        }
-        // Legacy strict failure inspection predates optional navigation. A safe step
-        // protects absence only and needs the member on every present alternative.
-        if (failureField && ctx.op.getText().equals(".") && receiverType instanceof ReLangType.UnionType union
-                && union.alternatives().contains(ReLangType.FailureType.INSTANCE) && !admitsAbsence(receiverType)) {
-            legacyDynamicValues.add(ctx);
-            return ReLangType.UnknownType.INSTANCE;
+        if (fields.size() == alternatives.size() && !fields.isEmpty()) {
+            return fields.stream().reduce(this::unifyTypes).orElseThrow();
         }
         if (receiverType instanceof ReLangType.UserType ut) {
             var typeInfo = userTypes.get(ut.name());
-            if (typeInfo != null && typeInfo.fields().containsKey(fieldName)) {
-                return typeInfo.fields().get(fieldName);
-            }
             var diagnostic = TypeDiagnostics.unknownFieldInType(fieldName, ut.name());
             if (ctx.op.getText().equals("?.")) addNameError(ctx, ctx.ID().getSymbol(), diagnostic);
             else addError(ctx, diagnostic,
@@ -3314,13 +3254,13 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private void bindRecord(ReLangParser.RecordBindingContext binding, ReLangType value, Scope scope,
                             ReLangParser.ExprContext source, Set<String> names) {
         types.put(binding, value);
-        var record = value instanceof ReLangType.UserType nominal ? userTypes.get(nominal.name()) : null;
+        var record = recordFields(value);
         if (record == null && !invalid.contains(source) && !nonCompleting.contains(source)) {
             addError(binding, TypeDiagnostics.recordBindingMismatch(value));
         }
         for (var field : binding.fields) {
             var label = field.getText();
-            var type = record == null ? null : record.fields().get(label);
+            var type = record == null ? null : record.get(label);
             if (!names.add(label)) {
                 addNameError(binding, field, TypeDiagnostics.duplicateDeclaration("Binding", label));
             } else if (type == null && record != null) {
@@ -4302,7 +4242,12 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var remaining = new LinkedHashSet<ReLangType>();
         boolean removed = false;
         for (var item : choices(input)) {
-            if (hasUnknownValue(item) || !fitsTypeTest(item, target)) remaining.add(item);
+            if (item instanceof ReLangType.FailureType && !hasUnknownValue(target)
+                    && !fitsTypeTest(item, target) && choices(target).stream().anyMatch(t ->
+                        t instanceof ReLangType.UserType u && FailureTypes.isVariant(u.name()))) {
+                FailureTypes.variants().stream().filter(v -> !fitsTypeTest(v, target)).forEach(remaining::add);
+                removed = true;
+            } else if (hasUnknownValue(item) || !fitsTypeTest(item, target)) remaining.add(item);
             else removed = true;
         }
         if (!removed) return List.of(input);

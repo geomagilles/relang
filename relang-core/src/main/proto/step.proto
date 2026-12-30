@@ -53,7 +53,7 @@ message StepOperation {
 
 message Completion {
   string operation_id = 1;
-  // A failure_message resolves the operation to a ReLang Failure.
+  // A typed failure must match the execution, operation ID and dispatch name.
   LocalValue value = 2;
 }
 

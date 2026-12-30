@@ -20,7 +20,9 @@ client() {
 client "$lib" runner runner
 client "$lib" journal journal
 client "$crash" journal interrupted
+java="$JAVA_HOME/bin/java"
 unset JAVA_HOME GRAALVM_HOME CLASSPATH
 mkdir "$out/store"
 (cd "$out/store" && "$out/runner" "$out/fixtures" "$version")
 python3 -B "$src/recovery.py" "$out" "$root/conformance/events/queued"
+"$java" -cp "$out:$cp" RunnerFixtures check-failure "$out"

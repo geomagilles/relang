@@ -19,7 +19,7 @@ message LocalValue {
     int64 duration_millis = 9;
     int64 timestamp_millis = 10;   // milliseconds since the Unix epoch
     string json_text = 11;
-    string failure_message = 12;
+    string failure_message = 12; // Refuse this legacy arm. It carries no operation metadata.
     ProductValue product_value = 13;
     RecordValue record_value = 14;
     // Concrete failure variant with its declared fields and FailureMeta.

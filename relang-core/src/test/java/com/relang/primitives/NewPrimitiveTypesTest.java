@@ -112,27 +112,20 @@ public class NewPrimitiveTypesTest {
     @Nested
     @DisplayName("Failure type")
     class FailureTests {
-        @Test @DisplayName("Failure constructor")
+        @Test @DisplayName("Failure values can only originate in the runtime")
         void testFailure() {
-            Value result = context.eval("relang", "Failure(\"something went wrong\");");
-            assertNotNull(result);
-            assertTrue(result.toString().contains("something went wrong"));
+            var error = assertThrows(PolyglotException.class, () -> context.eval("relang", "Failure(\"error\")"));
+            assertTrue(error.getMessage().contains("Only the runtime"));
         }
 
-        @Test @DisplayName("Failure in let with type annotation")
-        void testLetFailure() {
-            Value result = context.eval("relang", "let err: Failure = Failure(\"oops\"); err;");
-            assertTrue(result.toString().contains("oops"));
-        }
-
-        @Test @DisplayName("Failure passed to function")
+        @Test @DisplayName("Failure is a valid optional parameter type")
         void testFailureParam() {
-            var src = """
-                fn handle(err: Failure): Failure = err;
-                handle(Failure("test error"));
-            """;
-            Value result = context.eval("relang", src);
-            assertTrue(result.toString().contains("test error"));
+            var result = context.eval("relang", """
+                    fn handle(err: Failure?): String = err?.meta?.id ?? "ok"
+                    let err: Failure? = none
+                    handle(err)
+                    """);
+            assertEquals("ok", result.asString());
         }
     }
 

@@ -8,6 +8,7 @@ import com.relang.diagnostics.SourceRange;
 import com.relang.module.ModuleBundle;
 import com.relang.module.ModuleLaunch;
 import com.relang.parser.CheckedSource;
+import com.relang.parser.FailureTypes;
 import com.relang.parser.ModuleLinker;
 import com.relang.parser.ReLangParser;
 import com.relang.parser.ReLangSyntaxException;
@@ -185,9 +186,9 @@ final class ReLangDiagnosticsEngine {
             if (binding instanceof ReLangParser.RecordBindingContext) {
                 if (!(type instanceof ReLangType.UserType record)) return null;
                 var constructor = checked.constructors().get(record.name());
-                if (constructor == null) return null;
-                type = constructor.params().stream().filter(field -> field.name().equals(identifier))
-                        .map(ReLangTypeChecker.ParamSignature::type).findFirst().orElse(null);
+                type = constructor == null ? FailureTypes.fields(record.name()).get(identifier)
+                        : constructor.params().stream().filter(field -> field.name().equals(identifier))
+                                .map(ReLangTypeChecker.ParamSignature::type).findFirst().orElse(null);
                 if (type == null) return null;
             }
             var contents = new JsonObject();

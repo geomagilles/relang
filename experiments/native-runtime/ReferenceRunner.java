@@ -13,10 +13,11 @@ import java.util.Optional;
 
 /** Single-transition reference host. Only deterministic, replayable handlers belong here. */
 public final class ReferenceRunner {
-    private static Optional<Completion> execute(Dispatch command) {
+    private static Optional<Completion> execute(String execution, long now, Dispatch command) {
         var value = switch (command.getAction()) {
             case "echo" -> command.getArgument();
-            case "fail" -> LocalValue.newBuilder().setFailureMessage(command.getArgument().getStringValue()).build();
+            case "fail" -> StateValueCodec.toProto(com.relang.nodes.ReLangFailure.dispatch(execution,
+                    command.getOperationId(), now, command.getAction(), command.getArgument().getStringValue()));
             default -> null; // No local handler. Leave the command in the outbox.
         };
         return Optional.ofNullable(value).map(reply -> Completion.newBuilder()
@@ -24,7 +25,7 @@ public final class ReferenceRunner {
     }
 
     static StepResponse next(WorkflowRunner host, String id, String operation, long now) throws Throwable {
-        return next(host, id, operation, now, ReferenceRunner::execute);
+        return next(host, id, operation, now, command -> execute(id, now, command));
     }
 
     static StepResponse next(WorkflowRunner host, String id, String operation, long now,

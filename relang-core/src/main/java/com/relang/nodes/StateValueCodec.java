@@ -57,7 +57,7 @@ public final class StateValueCodec {
             case ReLangDuration ignored -> null;
             case ReLangTimestamp ignored -> null;
             case ReLangJson ignored -> null;
-            case ReLangFailure failure -> findUnsupported(failure.detail(), table);
+            case ReLangFailure ignored -> null; // Closed schema excludes live handles.
             case ReLangMap map -> findUnsupportedIn(map.entries().values().toArray(), table);
             case ReLangList list -> findUnsupportedIn(list.elements().toArray(), table);
             case ReLangProduct product -> findUnsupportedIn(product.getComponents(), table);
@@ -104,9 +104,7 @@ public final class StateValueCodec {
             case ReLangDuration duration -> tagged("duration", new JsonPrimitive(duration.toMillis()));
             case ReLangTimestamp timestamp -> tagged("timestamp", new JsonPrimitive(timestamp.toEpochMillis()));
             case ReLangJson json -> tagged("json", new JsonPrimitive(json.getJsonText()));
-            case ReLangFailure failure -> failure.detail() == null
-                    ? tagged("failure", new JsonPrimitive(failure.getMessage()))
-                    : tagged("typedFailure", toJson(failure.detail()));
+            case ReLangFailure failure -> tagged("typedFailure", toJson(failure.encodedDetail()));
             case ReLangMap map -> {
                 var rows = new JsonArray();
                 map.entries().forEach((key, item) -> {
@@ -148,6 +146,12 @@ public final class StateValueCodec {
      * @param awaitableTable table used to resolve awaitable references; may be null
      */
     static Object fromJson(JsonElement elem, AwaitableTable awaitableTable) {
+        var decoded = decodeJson(elem, awaitableTable);
+        new FailureGraph(false).accept(decoded);
+        return decoded;
+    }
+
+    private static Object decodeJson(JsonElement elem, AwaitableTable awaitableTable) {
         if (elem.isJsonNull()) {
             return null;
         }
@@ -169,24 +173,35 @@ public final class StateValueCodec {
             case "none" -> ReLangNone.SINGLETON;
             case "unit" -> ReLangUnit.SINGLETON;
             case "float" -> Double.valueOf(obj.get(VALUE).getAsString());
-            case "string" -> obj.get(VALUE).getAsString();
+            case "string" -> {
+                if (obj.size() != 2 || !(obj.get(VALUE) instanceof JsonPrimitive text) || !text.isString()) {
+                    throw new IllegalArgumentException("Invalid string in saved state");
+                }
+                yield text.getAsString();
+            }
             case "awaitable" -> resolveReference(obj.get("id").getAsString(), awaitableTable);
             case "bytes" -> new ReLangBytes(Base64.getDecoder().decode(obj.get(VALUE).getAsString()));
             case "duration" -> new ReLangDuration(storedMillis(obj.get(VALUE)));
             case "timestamp" -> new ReLangTimestamp(storedMillis(obj.get(VALUE)));
             case "json" -> new ReLangJson(obj.get(VALUE).getAsString());
-            case "typedFailure" -> new ReLangFailure((ReLangRecord) fromJson(obj.get(VALUE), awaitableTable));
-            case "failure" -> new ReLangFailure(obj.get(VALUE).getAsString());
+            case "typedFailure" -> {
+                if (obj.size() != 2 || !obj.has(VALUE)
+                        || !(decodeJson(obj.get(VALUE), awaitableTable) instanceof ReLangRecord variant)) {
+                    throw new IllegalArgumentException("Invalid typed failure");
+                }
+                yield CompositeCauses.decode(variant);
+            }
+            case "failure" -> throw new IllegalArgumentException("Failure without operation metadata");
             case "map" -> mapFromJson(obj, awaitableTable);
             case "list" -> {
                 var values = new ArrayList<>();
-                for (var item : obj.getAsJsonArray(VALUE)) values.add(fromJson(item, awaitableTable));
+                for (var item : obj.getAsJsonArray(VALUE)) values.add(decodeJson(item, awaitableTable));
                 yield new ReLangList(values);
             }
             case "product" -> {
                 var components = new ArrayList<>();
                 for (var component : obj.getAsJsonArray(VALUE)) {
-                    components.add(fromJson(component, awaitableTable));
+                    components.add(decodeJson(component, awaitableTable));
                 }
                 yield new ReLangProduct(components.toArray());
             }
@@ -194,7 +209,7 @@ public final class StateValueCodec {
                 var fields = new LinkedHashMap<String, Object>();
                 for (var field : obj.getAsJsonObject("fields").entrySet()) {
                     if (field.getValue().isJsonNull()) throw new IllegalArgumentException("Missing record value");
-                    fields.put(field.getKey(), fromJson(field.getValue(), awaitableTable));
+                    fields.put(field.getKey(), decodeJson(field.getValue(), awaitableTable));
                 }
                 yield new ReLangRecord(obj.get("name").getAsString(), fields);
             }
@@ -209,7 +224,7 @@ public final class StateValueCodec {
         var entries = new LinkedHashMap<Object, Object>();
         for (var row : rows) {
             if (!(row instanceof JsonArray pair) || pair.size() != 2) throw new IllegalArgumentException("Invalid map pair");
-            addEntry(entries, fromJson(pair.get(0), table), fromJson(pair.get(1), table));
+            addEntry(entries, decodeJson(pair.get(0), table), decodeJson(pair.get(1), table));
         }
         var result = new ReLangMap(keyKind, entries);
         // Reject lossy coercions, including untagged strings and unknown nested fields.
@@ -280,10 +295,7 @@ public final class StateValueCodec {
             case ReLangDuration duration -> builder.setDurationMillis(duration.toMillis());
             case ReLangTimestamp timestamp -> builder.setTimestampMillis(timestamp.toEpochMillis());
             case ReLangJson json -> builder.setJsonText(json.getJsonText());
-            case ReLangFailure failure -> {
-                if (failure.detail() == null) builder.setFailureMessage(failure.getMessage());
-                else builder.setFailure(toProto(failure.detail()).getRecordValue());
-            }
+            case ReLangFailure failure -> builder.setFailure(toProto(failure.encodedDetail()).getRecordValue());
             case ReLangMap map -> {
                 var items = MapValue.newBuilder().setKeyKind(MapValue.KeyKind.valueOf(map.keyKind().name()));
                 map.entries().forEach((key, item) -> items.addEntries(MapValue.Entry.newBuilder()
@@ -317,6 +329,12 @@ public final class StateValueCodec {
      * @param awaitableTable table used to resolve awaitable references; may be null
      */
     public static Object fromProto(LocalValue value, AwaitableTable awaitableTable) {
+        var decoded = decodeProto(value, awaitableTable);
+        new FailureGraph(false).accept(decoded);
+        return decoded;
+    }
+
+    private static Object decodeProto(LocalValue value, AwaitableTable awaitableTable) {
         return switch (value.getValueCase()) {
             case LONG_VALUE -> value.getLongValue();
             case BIG_INTEGER_VALUE -> wideInteger(value.getBigIntegerValue().toByteArray());
@@ -330,14 +348,14 @@ public final class StateValueCodec {
             case DURATION_MILLIS -> new ReLangDuration(value.getDurationMillis());
             case TIMESTAMP_MILLIS -> new ReLangTimestamp(value.getTimestampMillis());
             case JSON_TEXT -> new ReLangJson(value.getJsonText());
-            case FAILURE -> new ReLangFailure((ReLangRecord) fromProto(
+            case FAILURE -> CompositeCauses.decode((ReLangRecord) decodeProto(
                     LocalValue.newBuilder().setRecordValue(value.getFailure()).build(), awaitableTable));
-            case FAILURE_MESSAGE -> new ReLangFailure(value.getFailureMessage());
+            case FAILURE_MESSAGE -> throw new IllegalArgumentException("Failure without operation metadata");
             case MAP_VALUE -> mapFromProto(value, awaitableTable);
             case LIST_VALUE -> new ReLangList(value.getListValue().getElementsList().stream()
-                    .map(element -> fromProto(element, awaitableTable)).toList());
+                    .map(element -> decodeProto(element, awaitableTable)).toList());
             case PRODUCT_VALUE -> new ReLangProduct(value.getProductValue().getComponentsList().stream()
-                    .map(component -> fromProto(component, awaitableTable))
+                    .map(component -> decodeProto(component, awaitableTable))
                     .toArray());
             case RECORD_VALUE -> {
                 var record = value.getRecordValue();
@@ -346,7 +364,9 @@ public final class StateValueCodec {
                     if (field.getValue().getValueCase() == LocalValue.ValueCase.VALUE_NOT_SET) {
                         throw new IllegalArgumentException("Missing record value");
                     }
-                    fields.put(field.getName(), fromProto(field.getValue(), awaitableTable));
+                    if (fields.putIfAbsent(field.getName(), decodeProto(field.getValue(), awaitableTable)) != null) {
+                        throw new IllegalArgumentException("Duplicate record field");
+                    }
                 }
                 yield new ReLangRecord(record.getTypeName(), fields);
             }
@@ -359,7 +379,7 @@ public final class StateValueCodec {
         var keyKind = ReLangMap.KeyKind.valueOf(map.getKeyKind().name());
         var entries = new LinkedHashMap<Object, Object>();
         for (var entry : map.getEntriesList()) {
-            addEntry(entries, fromProto(entry.getKey(), table), fromProto(entry.getValue(), table));
+            addEntry(entries, decodeProto(entry.getKey(), table), decodeProto(entry.getValue(), table));
         }
         var result = new ReLangMap(keyKind, entries);
         if (!toProto(result).equals(value)) throw new IllegalArgumentException("Noncanonical map");

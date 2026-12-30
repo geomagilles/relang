@@ -136,7 +136,6 @@ named records and values that need a type tag.
 | Duration | `{"$type":"$duration","value":1500}` | Integer milliseconds |
 | Timestamp | `{"$type":"$timestamp","value":1700000000000}` | Integer milliseconds since the Unix epoch |
 | Bytes | `{"$type":"$bytes","value":"AQI="}` | Base64 string |
-| Failure | `{"$type":"$failure","value":"unavailable"}` | Message string |
 | Json | `{"$type":"$json","value":"[1,2]"}` | JSON text in a string |
 
 ### Local bindings across a checkpoint
@@ -319,7 +318,7 @@ The artifact includes the selected function, qualified declarations and exact
 source texts with relative paths. Rebuilding with a changed dependency invalidates
 the checkpoint before dispatch. Restore with the original artifact.
 
-`ReLang-step/10` stores the compiler's language identity after the format tag.
+`ReLang-step/11` stores the compiler's language identity after the format tag.
 A different runtime identity rejects the module before reading any instructions.
 The [transfer contract](../development/decisions/013-transfer-contract.md)
 also stores the linked declarations and the result type. A transmitted
@@ -369,13 +368,27 @@ The [tests](src/test/java/com/relang/bytecode/StepProgramTest.java) show both re
 - The typed JVM API accepts `defer_start`. Framed hosts persist the start after a successful `validate_only` request. A blocked start retains its inputs. Keep replies queued while the host is blocked. A resume with an unresolved wait or host blocker leaves state unchanged. A cancellation commits a terminal position and requests cancellation of pending operations.
 - Each step runs until an unresolved await or completion. Deliver a matching reply to wake the wait. Supply the host clock in milliseconds for `now()` and handle creation.
 - A dispatch creates its command immediately. A step can return commands alongside a final result. Use a named action such as `dispatch("quote", 21)` and return its operation ID with the reply.
-- Arguments, replies and terminal results use [LocalValue](src/main/proto/resumable_state.proto). Use products or records for structured data and `failure_message` for an action failure. These values must contain no awaitable references. The step compiler rejects a program whose result or action argument has an awaitable type. A final declaration such as `let h = dispatch("load", 1)` yields `unit` and retains the command. Ending with a separate read of `h` would expose the handle as the result and fail compilation.
+- Arguments, replies and terminal results use [LocalValue](src/main/proto/resumable_state.proto). Use products or records for structured data and the typed `failure` field for an action failure. These values must contain no awaitable references. The step compiler rejects a program whose result or action argument has an awaitable type. A final declaration such as `let h = dispatch("load", 1)` yields `unit` and retains the command. Ending with a separate read of `h` would expose the handle as the result and fail compilation.
 - Persist the entire `StepState` and enqueue new commands in one transaction, for example with an outbox. Serialize updates per execution or retry a failed compare-and-set against the latest state. Run workers only after commit. The raw step API exposes operation IDs for dispatch retries. Hosts using the [logical protocol](#event-time-and-delivery-identities) retain the original command key for each send and correlate replies by operation ID.
 - Retrying an identical request reproduces its commands. The ordered operation table keeps pending arguments, creation ordinals and timestamps. On resolution it replaces the argument with its digest and records the reply digest and resolution order. The host retains any unacknowledged command in its outbox. Command history counts toward the state size limit. An identical completion has no effect. Foreign IDs and conflicting replies are rejected. A late reply for pending work can update its evidence after closure without changing the terminal result.
 - Inspect the response alternative before reading state. A resource or policy block retains the preceding position and event. A terminal panic carries a stable ID and source span. A host receiving `terminal_panic` must commit the accompanying settlements, fence the preceding image and cancel pending work. A runtime fault (`PROGRAM_FAILED`) requires quarantine.
 - The default integer profile allows 1,048,576 magnitude bits per integer, 1,048,576 bytes per numeric input and 16 MiB per framed snapshot. The profile belongs to the execution. An explicit increase allows a blocked event to retry with its original emission time. See [resource accounting](../development/decisions/007-arbitrary-integer-snapshots.md).
 - Suspended calls use the default `relang.MaxContinuationDepth`.
 - Use trusted state and matching module bytes. The module ID is the SHA-256 digest of the compiled bytes. The module includes source text for diagnostic locations and loads without parsing. Retain the immutable bytes when deploying new versions.
+
+For a failed dispatch, take the operation ID and name from the actual command.
+Use the original observation time and preserve the encoded reply for retries.
+
+```java
+var failure = ReLangFailure.dispatch(start.getState().getExecutionId(),
+        b.getOperationId(), 456, b.getAction(), "provider offline");
+var reply = Completion.newBuilder().setOperationId(b.getOperationId())
+        .setValue(StateValueCodec.toProto(failure)).build();
+```
+
+Both helpers live in `com.relang.nodes`. A root failure closes as Failed.
+Returning a list containing that failure closes as Completed. The host can
+inspect failure metadata independently of the optional diagnostic report.
 
 ## Architecture
 

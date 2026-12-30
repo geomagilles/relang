@@ -214,7 +214,7 @@ public final class ModuleLaunch {
             if (value instanceof Long n && type.equals("$duration")) return new ReLangDuration(n);
             if (value instanceof Long n && type.equals("$timestamp")) return new ReLangTimestamp(n);
             if (value instanceof String text) {
-                if (type.equals("$failure")) return new ReLangFailure(text);
+                if (type.equals("$failure")) throw new IllegalArgumentException("Failure requires runtime metadata");
                 if (type.equals("$bytes")) return new ReLangBytes(Base64.getDecoder().decode(text));
                 if (type.equals("$json")) return new ReLangJson(text);
             }

@@ -166,7 +166,7 @@ class UnionAliasTypeTest {
     @Test
     void aRecordNamedLikeAFailureDetailCannotSatisfyFailure() {
         check("type A {} type B {} type Decision = A | B "
-                + "let x: !Decision = Failure(\"declined\"); match x { is Decision -> 1 is Failure -> 2 }");
+                + "let x: !Decision = A(); match x { is Decision -> 1 is Failure -> 2 }");
         assertThrows(ReLangTypeCheckException.class, () -> check(
                 "type ActionFailed { message: String } let x: Failure = ActionFailed(\"forged\")"));
         assertThrows(ReLangTypeCheckException.class, () -> check("type Failure = Int | String"));

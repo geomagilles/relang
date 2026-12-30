@@ -172,7 +172,7 @@ separate from [worker snapshots](../../relang-core/README.md#durable-execution).
 - A strict JSON record mismatch exposes `INVALID_RECORD_CAST` with
   `recordError` in the manifest. Reopening preserves the bounded field
   path, expected type and observed kind.
-- `ReLang-step/10` modules record the compiler's language identity. Loading fails
+- `ReLang-step/11` modules record the compiler's language identity. Loading fails
   before the first start if it differs from the runtime identity. Modules bind the entire imported source closure, selected module, function, argument and result contracts and linked declarations to the artifact digest. They include source references and structured loops for the instrumented bytecode. The loader
   rejects earlier module formats before reading the instructions. Recompile source for new runs.
 - [StepState](../../relang-core/src/main/proto/step.proto) binds the execution ID, operation counter

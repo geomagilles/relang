@@ -29,19 +29,37 @@ class WorkerTransferTest {
     }
 
     @Test
+    void rejectsInternalCancellationAndConflictingFailureIdsOnEntry() {
+        var parameter = new EntryContract.Parameter(new ReLangType.FailureType(), false, Map.of());
+        var contract = new EntryContract("orders", "orders.send", "send", List.of(parameter, parameter));
+        var one = ReLangFailure.host("job", "h", 10, "read", "offline");
+        var conflict = ReLangFailure.host("job", "h", 10, "read", "invalid");
+        var sibling = ReLangFailure.create("ActionCanceled", "job", "other", 11, Map.of("actionType", "host",
+                "actionName", "read", "canceledAt", new ReLangTimestamp(11),
+                "reason", new ReLangRecord("CancellationReason", Map.of("code", "sibling"))));
+        assertEquals(List.of(one, one), contract.bind(List.of(one, one)));
+        assertThrows(IllegalArgumentException.class, () -> contract.bind(List.of(one, conflict)));
+        assertThrows(IllegalArgumentException.class, () -> contract.bind(List.of(one, sibling)));
+        var payloads = new ManagedPayloads(Source.create("relang", "signal Reply { error: Failure } await receive<Reply>();"));
+        assertThrows(IllegalArgumentException.class, () -> payloads.signal("Reply",
+                new ReLangRecord("Reply", Map.of("error", sibling))));
+    }
+
+    @Test
     void checksFailureMetadataForHiddenHandlesAtEntryAndSignalBoundaries() {
         var type = new ReLangType.FailureType();
         var contract = new EntryContract("orders", "orders.send", "send",
                 List.of(new EntryContract.Parameter(type, false, Map.of())));
         var payloads = new ManagedPayloads(Source.create("relang", "signal Reply { error: Failure } await receive<Reply>();"));
-        var valid = ReLangFailure.create("ValueFailed", "e", null, 0, Map.of("operation", "unwrap"));
+        var valid = ReLangFailure.host("e", "h", 1, "read", "offline");
         assertEquals(List.of(valid), contract.bind(List.of(valid)));
         payloads.signal("Reply", new ReLangRecord("Reply", Map.of("error", valid)));
 
-        var forged = ReLangFailure.create("ValueFailed", "e", null, 0,
-                Map.of("operation", "unwrap", "extra", new AwaitableHandle()));
+        var fields = new java.util.HashMap<>(valid.detail().getFields());
+        fields.put("extra", new AwaitableHandle());
+        assertThrows(IllegalArgumentException.class, () -> new ReLangFailure(new ReLangRecord("ActionFailed", fields)));
+        var forged = new ReLangRecord("ActionFailed", fields);
         var signal = new ReLangRecord("Reply", Map.of("error", forged));
-        assertTrue(new ValueTypeCheck(Map.of(), true).accepts(type, forged));
         assertAll(
                 () -> assertThrows(IllegalArgumentException.class, () -> contract.bind(List.of(forged))),
                 () -> assertThrows(IllegalArgumentException.class, () -> payloads.signal("Reply", signal)));
@@ -55,13 +73,15 @@ class WorkerTransferTest {
         var intent = host.beginPoll(first, id);
         var attempt = intent.state().getAwaitableTable().get(id).operation().attempts().getFirst().id();
         var packet = new ReLangRecord("Packet", Map.of("items", new ReLangList(List.of(42.0))));
-        var forged = ReLangFailure.create("ValueFailed", "e", null, 0,
-                Map.of("operation", "unwrap", "extra", packet));
+        var valid = ReLangFailure.host(first.revision().executionId(), id, 1000, "read", "offline");
+        var fields = new java.util.HashMap<>(valid.detail().getFields());
+        fields.put("actionError", new ReLangRecord("HostError", Map.of("reason", packet)));
+        var forged = new ReLangRecord("ActionFailed", fields);
+        assertThrows(IllegalArgumentException.class, () -> new ReLangFailure(forged));
         var inbox = Files.readAllBytes(dir.resolve("state.inbox"));
         assertThrows(IllegalArgumentException.class, () -> host.confirm(id, attempt, forged, "receipt"));
         assertArrayEquals(inbox, Files.readAllBytes(dir.resolve("state.inbox")));
         assertEquals(intent.revision(), host.load().revision());
-        var valid = ReLangFailure.create("ValueFailed", "e", null, 0, Map.of("operation", "unwrap"));
         assertEquals(valid, host.confirm(id, attempt, valid, "receipt").state().terminalResult());
     }
 

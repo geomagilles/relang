@@ -14,6 +14,22 @@ final class TypeDiagnostics {
         // Utility class
     }
 
+    static Spec runtimeDeclaration(String name) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                "'" + name + "' is a runtime-owned type", "Choose another name for your declaration.");
+    }
+
+    static Spec runtimeConstructor(String name) {
+        return new Spec(DiagnosticCodes.TYPE_UNKNOWN_FUNCTION,
+                "Only the runtime can construct '" + name + "'",
+                "Inspect a failure from an operation or return a business outcome as data.");
+    }
+
+    static Spec unwrapNone() {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_OPERATOR, "Cannot unwrap a None-only operand",
+                "Use an optional value with a present alternative or supply a fallback with `??`.");
+    }
+
     static Spec notTransferable(ReLangType type) {
         return new Spec(DiagnosticCodes.TYPE_NOT_TRANSFERABLE,
                 "Cannot transfer a value of type " + type.displayName(),

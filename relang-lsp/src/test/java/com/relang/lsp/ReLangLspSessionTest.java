@@ -291,6 +291,7 @@ class ReLangLspSessionTest {
             checkEquality();
             checkRecordDecoding();
             checkTransfer();
+            checkRuntimeFailures();
             checkPositionalNames();
             checkCompoundAssignments(prefix);
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
@@ -328,28 +329,46 @@ class ReLangLspSessionTest {
     private void checkCompoundAssignments(String prefix) throws IOException {
         var source = prefix + Files.readString(Path.of("../relang-textmate/test/compound-assignment.re")).strip();
         int op = source.indexOf("+=");
-        change(106, source.substring(0, op + 2));
-        assertTrue(diagnostics(106).getFirst().get("code").getAsString().startsWith("RL1"));
-        change(107, source.replace("+=2*3", "+=0.5"));
-        assertError(107, "RL2006", op, 2);
+        change(109, source.substring(0, op + 2));
+        assertTrue(diagnostics(109).getFirst().get("code").getAsString().startsWith("RL1"));
+        change(110, source.replace("+=2*3", "+=0.5"));
+        assertError(110, "RL2006", op, 2);
 
         var firstUpdate = source.substring(0, source.indexOf(';', op));
-        change(108, firstUpdate.replace("var", "let"));
-        var immutable = diagnostics(108).getFirst();
+        change(111, firstUpdate.replace("var", "let"));
+        var immutable = diagnostics(111).getFirst();
         assertEquals("RL2026", immutable.get("code").getAsString());
         assertEquals(range(0, op - 5, 5), immutable.get("range"));
         assertEquals("Change 'let' to 'var'", actions(immutable).get(0).getAsJsonObject().get("title").getAsString());
-        change(109, source);
-        assertTrue(diagnostics(109).isEmpty());
+        change(112, source);
+        assertTrue(diagnostics(112).isEmpty());
         assertTrue(actions(immutable).isEmpty());
         assertEquals("var total: Int", hover(source.indexOf("total")).getAsJsonObject()
                 .getAsJsonObject("contents").get("value").getAsString());
     }
 
+    private void checkRuntimeFailures() throws Exception {
+        var source = Files.readString(Path.of("../relang-textmate/test/failures.re")).strip();
+        var prefix = source + "; ";
+        change(104, prefix + "Failure(");
+        assertTrue(diagnostics(104).getFirst().get("code").getAsString().startsWith("RL1"));
+        change(105, prefix + "Failure(\"forged\")");
+        assertError(105, "RL2004", prefix.length(), "Failure".length());
+        change(106, source);
+        assertTrue(diagnostics(106).isEmpty());
+        for (var entry : Map.of("joined", "match joined: AndFailed", "details", "let details: FailureMeta",
+                "sourceId", "let sourceId: String").entrySet()) {
+            int column = source.indexOf(entry.getKey());
+            var result = hover(column).getAsJsonObject();
+            assertEquals(range(0, column, entry.getKey().length()), result.get("range"));
+            assertEquals(entry.getValue(), result.getAsJsonObject("contents").get("value").getAsString());
+        }
+    }
+
     private void checkPositionalNames() throws IOException {
         var source = Files.readString(Path.of("src/test/resources/positional-names.re"));
-        change(104, source);
-        var warnings = diagnostics(104);
+        change(107, source);
+        var warnings = diagnostics(107);
         assertEquals(1, warnings.size(), warnings.toString());
         var warning = warnings.getFirst();
         assertEquals("RL2023", warning.get("code").getAsString());
@@ -365,8 +384,8 @@ class ReLangLspSessionTest {
         assertTrue(warning.get("message").getAsString().contains("Use labels in source order: a: a, y: y, b: other."));
         assertTrue(actions(warning).isEmpty());
 
-        change(105, source.replace("other", "b"));
-        assertTrue(diagnostics(105).isEmpty());
+        change(108, source.replace("other", "b"));
+        assertTrue(diagnostics(108).isEmpty());
         assertTrue(actions(warning).isEmpty());
     }
 

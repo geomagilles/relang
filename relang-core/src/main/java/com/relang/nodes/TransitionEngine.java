@@ -40,9 +40,29 @@ public final class TransitionEngine {
         return evaluate.get();
     }
 
+    /** Check provenance at the action boundary. Nested failures are portable return data. */
+    public static void checkAction(Object value, String execution, String operation, String family, String name) {
+        if (value instanceof ReLangFailure failure) {
+            failure.requireOrigin(execution, operation);
+            if (!failure.getMessage().startsWith("Action") || !family.equals(failure.member("actionType"))
+                    || !name.equals(failure.member("actionName"))) {
+                throw new IllegalArgumentException("Failure does not describe the originating action");
+            }
+        }
+    }
+
+    public static void checkAction(Object value, String execution, String operation, String family, String name,
+                                   Long timeoutMillis) {
+        checkAction(value, execution, operation, family, name);
+        if (value instanceof ReLangFailure failure && failure.getMessage().equals("ActionTimedOut")
+                && !Objects.equals(timeoutMillis, ((ReLangDuration) failure.member("timeout")).toMillis())) {
+            throw new IllegalArgumentException("Invalid timeout for action");
+        }
+    }
+
     /** A successful owner may leave external requests running. */
     public static boolean cancelExternal(boolean canceled, Object result) {
         return canceled || result instanceof ReLangFailure
-                || result instanceof LocalValue value && (value.hasFailure() || value.hasFailureMessage());
+                || result instanceof LocalValue value && value.hasFailure();
     }
 }
