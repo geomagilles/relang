@@ -27,7 +27,7 @@ Construct a record with parentheses. Positional arguments follow field declarati
 let guest = User("u1")                              // email is none
 let member = User("u2", email: "alice@example.com")
 let copy = User(email: member.email, id: member.id)
-let User { id } = copy                              // Field binding
+let { id } = copy                              // Field binding
 ```
 
 With two or more positional arguments for the same declared type, the compiler [warns about a possible mix-up](relang-functions.md#repeated-positional-types). Adding labels documents the mapping and protects it against field reordering. Keep braces for declarations and bindings. Replace an old shorthand initializer such as `User { id }` with `User(id: id)`.

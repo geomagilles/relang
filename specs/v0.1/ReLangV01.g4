@@ -54,7 +54,7 @@ statement   : {startsStatement()}? (
             | 'break' | 'continue'
             | expr)
             ;
-binding     : ID | '(' binding ('&' binding)+ ')' | path '{' ID (',' ID)* '}' ;
+binding     : ID | '(' binding ('&' binding)+ ')' | '{' ID (',' ID)* '}' ;
 pattern     : ID ':' typeAtom | 'is' typeAtom | ID | literal
             | '(' pattern ('&' pattern)+ ')' ;
 arm         : pattern '->' branch ','? ;

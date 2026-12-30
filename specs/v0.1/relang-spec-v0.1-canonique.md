@@ -192,7 +192,11 @@ A single-field record such as `type OrderId { value: String }` gives a domain va
 
 For exhaustiveness, expand aliases, optionals and `!T` and count each reachable sealed variant once, even when both group and member appear. A whole-group arm covers its remaining variants. A `match` on `!Decision` must also cover `Failure`. A final `_` covers future variants deliberately. Only the runtime constructs `Failure` variants (§7.1).
 
-In a `match` arm, `is Declined` narrows a named subject to `Declined` and `d: Declined` binds the complete record to `d`. Read fields through that value. A record binding such as `let Declined { reason } = d` is valid in the arm body. Reject `Declined { reason }` in pattern position, including inside a product pattern. See [ADR 11.2](design-decisions.md#adr-112--defer-record-destructuring-in-match-patterns).
+A record binding `{ x, y }` in `let`, `var`, `for` or a nested product binding takes its type from the static type of the corresponding value, loop element or product component. Evaluate the source once. After resolving aliases and applying flow refinements, require a single concrete record or signal. Reject a type name before the braces. Never select a type by field shape or runtime tag. Refine optional, union, sealed group or unknown values before extracting fields.
+
+Select a nonempty subset of declared fields in any order. Each field binds a local of the same name and declared field type. Reject missing fields and duplicate names across the entire binding. Reassigning a `var` local leaves the source record unchanged.
+
+In a `match` arm, `is Declined` narrows a named subject to `Declined` and `d: Declined` binds the complete record to `d`. Read fields through that value. A record binding such as `let { reason } = d` is valid in the arm body. Reject both `{ reason }` and `Declined { reason }` in pattern position, including inside a product pattern. See [ADR 11.2](design-decisions.md#adr-112--defer-record-destructuring-in-match-patterns).
 
 ### 4.6 Durability and transfer
 
@@ -703,7 +707,7 @@ Show each dispatch group's limit, occupied slots and waiting action IDs. For blo
 ### 10.1 Statement and brace boundaries
 
 - Parse the longest expression allowed by the grammar. Call, index and slice suffixes (`(`, `[` and `?[`) must begin on the same line as the preceding token. A leading `-` on a new line begins a unary expression. The same line rule applies to `-?`. A return value must start on the `return` line. A leading `.` or `?.` can continue a chain across lines. Put a binary minus at the end of the previous line when continuing a subtraction.
-- Identifiers are case-sensitive. A control statement's body belongs to that statement. A trailing lambda is permitted only at a built-in lambda parameter. Parse `xs.map { it }` as a trailing lambda without name lookup. In expression position `Point { x }` has the same parse and must be rejected when `Point` resolves to a record. Use `Point(x: x)` to construct the record. The binding `let Point { x } = p` still extracts a field. Braces also remain valid for declarations, blocks and object literals.
+- Identifiers are case-sensitive. A control statement's body belongs to that statement. A trailing lambda is permitted only at a built-in lambda parameter. Parse `xs.map { it }` as a trailing lambda without name lookup. In expression position `Point { x }` has the same parse and must be rejected when `Point` resolves to a record. Use `Point(x: x)` to construct the record. The binding `let { x } = p` still extracts a field. Braces also remain valid for declarations, blocks and object literals.
 - In a `match` arm an opening brace directly after `->` takes the block interpretation whenever both parses are possible. Thus `_ -> {}` yields `unit` regardless of expected type. Use `_ -> ({})` for the empty object expression and supply a map context for an empty map. A type mismatch never changes the parse.
 - A block ending in an expression yields that value. Other blocks yield `unit`. An `if` without an `else` is a statement. Resolve `return`, `break` and `continue` lexically, applying the immediate and deferred lambda rules in §5.2. Bindings in a `for` iteration are fresh.
 

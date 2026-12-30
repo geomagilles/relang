@@ -237,7 +237,7 @@ For a single field, use `is Declined -> explain(result.reason)` when matching `r
 fn describe(result: ChargeResult): String {
     match result {
         is Declined -> {
-            let Declined { reason } = result
+            let { reason } = result
             audit(reason)
             reason
         }

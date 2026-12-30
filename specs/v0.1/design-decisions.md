@@ -3652,8 +3652,8 @@ could shadow another binding. A separate `let` makes that choice explicit.
 Revisit the trade-off if a future version needs to select an arm by a
 field's value or a nested pattern. No future spelling is reserved.
 
-**Scope.** Keep product patterns, named record bindings such as
-`let Declined { reason } = d` and the coverage rules in 11.1. An arm may
+**Scope.** Keep product patterns, record bindings inferred from the source type such as
+`let { reason } = d` and the coverage rules in 11.1. An arm may
 test a field with an ordinary `if` or `match` in its body. The decision
 about record construction (12.1) is independent. As for any `match`,
 evaluate the subject once and preserve the selected arm and its live
@@ -3735,7 +3735,7 @@ source order, then missing defaults in declaration order. Preserve
 partial values and the next step across suspension. Keep record field
 names and serialized values unchanged. Apply the usual version checks
 (14.2). Migrate old initializers by name, including shorthand (14.1).
-Keep braces for declarations, bindings such as `let Point { x } = p`,
+Keep braces for declarations, bindings such as `let { x } = p`,
 blocks, object literals and lambdas. In expression position `Point { x }`
 now parses as a trailing lambda and is invalid for a record (12.2).
 
@@ -4302,7 +4302,7 @@ validated decisions.
 | Save `next`, `cursor` and `next as Float` from the offset example, then resume | Preserve the integer and both floats. The two comparisons still yield `false` and `true`, respectively. | 10.2, 14.2 |
 | Race two different result types and recover before extracting the result | The winning handle retains its identity and the precise original remains usable. | 4.2, 10.3–10.4 |
 | Add a sealed variant and recompile a `match` without a wildcard | Report the missing variant. Verify that a group arm still covers every variant of the group. | 11.1, 15.1–15.2 |
-| Match a named decision and the outcome of `await requestDecision()` | Accept `is Declined` and `d: Declined`. Allow `let Declined { reason } = d` in the arm body. Reject `Declined { reason } ->` as an arm pattern. | 11.1–11.2 |
+| Match a named decision and the outcome of `await requestDecision()` | Accept `is Declined` and `d: Declined`. Allow `let { reason } = d` in the arm body. Reject `Declined { reason } ->` as an arm pattern. | 11.1–11.2 |
 | Repeat the `Transfer` examples with a constructor, an inline call and a spawned function | Warn on two positional `AccountId` parameters. Repeat with an alias and a signature that separates the two parameters. A named recipient or distinct nominal types remove the warning. | 10.1, 12.1, 15.2 |
 | Supply fields out of order and suspend during the second argument and again during a default | Resume each expression once. Bind by name, evaluate supplied arguments in source order, then defaults in declaration order. Restore the same field values. | 2, 12.1, 14.2 |
 | Decode a record with an invalid nested field | A strict cast reports the field path and kinds without the payload. The optional cast yields only `none`. | 3c.2.4, 10.5 |
