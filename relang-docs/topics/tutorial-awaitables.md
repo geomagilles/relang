@@ -23,7 +23,7 @@ same resolved handle a second time returns its saved outcome.
 
 `value()` reads the current success value without waiting. It returns `none`
 while the operation is pending, on failure or when the success value is
-itself `none`. Check `isSucceeded()` or `failure()` to distinguish these cases.
+itself `none`. Check `hasSucceeded()` or `failure()` to distinguish these cases.
 
 ```relang
 let alarm = timer(5s);
@@ -31,7 +31,7 @@ let alias = alarm;
 let waiting = not (alarm.isResolved()) and alarm.value() == none;
 await alarm;
 await alias;
-waiting and alias.isResolved() and alias.isSucceeded() and alias.value() != none
+waiting and alias.isResolved() and alias.hasSucceeded() and alias.value() != none
 // After resume: true
 ```
 

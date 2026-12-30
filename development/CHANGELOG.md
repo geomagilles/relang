@@ -4,6 +4,8 @@
 
 ### Awaitable inspection
 
+- Read the recorded decision with `hasSucceeded()` and `hasFailed()`. Both return false while pending. `isResolved()` still covers both outcomes.
+
 - Use `handle.value()` to read the current success value without waiting. The old `handle.data()` call is rejected. Pending and failed handles still yield `none`.
 
 ### Union aliases

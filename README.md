@@ -84,7 +84,7 @@ let alarm = timer(1s);
 let reminder = alarm;
 await alarm;
 await reminder;
-reminder.isSucceeded()
+reminder.hasSucceeded()
 // After resume: true
 ```
 

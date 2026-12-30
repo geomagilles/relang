@@ -88,6 +88,15 @@ class OptionalNavigationTypeTest {
     }
 
     @Test
+    void statusMethodsReportTheDecisionWithOptionalNavigation() {
+        check("fn ok(h: *Int): Bool = h.hasSucceeded() fn failed(h: *Int?): Bool? = h?.hasFailed()");
+        for (var old : List.of("isSucceeded", "isFailed")) {
+            rejects("RL2010", "fn read(h: *Int) = h." + old + "()");
+            rejects("RL2010", "fn read(h: *Int?) = h?." + old + "()");
+        }
+    }
+
+    @Test
     void onlyValueReadsTheOptionalSuccessPayload() {
         check("fn read(h: *Int): Int? = h.value()");
         assertEquals("h.data()", rejects("RL2010", "fn read(h: *Int) = h.data()").sourceSnippet());

@@ -65,8 +65,8 @@ public class AwaitableHandle implements TruffleObject, Serializable {
             case "id" -> id;
             case "createdAt" -> new ReLangTimestamp(createdAt);
             case "isResolved" -> !isPending();
-            case "isSucceeded" -> isResolved();
-            case "isFailed" -> isFailed();
+            case "hasSucceeded" -> isResolved();
+            case "hasFailed" -> isFailed();
             case "resolvedAt" -> isPending() ? ReLangNone.SINGLETON : new ReLangTimestamp(resolvedAt);
             case "value" -> isResolved() ? result : ReLangNone.SINGLETON;
             case "failure" -> isFailed() ? result : ReLangNone.SINGLETON;

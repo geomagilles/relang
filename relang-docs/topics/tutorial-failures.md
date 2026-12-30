@@ -9,7 +9,7 @@ execution. The first two examples use a [worker](tutorial-awaitables.md) whose
 ```relang
 let outcome = request("stock", 1, 1, 5s);
 await outcome;
-outcome.isFailed()
+outcome.hasFailed()
 // After resume: true
 ```
 
