@@ -88,6 +88,7 @@ public final class RunnerSession {
         return store.inspect(build, loaded -> {
             if (loaded != null) {
                 loaded.state().verify(options.source(), options.bindings());
+                new ManagedPayloads(types).validate(loaded.state());
                 if (!loaded.state().header().getIntegerProfile().equals(options.profile())) {
                     throw new Fault(-3, "Incompatible integer profile");
                 }

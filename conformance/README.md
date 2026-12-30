@@ -41,6 +41,11 @@ check skipped selectors and an absent lower bound followed by a suspended
 upper bound. The list diagnostics cover strict overflow, skipped selector
 types, a missing element type and the obsolete trailing question mark.
 
+[Transfer](modules/transfer-boundary) accepts nested Float fields through a named
+entry. [Local recovery](durability/transfer-boundary) preserves two references
+to one timer alongside the nested data. The [negative case](diagnostics/transfer-boundary)
+rejects a request even when its active alternative contains no handles.
+
 [Record decoding](types/record-decoding) builds typed nested lists.
 [Restart](durability/record-decoding) checks exact integers and Float
 extremes. [Mismatch](types/record-mismatch) distinguishes missing fields

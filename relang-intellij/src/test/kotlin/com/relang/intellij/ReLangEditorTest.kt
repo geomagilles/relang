@@ -205,6 +205,16 @@ class ReLangEditorTest : BasePlatformTestCase() {
         }
     }
 
+    fun testTransferScopes() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/transfer.re").readText().trim()
+            .replace("😀", "ok")
+        myFixture.configureByText("transfer.re", source)
+        assertScope(source.indexOf("signal"), "signal", "keyword.declaration.type")
+        assertScope(source.indexOf("Update"), "Update", "entity.name.type")
+        assertScope(source.indexOf("Int"), "Int", "support.type")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testRecordDecodingScopes() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/record-decoding.re").readText().trim()
             .replace("😀", "ok")

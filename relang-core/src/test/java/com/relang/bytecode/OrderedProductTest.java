@@ -247,10 +247,16 @@ class OrderedProductTest {
     @Test
     void rejectsUnsupportedCompiledProductLayouts() throws IOException {
         var bytes = StepProgram.compile("1;");
-        for (char version : new char[]{'7', '8'}) {
-            var changed = bytes.clone();
-            changed[Short.BYTES + "ReLang-step/".length()] = (byte) version;
-            assertThrows(IOException.class, () -> StepProgram.load(changed));
+        try (var input = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes))) {
+            var version = input.readUTF();
+            assertTrue(version.contains("/10/"));
+            var body = input.readAllBytes();
+            for (var unsupported : new String[]{"/9/", "/11/"}) {
+                var out = new java.io.ByteArrayOutputStream();
+                new java.io.DataOutputStream(out).writeUTF(version.replace("/10/", unsupported));
+                out.write(body);
+                assertThrows(IOException.class, () -> StepProgram.load(out.toByteArray()));
+            }
         }
     }
 }

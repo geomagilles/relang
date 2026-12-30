@@ -196,6 +196,7 @@ public final class DurableWorker {
     private Loaded verify(Loaded loaded) {
         var state = loaded.state();
         state.verify(source.getCharacters().toString(), bindings);
+        new ManagedPayloads(source).validate(state);
         if (!loaded.revision().checksum().equals(state.toProto().getChecksum())) {
             throw new SnapshotException(state.header(), "Uncommitted state mutation");
         }

@@ -99,7 +99,7 @@ class StepWireTest {
         assertTrue(saved.hasStart());
         var terminal = send(program, StepRequest.newBuilder().setState(saved).setResume(Continue.getDefaultInstance()));
         assertTrue(terminal.hasTerminalPanic());
-        var closed = StepProgram.closePanic(saved, terminal);
+        var closed = program.closePanic(saved, terminal);
         program.validate(closed.toByteArray());
     }
 
@@ -128,7 +128,7 @@ class StepWireTest {
         assertFalse(terminal.hasState());
         assertEquals(0, terminal.getCommandsCount());
         assertEquals(java.util.List.of(reply), terminal.getSettledActionsList());
-        var closed = StepProgram.closePanic(state, terminal);
+        var closed = program.closePanic(state, terminal);
         assertTrue(closed.hasPanic());
         assertEquals(2, closed.getOperationsCount());
         assertTrue(closed.getOperations(0).getCancellationRequested());
@@ -142,9 +142,9 @@ class StepWireTest {
                 terminal.toBuilder().setSettledActions(0, reply.toBuilder().clearValue()),
                 terminal.toBuilder().addCommands(first.getCommands(0)),
                 terminal.toBuilder().setState(state))) {
-            assertThrows(StepException.class, () -> StepProgram.closePanic(state, bad.build()));
+            assertThrows(StepException.class, () -> program.closePanic(state, bad.build()));
         }
-        assertThrows(StepException.class, () -> StepProgram.closePanic(closed, terminal));
+        assertThrows(StepException.class, () -> program.closePanic(closed, terminal));
     }
 
     @Test

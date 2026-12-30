@@ -18,21 +18,13 @@ application {
 }
 
 tasks.named('test') {
-    inputs.dir(project(':relang-textmate').file('test/modules'))
+    inputs.dir(project(':relang-textmate').file('test'))
     inputs.files(rootProject.files('conformance/modules/named/orders.relang',
-            'relang-textmate/test/record-decoding.re', 'relang-textmate/test/equality.re', 'relang-textmate/test/list-access.re',
-            'relang-textmate/test/map-access.re',
-            'relang-textmate/test/optionals.re', 'relang-textmate/test/variants.re', 'relang-textmate/test/match.re',
-            'relang-textmate/test/records.re', 'relang-textmate/test/record-fields.re',
-            'relang-textmate/test/casts.re', 'relang-textmate/test/products.re',
-            'relang-textmate/test/identifiers.re', 'relang-textmate/test/statements.re', 'relang-textmate/test/bindings.re', 'conformance/diagnostics/type/program.re',
+            'conformance/diagnostics/type/program.re',
             'conformance/diagnostics/positional-types/program.re',
             'conformance/diagnostics/type-unicode/program.re', 'conformance/diagnostics/type-float/program.re',
             'conformance/diagnostics/interpolation-effect/program.re',
             'conformance/diagnostics/interpolation-expression/program.re',
-            'conformance/diagnostics/interpolation-lexer/program.re', 'relang-textmate/test/interpolation.re',
-            'conformance/diagnostics/byte-escape/program.re', 'conformance/diagnostics/cast-target/program.re',
-            'conformance/diagnostics/required-int/program.re', 'relang-textmate/test/scalars.re', 'relang-textmate/test/arithmetic.re',
-            'conformance/diagnostics/minute-overflow/program.re', 'relang-textmate/test/durations.re',
-            'conformance/diagnostics/overflow/program.re', 'conformance/primitives/minimum/program.re'))
+            'conformance/diagnostics/interpolation-lexer/program.re', 'conformance/diagnostics/byte-escape/program.re', 'conformance/diagnostics/cast-target/program.re',
+            'conformance/diagnostics/required-int/program.re', 'conformance/diagnostics/minute-overflow/program.re', 'conformance/diagnostics/overflow/program.re', 'conformance/primitives/minimum/program.re'))
 }

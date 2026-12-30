@@ -87,7 +87,7 @@ public final class StepProtocol {
             StepState next;
             if (response.hasState()) {
                 next = previous != null && StepProgram.isClosed(previous) && response.getSettledActionsCount() != 0
-                        ? StepProgram.settleClosed(previous, response) : response.getState();
+                        ? program.settleClosed(previous, response) : response.getState();
             } else {
                 if (response.getResourceLimit().getDisposition().equals("reject")) {
                     return new Rejected<>("ResourceLimit: " + response.getResourceLimit());
@@ -102,7 +102,7 @@ public final class StepProtocol {
                     return new Blocked<>(blocked, diagnostic, previous == null ? new ResumeFromStart() : new Retain(event));
                 }
                 if (!response.hasTerminalPanic()) return new Rejected<>("Missing step outcome");
-                next = StepProgram.closePanic(prior, response);
+                next = program.closePanic(prior, response);
             }
             var commands = new ArrayList<Command>();
             // The raw response lists even work withdrawn by a same-step failure.

@@ -106,7 +106,7 @@ class SealedVariantTest {
         for (var invalid : List.of(new ReLangRecord("S", Map.of()), new ReLangRecord("B", Map.of("n", "42")),
                 new ReLangRecord("C", Map.of("n", 42L)))) {
             var reply = new Completion(id, StateValueCodec.toProto(invalid));
-            assertEquals(StepException.Kind.PROGRAM_FAILED, assertThrows(StepException.class,
+            assertEquals(StepException.Kind.INVALID_REQUEST, assertThrows(StepException.class,
                     () -> program.step(StepProtocol.request(first.getState(), reply, 10))).kind());
         }
         var b = StateValueCodec.toProto(new ReLangRecord("B", Map.of("n", 42L)));
@@ -125,6 +125,7 @@ class SealedVariantTest {
                 let value: S = A();
                 """ + use;
         var error = assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile(code));
-        assertTrue(error.getMessage().contains("cannot contain an awaitable"), error::getMessage);
+        assertTrue(error.getMessage().contains(use.equals("value") ? "cannot contain an awaitable" : "RL2030"),
+                error::getMessage);
     }
 }

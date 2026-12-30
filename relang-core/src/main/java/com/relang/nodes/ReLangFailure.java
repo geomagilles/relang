@@ -27,13 +27,8 @@ public final class ReLangFailure implements TruffleObject, Serializable {
         this.detail = variant;
         this.message = variant.getTypeName();
         var meta = record(variant, "meta", "FailureMeta");
-        var execution = record(meta, "execution", "ExecutionRef");
-        var ref = execution.getFields();
-        require(text(meta.getFields().get("id")) && text(ref.get("executionId")));
-        require(optionalText(ref.get("functionName")) && optionalText(ref.get("parentExecutionId")));
-        require(meta.getFields().get("failedAt") instanceof ReLangTimestamp);
+        require(validMetadata(meta, false));
         var source = meta.getFields().get("sourceId");
-        require(optionalText(source));
         var fields = variant.getFields();
         if (message.startsWith("Action")) {
             require(text(fields.get("actionType")) && optionalText(fields.get("actionName")));
@@ -59,12 +54,42 @@ public final class ReLangFailure implements TruffleObject, Serializable {
             case "FunctionCanceled" -> require(fields.get("canceledAt") instanceof ReLangTimestamp);
             case "ActionCanceled" -> {
                 var reason = record(variant, "reason", "CancellationReason");
-                require(fields.get("canceledAt") instanceof ReLangTimestamp && reason.getFields().get("code") instanceof String code
-                        && Set.of("requested", "parent", "sibling", "owner").contains(code));
+                require(fields.get("canceledAt") instanceof ReLangTimestamp && validReason(reason));
             }
             default -> throw new IllegalArgumentException("Invalid failure variant " + message);
         }
         if (!message.equals("FunctionFailed")) require(!variant.hasField("cause"));
+    }
+
+    /** A failure member stored or transferred separately must have exactly the built-in shape. */
+    static boolean validMember(ReLangRecord member) {
+        var fields = member.getFields();
+        return switch (member.getTypeName()) {
+            case "FailureMeta" -> validMetadata(member, true);
+            case "ExecutionRef" -> fields.size() == 3 && validExecution(member);
+            case "CancellationReason" -> fields.size() == 1 && validReason(member);
+            case "HostError" -> fields.size() == 1 && fields.get("reason") instanceof String;
+            default -> false;
+        };
+    }
+
+    private static boolean validMetadata(ReLangRecord meta, boolean exact) {
+        var fields = meta.getFields();
+        return fields.get("execution") instanceof ReLangRecord ref && ref.getTypeName().equals("ExecutionRef")
+                && (!exact || fields.size() == 4 && ref.getFields().size() == 3) && validExecution(ref)
+                && text(fields.get("id")) && optionalText(fields.get("sourceId"))
+                && fields.get("failedAt") instanceof ReLangTimestamp;
+    }
+
+    private static boolean validExecution(ReLangRecord ref) {
+        var fields = ref.getFields();
+        return text(fields.get("executionId")) && optionalText(fields.get("functionName"))
+                && optionalText(fields.get("parentExecutionId"));
+    }
+
+    private static boolean validReason(ReLangRecord reason) {
+        return reason.getFields().get("code") instanceof String code
+                && Set.of("requested", "parent", "sibling", "owner").contains(code);
     }
 
     private static ReLangRecord record(ReLangRecord parent, String key, String type) {

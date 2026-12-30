@@ -316,6 +316,19 @@ exports.run = async () => {
         const text = await executionHover(equality.indexOf(name));
         assert.ok(text.some(value => value.includes('let ' + name + ': Bool')), JSON.stringify(text));
     }
+    const transfer = syntaxFixture('transfer.re');
+    const payloadOffset = transfer.lastIndexOf('payload');
+    await replace(transfer.slice(0, payloadOffset));
+    await expectDiagnostics(/^RL1/);
+    await replace(transfer.replace('label, payload', 'label, timer(1m)'));
+    await expectDiagnostics(/^RL2030$/, new vscode.Range(0, payloadOffset, 0, payloadOffset + 'timer(1m)'.length));
+    await checkScopes('transfer.re', {
+        'keyword.declaration.type': ['signal'],
+        'entity.name.type': ['Update'],
+        'support.type': ['Int'],
+    });
+    const payloadHover = await executionHover(transfer.indexOf('payload'));
+    assert.ok(payloadHover.some(value => value.includes('let payload: Update')), JSON.stringify(payloadHover));
     const decoding = syntaxFixture('record-decoding.re');
     const userTarget = decoding.indexOf('as? User') + 4;
     await replace(decoding.slice(0, userTarget));

@@ -21,6 +21,7 @@ import com.relang.nodes.ReLangTimestamp;
 import com.relang.nodes.ResumableState;
 import com.relang.nodes.StateValueCodec;
 import com.relang.nodes.TransitionEngine;
+import com.relang.nodes.ValueTypeCheck;
 import com.relang.nodes.TransitionEngine.Trigger;
 import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeChecker;
@@ -69,10 +70,12 @@ public final class StepProgram {
     private static final List<String> HOST_BLOCKERS = List.of("ResourceLimit", "InvalidPolicy");
 
     private final ModuleFile module;
+    private final ValueTypeCheck transfer;
     private final int panicLocationBytes;
 
     private StepProgram(ModuleFile module) {
         this.module = module;
+        transfer = new ValueTypeCheck(module.program().declarations(), false);
         // Reserve the largest RFC 010 record, including the bounded cast detail and longest module identity.
         panicLocationBytes = module.sources().keySet().stream().mapToInt(path -> PanicRecord.newBuilder()
                 .setCode("INVALID_RECORD_CAST").setModule(path)
@@ -126,11 +129,12 @@ public final class StepProgram {
         var contract = linked == null ? null : EntryContract.select(linked, bundle.module(), entry);
         checked.warnings().forEach(warnings);
         var plan = BytecodeLowering.lower(checked, bundle);
-        StepValidator.validate(plan);
+        var scriptResult = StepValidator.validate(plan);
+        var resultType = contract == null ? scriptResult : checked.functions().get(contract.function()).returnType();
         var files = new java.util.TreeMap<String, String>();
         if (bundle == null) files.put("module.re", source);
         else bundle.sources().forEach((name, text) -> files.put(ModuleBundle.path(name), text));
-        return ModuleFile.encode(files, BytecodeCompiler.compile(null, plan), contract,
+        return ModuleFile.encode(files, BytecodeCompiler.compile(null, plan), contract, resultType,
                 com.relang.nodes.NumericRequirements.of(checked, bundle));
     }
 
@@ -307,6 +311,7 @@ public final class StepProgram {
                 next.setCheckpoint(snapshot(state, handles));
             } else {
                 SnapshotHandles.checkDepth(result, 2);
+                checkResult(result, PROGRAM_FAILED);
                 next.setResult(external(StateValueCodec.toProto(result), PROGRAM_FAILED));
             }
         } catch (GuestPanic panic) {
@@ -321,6 +326,12 @@ public final class StepProgram {
             throw new StepException(PROGRAM_FAILED, describe(e), e);
         }
         return response(next, restored.actions());
+    }
+
+    private void checkResult(Object result, StepException.Kind kind) {
+        if (!transfer.acceptsPayload(module.resultType(), result)) {
+            throw new StepException(kind, "Result does not match the compiled transfer contract");
+        }
     }
 
     private static void checkBlockers(List<String> blockers) {
@@ -354,7 +365,7 @@ public final class StepProgram {
     private record Prepared(ResumableState state, Actions actions, BytecodeProgram run, List<Object> arguments) {}
 
     private Prepared prepare(ResumableState state, List<Object> arguments) {
-        var actions = new Actions(state.getAwaitableTable());
+        var actions = new Actions(state.getAwaitableTable(), transfer);
         return new Prepared(state, actions, new BytecodeProgram(module, actions), arguments);
     }
 
@@ -417,7 +428,7 @@ public final class StepProgram {
                 if (saved.getBlockersCount() != 0 || !saved.getCanceled().getUnknownFields().asMap().isEmpty()) {
                     throw new IllegalArgumentException("Invalid terminal state");
                 }
-                if (saved.hasResult()) checkExternalValue(saved.getResult());
+                if (saved.hasResult()) checkResult(checkExternalValue(saved.getResult()), INVALID_REQUEST);
                 if (saved.hasPanic()) PanicRecords.validate(saved.getPanic(), saved.getExecutionId(), module.sources());
                 return null; // A closed execution has no continuation to prepare.
             }
@@ -445,7 +456,7 @@ public final class StepProgram {
         }
     }
 
-    private static void checkOperations(StepState state) {
+    private void checkOperations(StepState state) {
         var live = state.getCheckpoint().getAwaitablesMap();
         var canceling = TransitionEngine.cancelExternal(state.hasCanceled() || state.hasPanic(), state.getResult());
         var operations = new HashMap<String, StepOperation>();
@@ -475,7 +486,7 @@ public final class StepProgram {
             var order = operation.getResolutionOrder();
             if (operation.getReplyDigest().isEmpty()) {
                 pending++;
-                checkExternalValue(command.getArgument());
+                checkTransfer(checkExternalValue(command.getArgument()));
                 if (operation.getCancellationRequested() != canceling
                         || order != 0 || operation.getFailed() || !operation.getArgumentDigest().isEmpty()
                         || state.hasCheckpoint() && !live.containsKey(id)) {
@@ -491,6 +502,7 @@ public final class StepProgram {
             throw new IllegalArgumentException("Invalid resolution count");
         }
         for (var handle : live.values()) {
+            if (handle.hasResult()) checkTransfer(checkExternalValue(handle.getResult()));
             var operation = operations.get(handle.getId());
             var order = handle.getResolutionOrder();
             if (operation == null || handle.getCreatedAt() != operation.getCreatedAt() || order != operation.getResolutionOrder()
@@ -679,13 +691,28 @@ public final class StepProgram {
         }
     }
 
-    /** Validate before admitting a reply to the durable inbox, including late replies after closure. */
+    /** Validate the value against this module before durable admission, including late replies. */
+    public void validateReply(Completion reply) {
+        checkTransfer(decodeCompletion(reply));
+    }
+
+    private void checkTransfer(Object value) {
+        if (!transfer.transferableValue(value)) {
+            throw new StepException(INVALID_REQUEST, "Invalid external value for this module");
+        }
+    }
+
+    /** Wire-only validation for callers that already checked the module contract. */
     public static void validateCompletion(Completion reply) {
+        decodeCompletion(reply);
+    }
+
+    private static Object decodeCompletion(Completion reply) {
         if (reply.getOperationId().isBlank() || !reply.getUnknownFields().asMap().isEmpty()) {
             throw new StepException(INVALID_REQUEST, "Invalid completion");
         }
         checkValueDepth(reply.getValue(), 2);
-        checkExternalValue(reply.getValue());
+        return checkExternalValue(reply.getValue());
     }
 
     private static Object checkExternalValue(LocalValue value) {
@@ -715,7 +742,7 @@ public final class StepProgram {
         return Set.copyOf(ids);
     }
 
-    private static List<Completion> settle(StepRequest request, StepState.Builder next, Set<String> canceled) {
+    private List<Completion> settle(StepRequest request, StepState.Builder next, Set<String> canceled) {
         if (request.hasTick()) {
             var tick = request.getTick();
             var excluded = checkedIds(request.getState(), tick.getExcludedOperationIdsList());
@@ -743,11 +770,11 @@ public final class StepProgram {
             if (!operation.getCommand().getOperationId().equals(reply.getOperationId())) continue;
             // Only a valid provider outcome can require retention. A malformed host verdict is refused.
             if (request.hasNoEffect()) validateProof(request, operation, canceled.contains(reply.getOperationId()));
+            validateReply(reply);
             if (operation.getReplyDigest().isEmpty()) {
                 IntegerLimits.checkValue(reply.getValue(), next.getIntegerProfile(),
                         request.hasCompletion() ? "completion.value" : "no_effect.failure", "retain");
             }
-            validateCompletion(reply);
             if (!operation.getReplyDigest().isEmpty()) {
                 if (operation.getReplyDigest().equals(replyDigest(reply.getValue()))) return List.of();
                 throw new StepException(REJECTED_COMPLETION, "Conflicting completion");
@@ -789,18 +816,16 @@ public final class StepProgram {
 
     /**
      * Reconstruct the terminal ledger when the panic is stored outside the snapshot budget.
-     * The caller has already verified the previous checkpoint and pinned its module.
      */
-    public static StepState closePanic(StepState previous, StepResponse terminal) {
+    public StepState closePanic(StepState previous, StepResponse terminal) {
         if ((!previous.hasCheckpoint() && !previous.hasStart()) || !terminal.hasTerminalPanic()
                 || !terminal.toBuilder().clearTerminalPanic().clearSettledActions().build()
                         .equals(StepResponse.getDefaultInstance())) {
             throw new StepException(INVALID_REQUEST, "Expected an exclusive terminal panic and a live position");
         }
+        validate(previous);
         try {
-            PanicRecords.validate(terminal.getTerminalPanic(), previous.getExecutionId());
-            validateProfile(previous.getIntegerProfile());
-            checkOperations(previous);
+            PanicRecords.validate(terminal.getTerminalPanic(), previous.getExecutionId(), module.sources());
         } catch (IllegalArgumentException invalid) {
             throw new StepException(INVALID_REQUEST, describe(invalid), invalid);
         }
@@ -814,12 +839,13 @@ public final class StepProgram {
      * The host may also retire a prevalidated oversized receipt after archiving the diagnostic.
      * Only digests go into this projection. No value enters the guest or replaces its outcome.
      */
-    public static StepState settleClosed(StepState previous, StepResponse response) {
+    public StepState settleClosed(StepState previous, StepResponse response) {
         if (!isClosed(previous) || !response.hasState()
                 || !response.toBuilder().clearState().clearSettledActions().build()
                         .equals(StepResponse.getDefaultInstance())) {
             throw new StepException(INVALID_REQUEST, "Expected a closed position and a ledger response");
         }
+        validate(previous);
         var projected = applySettlements(previous, response).build();
         if (!response.getState().equals(previous) && !response.getState().equals(projected)) {
             throw new StepException(INVALID_REQUEST, "Closed position changed outside its ledger");
@@ -831,7 +857,7 @@ public final class StepProgram {
         return state.hasResult() || state.hasCanceled() || state.hasPanic();
     }
 
-    private static StepState.Builder applySettlements(StepState previous, StepResponse response) {
+    private StepState.Builder applySettlements(StepState previous, StepResponse response) {
         var pending = new HashMap<String, Integer>();
         for (int i = 0; i < previous.getOperationsCount(); i++) {
             var operation = previous.getOperations(i);
@@ -841,7 +867,7 @@ public final class StepProgram {
         for (var reply : response.getSettledActionsList()) {
             var index = pending.remove(reply.getOperationId());
             if (index == null) throw new StepException(INVALID_REQUEST, "Unknown or repeated settlement");
-            validateCompletion(reply);
+            validateReply(reply);
             if (response.hasTerminalPanic()) {
                 IntegerLimits.checkValue(reply.getValue(), previous.getIntegerProfile(), "settled_actions.value", "retain");
             }
@@ -908,13 +934,19 @@ public final class StepProgram {
         private final List<StepOperation> operations = new ArrayList<>();
         private Map<String, ActionTimeout> timeouts = Map.of();
 
-        Actions(AwaitableTable handles) {
+        private final ValueTypeCheck transfer;
+
+        Actions(AwaitableTable handles, ValueTypeCheck transfer) {
             this.handles = handles;
+            this.transfer = transfer;
         }
 
         AwaitableHandle dispatch(String name, Object argument) {
             if (name.isBlank()) throw new StepException(PROGRAM_FAILED, "Missing action name");
             SnapshotHandles.checkDepth(argument, 4);
+            if (!transfer.transferableValue(argument)) {
+                throw new StepException(PROGRAM_FAILED, "Action argument is not transferable");
+            }
             var ordinal = handles.nextOperation();
             var override = timeouts.get(name);
             Long timeout = override != null && override.hasTimeoutMillis() ? override.getTimeoutMillis() : null;

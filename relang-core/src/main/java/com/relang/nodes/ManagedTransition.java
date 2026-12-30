@@ -84,6 +84,8 @@ public final class ManagedTransition {
             throw new IllegalArgumentException("Invalid managed state", malformed);
         }
         state.verify(source.getCharacters().toString(), bindings);
+        var payloads = new ManagedPayloads(source);
+        payloads.validate(state);
         if (!before.equals(state.toProto())) throw new IllegalArgumentException("Unsupported managed state");
         if (!input.executionId().equals(state.header().getExecutionId())) {
             throw new IllegalArgumentException("Event belongs to another execution");
@@ -114,7 +116,7 @@ public final class ManagedTransition {
                     throw new IllegalStateException("Execution closed");
                 }
                 var value = decode(signal.value());
-                SignalPayload.validate(source, signal.type(), value);
+                payloads.signal(signal.type(), value);
                 yield table.signal(signal.id(), signal.type(), value) ? Trigger.DEFER : null;
             }
             case SignalMatched match -> {
@@ -147,7 +149,7 @@ public final class ManagedTransition {
                     throw new IllegalStateException("Conflicting completion");
                 }
                 if (state.closed()) throw new IllegalStateException("Execution closed");
-                TransitionEngine.resolve(h, decode(reply.value()));
+                TransitionEngine.resolve(h, payloads.external(decode(reply.value())));
                 yield Trigger.RESOLUTION;
             }
             case Confirmed reply -> {
@@ -155,7 +157,7 @@ public final class ManagedTransition {
                 if (!h.isPending() && ManagedProtocol.project(before, input, before) instanceof Applied<?>) yield null;
                 h.operation().reconcile(reply.attemptId(), CONFIRMED, reply.receipt());
                 if (deferGuest && state.closed()) table.detachComposites();
-                TransitionEngine.resolve(h, decode(reply.value()));
+                TransitionEngine.resolve(h, payloads.external(decode(reply.value())));
                 yield Trigger.RESOLUTION;
             }
             case Invalidated proof -> {
@@ -230,6 +232,7 @@ public final class ManagedTransition {
                 }
             }
             next.validate();
+            new ManagedPayloads(source).validate(next);
             return new Decision(ManagedProtocol.project(before, input, next.toProto()), null, true);
         } catch (PolyglotException error) {
             if (session.breach() != null) throw session.breach();

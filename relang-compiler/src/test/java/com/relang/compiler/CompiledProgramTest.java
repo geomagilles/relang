@@ -195,7 +195,7 @@ public class CompiledProgramTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"defaults", "list-loop", "ordered-pairs", "numeric-casts", "constructor-defaults", "sealed-variants", "typed-match", "product-pattern", "optional-navigation", "list-access", "map-access", "equality", "record-decoding"})
+    @ValueSource(strings = {"defaults", "list-loop", "ordered-pairs", "numeric-casts", "constructor-defaults", "sealed-variants", "typed-match", "product-pattern", "optional-navigation", "list-access", "map-access", "equality", "record-decoding", "transfer-boundary"})
     void resumesAcrossProcesses(String name) throws Exception {
         var fixture = Path.of(System.getProperty("relang." + name));
         var expected = JsonParser.parseString(Files.readString(fixture.resolve("expected.json"))).getAsJsonObject();

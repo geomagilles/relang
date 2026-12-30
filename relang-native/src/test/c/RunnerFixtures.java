@@ -34,6 +34,10 @@ public final class RunnerFixtures {
         }
         Files.write(out.resolve("fault.rbc"), fault);
         Files.write(out.resolve("queued.rbc"), StepProgram.compile(Files.readString(queued.directory().resolve("program.re"))));
+        Files.write(out.resolve("transfer.rbc"), StepProgram.compileModule("transfer", """
+                type Batch { prices: [Float] }
+                fn hold(items: [Batch]): [Batch] { await dispatch("echo", 1); items }
+                """, "transfer.hold"));
         // A named entry that must persist its argument across the first wait.
         Files.write(out.resolve("linked.rbc"), StepProgram.compileModule("linked", """
                 type Node { next: Node? }

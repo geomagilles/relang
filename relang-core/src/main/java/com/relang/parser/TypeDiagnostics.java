@@ -14,6 +14,12 @@ final class TypeDiagnostics {
         // Utility class
     }
 
+    static Spec notTransferable(ReLangType type) {
+        return new Spec(DiagnosticCodes.TYPE_NOT_TRANSFERABLE,
+                "Cannot transfer a value of type " + type.displayName(),
+                "Keep handles local. Send only data, including in empty collections and inactive alternatives.");
+    }
+
     static Spec unsupportedCast(ReLangType operand, String operator, ReLangType target) {
         String help;
         if (operator.equals("as") && operand instanceof ReLangType.OptionalType optional

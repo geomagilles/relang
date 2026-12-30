@@ -123,7 +123,8 @@ class OptionalExecutionTest {
                 """));
         var handles = new AwaitableTable();
         handles.beginStep("optional", 0);
-        var program = new BytecodeProgram(module, new StepProgram.Actions(handles));
+        var program = new BytecodeProgram(module, new StepProgram.Actions(handles,
+                new com.relang.nodes.ValueTypeCheck(module.program().declarations(), false)));
         assertEquals(ReLangNone.SINGLETON, program.callDirect("resolved", new Object[] {program, 0L, ReLangNone.SINGLETON}));
         var handle = handles.dispatch("read", null);
         var args = new Object[] {program, 0L, handle};

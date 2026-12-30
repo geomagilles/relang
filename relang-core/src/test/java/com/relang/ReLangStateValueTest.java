@@ -1,7 +1,10 @@
 package com.relang;
 
 import com.relang.nodes.AwaitableHandle;
+import com.relang.nodes.AwaitableTable;
+import com.relang.nodes.ReLangDuration;
 import com.relang.nodes.ReLangProduct;
+import com.relang.nodes.ResumableState;
 import com.relang.nodes.SuspendedResult;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.HostAccess;
@@ -189,20 +192,26 @@ public class ReLangStateValueTest {
     @ParameterizedTest
     @EnumSource(Format.class)
     void testAwaitableResolvedToAwaitable(Format format) throws Exception {
-        // Several levels, so that some handle is always restored before the one it refers to
-        var src = """
-                let inner = request("echo", 5s, 1, 1h);
-                await inner;
-                let second = request("echo", inner, 1, 1h);
-                await second;
-                let third = request("echo", second, 1, 1h);
-                await third;
-                let a = request("echo", third, 1, 1h);
-                await a;
-                await timer(0ms);
-                await await await await a;
-                """;
-        assertEquals("5s", display(format, src));
+        // A chain of handle results is local data. Register the outermost first
+        // so its references must resolve to entries restored later in the table.
+        var table = new AwaitableTable();
+        var state = new ResumableState();
+        state.setAwaitableTable(table);
+        var chain = new AwaitableHandle[4];
+        for (int i = 0; i < chain.length; i++) {
+            chain[i] = new AwaitableHandle();
+            table.register(chain[i]);
+        }
+        for (int i = 1; i < chain.length; i++) chain[i - 1].resolve(chain[i]);
+        chain[chain.length - 1].resolve(new ReLangDuration(5000));
+
+        var restored = format.roundTrip(new SuspendedResult(state)).state().getAwaitableTable();
+        Object value = restored.get(chain[0].getId());
+        for (var original : chain) {
+            assertSame(restored.get(original.getId()), value);
+            value = assertInstanceOf(AwaitableHandle.class, value).observe();
+        }
+        assertEquals(5000, assertInstanceOf(ReLangDuration.class, value).toMillis());
     }
 
     @ParameterizedTest

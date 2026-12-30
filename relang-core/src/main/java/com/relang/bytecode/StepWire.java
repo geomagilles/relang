@@ -138,8 +138,8 @@ public final class StepWire {
             throw new StepException(INVALID_REQUEST, "Invalid completion correlation");
         }
         try {
+            program.validateReply(completion);
             IntegerLimits.checkValue(completion.getValue(), request.getIntegerProfile(), "completion.value", "retain");
-            StepProgram.validateCompletion(completion);
         } catch (IntegerLimits.Breach breach) {
             return frame(StepResponse.newBuilder().setResourceLimit(breach.diagnostic()).build());
         } catch (StepException | IllegalArgumentException malformed) {

@@ -8,7 +8,6 @@ import com.google.gson.stream.JsonToken;
 import com.google.protobuf.CodedInputStream;
 import com.relang.RuntimeIdentity;
 import com.relang.execution.ExecutionProtocol.*;
-import com.relang.parser.ReLangType;
 import com.relang.proto.ResumableStateProtos.LocalValue;
 
 import java.io.IOException;
@@ -187,7 +186,7 @@ final class RunnerJson {
             input.setRecursionLimit(CheckpointStore.VALUE_DEPTH);
             var value = LocalValue.parseFrom(input);
             if (!Arrays.equals(value.toByteArray(), bytes)) throw invalid();
-            validate(ManagedTransition.decode(value), types);
+            if (!ValueTypeCheck.transferableValue(ManagedTransition.decode(value), () -> types, false)) throw invalid();
             return value;
         } catch (IOException | IllegalArgumentException malformed) {
             throw invalid();
@@ -197,23 +196,5 @@ final class RunnerJson {
     static void checkJoins(ResumableState state, Confirmed reply) {
         int depth = CheckpointStore.joinDepths(state).getOrDefault(reply.operationId(), 0);
         if (!CheckpointStore.fitsJoin(reply.value(), depth)) throw invalid();
-    }
-
-    private static void validate(Object value, ValueTypeCheck types) {
-        switch (value) {
-            case null -> throw invalid();
-            case ReLangFailure failure -> throw invalid();
-            case ReLangRecord record -> {
-                if (!types.accepts(new ReLangType.UserType(record.getTypeName()), record)) throw invalid();
-                record.getFields().values().forEach(field -> validate(field, types));
-            }
-            case ReLangMap map -> map.entries().values().forEach(item -> validate(item, types));
-            case ReLangList list -> list.elements().forEach(element -> validate(element, types));
-            case ReLangProduct product -> {
-                if (product.size() != 2) throw invalid();
-                for (var field : product.getComponents()) validate(field, types);
-            }
-            default -> { } // The semantic decoder already rejects references, unset values and lossy tags.
-        }
     }
 }
