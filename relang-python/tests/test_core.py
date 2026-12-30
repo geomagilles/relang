@@ -263,6 +263,22 @@ class ModuleTest(unittest.TestCase):
         with self.assertRaises(core.LibraryError):
             core._response(core._frame(message), profile, "job")
 
+    def test_list_bounds_panic_is_a_guest_outcome(self):
+        panic = PanicRecord(panic_id="p1.am9i", module="main.re", code="LIST_BOUNDS",
+                            start_utf16=3, end_utf16=4)
+        profile = core.IntegerProfile()
+        message = step.StepResponse(terminal_panic=panic)
+        result = core._response(core._frame(message), profile, "job")
+        self.assertTrue(result.done)
+        self.assertEqual(result.panic, core.Panic("p1.am9i", "LIST_BOUNDS", "main.re", 3, 4))
+        message.terminal_panic.end_utf16 = 5
+        with self.assertRaises(core.LibraryError):
+            core._response(core._frame(message), profile, "job")
+        message.terminal_panic.end_utf16 = 4
+        message.terminal_panic.code = "UNKNOWN_BOUNDS"
+        with self.assertRaises(core.LibraryError):
+            core._response(core._frame(message), profile, "job")
+
     def test_panic_with_and_without_snapshot_retains_settlements(self):
         panic = PanicRecord(panic_id="p1.am9i", module="main.re", code="INTEGER_ZERO_DIVISOR",
                             start_utf16=0, end_utf16=1)
@@ -383,6 +399,15 @@ class NativeModuleTest(unittest.TestCase):
             self.assertFalse(closed.commands)
             self.assertEqual(closed.panic.code, "INVALID_NUMERIC_CAST")
             self.assertEqual((closed.panic.start_utf16, closed.panic.end_utf16), (4, 6))
+            module.validate(closed.state)
+
+    def test_direct_list_bounds_is_terminal(self):
+        with core.Module((self.directory / "list-bounds.rbc").read_bytes()) as module:
+            closed = module.start("index")
+            self.assertTrue(closed.done)
+            self.assertFalse(closed.commands)
+            self.assertEqual(closed.panic.code, "LIST_BOUNDS")
+            self.assertEqual((closed.panic.start_utf16, closed.panic.end_utf16), (3, 4))
             module.validate(closed.state)
 
     def test_direct_panic_is_successful_and_fault_is_transport_error(self):

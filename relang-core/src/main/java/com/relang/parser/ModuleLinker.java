@@ -231,6 +231,50 @@ public final class ModuleLinker {
         source = Source.newBuilder("relang", merged.toString(), path(root)).build();
     }
 
+    /** Check a saved operator against the original syntax, including namespace
+     * calls and interpolations. The named file is the root here, so offsets are local. */
+    public static boolean strictOperatorAt(Map<String, String> files, String path, int point, String operator) {
+        try {
+            if (!path.endsWith(".relang")) {
+                var source = Source.newBuilder("relang", files.get(path), path).build();
+                return strictOperatorAt(ReLangTruffleParser.parseAntlr(source), null, point, operator);
+            }
+            var sources = new HashMap<String, String>();
+            files.forEach((file, text) -> sources.put(moduleName(file), text));
+            var root = moduleName(path);
+            var unit = new ModuleLinker(root, sources, List.of()).resolve(root);
+            return strictOperatorAt(unit.tree, unit, point, operator);
+        } catch (ReLangSyntaxException | ReLangTypeCheckException invalid) {
+            return false;
+        }
+    }
+
+    private static String moduleName(String file) {
+        if (!file.endsWith(".relang")) throw new IllegalArgumentException("Invalid module path");
+        return file.substring(0, file.length() - ".relang".length()).replace('/', '.');
+    }
+
+    private static boolean strictOperatorAt(ParserRuleContext tree, Unit unit, int point, String operator) {
+        if (tree.start.getStartIndex() > point || tree.stop.getStopIndex() < point) return false;
+        var token = switch (tree) {
+            case ReLangParser.ExprIndexContext access -> access.op;
+            case ReLangParser.ExprCastContext cast -> cast.op;
+            default -> null;
+        };
+        if (token != null && token.getStartIndex() == point) return token.getText().equals(operator);
+        if (tree instanceof ReLangParser.ExprStringContext string) {
+            for (var part : Literals.string(string, unit)) {
+                if (part instanceof Literals.Embedded expr
+                        && strictOperatorAt(expr.expression(), unit, point, operator)) return true;
+            }
+        }
+        for (int i = 0; i < tree.getChildCount(); i++) {
+            if (tree.getChild(i) instanceof ParserRuleContext child
+                    && strictOperatorAt(child, unit, point, operator)) return true;
+        }
+        return false;
+    }
+
     public static Linked link(String root, Map<String, String> sources, List<FunctionSignature> builtins) {
         var linker = new ModuleLinker(root, sources, builtins);
         return linker.linkTree(root, tree -> {

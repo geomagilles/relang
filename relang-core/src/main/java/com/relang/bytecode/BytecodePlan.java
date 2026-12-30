@@ -52,6 +52,8 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
         SAFE_ADD(ADD), SAFE_SUB(SUB), SAFE_MUL(MUL), SAFE_DIV(DIV), SAFE_MOD(MOD),
         LT("<"), LE("<="), GT(">"), GE(">="), EQ("=="), NE("!="),
         CURSOR_NEXT("cursorNext"), ELEMENT("element"), MATCHES("matches"), AND("and"), OR("or"), PRODUCT("&"),
+        APPEND("append"), INDEX("index"), SAFE_INDEX(INDEX), SLICE("slice"), SAFE_SLICE(SLICE),
+        SLICE_INCLUSIVE("sliceInclusive"), SAFE_SLICE_INCLUSIVE(SLICE_INCLUSIVE),
         IS_TYPE("is"), CHECK_BINDING("checkBinding");
 
         final String symbol;

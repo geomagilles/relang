@@ -762,6 +762,87 @@ for Order { quantity } in [order, Order(43, quantity: 2)] {
 // Result: 42/none/3
 ```
 
+### List access
+
+Give an empty list an element type, as in `let scores: [Int] = []`.
+The other branch of a conditional or the left side of `??` can provide the
+element type. For example, when `scores` has type `[Int]?`, `scores ?? []`
+produces a list of integers. An empty list by itself has no element type.
+
+```relang
+let scores: [Int]? = none;
+(scores ?? []).append(7)[0]
+// Result: 7
+```
+
+To mix unrelated types, give the literal a known union element type.
+A declaration can supply it, as can an existing parameter type. For example,
+when `rows` already has type `[[Int | String]]`, `rows.append([1, "one"])`
+checks its argument against `[Int | String]`. A function result inferred
+from the mixed literal itself supplies no such context.
+
+```relang
+fn labels(): [Int | String] = [1, "one"]
+labels()[0]
+// Result: 1
+```
+
+```relang
+fn labels() = [1, "one"]
+labels()
+// Error: RL2001
+```
+
+Write `[7]` for one element. A trailing comma is invalid.
+`append` returns a new list. Positions start at zero and negative positions
+count from the end.
+
+```relang
+let scores = [10, 20];
+let updated = scores.append(30);
+scores[-1] + updated[0]
+// Result: 30
+```
+
+Use `..` to exclude the upper bound or `..=` to include it. Omit the lower
+bound to start at zero or the upper bound to take the rest. An exclusive
+slice may start and end at the list length, giving an empty list. A supplied
+inclusive end must name an element. Reversed bounds after normalization
+and out-of-range positions cause a `LIST_BOUNDS` panic on strict access.
+
+```relang
+let scores = [10, 20, 30];
+scores[1..][-1] + scores[..=1][0]
+// Result: 40
+```
+
+Write `?[` together on the same line as the receiver to get `none` for an
+invalid position or an absent operand. Each step is independent. In
+`people[i]?.name` the index is still strict. Use `people?[i]?.name` to make
+both steps optional. The checker verifies even a skipped selector.
+
+```relang
+let scores: [Int]? = none;
+scores?["first"]
+// Error: RL2001
+```
+
+An absent receiver skips the selectors. A present list evaluates them once
+in source order, even when the lower bound is `none`. A panic in a selector
+still ends execution. To force eager evaluation, bind the list first, then
+the bounds, before using `?[`.
+
+```relang
+fn upper(): Int {
+    await timer(0ms);
+    return 2
+}
+let low: Int? = none;
+let scores = [10, 20];
+scores?[low..upper()]?[0] ?? 7
+// After resume: 7
+```
+
 Lists support `find`, `any` and `all` with a predicate. Use an explicit item name
 or the implicit `it`. A direct `await` in the predicate is unsupported.
 
@@ -793,11 +874,12 @@ total
 A list loop evaluates its input once and visits each position in order.
 Each iteration gets a fresh immutable binding. A typed empty list skips the body.
 For example, declare `let xs: [Int] = [];` before using `for n in xs { n }`.
-If a nested list is empty, annotate the outer binding with the full
-nested type. The loop below visits both rows, including the empty one.
+A populated row can supply the element type of an empty sibling.
+For `[[], []]`, give the outer binding an explicit type such as `[[Int]]`.
+The loop below visits both rows, including the empty one.
 
 ```relang
-let rows: [[Int]] = [[1], []];
+let rows = [[1], []];
 var count = 0;
 for row in rows { count = count + 1 }
 count

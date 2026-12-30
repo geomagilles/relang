@@ -262,7 +262,7 @@
         },
         {
           "name": "keyword.operator.optional-access.relang",
-          "match": "[?]\\."
+          "match": "[?](?:\\.|\\[)"
         },
         {
           "name": "keyword.operator.optional.relang",

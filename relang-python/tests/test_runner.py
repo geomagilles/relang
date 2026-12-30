@@ -535,6 +535,20 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
         async with Runner(source, self.path, "v1") as runner:
             self.assertEqual(await runner.status(), closed)
 
+    async def test_list_bounds_panic_survives_restart_at_operator(self):
+        prefix = 'let label = "😀"; await timer(0ms); [7]'
+        source = prefix + "[1];"
+        start = len(prefix.encode("utf-16-le")) // 2
+        async with Runner(source, self.path, "v1") as runner:
+            waiting = await runner.start()
+            closed = await runner.wake(waiting)
+            self.assertEqual(closed.lifecycle, "PANICKED")
+            self.assertEqual(closed.panic.code, "LIST_BOUNDS")
+            self.assertEqual((closed.panic.start_utf16, closed.panic.end_utf16), (start, start + 1))
+            self.assertFalse(closed.requests)
+        async with Runner(source, self.path, "v1") as runner:
+            self.assertEqual(await runner.status(), closed)
+
     async def test_exact_and_optional_casts_are_successful_results(self):
         async with Runner("(1e30 as Int & 1.5 as? Int);", self.path, "v1") as runner:
             closed = await runner.start()

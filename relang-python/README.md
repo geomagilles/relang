@@ -176,3 +176,9 @@ unchanged inputs will encounter the same depth limit.
 environment outside the checkout, removes Java from the host environment
 and runs the whole suite and both examples. These run under `verifyFast`
 and `verifyNative` respectively.
+
+### List bounds
+
+A strict access such as `[7][1]` closes the execution with `LIST_BOUNDS`.
+The UTF-16 span points to the second opening bracket. Reopening the store
+returns the same panic. Use `[7]?[1] ?? 0` to return zero for a missing item.

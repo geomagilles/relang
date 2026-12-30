@@ -24,10 +24,12 @@ public record CheckedSource(Source source, ReLangParser.SourceContext tree,
                             Map<ReLangParser.MatchPatternContext, ReLangType> patternSources,
                             Map<ReLangParser.ExprContext, String> flattenedJoins,
                             Map<ParserRuleContext, Map<SourceRange, ReLangType>> resumeTypes,
+                            Map<ReLangParser.ExprContext, List<ReLangType>> listOperandTypes,
                             List<ReLangDiagnostic> warnings) {
     public CheckedSource {
         warnings = List.copyOf(warnings);
         resumeTypes = Map.copyOf(resumeTypes);
+        listOperandTypes = Map.copyOf(listOperandTypes);
         propagatesFailure = Set.copyOf(propagatesFailure);
         patternSources = Map.copyOf(patternSources);
         flattenedJoins = Map.copyOf(flattenedJoins);

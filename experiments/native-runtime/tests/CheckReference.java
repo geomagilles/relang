@@ -402,6 +402,8 @@ public record CheckReference(Path store, String library) {
         new CheckIdentity(host.store().resolve("identity"), host.library()).verify(args[1]);
         host.fixture("types/optional-navigation", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/optional-navigation", LocalValue.ValueCase.STRING_VALUE);
+        host.fixture("collections/list-access", LocalValue.ValueCase.STRING_VALUE);
+        host.fixture("durability/list-access", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/product-pattern", LocalValue.ValueCase.LONG_VALUE);
         host.fixture("control/typed-match", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/typed-match", LocalValue.ValueCase.STRING_VALUE);

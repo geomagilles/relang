@@ -150,6 +150,24 @@ class GoldenRecoveryTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresTheUpperBoundAfterAnAbsentLowerBound(String format) throws Exception {
+        Files.writeString(temp.resolve("worker.re"), """
+                fn lo(): Int? = none
+                fn hi(): Int = await request("echo", 1, 1, 1h)
+                let xs: [Int]? = [10, 20];
+                xs?[lo()..hi()]
+                """);
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var id = store.read().state().getAwaitedHandleId();
+        run(EchoProcess.class, temp, format, id, 0);
+        assertEquals(ReLangNone.SINGLETON, store.read().state().terminalResult());
+        for (var trace : List.of("sends", "effects", "acks")) {
+            assertEquals(List.of(id), Files.readAllLines(temp.resolve(trace)));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void restoresAnOptionalGuardAndSuspendedFallback(String format) throws Exception {
         Files.writeString(temp.resolve("worker.re"), """
                 type Box { value: Int? }

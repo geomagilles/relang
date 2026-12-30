@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 2026-12-30 — 020 List construction, indexing and slices
+
+- Use `xs[-1]` for the last item or `xs[1..]` for the tail. Append returns a new list. Give empty literals an element type and omit the trailing comma.
+- Strict invalid bounds close execution with `LIST_BOUNDS`. Use `xs?[i]` for an optional result. An absent receiver skips the selector. A present receiver evaluates both supplied bounds even if the first is absent.
+- [Verification](versions/020-list-access/verification.md) covers JVM restarts, including crashes before and after checkpoint writes. The [RFC 010 amendment](decisions/010-panic-record.md#list-bounds-in-020) reuses the saved fields. Native checks follow in 025.
+
 ### 2026-12-30 — 019 Lazy defaults and optional navigation
 
 - Use `person?.name ?? backup()` to evaluate a fallback only for absence. A present zero, empty string or false value skips it.

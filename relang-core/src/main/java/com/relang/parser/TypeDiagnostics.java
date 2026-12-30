@@ -424,6 +424,30 @@ final class TypeDiagnostics {
         );
     }
 
+    static Spec invalidSelector(ReLangType expected, ReLangType actual) {
+        return new Spec(DiagnosticCodes.TYPE_MISMATCH,
+                "List index or slice bound must be " + expected.displayName() + ", got " + actual.displayName(),
+                "Use an Int selector. With `?[` the selector may also be absent.").types(expected, actual);
+    }
+
+    static Spec invalidListReceiver(ReLangType actual, boolean safe) {
+        return new Spec(DiagnosticCodes.TYPE_MISMATCH,
+                "Expected " + (safe ? "a list or optional list" : "a present list") + ", got " + actual.displayName(),
+                safe ? "Give the receiver a list type such as `[Int]?`." : "Check the receiver for absence or use optional navigation.");
+    }
+
+    static Spec listElementMismatch(ReLangType expected, ReLangType actual) {
+        return new Spec(DiagnosticCodes.TYPE_MISMATCH,
+                "Expected list element of type " + expected.displayName() + ", got " + actual.displayName(),
+                "Use compatible elements or declare a union element type.").types(expected, actual);
+    }
+
+    static Spec untypedList() {
+        return new Spec(DiagnosticCodes.TYPE_MISMATCH,
+                "Cannot infer the element type of an empty list",
+                "Provide the element type, for example `let xs: [Int] = []`.");
+    }
+
     static Spec invalidLoopList(ReLangType type) {
         return new Spec(DiagnosticCodes.TYPE_MISMATCH, "for requires a list, got " + type.displayName(),
                 "Use a list or an integer range after `in`.");

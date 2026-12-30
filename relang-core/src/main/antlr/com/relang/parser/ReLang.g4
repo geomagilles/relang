@@ -82,6 +82,18 @@ package com.relang.parser;
         }
     }
 
+    static final String TRAILING_LIST_COMMA = "A list literal cannot end with a comma.";
+    static final String UNGROUPED_SLICE = "Group this slice bound in parentheses.";
+
+    private void checkBound(ExprContext bound) {
+        if (bound instanceof ExprCoalesceContext || bound instanceof ExprAndContext
+                || bound instanceof ExprOrContext || bound instanceof ExprIsContext || bound instanceof ExprAwaitContext
+                || bound instanceof ExprBinaryContext binary
+                && java.util.Set.of("<", ">", "<=", ">=", "==", "!=").contains(binary.op.getText())) {
+            notifyErrorListeners(bound.start, UNGROUPED_SLICE, null);
+        }
+    }
+
     private boolean binarySign() {
         return !_input.LT(1).getText().startsWith("-") || sameLine(-1, 1);
     }
@@ -184,7 +196,14 @@ expr
 @after {checkTestOperand($ctx);}
     : 'await' expr                                               # ExprAwait
     | receiver=expr op=('.'|'?.') method=ID {checkMember($method);} '{' (item=ID '->')? predicate=expr '}'   # ExprTraversal
-    | '[' (expr (',' expr)* ','?)? ']'                           # ExprList
+    | '[' (expr (',' expr)* (comma=',' {notifyErrorListeners($comma, TRAILING_LIST_COMMA, null);})?)? ']'
+                                                                # ExprList
+    | receiver=expr {sameLine(-1, 1)}? op=('['|'?[')
+        (lower=expr (range=('..'|'..=') upper=expr?)?
+        | range=('..'|'..=') upper=expr) ']'
+        {if ($range != null) {checkBound($lower.ctx); checkBound($upper.ctx);}} # ExprIndex
+    | receiver=expr {sameLine(2, 3)}? op=('.'|'?.') method=ID
+        {checkMember($method);} '(' value=expr ')'               # ExprAppend
     | expr {sameLine(2, 3)}? op=('.'|'?.') ID {checkMember($ID);} '(' ')'                       # ExprHandleMethod
     | expr '!'                                                  # ExprPropagate
     | 'receive' '<' ID '>' '(' ')'                              # ExprReceive
@@ -193,7 +212,8 @@ expr
     | ('-'|'-?') expr                                            # ExprNegate
     | expr op=('as'|'as?') typeRefAtom
         {if ("!".equals(_input.LT(1).getText()) || ".".equals(_input.LT(1).getText())
-                || "?.".equals(_input.LT(1).getText()))
+                || "?.".equals(_input.LT(1).getText())
+                || sameLine(-1, 1) && ("[".equals(_input.LT(1).getText()) || "?[".equals(_input.LT(1).getText())))
             notifyErrorListeners(UNGROUPED_CAST);}              # ExprCast
     | left=expr op=('*'|'/'|'%'|'*?'|'/?'|'%?') right=expr      # ExprBinary
     | left=expr {binarySign()}? op=('+'|'-'|'+?'|'-?') right=expr # ExprBinary

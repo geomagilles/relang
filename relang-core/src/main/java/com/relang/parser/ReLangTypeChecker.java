@@ -61,6 +61,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private final Scope moduleScope = new Scope(null);
     private final Map<ParserRuleContext, ReLangType> types = new IdentityHashMap<>();
     private final Map<ParserRuleContext, Map<SourceRange, ReLangType>> resumeTypes = new IdentityHashMap<>();
+    private final Map<ReLangParser.ExprContext, List<ReLangType>> listOperandTypes = new IdentityHashMap<>();
     private final Map<ParserRuleContext, ReLangType> bindingAlternativesBySource = new IdentityHashMap<>();
     private record Local(String name, ReLangParser.StatementLetContext owner) {}
     private final Map<SourceRange, Local> locals = new LinkedHashMap<>();
@@ -78,6 +79,29 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private final Set<ParserRuleContext> legacyDynamicValues = new HashSet<>();
     private final Set<SourceRange> legacyDynamicBindings = new HashSet<>();
     private final Set<ParserRuleContext> contextualEmptyValues = new HashSet<>();
+    private final Map<ParserRuleContext, List<ParserRuleContext>> listSources = new IdentityHashMap<>();
+    private record ListContext(ParserRuleContext value, ReLangType expected) {}
+    private record Projection(ParserRuleContext source, ProductPath path, boolean loop, ReLangParser.BindingContext binding) {
+        ListContext context(ReLangType expected) {
+            // The context belongs only to the selected leaf. An unknown sibling supplies no evidence.
+            var missing = ReLangType.UnknownType.INSTANCE;
+            for (var step = path; step != null; step = step.parent()) {
+                expected = new ReLangType.ProductType(step.index() == 0
+                        ? List.of(expected, missing) : List.of(missing, expected));
+            }
+            // Assignments can form cycles through loop bindings. Bound the synthesized
+            // context before it is hashed, just as for other inferred types.
+            return new ListContext(source, TypeExpansionLimit.inferred(loop ? new ReLangType.ListType(expected) : expected));
+        }
+    }
+    private final List<ListContext> listContexts = new ArrayList<>();
+    private final List<ListContext> siblingContexts = new ArrayList<>();
+    private final List<ListContext> inferredReturnContexts = new ArrayList<>();
+    private final Map<ReLangParser.ExprAppendContext, List<ListContext>> appendContexts = new LinkedHashMap<>();
+    private final Map<SourceRange, Projection> projectedBindings = new HashMap<>();
+    private final Map<ParserRuleContext, Projection> projectedReads = new IdentityHashMap<>();
+    private final Map<ReLangParser.ExprListContext, TypeErrorSite> pendingLists = new LinkedHashMap<>();
+    private record TypeErrorSite(ParserRuleContext at, TypeDiagnostics.Spec diagnostic) {}
     private final Set<SourceRange> contextualEmptyBindings = new HashSet<>();
     private final Map<ParserRuleContext, EmptyParts> mixedValues = new IdentityHashMap<>();
     private final Map<SourceRange, EmptyParts> mixedBindings = new HashMap<>();
@@ -540,6 +564,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                     || withoutParens(or.left) instanceof ReLangParser.ExprFalseContext) && nonCompleting.contains(or.right);
             case ReLangParser.ExprCoalesceContext fallback -> nonCompleting.contains(fallback.left)
                     || types.get(fallback.left) instanceof ReLangType.NoneType && nonCompleting.contains(fallback.right);
+            // List steps account for skipped selectors and abrupt exits in visitListStep.
+            case ReLangParser.ExprIndexContext ignored -> false;
+            case ReLangParser.ExprAppendContext ignored -> false;
             case ReLangParser.ExprTraversalContext traversal -> nonCompleting.contains(traversal.receiver);
             case ReLangParser.StatementAssignmentContext set -> nonCompleting.contains(set.assignment().expr());
             default -> node.getRuleContexts(ReLangParser.ExprContext.class).stream().anyMatch(nonCompleting::contains);
@@ -607,7 +634,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
         return new CheckedSource(source, tree, types, functionSignatures, constructors,
                 templates, callSignatures, argumentIndices, constantReads, executionFields, propagatesFailure,
-                patternSources, flattenedJoins, resumeTypes, getWarnings());
+                patternSources, flattenedJoins, resumeTypes, listOperandTypes, getWarnings());
     }
 
     /**
@@ -648,6 +675,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         mixedValues.clear();
         mixedBindings.clear();
         inferredBodies.clear();
+        inferredReturnContexts.clear();
         inferredDefaultExits.clear();
         inferringDefaultExits.clear();
         recursiveDefaults.clear();
@@ -677,6 +705,15 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
         // Pass 2: check function bodies
         resumeTypes.clear();
+        listOperandTypes.clear();
+        listContexts.clear();
+        siblingContexts.clear();
+        siblingContexts.addAll(inferredReturnContexts);
+        appendContexts.clear();
+        projectedBindings.clear();
+        projectedReads.clear();
+        listSources.clear();
+        pendingLists.clear();
         nonCompleting.clear();
         bindingAlternativesBySource.clear();
         initialReadTypes.clear();
@@ -698,6 +735,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             visit(cmd.statement());
         }
 
+        checkListContexts();
         inspected.forEach((expr, shape) -> {
             if (shape.aliases().stream().anyMatch(reassigned::contains)) {
                 addError(expr, TypeDiagnostics.unknownFieldOnType(expr.getText(), ReLangType.UnknownType.INSTANCE));
@@ -1067,6 +1105,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     private void clearProvisionalInference() {
         inferredBodies.clear();
+        inferredReturnContexts.clear();
         inferredDefaultExits.clear();
         recursiveDefaults.clear();
         nonCompleting.clear();
@@ -1224,7 +1263,19 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (fallsThrough) resultSites.add(implicitResult);
         if (inferredReturnFromStatements != null) {
             type = fallsThrough ? unifyTypes(inferredReturnFromStatements, type) : inferredReturnFromStatements;
+            if (resultSites.size() > 1 && hasUnknownValue(type)) {
+                var joined = joinResults(null, resultSites.stream().map(types::get).toList(), resultSites, List.of());
+                // Propagation and bare returns have no result expression in resultSites.
+                for (var exit : choices(type)) {
+                    if (exit instanceof ReLangType.FailureType || exit instanceof ReLangType.UnitType) {
+                        joined = unifyTypes(joined, exit);
+                    }
+                }
+                var origins = resultSites.stream().map(this::emptyParts).reduce(EmptyParts.Leaf.EMPTY, EmptyParts::common);
+                type = contextualizeRows(joined, origins);
+            }
         }
+        if (resultSites.size() == 1) type = inferEmptyList(resultSites.getFirst(), type);
 
         currentScope = savedScope;
         currentFunctionReturnType = savedReturn;
@@ -1359,6 +1410,18 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     }
 
     private boolean fitsCheckedSlot(ParserRuleContext value, ReLangType actual, ReLangType target) {
+        if (!hasUnknownValue(target)) listContexts.add(new ListContext(value, target));
+        return fitsValue(value, actual, target);
+    }
+
+    private boolean fitsInferredSlot(ParserRuleContext value, ReLangType actual, ReLangType target) {
+        // Even a partially known inferred result can supply a list in one product
+        // position or union arm. It cannot authorize its own mixed elements.
+        siblingContexts.add(new ListContext(value, target));
+        return fitsValue(value, actual, target);
+    }
+
+    private boolean fitsValue(ParserRuleContext value, ReLangType actual, ReLangType target) {
         return invalid.contains(value) || nonCompleting.contains(value) || fitsSlot(actual, target)
                 && (!hasUnknownValue(actual) || hasUnknownValue(target) || legacyDynamicValues.contains(value)
                 || contextualEmptyValues.contains(value));
@@ -1454,7 +1517,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     private void checkReturnType(ReLangType actual, ReLangType expected, org.antlr.v4.runtime.ParserRuleContext ctx) {
         if (expected == null) return; // should not happen after inference, but guard
-        if (!fitsCheckedSlot(ctx, actual, expected)) {
+        if (currentReturnInferred && contextualEmptyValues.contains(ctx)) {
+            siblingContexts.add(new ListContext(ctx, contextualizeRows(actual, emptyParts(ctx))));
+        }
+        var compatible = currentReturnInferred ? fitsInferredSlot(ctx, actual, expected) : fitsCheckedSlot(ctx, actual, expected);
+        if (!compatible) {
             addMismatch(ctx, expected, TypeDiagnostics::returnTypeMismatch, List.of());
         }
     }
@@ -1818,6 +1885,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var left = visit(ctx.left);
         if (nonCompleting.contains(ctx.left) || !admitsAbsence(left)) {
             visitUnreachable(ctx.right);
+            if (left instanceof ReLangType.ListType && !hasUnknownValue(left)) {
+                siblingContexts.add(new ListContext(ctx.right, left));
+            }
             return left;
         }
         if (left instanceof ReLangType.NoneType) return visit(ctx.right);
@@ -1828,7 +1898,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             refineSubject(ctx.left, ReLangType.NoneType.INSTANCE, false);
             return presentType(left);
         }
-        return unifyTypes(presentType(left), right);
+        return joinResults(ctx, List.of(presentType(left), right), List.of(ctx.left, ctx.right), List.of());
     }
 
     private static boolean isNumericValue(ReLangType type) {
@@ -1900,6 +1970,108 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return ReLangType.BoolType.INSTANCE;
     }
 
+    // A concrete destination can supply context after the literal was visited, including
+    // through an alias, a function result or a nested list. Follow only value-producing edges.
+    private void checkListContexts() {
+        if (pendingLists.isEmpty() || !errors.isEmpty()) return;
+        applyListContexts(listContexts, false);
+        if (!pendingLists.isEmpty()) applyListContexts(siblingContexts, true);
+        // An inferred append parameter is evidence only once the receiver's
+        // own mixed literals have been justified independently.
+        while (!appendContexts.isEmpty() && !pendingLists.isEmpty()) {
+            var ready = new ArrayList<ListContext>();
+            appendContexts.entrySet().removeIf(entry -> {
+                if (dependsOnMixedList(entry.getKey().receiver)) return false;
+                ready.addAll(entry.getValue());
+                return true;
+            });
+            if (ready.isEmpty()) break;
+            applyListContexts(ready, false);
+        }
+        pendingLists.values().forEach(site -> addError(site.at(), site.diagnostic()));
+    }
+
+    private boolean dependsOnMixedList(ParseTree receiver) {
+        var pending = new ArrayList<ParseTree>();
+        pending.add(receiver);
+        var visited = new HashSet<ParseTree>();
+        while (!pending.isEmpty()) {
+            var value = pending.removeLast();
+            if (!(value instanceof ParserRuleContext node) || !visited.add(node)) continue;
+            if (node instanceof ReLangParser.ExprListContext list && !list.expr().isEmpty()
+                    && pendingLists.containsKey(list)) return true;
+            var projection = projectedReads.get(node);
+            if (projection != null) pending.add(projection.source());
+            pending.addAll(listSources.getOrDefault(node, List.of()));
+            if (node instanceof ReLangParser.ExprCallContext call && callSignatures.containsKey(call)) {
+                pending.add(functionDeclarations.get(callSignatures.get(call).name()));
+            }
+            for (int i = 0; i < node.getChildCount(); i++) pending.add(node.getChild(i));
+        }
+        return false;
+    }
+
+    private void applyListContexts(List<ListContext> contexts, boolean emptyOnly) {
+        var pending = new ArrayList<>(contexts);
+        var visited = new HashSet<ListContext>();
+        while (!pending.isEmpty()) {
+            var context = pending.removeLast();
+            var value = context.value();
+            var expected = context.expected();
+            if (expected instanceof ReLangType.UnknownType || !visited.add(context)) continue;
+            var projection = projectedReads.get(value);
+            if (projection != null) pending.add(projection.context(expected));
+            for (var source : listSources.getOrDefault(value, List.of())) pending.add(new ListContext(source, expected));
+            switch (value) {
+                case ReLangParser.ExprListContext list -> {
+                    for (var type : choices(expected)) {
+                        if (!(type instanceof ReLangType.ListType target)) continue;
+                        // A destination can reach earlier assignments via aliases. It
+                        // must actually admit the mixed literal, not just be concrete.
+                        if (!hasUnknownValue(target) && (list.expr().isEmpty()
+                                || !emptyOnly && pendingLists.containsKey(list) && fitsSlot(types.get(list), target))) {
+                            pendingLists.remove(list);
+                        }
+                        for (var item : list.expr()) pending.add(new ListContext(item, target.element()));
+                    }
+                }
+                case ReLangParser.ExprProductContext pair -> {
+                    for (var type : choices(expected)) {
+                        if (!(type instanceof ReLangType.ProductType target)) continue;
+                        pending.add(new ListContext(pair.left, target.components().getFirst()));
+                        pending.add(new ListContext(pair.right, target.components().getLast()));
+                    }
+                }
+                case ReLangParser.ExprCoalesceContext fallback -> {
+                    pending.add(new ListContext(fallback.left, expected));
+                    pending.add(new ListContext(fallback.right, expected));
+                }
+                case ReLangParser.BlockContext block when !block.statement().isEmpty() ->
+                    pending.add(new ListContext(block.statement().getLast(), expected));
+                case ReLangParser.FunctionExprContext function -> pending.add(new ListContext(function.expr(), expected));
+                case ReLangParser.FunctionBlockContext function -> pending.add(new ListContext(function.block(), expected));
+                case ReLangParser.ExprCallContext call when callSignatures.containsKey(call) -> {
+                    var function = functionDeclarations.get(callSignatures.get(call).name());
+                    if (function != null) pending.add(new ListContext(function, expected));
+                }
+                default -> {
+                    for (var branch : value.getRuleContexts(ReLangParser.BlockContext.class)) {
+                        pending.add(new ListContext(branch, expected));
+                    }
+                    for (var arm : value.getRuleContexts(ReLangParser.MatchArmContext.class)) {
+                        pending.add(new ListContext(matchValue(arm.matchBody()), expected));
+                    }
+                    if (value instanceof ReLangParser.ExprParenContext group) pending.add(new ListContext(group.expr(), expected));
+                    if (value instanceof ReLangParser.StatementExprContext stmt) pending.add(new ListContext(stmt.expr(), expected));
+                }
+            }
+        }
+    }
+
+    private void listSource(ParserRuleContext use, ParserRuleContext source) {
+        listSources.computeIfAbsent(use, ignored -> new ArrayList<>()).add(source);
+    }
+
     @Override
     public ReLangType visitExprList(ReLangParser.ExprListContext ctx) {
         ReLangType element = null;
@@ -1914,21 +2086,29 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 continue;
             }
             if (element == null) element = type;
-            else if (hasUnknownValue(element) || hasUnknownValue(type) || element.containsAbsence() || type.containsAbsence()
+            else if (awaitableShape(element) != null && awaitableShape(type) != null) {
+                element = awaitableShape(ReLangType.union(List.of(element, type)));
+            } else if (hasUnknownValue(element) || hasUnknownValue(type) || element.containsAbsence() || type.containsAbsence()
                     || isNumericValue(element) && isNumericValue(type)) {
                 element = unifyTypes(element, type);
             } else if (!fitsSlot(type, element)) {
                 if (familyShape(element).equals(familyShape(type))) {
                     element = unifyTypes(element, type);
                 } else {
-                    addError(item, TypeDiagnostics.declaredAssignmentMismatch(element, type));
+                    pendingLists.putIfAbsent(ctx, new TypeErrorSite(item, TypeDiagnostics.listElementMismatch(element, type)));
+                    element = unifyTypes(element, type);
                 }
             }
         }
         // An empty literal and a list that exits on its first item both lack an element type.
         if (element == null) {
+            if (ctx.expr().isEmpty()) pendingLists.put(ctx, new TypeErrorSite(ctx, TypeDiagnostics.untypedList()));
             contextualEmptyValues.add(ctx);
             element = ReLangType.UnknownType.INSTANCE;
+        } else if (hasUnknownValue(element) && ctx.expr().size() > 1 && !nonCompleting.contains(ctx)
+                && ctx.expr().stream().anyMatch(item -> contextualEmptyValues.contains(item) || mixedValues.containsKey(item))) {
+            var items = ctx.expr();
+            element = joinResults(ctx, items.stream().map(types::get).toList(), items, List.of());
         }
         return new ReLangType.ListType(element);
     }
@@ -1954,7 +2134,22 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (origins == EmptyParts.Leaf.DYNAMIC || column.stream().noneMatch(ReLangTypeChecker::hasUnknownValue)) {
             return column;
         }
-        if (column.stream().allMatch(ReLangType.ProductType.class::isInstance)) {
+        // An unrelated outcome (for example a propagated Failure) supplies no
+        // evidence for a product or list, and does not hide other matching rows.
+        var pairsOnly = column.stream().filter(ReLangType.ProductType.class::isInstance).toList();
+        var listsOnly = column.stream().filter(ReLangType.ListType.class::isInstance).toList();
+        if (pairsOnly.size() != column.size() && listsOnly.size() != column.size()) {
+            var pairs = fillListPositions(pairsOnly, origins).iterator();
+            var lists = fillListPositions(listsOnly, origins).iterator();
+            var rows = new ArrayList<ReLangType>(column.size());
+            for (var type : column) {
+                if (type instanceof ReLangType.ProductType) rows.add(pairs.next());
+                else if (type instanceof ReLangType.ListType) rows.add(lists.next());
+                else rows.add(type);
+            }
+            return rows;
+        }
+        if (pairsOnly.size() == column.size()) {
             var pairs = column.stream().map(ReLangType.ProductType.class::cast).toList();
             var left = fillListPositions(pairs.stream().map(p -> p.components().getFirst()).toList(),
                     origins.component(0));
@@ -1967,7 +2162,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             return rows;
         }
         var empty = new ReLangType.ListType(ReLangType.UnknownType.INSTANCE);
-        if (!column.contains(empty)) return column;
+        if (!column.contains(empty)) {
+            var elements = listsOnly.stream().map(ReLangType.ListType.class::cast).map(ReLangType.ListType::element).toList();
+            return fillListPositions(elements, origins).stream().<ReLangType>map(ReLangType.ListType::new).toList();
+        }
         var candidates = column.stream().filter(t -> !t.equals(empty)).distinct().toList();
         if (candidates.size() != 1 || !(candidates.getFirst() instanceof ReLangType.ListType list)
                 || hasUnknownValue(list)) return column;
@@ -1992,6 +2190,94 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
             default -> type;
         };
+    }
+
+    @Override
+    public ReLangType visitExprIndex(ReLangParser.ExprIndexContext ctx) {
+        var safe = ctx.op.getText().equals("?[");
+        var operands = ctx.expr();
+        var selectors = operands.subList(1, operands.size());
+        var input = visitListStep(ctx, ctx.receiver, safe, selectors);
+        var expected = safe ? optional(INT) : INT;
+        for (var selector : selectors) {
+            listOperandTypes.put(selector, List.of(expected));
+            var actual = types.get(selector);
+            if (!fitsCheckedSlot(selector, actual, expected)) {
+                addError(selector, TypeDiagnostics.invalidSelector(expected, actual));
+            }
+        }
+        if (input == null) return ReLangType.UnknownType.INSTANCE;
+        var result = ctx.range == null ? ReLangType.union(choices(input).stream()
+                .map(type -> ((ReLangType.ListType) type).element()).toList()) : input;
+        return safe ? optional(result) : result;
+    }
+
+    @Override
+    public ReLangType visitExprAppend(ReLangParser.ExprAppendContext ctx) {
+        var safe = ctx.op.getText().equals("?.");
+        var input = visitListStep(ctx, ctx.receiver, safe, List.of(ctx.value));
+        if (input == null) return ReLangType.UnknownType.INSTANCE;
+        var elements = choices(input).stream().map(type -> ((ReLangType.ListType) type).element()).toList();
+        listOperandTypes.put(ctx.value, elements);
+        for (var element : elements) {
+            if (!hasUnknownValue(element)) {
+                appendContexts.computeIfAbsent(ctx, ignored -> new ArrayList<>()).add(new ListContext(ctx.value, element));
+            }
+            if (!fitsInferredSlot(ctx.value, types.get(ctx.value), element)) {
+                addMismatch(ctx.value, element, TypeDiagnostics::componentMismatch, List.of());
+                break;
+            }
+        }
+        return safe ? optional(input) : input;
+    }
+
+    /** A present receiver evaluates every supplied operand in order, even after an absent lower bound. */
+    private ReLangType visitListStep(ReLangParser.ExprContext owner, ReLangParser.ExprContext receiver,
+                                     boolean safe, List<ReLangParser.ExprContext> operands) {
+        var actual = inferEmptyList(receiver, visit(receiver));
+        var present = presentType(actual instanceof ReLangType.NoneType ? bindingType(receiver, actual) : actual);
+        // A selector projects a row. Resolve only its empty positions here, leaving
+        // the original expression available for a separately declared destination.
+        var input = contextualizeRows(safe ? present : actual, emptyParts(receiver));
+        var exits = nonCompleting.contains(receiver);
+        var skipped = exits || safe && actual instanceof ReLangType.NoneType;
+        var conditional = !skipped && safe && admitsAbsence(actual);
+        if (!exits && !invalid.contains(receiver)) {
+            if (owner instanceof ReLangParser.ExprAppendContext call && (!call.method.getText().equals("append")
+                    || !choices(present).stream().allMatch(ReLangType.ListType.class::isInstance))) {
+                var name = call.method.getText();
+                var handleMethod = present instanceof ReLangType.AwaitableType && Set.of("isResolved", "isSucceeded",
+                        "isFailed", "resolvedAt", "data", "failure", "awaitables").contains(name);
+                addNameError(call, call.method, handleMethod ? TypeDiagnostics.arityAtMost(name, 0, 1, name + "()")
+                        : TypeDiagnostics.unknownFieldOnType(name, input));
+            } else if (!choices(input).stream().allMatch(ReLangType.ListType.class::isInstance)) {
+                addError(receiver, TypeDiagnostics.invalidListReceiver(actual, safe));
+            } else if (hasUnknownValue(input) && contextualEmptyValues.contains(receiver)) {
+                addError(receiver, TypeDiagnostics.untypedList());
+            }
+        }
+
+        var outer = currentScope;
+        if (conditional) {
+            currentScope = new Scope(outer);
+            currentScope.branchWrites = new HashSet<>();
+            refineSubject(receiver, ReLangType.NoneType.INSTANCE, false);
+        }
+        var terminated = false;
+        for (var operand : operands) {
+            if (skipped || terminated) visitUnreachable(operand);
+            else {
+                visit(operand);
+                terminated = nonCompleting.contains(operand);
+            }
+        }
+        if (conditional) {
+            var changes = currentScope.branchWrites;
+            currentScope = outer;
+            if (terminated) refineSubject(receiver, ReLangType.NoneType.INSTANCE, true);
+            else changes.forEach(outer::invalidate);
+        } else if (exits || terminated) nonCompleting.add(owner);
+        return exits || invalid.contains(receiver) || invalid.contains(owner) ? null : input;
     }
 
     private ReLangType navigationReceiver(Token operator, ReLangParser.ExprContext receiver) {
@@ -2031,6 +2317,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var name = ctx.item == null ? "it" : ctx.item.getText();
         var declaration = sourceRangeFromToken(ctx.item == null ? ctx.method : ctx.item, name);
         currentScope.defineParameter(name, list.element(), declaration);
+        if (hasUnknownValue(list.element())) projectedBindings.put(declaration, new Projection(ctx.receiver, null, true, null));
         if (invalid.contains(ctx.receiver)) unresolvedBindings.add(declaration);
         var unverifiedElement = hasUnknownValue(list.element());
         var contextual = unverifiedElement && contextualEmptyValues.contains(ctx.receiver);
@@ -2187,6 +2474,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             return ReLangType.UnknownType.INSTANCE;
         }
         var declaration = currentScope.lookupDeclaration(name);
+        var local = locals.get(declaration);
+        var projection = projectedBindings.get(declaration);
+        if (projection != null && projection.binding() != null) listSource(ctx, projection.binding());
+        else if (projection != null) projectedReads.put(ctx, projection);
+        else if (local != null) listSource(ctx, local.owner().expr());
         if (unresolvedBindings.contains(declaration)) markInvalid(ctx);
         if (legacyDynamicBindings.contains(declaration)) legacyDynamicValues.add(ctx);
         if (contextualEmptyBindings.contains(declaration)) contextualEmptyValues.add(ctx);
@@ -2694,6 +2986,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
             types.put(item, component);
             scope.define(name, component, range);
+            var projection = new Projection(source, position, loop, item);
+            projectedBindings.put(range, projection);
+            projectedReads.put(item, projection);
+            if (!hasUnknownValue(component)) siblingContexts.add(projection.context(component));
             if (hasUnknownValue(initial) || hasUnknownValue(component)) {
                 if (origins == EmptyParts.Leaf.EMPTY) contextualEmptyBindings.add(range);
                 else if (legacyDynamicValues.contains(source)) {
@@ -2742,6 +3038,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             currentScope.define(varName, declaredType, sourceRangeFromToken(ctx.ID().getSymbol(), varName));
         } else {
             var range = sourceRangeFromToken(ctx.ID().getSymbol(), varName);
+            rhsType = inferEmptyList(ctx.expr(), rhsType);
             var bindingType = firstBindingWrites.containsKey(range) && !nonCompleting.contains(ctx.expr())
                     ? writableSlot(range, rhsType, inferredBindingType(ctx.expr(), rhsType, false), emptyParts(ctx.expr()))
                     : rhsType;
@@ -2778,9 +3075,17 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
             currentScope.invalidate(declarationRange);
             reassigned.add(declarationRange);
-            var compatible = fitsCheckedSlot(assign.expr(), rhsType, existingType);
             var binding = locals.get(declarationRange);
             var local = binding == null ? null : binding.owner();
+            var compatible = local != null && local.typeRef() != null
+                    ? fitsCheckedSlot(assign.expr(), rhsType, existingType)
+                    : fitsInferredSlot(assign.expr(), rhsType, existingType);
+            if (binding != null && hasUnknownValue(existingType)) {
+                var projection = projectedBindings.get(declarationRange);
+                var origin = projection == null ? binding.owner().expr() : projection.binding();
+                listSource(origin, assign.expr());
+                siblingContexts.add(new ListContext(origin, rhsType));
+            }
             if (currentScope.isParameter(varName)) {
                 addError(ctx, TypeDiagnostics.immutableParameterReassignment(varName),
                         declarationNote("Parameter declared here", declarationRange), varName, List.of());
@@ -2882,6 +3187,12 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (node instanceof ReLangParser.BlockContext block) return containsBreakInSequence(block.statement());
         if (node instanceof ReLangParser.ExprCallContext call) return containsBreakInSequence(argumentExpressions(call));
         if (node instanceof ReLangParser.ExprIntParseContext parse) return containsBreakInSequence(argumentExpressions(parse));
+        if (node instanceof ReLangParser.ExprIndexContext index && types.get(index.receiver) instanceof ReLangType.NoneType) {
+            return containsBreak(index.receiver);
+        }
+        if (node instanceof ReLangParser.ExprAppendContext append && types.get(append.receiver) instanceof ReLangType.NoneType) {
+            return containsBreak(append.receiver);
+        }
         if (node instanceof ReLangParser.ExprCoalesceContext coalesce) {
             return containsBreak(coalesce.left) || !nonCompleting.contains(coalesce.left)
                     && admitsAbsence(types.get(coalesce.left)) && containsBreak(coalesce.right);
@@ -2993,6 +3304,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         ReLangType element = ReLangType.UnknownType.INSTANCE;
         if (input instanceof ReLangType.ListType list) {
             element = list.element();
+            if (variable != null && hasUnknownValue(element)) projectedBindings.put(declaration, new Projection(ctx.expr(), null, true, null));
             if (variable != null && hasUnknownValue(element) && legacyDynamicValues.contains(ctx.expr())) {
                 legacyDynamicBindings.add(declaration);
                 if (mixedValues.containsKey(ctx.expr())) mixedBindings.put(declaration, mixedValues.get(ctx.expr()));
@@ -3002,6 +3314,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 // A destructured loop instead resolves each list at its own projection.
                 if (variable != null && !hasUnknownValue(contextualizeRows(element, emptyParts(ctx.expr())))) {
                     contextualEmptyBindings.add(declaration);
+                    siblingContexts.add(new ListContext(ctx.expr(), new ReLangType.ListType(contextualizeRows(element, emptyParts(ctx.expr())))));
                 } else if (variable != null || productShape(element) == null) {
                     addError(ctx.expr(), TypeDiagnostics.untypedLoopList());
                 }
@@ -3044,6 +3357,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     public ReLangType visitStatementReturn(ReLangParser.StatementReturnContext ctx) {
         if (checkingFieldDefault) addError(ctx, TypeDiagnostics.fieldDefaultExit("return"));
         var exprType = ctx.expr() == null ? ReLangType.UnitType.INSTANCE : visit(ctx.expr());
+        if (ctx.expr() != null && currentReturnInferred) {
+            for (var parent = ctx.getParent(); parent != null; parent = parent.getParent()) {
+                if (parent instanceof ReLangParser.FunctionContext function) {
+                    listSource(function, ctx.expr());
+                    break;
+                }
+            }
+        }
         if (ctx.expr() == null) types.put(ctx, exprType);
         if (!nonCompleting.contains(ctx.expr())) {
             if (currentFunctionReturnType != null) {
@@ -3185,7 +3506,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             return ReLangType.UnitType.INSTANCE;
         }
         if (results.size() == 1) currentScope.refinements.putAll(survivingFacts);
-        var type = joinResults(owner, results, unreachableHints);
+        var type = joinResults(owner, results, resultBranches, unreachableHints);
         rememberInferredBindingType(owner, type, bindingAlternatives);
         inheritLegacyDynamic(owner, type, resultBranches);
         return type;
@@ -3709,7 +4030,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 addNameError(owner, owner.start, TypeDiagnostics.incompleteMatch(missing));
             }
         }
-        var type = joinResults(owner, results, unreachableHints);
+        var type = joinResults(owner, results, resultBodies, unreachableHints);
         rememberInferredBindingType(owner, type, bindingAlternatives);
         inheritLegacyDynamic(owner, type, resultBodies);
         return type;
@@ -3731,6 +4052,14 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             return inferred;
         }
         return inferred == null ? alternative : unifyTypes(inferred, alternative);
+    }
+
+    // A skipped branch is a last-resort hint for inference, never a constraint on an explicit destination.
+    private ReLangType inferEmptyList(ParserRuleContext source, ReLangType actual) {
+        if (actual instanceof ReLangType.ListType && contextualEmptyValues.contains(source)) {
+            return inferredBindingType(source, actual, false);
+        }
+        return actual;
     }
 
     private ReLangType inferredBindingType(ParserRuleContext source, ReLangType actual, boolean beforeProjection) {
@@ -3757,19 +4086,62 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
             default -> {
                 var alternatives = bindingAlternativesBySource.get(source);
+                if (alternatives instanceof ReLangType.ListType && actual instanceof ReLangType.ListType
+                        && contextualEmptyValues.contains(source)) {
+                    yield fillEmptyLists(actual, alternatives);
+                }
                 yield alternatives == null ? actual : addBindingAlternative(actual, alternatives, beforeProjection);
             }
         };
     }
 
     private ReLangType joinResults(ParserRuleContext owner, List<ReLangType> results,
-                                   List<ReLangType> unreachableHints) {
+                                   List<? extends ParserRuleContext> sites, List<ReLangType> unreachableHints) {
         if (results.isEmpty()) {
             nonCompleting.add(owner);
             // Keep operand typing metadata for the compiler without treating dead branches as results.
             return unreachableHints.stream().reduce(this::unifyTypes).orElse(ReLangType.UnitType.INSTANCE);
         }
+        if (results.stream().anyMatch(ReLangTypeChecker::hasUnknownValue)
+                || unreachableHints.stream().anyMatch(ReLangTypeChecker::hasUnknownValue)) {
+            var alternatives = TypeExpansionLimit.inferred(ReLangType.union(results));
+            // Siblings can type an empty literal, but cannot authorize a heterogeneous list.
+            if (owner != null) {
+                var context = unreachableHints.isEmpty() ? alternatives
+                        : TypeExpansionLimit.inferred(ReLangType.union(List.of(alternatives, ReLangType.union(unreachableHints))));
+                if (owner instanceof ReLangParser.ExprListContext) context = new ReLangType.ListType(context);
+                siblingContexts.add(new ListContext(owner, context));
+            } else {
+                // Capture the individual return alternatives before unifying list
+                // elements. A dynamic sibling can hide a concrete one in the signature.
+                for (var site : sites) inferredReturnContexts.add(new ListContext(site, alternatives));
+            }
+            results = new ArrayList<>(results);
+            for (int i = 0; i < results.size(); i++) {
+                if (contextualEmptyValues.contains(sites.get(i))) {
+                    results.set(i, fillEmptyLists(results.get(i), alternatives));
+                }
+            }
+        }
         return results.stream().reduce(this::unifyTypes).orElseThrow();
+    }
+
+    // Only descend along the same list path. Product rows keep their correlation
+    // until a projection or an inferred return can supply a destination.
+    private ReLangType fillEmptyLists(ReLangType value, ReLangType alternatives) {
+        if (!hasUnknownValue(value)) return value;
+        if (value instanceof ReLangType.UnionType || value instanceof ReLangType.OptionalType) {
+            return TypeExpansionLimit.inferred(ReLangType.union(choices(value).stream()
+                    .map(t -> fillEmptyLists(t, alternatives)).toList()));
+        }
+        if (!(value instanceof ReLangType.ListType list)) return value;
+        var elements = choices(alternatives).stream().filter(ReLangType.ListType.class::isInstance)
+                .map(ReLangType.ListType.class::cast).map(ReLangType.ListType::element).toList();
+        if (elements.isEmpty()) return value;
+        var element = list.element() instanceof ReLangType.UnknownType
+                ? elements.stream().filter(t -> !hasUnknownValue(t)).reduce(this::unifyTypes).orElse(list.element())
+                : fillEmptyLists(list.element(), ReLangType.union(elements));
+        return TypeExpansionLimit.inferred(new ReLangType.ListType(element));
     }
 
     private static ParserRuleContext matchValue(ReLangParser.MatchBodyContext body) {

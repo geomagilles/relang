@@ -158,7 +158,7 @@ class TypeAlgebraTest {
             assertEquals("xs", rejects("RL2001", code).sourceSnippet());
             check(code.replace(loop, "let typed: [Int] = xs;"));
         }
-        check("let (xs & n) = ([" + reply + "] & []); for item in xs { let typed: Int = item }");
+        check("let (xs & n) = ([" + reply + "] & []); let other: [Int] = n; for item in xs { let typed: Int = item }");
         check("var p = " + pair + "; p = ([" + reply + "] & 2); let (xs & n) = p; "
                 + "for item in xs { let typed: Int = item }");
     }
@@ -169,7 +169,7 @@ class TypeAlgebraTest {
             for (var rows : List.of("([] & [1] & 1)", "([] & [1] & 1), ([] & [2] & true)",
                     "([] & [2] & true), ([] & [1] & 1)", "([] & [await request(\"echo\", 1, 1, 1h)] & true)")) {
                 var code = "var ps = [" + initial + "]; ps = [" + rows + "]; for (xs & ys & n) in ps { ";
-                check(code + "for item in ys { item } }");
+                check(code + "let xType: [Int] = xs; let yType: [Int] = ys; for item in ys { item } }");
                 assertEquals("xs", rejects("RL2001", code + "for item in xs { item } }").sourceSnippet());
             }
         }
@@ -267,7 +267,7 @@ class TypeAlgebraTest {
                 "match { true -> (1 & [1]), _ -> (\"s\" & []) }",
                 "if true { (1 & [1]) } else { (\"s\" & await request(\"echo\", 1, 1, 1h)) }")) {
             var init = "var (x & y) = " + pair + "; ";
-            check(init + "let n = x + 1; x = \"s\"; x");
+            check(init + "let checked: [Int] = y; let n = x + 1; x = \"s\"; x");
             rejects("RL2001", init + "x = false");
         }
         var rows = "if true { (1 & [1]) } else { (\"s\" & []) }";
@@ -302,12 +302,12 @@ class TypeAlgebraTest {
                 "([] & [await request(\"echo\", 1, 1, 1h)]), ([2] & [])",
                 "([2] & []), ([] & [await request(\"echo\", 1, 1, 1h)])")) {
             var code = "var ps = [([] & [])]; ps = [" + rows + "]; for (xs & ys) in ps { ";
-            check(code + "for item in ys { item } }");
-            check(code + "for item in xs { item } }");
+            check(code + "let xType: [Int] = xs; let yType: [Int] = ys; for item in ys { item } }");
+            check(code + "let xType: [Int] = xs; let yType: [Int] = ys; for item in xs { item } }");
         }
         for (var rows : List.of("([] & [1]), ([] & [])", "([] & []), ([] & [2])")) {
             var code = "var ps = [([] & [])]; ps = [" + rows + "]; for (xs & ys) in ps { ";
-            check(code + "for item in ys { item } }");
+            check(code + "let xType: [Int] = xs; let yType: [Int] = ys; for item in ys { item } }");
             assertEquals("xs", rejects("RL2001", code + "for item in xs { item } }").sourceSnippet());
         }
     }
@@ -316,17 +316,17 @@ class TypeAlgebraTest {
     void reassignmentPreservesEachUnfilledListInAnInitiallyEmptyProduct() {
         for (var item : List.of("await request(\"echo\", 1, 1, 1h)", "1")) {
             var rows = "var ps = [([] & [])]; ps = [([] & [" + item + "])]; for (xs & ys) in ps { ";
-            check(rows + "for item in ys { let typed: Int = item } }");
+            check(rows + "let xType: [Int] = xs; let yType: [Int] = ys; for item in ys { let typed: Int = item } }");
             assertEquals("xs", rejects("RL2001", rows + "for item in xs { item } }").sourceSnippet());
             var prefix = "var p = ([] & []); p = ([] & [" + item + "]); ";
             var bind = "let (xs & ys) = p; ";
             for (var extra : List.of("", "p = ([] & []); ")) {
                 var code = prefix + extra + bind;
                 assertEquals("xs", rejects("RL2001", code + "for item in xs { item }").sourceSnippet());
-                check(code + "for item in ys { let typed: Int = item }");
+                check(code + "let xType: [Int] = xs; let yType: [Int] = ys; for item in ys { let typed: Int = item }");
             }
             check(prefix + "p = ([" + item + "] & []); " + bind
-                    + "for item in xs { item }; for item in ys { item }");
+                    + "let xType: [Int] = xs; let yType: [Int] = ys; for item in xs { item }; for item in ys { item }");
         }
     }
 

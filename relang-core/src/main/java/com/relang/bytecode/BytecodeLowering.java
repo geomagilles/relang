@@ -460,6 +460,13 @@ final class BytecodeLowering {
                 body.add(new Construct(result, new RecordShape("<list>", List.of()), List.copyOf(values)));
                 values.clear();
             }
+            case ExprIndexContext i -> navigate(i.op.getText(), i.receiver, result, value -> index(i, value, result));
+            case ExprAppendContext a -> navigate(a.op.getText(), a.receiver, result, value -> {
+                var input = saveList(value, a.receiver);
+                var item = listOperand(a.value);
+                operands.removeLast();
+                body.add(new Binary(result, new BinaryOperator(BinaryKind.APPEND, operatorLocation(a.method)), input, item));
+            });
             case ExprCoalesceContext c -> optional(c.left, c.right, result, value -> body.add(new Copy(result, value)));
             case ExprTraversalContext t -> navigate(t.op.getText(), t.receiver, result, value -> traverse(t, value, result));
             case ExprReceiveContext ignored -> {
@@ -494,7 +501,7 @@ final class BytecodeLowering {
     }
 
     private void navigate(String op, ExprContext receiver, Slot result, Consumer<Slot> access) {
-        if (op.equals("?.")) optional(receiver, null, result, access);
+        if (op.equals("?.") || op.equals("?[")) optional(receiver, null, result, access);
         else access.accept(expression(receiver));
     }
 
@@ -506,11 +513,57 @@ final class BytecodeLowering {
         body.add(new Binary(absent, "matches", value, constant(ReLangNone.SINGLETON, new ReLangType.NoneType())));
         body.add(new BranchUnless(absent, access, span(receiver)));
         // A suspension in the fallback resumes inside this branch without reading the receiver again.
-        body.add(new Copy(result, fallback == null ? value : expression(fallback)));
+        if (fallback == null) body.add(new Constant(result, ReLangNone.SINGLETON));
+        else body.add(new Copy(result, expression(fallback)));
         body.add(new Jump(end));
         body.add(access);
         present.accept(value);
         body.add(end);
+    }
+
+    private Slot saveList(Slot value, ExprContext receiver) {
+        // The absence branch has already exited. Save the original list even if a
+        // selector changes its binding, and reject a missing list on restoration.
+        var types = new LinkedHashSet<ReLangType>();
+        ReLangType.collectAlternatives(checked.typeOf(receiver), types);
+        types.removeIf(ReLangType.NoneType.class::isInstance);
+        var present = types.isEmpty() ? value.type() : ReLangType.union(List.copyOf(types));
+        return retain(value, present);
+    }
+
+    private Slot listOperand(ExprContext expr) {
+        var value = expression(expr);
+        if (!hasUnknownValue(value.type())) return value;
+        var checkedValue = value;
+        for (var expected : checked.listOperandTypes().getOrDefault(expr, List.of())) {
+            checkedValue = checkValue(expected, value, expr);
+        }
+        return checkedValue;
+    }
+
+    private void index(ExprIndexContext access, Slot value, Slot result) {
+        var input = saveList(value, access.receiver);
+        boolean safe = access.op.getText().equals("?[");
+        Slot selector;
+        BinaryKind kind;
+        if (access.range == null) {
+            selector = listOperand(access.lower);
+            kind = safe ? BinaryKind.SAFE_INDEX : BinaryKind.INDEX;
+        } else {
+            // Save a supplied lower bound across the upper expression, including none.
+            // Omission has no expression to save, so materialize its default afterwards.
+            var low = access.lower == null ? null : retain(listOperand(access.lower), access.lower);
+            var high = access.upper == null ? constant(ReLangUnit.SINGLETON, UNIT) : listOperand(access.upper);
+            if (low == null) low = constant(0L, IntType.INSTANCE);
+            else operands.removeLast();
+            selector = temporary(ReLangType.product(List.of(low.type(), high.type())));
+            body.add(new Binary(selector, "&", low, high));
+            boolean inclusive = access.upper != null && access.range.getText().equals("..=");
+            if (inclusive) kind = safe ? BinaryKind.SAFE_SLICE_INCLUSIVE : BinaryKind.SLICE_INCLUSIVE;
+            else kind = safe ? BinaryKind.SAFE_SLICE : BinaryKind.SLICE;
+        }
+        operands.removeLast();
+        body.add(new Binary(result, new BinaryOperator(kind, operatorLocation(access.op)), input, selector));
     }
 
     private void traverse(ExprTraversalContext traversal, Slot receiver, Slot result) {
