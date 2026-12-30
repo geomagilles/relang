@@ -91,3 +91,11 @@ reports the misplaced value directly. The listener workaround was removed.
 All 45 FallibleSyntaxTest cases, the five JVM diagnostic fixtures, the
 core, LSP and docs suites and independent rechecks passed. Controls cover
 conditions, adjacent match arms and newline-separated statements.
+
+## 2026-12-30 — Multiline diagnostics on 50f2aaa
+
+Reproduced generic errors for a missing delimiter on the next line in
+a list, a grouped operand and a call. Returning control to the enclosing
+rule restored the expected comma or closing delimiter in all three cases.
+All 48 parser tests and the five existing diagnostic fixtures passed,
+as did core, LSP, docs and the affected independent reviews.

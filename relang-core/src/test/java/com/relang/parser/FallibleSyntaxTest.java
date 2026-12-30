@@ -83,6 +83,15 @@ class FallibleSyntaxTest {
                 .command().size());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"[a() catch return\n b() catch return]", "(a catch return\n b)", "f(a catch return\n b)"})
+    void missingDelimiterAfterPropagationBelongsToTheEnclosingRule(String code) {
+        var error = assertThrows(ReLangSyntaxException.class, () -> expression(code)).getErrors().getFirst();
+        assertEquals("RL1001", error.code());
+        assertEquals("b", error.sourceSnippet());
+        assertTrue(error.message().contains(code.startsWith("[") ? "','" : "')'"), error::message);
+    }
+
     @Test
     void catchGroupsFromTheLeftBelowAwaitAndCoalescing() {
         var outer = assertInstanceOf(ExprCatchContext.class, expression("await a or b catch await c\n catch d ?? e"));

@@ -237,6 +237,10 @@ block
 catchReturnEnd
     : ({startsReplacement()}? bad=expr {notifyErrorListeners($bad.start, CATCH_RETURN_VALUE, null);})??
     ;
+    catch [NoViableAltException e] {
+        // This optional recovery rule consumes nothing on a new line.
+        // Leave the token for the enclosing rule to report its expected delimiters.
+    }
 
 catchHandler
     : '{' ID '->' last=statement ({checkSeparator($last.ctx);} last=statement)* '}'
