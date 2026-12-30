@@ -134,7 +134,7 @@ triggers the combined checks. A failed, skipped or missing suite leaves release
 readiness open. Report the tested revision, platform, reports and any gaps.
 
 Apply the [`$verify release` evidence rules](../verify/SKILL.md#release-evidence)
-to pending native cases on the dashboard, even with green CI. Require passing
+to all pending native cases, including unlisted deferrals, even with green CI. Require passing
 evidence for each case on the exact release revision. Missing or failed cases
 block readiness. For notes only, inspect existing evidence and report gaps
 without running builds or editing the dashboard. During authorized release

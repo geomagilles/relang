@@ -197,7 +197,10 @@ against the pinned contract, accepted decisions and acceptance criteria.
   scope. Keep the final ID In progress and block handoff until requalification
   passes. Leave unrelated prerequisite checks intact.
 
-**Pending cases.** Check the dashboard on every delivery, including `$deliver next`.
+**Pending cases.** [Recover pending cases](../verify/SKILL.md#find-pending-native-cases)
+on every delivery, including `$deliver next`. Honor recorded execution holds
+before assigning a new endpoint or running any suite. If a hold conflicts with
+required qualification, report the blocker before execution.
 When the user changes a range, reassign its pending cases to the new endpoint
 on the dashboard. If the range stops or the endpoint is already merged, retain
 the links for the next eligible delivery or release verification. A subsequent

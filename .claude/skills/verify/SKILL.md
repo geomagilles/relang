@@ -34,16 +34,31 @@ exist and fill coverage gaps with available checks. Leave implementation unchang
 - **Fast**. Run `./gradlew --continue verifyFast` with JDK 21. If unavailable, run `./gradlew :relang-core:test`, quick conformance and affected module tests where possible. State omissions.
 - **Full**. Run `./gradlew --continue verifyAll` with JDK 21, Docker and a display. Include JVM restart and step API scenarios, JVM compiler validation, both editor host and packaging tests, and a real Writerside build.
 - **Native**. Use [`$native`](../native/SKILL.md) and `./gradlew --continue verifyNative` for native compilation and execution checks.
-- **Release**. Run `./gradlew --continue verifyRelease` on the release candidate with JDK 21 and the matching GraalVM toolchain. Apply the [release evidence rules](#release-evidence).
+- **Release**. Check [execution holds](#find-pending-native-cases) first. When eligible, run `./gradlew --continue verifyRelease` on the release candidate with JDK 21 and the matching GraalVM toolchain. Apply the [release evidence rules](#release-evidence).
 - **Documentation**. Use `./gradlew --continue verifyDocs` for examples and Writerside. For the site alone use `:relang-docs:buildDocs` and inspect the rendered output.
 - **Tooling**, **durability** or another component. Use the matching skill and actual module tasks. Keep the requested scope.
 
+### Find pending native cases
+
+For delivery and release checks, reconcile the [dashboard](../../../development/README.md)
+with explicit deferrals in Done increments' `development/versions/*/verification.md`
+and `development/COMPLIANCE.md`. Include missing entries even if the dashboard
+has no list. Exclude cases closed by later matching evidence. An out-of-scope
+run alone creates no obligation.
+
+Return each outstanding case, originating ID, record link and timing constraint.
+The delivery or release owner adds missing links at the next authorized dashboard
+update. Read-only calls report them in chat. Honor explicit deferrals such as
+026's installed wheel and external consumer after eleven merges. If the trigger
+cannot be confirmed, keep the case pending and report the missing evidence.
+
 ### Release evidence
 
-Check pending native cases on the [dashboard](../../../development/README.md)
+Check [all pending native cases](#find-pending-native-cases)
 against local or CI reports for the exact release revision. Require a passing
 result for each case, including cases outside the aggregate. During verification,
-run uncovered cases separately. Report case-level results to the release owner.
+run eligible uncovered cases separately. Respect outstanding execution holds
+before launching any suite that would exercise those cases. Report case-level results to the release owner.
 Missing or failed cases block qualification. Leave dashboard updates to the owner.
 
 ## Coordinate delivery checks
