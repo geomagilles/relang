@@ -171,7 +171,7 @@ exports.run = async () => {
     async function executionHover(offset) {
         const results = await vscode.commands.executeCommand('vscode.executeHoverProvider', doc.uri, doc.positionAt(offset));
         return results.flatMap(hover => hover.contents.map(item =>
-            (typeof item === 'string' ? item : item.value).replaceAll('&nbsp;', ' ').replace(/\\([.?:\[\]])/g, '$1')));
+            (typeof item === 'string' ? item : item.value).replaceAll('&nbsp;', ' ').replace(/\\([.?:<>\[\]])/g, '$1')));
     }
     const self = doc.getText();
     for (const [field, type] of Object.entries({id: 'String', parentId: 'String?', createdAt: 'Timestamp'})) {
@@ -297,6 +297,19 @@ exports.run = async () => {
     for (const [name, expected] of [['score', 'let score: Float?'], ['total', 'let total: Int']]) {
         const text = await executionHover(optionalSource.indexOf(name));
         assert.ok(text.some(value => value.includes(expected)), JSON.stringify(text));
+    }
+    const maps = syntaxFixture('map-access.re');
+    const mapKey = maps.indexOf('?[') + 2;
+    await replace(maps.slice(0, mapKey) + '42]');
+    await expectDiagnostics(/^RL2001$/, new vscode.Range(0, mapKey, 0, mapKey + 2));
+    await checkScopes('map-access.re', {
+        'keyword.operator.optional-access': ['?[', '?.'],
+        'keyword.operator.coalesce': ['??'],
+        'support.type': ['Map', 'String', 'Int'],
+    });
+    for (const [name, type] of [['score', 'Int'], ['updated', 'Map<String, Int>?'], ['payload', 'Json']]) {
+        const text = await executionHover(maps.indexOf(name));
+        assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
     }
     const lists = syntaxFixture('list-access.re');
     const selectorAt = lists.indexOf('?[') + 2;

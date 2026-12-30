@@ -36,6 +36,19 @@ optional bindings to the continuation validator. For example, replacing a
 guarded integer with `none` fails validation before a resumed dispatch.
 The saved frame still uses the existing slot keys and value format.
 
+## Maps and JSON objects
+
+A [typed map](../conformance/collections/map-access/program.re) has integer or
+string keys. A lookup returns an optional value. An absent receiver skips
+the key in `m?[key]` and both arguments of `m?.put(key, value)`. The
+[restart example](../conformance/durability/map-access/program.re) resumes
+five times without repeating an operand. For a named entry, supply a map
+as `{"keyKind":"INT","$map":[[1,"a"]]}` or `{"keyKind":"STRING","$map":[]}`.
+The key kind is required even for empty maps.
+
+Without map context a [string-key object](../conformance/collections/json-object/program.re)
+produces Json, retaining integer precision and normalizing both signed zeros.
+
 ## List access
 
 The [list example](../conformance/collections/list-access/program.re) covers
@@ -170,7 +183,7 @@ still update the operation ledger.
 | Input or output | Compiled adapter | Managed worker |
 | --- | --- | --- |
 | Start | StepRequest.start and positional LocalValue arguments. Module digest pins the entry. | SnapshotHeader carries entry, checked argument text, execution ID, creation time and binding. |
-| Resume, Cancel, SetBlockers | One JVM adapter event with prior StepState. The RLS2 host commits cancellation and blockers separately. | Resume, cancel, suspend and revalidatePolicy calls. ResourceLimit remains sticky. |
+| Resume, Cancel, SetBlockers | One JVM adapter event with prior StepState. The RLS3 host commits cancellation and blockers separately. | Resume, cancel, suspend and revalidatePolicy calls. ResourceLimit remains sticky. |
 | Completion | Operation ID and value with StepRequest.now_millis. Journal.inbox saves each reply's clock and order. | Local resolution only. |
 | Confirmed, Invalidated, Withdrawn | Unsupported. The journal tracks publication, writer and revision outside the guest state. | OperationProto records attempts and evidence. Withdrawn removes the last unsent attempt and can enable a continuation. |
 | TimerFired, SignalAccepted, SignalMatched | Unsupported. | Saved deadline, FIFO signal IDs and consumed_by. Acceptance and matching are separate events. |
@@ -286,7 +299,7 @@ The artifact includes the selected function, qualified declarations and exact
 source texts with relative paths. Rebuilding with a changed dependency invalidates
 the checkpoint before dispatch. Restore with the original artifact.
 
-`ReLang-step/8` stores the compiler's language identity after the format tag.
+`ReLang-step/9` stores the compiler's language identity after the format tag.
 A different runtime identity rejects the module before reading any instructions.
 For a matching module, supply
 positional `LocalValue` arguments in `StepRequest.arguments` (field 6) on start only.
@@ -296,15 +309,15 @@ requests carry the returned state and omit the arguments.
 
 For a script, compile once with `StepProgram.compile(source)` and save the returned `.rbc` bytes. Load them with
 `var program = StepProgram.load(bytes)`. The JVM and [native library](../relang-native/README.md#shared-library)
-both use RLS2 frames for [StepRequest](src/main/proto/step.proto) and `StepResponse`. Send the profile and control projection with each request.
+both use RLS3 frames for [StepRequest](src/main/proto/step.proto) and `StepResponse`. Send the profile and control projection with each request.
 Java also accepts the generated messages directly.
 
 Both step and worker values represent each `A & B` as exactly two children.
 Encode `(a & b & c)` as `((a & b) & c)`. The reference runner uses
-`ReLang-runner/6` and `snapshotFormat` 5. ABI 2 and RLS2 framing are unchanged.
+`ReLang-runner/7` and `snapshotFormat` 6. Use ABI 3 with RLS3 frames. LocalValue field 18 carries the key type and ordered map entries.
 See [ordered products](../development/decisions/012-ordered-products.md).
 
-Keep `StepState` separate from [version 4 worker snapshots](#durable-execution). A step resumes
+Keep `StepState` separate from [version 5 worker snapshots](#durable-execution). A step resumes
 against the original module digest. The worker checks the source, compiler build, backend and host
 bindings. The two formats cannot be exchanged. Use the worker for `timer`, `request`, signal
 reception and `and` or `or` on awaitables. The step compiler rejects those operations.
@@ -354,7 +367,7 @@ use an ahead-of-time build of the interpreter without a runtime guest compiler.
 
 ### Durable execution
 
-The [version 4 worker snapshot](../development/decisions/012-ordered-products.md) supports
+The [version 5 worker snapshot](../development/decisions/011-immutable-map-snapshots.md) supports
 JSON and [Protobuf](src/main/proto/resumable_state.proto). Both carry the same header,
 continuation, typed values, operation history, signals and terminal result. Use the same
 source, compiler build and host binding version across restarts. The worker's

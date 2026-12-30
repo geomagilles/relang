@@ -126,3 +126,7 @@ It compares CLI and LSP output [after an emoji and CRLF](../conformance/diagnost
 checks the versioned edit and rejection of stale actions, then closes the document and shuts down.
 To check the launcher and a real client together, run the
 [VS Code host test](../relang-vscode/README.md#verification).
+
+## Map access
+
+In the [map example](../relang-textmate/test/map-access.re), hover over `updated` for `Map<String, Int>?` and `payload` for `Json`. A numeric key on `counts` produces RL2001 even when the map is absent.

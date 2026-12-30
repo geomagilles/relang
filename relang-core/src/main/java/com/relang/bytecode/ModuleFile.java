@@ -40,7 +40,7 @@ import java.util.TreeMap;
 /** Trusted compiler output. Truffle serializes instructions, ReLang serializes constants and resume layouts. */
 record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract entry, Map<String, String> sources,
                   NumericRequirements requirements) {
-    private static final String VERSION = "ReLang-step/8/truffle-25.6.5.1";
+    private static final String VERSION = "ReLang-step/9/truffle-25.6.5.1";
 
     record BindingType(ReLangType type, Map<String, UserTypeInfo> declarations) {}
 
@@ -115,6 +115,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             case ReLangType.OptionalType optional -> collectRecords(optional.inner(), all, records);
             case ReLangType.AwaitableType awaitable -> collectRecords(awaitable.inner(), all, records);
             case ReLangType.ListType list -> collectRecords(list.element(), all, records);
+            case ReLangType.MapType map -> collectRecords(map.value(), all, records);
             case ReLangType.ProductType product -> product.components().forEach(t -> collectRecords(t, all, records));
             case ReLangType.UnionType union -> union.alternatives().forEach(t -> collectRecords(t, all, records));
             default -> {}
@@ -161,7 +162,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                 out.writeInt(entry.getKey());
                 out.writeUTF(point.function());
                 out.writeUTF(point.callee() == null ? "" : point.callee());
-                out.writeBoolean(false); // Reserved manual-stop bit in ReLang-step/8.
+                out.writeBoolean(false); // Reserved manual-stop bit in ReLang-step/9.
                 writeLocation(out, point.site().location());
                 out.writeInt(point.site().saved().size());
                 for (var slot : point.site().saved()) {
@@ -357,6 +358,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             case ReLangType.OptionalType t -> { out.writeUTF("Optional"); writeType(out, t.inner()); }
             case ReLangType.AwaitableType t -> { out.writeUTF("Awaitable"); writeType(out, t.inner()); }
             case ReLangType.ListType t -> { out.writeUTF("List"); writeType(out, t.element()); }
+            case ReLangType.MapType t -> { out.writeUTF("Map"); writeType(out, t.key()); writeType(out, t.value()); }
             case ReLangType.ProductType t -> { out.writeUTF("Product"); writeTypes(out, t.components()); }
             case ReLangType.UnionType t -> { out.writeUTF("Union"); writeTypes(out, t.alternatives()); }
             default -> out.writeUTF(type.displayName());
@@ -381,6 +383,13 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             case "Optional" -> new ReLangType.OptionalType(readType(in));
             case "Awaitable" -> new ReLangType.AwaitableType(readType(in));
             case "List" -> new ReLangType.ListType(readType(in));
+            case "Map" -> {
+                var key = readType(in);
+                if (!(key instanceof ReLangType.IntType || key instanceof ReLangType.StringType)) {
+                    throw new IOException("Invalid map key type");
+                }
+                yield new ReLangType.MapType(key, readType(in));
+            }
             case "Product" -> {
                 var parts = readTypes(in);
                 if (parts.size() != 2) throw new IOException("Expected two product component types");

@@ -25,7 +25,7 @@ def integer(value):
 
 
 def invoke(path, op, prior=None, *, source=SCRIPT, crash=None, expect=0, bindings="echo/1", **fields):
-    cfg = dict(abi=2, semantics=SEMANTICS, source=source, bindings=bindings, path=str(path),
+    cfg = dict(abi=3, semantics=SEMANTICS, source=source, bindings=bindings, path=str(path),
                integerProfile=dict(accountingVersion=1, magnitudeBits="1048576",
                                    numericInputBytes="1048576", snapshotBytes="16777216"))
     request = dict(op=op, **fields)

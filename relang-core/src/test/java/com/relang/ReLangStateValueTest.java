@@ -54,6 +54,18 @@ public class ReLangStateValueTest {
 
     @ParameterizedTest
     @EnumSource(Format.class)
+    void testRestoredMapSupportsWideKeysAndImmutableUpdate(Format format) throws Exception {
+        var src = """
+                let scores: Map<Int, Int?> = { -18446744073709551616: 40, 1: none };
+                await timer(0ms);
+                let changed = scores.put(1, 2);
+                (scores[-18446744073709551616] ?? 0) + (changed[1] ?? 0) + (scores[1] ?? 0)
+                """;
+        assertEquals("42", display(format, src));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Format.class)
     void testRecord(Format format) throws Exception {
         var src = """
                 type User { name: String, age: Int }

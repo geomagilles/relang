@@ -287,6 +287,7 @@ class ReLangLspSessionTest {
             assertTrue(actions(catchAll).isEmpty());
             checkOptionals();
             checkListAccess();
+            checkMapAccess();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -311,6 +312,22 @@ class ReLangLspSessionTest {
         change(76, source);
         assertTrue(diagnostics(76).isEmpty());
         for (var entry : Map.of("score", "Float?", "total", "Int").entrySet()) {
+            int column = source.indexOf(entry.getKey());
+            var result = hover(column).getAsJsonObject();
+            assertEquals(range(0, column, entry.getKey().length()), result.get("range"));
+            assertEquals("let " + entry.getKey() + ": " + entry.getValue(),
+                    result.getAsJsonObject("contents").get("value").getAsString());
+        }
+    }
+
+    private void checkMapAccess() throws Exception {
+        var source = Files.readString(Path.of("../relang-textmate/test/map-access.re")).strip();
+        int key = source.indexOf("?[") + 2;
+        change(81, source.substring(0, key) + "42]");
+        assertError(81, "RL2001", key, 2);
+        change(82, source);
+        assertTrue(diagnostics(82).isEmpty());
+        for (var entry : Map.of("score", "Int", "updated", "Map<String, Int>?", "payload", "Json").entrySet()) {
             int column = source.indexOf(entry.getKey());
             var result = hover(column).getAsJsonObject();
             assertEquals(range(0, column, entry.getKey().length()), result.get("range"));

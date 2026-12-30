@@ -143,7 +143,7 @@ public final class StepProgram {
         return module.id();
     }
 
-    /** JVM and native callers share the same RLS2 framing and validation. */
+    /** JVM and native callers share the same RLS3 framing and validation. */
     public byte[] step(byte[] request) {
         return StepWire.step(this, request);
     }
@@ -606,6 +606,13 @@ public final class StepProgram {
     private static void checkValueDepth(LocalValue value, int depth) {
         if (depth > 100) throw new StepException(TOO_LARGE, "Value exceeds protobuf nesting limit");
         switch (value.getValueCase()) {
+            case MAP_VALUE -> {
+                if (depth == 100) throw new StepException(TOO_LARGE, "Map exceeds protobuf nesting limit");
+                for (var entry : value.getMapValue().getEntriesList()) {
+                    checkValueDepth(entry.getKey(), depth + 3);
+                    checkValueDepth(entry.getValue(), depth + 3);
+                }
+            }
             case PRODUCT_VALUE, LIST_VALUE -> {
                 var items = value.hasProductValue() ? value.getProductValue().getComponentsList()
                         : value.getListValue().getElementsList();
@@ -859,6 +866,12 @@ public final class StepProgram {
         switch (value.getValueCase()) {
             case VALUE_NOT_SET, AWAITABLE_REF -> throw new StepException(kind, "Expected a self-contained value");
             case LIST_VALUE -> value.getListValue().getElementsList().forEach(v -> external(v, kind));
+            case MAP_VALUE -> {
+                for (var entry : value.getMapValue().getEntriesList()) {
+                    external(entry.getKey(), kind);
+                    external(entry.getValue(), kind);
+                }
+            }
             case FAILURE, RECORD_VALUE -> {
                 var record = value.hasFailure() ? value.getFailure() : value.getRecordValue();
                 var names = new HashSet<String>();

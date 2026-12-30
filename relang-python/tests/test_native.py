@@ -57,7 +57,7 @@ class DiscoveryTests(unittest.TestCase):
 
         with TemporaryDirectory() as directory, patch.object(_native, "_PACKAGE", Path(directory)):
             Path(directory, "semantics.txt").write_text("a" * 64, encoding="ascii")
-            for step, runner in [(0, 2), (1, 2), (2, 1), (2, 3), (3, 2), (2, 2)]:
+            for step, runner in [(0, 3), (1, 3), (2, 2), (2, 3), (3, 2), (3, 4), (4, 3), (3, 3)]:
                 with self.subTest(step=step, runner=runner):
                     library = Mock()
                     library.graal_create_isolate.side_effect = create
@@ -67,7 +67,7 @@ class DiscoveryTests(unittest.TestCase):
                     with patch.object(ctypes, "CDLL", return_value=library), patch.object(
                         _native, "_read", side_effect=[b"0.1.0", b"b" * 64]
                     ):
-                        expected = "semantics" if step == runner == 2 else "ABI"
+                        expected = "semantics" if step == runner == 3 else "ABI"
                         with self.assertRaisesRegex(LibraryError, expected):
                             Native()
                     library.graal_tear_down_isolate.assert_called_once()

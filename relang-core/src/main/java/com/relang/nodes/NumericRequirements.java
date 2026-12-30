@@ -9,6 +9,7 @@ import com.relang.proto.ResumableStateProtos.IntegerProfile;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -53,6 +54,7 @@ public record NumericRequirements(List<Literal> literals) {
         // Sort in linked source order before converting to file-local coordinates.
         var nodes = checked.types().keySet().stream()
                 .filter(node -> node instanceof ReLangParser.ExprIntContext
+                        || node instanceof ReLangParser.ObjectKeyContext key && key.INT() != null
                         || node instanceof ReLangParser.ExprDurationContext
                         || node instanceof ReLangParser.ExprFloatContext)
                 .sorted(Comparator.comparingInt(node -> first(node).getStartIndex())).toList();
@@ -69,7 +71,8 @@ public record NumericRequirements(List<Literal> literals) {
             var file = module == null ? "" : ModuleBundle.path(module);
             int offset = module == null ? utf16 : utf16 - locations.firstOffset(module);
             // Charge the sign and ASCII spelling, including separators, but no intervening whitespace.
-            int bytes = node.stop.getStopIndex() - node.start.getStartIndex() + (token == node.start ? 1 : 2);
+            int bytes = node instanceof ReLangParser.ObjectKeyContext ? node.getText().length()
+                    : node.stop.getStopIndex() - node.start.getStartIndex() + (token == node.start ? 1 : 2);
             var literal = new Literal(file, offset, bytes, 0);
             if (bytes > inputLimit) {
                 throw new IntegerLimits.Breach(IntegerLimits.diagnostic("input", inputLimit, literal.location(), "reject"));
@@ -78,11 +81,13 @@ public record NumericRequirements(List<Literal> literals) {
         }
         // Check every spelling before allocating any decimal BigInteger.
         for (int i = 0; i < nodes.size(); i++) {
-            if (nodes.get(i) instanceof ReLangParser.ExprIntContext integer) {
-                var literal = literals.get(i);
-                literals.set(i, new Literal(literal.file(), literal.offset(), literal.bytes(),
-                        IntegerLimits.magnitude(Literals.integer(integer))));
-            }
+            int bits = switch (nodes.get(i)) {
+                case ReLangParser.ExprIntContext integer -> IntegerLimits.magnitude(Literals.integer(integer));
+                case ReLangParser.ObjectKeyContext key -> ((BigInteger) Literals.objectKey(key)).abs().bitLength();
+                default -> 0;
+            };
+            var literal = literals.get(i);
+            if (bits > 0) literals.set(i, new Literal(literal.file(), literal.offset(), literal.bytes(), bits));
         }
         return new NumericRequirements(literals);
     }

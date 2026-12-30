@@ -28,7 +28,7 @@ import java.util.Map;
 public class ResumableState implements Serializable {
     private static final long serialVersionUID = 4L;
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
-    static final int SNAPSHOT_VERSION = 4;
+    static final int SNAPSHOT_VERSION = 5;
     private static final String BACKEND = "bytecode";
     private static final String FRAME_LAYOUT = "named-sites-v2";
     public static final String DEFAULT_BINDINGS = "relang-builtins-v1";

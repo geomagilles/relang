@@ -762,6 +762,72 @@ for Order { quantity } in [order, Order(43, quantity: 2)] {
 // Result: 42/none/3
 ```
 
+### Maps and JSON objects
+
+Use `Map<K, V>` when you need immutable key lookup. Keys are `String` or
+`Int`. An annotation, parameter or record field tells the checker to build a
+map, including for an empty object. Use `put` to produce an updated map.
+The original keeps its entries. A replacement keeps its position.
+
+```relang
+let stock: Map<String, Int> = { "tea": 2 };
+let updated = stock.put("tea", 3);
+let before = stock["tea"] ?? 0;
+let after = updated["tea"] ?? 0;
+"$before/$after"
+// Result: 2/3
+```
+
+Both `stock[key]` and `stock?[key]` return an optional value. A missing
+key and a stored `none` both yield `none`. The first spelling requires a
+present map and key. The second skips the key expression on an absent map.
+An empty map still evaluates the key. An absent receiver also skips both
+arguments of `?.put`.
+
+```relang
+fn key(): Int { await timer(0ms); return 1 }
+let unavailable: Map<Int, Int>? = none;
+let empty: Map<Int, Int> = {};
+let first = unavailable?[key()] ?? 0;
+let second = empty?[key()] ?? 7;
+first + second
+// After resume: 7
+```
+
+Literal keys cannot be computed or interpolated. Escape a dollar sign in
+a string key as `\$`. Use `put` for computed keys. Map keys must be unique
+after decoding, so `1` and `01` conflict.
+
+```relang
+let counts: Map<Int, Int> = { 1: 2, 01: 3 };
+counts
+// Error: RL2001
+```
+
+With no map context, a string-key object is `Json`. JSON objects keep
+repeated names in source order.
+
+```relang
+let response = { "a": 1, "a": 2 };
+response
+// Result: {"a":1,"a":2}
+```
+
+In a match arm,
+`{}` is an empty block. Use `({})` for an empty object. A nonempty
+object with a quoted key needs no extra parentheses.
+
+```relang
+let response = match { true -> { "price": 1.0 / 10.0, "count": 18446744073709551616 }, _ -> ({}) };
+response
+// Result: {"price":0.1,"count":18446744073709551616}
+```
+
+JSON construction preserves exact integers and existing JSON numbers.
+A finite Float uses its shortest round-tripping decimal representation.
+Both signed zeros become zero. An infinite value or NaN causes a
+`NONFINITE_JSON` panic at insertion before any enclosing request is sent.
+
 ### List access
 
 Give an empty list an element type, as in `let scores: [Int] = []`.

@@ -11,6 +11,56 @@ from relang._proto.resumable_state_pb2 import LocalValue, PanicRecord
 
 
 class ValuesTest(unittest.TestCase):
+    def test_map_keys_order_and_absence_survive_nested_round_trip(self):
+        big = -(1 << 80)
+        source = {big: None, 1: values.Map(str, {"1": [42], "$x": None})}
+        item = values.Map(int, source)
+        source.clear()
+        wire = values.encode(item)
+        for read in (values.decode, values._decode_managed):
+            restored = read(wire)
+            self.assertEqual(restored, item)
+            self.assertEqual(list(restored.entries), [big, 1])
+            self.assertIsNone(restored.entries[big])
+            self.assertEqual(restored.entries[1].entries["1"], [42])
+            self.assertEqual(values.encode(restored), wire)
+            with self.assertRaises(TypeError):
+                restored.entries[1] = None
+        self.assertNotEqual(values.encode(values.Map(int, {})), values.encode(values.Map(str, {})))
+        with self.assertRaises(ValueError):
+            values.decode(wire, magnitude_bits=80)
+        with self.assertRaises(ValueError):
+            values.encode(values.Map(int, {1: values.HandleRef("job")}))
+        for invalid in (True, "1", 1.0):
+            with self.assertRaises(TypeError):
+                values.Map(int, {invalid: None})
+
+    def test_map_requires_explicit_absence_and_unit_markers(self):
+        for marker in (LocalValue(none_value=False), LocalValue(unit_value=False)):
+            raw = LocalValue()
+            raw.map_value.key_kind = 1
+            raw.map_value.entries.add(key=LocalValue(string_value="k"), value=marker)
+            for read in (values.decode, values._decode_managed):
+                with self.subTest(marker=marker, read=read), self.assertRaises(ValueError):
+                    read(raw.SerializeToString())
+
+    def test_rejects_malformed_map_values(self):
+        for kind, keys in [(0, []), (3, []), (1, [1]), (2, ["a"]), (2, [1, 1]),
+                           (2, [False]), (1, ["dup", "dup"]), (2, [None])]:
+            raw = LocalValue()
+            raw.map_value.key_kind = kind
+            for key in keys:
+                raw.map_value.entries.add(key=LocalValue.FromString(values.encode(key)),
+                                          value=LocalValue(none_value=True))
+            for read in (values.decode, values._decode_managed):
+                with self.subTest(kind=kind, keys=keys), self.assertRaises(ValueError):
+                    read(raw.SerializeToString())
+        raw = LocalValue()
+        raw.map_value.key_kind = 2
+        raw.map_value.entries.add(key=LocalValue(long_value=1))
+        with self.assertRaises(ValueError):
+            values._decode_managed(raw.SerializeToString())
+
     def test_products_preserve_order_and_binary_grouping(self):
         left = ((1, 2), 3)
         right = (1, (2, 3))
@@ -189,7 +239,7 @@ class ModuleTest(unittest.TestCase):
             self.assertEqual(api.step.call_count, 1)
             handle, data = api.step.call_args.args
             self.assertEqual(handle, 7)
-            self.assertEqual(data[:4], b"RLS2")
+            self.assertEqual(data[:4], b"RLS3")
             self.assertEqual(int.from_bytes(data[4:8], "big"), len(data) - 8)
             request = step.StepRequest.FromString(data[8:])
             self.assertEqual(request.integer_profile, response.state.integer_profile)
@@ -309,7 +359,7 @@ class ModuleTest(unittest.TestCase):
         state = step.StepState(module_id="build", execution_id="job", created_at=0,
                                integer_profile=profile._proto(), result=LocalValue(long_value=1))
         frame = core._frame(step.StepResponse(state=state))
-        for bad in (frame[8:], frame[:-1], frame + b"x", b"RLS1" + frame[4:]):
+        for bad in (frame[8:], frame[:-1], frame + b"x", b"RLS1" + frame[4:], b"RLS2" + frame[4:]):
             with self.assertRaises(core.LibraryError):
                 core._response(bad, profile, "job")
         with patch.object(core, "Native") as native, core.Module(b"code") as module:
@@ -399,6 +449,13 @@ class NativeModuleTest(unittest.TestCase):
             self.assertFalse(closed.commands)
             self.assertEqual(closed.panic.code, "INVALID_NUMERIC_CAST")
             self.assertEqual((closed.panic.start_utf16, closed.panic.end_utf16), (4, 6))
+            module.validate(closed.state)
+
+    def test_direct_typed_map_keeps_stored_absence(self):
+        with core.Module((self.directory / "typed-map.rbc").read_bytes()) as module:
+            closed = module.start("mapping")
+            self.assertTrue(closed.done)
+            self.assertEqual(closed.result, values.Map(int, {1: None, 2: 42}))
             module.validate(closed.state)
 
     def test_direct_list_bounds_is_terminal(self):

@@ -26,10 +26,26 @@ message LocalValue {
     RecordValue failure = 15;
     ListValue list_value = 16;
     bytes big_integer_value = 17;
+    MapValue map_value = 18;
   }
 }
 
 message ListValue { repeated LocalValue elements = 1; }
+
+// Ordered pairs preserve the evaluated prefix, including explicit stored none.
+message MapValue {
+  enum KeyKind {
+    UNSPECIFIED = 0;
+    STRING = 1;
+    INT = 2;
+  }
+  message Entry {
+    LocalValue key = 1;
+    LocalValue value = 2;
+  }
+  KeyKind key_kind = 1;
+  repeated Entry entries = 2;
+}
 
 // A product value, such as (42 & "ok")
 message ProductValue {

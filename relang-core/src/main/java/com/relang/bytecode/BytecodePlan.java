@@ -39,7 +39,7 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
     record Constant(Slot target, Object value) implements Value {}
     record Copy(Slot target, Slot value) implements Value {}
     enum Operator {
-        IS_HANDLE, SIZE, TO_FLOAT, SAFE_TO_FLOAT, TO_INT, SAFE_TO_INT, PARSE_INT, NEGATE, SAFE_NEGATE,
+        JSON_VALUE, IS_HANDLE, SIZE, TO_FLOAT, SAFE_TO_FLOAT, TO_INT, SAFE_TO_INT, PARSE_INT, NEGATE, SAFE_NEGATE,
         NOT, STRING, CONDITION, AND, OR, GUARD,
         RANGE_START, RANGE_END, NO_MATCH, NO_GUARD, IS_PRODUCT, PRODUCT_LEFT, PRODUCT_RIGHT
     }
@@ -52,7 +52,7 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
         SAFE_ADD(ADD), SAFE_SUB(SUB), SAFE_MUL(MUL), SAFE_DIV(DIV), SAFE_MOD(MOD),
         LT("<"), LE("<="), GT(">"), GE(">="), EQ("=="), NE("!="),
         CURSOR_NEXT("cursorNext"), ELEMENT("element"), MATCHES("matches"), AND("and"), OR("or"), PRODUCT("&"),
-        APPEND("append"), INDEX("index"), SAFE_INDEX(INDEX), SLICE("slice"), SAFE_SLICE(SLICE),
+        PUT("put"), APPEND("append"), INDEX("index"), SAFE_INDEX(INDEX), SLICE("slice"), SAFE_SLICE(SLICE),
         SLICE_INCLUSIVE("sliceInclusive"), SAFE_SLICE_INCLUSIVE(SLICE_INCLUSIVE),
         IS_TYPE("is"), CHECK_BINDING("checkBinding");
 

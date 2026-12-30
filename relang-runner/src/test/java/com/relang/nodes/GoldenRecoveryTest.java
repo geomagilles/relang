@@ -150,6 +150,33 @@ class GoldenRecoveryTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresMapConstructionAndLookup(String format) throws Exception {
+        Files.writeString(temp.resolve("worker.re"), """
+                fn read(n: Int): Int = await request("echo", n, 1, 1h)
+                let m: Map<Int,Int> = { 1: 0, 2: read(20) };
+                let updated = m.put(read(2), read(42));
+                let hit = updated[read(2)];
+                let miss = updated[read(9)];
+                let safeHit = updated?[read(2)];
+                let safeMiss = updated?[read(9)];
+                if miss == none and safeMiss == none and (safeHit ?? 0) == 42 { hit ?? 0 } else { 0 }
+                """);
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var ids = new java.util.ArrayList<String>();
+        for (int i = 0; i < 7; i++) {
+            var id = store.read().state().getAwaitedHandleId();
+            ids.add(id);
+            run(EchoProcess.class, temp, format, id, 0);
+        }
+        assertEquals(7, new java.util.HashSet<>(ids).size());
+        assertEquals(42L, store.read().state().terminalResult());
+        for (var trace : List.of("sends", "effects", "acks")) {
+            assertEquals(ids, Files.readAllLines(temp.resolve(trace)));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void restoresTheUpperBoundAfterAnAbsentLowerBound(String format) throws Exception {
         Files.writeString(temp.resolve("worker.re"), """
                 fn lo(): Int? = none

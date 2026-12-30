@@ -9,6 +9,7 @@ import com.relang.nodes.ReLangBytes;
 import com.relang.nodes.ReLangDuration;
 import com.relang.nodes.ReLangNone;
 import com.relang.nodes.ReLangUnit;
+import com.relang.nodes.WideInt;
 import com.relang.module.ModuleBundle;
 import com.relang.parser.ModuleLinker;
 import com.relang.parser.CheckedSource;
@@ -43,6 +44,7 @@ import static com.relang.parser.ReLangTypeChecker.hasUnknownValue;
 final class BytecodeLowering {
     private static final ReLangType UNIT = new ReLangType.UnitType();
     private static final ReLangType STRING_TYPE = new ReLangType.StringType();
+    private static final ReLangType JSON = new ReLangType.JsonType();
 
     // Interpolations have independent token streams. Allocate IDs across the entire module.
     /** Allocate resume IDs across the whole closure and keep each section in its original file. */
@@ -460,9 +462,20 @@ final class BytecodeLowering {
                 body.add(new Construct(result, new RecordShape("<list>", List.of()), List.copyOf(values)));
                 values.clear();
             }
+            case ExprObjectContext object -> object(object, result);
+            case ExprPutContext put -> navigate(put.op.getText(), put.receiver, result, value -> {
+                var input = saveCollection(value, put.receiver);
+                var key = retain(listOperand(put.key), put.key);
+                var item = listOperand(put.value);
+                operands.removeLast();
+                operands.removeLast();
+                var entry = temporary(ReLangType.product(List.of(key.type(), item.type())));
+                body.add(new Binary(entry, "&", key, item));
+                body.add(new Binary(result, new BinaryOperator(BinaryKind.PUT, operatorLocation(put.method)), input, entry));
+            });
             case ExprIndexContext i -> navigate(i.op.getText(), i.receiver, result, value -> index(i, value, result));
             case ExprAppendContext a -> navigate(a.op.getText(), a.receiver, result, value -> {
-                var input = saveList(value, a.receiver);
+                var input = saveCollection(value, a.receiver);
                 var item = listOperand(a.value);
                 operands.removeLast();
                 body.add(new Binary(result, new BinaryOperator(BinaryKind.APPEND, operatorLocation(a.method)), input, item));
@@ -500,6 +513,44 @@ final class BytecodeLowering {
         return result;
     }
 
+    private void object(ExprObjectContext object, Slot result) {
+        var map = result.type() instanceof ReLangType.MapType type ? type : null;
+        int base = operands.size();
+        var entries = object.entry();
+        for (var entry : entries) {
+            var expr = entry.expr();
+            if (map == null) operands.add(jsonValue(expr));
+            else retain(listOperand(expr), expr);
+        }
+        // Literal keys cannot run code. Materialize them after the last value so
+        // a saved prefix cannot replace a declared key on restoration.
+        var fields = new ArrayList<Slot>();
+        for (int i = 0; i < entries.size(); i++) {
+            var key = Literals.objectKey(entries.get(i).key);
+            fields.add(key instanceof java.math.BigInteger n ? constant(WideInt.compact(n), IntType.INSTANCE)
+                    : constant(key, STRING_TYPE));
+            fields.add(operands.get(base + i));
+        }
+        operands.subList(base, operands.size()).clear();
+        var shape = map == null ? "<json>" : map.key() instanceof IntType ? "<intMap>" : "<stringMap>";
+        body.add(new Construct(result, new RecordShape(shape, List.of()), List.copyOf(fields)));
+    }
+
+    private Slot jsonValue(ExprContext expr) {
+        if (expr instanceof ExprParenContext group) return jsonValue(group.expr());
+        if (expr instanceof ExprListContext list) {
+            var result = temporary(JSON);
+            int base = operands.size();
+            for (var item : list.expr()) operands.add(jsonValue(item));
+            var values = operands.subList(base, operands.size());
+            body.add(new Construct(result, new RecordShape("<jsonArray>", List.of()), List.copyOf(values)));
+            values.clear();
+            return result;
+        }
+        // Convert before evaluating the next entry, even if a later entry suspends.
+        return unary(JSON_VALUE, expr, JSON);
+    }
+
     private void navigate(String op, ExprContext receiver, Slot result, Consumer<Slot> access) {
         if (op.equals("?.") || op.equals("?[")) optional(receiver, null, result, access);
         else access.accept(expression(receiver));
@@ -521,9 +572,9 @@ final class BytecodeLowering {
         body.add(end);
     }
 
-    private Slot saveList(Slot value, ExprContext receiver) {
-        // The absence branch has already exited. Save the original list even if a
-        // selector changes its binding, and reject a missing list on restoration.
+    private Slot saveCollection(Slot value, ExprContext receiver) {
+        // The absence branch has already exited. Save the original collection even if a
+        // selector changes its binding, and reject a missing receiver on restoration.
         var types = new LinkedHashSet<ReLangType>();
         ReLangType.collectAlternatives(checked.typeOf(receiver), types);
         types.removeIf(ReLangType.NoneType.class::isInstance);
@@ -542,7 +593,7 @@ final class BytecodeLowering {
     }
 
     private void index(ExprIndexContext access, Slot value, Slot result) {
-        var input = saveList(value, access.receiver);
+        var input = saveCollection(value, access.receiver);
         boolean safe = access.op.getText().equals("?[");
         Slot selector;
         BinaryKind kind;
@@ -767,7 +818,8 @@ final class BytecodeLowering {
         ReLangType.collectAlternatives(target, alternatives);
         var possible = new ArrayList<ReLangType>();
         for (var candidate : alternatives) {
-            if (candidate instanceof ReLangType.ListType || candidate instanceof ReLangType.AwaitableType) {
+            if (candidate instanceof ReLangType.ListType || candidate instanceof ReLangType.MapType
+                    || candidate instanceof ReLangType.AwaitableType) {
                 if (inputs.stream().noneMatch(input ->
                         ReLangTypeChecker.fitsTypeTest(input, candidate, declarationsByType))) continue;
             } else if (candidate instanceof ReLangType.ProductType product) {

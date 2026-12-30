@@ -137,6 +137,7 @@ public record CheckReference(Path store, String library) {
                 yield Double.toString(result.getDoubleValue());
             }
             case STRING_VALUE -> result.getStringValue();
+            case JSON_TEXT -> result.getJsonText();
             case PRODUCT_VALUE -> floatProduct(result);
             case DURATION_MILLIS -> {
                 check(result.getDurationMillis() == 600_000L, current);
@@ -404,6 +405,9 @@ public record CheckReference(Path store, String library) {
         host.fixture("durability/optional-navigation", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("collections/list-access", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/list-access", LocalValue.ValueCase.STRING_VALUE);
+        host.fixture("durability/map-access", LocalValue.ValueCase.STRING_VALUE);
+        host.fixture("collections/map-access", LocalValue.ValueCase.STRING_VALUE);
+        host.fixture("collections/json-object", LocalValue.ValueCase.JSON_TEXT);
         host.fixture("durability/product-pattern", LocalValue.ValueCase.LONG_VALUE);
         host.fixture("control/typed-match", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/typed-match", LocalValue.ValueCase.STRING_VALUE);

@@ -32,6 +32,17 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testMapAccessScopes() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/map-access.re").readText().trim()
+            .replace("😀", "ok")
+        myFixture.configureByText("map-access.re", source)
+        assertScope(source.indexOf("Map"), "Map", "support.type")
+        assertScope(source.indexOf("?["), "?[", "keyword.operator.optional-access")
+        assertScope(source.indexOf("?."), "?.", "keyword.operator.optional-access")
+        assertScope(source.indexOf("??"), "??", "keyword.operator.coalesce")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testListAccessAndSliceScopes() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/list-access.re").readText().trim()
             .replace("😀", "ok")

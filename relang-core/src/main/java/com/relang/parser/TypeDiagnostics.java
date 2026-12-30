@@ -276,6 +276,18 @@ final class TypeDiagnostics {
                 "Use arguments that match exactly one signature: " + String.join(" or ", signatures) + ".");
     }
 
+    static Spec methodArity(String method, int expected, int actual) {
+        var parameters = switch (expected) {
+            case 2 -> "key, value";
+            case 1 -> "value";
+            default -> "";
+        };
+        return new Spec(DiagnosticCodes.TYPE_ARITY_MISMATCH,
+                "Method '" + method + "' expects " + expected + (expected == 1 ? " argument" : " arguments")
+                        + ", got " + actual,
+                "Use " + method + "(" + parameters + ").");
+    }
+
     static Spec arityAtMost(String functionName, int maximum, int actual, String expectedSignature) {
         return new Spec(
                 DiagnosticCodes.TYPE_ARITY_MISMATCH,
@@ -430,6 +442,10 @@ final class TypeDiagnostics {
                 "Use an Int selector. With `?[` the selector may also be absent.").types(expected, actual);
     }
 
+    static Spec collection(String message, String help) {
+        return new Spec(DiagnosticCodes.TYPE_MISMATCH, message, help);
+    }
+
     static Spec invalidListReceiver(ReLangType actual, boolean safe) {
         return new Spec(DiagnosticCodes.TYPE_MISMATCH,
                 "Expected " + (safe ? "a list or optional list" : "a present list") + ", got " + actual.displayName(),
@@ -477,7 +493,7 @@ final class TypeDiagnostics {
 
     static Spec ambiguousTypeTest() {
         return new Spec(DiagnosticCodes.TYPE_INVALID_MATCH_PATTERN, "This test cannot distinguish the possible payload types",
-                "Use one known handle or list type. Pending handles and empty lists do not reveal their payload type.");
+                "Use one known payload type. Pending handles and empty collections do not reveal it.");
     }
 
     static Spec invalidPattern() {

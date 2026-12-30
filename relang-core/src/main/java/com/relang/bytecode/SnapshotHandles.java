@@ -5,6 +5,7 @@ import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.FrameState;
 import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ReLangList;
+import com.relang.nodes.ReLangMap;
 import com.relang.nodes.ReLangProduct;
 import com.relang.nodes.ReLangRecord;
 
@@ -32,6 +33,7 @@ final class SnapshotHandles {
         switch (value) {
             case AwaitableHandle handle -> include(handle);
             case ReLangList list -> list.elements().forEach(this::visit);
+            case ReLangMap map -> map.entries().values().forEach(this::visit);
             case ReLangFailure failure -> visit(failure.detail());
             case ReLangProduct product -> {
                 for (var component : product.getComponents()) visit(component);

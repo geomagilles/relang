@@ -14,16 +14,16 @@ import java.util.List;
 
 import static com.relang.bytecode.StepException.Kind.INVALID_REQUEST;
 
-/** RLS2 has an unsigned big-endian size. Native calls are bounded by signed int capacities. */
+/** RLS3 has an unsigned big-endian size. Native calls are bounded by signed int capacities. */
 public final class StepWire {
-    private static final int MAGIC = 0x524c5332;
+    private static final int MAGIC = 0x524c5333;
 
     private StepWire() {}
 
     public static byte[] frame(MessageLite message) {
         int size = message.getSerializedSize();
         if (size < 0 || size > Integer.MAX_VALUE - 8) {
-            throw new StepException(StepException.Kind.TRANSPORT_LIMIT, "RLS2 transport limit");
+            throw new StepException(StepException.Kind.TRANSPORT_LIMIT, "RLS3 transport limit");
         }
         var bytes = new byte[8 + size];
         ByteBuffer.wrap(bytes).putInt(MAGIC).putInt(size);
@@ -41,7 +41,7 @@ public final class StepWire {
     private static byte[] payload(byte[] frame) {
         var buffer = ByteBuffer.wrap(frame);
         if (frame.length < 8 || buffer.getInt() != MAGIC || buffer.getInt() != buffer.remaining()) {
-            throw new StepException(INVALID_REQUEST, "Invalid RLS2 frame");
+            throw new StepException(INVALID_REQUEST, "Invalid RLS3 frame");
         }
         return Arrays.copyOfRange(frame, 8, frame.length);
     }
@@ -63,7 +63,7 @@ public final class StepWire {
 
     public static byte[] step(StepProgram program, byte[] input) {
         if (input.length > StepProgram.MAX_REQUEST_BYTES) {
-            throw new StepException(StepException.Kind.TOO_LARGE, "RLS2 request exceeds transport capacity");
+            throw new StepException(StepException.Kind.TOO_LARGE, "RLS3 request exceeds transport capacity");
         }
         var bytes = payload(input);
         try {
@@ -84,7 +84,7 @@ public final class StepWire {
                 return frame(StepResponse.newBuilder().setEventRefused("REJECTED_COMPLETION").build());
             }
         } catch (InvalidProtocolBufferException malformed) {
-            throw new StepException(INVALID_REQUEST, "Malformed RLS2 request", malformed);
+            throw new StepException(INVALID_REQUEST, "Malformed RLS3 request", malformed);
         }
     }
 
@@ -170,7 +170,7 @@ public final class StepWire {
             }
             return response;
         } catch (InvalidProtocolBufferException malformed) {
-            throw new StepException(INVALID_REQUEST, "Malformed RLS2 response", malformed);
+            throw new StepException(INVALID_REQUEST, "Malformed RLS3 response", malformed);
         }
     }
 }

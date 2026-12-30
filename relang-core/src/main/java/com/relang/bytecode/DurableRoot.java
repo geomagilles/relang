@@ -24,7 +24,9 @@ import com.relang.nodes.IntegerLimits;
 import com.relang.nodes.ReLangDuration;
 import com.relang.nodes.WideInt;
 import com.relang.nodes.ReLangFailure;
+import com.relang.nodes.ReLangJson;
 import com.relang.nodes.ReLangList;
+import com.relang.nodes.ReLangMap;
 import com.relang.nodes.ReLangNone;
 import com.relang.nodes.ReLangProduct;
 import com.relang.nodes.ReLangRecord;
@@ -172,6 +174,14 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
         @Specialization
         static Object run(BytecodePlan.RecordShape shape, @Variadic Object[] values) {
             if (shape.name().equals("<list>")) return new ReLangList(java.util.List.of(values));
+            if (shape.name().equals("<json>")) return ReLangJson.construct(false, values);
+            if (shape.name().equals("<jsonArray>")) return ReLangJson.construct(true, values);
+            if (shape.name().equals("<intMap>") || shape.name().equals("<stringMap>")) {
+                var entries = new LinkedHashMap<Object, Object>();
+                for (int i = 0; i < values.length; i += 2) entries.put(values[i], values[i + 1]);
+                return new ReLangMap(shape.name().equals("<intMap>")
+                        ? ReLangMap.KeyKind.INT : ReLangMap.KeyKind.STRING, entries);
+            }
             var fields = new LinkedHashMap<String, Object>();
             for (int i = 0; i < values.length; i++) fields.put(shape.fields().get(i), values[i]);
             return new ReLangRecord(shape.name(), fields);
@@ -211,6 +221,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
         @Specialization
         static Object run(BytecodePlan.Operator op, Object value, SourceSection location) {
             Object result = switch (op) {
+                case JSON_VALUE -> ReLangJson.insert(value, location);
                 case IS_HANDLE -> value instanceof AwaitableHandle;
                 case IS_PRODUCT -> value instanceof ReLangProduct;
                 case PRODUCT_LEFT, PRODUCT_RIGHT -> {
@@ -330,6 +341,16 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             }
             if (op == BinaryKind.IS_TYPE || op == BinaryKind.CHECK_BINDING) {
                 return checkBinding(operator, left, (String) right);
+            }
+            if (left instanceof ReLangMap map) {
+                if (op == BinaryKind.INDEX) {
+                    var found = map.get(right);
+                    return found == null ? ReLangNone.SINGLETON : found;
+                }
+                if (op == BinaryKind.PUT) {
+                    var entry = (ReLangProduct) right;
+                    return map.put(entry.get(0), entry.get(1));
+                }
             }
             if (op == BinaryKind.APPEND) {
                 var values = new java.util.ArrayList<>(((ReLangList) left).elements());
@@ -457,6 +478,7 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
                     || left instanceof ReLangTimestamp && right instanceof ReLangTimestamp
                     || left instanceof String && right instanceof String
                     || left instanceof Boolean && right instanceof Boolean
+                    || left instanceof ReLangMap && right instanceof ReLangMap
                     || left instanceof ReLangProduct && right instanceof ReLangProduct
                     || left instanceof ReLangRecord && right instanceof ReLangRecord;
         }

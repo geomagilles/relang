@@ -42,7 +42,7 @@ process. Do not share open handles across a fork.
 
 ## Choose execution limits
 
-Both clients require step and managed ABI 2 and accept a `profile=` keyword.
+Both clients require step and managed ABI 3 and accept a `profile=` keyword.
 The defaults are equivalent to the following settings.
 
 ```python
@@ -81,7 +81,7 @@ Commit `response.state`, the ordered `commands` and `settled_actions` together
 before publishing work. Retain the operation IDs and pending work across
 restarts. Reload the matching bytecode, call `module.validate(state)`, then
 supply one completion or resume per call. `state` holds raw StepState bytes.
-`wire` holds the entire RLS2-framed response. [Restart tests](tests/test_restart.py)
+`wire` holds the entire RLS3-framed response. [Restart tests](tests/test_restart.py)
 show recovery in another process.
 
 Inspect `response.position` before using the returned state.
@@ -103,7 +103,7 @@ Inspect `response.position` before using the returned state.
 Open `Runner(source, path, bindings)` in an async context. Use an absolute
 writable path per execution and a stable identifier for your action contracts.
 The native runner owns event time, revision checks and the journal. Keep the
-checkpoint, `.inbox` journal, `.blobs` directory and lock together. Managed ABI 2 accepts scripts, without
+checkpoint, `.inbox` journal, `.blobs` directory and lock together. Managed ABI 3 accepts scripts, without
 named module starts or signal ingress.
 
 Register an async handler by name. Call `start()` once or `status()` on restart.
@@ -146,8 +146,13 @@ also provides UNIT, Duration and Timestamp in signed 64-bit milliseconds, Json t
 Record and Failure. Managed output may contain an opaque HandleRef local to
 that execution. It cannot be supplied as an argument or reply.
 
-Each list or product level costs two nested protobuf messages and each record
-field costs three. Encoding an input beyond its limit raises `ValueError`.
+Use `values.Map(int, {1: None})` or `values.Map(str, {"1": 42})` for typed
+maps. Read `.entries` for the ordered, read-only mapping and `.key_type` for
+the declared key type, including on an empty map. A missing key differs
+from an entry whose value is `None`. Both guest lookups produce `none`.
+
+Each list or product level costs two nested protobuf messages. Each record
+field or map entry costs three. Encoding an input beyond its limit raises `ValueError`.
 
 | Input | Message depth | Example maximum around an integer |
 | --- | --- | --- |

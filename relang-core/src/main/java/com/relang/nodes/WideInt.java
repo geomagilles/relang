@@ -6,11 +6,12 @@ import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
 
+import java.io.Serializable;
 import java.math.BigInteger;
 
 /** The non-compact representation of an Int. Small results always return to Long. */
 @ExportLibrary(InteropLibrary.class)
-public record WideInt(BigInteger value) implements TruffleObject {
+public record WideInt(BigInteger value) implements TruffleObject, Serializable {
     public WideInt {
         if (value.bitLength() <= 63) throw new IllegalArgumentException("Expected a non-compact integer");
     }

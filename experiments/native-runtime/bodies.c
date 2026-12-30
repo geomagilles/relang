@@ -147,7 +147,7 @@ int main(int argc, char **argv) {
     CHECK(load && unload && step && bytes && create && close_isolate && (!profile || phase));
     graal_isolate_t *isolate = NULL;
     CHECK(create(NULL, &isolate, &thread) == 0);
-    CHECK(abi && abi(thread) == 2);
+    CHECK(abi && abi(thread) == 3);
     __typeof__(&relang_variant) variant = dlsym(lib, "relang_variant");
     CHECK(variant && variant(thread) == (profile ? 2 : !strcmp(argv[3], "bulk")));
     retain = program("runtime/retain.rbc");

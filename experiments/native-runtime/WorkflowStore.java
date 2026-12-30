@@ -44,7 +44,7 @@ import static java.nio.file.StandardOpenOption.WRITE;
 
 /** Single-writer local store. The runtime identities are stored separately from the ReLang response. */
 final class WorkflowStore {
-    private static final String FORMAT = "ReLang-runner/6";
+    private static final String FORMAT = "ReLang-runner/7";
     private final String semantics;
     private final Path runtimes;
     private final Path modules;

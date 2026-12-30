@@ -3,11 +3,12 @@
 import math
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional, Union
+from types import MappingProxyType
+from typing import Mapping, Optional, Union
 
 from google.protobuf.message import DecodeError
 
-from ._proto.resumable_state_pb2 import LocalValue, RecordValue
+from ._proto.resumable_state_pb2 import LocalValue, MapValue, RecordValue
 
 
 class _Unit(Enum):
@@ -39,6 +40,24 @@ class Json:
     """The original JSON text, including whitespace and number spellings."""
 
     text: str
+
+
+@dataclass(frozen=True)
+class Map:
+    """An ordered, read-only mapping with the declared key type even when empty."""
+
+    key_type: type
+    entries: Mapping
+
+    def __post_init__(self):
+        if self.key_type is not int and self.key_type is not str:
+            raise TypeError("Expected int or str as the ReLang map key type")
+        if not isinstance(self.entries, Mapping):
+            raise TypeError("Expected a mapping")
+        copied = dict(self.entries)
+        if any(type(key) is not self.key_type for key in copied):
+            raise TypeError("Unexpected ReLang map key type")
+        object.__setattr__(self, "entries", MappingProxyType(copied))
 
 
 @dataclass(frozen=True)
@@ -126,6 +145,15 @@ def _message(value: object, remaining: int) -> LocalValue:
         if isinstance(value.message, Record):
             return LocalValue(failure=_record(value.message, remaining))
         return LocalValue(failure_message=_text(value.message))
+    if isinstance(value, Map):
+        if remaining < 1:
+            raise ValueError("Excessively nested ReLang value")
+        result = LocalValue()
+        result.map_value.key_kind = MapValue.INT if value.key_type is int else MapValue.STRING
+        for key, item in value.entries.items():
+            result.map_value.entries.add(key=_message(key, remaining - 3),
+                                         value=_message(item, remaining - 3))
+        return result
     if type(value) is list:
         if remaining < 1:
             raise ValueError("Excessively nested ReLang value")
@@ -182,6 +210,8 @@ def _read(value: LocalValue, bits: Optional[int]) -> object:
         return number
     if kind == "awaitable_ref":
         return HandleRef(_text(value.awaitable_ref, name=True))
+    if kind in ("unit_value", "none_value") and not getattr(value, kind):
+        raise ValueError("Invalid unit or absence marker")
     if kind == "unit_value":
         return UNIT
     if kind == "none_value":
@@ -198,6 +228,18 @@ def _read(value: LocalValue, bits: Optional[int]) -> object:
         return Failure(_read_record(value.failure, bits))
     if kind == "failure_message":
         return Failure(value.failure_message)
+    if kind == "map_value":
+        mapping = value.map_value
+        key_type = {MapValue.INT: int, MapValue.STRING: str}.get(mapping.key_kind)
+        if key_type is None:
+            raise ValueError("Unknown ReLang map key type")
+        entries = {}
+        for entry in mapping.entries:
+            key = _read(entry.key, bits)
+            if type(key) is not key_type or key in entries:
+                raise ValueError("Invalid or duplicate ReLang map key")
+            entries[key] = _read(entry.value, bits)
+        return Map(key_type, entries)
     if kind == "list_value":
         return [_read(item, bits) for item in value.list_value.elements]
     if kind == "product_value":

@@ -276,10 +276,21 @@ final class JournalCodec {
                 entry.getCommandsList().forEach(JournalCodec::checkFields);
             }
             case LocalValue value -> {
+                if (value.hasMapValue()) checkFields(value.getMapValue());
                 if (value.hasListValue()) checkFields(value.getListValue());
                 if (value.hasProductValue()) checkFields(value.getProductValue());
                 if (value.hasRecordValue()) checkFields(value.getRecordValue());
                 if (value.hasFailure()) checkFields(value.getFailure());
+            }
+            case MapValue map -> {
+                if (map.getKeyKind() != MapValue.KeyKind.INT && map.getKeyKind() != MapValue.KeyKind.STRING) {
+                    throw new IllegalArgumentException("Invalid journal map key kind");
+                }
+                map.getEntriesList().forEach(JournalCodec::checkFields);
+            }
+            case MapValue.Entry entry -> {
+                checkFields(entry.getKey());
+                checkFields(entry.getValue());
             }
             case ListValue list -> list.getElementsList().forEach(JournalCodec::checkFields);
             case ProductValue product -> product.getComponentsList().forEach(JournalCodec::checkFields);

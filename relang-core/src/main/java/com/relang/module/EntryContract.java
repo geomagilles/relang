@@ -54,6 +54,7 @@ public record EntryContract(String module, String selector, String function, Lis
             case ReLangType.AwaitableType ignored -> false;
             case ReLangType.OptionalType optional -> transferable(optional.inner(), types, seen);
             case ReLangType.ListType list -> transferable(list.element(), types, seen);
+            case ReLangType.MapType map -> transferable(map.value(), types, seen);
             case ReLangType.ProductType product -> product.components().stream().allMatch(t -> transferable(t, types, seen));
             case ReLangType.UnionType union -> union.alternatives().stream().allMatch(t -> transferable(t, types, seen));
             case ReLangType.UserType user -> {

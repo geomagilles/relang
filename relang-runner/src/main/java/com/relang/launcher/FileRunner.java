@@ -105,12 +105,12 @@ public final class FileRunner {
         }
     }
 
-    /** One RLS2 transaction. The caller owns persistence and dispatch, including on suspension. */
+    /** One RLS3 transaction. The caller owns persistence and dispatch, including on suspension. */
     public static int executeStep(String request, byte[] module, String scriptName) throws IOException {
         try (var input = Files.newInputStream(Path.of(request))) {
             int limit = StepProgram.MAX_REQUEST_BYTES + 8;
             var bytes = input.readNBytes(limit + 1);
-            if (bytes.length > limit) throw new IOException("Oversized RLS2 step request");
+            if (bytes.length > limit) throw new IOException("Oversized RLS3 step request");
             var response = StepWire.step(StepProgram.load(module), bytes);
             System.out.write(response);
             if (System.out.checkError()) throw new IOException("Cannot write step response");

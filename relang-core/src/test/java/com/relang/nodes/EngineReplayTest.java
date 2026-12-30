@@ -156,14 +156,14 @@ class EngineReplayTest {
     void refusesMalformedProductArityAndUnsupportedWorkerFormats() {
         var script = Source.create("relang", "let p = (1 & 2); await timer(1ms); p;");
         var waiting = applied(ManagedTransition.apply(script, "v1", null, START)).state();
-        assertEquals(4, waiting.getHeader().getSnapshotVersion());
+        assertEquals(5, waiting.getHeader().getSnapshotVersion());
         var json = ResumableState.fromProto(waiting).toJson();
-        for (int version : List.of(3, 5)) {
+        for (int version : List.of(4, 6)) {
             var changed = waiting.toBuilder().setHeader(waiting.getHeader().toBuilder().setSnapshotVersion(version));
             changed.clearChecksum();
             changed.setChecksum(SnapshotCodec.checksum(changed.build()));
             assertThrows(SnapshotException.class, () -> ResumableState.fromProto(changed.build()).validate());
-            var invalid = json.replace("\"snapshotVersion\":4", "\"snapshotVersion\":" + version);
+            var invalid = json.replace("\"snapshotVersion\":5", "\"snapshotVersion\":" + version);
             assertThrows(SnapshotException.class, () -> ResumableState.fromJson(invalid));
         }
         var product = com.google.gson.JsonParser.parseString("{\"__type\":\"product\",\"value\":[1,2,3]}");
