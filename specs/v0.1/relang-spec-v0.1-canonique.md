@@ -794,6 +794,12 @@ fn returnAssignment() {
 }
 ```
 
+```relang reject
+fn returnDeclaration() {
+    return let x = 1
+}
+```
+
 ```relang program
 fn separate() {
     var total = 0

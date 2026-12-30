@@ -290,7 +290,7 @@ fn findFirst(list: [Int], target: Int): Int? {
 }
 ```
 
-`return` is only needed for early exit. Start the return value on the same line. Prefer implicit return otherwise.
+`return` is only needed for early exit. Start the return value on the same line. After a bare `return`, start any separate statement on a new line. Prefer implicit return otherwise.
 
 A `return` inside an [immediate collection lambda](relang-lambdas-proposal.md#86-returning-from-map) exits the nearest enclosing `fn`. This also applies to `catch return`. Extracting the body into a named helper gives the helper its own return boundary.
 

@@ -3768,8 +3768,9 @@ continue the preceding expression on the next line. After `catch`, consume
 the single token `return` for propagation (3b.3). It takes no argument.
 Require a new line before a separate statement immediately following
 `catch return`. Otherwise `catch return default` could silently start a
-second statement with `default`. Ordinary `return` statements keep their
-existing syntax. There is no prefix `try` operator.
+second statement with `default`. A separate statement after an ordinary bare
+`return` must also start on a new line (§10.1). A return value must start
+on the same line as `return`. There is no prefix `try` operator.
 
 In the local forms (3b.2), `{ name -> ... }` introduces a handler with one
 binding. Other fallbacks are ordinary expressions, including identifiers
