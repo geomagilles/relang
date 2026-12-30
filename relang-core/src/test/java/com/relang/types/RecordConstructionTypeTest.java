@@ -111,6 +111,13 @@ class RecordConstructionTypeTest {
     }
 
     @Test
+    void aRecordBindingAnnotationDoesNotDecodeJson() {
+        var prefix = POINT + "fn read(reply: Json): Int { let { x }: P = ";
+        rejects("RL2001", prefix + "reply; x }", "reply");
+        check(prefix + "reply as P; x }");
+    }
+
+    @Test
     void rejectsPrefixedAndEmptyBindings() {
         for (var source : List.of("let P { x } = P(1)", "var P { x } = P(1)",
                 "for P { x } in [P(1)] { x }", "let (P { x } & b) = (P(1) & 2)", "let {} = P(1)")) {

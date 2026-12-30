@@ -818,6 +818,11 @@ omit the type name before the braces. For an optional or a union, narrow
 the value to a single record first. With `var`, reassigning an extracted
 local leaves the original record unchanged.
 
+A binding annotation checks the whole value. For example, `let { id }: Order = reply`
+checks an untyped host reply against `Order` before reading `id`. A mismatched
+record fails that check. For a `Json` source, decode it explicitly with
+`let { id } = reply as Order`.
+
 ```relang
 type Order { id: Int, quantity: Int = 1, note: String? }
 let order = Order(id: 42);
