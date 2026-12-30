@@ -72,3 +72,54 @@ the new fallback syntax before the grammar change.
   remaining issues in these changes.
 - ./gradlew --max-workers=4 --continue :relang-core:test :relang-docs:test
   :relang-lsp:test passed all 2,426 tests without skips in 1m 11s.
+
+## 2026-12-30 · Full verification
+
+PASS on clean c6e91465f14111464492404bcdbc172ec928b805 after independent
+review and [Claude review](https://github.com/geomagilles/relang/pull/99)
+confirmed all five findings fixed. The reviewed base included 068.
+Cloud Linux x86-64, Temurin 21.0.13, Node 24.22.3, npm 11.19.1,
+Docker 29.9.2, GRAALVM_HOME unset. RELANG_CORE_OPTS used
+`-XX:TieredStopAtLevel=1 -XX:ActiveProcessorCount=2`.
+
+- The Cloud full block ran the structure checks, workflow tests and
+  `xvfb-run -a ./gradlew --continue --no-build-cache --rerun-tasks verifyAll`.
+  All 94 actionable tasks executed in 25m 37s. Evidence is in
+  `/workspace/relang-verification.fMQ9kHuk/full.log` and module
+  `build/test-results/test` reports.
+- All 3,063 JUnit tests passed without skips. Core ran 2,219 including
+  TypeAnnotationTest and module refusal. Runner ran 606 including
+  JSON and Protobuf fresh-process recovery, repeated suspension,
+  queued replies, one-event delivery and incompatible state refusal.
+  LSP ran 59, docs 148 and the packaged IntelliJ host 31.
+- All 241 JVM conformance cases, 54 Python tests, 13 adapter checks,
+  both tokenizer tests and installed VSIX host checks passed. The VSIX
+  was temporary. The IntelliJ plugin ZIP in `relang-intellij/build/distributions`
+  passed its integrity check. Gradle skipped the conditional Kotlin
+  configuration check and three searchable-options tasks. The XDG runtime
+  directory warning did not prevent host checks from running.
+- Examples passed. Writerside passed 181 inspections without warnings
+  or errors. Verified archive integrity and rendered range grouping in
+  `relang-docs/build/writerside/output/webHelpRL2-all.zip`.
+- Main through 3d0aea7 changed only workflow skills and audit scripts
+  after this run began. Rechecked both structures and all 24 workflow
+  tests. Delivery records and these workflow changes leave suite sources,
+  fixtures, build configuration, artifacts, toolchain and environment
+  unchanged. No release qualification was requested.
+
+Accepted [RFC 015](../../decisions/015-catch-success.md) under delegated
+authority after independent and Claude review, recovery and refusal tests.
+Keep matching binaries and unmodified state for rollback. Canonical contract
+08 and 10 changes remain separate maintainer work.
+
+### Pending native qualification
+
+UNVERIFIED by request until all eleven PRs for 026–036 have merged.
+The pause after 027 leaves the trigger in force. On that exact integrated
+revision run `./gradlew --continue verifyNative "-Porg.gradle.java.installations.paths=$TOOLCHAIN_21"`
+with the activated GraalVM. Compare interpreter and standalone results with
+the JVM for fallible signatures, grouped waits, lazy catch and suspension.
+Check /12 refusal of incompatible modules, queued 705 and failure paths,
+restart and event traces in the shared library, installed Python wheel
+and external runner. Include the [026 cases](../026-runtime-failures/verification.md)
+for failure identity, composite causes and absent-option panics.

@@ -1,12 +1,14 @@
 # RFC 015 — Preserve successful opaque replies
 
-**2026-12-30 · Draft for [027](../versions/027-fallible-defaults/README.md)**
+**2026-12-30 · Accepted for [027](../versions/027-fallible-defaults/README.md)**
 
 The [failure rules at the 027 pin](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-failures-proposal.md#42-handling-failures)
 select the backup only for a top-level failure. After `await h catch 0`,
 the result of an untyped provider is still opaque, but neither continuing
 path can produce a top-level failure. Erasing that distinction on suspension
 lets an incompatible checkpoint invalidate the checker's guarantee.
+
+Accepted under delegated authority after independent and [Claude review](https://github.com/geomagilles/relang/pull/99) and passing recovery and refusal tests.
 
 ## Descriptor and recovery
 
