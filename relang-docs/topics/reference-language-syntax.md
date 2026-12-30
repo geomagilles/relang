@@ -795,8 +795,8 @@ first + second
 ```
 
 Literal keys cannot be computed or interpolated. Escape a dollar sign in
-a string key as `\$`. Use `put` for computed keys. Compare decoded keys
-when checking duplicates, so `1` and `01` conflict.
+a string key as `\$`. Use `put` for computed keys. Map keys must be unique
+after decoding, so `1` and `01` conflict.
 
 ```relang
 let counts: Map<Int, Int> = { 1: 2, 01: 3 };
@@ -804,7 +804,16 @@ counts
 // Error: RL2001
 ```
 
-With no map context, a string-key object is `Json`. In a match arm,
+With no map context, a string-key object is `Json`. JSON objects keep
+repeated names in source order.
+
+```relang
+let response = { "a": 1, "a": 2 };
+response
+// Result: {"a":1,"a":2}
+```
+
+In a match arm,
 `{}` is an empty block. Use `({})` for an empty object. A nonempty
 object with a quoted key needs no extra parentheses.
 

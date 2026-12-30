@@ -71,3 +71,11 @@ The journal rejects unspecified and unknown map key kinds at admission.
 The same focused command passed again in 2s with 22 core and six runner
 tests, no skips. All 343 isolated frontend tests passed. Final review input
 digest (999 files) `cd6417701e9655e8c7d5c9673097cb6ba3925c05facba873f31c9f5a41c7ccf4`.
+
+## 2026-12-30 — PR #84 documentation follow-up on fcd3e66
+
+The language reference now distinguishes map key uniqueness from repeated
+JSON names. `./gradlew --continue :relang-docs:test` passed in 8s with
+124 executable cases and four surface tests, no skips. The new example
+asserts both occurrences in source order. The 999-file digest is
+`8f3e6af3f16ab789a77d44c624d6e89a484ca6f209c54d735289c2f298603deb`.
