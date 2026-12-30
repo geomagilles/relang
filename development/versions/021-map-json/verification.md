@@ -79,3 +79,23 @@ JSON names. `./gradlew --continue :relang-docs:test` passed in 8s with
 124 executable cases and four surface tests, no skips. The new example
 asserts both occurrences in source order. The 999-file digest is
 `8f3e6af3f16ab789a77d44c624d6e89a484ca6f209c54d735289c2f298603deb`.
+
+## 2026-12-30 · Full verification
+
+Reviewed revision `d4e827a548930b456c6ee091a593b77bae04506e`, macOS arm64,
+JDK 21, GraalVM 25 on PATH. The preceding 999-input digest matched before and
+after verification. Both hosted reviews cleared the implementation. All six
+threads were resolved. The closing commit changes development records only.
+
+- `./gradlew --continue verifyAll` passed in 8m56s. Gradle executed 37 tasks
+  and reused 56. Both unpacked and installed VS Code hosts exited 0.
+  IntelliJ packaging, TextMate, examples and Writerside passed despite the
+  XDG_RUNTIME_DIR warning. Gradle skipped the conditional Kotlin configuration
+  check and searchable-options tasks.
+- The six build/test-results/test suites reported 2,014 core, 543 runner,
+  18 compiler, 58 LSP, 25 IntelliJ and 128 documentation tests. No JUnit
+  failures or skips. All 216 JVM conformance cases, 13 adapter checks, 47 Python
+  unit tests, both structure audits and 22 audit and workflow tests passed.
+- Native qualification remains scheduled for 025 by maintainer request.
+  No native run, release, migration or automatic hosted CI was attempted.
+  Structural equality follows in 022.

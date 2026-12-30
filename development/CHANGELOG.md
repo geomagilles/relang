@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 2026-12-30 — 021 Immutable maps and JSON object literals
+
+- Use `m.put(k, v)` to produce a new map. Maps keep Int or String keys in insertion order. Missing entries and stored `none` both return `none` on lookup. An absent receiver skips the key in `m?[key()]`.
+- Build JSON objects with exact numbers. Inserting a nonfinite Float raises `NONFINITE_JSON` before dispatch.
+- [RFC 011](decisions/011-immutable-map-snapshots.md) changes snapshot, compiled and runner versions and introduces ABI 3 and RLS3. [Verification](versions/021-map-json/verification.md) covers JVM recovery. Native qualification follows in 025.
+
 ### 2026-12-30 — 020 List construction, indexing and slices
 
 - Use `xs[-1]` for the last item or `xs[1..]` for the tail. Append returns a new list. Give empty literals an element type and omit the trailing comma.
