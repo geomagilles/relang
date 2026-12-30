@@ -3,7 +3,9 @@ name: compliance
 description: Audit ReLang feature coverage across components and report evidence and gaps. Use for read-only baseline or feature reviews.
 ---
 
-# Audit current behavior
+# Audit current behavior and documentation coverage
+
+For documentation, assess [Language Guide coverage](../../../relang-docs/AGENTS.md#language-guide) separately from the build. Link the section that explains each behavior. Passing examples alone leave completeness unverified.
 
 Scope to the named construct or the entire repository. Keep `specs/` strictly read-only.
 Compare `development/LANGUAGE.md` and both tables in `development/COMPLIANCE.md` with observed
@@ -16,8 +18,6 @@ The calling baseline or feature workflow owns any record updates.
 3. Classify each construct as supported, partial, broken, planned or obsolete. Require evidence of supersession before calling something obsolete. Include a minimal example and limitations.
 4. Build a matrix with one row per behavior and one column per relevant Definition of Done check. Separate JVM, library, interpreter, compiled program, runner, LSP, TextMate, both editors and docs.
 5. Use `verify` to obtain scoped evidence when execution is permitted. Link each result to a test case and command or revision-specific report.
-
-For documentation, assess [Language Guide coverage](../../../relang-docs/AGENTS.md#language-guide) separately from the build. Link the section that explains each behavior. Passing examples alone leave completeness unverified.
 
 Cross-reference applicable ReqIDs in `specs/v0.1/conformance/conformance-matrix-v0.1.csv`. Preserve its governance statuses per `02-conformance-matrix.md`. A historical done or waived requirement cannot establish a current component pass. Report conflicts with revision-specific results.
 

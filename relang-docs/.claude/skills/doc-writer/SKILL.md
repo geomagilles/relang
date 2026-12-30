@@ -84,7 +84,7 @@ Use the appropriate template for your category:
 Cross-check all:
 - Signatures and availability match the current build. Flag target discrepancies
 - Behavior descriptions are accurate
-- Every ReLang example passes the [mandatory example checks](../../../../.claude/skills/docs/SKILL.md#mandatory-relang-example-checks)
+- Every ReLang example passes the [mandatory example checks](../../../../.claude/skills/docs/references/relang-examples.md)
 - Terminology is consistent
 
 ### Step 5: Add to rl.tree

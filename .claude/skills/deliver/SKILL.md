@@ -58,7 +58,7 @@ throughout, including in delegated work.
    files or index entries, report a blocker for the maintainer and continue independent
    analysis. Resume on the integrated revision with a fresh fingerprint and drift check.
 
-## Implement the increment
+## Implement and review
 
 Use `$feature-plan <ID>` to refine the existing scope, edge cases, ordered tasks and
 verification commands. Then run `$feature <ID>` for that same increment. Keep the roadmap
@@ -73,36 +73,12 @@ need a maintainer early enough for review to proceed alongside independent work.
   Record why a legacy-only request is out of scope. Cover each confirmed defect with a regression test.
   Implement the whole path from source through execution and diagnostics.
 - Apply `$durability`, `$runner` and `$tooling` to affected paths. Plan applicable native cases now.
-  Defer native qualification to the [final candidate](#verify-the-final-candidate).
-  Include unchanged consumers in the checks.
+  Defer native qualification to the [final candidate](#verify-the-final-candidate). Use the feature synchronization
+  mode of `$docs`. Include unchanged consumers in the checks.
 - Use independent implementation agents where tasks can be separated. Give each a
   disjoint file scope, the same pin and protection rules. Give each shared file one owner
   for the batch. Keep shared records, integration, Git and publication with the coordinator.
   Do not overwrite another contributor's edits.
-
-## Update and verify documentation
-
-Run [`$docs`](../docs/SKILL.md#feature-synchronization) for every increment before
-independent review. Repeat the affected steps whenever a review fix changes behavior.
-
-1. Compare the plan and acceptance cases with the integrated implementation and tests.
-   Map each user-visible change to a reader question and a specific Writerside Reference
-   section. For an internal change, record why readers need no update.
-2. Extend the [Language Guide](../../../relang-docs/AGENTS.md#language-guide) for language
-   changes. Explain the common use, variations, limits, errors and recovery where relevant.
-   Update sibling Reference pages for CLI, runtime, SDK and editor behavior. Keep the
-   guide index and `rl.tree` in sync. Update related tutorials, how-to guides, help and
-   READMEs alongside Reference.
-3. Apply the [mandatory example checks](../docs/SKILL.md#mandatory-relang-example-checks).
-   Include independent source files, verify syntax and semantics, and execute each example
-   to check the displayed outcome. For intentional errors verify the expected diagnostic.
-   Run `./gradlew :relang-docs:build` and inspect the rendered sections from Reference.
-4. In the increment's `verification.md`, link each changed rule to its section and checked
-   example or test. Record coverage separately from build results. Include the documentation
-   changes and any outstanding checks in the PR. Missing coverage or failed example checks
-   keep delivery open.
-
-## Review the integrated changes
 
 Give independent read-only reviewers the same integrated diff, pin, plan and test evidence.
 Assign each area to a reviewer who did not implement it. Withhold other findings

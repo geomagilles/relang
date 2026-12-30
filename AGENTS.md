@@ -78,7 +78,8 @@ Keep planned v0.1 behavior separate from current guarantees.
       IntelliJ integrations in their hosts.
 - [ ] For every user-visible change, update Writerside Reference in the same increment. Apply the
       [Language Guide criteria](relang-docs/AGENTS.md#language-guide) to language behavior and update
-      affected host references, examples and READMEs. Record chapter links and coverage alongside
+      affected host references, examples and READMEs. Follow the [mandatory example checks](.claude/skills/docs/references/relang-examples.md).
+      Record chapter links and coverage alongside
       executable results and the Writerside build. Missing coverage keeps the increment open.
 - [ ] Update `development/LANGUAGE.md` and both tables in `development/COMPLIANCE.md` with evidence.
       Keep current functionality distinct from target coverage. Preserve all specification files and index entries.

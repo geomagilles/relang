@@ -39,6 +39,7 @@ Do not treat historical drafts in `old/` as normative.
 
 ## Executable examples
 
+Follow the [mandatory ReLang example checks](../.claude/skills/docs/references/relang-examples.md).
 Every ReLang program displayed in Writerside must come from a file in
 [`examples/`](examples/). Use `.re` for scripts and `.relang` for modules.
 Include the file with a Writerside `code-block` as described in the
