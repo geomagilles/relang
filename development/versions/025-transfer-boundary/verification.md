@@ -68,3 +68,29 @@ passed in 1m12s with 86 core, 177 runner and 59 LSP tests, no failures or skips.
 receipt test awaits the batch qualification. The 1,044-input digest was
 `6b0cd74da7e19cd8c1bd82eb94d9e1e3f6456b865859e4f7685810a25f50f8d3` before and after.
 Independent reviewers confirmed the corrections. Full and native checks remain pending.
+
+## 2026-12-30 · Full verification and initial native run
+
+Claude and Codex cleared `0d83203bc26df3dea9a166168243f4c5af72d72f`.
+The digest above matched before and after the checks on macOS arm64,
+JDK 21, GraalVM Community 25.6.5.1 and Native Image 25.0.5.1.
+
+- `./gradlew --continue verifyAll` passed in 9m33s with 35 tasks executed
+  and 58 up to date. All 2,893 JUnit tests passed without skips, including
+  2,079 core, 571 runner, 18 compiler, 59 LSP, 28 IntelliJ and 138 docs.
+  All 231 JVM cases, 13 adapter checks, 49 Python unit tests, both VS Code
+  hosts and the Writerside build passed despite an XDG_RUNTIME_DIR warning.
+  Conditional Kotlin and searchable-options tasks were skipped.
+- `./gradlew --continue --parallel --max-workers=4 :relang-native:runnerTest verifyNative`
+  completed the interpreter, 231 native cases, standalone programs, compiler,
+  external Java consumer, ABI and managed C checks. The aggregate failed in
+  22m20s at pythonNativeTest. One of 95 tests still expected to transmit
+  a timer as the argument of a managed request. The compiler correctly
+  reported RL2030 on opening that program.
+- Split the installed-only test into rejection before start and inspection
+  of a local handle with a scalar action argument. `sh relang-python/check.sh installed`
+  passed all 96 tests against the same wheel, with both examples returning
+  705. The revised 1,044-input digest is `ba51a5d87d31668079742ff81f428bd6b16317122910b24c766e9dc1c30ad90e`.
+  Only test_restart.py changed outside development. The unit branch in
+  relang-python/check.sh selects other modules. All verifyAll inputs are
+  unchanged. Repeat the native gate after review.
