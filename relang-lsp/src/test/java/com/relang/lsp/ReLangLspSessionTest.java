@@ -247,18 +247,18 @@ class ReLangLspSessionTest {
 
             checkConstructors();
             var variants = Files.readString(Path.of("../relang-textmate/test/variants.re")).strip();
-            change(67, "sealed type Decision = Approved |");
+            change(67, "type Decision = Approved |");
             assertTrue(diagnostics(67).getFirst().get("code").getAsString().startsWith("RL1"));
-            var repeated = "type Icon { value: String = \"😀\" } " + variants.replace("| Declined", "| Approved | Declined");
+            var repeated = "type Icon { value: String = \"😀\" } " + "type Approved {} " + variants;
             change(68, repeated);
             var duplicateMember = diagnostics(68).getFirst();
             assertEquals("RL2020", duplicateMember.get("code").getAsString());
-            assertEquals(range(0, repeated.indexOf("| Approved") + 2, 8), duplicateMember.get("range"));
+            assertEquals(range(0, repeated.indexOf("type Approved", repeated.indexOf("type Decision")) + 5, 8), duplicateMember.get("range"));
             assertTrue(actions(duplicateMember).isEmpty());
             change(69, variants);
             assertTrue(diagnostics(69).isEmpty());
             assertEquals(java.util.List.of("Approved", "Declined"), completions(URI, 0, variants.indexOf("Approved(")));
-            assertEquals("let choice: Decision", hover(variants.indexOf("choice")).getAsJsonObject()
+            assertEquals("let choice: Approved | Declined", hover(variants.indexOf("choice")).getAsJsonObject()
                     .getAsJsonObject("contents").get("value").getAsString());
             var match = Files.readString(Path.of("../relang-textmate/test/match.re")).strip();
             change(70, match.substring(0, match.indexOf(", rejection:")) + " }");
@@ -533,7 +533,7 @@ class ReLangLspSessionTest {
             int imported = choices.lines().toList().get(2).indexOf("Allow(");
             int qualified = choices.lines().toList().get(3).indexOf("Declined(");
             assertEquals(java.util.List.of("Allow"), completions(uri, 2, imported));
-            assertEquals(java.util.List.of("Approved", "Declined"), completions(uri, 3, qualified));
+            assertEquals(java.util.List.of("Approved", "Declined", "Ordinary"), completions(uri, 3, qualified));
             var original = definition(uri, 2, imported);
             assertEquals(root.resolve("decisions.relang").toUri().toString(), original.get("uri").getAsString());
             assertEquals(range(1, 5, 8), original.get("range"));

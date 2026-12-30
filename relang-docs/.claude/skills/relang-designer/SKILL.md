@@ -206,7 +206,7 @@ Record:
 
 Follow ReLang's failure model:
 - `await` returns `T | Failure`
-- Action families define sealed error sets
+- Action families define error unions
 - Pattern matching for handling
 - `\!` for propagation
 
@@ -215,7 +215,7 @@ Follow ReLang's failure model:
 | Anti-pattern | Problem | Alternative |
 |--------------|---------|-------------|
 | Implicit async | Hidden suspension points | Explicit  types |
-| Exception hierarchies | Unclear what can be thrown | Sealed error families |
+| Exception hierarchies | Unclear what can be thrown | Error unions |
 | Global error handlers | Non-local reasoning | Pattern matching at call site |
 | Stringly-typed APIs | No compile-time safety | Structured types |
 | Magic syntax | Hard to learn/remember | Consistent patterns |

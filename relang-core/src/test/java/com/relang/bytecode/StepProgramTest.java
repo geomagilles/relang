@@ -31,6 +31,56 @@ import static com.relang.bytecode.StepException.Kind.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StepProgramTest {
+    @Test
+    void rejectsUnsupportedDeclarationMetadataOnLoad() throws IOException {
+        var bytes = StepProgram.compile("type Packet {} Packet()");
+        StepProgram.load(bytes);
+        // ISO-8859-1 maps each byte to one character so the fixture can replace only this UTF tuple.
+        var charset = java.nio.charset.StandardCharsets.ISO_8859_1;
+        var encoded = new String(bytes, charset);
+        var tuple = "\000\006Packet\000\006RECORD\000\000";
+        assertTrue(encoded.contains(tuple));
+        for (var kind : List.of("SEALED", "FUTURE")) {
+            var changed = encoded.replace(tuple, tuple.replace("RECORD", kind)).getBytes(charset);
+            assertEquals("Unknown declaration kind", assertThrows(IOException.class, () -> StepProgram.load(changed)).getMessage());
+        }
+        var parent = encoded.replace(tuple, "\000\006Packet\000\006RECORD\000\001S").getBytes(charset);
+        assertEquals("Unexpected declaration metadata", assertThrows(IOException.class, () -> StepProgram.load(parent)).getMessage());
+    }
+
+    @Test
+    void rejectsUnsupportedParameterDeclarationOnLoad() throws IOException {
+        var bytes = StepProgram.compileModule("shop", "type Packet {} fn f(p: Packet): Int = 1", "shop.f");
+        try (var header = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes))) {
+            header.readUTF(); // version
+            header.readUTF(); // build
+            assertTrue(header.readBoolean());
+            header.readUTF(); // module
+            header.readUTF(); // selector
+            header.readUTF(); // function
+            assertEquals(1, header.readInt());
+            header.readBoolean(); // default
+            int length = header.readInt();
+            int offset = bytes.length - header.available();
+            var charset = java.nio.charset.StandardCharsets.ISO_8859_1;
+            var descriptor = new String(java.util.Base64.getDecoder().decode(header.readNBytes(length)), charset);
+            assertTrue(descriptor.contains("RECORD"));
+            var altered = java.util.Base64.getEncoder().encode(descriptor.replace("RECORD", "SEALED").getBytes(charset));
+            System.arraycopy(altered, 0, bytes, offset, length);
+            assertEquals("Unknown declaration kind", assertThrows(IOException.class, () -> StepProgram.load(bytes)).getMessage());
+        }
+    }
+
+    @Test
+    void recordBindingsDoNotProjectAfterReturn() throws IOException {
+        var exit = "if b { return 1 } else { return 2 }";
+        for (var binding : List.of("let { x } = " + exit + "; x", "for { x } in " + exit + " { x }; 0")) {
+            var source = "type P { x: Int } fn f(b: Bool): Int { " + binding + " } ";
+            assertEquals(number(1), program(source + "f(true)").step(START).getState().getResult());
+            assertEquals(number(2), program(source + "f(false)").step(START).getState().getResult());
+        }
+    }
+
     private static final StepRequest START = StepRequest.newBuilder().setStart("job-1").setNowMillis(123).build();
 
     private static StepProgram program(String source) throws IOException {
@@ -1223,8 +1273,25 @@ class StepProgramTest {
     }
 
     @Test
-    void checksDataFromATypedHandleAfterRestoringItsEarlyReply() throws IOException {
-        var bytes = StepProgram.compile(TYPED_HANDLE + "await dispatch(\"gate\", 2); h.data();");
+    void validatesAnAnnotatedRecordBeforeExtractingFieldsOnResume() throws IOException {
+        var bytes = StepProgram.compile("""
+                type Point { x: Int }
+                type Other { x: Int }
+                let { x }: Point = await dispatch("read", 1);
+                x
+                """);
+        var first = StepProgram.load(bytes).step(START);
+        var id = first.getCommands(0).getOperationId();
+        var state = StepState.parseFrom(first.getState().toByteArray());
+        var other = StateValueCodec.toProto(new ReLangRecord("Other", Map.of("x", 42L)));
+        assertRejected(PROGRAM_FAILED, StepProgram.load(bytes), reply(state, id, other));
+        var point = StateValueCodec.toProto(new ReLangRecord("Point", Map.of("x", 42L)));
+        assertEquals(number(42), StepProgram.load(bytes).step(reply(state, id, point)).getState().getResult());
+    }
+
+    @Test
+    void checksValueFromATypedHandleAfterRestoringItsEarlyReply() throws IOException {
+        var bytes = StepProgram.compile(TYPED_HANDLE + "await dispatch(\"gate\", 2); h.value();");
         var program = StepProgram.load(bytes);
         var first = typedHandle(program);
         var id = first.getCommands(0).getOperationId();

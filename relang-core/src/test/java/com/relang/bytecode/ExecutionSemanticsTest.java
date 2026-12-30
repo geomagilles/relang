@@ -48,11 +48,11 @@ class ExecutionSemanticsTest {
     @Test
     void safeNegationChecksDynamicOptionalAndUnionAfterResume() {
         var prefix = "let h = request(\"echo\", 2.0, 1, 5s); await h; ";
-        assertFailure(prefix + "let bad: Int? = -?h.data(); bad", "RL3001");
+        assertFailure(prefix + "let bad: Int? = -?h.value(); bad", "RL3001");
         assertFailure("let flag = true; let x = if flag { await request(\"echo\", 2.0, 1, 5s) } else { 1 }; "
                 + "let bad: Int? = -?x; bad", "RL3001");
         try (var context = context()) {
-            evaluateWithEcho(context, Source.create("relang", prefix + "-?h.data() +? 1.0;"));
+            evaluateWithEcho(context, Source.create("relang", prefix + "-?h.value() +? 1.0;"));
         }
     }
 

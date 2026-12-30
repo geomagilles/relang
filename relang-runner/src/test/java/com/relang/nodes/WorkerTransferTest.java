@@ -139,9 +139,9 @@ class WorkerTransferTest {
     void checksReplyBeforeAdmittingItsReceipt(String format) throws Exception {
         var code = TYPES + """
                 type Empty { jobs: [*Int] }
-                sealed type Choice = Good | Bad
-                type Good : Choice { n: Int }
-                type Bad : Choice { job: *Int }
+                type Choice = Good | Bad
+                type Good { n: Int }
+                type Bad { job: *Int }
                 type Box { choice: Choice }
                 let data = await request("read", 1, 1, 1h);
                 await timer(0ms);

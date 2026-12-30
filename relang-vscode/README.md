@@ -21,7 +21,7 @@ Construct a record with parentheses, for example `Point(x: 1, y: 3)`.
 If a required field is missing, `RL2011` highlights the constructor name.
 If multiple positional arguments share a type, `RL2023` suggests labels
 for review. Choose the field values and labels yourself. Hover over `x`
-in `let Point { x } = point` to check its type.
+in `let { x } = point` to check its type.
 
 ## Installing the extension
 
@@ -122,9 +122,9 @@ optional access. The old trailing form `values[0]?` is invalid.
 With the server connected, create `decisions.relang` at the workspace root.
 
 ```relang
-sealed type Decision = Approved | Declined
-type Approved: Decision {}
-type Declined: Decision { reason: String }
+type Decision = Approved | Declined
+type Approved {}
+type Declined { reason: String }
 ```
 
 In `main.relang` in the same folder, enter `import * as D from decisions`.

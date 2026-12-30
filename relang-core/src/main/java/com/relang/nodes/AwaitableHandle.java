@@ -65,10 +65,10 @@ public class AwaitableHandle implements TruffleObject, Serializable {
             case "id" -> id;
             case "createdAt" -> new ReLangTimestamp(createdAt);
             case "isResolved" -> !isPending();
-            case "isSucceeded" -> isResolved();
-            case "isFailed" -> isFailed();
+            case "hasSucceeded" -> isResolved();
+            case "hasFailed" -> isFailed();
             case "resolvedAt" -> isPending() ? ReLangNone.SINGLETON : new ReLangTimestamp(resolvedAt);
-            case "data" -> isResolved() ? result : ReLangNone.SINGLETON;
+            case "value" -> isResolved() ? result : ReLangNone.SINGLETON;
             case "failure" -> isFailed() ? result : ReLangNone.SINGLETON;
             case "awaitables" -> ReLangProduct.fold(operation.children().stream().map(owner::get).toList());
             default -> throw new IllegalArgumentException("Unknown awaitable member " + name);

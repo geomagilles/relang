@@ -130,7 +130,7 @@ final class BytecodeLowering {
 
     // A constructor owns its defaults and resumable sites, even when called recursively.
     private Function constructor(DeclTypeContext record) {
-        var signature = checked.constructors().get(record.ID(0).getText());
+        var signature = checked.constructors().get(record.ID().getText());
         int count = parameters(signature, i -> record.fieldDecl(i).expr());
         var result = temporary(returnType);
         var names = locals.stream().map(Slot::name).toList();
@@ -236,7 +236,11 @@ final class BytecodeLowering {
     }
 
     private void bindRecord(RecordBindingContext pattern, Slot value) {
-        var type = (ReLangType.UserType) checked.typeOf(pattern);
+        if (!(checked.typeOf(pattern) instanceof ReLangType.UserType type)) {
+            // The initializer exits before any projection. Keep names for unreachable code.
+            for (var field : pattern.fields) declare(field, new ReLangType.UnknownType());
+            return;
+        }
         var record = checkValue(type, value, pattern);
         var fields = declarationsByType.get(type.name()).fields();
         for (var token : pattern.fields) {
@@ -503,7 +507,7 @@ final class BytecodeLowering {
             }
             case ExprHandleMethodContext m -> navigate(m.op.getText(), m.expr(), result, handle -> {
                 var name = m.ID().getText();
-                if (name.equals("data") && !hasUnknownValue(type)) {
+                if (name.equals("value") && !hasUnknownValue(type)) {
                     var observed = temporary(new ReLangType.UnknownType());
                     body.add(new Field(observed, handle, name, location(m)));
                     emitCheck(result, observed, m);
@@ -836,7 +840,7 @@ final class BytecodeLowering {
             if (candidate instanceof ReLangType.ListType || candidate instanceof ReLangType.MapType
                     || candidate instanceof ReLangType.AwaitableType) {
                 if (inputs.stream().noneMatch(input ->
-                        ReLangTypeChecker.fitsTypeTest(input, candidate, declarationsByType))) continue;
+                        ReLangTypeChecker.fitsTypeTest(input, candidate))) continue;
             } else if (candidate instanceof ReLangType.ProductType product) {
                 var pairs = inputs.stream().filter(ReLangType.ProductType.class::isInstance)
                         .map(ReLangType.ProductType.class::cast).toList();

@@ -88,13 +88,30 @@ class OptionalNavigationTypeTest {
     }
 
     @Test
+    void statusMethodsReportTheDecisionWithOptionalNavigation() {
+        check("fn ok(h: *Int): Bool = h.hasSucceeded() fn failed(h: *Int?): Bool? = h?.hasFailed()");
+        for (var old : List.of("isSucceeded", "isFailed")) {
+            rejects("RL2010", "fn read(h: *Int) = h." + old + "()");
+            rejects("RL2010", "fn read(h: *Int?) = h?." + old + "()");
+        }
+    }
+
+    @Test
+    void onlyValueReadsTheOptionalSuccessPayload() {
+        check("fn read(h: *Int): Int? = h.value()");
+        assertEquals("h.data()", rejects("RL2010", "fn read(h: *Int) = h.data()").sourceSnippet());
+        assertEquals("data", rejects("RL2010", "fn read(h: *Int?) = h?.data()").sourceSnippet());
+        check("type Box { data: Int } fn read(b: Box): Int = b.data");
+    }
+
+    @Test
     void navigationChecksTraversalAndHandleContracts() {
         check("""
                 fn any(xs: [Int]?): Bool = xs?.any { n -> n > 0 } ?? false
                 fn all(xs: [Int]?): Bool? = xs?.all { it > 0 }
                 fn first(xs: [Int]?): Int = xs?.find { it > 0 } ?? 42
                 fn resolved(h: *Int?): Bool = h?.isResolved() ?? false
-                fn value(h: *Int?): Int = h?.data() ?? 42
+                fn value(h: *Int?): Int = h?.value() ?? 42
                 """);
         rejects("RL2006", "let xs: [Int]? = none; xs?.any { it + true }");
         rejects("RL2001", "fn f(xs: [Int]?): Bool = xs?.any { true }");

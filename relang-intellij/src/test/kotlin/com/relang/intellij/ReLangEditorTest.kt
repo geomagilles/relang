@@ -101,14 +101,13 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
-    fun testSealedFamilyAndVariantConstructor() {
+    fun testUnionAliasAndRecordConstructor() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/variants.re").readText().trim()
         myFixture.configureByText("variants.re", source)
-        assertScope(0, "sealed", "keyword.declaration.type")
         assertScope(source.indexOf("type"), "type", "keyword.declaration.type")
         assertScope(source.indexOf("Decision"), "Decision", "entity.name.type")
         assertScope(source.indexOf('|'), "|", "keyword.operator.union")
-        assertScope(source.indexOf("Approved :"), "Approved", "entity.name.type")
+        assertScope(source.indexOf("Approved {"), "Approved", "entity.name.type")
         assertScope(source.indexOf("Approved("), "Approved", "entity.name.function.call")
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }

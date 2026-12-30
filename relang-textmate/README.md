@@ -37,7 +37,7 @@ ordinary functions. Both editors use the shared scopes for these identifiers.
 | `import`, `export`, `from`, alias `as` | `keyword.control.module.relang` |
 | Import wildcard `*` | `keyword.operator.wildcard.relang` |
 | Module path in `from shop.items` | `entity.name.namespace.relang` |
-| `type`, `signal`, `sealed` | `keyword.declaration.type.relang` |
+| `type`, `signal` | `keyword.declaration.type.relang` |
 
 ### Type Names
 
@@ -73,11 +73,11 @@ dollar signs literal.
 | Pattern | Scope |
 |---------|-------|
 | `type Name` | type name → `entity.name.type.relang` |
-| `sealed type Decision = Approved \| Declined` | `sealed` and `type` → `keyword.declaration.type.relang`, `Decision` → `entity.name.type.relang` |
+| `type Decision = Approved \| Declined` | `type` → `keyword.declaration.type.relang`, `Decision` → `entity.name.type.relang` |
 
-In the [closed family example](test/variants.re), each member has its own
+In the [union example](test/variants.re), each record has its own
 `type` declaration. `Approved()` uses the ordinary call scope. The language
-server checks the membership and visibility of each variant.
+server resolves each name independently and checks the union alternatives.
 
 ### Identifiers
 
@@ -89,7 +89,7 @@ server checks the membership and visibility of each variant.
 
 [Record constructors](test/records.re) use the ordinary call scope, including
 named arguments such as `Point(x: 1)`. Braces still delimit declarations,
-field bindings such as `let Point { x } = point` and loop bodies.
+field bindings such as `let { x } = point` and loop bodies.
 
 A pattern binding such as `rejection: Declined` uses the variable scope.
 The language server checks coverage and reports the missing variants.

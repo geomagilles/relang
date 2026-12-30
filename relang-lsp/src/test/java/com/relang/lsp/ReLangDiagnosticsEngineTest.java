@@ -24,7 +24,7 @@ class ReLangDiagnosticsEngineTest {
 
     @Test
     void completesPartialVariantsInReferencedExpressions(@TempDir Path root) throws IOException {
-        var family = "sealed type Choice = Yes | No type Yes : Choice {} type No : Choice {} type Allow = Yes ";
+        var family = "type Choice = Yes | No type Yes {} type No {} type Allow = Yes ";
         var script = family + "let x = Al; x";
         var caret = script.indexOf("Al;") + 2;
         assertEquals(List.of("Allow"), variants(root, "main.re", script, 0, caret));
@@ -42,7 +42,7 @@ class ReLangDiagnosticsEngineTest {
         Files.copy(Path.of("../relang-textmate/test/modules/decisions.relang"), root.resolve("decisions.relang"));
         var imports = "import * as D from decisions\r\n";
         var call = "fn read() = D.";
-        assertEquals(List.of("Approved", "Declined"), variants(root, "main.relang", imports + call, 1, call.length()));
+        assertEquals(List.of("Approved", "Declined", "Ordinary"), variants(root, "main.relang", imports + call, 1, call.length()));
         assertEquals(List.of("Declined"), variants(root, "main.relang", imports + call + "\r\n De", 2, 3));
         var shadow = "type Box { Declined: Int } fn read(D: Box): Int = D.Declined";
         assertTrue(variants(root, "main.relang", imports + shadow, 1, shadow.indexOf(".De") + 3).isEmpty());
@@ -79,7 +79,7 @@ class ReLangDiagnosticsEngineTest {
 
     @Test
     void optionalAccessDoesNotCompleteUnrelatedVariantConstructors(@TempDir Path root) {
-        var family = "sealed type Choice = Yes | No type Yes : Choice {} type No : Choice {} ";
+        var family = "type Choice = Yes | No type Yes {} type No {} ";
         var body = "fn read(value: Yes?) = value?.";
         for (var file : List.of("main.re", "main.relang")) {
             assertTrue(variants(root, file, family + "\r\n" + body, 1, body.length()).isEmpty());
@@ -89,14 +89,15 @@ class ReLangDiagnosticsEngineTest {
 
     @Test
     void completesAliasTargetsAndFieldTypes(@TempDir Path root) throws IOException {
-        var family = "sealed type Choice = Yes | No type Yes : Choice {} type No : Choice {} ";
+        var family = "type Choice = Yes | No type Yes {} type No {} ";
         for (var file : List.of("main.re", "main.relang")) {
             for (var slot : List.of("type X = ", "type P { x: ", "type X = No | ", "type P { x: Int | ",
                     "type X = !", "type P { x: !")) {
                 var prefix = family + slot;
                 var suffix = slot.contains("{") ? " }" : "";
-                assertEquals(List.of("No", "Yes"), variants(root, file, prefix, 0, prefix.length()));
-                assertEquals(List.of("No", "Yes"), variants(root, file, prefix + suffix, 0, prefix.length()));
+                var expected = slot.contains("{") ? List.of("No", "P", "Yes") : List.of("No", "Yes");
+                assertEquals(expected, variants(root, file, prefix, 0, prefix.length()));
+                assertEquals(expected, variants(root, file, prefix + suffix, 0, prefix.length()));
                 assertEquals(List.of("Yes"), variants(root, file, prefix + "Ye" + suffix, 0, prefix.length() + 2));
                 assertTrue(variants(root, file, prefix + suffix + " type Other = Missing", 0, prefix.length()).isEmpty());
             }
@@ -111,7 +112,7 @@ class ReLangDiagnosticsEngineTest {
         for (var slot : List.of("type X = D.", "type P { x: D.", "type X = D.Approved | D.",
                 "type P { x: Int | D.", "type X = Int & D.", "type X = !D.", "type P { x: !D.")) {
             var suffix = slot.contains("{") ? " }" : "";
-            assertEquals(List.of("Approved", "Declined"),
+            assertEquals(List.of("Approved", "Declined", "Ordinary"),
                     variants(root, "main.relang", imports + slot + suffix, 1, slot.length()));
             assertEquals(List.of("Declined"),
                     variants(root, "main.relang", imports + slot + "De" + suffix, 1, slot.length() + 2));
@@ -121,8 +122,8 @@ class ReLangDiagnosticsEngineTest {
     @Test
     void keepsImportedVariantsNamedLikeTheCompletionMarker(@TempDir Path root) throws IOException {
         Files.writeString(root.resolve("decisions.relang"),
-                "sealed type S = _cursor | B type _cursor: S {} type B: S {}");
-        var family = "sealed type Choice = _cursor | No type _cursor : Choice {} type No : Choice {} type X = ";
+                "type S = _cursor | B type _cursor {} type B {}");
+        var family = "type Choice = _cursor | No type _cursor {} type No {} type X = ";
         assertEquals(List.of("No", "_cursor"), variants(root, "main.re", family, 0, family.length()));
         var call = "fn read() = D.";
         var source = "import * as D from decisions\n" + call;
@@ -257,7 +258,7 @@ class ReLangDiagnosticsEngineTest {
     @Test
     void findsTheImportedConstructorAndHoversBoundFields(@TempDir Path root) throws IOException {
         var declaration = Files.writeString(root.resolve("geo.relang"), "type Point { x: Int, note: String? }");
-        var line = "fn read(): Int { let icon = \"😀\"; let Place { note, x } = Place(1); x }";
+        var line = "fn read(): Int { let icon = \"😀\"; let { note, x } = Place(1); x }";
         var source = "import Point as Place from geo\r\n" + line;
         var buffer = new ReLangDiagnosticsEngine.Buffer(root.resolve("main.relang").toUri().toString(), source);
         var analysis = ReLangDiagnosticsEngine.inspect(buffer, root, Map.of());

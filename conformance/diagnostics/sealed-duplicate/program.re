@@ -1,3 +1,3 @@
-sealed type S = A | A
-type A: S {}
-A()
+type S = A | A
+type A {}
+type A {}

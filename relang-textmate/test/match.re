@@ -1,1 +1,1 @@
-sealed type Decision = Approved | Declined type Approved : Decision {} type Declined : Decision { reason: String } let choice: Decision = Declined("😀"); let denied = choice is not Approved; match choice { is Approved -> "yes", rejection: Declined -> { let Declined { reason } = rejection; reason } }
+type Decision = Approved | Declined type Approved {} type Declined { reason: String } let choice: Decision = Declined("😀"); let denied = choice is not Approved; match choice { is Approved -> "yes", rejection: Declined -> { let { reason } = rejection; reason } }

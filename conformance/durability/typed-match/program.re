@@ -1,6 +1,6 @@
-sealed type Decision = Approved | Declined
-type Approved: Decision {}
-type Declined: Decision { reason: String }
+type Decision = Approved | Declined
+type Approved {}
+type Declined { reason: String }
 fn decide(): Decision {
     await timer(0ms);
     return Declined("late")
@@ -8,7 +8,7 @@ fn decide(): Decision {
 match decide() {
     is Approved -> "ok",
     d: Declined -> {
-        let Declined { reason } = d;
+        let { reason } = d;
         await timer(0ms);
         "$reason/${d.reason}"
     }

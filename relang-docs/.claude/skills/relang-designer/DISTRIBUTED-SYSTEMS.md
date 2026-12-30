@@ -196,7 +196,7 @@ All data crossing boundaries:
 |------|--------------|-------|
 | Primitives | Yes | Int, String, Bool, etc. |
 | Records/structs | Yes | All fields must be serializable |
-| Sealed hierarchies | Yes | Discriminated unions |
+| Union aliases | Yes | Nominal record alternatives |
 | Functions/closures | No | Cannot serialize code |
 | References/pointers | No | Cannot serialize addresses |
 | Awaitables | No | Handles, not data |

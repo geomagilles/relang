@@ -17,14 +17,12 @@ final class MatchCoverage {
     private record Pair(Space left, Space right) implements Space {}
     private record Choice(List<Space> options) implements Space {}
 
-    private final Map<String, List<ReLangType>> variants;
     private final Map<ParserRuleContext, ReLangType> types;
     private final BiPredicate<ReLangType, ReLangType> fits;
     private int budget = TypeExpansionLimit.MAX_NODES * TypeExpansionLimit.MAX_DEPTH;
 
-    MatchCoverage(Map<String, List<ReLangType>> variants, Map<ParserRuleContext, ReLangType> types,
+    MatchCoverage(Map<ParserRuleContext, ReLangType> types,
                   BiPredicate<ReLangType, ReLangType> fits) {
-        this.variants = variants;
         this.types = types;
         this.fits = fits;
     }
@@ -69,8 +67,6 @@ final class MatchCoverage {
             case ReLangType.BoolType ignored -> new Choice(List.of(Atom.TRUE, Atom.FALSE));
             case ReLangType.OptionalType optional -> choice(List.of(domain(optional.inner()), domain(ReLangType.NoneType.INSTANCE)));
             case ReLangType.UnionType union -> choice(union.alternatives().stream().map(this::domain).toList());
-            case ReLangType.UserType nominal when variants.containsKey(nominal.name()) ->
-                    choice(variants.get(nominal.name()).stream().map(Leaf::new).toList());
             case ReLangType.ProductType product ->
                     new Pair(domain(product.components().getFirst()), domain(product.components().getLast()));
             default -> new Leaf(type);

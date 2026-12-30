@@ -79,9 +79,9 @@ public final class ReLangTruffleParser {
                         && parser.isExpectedToken(Token.EOF)) {
                     var expected = "'fn', a statement or end of file";
                     if (lexer.module) {
-                        expected = "'import', 'export', 'private', 'const', 'sealed', 'type', 'signal', 'fn' or end of file";
+                        expected = "'import', 'export', 'private', 'const', 'type', 'signal', 'fn' or end of file";
                     } else if (tree.function(0) == null && tree.command(0) == null) {
-                        expected = "'sealed', 'type', 'signal', 'fn', a statement or end of file";
+                        expected = "'type', 'signal', 'fn', a statement or end of file";
                     }
                     errors.add(new SyntaxError(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, line, charPositionInLine,
                             "Unexpected token '" + sourceSnippet + "'; expected " + expected + ".", sourceSnippet,

@@ -176,7 +176,7 @@ class EngineReplayTest {
                 let all = timer(1ms) and timer(2ms) and timer(3ms);
                 let (ha & hb & hc) = all.awaitables();
                 let (a & b & c) = (await all)!;
-                (a & b & c & ha.data() & hb.data() & hc.data())
+                (a & b & c & ha.value() & hb.value() & hc.value())
                 """);
         var waiting = applied(ManagedTransition.apply(script, "v1", null, START));
         var ids = waiting.commands().stream().map(Command::operationId).toList();

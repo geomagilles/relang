@@ -117,9 +117,9 @@ class ModuleLauncherTest {
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void restoresTheQualifiedVariantBehindAnImportedConstructorAlias(String format) throws Exception {
         Files.writeString(root.resolve("left.relang"), """
-                sealed type S = A | B
-                type A: S {}
-                type B: S { n: Int }
+                type S = A | B
+                type A {}
+                type B { n: Int }
                 """);
         var main = Files.writeString(root.resolve("main.relang"), """
                 import S, B as Item from left

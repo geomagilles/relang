@@ -229,8 +229,8 @@ class DurableWorkerTest {
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void acceptsDeclaredVariantsAndBuiltinSignalValues(String format) throws Exception {
         var code = """
-                sealed type R = Ok
-                type Ok : R { n: Int }
+                type R = Ok
+                type Ok { n: Int }
                 type Other { n: Int }
                 signal Reply { r: R, error: Failure?, amount: Float, done: Unit, missing: None }
                 await receive<Reply>();
@@ -1078,7 +1078,7 @@ class DurableWorkerTest {
                 fn pair() = timer(1ms) and timer(2ms)
                 let group = pair() and timer(3ms);
                 let result = await group;
-                [result, group.data()]
+                [result, group.value()]
                 """;
         worker(code, format).run(null);
         var host = worker(code, format);

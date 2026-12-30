@@ -71,7 +71,7 @@ final class VariantCompletion {
         }
         names.remove(marker);
         return names.entrySet().stream().filter(entry -> entry.getKey().startsWith(prefix))
-                .map(entry -> new Item(entry.getKey(), 4, "Variant of " + entry.getValue())).toList();
+                .map(entry -> new Item(entry.getKey(), 4, "Constructor of " + entry.getValue())).toList();
     }
 
     // A real variant can be named _cursor, even in an imported module. Never resolve
@@ -98,11 +98,11 @@ final class VariantCompletion {
                         : graph.linked().completion();
                 if (!path.isEmpty() && scope.shadowed(head)) return names;
                 for (var entry : scope.visibleSymbols(String.join(".", path)).entrySet()) {
-                    var family = scope.sealedParent(entry.getValue());
-                    if (family != null) names.put(entry.getKey(), family);
+                    var recordType = scope.recordConstructor(entry.getValue());
+                    if (recordType != null) names.put(entry.getKey(), recordType);
                 }
             } else if (path.isEmpty() && source.modulePath() == null) {
-                names.putAll(ReLangTypeChecker.variantParents(Source.newBuilder("relang", probe, source.uri()).build()));
+                names.putAll(ReLangTypeChecker.recordConstructors(Source.newBuilder("relang", probe, source.uri()).build()));
             }
         } catch (IllegalArgumentException | ReLangSyntaxException | ReLangTypeCheckException invalid) {
             return null;

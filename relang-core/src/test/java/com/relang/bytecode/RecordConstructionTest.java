@@ -78,17 +78,31 @@ class RecordConstructionTest {
     }
 
     @Test
+    void mutableFieldBindingsLeaveTheRecordIntact() throws IOException {
+        var bytes = StepProgram.compile("""
+                type Book { price: Int, quantity: Int }
+                let book = Book(price: 4, quantity: 2);
+                var { quantity, price } = book;
+                quantity = quantity + 1;
+                (price * quantity & book.quantity)
+                """);
+        var step = StepProgram.load(bytes).step(START);
+        assertEquals(ReLangProduct.fold(List.of(12L, 2L)),
+                StateValueCodec.fromProto(step.getState().getResult(), null));
+    }
+
+    @Test
     void recordProjectionsUseFieldNamesAndRestoreTheSurroundingScope() throws IOException {
         var bytes = StepProgram.compile("""
                 type Point { y: Int = 9, x: Int }
                 let x = 100;
                 let points = [Point(x: 2), Point(x: 3)];
                 var sum = 0;
-                for Point { x } in points {
+                for { x } in points {
                     await dispatch("gate", x);
                     sum = sum + x;
                 }
-                let Point { y } = Point(x: 0);
+                let { y } = Point(x: 0);
                 (sum & x & y)
                 """);
         var step = StepProgram.load(bytes).step(START);
@@ -104,7 +118,7 @@ class RecordConstructionTest {
                 "app", """
                         import Point as P from lib
                         fn main(): Int {
-                            let P { x, y } = P(y: 2)
+                            let { x, y } = P(y: 2)
                             x + y
                         }
                         """,
@@ -136,7 +150,7 @@ class RecordConstructionTest {
     void nestedRecordPatternProjectsOnceFromAProduct() throws IOException {
         assertEquals(ReLangProduct.combine(2L, 3L), result("""
                 type P { x: Int }
-                let (P { x } & y) = (P(2) & 3);
+                let ({ x } & y) = (P(2) & 3);
                 (x & y)
                 """));
     }
@@ -144,8 +158,8 @@ class RecordConstructionTest {
     @Test
     void constructsSignalsVariantsAndInterpolatedRecordsByDeclaredName() throws IOException {
         assertEquals("42", result("""
-                sealed type Choice = Yes
-                type Yes : Choice { n: Int }
+                type Choice = Yes
+                type Yes { n: Int }
                 signal Payload { item: Yes }
                 "${Payload(Yes(n: 42)).item.n}"
                 """));

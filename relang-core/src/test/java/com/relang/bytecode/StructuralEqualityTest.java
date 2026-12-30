@@ -48,9 +48,9 @@ class StructuralEqualityTest {
     @Test
     void comparesActiveVariantsAndStoredAbsence() throws IOException {
         check("""
-                type A : S { value: Int }
-                type B : S { value: Int }
-                sealed type S = A | B
+                type A { value: Int }
+                type B { value: Int }
+                type S = A | B
                 let a: S = A(1);
                 let b: S = B(1);
                 let again: S = A(1);
@@ -116,11 +116,11 @@ class StructuralEqualityTest {
     }
 
     @Test
-    void comparesASealedValueWithItsOwnVariantInsideAnInferredUnion() throws IOException {
+    void comparesAUnionValueWithItsOwnVariantInsideAnInferredUnion() throws IOException {
         check("""
-                sealed type S = A | B
-                type A: S { x: Int }
-                type B: S { x: Int }
+                type S = A | B
+                type A { x: Int }
+                type B { x: Int }
                 fn pick(b: Bool, s: S) = if b { s } else { A(1) }
                 pick(true, B(1)) != pick(false, B(1)) and pick(true, A(1)) == pick(false, B(1))
                 """);

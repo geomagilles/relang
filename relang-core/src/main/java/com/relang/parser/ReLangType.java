@@ -38,42 +38,35 @@ public sealed interface ReLangType
      * </ul>
      */
     default boolean isAssignableTo(ReLangType target) {
-        return isAssignableTo(target, (variant, family) -> false);
-    }
-
-    default boolean isAssignableTo(ReLangType target, java.util.function.BiPredicate<String, String> variantOf) {
         if (this.equals(target)) return true;
-        if (this instanceof ListType a && target instanceof ListType b) return a.element().isAssignableTo(b.element(), variantOf);
+        if (this instanceof ListType a && target instanceof ListType b) return a.element().isAssignableTo(b.element());
         if (this instanceof MapType a && target instanceof MapType b) {
-            return a.key().equals(b.key()) && a.value().isAssignableTo(b.value(), variantOf);
+            return a.key().equals(b.key()) && a.value().isAssignableTo(b.value());
         }
         if (target instanceof UnknownType(var candidates)) {
-            return candidates.isEmpty() || isAssignableTo(new UnionType(candidates), variantOf);
+            return candidates.isEmpty() || isAssignableTo(new UnionType(candidates));
         }
         if (this instanceof UnknownType(var candidates)) {
-            return candidates.isEmpty() || candidates.stream().anyMatch(t -> t.isAssignableTo(target, variantOf));
+            return candidates.isEmpty() || candidates.stream().anyMatch(t -> t.isAssignableTo(target));
         }
         if (this instanceof UnionType union) {
-            return union.alternatives().stream().allMatch(t -> t.isAssignableTo(target, variantOf));
+            return union.alternatives().stream().allMatch(t -> t.isAssignableTo(target));
         }
         if (target instanceof OptionalType opt) {
-            return this instanceof NoneType || unwrapOptional().isAssignableTo(opt.inner(), variantOf);
+            return this instanceof NoneType || unwrapOptional().isAssignableTo(opt.inner());
         }
         // T is assignable to T | U (union contains T)
         if (target instanceof UnionType union) {
             if (this instanceof OptionalType opt) {
-                return opt.inner().isAssignableTo(target, variantOf) && NoneType.INSTANCE.isAssignableTo(target, variantOf);
+                return opt.inner().isAssignableTo(target) && NoneType.INSTANCE.isAssignableTo(target);
             }
-            return union.alternatives().stream().anyMatch(t -> this.isAssignableTo(t, variantOf));
-        }
-        if (this instanceof UserType(var variant) && target instanceof UserType(var family)) {
-            return variantOf.test(variant, family);
+            return union.alternatives().stream().anyMatch(t -> this.isAssignableTo(t));
         }
         // Product A & B is assignable to Product A & B if components match pairwise
         if (this instanceof ProductType thisProd && target instanceof ProductType targetProd) {
             if (thisProd.components().size() != targetProd.components().size()) return false;
             for (int i = 0; i < thisProd.components().size(); i++) {
-                if (!thisProd.components().get(i).isAssignableTo(targetProd.components().get(i), variantOf)) return false;
+                if (!thisProd.components().get(i).isAssignableTo(targetProd.components().get(i))) return false;
             }
             return true;
         }

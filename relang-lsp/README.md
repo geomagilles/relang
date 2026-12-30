@@ -102,7 +102,7 @@ Connecting an external LSP client there requires separate setup.
   In the [product fixture](../relang-textmate/test/products.re), hover over
   `left` or `price` in the binding to see `let left: Int` or `for price: Int`.
   In the [record fixture](../relang-textmate/test/records.re), hover
-  over `x` in `let Point { x }` or `y` in `for Point { y }` to see the
+  over `x` in `let { x }` or `y` in `for { y }` to see the
   declared field type. In a module, Go to Definition on a constructor
   follows its import alias to the type declaration.
 - In the [match fixture](../relang-textmate/test/match.re), hover over
@@ -110,10 +110,10 @@ Connecting an external LSP client there requires separate setup.
   binding `reason` inside its arm to see `let reason: String`. If you remove
   the second arm, `RL2028` highlights `match` and names `Declined`. The server
   leaves the choice of handling future variants with `_` to you.
-- Completion suggests visible sealed variant constructors by prefix, including
+- Completion suggests visible record and signal constructors by prefix, including
   transparent aliases. In [choices.relang](../relang-textmate/test/modules/choices.relang),
-  request completion at `Al` to see `Allow` or after `D.` to see `Approved` and
-  `Declined`. Supply the constructor arguments yourself. Partial identifiers
+  request completion at `Al` to see `Allow` or after `D.` to see `Approved`,
+  `Declined` and `Ordinary`. Supply the constructor arguments yourself. Partial identifiers
   work when the surrounding declarations and imports resolve and the rest of
   the file parses.
 - Document symbols are unavailable. Definition requests use

@@ -7,8 +7,6 @@ import com.relang.parser.TransferRules;
 import java.util.Map;
 import java.util.function.Supplier;
 
-import static com.relang.parser.ReLangTypeChecker.DeclarationKind.SEALED;
-
 /** Exact runtime value checks shared by signal admission and dynamic typed boundaries. */
 public record ValueTypeCheck(Map<String, UserTypeInfo> declarations, boolean allowHandles, boolean restoring) {
     public ValueTypeCheck(Map<String, UserTypeInfo> declarations, boolean allowHandles) {
@@ -18,10 +16,7 @@ public record ValueTypeCheck(Map<String, UserTypeInfo> declarations, boolean all
     private boolean matchesRecord(String name, ReLangRecord record) {
         var actual = record.getTypeName();
         var declaration = declarations.get(actual);
-        if (declaration == null || declaration.kind() == SEALED) return false;
-        var expected = declarations.get(name);
-        if (expected == null) return false;
-        if (expected.kind() == SEALED ? !name.equals(declaration.sealedParent()) : !actual.equals(name)) return false;
+        if (declaration == null || !actual.equals(name)) return false;
         var fields = declaration.fields();
         return fields.keySet().equals(record.getFields().keySet())
                 && fields.entrySet().stream().allMatch(f -> matches(f.getValue(), record.getField(f.getKey())));

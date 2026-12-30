@@ -268,14 +268,14 @@ class GoldenRecoveryTest {
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void restoresSelectedMatchArmWithoutCallingTheSubjectAgain(String format) throws Exception {
         Files.writeString(temp.resolve("worker.re"), """
-                sealed type Decision = Approved | Declined
-                type Approved : Decision {}
-                type Declined : Decision { reason: Int }
+                type Decision = Approved | Declined
+                type Approved {}
+                type Declined { reason: Int }
                 fn decide(): Decision = Declined(await request("echo", 40, 1, 1h));
                 match decide() {
                     is Approved -> 0,
                     d: Declined -> {
-                        let Declined { reason } = d;
+                        let { reason } = d;
                         let delta: Int = await request("echo", 2, 1, 1h);
                         (d & reason + delta)
                     }
@@ -300,11 +300,11 @@ class GoldenRecoveryTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
-    void restoresConcreteTagsThroughSealedBindingsInAFreshProcess(String format) throws Exception {
+    void restoresConcreteTagsThroughUnionBindingsInAFreshProcess(String format) throws Exception {
         Files.writeString(temp.resolve("worker.re"), """
-                sealed type S = A | B
-                type A : S {}
-                type B : S { n: Int }
+                type S = A | B
+                type A {}
+                type B { n: Int }
                 let empty: S = A();
                 let saved: S = B(42);
                 await request("echo", 1, 1, 1h);

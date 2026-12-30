@@ -17,11 +17,11 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class SealedVariantTest {
+class UnionVariantTest {
     private static final String FAMILY = """
-            sealed type S = A | B
-            type A : S {}
-            type B : S { n: Int }
+            type S = A | B
+            type A {}
+            type B { n: Int }
             """;
     private static final StepRequest START = StepRequest.newBuilder().setStart("variants").build();
 
@@ -73,9 +73,9 @@ class SealedVariantTest {
     @Test
     void recursiveGroupValidatesNestedMembersOnRestore() throws IOException {
         var bytes = StepProgram.compile("""
-                sealed type Tree = Leaf | Branch
-                type Leaf : Tree { n: Int }
-                type Branch : Tree { child: Tree }
+                type Tree = Leaf | Branch
+                type Leaf { n: Int }
+                type Branch { child: Tree }
                 let tree: Tree = Branch(Leaf(42));
                 await dispatch("hold", 1);
                 tree
@@ -119,9 +119,9 @@ class SealedVariantTest {
     @ValueSource(strings = {"value", "dispatch(\"send\", value); unit"})
     void rejectsInactiveNonTransferableVariantsAtStepBoundaries(String use) {
         var code = """
-                sealed type S = A | B
-                type A : S {}
-                type B : S { pending: *Int }
+                type S = A | B
+                type A {}
+                type B { pending: *Int }
                 let value: S = A();
                 """ + use;
         var error = assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile(code));

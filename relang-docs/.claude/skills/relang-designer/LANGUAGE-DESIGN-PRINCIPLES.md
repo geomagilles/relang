@@ -11,7 +11,7 @@ Core principles from programming language theory for evaluating ReLang design de
 | Approach | When to Use | ReLang Application |
 |----------|-------------|-------------------|
 | **Structural** | Data shapes, interop, flexibility | Product types (`A & B`), sum types (`A \| B`) |
-| **Nominal** | Domain types, semantic meaning | Sealed error families, action types |
+| **Nominal** | Domain types, semantic meaning | Nominal error records, action types |
 
 ReLang uses **structural types for data** (`&`, `|`) and **nominal types for effects** (action families).
 
@@ -79,19 +79,19 @@ ReLang uses **union returns with a single failure channel**:
 await e : T | Failure
 ```
 
-### Sealed Error Families
+### Error unions
 
 Each action family defines exhaustive error cases:
 ```relang
-sealed HttpError
-struct Timeout : HttpError { duration: Duration }
-struct DnsFailure : HttpError { host: String }
+type HttpError = Timeout | DnsFailure
+type Timeout { duration: Duration }
+type DnsFailure { host: String }
 ```
 
 Benefits:
 - Exhaustive pattern matching
 - IDE can suggest all cases
-- New errors require version bump
+- Adding alternatives triggers exhaustiveness checks
 
 ## Control Flow Design
 

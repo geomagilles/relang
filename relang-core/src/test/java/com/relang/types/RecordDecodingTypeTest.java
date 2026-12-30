@@ -30,8 +30,8 @@ class RecordDecodingTypeTest {
                 type User { id: Int, name: String?, active: Bool, tags: [Raw], children: [Profile?]? }
                 type Profile { score: Float?, parent: User? }
                 type Alias = User
-                sealed type State = Ready
-                type Ready: State { n: Int }
+                type State = Ready
+                type Ready { n: Int }
                 fn strict(j: Raw) = j as Alias
                 fn safe(j: Json?) = j as? User
                 fn missing() = ({ "id": 7, "extra": 0 }) as? User
@@ -66,7 +66,7 @@ class RecordDecodingTypeTest {
         assertTrue(strict.contains("as?"));
         for (var op : List.of("as", "as?")) {
             rejects("signal Ping {} fn decode(j: Json) = j " + op + " Ping", "Ping");
-            rejects("sealed type S = A type A: S {} fn decode(j: Json) = j " + op + " S", "S");
+            rejects("type S = A | B type A {} type B {} fn decode(j: Json) = j " + op + " S", "S");
             rejects("type User {} fn decode(j: String) = j " + op + " User", "User");
             assertTrue(rejects("type User {} fn decode(j: Json) = j " + op + " [User]", "[User]")
                     .contains("record"));

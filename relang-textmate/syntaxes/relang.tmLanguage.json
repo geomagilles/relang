@@ -57,7 +57,7 @@
             },
             {
               "name": "invalid.illegal.interpolation.relang",
-              "match": "\\$(?:_|and|as|await|break|continue|else|false|fn|for|if|in|is|let|match|none|not|or|receive|return|sealed|signal|true|type|unit|var|while)(?![a-zA-Z0-9_])"
+              "match": "\\$(?:_|and|as|await|break|continue|else|false|fn|for|if|in|is|let|match|none|not|or|receive|return|signal|true|type|unit|var|while)(?![a-zA-Z0-9_])"
             },
             {
               "name": "meta.interpolation.relang",
@@ -111,10 +111,6 @@
             "1": { "name": "keyword.declaration.type.relang" },
             "2": { "name": "entity.name.type.relang" }
           }
-        },
-        {
-          "name": "keyword.declaration.type.relang",
-          "match": "sealed\\b"
         }
       ]
     },
@@ -169,7 +165,7 @@
         },
         {
           "name": "keyword.declaration.relang",
-          "match": "private(?=\\s+(?:const|fn|type|signal|sealed)\\b)|const(?=\\s+[a-zA-Z_][a-zA-Z0-9_]*\\s*(?:[:=]|$))"
+          "match": "private(?=\\s+(?:const|fn|type|signal)\\b)|const(?=\\s+[a-zA-Z_][a-zA-Z0-9_]*\\s*(?:[:=]|$))"
         },
         {
           "name": "keyword.declaration.relang",

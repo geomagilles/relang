@@ -30,7 +30,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
-import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 /** Resolve each file independently, then infer signatures over the bound declaration trees. */
@@ -142,13 +141,13 @@ public final class ModuleLinker {
         public String symbol(String name) { return completion.symbol(name); }
         public Map<String, String> symbols() { return completion.symbols(); }
         public String nominalName(String canonical) { return completion.nominalName(canonical); }
-        public String sealedParent(String canonical) { return completion.sealedParent(canonical); }
+        public String recordConstructor(String canonical) { return completion.recordConstructor(canonical); }
         public Map<String, String> visibleSymbols(String namespace) { return completion.visibleSymbols(namespace); }
     }
 
     /** Declaration metadata only. A successful lookup does not imply a runnable program. */
     public record Completion(String root, Map<String, String> symbols, Map<String, Scope> scopes,
-                             Map<String, String> aliases, Map<String, String> parents, Set<Integer> shadowed) {
+                             Map<String, String> aliases, Set<String> records, Set<Integer> shadowed) {
         public String symbol(String name) { return symbols.get(name); }
 
         /** Offset of the namespace head in the root file, in Unicode code points. */
@@ -156,7 +155,7 @@ public final class ModuleLinker {
 
         public String nominalName(String canonical) { return aliases.getOrDefault(canonical, canonical); }
 
-        public String sealedParent(String canonical) { return parents.get(nominalName(canonical)); }
+        public String recordConstructor(String canonical) { return records.contains(nominalName(canonical)) ? nominalName(canonical) : null; }
 
         /** Simple names available in the root ("") or under a possibly nested namespace alias. */
         public Map<String, String> visibleSymbols(String namespace) {
@@ -207,10 +206,6 @@ public final class ModuleLinker {
     private final CharStream text;
     private final Source source;
     private final Map<String, Unit> units = new LinkedHashMap<>();
-    private Unit completionRoot;
-    private final Map<String, Unit> sealedOwners = new HashMap<>();
-    private final Map<String, String> parents = new HashMap<>();
-    private final Map<String, Set<String>> sealedGroups = new HashMap<>();
     private final Set<String> resolving = new HashSet<>();
     private final Set<String> builtins;
     private final Map<String, Integer> codePointOffsets = new HashMap<>();
@@ -294,8 +289,6 @@ public final class ModuleLinker {
         var linker = new ModuleLinker(root, sources, builtins);
         return linker.linkTree(root, tree -> {
             var checker = new ReLangTypeChecker();
-            // The editor may be completing the last alias of a re-exported family.
-            linker.completionRoot = linker.units.get(root);
             checker.checkTypeDeclarations(linker.source, tree, linker);
             return linker.snapshot(linker.units.get(root), checker);
         });
@@ -317,7 +310,7 @@ public final class ModuleLinker {
             scopes.put(module, new Scope(Map.copyOf(names), Map.copyOf(namespaces)));
         });
         return new Completion(main.name, Map.copyOf(symbols), Map.copyOf(scopes), checker.nominalAliases(),
-                Map.copyOf(parents), Set.copyOf(main.shadowed));
+                Set.copyOf(checker.recordNames()), Set.copyOf(main.shadowed));
     }
 
     private <T> T linkTree(String root, Function<ReLangParser.SourceContext, T> action) {
@@ -378,14 +371,6 @@ public final class ModuleLinker {
         return unit;
     }
 
-    /** Build the groups only after transparent aliases have resolved across the linked closure. */
-    void bindSealedParents(UnaryOperator<String> nominalName) {
-        units.values().forEach(unit -> unit.bindSealedParents(nominalName));
-        for (var unit : units.values()) {
-            if (unit != completionRoot) unit.checkReexports(nominalName);
-        }
-    }
-
     Unit unit(Token token) { return units.get(locations.module(token.getLine())); }
 
     private static SourceRange range(Token token) {
@@ -419,7 +404,6 @@ public final class ModuleLinker {
         private final Map<String, Symbol> visible = new LinkedHashMap<>();
         private final Map<String, Symbol> exports = new LinkedHashMap<>();
         private ReLangParser.SourceContext tree;
-        private final Map<String, Token> reexports = new LinkedHashMap<>();
         final Set<Integer> shadowed = new HashSet<>();
 
         private Unit(String name) {
@@ -435,7 +419,6 @@ public final class ModuleLinker {
                     case ReLangParser.TypeRefAtomContext ignored -> {}
                     case ReLangParser.ExprCallContext ignored -> {}
                     case ReLangParser.ExprTrailingLambdaContext ignored -> {}
-                    case ReLangParser.RecordBindingContext binding when binding.name == token -> {}
                     case ReLangParser.ExprReceiveContext ignored -> {}
                     case ReLangParser.ExprIdContext ignored -> {}
                     case ReLangParser.AssignmentContext ignored -> {}
@@ -461,37 +444,6 @@ public final class ModuleLinker {
                 throw error(token, "Import conflicts with built-in type '" + alias + "'");
             }
             add(alias, symbol, token, exported);
-            if (exported && symbol.namespace == null) reexports.put(symbol.name, token);
-        }
-
-        // Check the final set, since a module may expose one group under aliases on separate lines.
-        private void checkReexports(UnaryOperator<String> nominalName) {
-            var exported = reexports.keySet().stream().map(nominalName).collect(Collectors.toSet());
-            var checked = new HashSet<String>();
-            var visited = new HashSet<Unit>();
-            reexports.forEach((name, token) -> {
-                var target = nominalName.apply(name);
-                var family = parents.getOrDefault(target, target);
-                var group = sealedGroups.get(family);
-                // The checker validates local families, including their private aliases.
-                if (group == null || sealedOwners.get(family) == this || !checked.add(family)) return;
-                if (!exported.containsAll(group) && visited.isEmpty()) {
-                    // Namespace exports also make all their public members reachable.
-                    collectExportedNames(nominalName, exported, visited);
-                }
-                if (!exported.containsAll(group)) {
-                    throw error(token, "Re-export the complete sealed group containing '" + name
-                            + "' or keep the alias private");
-                }
-            });
-        }
-
-        private void collectExportedNames(UnaryOperator<String> nominalName, Set<String> names, Set<Unit> visited) {
-            if (!visited.add(this)) return;
-            for (var symbol : exports.values()) {
-                if (symbol.namespace == null) names.add(nominalName.apply(symbol.name));
-                else symbol.namespace.collectExportedNames(nominalName, names, visited);
-            }
         }
 
         private void include(ReLangParser.DirectiveContext directive, Unit dependency) {
@@ -525,34 +477,9 @@ public final class ModuleLinker {
                         && !(ReLangType.intrinsic(alias) instanceof ReLangType.UnknownType)) {
                     throw error(token, "Duplicate type '" + alias + "'");
                 }
-                if (declaration instanceof ReLangParser.DeclSealedContext) sealedOwners.put(qualified, this);
-                if (exported && declaration instanceof ReLangParser.DeclAliasContext) {
-                    // A transparent alias also exposes its target. Keep the unqualified source span.
-                    reexports.put(qualified, new CommonToken(token));
-                }
                 add(alias, new Symbol(qualified, range(token), null), token, exported);
                 locations.definitions.put(range(token), range(token));
                 token.setText(qualified);
-            }
-        }
-
-        private void bindSealedParents(UnaryOperator<String> nominalName) {
-            for (var declaration : tree.typeDecl()) {
-                if (declaration instanceof ReLangParser.DeclSealedContext group) {
-                    group.sealedMembers().variants.forEach(ModuleLinker.this::bind);
-                }
-                if (!(declaration instanceof ReLangParser.DeclTypeContext type) || type.ID().size() == 1) continue;
-                var parent = type.ID(1).getSymbol();
-                var original = new CommonToken(parent);
-                bind(parent);
-                var family = nominalName.apply(parent.getText());
-                var owner = sealedOwners.get(family);
-                if (owner == null) continue; // The checker diagnoses unknown and non-sealed parents.
-                if (owner != this) throw error(original, "Cannot extend sealed type '" + family + "' outside its module");
-                var group = sealedGroups.computeIfAbsent(family, key -> new HashSet<>(Set.of(key)));
-                var variant = type.ID(0).getText();
-                parents.put(variant, family);
-                group.add(variant);
             }
         }
 

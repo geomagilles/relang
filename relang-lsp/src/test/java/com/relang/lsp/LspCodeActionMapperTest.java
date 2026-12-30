@@ -159,7 +159,7 @@ class LspCodeActionMapperTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "var (a & b) = (1 & 2); a = 1; a + b",
-            "type Pair { a: Int, b: Int } var Pair { a, b } = Pair(a: 1, b: 2); a = 1; a + b"
+            "type Pair { a: Int, b: Int } var { a, b } = Pair(a: 1, b: 2); a = 1; a + b"
     })
     void changingOneComponentPreventsMakingTheWholeBindingImmutable(String source) {
         var document = new Document(URI, source, new JsonPrimitive(1));

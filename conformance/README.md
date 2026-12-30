@@ -18,7 +18,7 @@ skipped fallback from a selected one and restore a guarded read. The
 Check [unknown members](diagnostics/optional-member), [writes after guards](diagnostics/optional-write)
 and [unreachable defaults](diagnostics/optional-fallback) before execution.
 
-The [closed family](types/sealed-variants) has a fieldless and a data-bearing member.
+The [union alias](types/sealed-variants) has a fieldless and a data-bearing member.
 [Restore the second member](durability/sealed-variants) after a timer and
 [retain its module identity](modules/sealed-variants) through an imported alias.
 

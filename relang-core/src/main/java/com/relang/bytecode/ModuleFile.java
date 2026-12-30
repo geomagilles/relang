@@ -70,11 +70,19 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
     }
 
     static BindingType decodeBindingType(String value) {
+        try {
+            return readBindingType(value);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static BindingType readBindingType(String value) throws IOException {
         try (var in = reader(Base64.getDecoder().decode(value))) {
             var type = readType(in);
             return new BindingType(type, readDeclarations(in));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+        } catch (IllegalArgumentException malformed) {
+            throw new IOException("Malformed binding descriptor", malformed);
         }
     }
 
@@ -84,7 +92,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
         for (var record : records.values()) {
             out.writeUTF(record.name());
             out.writeUTF(record.kind().name());
-            out.writeUTF(record.sealedParent() == null ? "" : record.sealedParent());
+            out.writeUTF(""); // Reserved declaration slot in ReLang-step/10.
             // Only the decoder operand constructs records. Saved declarations stay sorted.
             var fields = decoder ? record.fields() : new TreeMap<>(record.fields());
             out.writeInt(fields.size());
@@ -99,11 +107,16 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
         var declarations = new HashMap<String, UserTypeInfo>();
         for (int i = readCount(in); i > 0; i--) {
             var name = in.readUTF();
-            var kind = DeclarationKind.valueOf(in.readUTF());
-            var parent = in.readUTF();
+            DeclarationKind kind;
+            try {
+                kind = DeclarationKind.valueOf(in.readUTF());
+            } catch (IllegalArgumentException unknown) {
+                throw new IOException("Unknown declaration kind", unknown);
+            }
+            if (!in.readUTF().isEmpty()) throw new IOException("Unexpected declaration metadata");
             var fields = new LinkedHashMap<String, ReLangType>();
             for (int j = readCount(in); j > 0; j--) fields.put(in.readUTF(), readType(in));
-            declarations.put(name, new UserTypeInfo(name, kind, parent, java.util.Collections.unmodifiableMap(fields), null));
+            declarations.put(name, new UserTypeInfo(name, kind, java.util.Collections.unmodifiableMap(fields), null));
         }
         return Map.copyOf(declarations);
     }
@@ -118,13 +131,6 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                     var declaration = all.get(nominal.name());
                     if (declaration == null || records.putIfAbsent(nominal.name(), declaration) != null) continue;
                     pending.addAll(declaration.fields().values());
-                    if (declaration.kind() == DeclarationKind.SEALED) {
-                        for (var variant : all.values()) {
-                            if (nominal.name().equals(variant.sealedParent())) {
-                                pending.add(new ReLangType.UserType(variant.name()));
-                            }
-                        }
-                    }
                 }
                 case ReLangType.UnknownType(var candidates) -> pending.addAll(candidates);
                 case ReLangType.OptionalType optional -> pending.add(optional.inner());
@@ -219,7 +225,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             var parameters = new ArrayList<EntryContract.Parameter>();
             for (int i = readCount(in); i > 0; i--) {
                 boolean hasDefault = in.readBoolean();
-                var binding = decodeBindingType(new String(readBytes(in), StandardCharsets.US_ASCII));
+                var binding = readBindingType(new String(readBytes(in), StandardCharsets.US_ASCII));
                 parameters.add(new EntryContract.Parameter(binding.type(), hasDefault, binding.declarations()));
             }
             contract = new EntryContract(module, selector, function, parameters);

@@ -5,4 +5,4 @@ let first = await a;
 let b = timer(0ms);
 await b;
 let winner = await (alias or b);
-before and alias.isSucceeded() and "$winner" == "$first" and "${await alias}" == "$first"
+before and alias.hasSucceeded() and "$winner" == "$first" and "${await alias}" == "$first"

@@ -6,8 +6,6 @@ import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.Map;
 
-import static com.relang.parser.ReLangTypeChecker.DeclarationKind.SEALED;
-
 /** Static external boundaries inspect the entire declared type, even for empty or inactive values. */
 public final class TransferRules {
     private TransferRules() {}
@@ -56,16 +54,6 @@ public final class TransferRules {
                         return false;
                     }
                     pending.addAll(declaration.fields().values());
-                    if (declaration.kind() == SEALED) {
-                        boolean found = false;
-                        for (var variant : declarations.values()) {
-                            if (nominal.name().equals(variant.sealedParent())) {
-                                pending.push(new ReLangType.UserType(variant.name()));
-                                found = true;
-                            }
-                        }
-                        if (!found && mode != Mode.DIAGNOSTIC) return false;
-                    }
                 }
                 default -> {} // All scalar data types can cross the boundary.
             }

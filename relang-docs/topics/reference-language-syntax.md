@@ -792,21 +792,24 @@ Keep braces for declarations and bindings. `Order { id: 42 }` is invalid.
 `Order { id }` in expression position supplies a trailing lambda, which a
 constructor cannot accept.
 
-A sealed family lists every record that can be used as a value of that type.
-Declare each member once in the same module, with the same visibility as the family.
-Other modules can import public members and call their constructors. They cannot
-add new members. Construct a member such as `Pending()` or `Paid(42)`. The family
-itself has no constructor.
+A union alias lists alternatives. Construct a concrete record such as
+`Pending()` or `Paid(42)`. The same record may occur in multiple unions.
+The alias has no constructor of its own.
 
-When you re-export a family or one of its members, expose the family and every
-member together. Exporting the whole module under a namespace also works.
-A type alias is public by default and counts as a re-export of its target.
-For a local shortcut after importing `Paid`, write `private type Receipt = Paid`.
+Give a list of different records a common element type, as in
+`let items: [Status] = [Pending(), Paid(42)];`. You can omit the annotation
+when an element already has type `Status` or `Status?`. Adding `none` makes
+the element type optional. It does not choose a union for the records.
+
+Import or re-export public records and union aliases independently. Import
+`Paid` to call its constructor. Import `Status` to name the whole union.
+Adding another alias such as `type Result = Status | String` leaves
+`Status` unchanged.
 
 ```relang
-sealed type Status = Pending | Paid
-type Pending: Status {}
-type Paid: Status { id: Int }
+type Status = Pending | Paid
+type Pending {}
+type Paid { id: Int }
 let payment: Status = Paid(42);
 payment
 // Result: Paid { id: 42 }
@@ -814,12 +817,23 @@ payment
 
 Use `signal` to declare a signal record for the worker.
 
+Extract fields with `let { id, note } = order`. The checker uses the static
+type of the value or loop element. Choose distinct fields in any order and
+omit the type name before the braces. For an optional or a union, narrow
+the value to a single record first. With `var`, reassigning an extracted
+local leaves the original record unchanged.
+
+A binding annotation checks the whole value. For example, `let { id }: Order = reply`
+checks an untyped host reply against `Order` before reading `id`. A mismatched
+record fails that check. For a `Json` source, decode it explicitly with
+`let { id } = reply as Order`.
+
 ```relang
 type Order { id: Int, quantity: Int = 1, note: String? }
 let order = Order(id: 42);
-let Order { id, note } = order;
+let { id, note } = order;
 var total = 0;
-for Order { quantity } in [order, Order(43, quantity: 2)] {
+for { quantity } in [order, Order(43, quantity: 2)] {
     total = total + quantity;
 }
 "$id/$note/$total"
@@ -1014,7 +1028,7 @@ Compare data of the same normalized type with `==` or `!=`. Aliases
 expand to their underlying types. You can also compare an optional
 with `none`. For a union, compare the active alternatives first.
 An Int and a Float in the same union are different alternatives.
-A sealed variant retains its name when seen through its parent type.
+A record retains its nominal identity inside a union.
 Two instances of the same variant compare by their fields. Equality on
 failures includes metadata and nested causes. Compare individual fields
 when you only need one property.
@@ -1121,9 +1135,9 @@ Use `is Approved` to test a variant. A bare `Approved` hides every following
 arm and triggers warning `RL2029`. The same warning applies when a product
 of bindings and wildcards accepts every possible subject. An empty arm body `{}` yields `unit`.
 
-The compiler reports `RL2028` if an alternative is missing. Cover all members
-of a sealed family, including any you add later. A family arm covers its
-remaining members. Count absence separately for an optional value and
+The compiler reports `RL2028` if an alternative is missing. Cover every
+alternative, including any added later. A union arm covers all its
+remaining alternatives. Count absence separately for an optional value and
 include `Failure` when matching a fallible value such as `!Decision`.
 
 ```relang
@@ -1142,9 +1156,9 @@ Use `is` and `is not` to test a value. In a match on a named subject,
 `is Declined` makes its fields available inside that arm.
 
 ```relang
-sealed type Decision = Approved | Declined
-type Approved: Decision {}
-type Declined: Decision { reason: String }
+type Decision = Approved | Declined
+type Approved {}
+type Declined { reason: String }
 let reply: Decision = Declined("late");
 let denied = reply is not Approved;
 let message = match reply {
@@ -1161,9 +1175,9 @@ in a pattern is invalid. The following program waits to get the decision,
 then waits again with the selected record and its field still in scope.
 
 ```relang
-sealed type Decision = Approved | Declined
-type Approved: Decision {}
-type Declined: Decision { reason: String }
+type Decision = Approved | Declined
+type Approved {}
+type Declined { reason: String }
 fn decide(): Decision {
     await timer(0ms);
     return Declined("late")
@@ -1171,7 +1185,7 @@ fn decide(): Decision {
 match decide() {
     is Approved -> "ok",
     d: Declined -> {
-        let Declined { reason } = d;
+        let { reason } = d;
         await timer(0ms);
         "$reason/${d.reason}"
     }
@@ -1202,6 +1216,7 @@ match { count == 0 -> "empty", count == 1 -> "single", _ -> "many" }
 
 ## Awaitables and failures
 
+- `handle.value()` returns the available success value or `none` without waiting. Use `handle.failure()` to inspect a failure.
 - `await handle` reads the outcome and can suspend. See [awaitables](tutorial-awaitables.md).
 - With awaitables, `and` joins and `or` races. See [coordination](tutorial-coordination.md).
 - `(await handle)!` propagates a failure. See [failure handling](tutorial-failures.md).
