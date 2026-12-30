@@ -43,3 +43,22 @@ the new fallback syntax before the grammar change.
   tests, 13 adapter checks and tokenizer coverage. Independent language,
   recovery and tooling review corrections are included. Full verification
   and PR review remain open. Native execution awaits the complete series.
+
+### Review and integration with 068
+
+- Integrated main at 12f749c. Kept both sets of editor probes and
+  continuation tests. Corrected the LSP document version sequence.
+- Addressed all three initial review findings. Accept compatible caught
+  replies as bounds and record receivers, distinguish failure-free
+  unknowns in diagnostics and require grouping on both range endpoints.
+  The runtime location includes the new parentheses.
+- Independent follow-up review covered compound operators. Retain the
+  known result type alongside the opaque success. Reject incompatible
+  timestamp subtraction, keep derived and negated assignments usable
+  and check incompatible default types. Corrected the test declaration
+  order, field and bound spans and the ordinary request fixture.
+- ./gradlew --max-workers=4 --continue verifyFast passed in 31m 03s.
+  241 JVM cases and 3,032 JUnit tests (2,219 core, 606 runner, 59 LSP,
+  148 docs) passed with zero JUnit skips. Python passed 54 tests and
+  the adapter passed 13. All nine focused fallback typing tests passed
+  separately. Full verification and final review remain open.

@@ -257,14 +257,14 @@ class ExecutionSemanticsTest {
 
     @Test
     void evaluatesBothBoundsBeforeReportingAnInvalidRange() throws Exception {
-        var source = "for i in await request(\"echo\", \"bad\", 1, 5s)..await request(\"load\", 1, 1, 5s) { i; }";
+        var source = "for i in (await request(\"echo\", \"bad\", 1, 5s))..(await request(\"load\", 1, 1, 5s)) { i; }";
         var first = suspend(source);
         resolve(first, "bad");
         var pending = next(source, first);
         resolve(pending, 3L);
         var error = assertThrows(PolyglotException.class, () -> resume(source, pending));
         assertTrue(error.getMessage().contains("Range start must be Int"), error.getMessage());
-        assertEquals("await request(\"echo\", \"bad\", 1, 5s)", error.getSourceLocation().getCharacters().toString());
+        assertEquals("(await request(\"echo\", \"bad\", 1, 5s))", error.getSourceLocation().getCharacters().toString());
     }
 
     @Test

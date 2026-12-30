@@ -318,6 +318,7 @@ public sealed interface ReLangType
         static final UnknownType INSTANCE = new UnknownType();
         static final UnknownType SUCCESS = new UnknownType(List.of(), true);
         @Override public String displayName() {
+            if (excludesFailure) return "Unknown (excluding Failure)";
             return candidates.isEmpty() ? "Unknown" : "(" + new UnionType(candidates).displayName() + ")";
         }
     }

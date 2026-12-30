@@ -1752,14 +1752,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
         }
         if (!op.endsWith("?") && (partlyOpaque(leftType) || partlyOpaque(rightType))) {
-            // A fallback supplies a known alternative, not a guarantee about the successful reply.
-            // Retain every known constraint and leave the actual operation to the runtime.
-            if (ARITHMETIC.stream().anyMatch(s -> s.operators().contains(op)
-                    && leftType.isAssignableTo(s.left()) && rightType.isAssignableTo(s.right()))
-                    || op.equals("+") && leftType.isAssignableTo(ReLangType.StringType.INSTANCE)
-                    && rightType.isAssignableTo(ReLangType.StringType.INSTANCE)) {
-                return ReLangType.UnknownType.SUCCESS;
-            }
+            var result = opaqueArithmetic(op, leftType, rightType);
+            if (result != null) return result;
         } else if (leftType instanceof ReLangType.UnknownType || rightType instanceof ReLangType.UnknownType) {
             if (op.endsWith("?")) return checkArithmetic(op, leftType, rightType, ctx);
             return ReLangType.UnknownType.INSTANCE;
@@ -1774,8 +1768,23 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         };
     }
 
+    // A fallback constrains the known alternative. The runtime checks the successful reply.
+    private static ReLangType opaqueArithmetic(String op, ReLangType left, ReLangType right) {
+        var results = new LinkedHashSet<ReLangType>();
+        for (var signature : ARITHMETIC) {
+            if (signature.operators().contains(op) && left.isAssignableTo(signature.left())
+                    && right.isAssignableTo(signature.right())) results.add(signature.result());
+        }
+        var string = ReLangType.StringType.INSTANCE;
+        if (op.equals("+") && left.isAssignableTo(string) && right.isAssignableTo(string)) results.add(string);
+        if (results.isEmpty()) return null;
+        if (results.size() > 1) return ReLangType.UnknownType.SUCCESS;
+        return ReLangType.union(List.of(results.getFirst(), ReLangType.UnknownType.SUCCESS));
+    }
+
     private static boolean partlyOpaque(ReLangType type) {
-        return type instanceof ReLangType.UnionType union && union.alternatives().stream()
+        return type.equals(ReLangType.UnknownType.SUCCESS)
+                || type instanceof ReLangType.UnionType union && union.alternatives().stream()
                 .anyMatch(t -> t instanceof ReLangType.UnknownType unknown && unknown.candidates().isEmpty());
     }
 
@@ -3262,6 +3271,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var fields = new ArrayList<ReLangType>();
         var alternatives = choices(receiverType);
         for (var alternative : alternatives) {
+            if (alternative instanceof ReLangType.UnknownType unknown && unknown.candidates().isEmpty()) {
+                fields.add(ReLangType.UnknownType.INSTANCE);
+                continue;
+            }
             var members = alternative instanceof ReLangType.FailureType
                     ? FailureTypes.fields("Failure") : recordFields(alternative);
             if (members == null || !members.containsKey(fieldName)) break;
@@ -3485,14 +3498,20 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private ReLangType compoundResult(ReLangParser.AssignmentContext assign, SourceRange declaration, ReLangType right) {
         var operator = assign.assignmentOperator();
         var left = types.get(assign);
+        var op = operator.getText().substring(0, 1);
         if (invalid.contains(assign.expr()) || unresolvedBindings.contains(declaration)) {
             markInvalid(operator);
         } else if (nonCompleting.contains(assign.expr())) {
             nonCompleting.add(operator);
+        } else if (partlyOpaque(left) || partlyOpaque(right)) {
+            var result = opaqueArithmetic(op, left, right);
+            if (result == null) return checkArithmetic(op, left, right, operator);
+            inheritLegacyDynamic(operator, result, List.of(assign, assign.expr()));
+            return result;
         } else if (left instanceof ReLangType.UnknownType || right instanceof ReLangType.UnknownType) {
             inheritLegacyDynamic(operator, ReLangType.UnknownType.INSTANCE, List.of(assign, assign.expr()));
         } else {
-            return checkArithmetic(operator.getText().substring(0, 1), left, right, operator);
+            return checkArithmetic(op, left, right, operator);
         }
         return ReLangType.UnknownType.INSTANCE;
     }
@@ -4671,6 +4690,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     private void checkIntBound(ReLangType boundType, org.antlr.v4.runtime.ParserRuleContext ctx, String label) {
         if (nonCompleting.contains(ctx) || boundType instanceof ReLangType.UnknownType) return;
+        if (partlyOpaque(boundType) && boundType.isAssignableTo(INT)) return;
         if (!(boundType instanceof ReLangType.IntType)) {
             addError(ctx, TypeDiagnostics.invalidRangeBound(label, boundType));
         }

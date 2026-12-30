@@ -85,6 +85,7 @@ class FallibleDefaultTypeTest {
     @Test
     void opaqueSuccessDefersOnlyCompatibleOperators() {
         var requests = """
+                type R { a: Int }
                 let a = request("first", true, 1, 1s)
                 let b = request("second", false, 1, 1s)
                 let h = request("number", 3, 1, 1s)
@@ -95,11 +96,28 @@ class FallibleDefaultTypeTest {
                 let y: Int = x + (await h catch 0)
                 let value = await h catch 0
                 let z: Int = value % 2
+                for i in 0..value { i }
+                let r = await h catch R(1)
+                let field: Int = r.a
+                var total: Int = 0
+                total += (await h catch 0)
+                var inferred = await h catch 0
+                inferred += 1
+                var derived = 1 + (await h catch 0)
+                derived += 1
+                derived = derived + 1
+                var negated = -(await h catch 0)
+                negated += 1
+                negated = negated + 1
                 """);
         for (var expr : java.util.List.of("1 + (await h catch false)", "(await h catch 0) + 1.0",
                 "(await a catch false) or (await b catch 1)", "(await a catch 1) and false")) {
             rejects(requests + expr, "RL2006", expr);
         }
+        rejects("fn f(t: Timestamp) { var x = t; x -= (await request(\"echo\", t, 1, 1s) catch t) }", "RL2001", "-=");
+        rejects(requests + "var total: Int = 0; total += (await h catch false)", "RL2006", "+=");
+        rejects(requests + "let n = await h catch false; for i in 0..n { i }", "RL2001", "n");
+        rejects(requests + "let r = await h catch 0; r.a", "RL2010", "r.a");
         var code = "fn f(h: !Int) = 1 + (await request(\"a\", 1, 1, 1s) catch h)";
         rejects(code, "RL2006", code.substring(code.indexOf("1 +")));
         rejects(requests + "let invalid: Bool = await h catch 0", "RL2001", "await h catch 0");
@@ -136,6 +154,8 @@ class FallibleDefaultTypeTest {
                 rejects("fn f(b: " + type + ") { " + init + "b }", "RL2001", "b");
             }
             rejects(init + reply, "RL2001", reply);
+            var error = assertThrows(ReLangTypeCheckException.class, () -> check(init + reply)).getErrors().getFirst();
+            assertTrue(error.message().contains("excluding Failure"), error::message);
             check(init + reply + " catch 2");
             check("fn f(b: Int?) { " + init + "b }");
         }

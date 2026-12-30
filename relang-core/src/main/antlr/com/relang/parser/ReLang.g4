@@ -102,14 +102,14 @@ package com.relang.parser;
     }
 
     static final String TRAILING_LIST_COMMA = "A list literal cannot end with a comma.";
-    static final String UNGROUPED_SLICE = "Group this slice bound in parentheses.";
+    static final String UNGROUPED_BOUND = "Group this range or slice bound in parentheses.";
 
     private void checkBound(ExprContext bound) {
         if (bound instanceof ExprCatchContext || bound instanceof ExprCoalesceContext || bound instanceof ExprAndContext
                 || bound instanceof ExprOrContext || bound instanceof ExprIsContext || bound instanceof ExprAwaitContext
                 || bound instanceof ExprBinaryContext binary
                 && java.util.Set.of("<", ">", "<=", ">=", "==", "!=").contains(binary.op.getText())) {
-            notifyErrorListeners(bound.start, UNGROUPED_SLICE, null);
+            notifyErrorListeners(bound.start, UNGROUPED_BOUND, null);
         }
     }
 
@@ -195,8 +195,8 @@ statement
     | 'if' expr block ('else' block)? ';'?                       # StatementIfNoParens
     | 'while' '(' expr ')' block ';'?                           # StatementWhile
     | 'while' expr block ';'?                                    # StatementWhileNoParens
-    | 'for' ID 'in' expr '..' expr block ';'?                   # StatementForRange
-    | 'for' ID 'in' expr '..=' expr block ';'?                  # StatementForRangeInclusive
+    | 'for' ID 'in' lo=expr '..' hi=expr {checkBound($lo.ctx); checkBound($hi.ctx);} block ';'?                   # StatementForRange
+    | 'for' ID 'in' lo=expr '..=' hi=expr {checkBound($lo.ctx); checkBound($hi.ctx);} block ';'?                  # StatementForRangeInclusive
     | 'for' (ID | productBinding | recordBinding) 'in' expr block ';'?                             # StatementForList
     | 'return' ({sameLine(-1, 1)}? expr | {bareReturn()}?) ';'?  # StatementReturn
     | 'break' ';'?                                               # StatementBreak

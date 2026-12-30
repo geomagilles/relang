@@ -330,19 +330,19 @@ class ReLangLspSessionTest {
     private void checkCompoundAssignments(String prefix) throws IOException {
         var source = prefix + Files.readString(Path.of("../relang-textmate/test/compound-assignment.re")).strip();
         int op = source.indexOf("+=");
-        change(109, source.substring(0, op + 2));
-        assertTrue(diagnostics(109).getFirst().get("code").getAsString().startsWith("RL1"));
-        change(110, source.replace("+=2*3", "+=0.5"));
-        assertError(110, "RL2006", op, 2);
+        change(112, source.substring(0, op + 2));
+        assertTrue(diagnostics(112).getFirst().get("code").getAsString().startsWith("RL1"));
+        change(113, source.replace("+=2*3", "+=0.5"));
+        assertError(113, "RL2006", op, 2);
 
         var firstUpdate = source.substring(0, source.indexOf(';', op));
-        change(111, firstUpdate.replace("var", "let"));
-        var immutable = diagnostics(111).getFirst();
+        change(114, firstUpdate.replace("var", "let"));
+        var immutable = diagnostics(114).getFirst();
         assertEquals("RL2026", immutable.get("code").getAsString());
         assertEquals(range(0, op - 5, 5), immutable.get("range"));
         assertEquals("Change 'let' to 'var'", actions(immutable).get(0).getAsJsonObject().get("title").getAsString());
-        change(112, source);
-        assertTrue(diagnostics(112).isEmpty());
+        change(115, source);
+        assertTrue(diagnostics(115).isEmpty());
         assertTrue(actions(immutable).isEmpty());
         assertEquals("var total: Int", hover(source.indexOf("total")).getAsJsonObject()
                 .getAsJsonObject("contents").get("value").getAsString());

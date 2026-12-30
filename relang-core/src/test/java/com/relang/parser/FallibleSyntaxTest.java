@@ -15,6 +15,14 @@ class FallibleSyntaxTest {
         return assertInstanceOf(StatementExprContext.class, tree.command(0).statement()).expr();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"0..await h", "0..=read() catch 2", "await h..3", "read() catch 1..=3", "0..n ?? 1"})
+    void rangesRequireGroupedBounds(String range) {
+        var code = "for i in " + range + " { i }";
+        var error = assertThrows(ReLangSyntaxException.class, () -> expression(code)).getErrors().getFirst();
+        assertTrue(error.message().contains("range or slice"), error::message);
+    }
+
     @Test
     void catchGroupsFromTheLeftBelowAwaitAndCoalescing() {
         var outer = assertInstanceOf(ExprCatchContext.class, expression("await a or b catch await c\n catch d ?? e"));
