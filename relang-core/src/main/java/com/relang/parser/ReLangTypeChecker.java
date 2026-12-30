@@ -2268,7 +2268,17 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 nonCompleting.add(ctx);
                 continue;
             }
-            element = element == null ? type : joinListElement(ctx, item, element, type);
+            if (element == null) {
+                element = type;
+                continue;
+            }
+            var joined = joinListElement(element, type);
+            if (joined.context() == ListContextMatch.WIDER) {
+                pendingLists.remove(ctx);
+            } else if (joined.context() == ListContextMatch.MISMATCH) {
+                pendingLists.putIfAbsent(ctx, new TypeErrorSite(item, TypeDiagnostics.listElementMismatch(element, type)));
+            }
+            element = joined.type();
         }
         // An empty literal and a list that exits on its first item both lack an element type.
         if (element == null) {
@@ -2283,40 +2293,52 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return new ReLangType.ListType(element);
     }
 
-    private ReLangType joinListElement(ReLangParser.ExprListContext list, ReLangParser.ExprContext item,
-                                       ReLangType previous, ReLangType next) {
-        if (hasUnknownValue(previous) || hasUnknownValue(next)) {
-            if (awaitableShape(previous) != null && awaitableShape(next) != null) {
-                return awaitableShape(ReLangType.union(List.of(previous, next)));
-            }
-            return unifyTypes(previous, next);
-        }
-        // Absence contributes optionality, never a common type for distinct present values.
+    // Only an element that covers all previous alternatives can clear an earlier mismatch.
+    private enum ListContextMatch { WIDER, COMPATIBLE, MISMATCH }
+    private record ListJoin(ReLangType type, ListContextMatch context) {}
+
+    private ListJoin joinListElement(ReLangType previous, ReLangType next) {
         if (previous instanceof ReLangType.NoneType || next instanceof ReLangType.NoneType) {
-            return unifyTypes(previous, next);
+            return new ListJoin(unifyTypes(previous, next), ListContextMatch.COMPATIBLE);
         }
         var left = presentType(previous);
         var right = presentType(next);
-        ReLangType result;
+        var joined = joinPresentElements(left, right);
+        if (previous.equals(left) && next.equals(right)) return joined;
+        return new ListJoin(optional(joined.type()), joined.context());
+    }
+
+    private ListJoin joinPresentElements(ReLangType left, ReLangType right) {
         if (left instanceof ReLangType.ListType a && right instanceof ReLangType.ListType b) {
-            result = TypeExpansionLimit.inferred(new ReLangType.ListType(joinListElement(list, item, a.element(), b.element())));
-        } else if (awaitableShape(left) != null && awaitableShape(right) != null) {
-            result = awaitableShape(ReLangType.union(List.of(left, right)));
-        } else if (fitsSlot(left, right)) {
-            // A later element can supply the common union even after two distinct records.
-            pendingLists.remove(list);
-            result = right;
-        } else if (fitsSlot(right, left)) {
-            result = left;
-        } else {
-            // Preserve correlated choices such as (Int & None) | (None & Int).
-            if (!(isNumericValue(left) && isNumericValue(right)) && !left.containsAbsence() && !right.containsAbsence()) {
-                pendingLists.putIfAbsent(list, new TypeErrorSite(item,
-                        TypeDiagnostics.listElementMismatch(previous, next)));
-            }
-            result = unifyTypes(left, right);
+            var inner = joinListElement(a.element(), b.element());
+            return new ListJoin(TypeExpansionLimit.inferred(new ReLangType.ListType(inner.type())), inner.context());
         }
-        return admitsAbsence(previous) || admitsAbsence(next) ? optional(result) : result;
+        if (awaitableShape(left) != null && awaitableShape(right) != null) {
+            return new ListJoin(awaitableShape(ReLangType.union(List.of(left, right))), ListContextMatch.COMPATIBLE);
+        }
+        if (hasUnknownValue(left) || hasUnknownValue(right) || isNumericValue(left) && isNumericValue(right)) {
+            return new ListJoin(unifyTypes(left, right), ListContextMatch.COMPATIBLE);
+        }
+        if (fitsSlot(left, right)) return new ListJoin(right, ListContextMatch.WIDER);
+        if (fitsSlot(right, left)) return new ListJoin(left, ListContextMatch.COMPATIBLE);
+        if (left instanceof ReLangType.MapType a && right instanceof ReLangType.MapType b && a.key().equals(b.key())) {
+            var values = joinListElement(a.value(), b.value());
+            // Keep each map intact for an explicit union of map types.
+            return new ListJoin(unifyTypes(left, right), values.context());
+        }
+        // Check the positions independently but retain the correlation of the whole products.
+        var a = productShape(left);
+        var b = productShape(right);
+        if (a != null && b != null && a.components().size() == b.components().size()) {
+            for (int i = 0; i < a.components().size(); i++) {
+                var part = joinListElement(a.components().get(i), b.components().get(i));
+                if (part.context() == ListContextMatch.MISMATCH) {
+                    return new ListJoin(unifyTypes(left, right), ListContextMatch.MISMATCH);
+                }
+            }
+            return new ListJoin(unifyTypes(left, right), ListContextMatch.COMPATIBLE);
+        }
+        return new ListJoin(unifyTypes(left, right), ListContextMatch.MISMATCH);
     }
 
     // Infer only at a projection or a writable slot. Keep empty rows polymorphic on

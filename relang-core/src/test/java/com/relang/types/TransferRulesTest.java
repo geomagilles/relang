@@ -68,12 +68,25 @@ class TransferRulesTest {
         assertTrue(errors.stream().anyMatch(e -> e.code().equals("RL2030") && e.sourceSnippet().equals("P")));
     }
 
-    @Test
-    void distinguishesRuntimeDispatchFromInlineCallsAndLocalStorage() {
+    private static FunctionSignature dispatchSignature() {
         var unknown = new ReLangType.UnknownType();
-        var dispatch = new FunctionSignature("dispatch", List.of(
+        return new FunctionSignature("dispatch", List.of(
                 new ParamSignature("action", new ReLangType.StringType(), null),
                 new ParamSignature("argument", unknown, null)), 2, new ReLangType.AwaitableType(unknown), null);
+    }
+
+    @Test
+    void optionalHandleListsRetainTheirInspectionMethods() {
+        for (var expression : List.of("[none, h, k]", "[h, none, k]", "[h, k, none]")) {
+            var source = "let h = timer(1s); let k = dispatch(\"echo\", 2); let xs = " + expression
+                    + "; for x in xs { if x != none { x.isResolved() } }; 1";
+            check(source, dispatchSignature());
+        }
+    }
+
+    @Test
+    void distinguishesRuntimeDispatchFromInlineCallsAndLocalStorage() {
+        var dispatch = dispatchSignature();
         rejects(FAMILY + "let value: State = Ready(); dispatch(\"save\", value)", "value", dispatch);
         check("fn dispatch(action: String, argument: *Timestamp) = argument dispatch(\"local\", timer(1h))");
         check("fn inline(h: *Timestamp): *Timestamp = h let t = timer(1s); (inline(t) & t)");

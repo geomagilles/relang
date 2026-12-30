@@ -43,6 +43,23 @@ class UnionAliasTypeTest {
     }
 
     @Test
+    void nestedAbsenceDoesNotAuthorizeUnrelatedElements() {
+        var declarations = "type A {} type B {} type C {} type S = A | B ";
+        for (var expression : List.of("[(A() & none), B(), C()]", "[B(), C(), (A() & none)]",
+                "[[none], 1, true]", "[1, true, [none]]", "[(A() & none), (B() & none)]", "[[A(), none], [B()]]")) {
+            assertThrows(ReLangTypeCheckException.class, () -> check(declarations + "fn f() = " + expression));
+        }
+        assertThrows(ReLangTypeCheckException.class, () -> check(declarations
+                + "fn f(m: Map<String, A?>, n: Map<String, B>) = [m, n]"));
+        check(declarations + "fn f(m: Map<String, A?>, n: Map<String, S>) = [m, n]");
+        check(declarations + "let xs: [[S?]] = [[A(), none], [B()]]; xs");
+        var error = assertThrows(ReLangTypeCheckException.class, () -> check(declarations
+                + "fn f() = [[A()], [B()]]")).getErrors().getFirst();
+        assertEquals("[B()]", error.sourceSnippet());
+        assertEquals("Expected list element of type [A], got [B]", error.message());
+    }
+
+    @Test
     void declarationsMayPrecedeOrFollowTheFamily() {
         var checked = check("""
                 type A {}
