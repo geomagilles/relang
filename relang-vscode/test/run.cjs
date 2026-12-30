@@ -192,6 +192,18 @@ exports.run = async () => {
     }
     const shadowed = await executionHover(self.indexOf('self.id') + 5);
     assert.ok(!shadowed.some(value => value.includes('self.id: String')), JSON.stringify(shadowed));
+    await replace(prefix + '1 catch');
+    await expectDiagnostics(/^RL1/);
+    await replace(prefix + '1 catch 0');
+    await expectDiagnostics(/^RL2006$/, new vscode.Range(0, prefix.length + 2, 0, prefix.length + 7));
+    await checkScopes('fallible.re', {
+        'keyword.control': ['catch', 'await', 'catch'],
+        'keyword.operator.propagate': ['!', '!'],
+    });
+    for (const [name, type] of Object.entries({total: 'Int', first: 'Timestamp'})) {
+        const text = await executionHover(doc.getText().indexOf(name));
+        assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
+    }
     await replace(prefix + 'Failure(');
     await expectDiagnostics(/^RL1/);
     await replace(prefix + 'Failure("forged")');

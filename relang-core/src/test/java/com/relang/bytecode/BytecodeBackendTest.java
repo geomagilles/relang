@@ -15,6 +15,61 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BytecodeBackendTest {
     @Test
+    void catchResumesTheSelectedBackupWithTheLeftOperandIntact() throws Exception {
+        var code = """
+                fn load(name: String): !Int = await request(name, 1, 1, 5s)
+                40 + (load("primary") catch load("backup") catch 0)
+                """;
+        var first = suspend(code, null);
+        var table = first.state().getAwaitableTable();
+        var primary = table.get(first.state().getAwaitedHandleId());
+        primary.fail(com.relang.nodes.ReLangFailure.host(table.executionId(), primary.getId(),
+                table.now(), "primary", "offline"));
+        var backup = suspend(code, first);
+        var restored = backup.state().getAwaitableTable();
+        assertEquals(2, restored.getAll().size());
+        assertEquals("backup", restored.get(backup.state().getAwaitedHandleId()).operation().name());
+        resolve(backup, 2L);
+        try (var context = context()) {
+            context.getPolyglotBindings().putMember("resumeState", backup);
+            assertEquals(42, context.eval("relang", code).asInt());
+        }
+    }
+
+    @Test
+    void catchObservesAFailedAcquisitionWithoutASecondWait() throws Exception {
+        var code = """
+                let h: !*Int = await request("acquire", 1, 1, 5s)
+                40 + (await h catch 2)
+                """;
+        var first = suspend(code, null);
+        var table = first.state().getAwaitableTable();
+        var primary = table.get(first.state().getAwaitedHandleId());
+        primary.fail(com.relang.nodes.ReLangFailure.host(table.executionId(), primary.getId(),
+                table.now(), "acquire", "offline"));
+        try (var context = context()) {
+            context.getPolyglotBindings().putMember("resumeState", first);
+            assertEquals(42, context.eval("relang", code).asInt());
+        }
+    }
+
+    @Test
+    void catchSkipsTheBackupForAbsenceAndOrdinaryValues() {
+        try (var context = context()) {
+            assertEquals(42, context.eval("relang", """
+                    fn maybe(): !Int? = none
+                    fn backup(): Int { await timer(1s); 0 }
+                    (maybe() catch backup()) ?? 42
+                    """).asInt());
+            assertEquals(42, context.eval("relang", """
+                    fn read(): !Int = 42
+                    let default = 9
+                    read() catch default
+                    """).asInt());
+        }
+    }
+
+    @Test
     void restoresDynamicValuesCopiedInsideNestedLoops() {
         var source = Source.create("relang", """
                 var result: Int | String = 0;
@@ -100,8 +155,8 @@ class BytecodeBackendTest {
         }
         for (var value : List.of(false, true)) {
             try (var context = context()) {
-                var source = Source.create("relang", "await request(\"flag\", 1, 1, 5s) "
-                        + (value ? "or" : "and") + " await request(\"unused\", 2, 1, 5s);");
+                var source = Source.create("relang", "(await request(\"flag\", 1, 1, 5s) catch false) "
+                        + (value ? "or" : "and") + " (await request(\"unused\", 2, 1, 5s) catch false);");
                 SuspendedResult input = context.eval(source).asHostObject();
                 resolve(input, value);
                 context.getPolyglotBindings().putMember("resumeState", input);
@@ -138,7 +193,7 @@ class BytecodeBackendTest {
     private static final String TWO_AWAITS = """
             fn twice(x: Int): Int { return x * 2; }
             fn work(n: Int): Int {
-                return twice(n + await request("load", 1, 1, 5s)) + await request("load", 1, 1, 5s);
+                return twice(n + (await request("load", 1, 1, 5s))) + (await request("load", 1, 1, 5s));
             }
             fn outer(n: Int): Int { return work(n) + 1; }
             outer(10);
@@ -253,7 +308,7 @@ class BytecodeBackendTest {
                 let b = request("echo", 22, 1, 5s);
                 await a;
                 await b;
-                twice(await a) + await b;
+                twice(await a) + (await b);
                 """;
         try (var context = context()) {
             SuspendedResult first = context.eval("relang", source).asHostObject();

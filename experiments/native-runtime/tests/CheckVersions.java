@@ -72,7 +72,7 @@ public class CheckVersions {
                     let a = dispatch("first", 1);
                     let x = await a;
                     let y = await dispatch("second", x);
-                    x + y + await a;
+                    x + y + (await a);
                     """));
             runner.start("repeated", repeated, 1);
             var pending = complete(runner, "repeated", 4, 2);

@@ -57,10 +57,23 @@ package com.relang.parser;
                     || parent instanceof StatementForRangeInclusiveContext || parent instanceof ExprIfElseContext
                     || parent instanceof ExprMatchSubjectContext) return false;
             if (!(parent instanceof ExprAndContext || parent instanceof ExprOrContext
-                    || parent instanceof ExprCoalesceContext || parent instanceof ExprBinaryContext || parent instanceof ExprNotContext
+                    || parent instanceof ExprCatchContext || parent instanceof ExprCoalesceContext || parent instanceof ExprBinaryContext || parent instanceof ExprNotContext
                     || parent instanceof ExprAwaitContext || parent instanceof ExprNegateContext)) return true;
         }
         return true;
+    }
+
+    static final String UNGROUPED_AWAIT = "Group this await expression in parentheses.";
+
+    // ANTLR accepts prefix alternatives even on the right of a tighter
+    // operator. The language permits await there only in a grouped operand.
+    private void checkAwaitOperand(ExprContext expression) {
+        if (expression instanceof ExprAwaitContext && expression.getParent() instanceof ExprContext parent
+                && (parent instanceof ExprBinaryContext || parent instanceof ExprAndContext
+                || parent instanceof ExprOrContext || parent instanceof ExprCoalesceContext
+                || parent instanceof ExprNotContext || parent instanceof ExprNegateContext)) {
+            notifyErrorListeners(expression.start, UNGROUPED_AWAIT, null);
+        }
     }
 
     static final String UNGROUPED_TEST = "A type test needs parentheses before this operator.";
@@ -71,7 +84,7 @@ package com.relang.parser;
         while (expression.getChild(0) instanceof ExprContext left) {
             if (left instanceof ExprIsContext && !(expression instanceof ExprAndContext
                     || expression instanceof ExprOrContext || expression instanceof ExprCoalesceContext
-                    || expression instanceof ExprProductContext)
+                    || expression instanceof ExprCatchContext || expression instanceof ExprProductContext)
                     && expression.getChild(1) instanceof org.antlr.v4.runtime.tree.TerminalNode operator) {
                 notifyErrorListeners(operator.getSymbol(), UNGROUPED_TEST, null);
                 return;
@@ -92,7 +105,7 @@ package com.relang.parser;
     static final String UNGROUPED_SLICE = "Group this slice bound in parentheses.";
 
     private void checkBound(ExprContext bound) {
-        if (bound instanceof ExprCoalesceContext || bound instanceof ExprAndContext
+        if (bound instanceof ExprCatchContext || bound instanceof ExprCoalesceContext || bound instanceof ExprAndContext
                 || bound instanceof ExprOrContext || bound instanceof ExprIsContext || bound instanceof ExprAwaitContext
                 || bound instanceof ExprBinaryContext binary
                 && java.util.Set.of("<", ">", "<=", ">=", "==", "!=").contains(binary.op.getText())) {
@@ -199,9 +212,8 @@ assignment
     ;
 
 expr
-@after {checkTestOperand($ctx);}
-    : 'await' expr                                               # ExprAwait
-    | receiver=expr op=('.'|'?.') method=ID {checkMember($method);} '{' (item=ID '->')? predicate=expr '}'   # ExprTraversal
+@after {checkTestOperand($ctx); checkAwaitOperand($ctx);}
+    : receiver=expr op=('.'|'?.') method=ID {checkMember($method);} '{' (item=ID '->')? predicate=expr '}'   # ExprTraversal
     | '{' (entry (',' entry)*)? '}'                              # ExprObject
     | '[' (expr (',' expr)* (comma=',' {notifyErrorListeners($comma, TRAILING_LIST_COMMA, null);})?)? ']'
                                                                 # ExprList
@@ -232,6 +244,8 @@ expr
     | left=expr 'and' right=expr                                 # ExprAnd
     | left=expr 'or' right=expr                                  # ExprOr
     | <assoc=right> left=expr '??' right=expr                     # ExprCoalesce
+    | 'await' expr                                               # ExprAwait
+    | left=expr op='catch' right=expr                            # ExprCatch
     | left=expr {!(_ctx.getParent() instanceof MatchPatternContext)}? amp='&' right=expr
         {if (!($ctx.getParent() instanceof ExprParenContext))
             notifyErrorListeners($amp, UNGROUPED_PRODUCT, null);} # ExprProduct
@@ -297,7 +311,7 @@ CONST : 'const' {module}? ;
 IMPORT : 'import' {module}? ;
 EXPORT : 'export' {module}? ;
 FROM : 'from' {module}? ;
-MODULE_RESERVED : ('catch' | 'wait' | 'spawn' | 'is' | 'Map' | 'Awaitable') {module}? ;
+MODULE_RESERVED : ('wait' | 'spawn' | 'is' | 'Map' | 'Awaitable') {module}? ;
 REMOVED_CAST : 'as!' ;
 fragment DIGITS : [0-9] ('_'? [0-9])* ;
 fragment EXP : [eE] [+-]? DIGITS ;

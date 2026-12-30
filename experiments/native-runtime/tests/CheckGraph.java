@@ -68,11 +68,11 @@ public class CheckGraph {
         roundTripGraph();
         // An older frame owns the only reference across two suspensions in the callee.
         run("""
-            fn twice() { let x = await dispatch("read", 1); return x + await dispatch("read", 1); }
+            fn twice() { let x = await dispatch("read", 1); return x + (await dispatch("read", 1)); }
             let h = dispatch("read", 1);
             let a = await h;
             let b = twice();
-            a + b + await h;
+            a + b + (await h);
             """, new long[]{5, 6, 8}, new int[]{1, 2, 2}, 24);
         // Only a spilled operand holds this resolved handle.
         run("""
@@ -81,7 +81,7 @@ public class CheckGraph {
                 await h;
                 return h;
             }
-            (prepare() & await dispatch("read", 1));
+            (prepare() & (await dispatch("read", 1)));
             42;
             """, new long[]{41, 1}, new int[]{1, 2}, 42);
         // Aliases must share a resolution, even through a second checkpoint.
@@ -90,14 +90,14 @@ public class CheckGraph {
             let alias = h;
             let first = await h;
             let other = await dispatch("read", 1);
-            first + other + await alias;
+            first + other + (await alias);
             """, new long[]{12, 1}, new int[]{1, 2}, 25);
         // A pending operation with no local survives. A discarded completed one does not.
         run("""
             dispatch("read", 1);
             await dispatch("read", 1);
             let x = await dispatch("read", 1);
-            x + await dispatch("read", 1);
+            x + (await dispatch("read", 1));
             """, new long[]{777, 1, 2}, new int[]{2, 2, 2}, 3);
         // The returned collection is the only surviving reference to the completed handle.
         run("""
@@ -108,7 +108,7 @@ public class CheckGraph {
             }
             let outer = prepare();
             var x = await dispatch("read", 1);
-            for h in outer { x = x + await h; }
+            for h in outer { x = x + (await h); }
             x;
             """, new long[]{6, 1}, new int[]{1, 2}, 7);
         // Two pending operations. The later one can be awaited and resolved independently.
@@ -123,7 +123,7 @@ public class CheckGraph {
         run("""
             var t = 0;
             if (t == 0) { let h = dispatch("read", 1); t = await h; }
-            t + await dispatch("read", 1);
+            t + (await dispatch("read", 1));
             """, new long[]{3, 7}, new int[]{1, 1}, 10);
         // Old results must stay out of the checkpoint as the workflow advances.
         var replies = new long[1001];
@@ -132,7 +132,7 @@ public class CheckGraph {
         Arrays.fill(counts, 1);
         run("""
             var total = 0;
-            while (total < 1001) { total = total + await dispatch("read", 1); }
+            while (total < 1001) { total = total + (await dispatch("read", 1)); }
             total;
             """, replies, counts, 1001);
         System.out.println("Graph round trip and eight bytecode scenarios passed.");

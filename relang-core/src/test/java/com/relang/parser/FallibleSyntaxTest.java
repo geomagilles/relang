@@ -1,0 +1,48 @@
+package com.relang.parser;
+
+import com.oracle.truffle.api.source.Source;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import static com.relang.parser.ReLangParser.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class FallibleSyntaxTest {
+    private static ExprContext expression(String code) {
+        var tree = ReLangTruffleParser.parseAntlr(Source.newBuilder("relang", code, "test.re").build());
+        assertEquals(1, tree.command().size());
+        return assertInstanceOf(StatementExprContext.class, tree.command(0).statement()).expr();
+    }
+
+    @Test
+    void catchGroupsFromTheLeftBelowAwaitAndCoalescing() {
+        var outer = assertInstanceOf(ExprCatchContext.class, expression("await a or b catch await c\n catch d ?? e"));
+        var first = assertInstanceOf(ExprCatchContext.class, outer.left);
+        assertInstanceOf(ExprOrContext.class, assertInstanceOf(ExprAwaitContext.class, first.left).expr());
+        assertInstanceOf(ExprAwaitContext.class, first.right);
+        assertInstanceOf(ExprCoalesceContext.class, outer.right);
+        assertInstanceOf(ExprPropagateContext.class, assertInstanceOf(ExprAwaitContext.class, expression("await h!")).expr());
+        assertInstanceOf(ExprPropagateContext.class, expression("(await h)!"));
+        assertInstanceOf(ExprBinaryContext.class, expression("x + (await h)"));
+        assertInstanceOf(ExprOrContext.class, expression("(await a) or (await b)"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"x + await h", "x or await h", "not await h", "x ?? await h"})
+    void tighterOperatorsRequireAGroupedWait(String code) {
+        var error = assertThrows(ReLangSyntaxException.class, () -> expression(code)).getErrors().getFirst();
+        assertEquals("await", error.sourceSnippet());
+        assertEquals(code.indexOf("await"), error.column());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"let catch = 1", "fn catch() = 1", "fn f(catch: Int) = 1", "item.catch"})
+    void reservedNameExplainsHowToMigrate(String code) {
+        var error = assertThrows(ReLangSyntaxException.class, () -> expression(code)).getErrors().getFirst();
+        assertEquals("RL1001", error.code());
+        assertEquals("catch", error.sourceSnippet());
+        assertEquals(code.indexOf("catch"), error.column());
+        assertTrue(error.help().contains("Rename"));
+    }
+}

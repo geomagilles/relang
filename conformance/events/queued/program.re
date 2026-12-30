@@ -2,10 +2,11 @@ fn echo(value: Int) = dispatch("echo", value);
 
 let a = echo(7);
 let b = echo(5);
-let firstReply: Int | Failure = await a;
+let firstReply: !Int = (await a);
 let first = firstReply!;
 let c = echo(first * 100);
-let secondReply: Int | Failure = await b;
+let secondReply: !Int = (await b);
 let second = secondReply!;
-let thirdReply: Int | Failure = await c;
-thirdReply! + second;
+let thirdReply: !Int = (await c);
+let third = thirdReply!;
+third + second;

@@ -293,6 +293,7 @@ class ReLangLspSessionTest {
             checkTransfer();
             checkRuntimeFailures();
             checkPositionalNames();
+            checkFallibleDefaults();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -340,6 +341,25 @@ class ReLangLspSessionTest {
             var result = hover(column).getAsJsonObject();
             assertEquals(range(0, column, entry.getKey().length()), result.get("range"));
             assertEquals(entry.getValue(), result.getAsJsonObject("contents").get("value").getAsString());
+        }
+    }
+
+    private void checkFallibleDefaults() throws Exception {
+        var source = Files.readString(Path.of("../relang-textmate/test/fallible.re")).strip();
+        int keyword = source.indexOf("catch");
+        change(109, source.substring(0, keyword + "catch".length()));
+        assertTrue(diagnostics(109).getFirst().get("code").getAsString().startsWith("RL1"));
+        var invalid = source.replace("read(42)", "42");
+        change(110, invalid);
+        assertError(110, "RL2006", invalid.indexOf("catch"), "catch".length());
+        change(111, source);
+        assertTrue(diagnostics(111).isEmpty());
+        for (var entry : Map.of("total", "Int", "first", "Timestamp").entrySet()) {
+            int column = source.indexOf(entry.getKey());
+            var result = hover(column).getAsJsonObject();
+            assertEquals(range(0, column, entry.getKey().length()), result.get("range"));
+            assertEquals("let " + entry.getKey() + ": " + entry.getValue(),
+                    result.getAsJsonObject("contents").get("value").getAsString());
         }
     }
 

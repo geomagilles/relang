@@ -31,10 +31,11 @@ The second component is still the pair `(2 & 3)`.
 ```relang
 let primary = request("echo", 21, 1, 5s);
 let backup = request("echo", 22, 1, 5s);
-await (primary or backup)
+await primary or backup
 // After resume: 21
 ```
 
+Here `await` applies to the whole race, just as in `await (primary or backup)`.
 The primary reply arrives first. A failure in one arm
 leaves the others eligible. If all children fail, the race produces `OrFailed`.
 In the durable worker, the winning outcome follows the recorded resolution order.

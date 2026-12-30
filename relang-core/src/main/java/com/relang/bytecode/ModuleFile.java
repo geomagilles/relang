@@ -42,7 +42,7 @@ import java.util.TreeMap;
 /** Trusted compiler output. Truffle serializes instructions, ReLang serializes constants and resume layouts. */
 record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract entry, Map<String, String> sources,
                   ReLangType resultType, NumericRequirements requirements) {
-    private static final String VERSION = "ReLang-step/11/truffle-25.6.5.1";
+    private static final String VERSION = "ReLang-step/12/truffle-25.6.5.1";
 
     record BindingType(ReLangType type, Map<String, UserTypeInfo> declarations) {}
 
@@ -92,7 +92,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
         for (var record : records.values()) {
             out.writeUTF(record.name());
             out.writeUTF(record.kind().name());
-            out.writeUTF(""); // Reserved declaration slot in ReLang-step/11.
+            out.writeUTF(""); // Reserved declaration slot in ReLang-step/12.
             // Only the decoder operand constructs records. Saved declarations stay sorted.
             var fields = decoder ? record.fields() : new TreeMap<>(record.fields());
             out.writeInt(fields.size());
@@ -132,7 +132,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                     if (declaration == null || records.putIfAbsent(nominal.name(), declaration) != null) continue;
                     pending.addAll(declaration.fields().values());
                 }
-                case ReLangType.UnknownType(var candidates) -> pending.addAll(candidates);
+                case ReLangType.UnknownType(var candidates, var ignored) -> pending.addAll(candidates);
                 case ReLangType.OptionalType optional -> pending.add(optional.inner());
                 case ReLangType.AwaitableType awaitable -> pending.add(awaitable.inner());
                 case ReLangType.ListType list -> pending.add(list.element());
@@ -183,7 +183,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                 out.writeInt(entry.getKey());
                 out.writeUTF(point.function());
                 out.writeUTF(point.callee() == null ? "" : point.callee());
-                out.writeBoolean(false); // Reserved manual-stop bit in ReLang-step/11.
+                out.writeBoolean(false); // Reserved manual-stop bit in ReLang-step/12.
                 writeLocation(out, point.site().location());
                 out.writeInt(point.site().saved().size());
                 for (var slot : point.site().saved()) {
@@ -372,7 +372,9 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
 
     private static void writeType(DataOutput out, ReLangType type) throws IOException {
         switch (type) {
-            case ReLangType.UnknownType(var candidates) when !candidates.isEmpty() -> {
+            case ReLangType.UnknownType(var candidates, var success) when success && candidates.isEmpty() ->
+                    out.writeUTF("SuccessfulUnknown");
+            case ReLangType.UnknownType(var candidates, var ignored) when !candidates.isEmpty() -> {
                 out.writeUTF("Union");
                 writeTypes(out, candidates);
             }
@@ -401,6 +403,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             case "Json" -> new ReLangType.JsonType();
             case "Failure" -> new ReLangType.FailureType();
             case "Unknown" -> new ReLangType.UnknownType();
+            case "SuccessfulUnknown" -> new ReLangType.UnknownType(List.of(), true);
             case "Record" -> new ReLangType.UserType(in.readUTF());
             case "Optional" -> new ReLangType.OptionalType(readType(in));
             case "Awaitable" -> new ReLangType.AwaitableType(readType(in));

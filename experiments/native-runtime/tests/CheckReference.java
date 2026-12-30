@@ -385,7 +385,7 @@ public record CheckReference(Path store, String library) {
     private void namedEntry() throws Throwable {
         var file = store.resolve("orders.relang");
         var prices = Files.writeString(store.resolve("prices.relang"), """
-                private fn load(x: Int): Int { await dispatch("echo", x) + 2 }
+                private fn load(x: Int): Int { (await dispatch("echo", x)) + 2 }
                 fn add(x: Int): Int = load(x)
                 """);
         var taxes = Files.writeString(store.resolve("taxes.relang"), """

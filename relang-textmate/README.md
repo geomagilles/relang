@@ -31,7 +31,7 @@ ordinary functions. Both editors use the shared scopes for these identifiers.
 
 | Token | Scope |
 |-------|-------|
-| `if`, `else`, `while`, `return`, `for`, `in`, `match`, `await`, `receive`, `break`, `continue` | `keyword.control.relang` |
+| `if`, `else`, `while`, `return`, `for`, `in`, `match`, `await`, `catch`, `receive`, `break`, `continue` | `keyword.control.relang` |
 | `fn` | `keyword.declaration.function.relang` |
 | `let`, `var`, `private`, `const` | `keyword.declaration.relang` |
 | `import`, `export`, `from`, alias `as` | `keyword.control.module.relang` |
@@ -111,7 +111,7 @@ as a literal. After a dot, as in `ShellOutputMode.None`, `None` is a member.
 | `?` in `(T?)?` | `keyword.operator.optional.relang` |
 | `?.` in [optional navigation](test/optionals.re) and `?[` in [list access](test/list-access.re) and [map lookup](test/map-access.re) | `keyword.operator.optional-access.relang` |
 | `??` in `score as? Int ?? 0` | `keyword.operator.coalesce.relang` |
-| `!` | `keyword.operator.propagate.relang` |
+| Prefix `!` in `!Int` and postfix `!` in `(await h)!` | `keyword.operator.propagate.relang` |
 | `=` | `keyword.operator.assignment.relang` |
 | `is` in [match arms and type tests](test/match.re) | `keyword.operator.type-test.relang` |
 | `and`, `or`, `not` (including `is not`) | `keyword.operator.logical.relang` |

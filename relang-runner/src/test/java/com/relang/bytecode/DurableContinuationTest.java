@@ -20,6 +20,14 @@ class DurableContinuationTest {
     @TempDir Path dir;
 
     @Test
+    void preservesEarlierOperandAndSkipsUnusedCatchAcrossRestart() throws Exception {
+        check("""
+                fn read(n: Int): !Int = await request("quote", effect(n), 1, 1h)
+                effect(2) + (read(1) catch read(99) catch 0)
+                """, List.of(40L), List.of(2), 42, List.of(2, 1));
+    }
+
+    @Test
     void restoresRawJsonBeforeDecodingRecords() throws Exception {
         check("""
                 type Box { id: Int?, amount: Float }
@@ -133,7 +141,7 @@ class DurableContinuationTest {
                 var i = 0;
                 var sum = 0;
                 while (i < 3) {
-                    sum = sum + effect(i) + await request("quote", 1, 1, 1h);
+                    sum = sum + effect(i) + (await request("quote", 1, 1, 1h));
                     i = i + 1;
                 }
                 effect(sum);
@@ -146,7 +154,7 @@ class DurableContinuationTest {
                 fn recurse(n: Int): Int {
                     if (n == 0) { return await request("quote", 1, 1, 1h); }
                     let value = effect(n) + recurse(n - 1);
-                    return effect(value) + await request("quote", 1, 1, 1h);
+                    return effect(value) + (await request("quote", 1, 1, 1h));
                 }
                 recurse(3);
                 """, List.of(10L, 20L, 30L, 40L), List.of(5, 4, 3, 2), 106, List.of(3, 2, 1, 11, 33, 66));
@@ -157,7 +165,7 @@ class DurableContinuationTest {
         check("""
                 fn combine(a: Int, b: Int): Int { return a * 100 + b; }
                 let h = request("quote", 1, 1, 1h);
-                combine(effect(2) + await h, effect(3) * await request("quote", 1, 1, 1h) + await h + 1);
+                combine(effect(2) + (await h), effect(3) * (await request("quote", 1, 1, 1h)) + (await h) + 1);
                 """, List.of(4L, 5L), List.of(1, 1), 620, List.of(2, 3));
     }
 
@@ -166,7 +174,7 @@ class DurableContinuationTest {
         check("""
                 fn work(n: Int): Int {
                     if (n > 0) { return effect(n) + work(n - 1); }
-                    return effect(10) + await request("quote", 1, 1, 1h) * effect(20) + await request("quote", 1, 1, 1h);
+                    return effect(10) + (await request("quote", 1, 1, 1h)) * effect(20) + (await request("quote", 1, 1, 1h));
                 }
                 var total = 0;
                 for i in effect(1)..=effect(2) {
@@ -184,9 +192,9 @@ class DurableContinuationTest {
                 var i = 0;
                 while (effect(i) < checked(await request("quote", 1, 1, 1h))) {
                     if (effect(i + 10) == 10) {
-                        i = i + await request("quote", 1, 1, 1h);
+                        i = i + (await request("quote", 1, 1, 1h));
                     } else {
-                        i = effect(i + 20) - 20 + await request("quote", 1, 1, 1h);
+                        i = effect(i + 20) - 20 + (await request("quote", 1, 1, 1h));
                     }
                 }
                 effect(i + 100);
@@ -200,14 +208,14 @@ class DurableContinuationTest {
                 var sum = 0;
                 for i in 1..=3 {
                     if i == 2 { continue; }
-                    sum = sum + effect(i) + await request("quote", 1, 1, 1h);
+                    sum = sum + effect(i) + (await request("quote", 1, 1, 1h));
                 }
                 var n = 0;
                 while n < 2 {
                     n = n + 1;
-                    sum = sum + effect(10 + n) + await request("quote", 1, 1, 1h);
+                    sum = sum + effect(10 + n) + (await request("quote", 1, 1, 1h));
                 }
-                effect(sum + await request("quote", 1, 1, 1h));
+                effect(sum + (await request("quote", 1, 1, 1h)));
                 """, List.of(1L, 2L, 3L, 4L, 5L), List.of(1, 1, 1, 1, 1), 42,
                 List.of(1, 3, 11, 12, 42));
     }
@@ -216,9 +224,9 @@ class DurableContinuationTest {
     void preservesRangeBoundsAndNestedLoopCounters() throws Exception {
         check("""
                 var sum = 0;
-                for i in effect(1)..await request("quote", 1, 1, 1h) {
+                for i in effect(1)..(await request("quote", 1, 1, 1h)) {
                     for j in effect(1)..=2 {
-                        sum = sum + effect(i * 10 + j) + await request("quote", 1, 1, 1h);
+                        sum = sum + effect(i * 10 + j) + (await request("quote", 1, 1, 1h));
                     }
                 }
                 effect(sum);
@@ -231,11 +239,11 @@ class DurableContinuationTest {
         check("""
                 type Box { a: Int, b: Int }
                 fn checked(n: Int): Int = n
-                fn make(x: Int, delta: Int = effect(2) + await request("quote", 1, 1, 1h), extra: Int = effect(99)): Int {
+                fn make(x: Int, delta: Int = effect(2) + (await request("quote", 1, 1, 1h)), extra: Int = effect(99)): Int {
                     return x + delta + extra;
                 }
                 let value = make(extra: effect(1), x: effect(3));
-                let box = Box(a: effect(value), b: effect(4) + await request("quote", 1, 1, 1h));
+                let box = Box(a: effect(value), b: effect(4) + (await request("quote", 1, 1, 1h)));
                 let subject = effect(box.a);
                 match {
                     subject == effect(7) + checked(await request("quote", 1, 1, 1h)) -> effect(box.a + box.b),
@@ -250,10 +258,10 @@ class DurableContinuationTest {
         check("""
                 type Quote {
                     first: Int, second: Int,
-                    fee: Int = effect(first + 1) + await request("quote", 1, 1, 1h),
+                    fee: Int = effect(first + 1) + (await request("quote", 1, 1, 1h)),
                     total: Int = effect(fee + second)
                 }
-                let quote = Quote(second: effect(4), first: effect(2) + await request("quote", 1, 1, 1h));
+                let quote = Quote(second: effect(4), first: effect(2) + (await request("quote", 1, 1, 1h)));
                 effect(quote.first * 1000 + quote.second * 100 + quote.fee * 10 + quote.total);
                 """, List.of(1L, 2L), List.of(1, 2), 3470, List.of(4, 2, 4, 10, 3470));
     }
@@ -261,12 +269,12 @@ class DurableContinuationTest {
     @Test
     void evaluatesSuppliedArgumentsBeforeSparseDefaultsAcrossRecursiveRestarts() throws Exception {
         check("""
-                fn sum(first: Int = effect(2), n: Int, delta: Int = effect(first + 3) + await request("quote", 1, 1, 1h),
+                fn sum(first: Int = effect(2), n: Int, delta: Int = effect(first + 3) + (await request("quote", 1, 1, 1h)),
                        tag: Int, tail: Int = effect(first + delta + tag)): Int {
                     if n == 0 { return tail; }
                     return tail + sum(tag: effect(8), n: effect(n - 1));
                 }
-                sum(tag: effect(4), n: effect(1) + await request("quote", 1, 1, 1h));
+                sum(tag: effect(4), n: effect(1) + (await request("quote", 1, 1, 1h)));
                 """, List.of(0L, 7L, 8L), List.of(1, 2, 3), 41,
                 List.of(4, 1, 2, 5, 18, 8, 0, 2, 5, 23));
     }
@@ -277,7 +285,7 @@ class DurableContinuationTest {
                 fn checked(n: Int): Int = n
                 let skip = true or (effect(99) == checked(await request("quote", 1, 1, 1h)));
                 let action = "quote";
-                let message = "a=${effect(1)},b=${await request(action, 1, 1, 1h)},c=${effect(2) + await request(action, 1, 1, 1h)}";
+                let message = "a=${effect(1)},b=${await request(action, 1, 1, 1h)},c=${effect(2) + (await request(action, 1, 1, 1h))}";
                 let product = (effect(3) & checked(await request("quote", 1, 1, 1h)));
                 match {
                     message == "a=1,b=7,c=10" and product == (3 & 9) -> effect(42),

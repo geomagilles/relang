@@ -205,9 +205,15 @@ block. An explicit result type applies to both an explicit `return` and the
 result of a block that reaches its end. Omit the result type to infer it for a
 nonrecursive function. Function names are unique.
 
-A result annotation must include `Failure` when the function can propagate one
-through the current postfix `!` operator. For example, use `Int | Failure` when
-an integer result shares the return path with a propagated failure.
+A result annotation must admit every possible return, including a failure
+returned directly or propagated with postfix `!`. Write `!Int` or
+`Int | Failure` for an integer result that can fail. The checker infers
+both alternatives if you omit the annotation.
+
+Awaiting a typed handle such as `*Int` yields `!Int`. A provider reply
+from an untyped `request` has no declared result type. The runtime checks
+it against the receiving binding or return annotation. Use `!Int` to
+admit either an integer or a failure before choosing a fallback.
 
 Supply positional arguments first, then named arguments in any order. Each
 parameter can receive one argument. Only a declared default allows omission,
@@ -266,6 +272,7 @@ pick(1, "example", right: 2)
 | `Duration`, `Timestamp` | `1ms`, `5s`, `1m`, `10min`, `2h`, `now()` |
 | Unit and absence | `unit`, `none` |
 | Optional, union and product | `Int?`, `Int \| String`, `Int & String` |
+| Fallible result | `!Int`, `!Int?`, `!(Int & String)` |
 | List and awaitable | `[Int]`, `*Int` |
 
 An `Int` can exceed 64 bits. Durations use signed 64-bit milliseconds.
@@ -1250,6 +1257,44 @@ match { count == 0 -> "empty", count == 1 -> "single", _ -> "many" }
   with a timer. The core has no `retry` statement.
 - The worker saves a checkpoint when an awaited result is unavailable. See [checkpoint recovery](howto-suspend-resume.md).
 - `dispatch` belongs to the [step compiler](reference-native-builds.md).
+
+### Choose a fallback with `catch`
+
+`!T` means `T | Failure`. The placement of `!` determines what can fail.
+For `![Int]` the whole result can be a failure. For `[!Int]` each item
+may be a failure and the list itself is a success.
+
+`value catch backup` evaluates `value` once. Only a top-level failure runs
+`backup`. The result type includes the successful alternatives of `value`
+and every possible result of `backup`. A panic terminates execution even
+inside `catch`. The keyword `catch` is reserved. You can still use
+`default` as a variable name.
+
+`!Int?` admits an integer, `none` or a failure. A successful `none` skips
+the fallback. Use `??` to replace absence separately.
+
+```relang
+fn amount(): !Int? = none;
+let default = 5;
+(amount() catch default) ?? 42
+// Result: 42
+```
+
+A plain integer has no failure alternative.
+
+```relang
+42 catch 0
+// Error: RL2006
+```
+
+Successive fallbacks group from the left. `a catch b catch c` means
+`(a catch b) catch c`. The third expression runs only if both earlier
+expressions fail.
+
+`await a or b catch backup` means `(await (a or b)) catch backup`.
+To use the result of a wait as an operand, group it explicitly, as in
+`1 + (await price catch 0)`. Postfix `!` binds before `await`, so use
+`(await price)!` to propagate a failed wait.
 
 ### Inspect a failure or unwrap an optional
 

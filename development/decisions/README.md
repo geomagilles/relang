@@ -35,6 +35,8 @@ The [RFC 013 declaration amendment](013-transfer-contract.md#declaration-metadat
 
 - [RFC 014 — Runtime failures and composite operands](014-runtime-failures.md) (accepted 2026-12-30 with the [010 amendment](010-panic-record.md#absent-optionals-in-026) after [026 verification](../versions/026-runtime-failures/verification.md))
 
+- [RFC 015 — Successful opaque replies](015-catch-success.md) (027, draft)
+
 Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the
 [snapshot policy](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md). Describe the exact

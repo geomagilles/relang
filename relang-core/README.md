@@ -24,6 +24,20 @@ first matching pattern. The checker reports missing cases before execution.
 The [restart example](../conformance/durability/typed-match/program.re)
 keeps the original subject and its bindings across suspension.
 
+## Fallible values
+
+`!Int` abbreviates `Int | Failure`. In `read() catch backup()`, evaluate
+`read()` once. Run the backup only for a top-level failure. A successful
+`none` skips the backup. A failure inside a list remains an element.
+Successive fallbacks group from the left. A [suspended backup](../conformance/durability/lazy-catch/program.re)
+resumes at its own wait with earlier operands intact.
+
+`await a or b catch default` observes the combined handles before applying
+the fallback. Group an await inside arithmetic as `x + (await h catch 0)`.
+Use `(await h)!` for the transitional failure projection. In `await h!`
+the postfix operator applies to the handle. Rename identifiers named
+`catch`. The name `default` remains available.
+
 ## Optional values
 
 Read a field through `person?.name` and supply a lazy default with `??`.
@@ -310,7 +324,7 @@ The artifact includes the selected function, qualified declarations and exact
 source texts with relative paths. Rebuilding with a changed dependency invalidates
 the checkpoint before dispatch. Restore with the original artifact.
 
-`ReLang-step/11` stores the compiler's language identity after the format tag.
+`ReLang-step/12` stores the compiler's language identity after the format tag.
 A different runtime identity rejects the module before reading any instructions.
 The [transfer contract](../development/decisions/013-transfer-contract.md)
 also stores the linked declarations and the result type. A transmitted

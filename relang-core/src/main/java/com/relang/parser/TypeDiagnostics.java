@@ -303,6 +303,12 @@ final class TypeDiagnostics {
         );
     }
 
+    static Spec invalidCatchOperand(ReLangType actual) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_OPERATOR,
+                "Cannot catch a failure on type " + actual.displayName(),
+                "Use `catch` on a value that can be a Failure. Use `??` for absence.");
+    }
+
     static Spec invalidAwaitOperand(ReLangType actual) {
         return new Spec(
                 DiagnosticCodes.TYPE_INVALID_AWAIT,

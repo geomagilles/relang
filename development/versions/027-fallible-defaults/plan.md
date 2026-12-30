@@ -7,3 +7,22 @@
 - [ ] Keep the three `(await h)!` projections in the typed 005 and 011 echo fixtures explicitly grouped across the prefix change. Require the same failures and 705 result before moving to catch return in 028.
 - [ ] Run `./gradlew :relang-core:test --tests '*.TypeAnnotationTest'` and the new focused tests.
 - [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+
+## 2026-12-30 · Implementation pass
+
+Baseline c15de907249e8f437c0aec07697ef65b74e5bffd includes the verified
+026 dependency. The 2f7998c grammar and §6.2 agree with the current
+precedence of await and catch. Apply the current runtime-owned failure
+variants and transparent union rules to §4.4. Reuse the existing !T expansion
+and bytecode branch, type test and continuation operations. The new success-only slot descriptor
+requires [RFC 015](../../decisions/015-catch-success.md). Matching-build checks continue to fence
+older continuations. 068 is being developed independently.
+
+1. Reproduce the separator diagnostic, the incorrect grouping of await and
+   the acceptance of catch as an identifier. Cover backward-compatible use
+   of default as an ordinary name and give a rename hint for catch.
+2. Check fallback typing, single evaluation, successful absence, repeated
+   fallbacks, a failed handle acquisition and recovery inside the backup.
+3. Exercise both worker codecs, step delivery, script and module checks,
+   editor hosts and executable examples. Defer native execution until the
+   complete range has merged. Handler blocks and catch return belong to 028.

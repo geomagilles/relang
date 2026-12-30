@@ -39,7 +39,7 @@ End it with an expectation on its own line.
 
 The worker examples process pending operations in creation order. The test clock
 advances to the next timer deadline. The example provider returns the argument
-for `echo` and a failure with message `out of stock` for `stock`.
+for `echo` and an `ActionFailed` with reason `inventory unavailable` for `stock`.
 
 Start a step example with `// Step script` or `// Step module: orders.notify [7]`.
 End with one line per event. Give the clock in UTC milliseconds, then `start`,

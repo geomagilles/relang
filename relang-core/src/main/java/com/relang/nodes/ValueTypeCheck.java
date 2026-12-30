@@ -94,7 +94,8 @@ public record ValueTypeCheck(Map<String, UserTypeInfo> declarations, boolean all
             case ReLangType.ProductType product -> value instanceof ReLangProduct p && acceptsProduct(product, p);
             case ReLangType.OptionalType optional -> value instanceof ReLangNone || matches(optional.inner(), value);
             case ReLangType.UnionType union -> union.alternatives().stream().anyMatch(t -> matches(t, value));
-            case ReLangType.UnknownType(var candidates) -> allowHandles
+            case ReLangType.UnknownType(var candidates, var success) -> allowHandles
+                    && (!success || !(value instanceof ReLangFailure))
                     && (candidates.isEmpty() ? !restoring || dynamicLocal(value)
                             : candidates.stream().anyMatch(t -> matches(t, value)));
         };

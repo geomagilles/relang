@@ -61,6 +61,9 @@ Connecting an external LSP client there requires separate setup.
   Converting `next` to `Float` rounds it down to the value of `cursor`.
   Converting `cursor` to `Int` preserves the difference. The server leaves
   that choice to the author.
+- In the [fallback example](../relang-textmate/test/fallible.re), hover
+  over `total` to see `Int` or `first` to see `Timestamp`. Replacing
+  `read(42)` with `42` produces `RL2006` on `catch`.
 - In the [failure example](../relang-textmate/test/failures.re), hover
   over `joined` to see `AndFailed` and over the destructured `sourceId`
   to see `String`. Calling `Failure("error")` produces `RL2004` on
