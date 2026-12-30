@@ -107,7 +107,7 @@ installed wheel and external consumer in 025.
 
 ## Absent optionals in 026
 
-**2026-12-30 · Proposed under [RFC 014](014-runtime-failures.md).**
+**2026-12-30 · Accepted by delegation under [RFC 014](014-runtime-failures.md) after [026 recovery checks](../versions/026-runtime-failures/verification.md).**
 An absent value of optional type at postfix unwrap produces ABSENT_OPTIONAL.
 Preserve the single UTF-16 code unit for the bang and reject a different
 token or width on restore. Omit recordError. A failure already present in

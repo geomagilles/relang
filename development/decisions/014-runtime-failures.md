@@ -1,6 +1,6 @@
 # RFC 014 — Runtime failures and composite operands
 
-**2026-12-30 · Draft for [026](../versions/026-runtime-failures/README.md)**
+**2026-12-30 · Accepted by delegation for [026](../versions/026-runtime-failures/README.md)**
 
 [Failure §§2–3 at 3195b86](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-failures-proposal.md#2-core-types)
 requires an operation identity at each boundary. The runtime-owned declarations
@@ -61,7 +61,8 @@ require rejection of incompatible input and unknown tags, round trips
 through both codecs, and crash recovery without duplicate dispatch.
 Track FailureSchemaTest, CompositeFailureTest, StepProgramTest and
 DurableWorkerTest in [026 evidence](../versions/026-runtime-failures/verification.md).
-Acceptance is pending review and passing evidence. Canonical updates to
+Independent and Claude reviews cleared the implementation. Recovery and
+incompatible-state refusal passed on 22d47d4. Canonical updates to
 [08](../../specs/v0.1/contracts/08-snapshot-v1.md) and
 [10](../../specs/v0.1/contracts/10-runtime-compatibility.md) remain separate
 maintainer work.

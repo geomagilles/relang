@@ -119,3 +119,46 @@ CompositeFailureTest, FunctionContractTest and TypeAnnotationTest passed
 83 tests without skips in 33s. Checked RL2028 and the identical timeout
 object after in-memory, JSON and Protobuf resume. Independent language and
 recovery reviews cleared this delta. Full verification remains pending.
+
+## 2026-12-30 · Full verification and delegated acceptance
+
+Tested 22d47d49ba202c975560c07d37e9c94a6d7f8d4c including main at
+67c5ef72b577d69a260c20033c2dd75adaa4a7cc. Independent review cleared
+the implementation. [Claude's review](https://github.com/geomagilles/relang/pull/95#pullrequestreview-6563102324)
+confirmed all five findings fixed. GitHub confirmed every thread resolved.
+
+On Linux amd64 with Temurin 21.0.13, Node 24.22.3, npm 11.19.1,
+Docker 29.9.2 and Xvfb, the cloud full block ran
+`xvfb-run -a ./gradlew --continue --no-build-cache --rerun-tasks verifyAll`.
+It passed in 40m48s with 94 tasks executed. The local log is
+`/workspace/relang-verification.da0YmAXJ/full.log`.
+
+- XML reports showed 2,984 JUnit tests with no failures, errors or skips.
+  Core passed 2,148, runner 588, compiler 19, docs 141, LSP 59 and IntelliJ 29.
+  All 233 JVM conformance cases, 13 adapter checks, 54 Python unit tests
+  and the dependency graph passed. Both structure audits and the 22 workflow,
+  audit and protection tests passed before publication.
+- FailureRecoveryTest checked fresh processes, report correlation and
+  redaction, pending siblings and refusal of missing nested source evidence.
+  DurableWorkerTest checked refusal of incompatible builds, legacy layouts and future
+  versions before dispatch and recovery around checkpoint writes. StepProgramTest
+  exercised one-event dispatch and retained identities. DeterministicTableTest
+  checked rewritten decisions, duplicate failure orders and successful race ties
+  in both worker formats. RunnerSessionTest checked retry after admission.
+- TextMate tokenization and copying passed. The unpacked and installed VSIX
+  runs both exited successfully after the intentional closed-port startup.
+  The IntelliJ host ran against the unpacked plugin ZIP in
+  `relang-intellij/build/distributions`. Its ZIP integrity check passed.
+  Gradle skipped the conditional Kotlin configuration error task and three
+  searchable-options tasks. No required host or packaging test was skipped.
+- Writerside passed 181 inspections with no errors or warnings. The rendered
+  `relang-docs/build/writerside/output/webHelpRL2-all.zip` contains the
+  failure documentation. Example checks passed.
+
+Accepted [RFC 014](../../decisions/014-runtime-failures.md) and the
+[010 amendment](../../decisions/010-panic-record.md#absent-optionals-in-026)
+under the maintainer's delegation after the independent reviews, Claude review
+and passing recovery and refusal tests. Contracts 08 and 10 require separate
+maintainer updates. Child and compensation production remain future work.
+Native execution including the installed wheel and external consumer is deferred
+by request until all eleven merges. No release qualification was requested.
