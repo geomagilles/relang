@@ -2091,6 +2091,11 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         listSources.computeIfAbsent(use, ignored -> new ArrayList<>()).add(source);
     }
 
+    private static List<ReLangType> listElements(ReLangType type) {
+        return choices(type).stream().filter(ReLangType.ListType.class::isInstance)
+                .map(ReLangType.ListType.class::cast).map(ReLangType.ListType::element).toList();
+    }
+
     /** Select object representations before evaluating values. Context follows
      * only result positions, never an earlier binding or an unrelated operand. */
     private void expectObjects(ParserRuleContext value, ReLangType expected) {
@@ -2098,17 +2103,24 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var target = presentType(expected);
         switch (value) {
             case ReLangParser.ExprObjectContext object -> objectDestinations.putIfAbsent(object, target);
-            case ReLangParser.ExprProductContext pair when target instanceof ReLangType.ProductType product -> {
-                expectObjects(pair.left, product.components().getFirst());
-                expectObjects(pair.right, product.components().getLast());
+            case ReLangParser.ExprProductContext pair -> {
+                var columns = patternColumns(target);
+                expectObjects(pair.left, columns.getFirst());
+                expectObjects(pair.right, columns.getLast());
             }
-            case ReLangParser.ExprListContext list when target instanceof ReLangType.ListType items ->
-                    list.expr().forEach(item -> expectObjects(item, items.element()));
+            case ReLangParser.ExprListContext list -> {
+                var items = listElements(target);
+                if (!items.isEmpty()) {
+                    var element = ReLangType.union(items);
+                    list.expr().forEach(item -> expectObjects(item, element));
+                }
+            }
             case ReLangParser.ExprCoalesceContext fallback -> {
                 expectObjects(fallback.left, expected);
                 expectObjects(fallback.right, target);
             }
             case ReLangParser.ExprPutContext put -> expectObjects(put.receiver, target);
+            case ReLangParser.ExprAppendContext append -> expectObjects(append.receiver, target);
             default -> branchResults(value).forEach(branch -> expectObjects(branch, expected));
         }
     }
@@ -2135,7 +2147,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                         map == null ? "Declare a Map<Int, V> destination." : "Use a literal of the declared key type."));
             } else {
                 try {
-                    if (!seen.add(Literals.canonicalKey(key))) addError(key, TypeDiagnostics.collection(
+                    var decoded = Literals.canonicalKey(key);
+                    if (map != null && !seen.add(decoded)) addError(key, TypeDiagnostics.collection(
                             "Duplicate object key", "Use each decoded key only once."));
                 } catch (Literals.InterpolationError error) {
                     addError(key, TypeDiagnostics.collection("Object keys cannot contain interpolation",
@@ -2357,7 +2370,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var safe = ctx.op.getText().equals("?.");
         var input = visitCollectionStep(ctx, ctx.receiver, safe, List.of(ctx.value));
         if (input == null) return ReLangType.UnknownType.INSTANCE;
-        var elements = choices(input).stream().map(type -> ((ReLangType.ListType) type).element()).toList();
+        var elements = listElements(input);
         listOperandTypes.put(ctx.value, elements);
         for (var element : elements) {
             if (!hasUnknownValue(element)) {
@@ -2414,8 +2427,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 addError(receiver, TypeDiagnostics.invalidListReceiver(actual, safe));
             } else if (hasUnknownValue(input) && contextualEmptyValues.contains(receiver)) {
                 addError(receiver, TypeDiagnostics.untypedList());
-            } else if (input instanceof ReLangType.ListType list && owner instanceof ReLangParser.ExprAppendContext append) {
-                expectObjects(append.value, list.element());
+            } else if (owner instanceof ReLangParser.ExprAppendContext append) {
+                // Choose one representation now. visitExprAppend still checks every possible slot.
+                expectObjects(append.value, ReLangType.union(listElements(input)));
             }
         }
 

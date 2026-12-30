@@ -56,6 +56,37 @@ class MapObjectTypeTest {
     }
 
     @Test
+    void nestedMapContextsFollowMatchingUnionAlternativesAndAppendReceivers() {
+        check("""
+                fn load(): ![Map<String, Int>] { return [{ "a": 1 }] }
+                fn pair(): !(Map<Int, Int> & Int) { return ({ 1: 1 } & 2) }
+                let m: Map<String, [Map<Int, Int>] | Int> = { "a": [{ 1: 2 }] };
+                let x: [Map<String, Int>] = [{ "a": 1 }].append({ "b": 2 });
+                let y: [Map<Int, Int>]? = [{ 1: 2 }].append({ 3: 4 })?.append({ 5: 6 });
+                let z: Bool | Int & [Map<Int, Int>] = (1 & [{ 2: 3 }])
+                """);
+        rejects("let x: [Map<Int, Int>] | [Json] = [{}]", "{}");
+        rejects("let y: Int & Map<Int, Int> | Int & Map<String, Int> = (1 & {})", "{}");
+        rejects("let x: [Map<Int, Int>] = [{ 1: 2 }].append({ 3: false })", "false");
+    }
+
+    @Test
+    void appendUsesListAlternativesForContextButChecksEachElementSlot() {
+        var prefix = "type M = Map<Int, Int> ";
+        for (var signature : List.of("fn f(xs: [M] | [M?]) = xs.append(",
+                "fn f(xs: ([M] | [M?])?) = xs?.append(")) {
+            var code = prefix + signature;
+            var checked = check(code + "{ 1: 2 })");
+            var arguments = checked.listOperandTypes().entrySet().stream()
+                    .filter(entry -> entry.getKey() instanceof ReLangParser.ExprObjectContext).findFirst().orElseThrow();
+            assertEquals(2, arguments.getValue().size());
+            rejects(code + "none)", "none");
+            rejects(code + "{ 1: false })", "false");
+        }
+        rejects(prefix + "fn f(xs: [M] | [Json]) = xs.append({})", "{}");
+    }
+
+    @Test
     void jsonIsTheDefaultAndMatchBracesPreferBlocks() {
         var checked = check("""
                 fn empty() = {}
@@ -78,6 +109,8 @@ class MapObjectTypeTest {
 
     @Test
     void keysAreLiteralAndUniqueAfterDecoding() {
+        check("let j = { \"a\": 1, \"a\": 2 }; j");
+        rejects("let j = { \"$x\": 1 }", "\"$x\"");
         var ints = "let m: Map<Int, Int> = ";
         var strings = "let m: Map<String, Int> = ";
         check(ints + "{ -18446744073709551616: 2, 18446744073709551616: 3 }");

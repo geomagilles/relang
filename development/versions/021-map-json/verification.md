@@ -48,3 +48,26 @@ and stores for deployment and rollback. No upgrade or historical build compariso
   input digests before and after, 10 executed tasks and 36 up to date.
   All 216 JVM cases, 13 adapter checks and 47 Python tests passed.
   Full local verification follows review. Native qualification remains in 025.
+
+## 2026-12-30 — PR #84 review of d7d7d00
+
+- Reproduced lost map context through list and product alternatives and
+  chained append. Propagate the applicable alternative types. Preserve
+  ambiguity errors and reject interpolation. Under §4.3 and the collections
+  proposal §9.1, uniqueness applies to decoded map keys. A JVM CLI probe
+  retained both names in `{"a":1,"a":2}`. A second returned 2 after appending
+  a map to a contextually typed list. All 342 isolated frontend tests passed.
+- The journal regression initially accepted an unknown map field. Check
+  the map, entry, key and value recursively. Invalid JSON insertion now
+  reports RL3001 with the expression range and no payload, replacing an
+  unlocated Java exception reproduced in two tests.
+- `./gradlew --continue :relang-runner:test --tests '*.JournalCodecTest' :relang-core:test --tests '*.MapExecutionTest' --tests '*.MapObjectTypeTest' --tests '*.RuntimeDiagnosticsTest' :relang-runner:installDist`
+  passed in 2s, 21 core and six runner tests without skips. The 999-input
+  digest is `83f3ba62e25fb6b86b4ccd07da8fa506bff3477a91550f29eb6528167f587766`.
+
+Independent recheck reproduced two more gaps. Direct and optional append
+on a union of lists now check the argument against every element type.
+The journal rejects unspecified and unknown map key kinds at admission.
+The same focused command passed again in 2s with 22 core and six runner
+tests, no skips. All 343 isolated frontend tests passed. Final review input
+digest (999 files) `cd6417701e9655e8c7d5c9673097cb6ba3925c05facba873f31c9f5a41c7ccf4`.

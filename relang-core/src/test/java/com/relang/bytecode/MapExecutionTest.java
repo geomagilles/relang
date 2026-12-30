@@ -1,9 +1,12 @@
 package com.relang.bytecode;
 
+import com.relang.diagnostics.DiagnosticCodes;
+import com.relang.diagnostics.SourceRange;
 import com.relang.execution.ExecutionProtocol.Completion;
 import com.relang.module.ModuleLaunch;
 import com.relang.nodes.ReLangJson;
 import com.relang.nodes.ReLangNone;
+import com.relang.nodes.ReLangTypeError;
 import com.relang.nodes.StateValueCodec;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
@@ -100,7 +103,7 @@ class MapExecutionTest {
     @Test
     void rejectsMalformedImportedFragmentsAndKeepsLongNumbers() {
         for (var bad : List.of("\uFEFF1", "01", "1,\"injected\":true", "[1-2]", "true false", "", "[1,]")) {
-            assertThrows(IllegalArgumentException.class, () -> ReLangJson.insert(new ReLangJson(bad), null), bad);
+            assertThrows(ReLangTypeError.class, () -> ReLangJson.insert(new ReLangJson(bad), null), bad);
         }
         var huge = "9".repeat(4096);
         assertEquals(huge, ReLangJson.insert(new ReLangJson(huge), null).getJsonText());
@@ -161,8 +164,12 @@ class MapExecutionTest {
                 """);
         var first = start(module);
         var invalid = new ReLangJson("1,\"injected\":true");
-        assertEquals(StepException.Kind.PROGRAM_FAILED,
-                assertThrows(StepException.class, () -> answer(module, first, "raw", invalid)).kind());
+        var failure = assertThrows(StepException.class, () -> answer(module, first, "raw", invalid));
+        assertEquals(StepException.Kind.PROGRAM_FAILED, failure.kind());
+        assertFalse(failure.getMessage().contains("injected"));
+        var diagnostic = assertInstanceOf(ReLangTypeError.class, failure.getCause()).getDiagnostic();
+        assertEquals(DiagnosticCodes.RUNTIME_INVALID_OPERATION, diagnostic.code());
+        assertEquals(new SourceRange(3, 11, 3, 14), diagnostic.primaryRange());
         var next = answer(module, first, "raw", new ReLangJson("0.1"));
         done(new ReLangJson("{\"value\":0.1,\"after\":42}"), answer(module, next, "later", 42L));
     }

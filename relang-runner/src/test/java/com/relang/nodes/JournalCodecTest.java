@@ -1,6 +1,8 @@
 package com.relang.nodes;
 
 import com.google.protobuf.ByteString;
+import com.google.protobuf.UnknownFieldSet;
+import com.relang.proto.ResumableStateProtos.MapValue;
 import com.relang.execution.ExecutionProtocol.*;
 import com.relang.proto.ResumableStateProtos.ListValue;
 import com.relang.proto.ResumableStateProtos.LocalValue;
@@ -79,6 +81,32 @@ class JournalCodecTest {
         }
         assertThrows(IllegalArgumentException.class,
                 () -> JournalCodec.envelope(hex(prefix.replace("4531", "4532") + "02")));
+    }
+
+    @Test
+    void checksEveryLevelOfJournaledMaps() {
+        var unknown = UnknownFieldSet.newBuilder().mergeVarintField(99, 1).build();
+        var key = LocalValue.newBuilder().setStringValue("k").build();
+        var entry = MapValue.Entry.newBuilder().setKey(key).setValue(VALUE).build();
+        var map = MapValue.newBuilder().setKeyKind(MapValue.KeyKind.STRING).addEntries(entry).build();
+        var good = new Envelope("x", "e", 1, new Completion("op", LocalValue.newBuilder().setMapValue(map).build()));
+        assertEquals(good, JournalCodec.envelope(JournalCodec.encode(good)));
+        for (int kind : List.of(0, 99)) {
+            var value = LocalValue.newBuilder().setMapValue(map.toBuilder().setKeyKindValue(kind)).build();
+            var event = new Envelope("x", "e", 1, new Completion("op", value));
+            assertThrows(IllegalArgumentException.class, () -> JournalCodec.envelope(JournalCodec.encode(event)));
+        }
+        for (var bad : List.of(
+                map.toBuilder().setUnknownFields(unknown),
+                map.toBuilder().setEntries(0, entry.toBuilder().setUnknownFields(unknown)),
+                map.toBuilder().setEntries(0, entry.toBuilder().setKey(key.toBuilder().setUnknownFields(unknown))),
+                map.toBuilder().setEntries(0, entry.toBuilder().setValue(VALUE.toBuilder().setUnknownFields(unknown))))) {
+            var value = LocalValue.newBuilder().setMapValue(bad).build();
+            var event = new Envelope("x", "e", 1, new Completion("op", value));
+            var error = assertThrows(IllegalArgumentException.class,
+                    () -> JournalCodec.envelope(JournalCodec.encode(event)));
+            assertEquals("Unknown journal field", error.getMessage());
+        }
     }
 
     @Test
