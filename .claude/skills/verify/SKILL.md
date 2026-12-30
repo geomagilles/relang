@@ -35,6 +35,10 @@ exist and fill coverage gaps with available checks. Leave implementation unchang
 - **Full**. Run `./gradlew --continue verifyAll` with JDK 21, Docker and a display. Include JVM restart and step API scenarios, JVM compiler validation, both editor host and packaging tests, and a real Writerside build.
 - **Native**. Use [`$native`](../native/SKILL.md) and `./gradlew --continue verifyNative` for native compilation and execution checks.
 - **Release**. Run `./gradlew --continue verifyRelease` on the release candidate with JDK 21 and the matching GraalVM toolchain. Follow [`$release`](../release/SKILL.md) for release evidence.
+  Check pending native cases on the [dashboard](../../../development/README.md).
+  Verify each ran on the release revision, run missing cases separately and
+  report case-level results to the release owner. Missing or failed cases block
+  qualification. The owner clears only entries with recorded passing evidence.
 - **Documentation**. Use `./gradlew --continue verifyDocs` for examples and Writerside. For the site alone use `:relang-docs:buildDocs` and inspect the rendered output.
 - **Tooling**, **durability** or another component. Use the matching skill and actual module tasks. Keep the requested scope.
 

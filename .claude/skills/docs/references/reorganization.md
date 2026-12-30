@@ -1,7 +1,5 @@
 # Developer guide reorganization
 
-The remaining instructions apply only to requested reorganization of Markdown developer guides.
-
 Reorganize the documentation for the topic or directory requested by the user.
 
 Example topics:
@@ -136,8 +134,9 @@ This document covers {topic} for the ReLang language.
 
 ### Step 1 — Audit
 
-Inspect the requested directory and its index. Scope paths to that directory. Use the validation
-command below to identify missing or oversized files before editing.
+Inspect the requested directory and its index. Scope paths to that directory.
+Run [read-only validation](../SKILL.md#validate-a-guide) before editing to identify
+missing indexes and oversized files.
 
 ### Step 2 — Create a document
 

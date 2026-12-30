@@ -6,7 +6,7 @@ description: Deliver one planned ReLang increment through implementation, verifi
 # Deliver one increment
 
 Deliver the selected behavior with reproducible evidence on the reviewed head.
-Stop before merge. Follow the user's narrower stopping point when specified.
+Stop before merge unless the user explicitly authorizes it. Honor narrower stops.
 Keep the same ID, branch and PR across retries.
 
 ## Select the scope
@@ -182,16 +182,28 @@ against the pinned contract, accepted decisions and acceptance criteria.
   its dependents ineligible. Propose a range ending at that ID. Never silently
   split the range, run early or waive required evidence.
 - Otherwise record each deferred case, originating ID, command and final ID in
-  the increment's `verification.md` and PR as UNVERIFIED. The increment can be
+  the increment's `verification.md` and PR as UNVERIFIED. Before each intermediate
+  handoff, link those records under pending native qualification on the
+  [dashboard](../../../development/README.md). The increment can be
   Done after all its own gates pass. Confirm integration before using it as a
   dependency. Keep cumulative qualification pending across interruptions.
 - Recover earlier cases from those records. Run `$native` once on the combined
   candidate after the final PR clears review and all other required checks.
   Defer even focused native probes until then. Check every deferred case ran.
   Record results by originating ID and tested SHA in the final increment.
-  Attribute failures to the affected IDs, flag regressions in current records,
-  recheck dependency eligibility and block range completion until corrected.
-  Preserve historical evidence.
+  For a failure, keep merged IDs Done and preserve their historical evidence.
+  Record the originating ID and failure in the final increment's `plan.md`,
+  `verification.md` and the dashboard. Fix it on that final PR within range
+  scope. Keep the final ID In progress and block handoff until requalification
+  passes. Leave unrelated prerequisite checks intact.
+
+**Pending cases.** Check the dashboard on every delivery, including `$deliver next`.
+When the user changes a range, reassign its pending cases to the new endpoint
+on the dashboard. If the range stops or the endpoint is already merged, retain
+the links for the next eligible delivery or release verification. A subsequent
+single delivery includes these cases at its reviewed candidate. A new range
+carries them to its endpoint. Remove pending entries only after recording passing
+evidence by case and revision. Never rewrite a merged increment's original result.
 
 **Single increment.** Use `$native` on request or to qualify native behavior.
 Reserve the full suite for the reviewed, otherwise merge-ready candidate.
@@ -231,4 +243,9 @@ If monitoring is interrupted or access is unavailable, report review as pending 
 the PR link, last checked head and remaining items so the same loop can resume.
 If someone closes or merges the PR, stop mutating it and report its actual state.
 At completion repeat the protection checks. Report the ID, behavior, verification,
-PR link, final commit, fixes, no-change decisions and remaining blockers. Stop before merge. For a requested range, confirm integration and refresh the target before continuing.
+PR link, final commit, fixes, no-change decisions and remaining blockers.
+
+Only with explicit user authorization, merge the verified head using an
+expected-head SHA guard. If the head or base changes, repeat the affected
+checks and review first. Confirm integration and refresh the target before
+continuing within the requested range.
