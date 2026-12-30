@@ -3065,7 +3065,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             if (!seen.add(type)) repeated.add(type);
             // Inspect the parse node so parentheses and member access never qualify.
             if (!(argument.expr() instanceof ReLangParser.ExprIdContext id)
-                    || !id.ID().getText().equals(parameter.name())) {
+                    || !snippet(id).equals(parameter.name())) {
                 mismatched.add(type);
             }
         }

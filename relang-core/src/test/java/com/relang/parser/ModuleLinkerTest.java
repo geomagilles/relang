@@ -9,6 +9,30 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ModuleLinkerTest {
     @Test
+    void positionalNamesUseSourceSpellingBeforeLinkerQualification() {
+        var cfg = "const prix = 1250; const base = 1250; const quantite = 2";
+        var line = "fn ligne(prix: Int, quantite: Int): Int = prix * quantite\n";
+        for (var imports : List.of("import prix, quantite from cfg",
+                "import base as prix, quantite from cfg",
+                "import quantite from cfg\nconst prix = 1250")) {
+            var main = imports + "\n" + line + """
+                    fn main() = ligne(prix, quantite)
+                    fn label() = "${ligne(prix, quantite)}"
+                    """;
+            var linked = ModuleLinker.link("main", Map.of("main", main, "cfg", cfg), List.of());
+            assertTrue(linked.checked().warnings().isEmpty(), imports);
+        }
+        var main = "import * as C from cfg\nimport prix, quantite from cfg\n" + line + """
+                fn swapped() = ligne(quantite, prix)
+                fn qualified() = ligne(C.prix, C.quantite)
+                """;
+        var warnings = ModuleLinker.link("main", Map.of("main", main, "cfg", cfg), List.of()).checked().warnings();
+        assertEquals(List.of("Use labels in source order: prix: quantite, quantite: prix.",
+                        "Use labels in source order: prix: C.prix, quantite: C.quantite."),
+                warnings.stream().map(w -> w.help()).toList());
+    }
+
+    @Test
     void decodingUsesCanonicalImportedFieldsAndReportsTheLocalTarget() {
         var main = """
                 import * as Data from lib

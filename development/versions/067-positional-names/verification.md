@@ -25,3 +25,14 @@ Linux x86-64, ReLang Cloud, JDK 21, Node 24, activated via
 - Parser, execution, worker protocol and saved formats are unchanged. Existing recovery
   and step tests cover these paths. No snapshot RFC or native qualification is needed here.
   Hosted review and full verification including both packaged hosts and Writerside remain pending.
+
+## 2026-12-30 — Linked constants
+
+On `e1ca2e9` the installed launcher with `main.relang --root <dir> --entry main.main`
+returned 2500 with a redundant warning for imported prix and quantite (PR #94,
+comment 5099698938). With the source spelling comparison and ModuleLinkerTest
+changes in this commit, the same invocation returned 2500 silently.
+`./gradlew --continue :relang-core:test --tests '*ModuleLinkerTest' --tests '*FunctionContractTest' :relang-runner:installDist`
+passed 68 tests, no skips. Direct, aliased and local constants stay silent,
+including interpolation. Swapped and qualified references retain the warning.
+Independent re-review found no further issues. Full verification remains pending.
