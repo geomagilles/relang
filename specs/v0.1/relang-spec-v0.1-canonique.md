@@ -245,6 +245,24 @@ A top-level `fn` uses parameters and local variables. It may refer to declared f
 
 `let` introduces an immutable binding and `var` a reassignable one. Parameters and loop iteration bindings are immutable. Warn when a `var` is never reassigned. `const` remains a module-level compile-time constant (§5.3). An immutable handle binding always names the same operation, whose state can still change.
 
+**Compound assignment.** The statements `x += e`, `x -= e`, `x *= e`, `x /= e` and `x %= e` follow the rules of `x = x op (e)` for the corresponding strict binary operator. The target must be a single identifier bound to a visible `var`. Count the read and reassignment for flow analysis and diagnostics. Apply the operator's usual operand types, result checks, resource limits and panic rules (§4.1). The result must be assignable to the variable. There is no implicit conversion. Like ordinary assignment, this statement yields no expression value.
+
+Read the target once before evaluating the entire right operand in source order. Retain the original value even if that operand writes the same variable. On normal completion apply the operator once and store the result once. An early exit or panic before the store skips that store. This does not undo effects of evaluating the operand. Across suspension preserve the original value and the operand's progress. Recovery must neither repeat committed effects nor apply a committed update twice (§9.1).
+
+```relang program
+fn adjust(): Int {
+    var total = 10
+    total += 2 * 3
+    total -= 1
+    total *= 2
+    total /= 3
+    total %= 4
+    return total
+}
+```
+
+`adjust()` returns `2`. With `var total = 10`, if the right operand of `+=` assigns `40` to `total` and then yields `3`, the statement stores `13`. For a suspending operand that delivers `3`, resuming the saved addition also stores `13`. A duplicate delivery must leave it at `13`.
+
 A function that can return a `Failure` has a return type that admits it, usually `!T` or equivalently `T | Failure`. Reject an annotation that excludes a failure the body can return. Without an annotation, infer the alternative from the body, including returns that exit the function through immediate collection lambdas (§5.2).
 
 An ordinary call can suspend. Infer this property transitively through the call graph and expose it through tooling. There is no `suspend` or `sync` declaration, and a suspending call needs no `await`. If a callee suspends, preserve the continuation of every inline caller. Infer purity transitively in the same way (§6.8). There is no `pure` modifier.
@@ -718,6 +736,7 @@ Show each dispatch group's limit, occupied slots and waiting action IDs. For blo
 
 ### 10.1 Statement and brace boundaries
 
+- Each compound assignment operator (§5.1) is one contiguous token. Only a statement can use it. Reject chained assignments, field and index targets, and split operators such as `+ =`. Report an immutable target at the identifier and an invalid operator combination at the compound token. Locate a panic in the arithmetic itself at that token and preserve the original location of a failure within the right operand.
 - Parse the longest expression allowed by the grammar. Call, index and slice suffixes (`(`, `[` and `?[`) must begin on the same line as the preceding token. A leading `-` on a new line begins a unary expression. The same line rule applies to `-?`. A return value must start on the `return` line. A leading `.` or `?.` can continue a chain across lines. Put a binary minus at the end of the previous line when continuing a subtraction.
 - Identifiers are case-sensitive. A control statement's body belongs to that statement. A trailing lambda is permitted only at a built-in lambda parameter. Parse `xs.map { it }` as a trailing lambda without name lookup. In expression position `Point { x }` has the same parse and must be rejected when `Point` resolves to a record. Use `Point(x: x)` to construct the record. The binding `let { x } = p` still extracts a field. Braces also remain valid for declarations, blocks and object literals.
 - In a `match` arm an opening brace directly after `->` takes the block interpretation whenever both parses are possible. Thus `_ -> {}` yields `unit` regardless of expected type. Use `_ -> ({})` for the empty object expression and supply a map context for an empty map. A type mismatch never changes the parse.
@@ -730,6 +749,34 @@ let copy = xs.map { it }
 let counts: Map<String, Int> = match flag {
     true -> ({ "ready": 1 })
     _ -> ({})
+}
+```
+
+```relang reject
+fn chained() {
+    var x = 1
+    var y = 2
+    x += y *= 3
+}
+```
+
+```relang reject
+fn indexed(xs: [Int]) {
+    xs[0] += 1
+}
+```
+
+```relang reject
+fn split() {
+    var total = 0
+    total + = 1
+}
+```
+
+```relang reject
+fn expression(): Int {
+    var total = 0
+    return (total += 1)
 }
 ```
 
@@ -792,9 +839,11 @@ Show inferred result types, possible suspension and purity in hover information,
 
 Warn at an explicit or implicit failure return, including `catch return`, when an uncompensated registered effect can remain on that path. Track aliases and pending siblings. Exclude covered targets and failed primitives. `compensateLosers()` leaves the winner protected. Point to the registration and suggest an explicit call for review. A successful business refusal alone does not trigger this warning.
 
-**Repeated positional types.** After a call resolves and type-checks, warn once if two or more explicitly supplied positional arguments bind to parameters of the same normalized declared type (§4.4). Check all positions, including nonadjacent ones, in constructors, inline and spawned function calls, built-ins and actions. Exclude receivers, named arguments and omitted defaults. Compare parameter types after alias expansion and any signature substitution. Distinct nominal types remain distinct. The warning has no effect on resolution or execution.
+**Repeated positional types.** After a call resolves and type-checks, group explicitly supplied positional arguments by the normalized declared type of their parameters (§4.4). For each group of two or more, suppress the warning for that group only if every argument consists of a single bare identifier matching its own parameter name exactly, including case. Compare source tokens before removing parentheses. Missing parameter names, literals, member access, parenthesized names and other expressions do not qualify. Issue one warning per call covering all remaining repeated groups. Names never change the positional mapping. Check all positions, including nonadjacent ones, in constructors, inline and spawned function calls, built-ins and actions. Exclude receivers, named arguments and omitted defaults. Compare parameter types after alias expansion and any signature substitution. Distinct nominal types remain distinct. The warning has no effect on resolution or execution.
 
-Identify the affected arguments, parameter names and shared types. Suggest labels without reordering expressions. Include labels for any following positional arguments so the suggested call remains valid. For example, given `Point` in §4.5, `Point(1, 2)` warns, while `Point(1)`, `Point(1, y: 2)` and `Point(y: 2, x: 1)` are silent. Leave the mapping for review ([ADR 12.1](design-decisions.md#adr-121--use-positional-and-named-arguments-for-construction)).
+For `fn line(price: Int, quantity: Int): Int = price * quantity`, `line(price, quantity)` is silent. `line(quantity, price)`, `line(price, q)`, `line((price), quantity)` and `line(1250, 2)` each warn once. With parameters `(x: Int, a: String, y: Int, b: String)`, the arguments `(x, a, y, other)` flag only positions 2 and 4.
+
+Identify the affected arguments, parameter names and shared types. Suggest labels without reordering expressions. Include labels for all positional arguments from the first affected position onward, even those in exempt groups, so the suggested call remains valid. For example, given `Point` in §4.5, `Point(1, 2)` warns, while `Point(1)`, `Point(1, y: 2)` and `Point(y: 2, x: 1)` are silent. Leave the mapping for review ([ADR 12.1](design-decisions.md#adr-121--use-positional-and-named-arguments-for-construction)).
 
 For a numeric mismatch, report both types. Explain possible rounding or failed finiteness or integrality checks where relevant. Leave the choice of conversion to the author ([ADR 10.2](design-decisions.md#adr-102--require-explicit-numeric-conversions)).
 

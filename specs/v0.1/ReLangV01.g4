@@ -46,7 +46,7 @@ typeAtom    : ('*' | '!')* (path | '[' typeRef ']' | ('Map' | 'Awaitable') '<' t
 block       : '{' statement* '}' ;
 statement   : {startsStatement()}? (
               ('let' | 'var') binding (':' typeRef)? '=' expr
-            | ID '=' expr
+            | ID ('=' | '+=' | '-=' | '*=' | '/=' | '%=') expr
             | returnStmt
             | 'for' binding 'in' expr block
             | 'while' expr block
