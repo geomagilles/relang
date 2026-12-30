@@ -6,3 +6,13 @@
 - [ ] Update `ReLangTypeChecker.warnRepeatedPositionalTypes` and constructor checks using the original argument tokens before simplification. Test aliases and resolved built-ins. Repeat for actions in 037 and spawn in 042.
 - [ ] Add warning and silence pairs to core and CLI tests. Compare argument spans, related parameter names and the proposed text in LSP and installed VS Code. Verify stale edits are refused. Update the positional argument and constructor guidance in [the syntax reference](../../../relang-docs/topics/reference-language-syntax.md). Add the self-contained `ligne(prix, quantite)` example from [#90](https://github.com/geomagilles/relang/issues/90) there and as a compiler regression fixture. Verify `2500` without RL2023 and a warning for swapped names. Check diagnostics separately because multiplication hides a swap.
 - [ ] Run the [cross-component checks](../../ROADMAP.md#every-increment). Record the tested revision, commands, results, skips and host limitations. Update current examples, the dashboard and both coverage tables on delivery.
+
+## Verification sequence
+
+1. Reproduce #90 with the installed runner and check the warning independently of the result.
+2. Run `./gradlew :relang-core:test :relang-compiler:test :relang-lsp:test conformanceJvm`.
+   Inspect both repeated groups and the label suffix in the editor fixture.
+3. Run `./gradlew --continue verifyFast` before publication and `verifyAll` after review.
+   Existing recovery and worker suites exercise unchanged argument evaluation and restart.
+   The change consumes parse nodes after binding and adds no grammar, lowering, persisted state,
+   command or tokenization changes. Native conformance remains available on request.

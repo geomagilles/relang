@@ -3053,25 +3053,49 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 .map(ReLangParser.CallArgPositionalContext.class::cast).toList();
         if (positional.size() < 2) return;
         var parameters = callSignatures.get(call).params();
-        var normalized = positional.stream().map(arg -> normalizedType(parameters.get(argumentIndices.get(arg)).type())).toList();
-        var counts = new HashMap<ReLangType, Integer>();
-        normalized.forEach(type -> counts.merge(type, 1, Integer::sum));
-        var repeated = new ArrayList<DiagnosticNote>();
+        var normalized = new ArrayList<ReLangType>();
+        var seen = new HashSet<ReLangType>();
+        var repeated = new HashSet<ReLangType>();
+        var mismatched = new HashSet<ReLangType>();
+        for (var argument : positional) {
+            var parameter = parameters.get(argumentIndices.get(argument));
+            var type = normalizedType(parameter.type());
+            normalized.add(type);
+            if (type instanceof ReLangType.UnknownType) continue;
+            if (!seen.add(type)) repeated.add(type);
+            // Inspect the parse node so parentheses and member access never qualify.
+            if (!(argument.expr() instanceof ReLangParser.ExprIdContext id)
+                    || !id.ID().getText().equals(parameter.name())) {
+                mismatched.add(type);
+            }
+        }
+        repeated.retainAll(mismatched);
+        if (repeated.isEmpty()) return;
+
+        var notes = new ArrayList<DiagnosticNote>();
         var labels = new ArrayList<String>();
+        boolean canLabel = true;
         for (int i = 0; i < positional.size(); i++) {
             var argument = positional.get(i);
-            var parameter = parameters.get(argumentIndices.get(argument));
+            var name = parameters.get(argumentIndices.get(argument)).name();
             var type = normalized.get(i);
-            if (!(type instanceof ReLangType.UnknownType) && counts.get(type) > 1) {
-                repeated.add(new DiagnosticNote("Argument " + (i + 1) + " binds to '" + parameter.name()
-                        + "' (" + type.displayName() + ")", rangeOf(argument.expr())));
+            boolean named = name != null && !name.isBlank();
+            if (repeated.contains(type)) {
+                var target = named ? "'" + name + "'" : "an unnamed parameter";
+                notes.add(new DiagnosticNote("Argument " + (i + 1) + " binds to " + target
+                        + " (" + type.displayName() + ")", rangeOf(argument.expr())));
             }
-            labels.add(parameter.name() + ": " + snippet(argument.expr()));
+            // After the first label, every remaining positional argument needs one.
+            if (!notes.isEmpty()) {
+                canLabel &= named;
+                if (named) labels.add(name + ": " + snippet(argument.expr()));
+            }
         }
-        if (repeated.isEmpty()) return;
+        var help = canLabel ? "Use labels in source order: " + String.join(", ", labels) + "."
+                : "Check the positional argument order. Some parameter names are unavailable.";
         warn(new ReLangDiagnostic(DiagnosticCodes.TYPE_REPEATED_POSITIONAL_TYPES, DiagnosticSeverity.WARNING,
                 "Repeated positional parameter types in call to '" + call.ID().getText() + "'",
-                rangeOf(call), repeated, "Use labels in source order: " + String.join(", ", labels) + ".", List.of()));
+                rangeOf(call), notes, help, List.of()));
     }
 
     private static ReLangType normalizedType(ReLangType type) {
@@ -4551,7 +4575,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
 
     private static int findParameterIndex(FunctionSignature signature, String parameterName) {
         for (var i = 0; i < signature.params().size(); i++) {
-            if (signature.params().get(i).name().equals(parameterName)) {
+            if (parameterName.equals(signature.params().get(i).name())) {
                 return i;
             }
         }
