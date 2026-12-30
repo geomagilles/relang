@@ -59,3 +59,14 @@ All 246 JVM cases, 54 Python tests, 13 adapter checks, two tokenizer
 tests, VS Code lint and compilation passed. Local skill and roadmap
 checks and 24 audit tests passed. Full verification, Writerside,
 packaged editor checks and current-head PR review remain pending.
+
+## 2026-12-30 — Diagnostic review on 17eb206
+
+Both review points reproduced. The separator hint could turn a successful
+result into a discarded statement. The generic return and redundant
+fallback hints omitted local recovery. Added exact help assertions for
+`catch-return-value`, `catch-return-type` and `catch-return-chain`.
+All three failed on 17eb206 and passed after the fixes against the installed
+JVM launcher. Independent rechecks clarified the infallible backup case.
+`./gradlew --no-daemon --continue :relang-runner:installDist :relang-core:test :relang-lsp:test :relang-docs:test`
+passed on the updated working changes. Runtime behavior is unchanged.

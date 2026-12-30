@@ -22,6 +22,7 @@ package com.relang.parser;
 
     static final String UNGROUPED_CAST = "A postfix operation after a cast requires parentheses.";
     static final String UNGROUPED_PRODUCT = "Enclose product values in parentheses.";
+    static final String CATCH_RETURN_VALUE = "'catch return' takes no value.";
     static final String MISSING_SEPARATOR = "Expected a newline or ';' between statements.";
     static final String CONSTRUCTOR_BRACE = "Unexpected '{' after a name. Record constructors take parentheses.";
 
@@ -30,9 +31,10 @@ package com.relang.parser;
     private void checkSeparator(ParserRuleContext previous) {
         // An expression-bodied declaration can also end in catch return.
         var last = _input.LT(-1);
-        if (last != null && getNumberOfSyntaxErrors() == 0 && sameLine(-1, 1)
-                && ("return".equals(last.getText())
-                || previous != null && previous.stop == last && !";".equals(last.getText()))) {
+        if (last == null || getNumberOfSyntaxErrors() != 0 || !sameLine(-1, 1)) return;
+        if ("return".equals(last.getText()) && _input.LT(-2) != null && "catch".equals(_input.LT(-2).getText())) {
+            notifyErrorListeners(CATCH_RETURN_VALUE);
+        } else if (previous != null && previous.stop == last && !";".equals(last.getText())) {
             // An unquoted label cannot start an object entry. A separator would
             // still leave invalid constructor syntax, so report the opening brace.
             if (_input.LA(-1) == ID && "{".equals(_input.LT(1).getText())

@@ -1,1 +1,6 @@
-{"diagnostic":"RL2001","at":"1:30","width":6}
+{
+  "diagnostic": "RL2001",
+  "at": "1:30",
+  "width": 6,
+  "help": "Recover locally with `catch fallback` or allow `Failure` in the function result."
+}

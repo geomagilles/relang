@@ -2011,7 +2011,8 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         var unavailable = nonCompleting.contains(ctx.left) || invalid.contains(ctx.left);
         if (unavailable || !opaque && failures.isEmpty()) {
             if (!unavailable) {
-                addNameError(ctx, ctx.op, TypeDiagnostics.invalidCatchOperand(left));
+                addNameError(ctx, ctx.op, TypeDiagnostics.invalidCatchOperand(left,
+                        withoutParens(ctx.left) instanceof ReLangParser.ExprCatchContext prior && prior.propagate != null));
             }
             if (fallback != null) visitUnreachable(fallback);
             return ReLangType.UnknownType.INSTANCE;
@@ -2021,7 +2022,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             if (checkingFieldDefault) {
                 addNameError(ctx, ctx.propagate, TypeDiagnostics.fieldDefaultExit("return"));
             } else if (currentFunctionReturnType != null && !fitsSlot(failure, currentFunctionReturnType)) {
-                addNameError(ctx, ctx.propagate, TypeDiagnostics.returnTypeMismatch(currentFunctionReturnType, failure));
+                addNameError(ctx, ctx.propagate, TypeDiagnostics.catchReturnMismatch(currentFunctionReturnType, failure));
             }
             if (!inferring.isEmpty()) inferredReturnFromStatements = inferredReturnFromStatements == null
                     ? failure : unifyTypes(inferredReturnFromStatements, failure);

@@ -1,1 +1,6 @@
-{"diagnostic":"RL1002","at":"1:16","width":5}
+{
+  "diagnostic": "RL1002",
+  "at": "1:16",
+  "width": 5,
+  "help": "Use `catch default` to continue with a replacement or `catch { f -> return default }` to exit with it."
+}

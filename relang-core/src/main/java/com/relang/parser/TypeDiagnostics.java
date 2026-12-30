@@ -303,7 +303,18 @@ final class TypeDiagnostics {
         );
     }
 
-    static Spec invalidCatchOperand(ReLangType actual) {
+    static Spec catchReturnMismatch(ReLangType expected, ReLangType failure) {
+        return new Spec(DiagnosticCodes.TYPE_MISMATCH,
+                "`catch return` would return " + failure.displayName() + " from a function returning " + expected.displayName(),
+                "Recover locally with `catch fallback` or allow `Failure` in the function result.").types(expected, failure);
+    }
+
+    static Spec invalidCatchOperand(ReLangType actual, boolean afterReturn) {
+        if (afterReturn) {
+            return new Spec(DiagnosticCodes.TYPE_INVALID_OPERATOR,
+                    "The preceding `catch return` leaves no failure to handle.",
+                    "Use `a() catch b() catch return` if the backup can fail, or just `a() catch b()` if it cannot.");
+        }
         return new Spec(DiagnosticCodes.TYPE_INVALID_OPERATOR,
                 "Cannot catch a failure on type " + actual.displayName(),
                 "Use `catch` on a value that can be a Failure. Use `??` for absence.");

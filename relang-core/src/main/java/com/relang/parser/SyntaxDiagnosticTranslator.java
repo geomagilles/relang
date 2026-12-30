@@ -59,6 +59,10 @@ final class SyntaxDiagnosticTranslator {
             return new Result(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, message,
                     "Use a constructor call such as Point(x: 1) or quote the keys in an object literal.");
         }
+        if (message.equals(ReLangParser.CATCH_RETURN_VALUE)) {
+            return new Result(DiagnosticCodes.SYNTAX_MISSING_TOKEN, message,
+                    "Use `catch default` to continue with a replacement or `catch { f -> return default }` to exit with it.");
+        }
         if (message.equals(ReLangParser.MISSING_SEPARATOR)) {
             return new Result(DiagnosticCodes.SYNTAX_MISSING_TOKEN, message,
                     "Move this statement to a new line or insert ';' before it.");

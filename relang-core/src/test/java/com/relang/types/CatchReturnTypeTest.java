@@ -52,6 +52,8 @@ class CatchReturnTypeTest {
 
     @Test
     void propagationRequiresAFallibleOperandAndCompatibleReturn() {
+        check("fn f(x: !Int): Int = x catch 0");
+        rejects("fn f(x: !Int): !Int = x catch return catch 0", "RL2006", "catch");
         rejects("fn f(x: !Int): Int = x catch return", "RL2001", "return");
         rejects("fn f(x: !Int): Int = x catch { err -> return err }", "RL2001", "err");
         rejects("type P { x: Int = load() catch return } fn load(): !Int = 7; P()", "RL2020", "return");
