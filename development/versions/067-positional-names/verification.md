@@ -36,3 +36,24 @@ changes in this commit, the same invocation returned 2500 silently.
 passed 68 tests, no skips. Direct, aliased and local constants stay silent,
 including interpolation. Swapped and qualified references retain the warning.
 Independent re-review found no further issues. Full verification remains pending.
+
+## 2026-12-30 — Full verification
+
+Claude review 6562346525 cleared `14ba6620b16f19e04cedf992ad83605009ad2a4a` on
+[PR #94](https://github.com/geomagilles/relang/pull/94). Ran the cloud full block
+on that clean checkout with Temurin 21.0.13, Node 24.22.3 and Docker 29.9.2.
+`xvfb-run -a ./gradlew --continue --no-build-cache --rerun-tasks verifyAll`
+passed in 32m18s (94 tasks executed). Local log in
+`/workspace/relang-verification.ccVM2pmC/full.log`.
+
+- All 232 JVM conformance cases passed. XML reports show 2,115 core, 571 runner,
+  19 compiler, 139 documentation, 59 LSP and 28 IntelliJ tests, no failures or skips.
+  This includes step, worker and fresh-process recovery regressions.
+- VSIX packaging, installation and the extension host passed. IntelliJ built
+  and tested the unpacked plugin ZIP. TextMate validation passed. Gradle skipped
+  the conditional Kotlin configuration error task and three disabled searchable
+  options tasks. None is a required test.
+- Writerside passed 181 inspections with no warnings or errors. Verified RL2023
+  in the rendered syntax page in webHelpRL2-all.zip.
+- The completion commit changes only development records. Suite inputs, toolchain
+  and tested artifacts are unchanged. Native and release suites were outside scope.
