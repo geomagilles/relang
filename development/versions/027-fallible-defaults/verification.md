@@ -162,3 +162,30 @@ Changed the race example to compare for inequality. The rerun passed.
 After independent review, clarified the stock failure and silent discard.
 The final focused `:relang-docs:checkExamples` run passed all 275 tests
 without skips. Full verification of the new inputs remains open.
+
+## 2026-12-30 · Integrated full verification
+
+PASS on clean 7ee95ffbd0c3f0570a662b6c80f3c6ccd33b6ddf, based on main
+15dffb81b3427eb5f2065b72a231b2f2a244ddef. Claude confirmed all seven
+findings addressed before this run. Repeated the full Cloud block and
+`xvfb-run -a ./gradlew --continue --no-build-cache --rerun-tasks verifyAll`
+in the environment above. All 95 actionable tasks executed in 22m 56s.
+See `/workspace/relang-verification.gc8ZghZE/full.log` and the six modules'
+`build/test-results/test` reports.
+
+- 3,209 JUnit tests passed with no skips, failures or errors across
+  core (2,219), runner (606), compiler (19), LSP (59), docs (275)
+  and IntelliJ (31). This repeats the recovery, incompatible state
+  refusal, typed wait and one-event cases on the integrated revision.
+- 241 JVM cases, 54 Python tests, 13 adapter checks, two tokenizer
+  tests and the installed VSIX host passed. Verified the IntelliJ ZIP
+  and ran its packaged host. The same four conditional Gradle tasks
+  were skipped as before. No required check was skipped.
+- Guide displays and executable examples passed. Writerside passed
+  181 inspections with zero warnings and errors. Checked the resulting
+  webHelpRL2-all.zip and rendered chapters for reserved names,
+  functions, fallback semantics, precedence and suspended backups.
+
+Only development records changed after this run. Code, fixtures, site
+inputs, suite configuration, artifacts, toolchain and environment match.
+The [native hold](#pending-native-qualification) remains in force.
