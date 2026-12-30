@@ -55,6 +55,20 @@ class UnionAliasTypeTest {
                 "type A {} type B {} type S = A | B fn f(s: S) = [A(), B(), s, 1]")).getErrors().getFirst();
         assertEquals("1", prefix.sourceSnippet());
         assertEquals(union.message(), prefix.message());
+        var suffix = assertThrows(ReLangTypeCheckException.class, () -> check(
+                "type A {} type B {} type S = A | B fn f(s: S) = [A(), B(), 1, s]")).getErrors().getFirst();
+        assertEquals("1", suffix.sourceSnippet());
+        assertEquals("Expected list element of type A, got Int", suffix.message());
+        for (var first : List.of("1, 2.5", "[1], [none]")) {
+            var error = assertThrows(ReLangTypeCheckException.class,
+                    () -> check("fn f() = [" + first + ", \"x\"]")).getErrors().getFirst();
+            assertEquals("\"x\"", error.sourceSnippet());
+            assertEquals("Expected list element of type " + (first.startsWith("[") ? "[Int]" : "Int")
+                    + ", got String", error.message());
+        }
+        var maps = assertThrows(ReLangTypeCheckException.class, () -> check(
+                "fn f(m: Map<String, Int>, n: Map<String, Float>) = [m, n, 1]")).getErrors().getFirst();
+        assertEquals("1", maps.sourceSnippet());
         assertEquals("Expected list element of type A | B, got Int", union.message());
     }
 
@@ -62,6 +76,11 @@ class UnionAliasTypeTest {
     void comparesCollectionsInsideAnExistingUnion() {
         check("fn f(b: Bool, m: Map<String, Int>, n: Map<String, Float>, o: Map<String, Int?>) = [if b { m } else { n }, o]");
         check("fn f(x: [Int] | [Float], o: [Int?]) = [x, o]");
+        for (var rows : List.of("[[], b, x]", "[b, [], x]", "[b, x, []]", "[[], x, b]", "[x, [], b]", "[x, b, []]")) {
+            var error = assertThrows(ReLangTypeCheckException.class,
+                    () -> check("type A {} type B {} fn f(b: [B], x: [A] | Int) = " + rows));
+            assertEquals("RL2001", error.getErrors().getFirst().code());
+        }
         for (var rows : List.of("[[], a, x]", "[a, [], x]", "[a, x, []]")) {
             assertThrows(ReLangTypeCheckException.class,
                     () -> check("type A {} fn f(a: [A], x: [Int] | [Float]) = " + rows));

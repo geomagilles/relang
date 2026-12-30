@@ -2311,24 +2311,13 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (present.size() < 2) return null;
         // Fully polymorphic rows obtain their positions from later assignments in joinResults.
         if (present.stream().allMatch(e -> hasUnknownValue(e.type()))) return null;
-        var candidate = present.getFirst();
-        ListMismatch mismatch = null;
-        for (int i = 1; i < present.size(); i++) {
-            var entry = present.get(i);
-            if (fitsSlot(entry.type(), candidate.type())) continue;
-            if (fitsSlot(candidate.type(), entry.type())) {
-                // A later union can justify the entire prefix before a different error.
-                if (mismatch != null && !hasUnknownValue(entry.type())
-                        && present.subList(0, i).stream().allMatch(e -> fitsSlot(e.type(), entry.type()))) {
-                    mismatch = null;
-                }
-            } else if (mismatch == null) {
-                mismatch = new ListMismatch(candidate.index(), entry.index());
-            }
-            candidate = entry;
+        var known = present.stream().filter(e -> !hasUnknownValue(e.type())).toList();
+        var candidate = known.getFirst();
+        for (var entry : known) {
+            if (!fitsSlot(entry.type(), candidate.type())) candidate = entry;
         }
         var target = candidate.type();
-        if (!hasUnknownValue(target) && present.stream().allMatch(e -> fitsSlot(e.type(), target))) return null;
+        if (present.stream().allMatch(e -> fitsSlot(e.type(), target))) return null;
         if (present.stream().allMatch(e -> isNumericValue(e.type()))
                 || present.stream().allMatch(e -> awaitableShape(e.type()) != null)) return null;
         var rows = present.stream().map(e -> e.project(collectionShape(e.type()))).toList();
@@ -2348,7 +2337,29 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             }
             return null;
         }
-        return mismatch;
+        // The entire group failed. Locate the first incompatible pair, applying the
+        // same numeric and structural rules and accounting for context later in the list.
+        if (present.size() == 2) return new ListMismatch(present.getFirst().index(), present.getLast().index());
+        var seen = new LinkedHashMap<ReLangType, ListEntry>();
+        for (var entry : present) {
+            if (seen.containsKey(entry.type())) continue;
+            for (var prior : seen.values()) {
+                if (listMismatch(List.of(prior, entry)) == null) continue;
+                if (known.stream().anyMatch(e -> fitsSlot(prior.type(), e.type()) && fitsSlot(entry.type(), e.type()))) {
+                    continue;
+                }
+                var expected = prior;
+                for (var earlier : seen.values()) {
+                    if (!hasUnknownValue(earlier.type()) && fitsSlot(expected.type(), earlier.type())
+                            && !fitsSlot(earlier.type(), expected.type())) expected = earlier;
+                }
+                return new ListMismatch(expected.index(), entry.index());
+            }
+            seen.put(entry.type(), entry);
+        }
+        // Pairwise overlaps alone do not provide one common type for the entire group.
+        var conflict = present.stream().filter(e -> !fitsSlot(e.type(), target)).findFirst().orElseThrow();
+        return new ListMismatch(Math.min(conflict.index(), candidate.index()), Math.max(conflict.index(), candidate.index()));
     }
 
     // Project only for compatibility. The result type retains the original alternatives.
