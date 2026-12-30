@@ -50,3 +50,23 @@ JVM cases, 13 adapter checks, 49 Python tests, 2,056 core and 556 runner
 tests passed. The digest over 1,034 inputs outside development and specs
 matched before and after, `a9e6159981c03225169ffa4605d127658b48b673d5b8dd9f515eb688d1420096`.
 Full verification follows hosted review.
+
+## 2026-12-30 · Full verification
+
+Reviewed revision `f94f50f4fb6470d05d4e1d0dedc36183278e2877`, macOS arm64,
+JDK 21, GraalVM 25 on PATH. The preceding 1,034-input digest matched before and
+after verification. Both hosted reviews cleared the implementation. Neither
+review reported an outstanding issue. The closing commit changes development records only.
+
+- `./gradlew --continue verifyAll` passed in 3m32s. Gradle executed 32 tasks
+  and reused 61. Both unpacked and installed VS Code hosts exited 0.
+  IntelliJ packaging, TextMate, examples and Writerside passed despite the
+  XDG_RUNTIME_DIR warning. Gradle skipped the conditional Kotlin configuration
+  check and searchable-options tasks.
+- The six build/test-results/test suites reported 2,056 core, 556 runner,
+  18 compiler, 59 LSP, 27 IntelliJ and 138 documentation tests. No JUnit
+  failures or skips. All 228 JVM conformance cases, 13 adapter checks, 49 Python
+  unit tests, both structure audits and 22 audit and workflow tests passed.
+- Native qualification remains scheduled for 025 by maintainer request.
+  No native run, release, migration or automatic hosted CI was attempted.
+  The installed wheel and external consumer remain part of 025.

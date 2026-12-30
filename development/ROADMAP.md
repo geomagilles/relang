@@ -1,7 +1,7 @@
 # Implementation roadmap
 
-**In progress** [024 — Decode JSON into typed records](versions/024-record-decoding/README.md).
-Verified through [023](versions/023-numeric-casts/verification.md), including [022](versions/022-equality/verification.md). [061](versions/061-execution-protocol/verification.md), [062](versions/062-transition-engine/verification.md), [063](versions/063-runner-module/verification.md), [066](versions/066-remove-checkpoint-and-helpers/verification.md), [064](versions/064-native-runner/verification.md) and [065](versions/065-python-sdk/verification.md) also passed.
+**Next** [025 — Recursive transfer checks](versions/025-transfer-boundary/README.md).
+Verified through [024](versions/024-record-decoding/verification.md), including [022](versions/022-equality/verification.md). [061](versions/061-execution-protocol/verification.md), [062](versions/062-transition-engine/verification.md), [063](versions/063-runner-module/verification.md), [066](versions/066-remove-checkpoint-and-helpers/verification.md), [064](versions/064-native-runner/verification.md) and [065](versions/065-python-sdk/verification.md) also passed.
 Use the [current language](LANGUAGE.md) for what runs today and the
 [target register](COMPLIANCE.md#target-coverage) for the gaps behind this sequence.
 
@@ -100,7 +100,7 @@ Make local errors predictable, then build typed data that can cross process boun
 | 020 | [List construction, indexing and slices](versions/020-list-access/README.md) | [§4.3](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#43-collections) | 013, 019 | Done | [Plan](versions/020-list-access/plan.md) | [Record](versions/020-list-access/verification.md) |
 | 021 | [Immutable maps and JSON object literals](versions/021-map-json/README.md) | [§4.3](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#43-collections) | 013, 018, 019, 020 | Done | [Plan](versions/021-map-json/plan.md) | [Record](versions/021-map-json/verification.md) |
 | 022 | [Structural equality and same-type numeric comparisons](versions/022-equality/README.md) | [§4.7](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions) | 020, 021, 023 | Done | [Plan](versions/022-equality/plan.md) | [Record](versions/022-equality/verification.md) |
-| 024 | [Decode JSON into typed records](versions/024-record-decoding/README.md) | [§4.7](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions) | 021, 023 | In progress | [Plan](versions/024-record-decoding/plan.md) | [Record](versions/024-record-decoding/verification.md) |
+| 024 | [Decode JSON into typed records](versions/024-record-decoding/README.md) | [§4.7](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions) | 021, 023 | Done | [Plan](versions/024-record-decoding/plan.md) | [Record](versions/024-record-decoding/verification.md) |
 | 025 | [Recursive transfer checks](versions/025-transfer-boundary/README.md) | [§4.6](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#46-durability-and-transfer) | 011, 021 | Not started | [Plan](versions/025-transfer-boundary/plan.md) | [Record](versions/025-transfer-boundary/verification.md) |
 
 ### Failures and coordination
