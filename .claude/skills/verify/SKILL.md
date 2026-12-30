@@ -51,6 +51,9 @@ The delivery or release owner adds missing links at the next authorized dashboar
 update. Read-only calls report them in chat. Honor explicit deferrals such as
 026's installed wheel and external consumer after eleven merges. If the trigger
 cannot be confirmed, keep the case pending and report the missing evidence.
+Apply the [hold recovery rules](../deliver/SKILL.md#native-qualification) for
+unreachable triggers and post-merge revisions. A later release check requires
+its own candidate evidence and cannot replace a pending post-merge run.
 
 ### Release evidence
 

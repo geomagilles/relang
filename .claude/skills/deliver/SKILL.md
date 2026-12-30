@@ -73,6 +73,7 @@ session. Always perform required protection checks and fresh remote reads.
 
 | Current evidence | Next action |
 | --- | --- |
+| An after-merge hold has lifted | [Resume qualification](#native-qualification) on its merged revision, independently of the next PR. |
 | An open PR exists | [Resume review](#follow-the-pr-through-review) immediately. Address gaps on that branch. |
 | Publication was interrupted | Compare local and remote commits and search for the PR before retrying any write. |
 | Plan is incomplete or stale | Apply the [readiness check](../feature-plan/SKILL.md#implementation-readiness) before starting or resuming implementation. |
@@ -204,7 +205,16 @@ against the pinned contract, accepted decisions and acceptance criteria.
   scope. Keep the final ID In progress and block handoff until requalification
   passes. Leave unrelated prerequisite checks intact.
 
-**After-merge holds.** For example, 026–036 defers native execution until
+**After-merge holds.** Before selecting new work, recover any outstanding
+post-merge run. Always use the exact target SHA that completed the required
+integrations, even after interruption. Recover it from merge history and record
+it with the pending cases. If ambiguous, report the missing evidence. Never
+transfer these cases to a later PR. An independent 037 may proceed alongside
+qualification using isolated build outputs and the repository's specification
+protections. Wait for qualification if it is a prerequisite or isolation is
+unavailable. Continue monitoring open PRs.
+
+For example, 026–036 defers native execution until
 all eleven merges. Let 027 and subsequent IDs proceed on their own gates.
 Hand off 036 with qualification still pending. Once integration of all eleven
 IDs is confirmed, run the combined native checks once on the merged target
@@ -214,8 +224,13 @@ Keep qualification open until passing evidence is recorded. Use a follow-up
 branch for evidence and any regression fixes. Preserve merged IDs and closed
 PRs. The hold grants no merge authority.
 
-**Changed ranges.** Preserve all explicit holds. When the user changes a
-range, reassign eligible pending cases to the new endpoint
+**Changed ranges.** If shortening or abandoning a range makes a trigger
+unreachable, report the affected cases and ask the user to replace the trigger
+or lift the hold. Keep it in force pending an answer. Record the decision on
+the dashboard with the affected IDs and follow the revised timing.
+
+Only for cases without an after-merge obligation, reassign eligible pending
+cases to the new endpoint
 on the dashboard. If the range stops or the endpoint is already merged, retain
 the links for the next eligible delivery or release verification. A subsequent
 single delivery includes only eligible cases at its reviewed candidate. A new range
