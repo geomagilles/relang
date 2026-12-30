@@ -79,6 +79,15 @@ class IntegerAccountingTest {
         }
     }
 
+    @Test
+    void fusedCompoundUpdateChecksTheResultBeforeTheStore() {
+        var source = Source.newBuilder("relang", "var n = 1; n += 1; n", "update.re").buildLiteral();
+        try (var context = Context.create("relang")) {
+            assertGuestLimit(context, source, START.getIntegerProfile(), "bits at update.re:13");
+            assertEquals(2, context.eval(source).asLong());
+        }
+    }
+
     private static void assertGuestLimit(Context context, Source source, IntegerProfile profile, String detail) {
         var failure = assertThrows(PolyglotException.class,
                 () -> IntegerLimits.evaluate(profile, () -> context.eval(source)));

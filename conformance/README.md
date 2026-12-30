@@ -11,6 +11,12 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 | `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued), [minutes](primitives/minutes-separated) and [conversion recovery](durability/int-to-float) |
 | `./gradlew :relang-lsp:test testVSCodeHost` | Shared [type error](diagnostics/type), [minute overflow](diagnostics/minute-overflow) and live edits |
 
+[Compound assignment](variables/compound-assignment) checks all five operators.
+[Division by zero](diagnostics/compound-zero) points to the full operator.
+The [timer case](durability/compound-assignment) compares completion with early
+return. The [event case](events/compound-assignment) checks the saved operand
+across a reply after an inner write.
+
 [Optional navigation](types/optional-navigation) checks chained fields, guards,
 zero and false. [Three waits](durability/optional-navigation) distinguish a
 skipped fallback from a selected one and restore a guarded read. The

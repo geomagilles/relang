@@ -140,7 +140,10 @@ amount()
 ```
 
 Start a return value on the same line as `return`. A bare `return` exits
-the function with `unit`. The next line is a separate statement.
+the function with `unit`. Start any following statement on a new line.
+The parser rejects `return total += 1`, `return total = 1` and
+`return let x = 1`. To return an updated value, assign it first and
+then write `return total`.
 
 ```relang
 fn stop(): Unit {
@@ -197,6 +200,57 @@ warns with `RL2027` and execution can continue. Replace `var` with `let`
 in that case. An assignment in a conditional branch counts even when
 that branch does not run. A write to a shadowing variable counts only
 for that inner variable.
+
+### Compound assignment
+
+A compound assignment reads a `var` and writes the result back to it.
+Each operator is a single token. The target must be a variable name.
+Fields and indexed elements cannot be targets. Assignments are statements,
+so they cannot be chained or used as values.
+
+```relang
+fn adjust(): Int {
+    var total = 10
+    total += 2 * 3
+    total -= 1
+    total *= 2
+    total /= 3
+    total %= 4
+    return total
+}
+adjust()
+// Result: 2
+```
+
+The same [strict arithmetic rules](#operators-and-control-flow) apply as
+in `total = total + (2 * 3)`. The result must fit the variable's type.
+For example, `delay *= 2` works for a duration. An integer variable cannot
+take a floating-point increment. Integer division or remainder by zero
+panics at `/=` or `%=`. A failure inside the right operand keeps its
+own location.
+
+```relang
+var total = 10
+total += 0.5
+// Error: RL2006
+```
+
+The update saves the original value before evaluating the right operand.
+Here the inner assignment sets `total` to `40`, then execution suspends.
+When the request returns `3`, the addition uses the saved `10` and writes
+`13` once. If the operand exits early or panics, the outer write never
+runs. Effects already performed by the operand remain in place.
+
+```relang
+var total = 10
+total += if true {
+    total = 40
+    let reply: Int | Failure = await request("echo", 3, 1, 5s)
+    reply!
+} else { 0 }
+total
+// After resume: 13
+```
 
 ## Functions and arguments
 

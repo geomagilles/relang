@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 2026-12-30 — 068 Compound assignment
+
+- Update a mutable local with `+=`, `-=`, `*=`, `/=` or `%=`. The original
+  value survives an inner write and suspension. An early exit skips the outer
+  store. See [verification](versions/068-compound-assignment/verification.md).
+
 ### 2026-12-30 — 026 Runtime-owned failures and root outcomes
 
 - Preserve typed failures and their operation identities through propagation,

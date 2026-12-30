@@ -252,6 +252,8 @@ public final class ModuleLinker {
     private static boolean strictOperatorAt(ParserRuleContext tree, Unit unit, int point, String operator) {
         if (tree.start.getStartIndex() > point || tree.stop.getStopIndex() < point) return false;
         var token = switch (tree) {
+            case ReLangParser.ExprBinaryContext binary -> binary.op;
+            case ReLangParser.AssignmentOperatorContext update -> update.start;
             case ReLangParser.ExprIndexContext access -> access.op;
             case ReLangParser.ExprCastContext cast -> cast.op;
             case ReLangParser.ExprPropagateContext propagate -> propagate.stop;
