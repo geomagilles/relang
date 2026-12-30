@@ -26,6 +26,10 @@ also checks braces beside a constructor and a binding in a match arm.
 The [match fixture](../relang-textmate/test/match.re) checks `is not`, `is`
 in an arm, the typed binding and the arm arrow. This local scope test uses
 `ok` in place of the emoji for the offset limitation described below.
+The [effects fixture](../relang-textmate/test/effects.re) checks ordinary
+call highlighting for `rows()` and its default helper. Hover information
+and inlay hints for suspension and inferred collections require a separate
+language client with the corresponding LSP capabilities.
 The [unwrap fixture](../relang-textmate/test/unwrap.re) checks both
 postfix operators in `item!.count!` and the prefix of `!Int?`. The LSP
 server can check whether an operand actually admits absence.

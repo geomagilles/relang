@@ -9,6 +9,17 @@ Review the guidance before choosing values or numeric conversions. For
 `let n = 1;;`, Quick Fix can remove the duplicate final semicolon after
 the server checks the corrected program.
 
+Hover over a function declaration or call to see its result type, possible
+suspension, purity and snapshot reads. In `fn rows(n: Int = read()) = [n]`,
+a wait inside `read` can suspend `rows()`. Passing `rows(5)` skips the default.
+Open an imported helper and change its body to refresh the caller's hints.
+
+With editor inlay hints enabled, `relang.inlayHints.implicitWaits` marks
+ordinary calls that may suspend. `relang.inlayHints.collectionTypes` shows
+list and map types after calls and on unannotated local names for other
+initializers. Both ReLang settings default to true. Toggle each separately
+without restarting the language server.
+
 If you reassign a local declared with `let`, review the `RL2026`
 diagnostic. When you intend to change the value, Quick Fix can replace
 `let` with `var` at its declaration. Hover over the declaration name to

@@ -74,6 +74,7 @@ async function startLspClient() {
 
     const clientOptions: LanguageClientOptions = {
         documentSelector: [{ scheme: 'file', language: 'relang' }],
+        synchronize: { configurationSection: 'relang.inlayHints' },
     };
 
     client = new LanguageClient(

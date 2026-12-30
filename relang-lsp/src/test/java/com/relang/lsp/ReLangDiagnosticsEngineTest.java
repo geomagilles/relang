@@ -23,6 +23,59 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ReLangDiagnosticsEngineTest {
 
     @Test
+    void exposesRecursiveFallbackEffectsAndSnapshotReads() {
+        var source = """
+                fn first(x: !Int): Int = second(x)
+                fn second(x: !Int): Int = x catch { failure -> await timer(1ms); first(0) }
+                fn read(task: *Timestamp) = task.isResolved()
+                fn ready(task: *Timestamp, check: Bool) = check and read(task)
+                fn start() = timer(1ms)
+                fn both(h: *Timestamp) = h.isResolved() and h.hasSucceeded()
+                """;
+        var analysis = ReLangDiagnosticsEngine.inspect(new ReLangDiagnosticsEngine.Buffer("file:///example.re", source),
+                null, Map.of());
+        assertTrue(analysis.diagnostics().isEmpty(), analysis.diagnostics().toString());
+        var expected = List.of("first → Int\nmay suspend, impure", "second → Int\nmay suspend, impure",
+                "read → Bool\ndoes not suspend, pure, reads the current snapshot",
+                "ready → Bool\ndoes not suspend, pure, may read the current snapshot conditionally",
+                "start → Awaitable<Timestamp>\ndoes not suspend, impure",
+                "both → Bool\ndoes not suspend, pure, reads the current snapshot");
+        for (int line = 0; line < expected.size(); line++) {
+            var hover = analysis.hover(line, 3);
+            assertEquals(expected.get(line), hover.getAsJsonObject("contents").get("value").getAsString());
+        }
+    }
+
+    @Test
+    void retainsKnownEffectsAlongsideDynamicCoordination() {
+        var source = """
+                fn plain(a: *Timestamp, b: *Timestamp) { var xs = []; xs = [a]; xs[0] or b }
+                fn mixed(a: *Timestamp, b: *Timestamp) { a.isResolved(); await a; plain(a, b) }
+                """;
+        var analysis = ReLangDiagnosticsEngine.inspect(new ReLangDiagnosticsEngine.Buffer("file:///example.re", source),
+                null, Map.of());
+        assertTrue(analysis.diagnostics().isEmpty(), analysis.diagnostics().toString());
+        assertTrue(analysis.hover(0, 3).getAsJsonObject("contents").get("value").getAsString()
+                .endsWith("does not suspend, purity unproven"));
+        assertTrue(analysis.hover(1, 3).getAsJsonObject("contents").get("value").getAsString()
+                .endsWith("may suspend, purity unproven, reads the current snapshot"));
+    }
+
+    @Test
+    void infersLocalCollectionsAndIgnoresExplicitBindings() {
+        var text = "let data: Map<String, Int>? = none; let copy = data; let list = [1]; list";
+        var analysis = ReLangDiagnosticsEngine.inspect(new ReLangDiagnosticsEngine.Buffer("file:///example.re", text),
+                null, Map.of());
+        assertTrue(analysis.diagnostics().isEmpty());
+        var range = com.google.gson.JsonParser.parseString("""
+                {"start":{"line":0,"character":0},"end":{"line":1,"character":0}}
+                """).getAsJsonObject();
+        var hints = analysis.hints(range, FunctionInsights.Settings.read(null));
+        assertEquals(List.of(": Map<String, Int>?", ": [Int]"), hints.stream().map(FunctionInsights.Hint::label).toList());
+        assertEquals(text.indexOf("copy") + 4, hints.getFirst().position().character());
+    }
+
+    @Test
     void completesPartialVariantsInReferencedExpressions(@TempDir Path root) throws IOException {
         var family = "type Choice = Yes | No type Yes {} type No {} type Allow = Yes ";
         var script = family + "let x = Al; x";

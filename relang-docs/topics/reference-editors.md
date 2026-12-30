@@ -5,6 +5,47 @@ The language server checks open documents as you edit. IntelliJ provides local
 highlighting through the ReLang plugin. The server features below require a
 separately configured language client there.
 
+## Reading function effects
+
+Hover over the name of a function at its declaration or a call. In this
+example `prices` returns a list of integers, is pure and does not suspend.
+`shipping` returns an integer and may suspend. The example worker fires the
+timer once, then the list contains the first price and the shipping fee.
+
+<code-block lang="text" src="../examples/editors/hints.re"/>
+
+The declaration includes all possible defaults. At a call the server
+includes only [omitted defaults](reference-functions.md#when-a-default-suspends).
+Check calls inside supplied arguments separately. A function can create
+work without waiting. Hover also identifies [snapshot reads](reference-functions.md#purity-and-snapshot-reads),
+including a conditional read such as checking a handle only on the right
+side of a Boolean `and`. If one read always runs, hover reports that
+the function reads the snapshot. An earlier return from an omitted
+default can make a later read conditional.
+
+When the compiler cannot tell whether `and` or `or` combines handles
+or tests Boolean values, hover shows `purity unproven`. It still reports
+known waits and snapshot reads.
+
+### Inlay hints
+
+Enable inlay hints in VS Code to see annotations alongside the source.
+The ReLang extension offers two independent settings, both on by default.
+
+| VS Code setting | Example |
+| --- | --- |
+| `relang.inlayHints.implicitWaits` | `may suspend` at the ordinary call to `shipping()`. It needs no extra `await`. |
+| `relang.inlayHints.collectionTypes` | `[Int]` for `prices()` and the inferred binding `charges`. |
+
+Collection hints show list and map types. When a call supplies the entire
+initializer, look for its type at the call. Turning off a hint leaves the
+program and hover information unchanged.
+
+Other LSP clients can pass the same two Boolean options under
+`relang.inlayHints` in initialization options or in the settings of
+`workspace/didChangeConfiguration`. Clients that support inlay hint refresh
+can request fresh annotations after a change to settings or an imported file.
+
 ## Changing a binding
 
 The following assignment deliberately produces `RL2026`. The initializer gives
@@ -58,7 +99,10 @@ as your workspace. Save the two files below in that directory.
 
 The caller returns 7. Use Go to Definition on `price` in the call to
 find `label` in `prices.relang`. The [import alias](reference-modules.md#imports-and-re-exports)
-only changes the name used by the caller.
+only changes the name used by the caller. Hover over `price` to see the
+result type and effects of `label`. The server uses the open version of
+the dependency, so a change to its body can change these effects without
+an edit to the caller.
 
 1. Insert a blank line above the definition in the open dependency. Navigate
    again from the caller. The target moves with the unsaved declaration.

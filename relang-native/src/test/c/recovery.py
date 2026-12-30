@@ -86,11 +86,12 @@ def lazy_backup():
     complete(invoke(path, "success", backup, source=source, **receipt(backup["work"])))
 
 
-def queued():
-    source = (QUEUED / "worker.re").read_text()
-    scenario = json.loads((QUEUED / "scenario.json").read_text())
+def replay_orders(directory, command_count, result):
+    source = (directory / "worker.re").read_text()
+    scenario = json.loads((directory / "scenario.json").read_text())
+    assert scenario["orders"]
     for i, events in enumerate(scenario["orders"]):
-        path = OUT / f"order-{i}"
+        path = OUT / f"{directory.name}-order-{i}"
         state = invoke(path, "start", source=source)
         keys = set()
         expected = scenario["initial"]
@@ -104,8 +105,9 @@ def queued():
             state = invoke(path, "success", intent, source=source, **receipt(work))
             assert state == invoke(path, "status", source=source)
             expected = event["pending"]
-        assert not state["requests"] and len(keys) == 3 and state["result"] == integer(event["result"])
-    print("Both queued orders returned 705 with three unique command keys.")
+        assert not state["requests"] and len(keys) == command_count
+        assert state["result"] == integer(events[-1]["result"]) == integer(result)
+    print(f"{directory.name} returned {result} with {command_count} unique command keys per order.")
 
 
 def committed(phase):
@@ -326,7 +328,8 @@ if __name__ == "__main__":
     unsupported = 'signal Go { n: Int } await request("echo", 7, 1, 1h); await receive<Go>();'
     invoke(OUT / "unsupported", "start", source=unsupported, expect=-3)
     assert not (OUT / "unsupported").exists()
-    queued()
+    replay_orders(QUEUED, 3, 705)
+    replay_orders(QUEUED.with_name("transitive-calls"), 2, 42)
     lazy_backup()
     race_and_reconcile()
     corrupt_pair()

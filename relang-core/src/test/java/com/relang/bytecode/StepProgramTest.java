@@ -1590,6 +1590,44 @@ class StepProgramTest {
     }
 
     @Test
+    void restoresRecursiveCallersAroundAFailedDefaultAndItsFallback() throws IOException {
+        var source = Files.readString(Path.of("../conformance/events/transitive-calls/program.re"));
+        var bytes = StepProgram.compile(source);
+        var program = StepProgram.load(bytes);
+        var start = program.step(START);
+        var state = StepState.parseFrom(start.getState().toByteArray());
+        var id = start.getCommands(0).getOperationId();
+        assertEquals(1, start.getCommandsCount());
+        assertEquals(number(4), start.getCommands(0).getArgument());
+        assertEquals(id, state.getCheckpoint().getAwaitedHandleId());
+        var missing = state.toBuilder();
+        missing.getCheckpointBuilder().removeFrames(2);
+        assertRejected(INVALID_REQUEST, program, reply(missing.build(), id, number(4)));
+
+        var fallback = StepProgram.load(bytes).step(reply(state, id, failure(start, 0)));
+        assertEquals(1, fallback.getCommandsCount());
+        var backup = fallback.getCommands(0);
+        assertNotEquals(id, backup.getOperationId());
+        assertEquals(number(14), backup.getArgument());
+        var saved = StepState.parseFrom(fallback.getState().toByteArray());
+        assertEquals(backup.getOperationId(), saved.getCheckpoint().getAwaitedHandleId());
+        // The script, left(2), right(1) and left(0) are still waiting for load().
+        var frames = saved.getCheckpoint().getFramesList();
+        assertEquals(6, frames.size());
+        assertEquals(state.getCheckpoint().getFramesList().subList(0, 4), frames.subList(0, 4));
+        assertEquals(List.of(number(2), number(1), number(0)),
+                frames.subList(1, 4).stream().map(f -> f.getLocalsOrThrow("depth")).toList());
+        var next = StepProgram.load(bytes).step(reply(saved, backup.getOperationId(), backup.getArgument()));
+        assertEquals(1, next.getCommandsCount());
+        var last = next.getCommands(0);
+        assertEquals(number(16), last.getArgument());
+        assertEquals(4, next.getState().getCheckpoint().getFramesCount());
+        var done = StepProgram.load(bytes).step(reply(next.getState(), last.getOperationId(), last.getArgument()));
+        assertEquals(0, done.getCommandsCount());
+        assertEquals(number(52), done.getState().getResult());
+    }
+
+    @Test
     void unwrapRetainsFailureAsDataAcrossAnotherSuspension() throws IOException {
         var bytes = StepProgram.compile("""
                 let outcome: Int? | Failure = await dispatch("read", 1)

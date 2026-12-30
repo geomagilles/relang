@@ -136,5 +136,8 @@ first match without waiting a third time.
 
 <code-block lang="text" src="../examples/lists/suspended-predicate.re"/>
 
+The compiler follows the call to `accepted` when [inferring suspension](reference-functions.md#which-calls-can-suspend).
+Stopping early can reduce the number of waits on a particular run.
+
 Name the outer item when nesting predicates. The inner `it` denotes the
 inner item. Use an ordinary loop if the body needs to await an operation.

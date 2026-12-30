@@ -11,6 +11,12 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 | `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued), [minutes](primitives/minutes-separated) and [conversion recovery](durability/int-to-float) |
 | `./gradlew :relang-lsp:test testVSCodeHost` | Shared [type error](diagnostics/type), [minute overflow](diagnostics/minute-overflow) and live edits |
 
+[Transitive calls](durability/transitive-calls) preserve recursive callers
+across a timeout and a timer in the fallback. Observing that timer again
+completes immediately. The [event case](events/transitive-calls) waits in an
+omitted default, unwinds part of the call stack and issues the next echo.
+The step and worker tests also fail the first echo to resume inside the default's fallback.
+
 [Optional unwrap](durability/optional-unwrap) unwraps a timer handle before
 waiting and resumes a chain of member access and unwraps. A
 [failed reply](handles/unwrap-failure) reaches its handler unchanged, while

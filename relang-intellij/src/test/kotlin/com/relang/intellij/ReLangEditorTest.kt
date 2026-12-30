@@ -102,6 +102,21 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 
+    fun testImplicitWaitUsesOrdinaryCallSyntax() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/effects.re").readText().trim()
+            .replace("😀", "ok")
+        myFixture.configureByText("effects.re", source)
+        assertScope(source.indexOf("rows"), "rows", "entity.name.function")
+        assertScope(source.lastIndexOf("rows"), "rows", "entity.name.function.call")
+        assertScope(source.lastIndexOf("read"), "read", "entity.name.function.call")
+        assertScope(source.indexOf("await"), "await", "keyword.control")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+        myFixture.configureByText("partial.re", source.take(source.lastIndexOf("rows") + 5) + "<caret>")
+        assertEquals("Missing closing delimiter ')'", myFixture.doHighlighting(HighlightSeverity.ERROR).single().description)
+        myFixture.type(")")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testOptionalUnwrapAndFallibleType() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/unwrap.re").readText().trim()
             .replace("😀", "ok")

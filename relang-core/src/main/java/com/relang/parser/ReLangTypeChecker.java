@@ -835,35 +835,43 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return checker.functionSignatures.keySet();
     }
 
-    private void registerBuiltins() {
-        registerRuntime(new FunctionSignature("timer",
+    private static final List<FunctionSignature> BUILTINS = List.of(
+        new FunctionSignature("timer",
                 List.of(new ParamSignature("d", ReLangType.DurationType.INSTANCE, null)), 1,
-                new ReLangType.AwaitableType(ReLangType.TimestampType.INSTANCE), null));
-        registerRuntime(new FunctionSignature("timer",
+                new ReLangType.AwaitableType(ReLangType.TimestampType.INSTANCE), null),
+        new FunctionSignature("timer",
                 List.of(new ParamSignature("at", ReLangType.TimestampType.INSTANCE, null)), 1,
-                new ReLangType.AwaitableType(ReLangType.TimestampType.INSTANCE), null));
-        registerRuntime(new FunctionSignature("request", List.of(
+                new ReLangType.AwaitableType(ReLangType.TimestampType.INSTANCE), null),
+        new FunctionSignature("request", List.of(
                 new ParamSignature("name", ReLangType.StringType.INSTANCE, null),
                 new ParamSignature("argument", ReLangType.UnknownType.INSTANCE, null),
                 new ParamSignature("attempts", ReLangType.IntType.INSTANCE, null),
                 new ParamSignature("timeout", ReLangType.DurationType.INSTANCE, null)), 4,
-                new ReLangType.AwaitableType(ReLangType.UnknownType.INSTANCE), null));
+                new ReLangType.AwaitableType(ReLangType.UnknownType.INSTANCE), null),
         // now() -> Timestamp
-        registerRuntime(new FunctionSignature(
+        new FunctionSignature(
                 "now",
                 List.of(),
                 0,
                 ReLangType.TimestampType.INSTANCE,
                 null
-        ));
+        ),
         // json(text: String) -> Json
-        registerRuntime(new FunctionSignature(
+        new FunctionSignature(
                 "json",
                 List.of(new ParamSignature("text", ReLangType.StringType.INSTANCE, null)),
                 1,
                 ReLangType.JsonType.INSTANCE,
                 null
         ));
+
+    private void registerBuiltins() {
+        BUILTINS.forEach(this::registerRuntime);
+    }
+
+    // An injected overload may share a builtin name without sharing its effects.
+    static boolean isBuiltin(FunctionSignature signature) {
+        return BUILTINS.stream().anyMatch(builtin -> builtin == signature);
     }
 
     private void registerRuntime(FunctionSignature signature) {

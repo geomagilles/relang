@@ -45,6 +45,7 @@ unit|wheel)
         "$root/relang-native/src/test/c/RunnerFixtures.java"
     "$JAVA_HOME/bin/java" -cp "$build/compiler:$cp" RunnerFixtures "$root/conformance/events" "$build/fixtures"
     cp "$root/conformance/events/queued/"*.* "$build/fixtures/"
+    cp "$root/conformance/events/transitive-calls/worker.re" "$build/fixtures/transitive-calls.re"
     cp "$build/fixtures/semantics" relang/semantics.txt
     "$py" -m pip wheel --no-build-isolation --no-deps -w dist .
     mkdir -p "$build/dist"
