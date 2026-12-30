@@ -19,6 +19,9 @@ chosen encoding. See the [launcher options](reference-cli.md).
 
 The pinned integer profile limits numeric input bytes, magnitude bits and snapshot bytes.
 A resource suspension retains the input. A terminal panic retains its ID, code and source span.
+For a strict record cast, `INVALID_RECORD_CAST` carries a bounded
+`recordError` string such as `$.items[0].id expected Int observed string`.
+The protobuf field is `record_error` (6). Other panics omit it.
 A managed store can retain a blocked start before it has a checkpoint.
 
 A [product](reference-language-syntax.md#products-and-unions) stores exactly two

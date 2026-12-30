@@ -150,6 +150,28 @@ class GoldenRecoveryTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void restoresRawJsonAndDecodedRecords(String format) throws Exception {
+        Files.writeString(temp.resolve("worker.re"), """
+                type Item { id: Int, price: Float }
+                type Order { items: [Item], tag: String? }
+                let input = json("{\\"items\\":[{\\"id\\":184467440737095516170e-1,\\"price\\":-1e-400}]}");
+                let bad = json("{\\"items\\":[{\\"id\\":1.00000000000000001,\\"price\\":1.0}]}");
+                let before = input as Order;
+                let rejected = (bad as? Order) == none;
+                await request("echo", 1, 1, 1h);
+                let after = input as Order;
+                rejected and (bad as? Order) == none and before == after and after.tag == none
+                    and after.items[0].id == 18446744073709551617 and 1.0 / after.items[0].price < 0.0
+                """);
+        run(EchoProcess.class, temp, format, "start", 0);
+        var store = new CheckpointStore(temp.resolve("state"), format);
+        var id = store.read().state().getAwaitedHandleId();
+        run(EchoProcess.class, temp, format, id, 0);
+        assertEquals(true, store.read().state().terminalResult());
+        assertEquals(List.of(id), Files.readAllLines(temp.resolve("effects")));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void restoresStructuralAndNumericComparisons(String format) throws Exception {
         Files.writeString(temp.resolve("worker.re"), """
                 let next = 9007199254740993;

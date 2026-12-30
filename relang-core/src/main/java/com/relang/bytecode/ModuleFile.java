@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -47,12 +48,20 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
     // Keep the type description in an existing String constant. Its type references use
     // the same encoding as saved slot types, independent of the source parser at runtime.
     static String encodeBindingType(ReLangType type, Map<String, UserTypeInfo> declarations) {
+        return encodeType(type, declarations, false);
+    }
+
+    static String encodeDecoderType(ReLangType type, Map<String, UserTypeInfo> declarations) {
+        return encodeType(type, declarations, true);
+    }
+
+    private static String encodeType(ReLangType type, Map<String, UserTypeInfo> declarations, boolean decoder) {
         var records = new TreeMap<String, UserTypeInfo>();
         collectRecords(type, declarations, records);
         var bytes = new ByteArrayOutputStream();
         try (var out = new DataOutputStream(bytes)) {
             writeType(out, type);
-            writeDeclarations(out, records);
+            writeDeclarations(out, records, decoder);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -68,13 +77,15 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
         }
     }
 
-    private static void writeDeclarations(DataOutput out, Map<String, UserTypeInfo> records) throws IOException {
+    private static void writeDeclarations(DataOutput out, Map<String, UserTypeInfo> records,
+                                          boolean decoder) throws IOException {
         out.writeInt(records.size());
         for (var record : records.values()) {
             out.writeUTF(record.name());
             out.writeUTF(record.kind().name());
             out.writeUTF(record.sealedParent() == null ? "" : record.sealedParent());
-            var fields = new TreeMap<>(record.fields());
+            // Only the decoder operand constructs records. Saved declarations stay sorted.
+            var fields = decoder ? record.fields() : new TreeMap<>(record.fields());
             out.writeInt(fields.size());
             for (var field : fields.entrySet()) {
                 out.writeUTF(field.getKey());
@@ -89,36 +100,40 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
             var name = in.readUTF();
             var kind = DeclarationKind.valueOf(in.readUTF());
             var parent = in.readUTF();
-            var fields = new HashMap<String, ReLangType>();
+            var fields = new LinkedHashMap<String, ReLangType>();
             for (int j = readCount(in); j > 0; j--) fields.put(in.readUTF(), readType(in));
-            declarations.put(name, new UserTypeInfo(name, kind, parent, Map.copyOf(fields), null));
+            declarations.put(name, new UserTypeInfo(name, kind, parent, java.util.Collections.unmodifiableMap(fields), null));
         }
         return Map.copyOf(declarations);
     }
 
     private static void collectRecords(ReLangType type, Map<String, UserTypeInfo> all,
                                        Map<String, UserTypeInfo> records) {
-        switch (type) {
-            case ReLangType.UserType nominal -> {
-                var declaration = all.get(nominal.name());
-                if (declaration == null || records.putIfAbsent(nominal.name(), declaration) != null) return;
-                declaration.fields().values().forEach(field -> collectRecords(field, all, records));
-                if (declaration.kind() == DeclarationKind.SEALED) {
-                    for (var variant : all.values()) {
-                        if (nominal.name().equals(variant.sealedParent())) {
-                            collectRecords(new ReLangType.UserType(variant.name()), all, records);
+        var pending = new ArrayList<ReLangType>();
+        pending.add(type);
+        while (!pending.isEmpty()) {
+            switch (pending.removeLast()) {
+                case ReLangType.UserType nominal -> {
+                    var declaration = all.get(nominal.name());
+                    if (declaration == null || records.putIfAbsent(nominal.name(), declaration) != null) continue;
+                    pending.addAll(declaration.fields().values());
+                    if (declaration.kind() == DeclarationKind.SEALED) {
+                        for (var variant : all.values()) {
+                            if (nominal.name().equals(variant.sealedParent())) {
+                                pending.add(new ReLangType.UserType(variant.name()));
+                            }
                         }
                     }
                 }
+                case ReLangType.UnknownType(var candidates) -> pending.addAll(candidates);
+                case ReLangType.OptionalType optional -> pending.add(optional.inner());
+                case ReLangType.AwaitableType awaitable -> pending.add(awaitable.inner());
+                case ReLangType.ListType list -> pending.add(list.element());
+                case ReLangType.MapType map -> pending.add(map.value());
+                case ReLangType.ProductType product -> pending.addAll(product.components());
+                case ReLangType.UnionType union -> pending.addAll(union.alternatives());
+                default -> {}
             }
-            case ReLangType.UnknownType(var candidates) -> candidates.forEach(t -> collectRecords(t, all, records));
-            case ReLangType.OptionalType optional -> collectRecords(optional.inner(), all, records);
-            case ReLangType.AwaitableType awaitable -> collectRecords(awaitable.inner(), all, records);
-            case ReLangType.ListType list -> collectRecords(list.element(), all, records);
-            case ReLangType.MapType map -> collectRecords(map.value(), all, records);
-            case ReLangType.ProductType product -> product.components().forEach(t -> collectRecords(t, all, records));
-            case ReLangType.UnionType union -> union.alternatives().forEach(t -> collectRecords(t, all, records));
-            default -> {}
         }
     }
 
@@ -172,7 +187,7 @@ record ModuleFile(String id, BytecodeCompiler.Program program, EntryContract ent
                     collectRecords(slot.type(), program.declarations(), savedDeclarations);
                 }
             }
-            writeDeclarations(out, savedDeclarations);
+            writeDeclarations(out, savedDeclarations, false);
             out.writeInt(requirements.literals().size());
             for (var literal : requirements.literals()) {
                 out.writeUTF(literal.file());

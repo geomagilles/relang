@@ -16,6 +16,8 @@ public final class RunnerFixtures {
         Files.writeString(out.resolve("semantics"), RuntimeIdentity.VERSION);
         var panic = StepProgram.compile("let n = 0; 1 / n;");
         Files.write(out.resolve("panic.rbc"), panic);
+        Files.write(out.resolve("record-cast.rbc"), StepProgram.compile(
+                "type Row { id: Int } ({ \"id\": false }) as Row;"));
         Files.write(out.resolve("numeric-cast.rbc"), StepProgram.compile("1.5 as Int;"));
         Files.write(out.resolve("list-bounds.rbc"), StepProgram.compile("[7][1];"));
         Files.write(out.resolve("typed-map.rbc"), StepProgram.compile("let m: Map<Int, Int?> = { 1: none }; m.put(2, 42)"));

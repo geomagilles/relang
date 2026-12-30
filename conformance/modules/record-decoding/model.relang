@@ -1,0 +1,2 @@
+type Item { id: Int }
+type Page { items: [Item] }

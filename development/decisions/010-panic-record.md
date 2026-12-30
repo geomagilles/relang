@@ -65,3 +65,42 @@ Reuse the existing string field and formats. Validate the code in the worker,
 step API and SDK. Reopen both checkpoint codecs and check the same terminal
 identity and absence of speculative commands. Qualify native consumers in 025.
 Deploy and roll back matching builds and stores together under 004.
+
+## Record decoding in 024
+
+2026-12-30 · Accepted by delegation after [024 recovery checks](../versions/024-record-decoding/verification.md).
+
+Apply [§4.7 at 3195b86](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#47-equality-and-conversions)
+and the [snapshot policy](../../specs/v0.1/contracts/05-snapshot-rfc-policy.md).
+Extend the implementation of [08](../../specs/v0.1/contracts/08-snapshot-v1.md)
+and [10](../../specs/v0.1/contracts/10-runtime-compatibility.md). Canonical
+references remain a separate maintainer change.
+
+A strict mismatch needs a useful diagnostic even when reopened after
+a crash. A code alone loses the field path. Saving the payload exposes
+data and makes the terminal reservation unbounded. Add optional string
+`record_error = 6` to PanicRecord, `recordError` in JSON. Require it
+exactly for `INVALID_RECORD_CAST`. Use the two UTF-16 units of the strict
+`as` token. Keep panic identity and the winning terminal revision stable.
+Optional mismatch returns `none` without a panic or diagnostic.
+
+Encode `$.items[0].id expected Int observed number` using only declared
+field names, zero-based indices, the expected type and an observed kind
+(object, array, string, number, boolean, null, missing or malformed).
+Bound the entire field to 512 UTF-8 bytes and reserve the maximum before
+commit. For oversized paths use `$...` and, if needed, `...` for an
+oversized type. Never copy input values or unrecognized key names.
+Reject missing, unexpected or malformed details before treating a panic
+as closed. An ambiguous repeated declared field fails conversion.
+Extra fields remain ignored. A required Json field preserves JSON null.
+
+Keep the existing framing, ABI and outer layouts. The module uses existing
+operator descriptors. The new decode operands store target fields in
+declaration order. Existing binding types and the declaration table keep
+the sorted field order specified in [012](012-ordered-products.md). Require the exact build identity before dispatch.
+Readers without the new code reject it. Reject incompatible identities,
+unsupported operators and unknown panic fields. Deploy compiler, hosts and
+library together. Roll back with their own matching store and catalog.
+Verify current-build success, mismatches, missing or foreign details, and
+recovery around terminal writes in both worker codecs. Exercise the
+installed wheel and external consumer in 025.

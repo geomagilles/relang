@@ -125,6 +125,14 @@ public final class BytecodeProgram {
                     context.panic(BytecodePlan.ENTRY.equals(entry) ? panic.forScript() : panic);
                     throw panic;
                 }
+                if (run.handles.managed()) {
+                    // In ResumableStateProto, a result is one message deep and a request
+                    // argument sits under the awaitables map entry, handle and operation.
+                    if (!(result instanceof ContinuationResult)) checkWorkerDepth(result, 1);
+                    for (var handle : run.handles.getAll().values()) {
+                        if (handle.operation().argument() != null) checkWorkerDepth(handle.operation().argument(), 4);
+                    }
+                }
                 if (result instanceof ContinuationResult) {
                     result = run.capture(result, state == null ? new ResumableState() : state);
                 }
@@ -231,12 +239,28 @@ public final class BytecodeProgram {
         return state;
     }
 
+    private static void checkWorkerDepth(Object value, int depth) {
+        try {
+            SnapshotHandles.checkDepth(value, depth);
+        } catch (StepException limit) {
+            // Route this through the worker's guest-error path so verified receipts
+            // survive and speculative commands never reach the journal.
+            throw new ReLangDiagnosticTruffleException(limit.getMessage(), null);
+        }
+    }
+
     private Object saveFrame(ContinuationResult continuation, ResumableState state) {
         var saved = (DurableRoot.Suspension) continuation.getResult();
         var site = program.points().get(saved.site()).site();
         var slots = site.saved();
         var locals = new HashMap<String, Object>();
-        for (int i = 0; i < slots.size(); i++) locals.put(slots.get(i).key(), saved.slots()[i]);
+        for (int i = 0; i < slots.size(); i++) {
+            var value = saved.slots()[i];
+            // FrameState validates the object graph recursively before encoding it.
+            if (actions != null) SnapshotHandles.checkDepth(value, 5);
+            else checkWorkerDepth(value, 3); // frame, locals map entry, value
+            locals.put(slots.get(i).key(), value);
+        }
         var frame = new FrameState(locals, List.of(FRAME_VERSION, saved.site()));
         validateSlots(site, frame);
         state.pushFrame(frame);

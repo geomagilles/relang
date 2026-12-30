@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 2026-12-30 — 024 Decode JSON into typed records
+
+- Decode nested records and lists with `as` or `as?`. An invalid optional field fails the whole conversion. Missing and null optional fields become `none`. Integer decoding requires an exact whole number.
+- A strict mismatch reports `INVALID_RECORD_CAST` with a bounded path, expected type and observed kind. The [RFC 010 amendment](decisions/010-panic-record.md#record-decoding-in-024) adds field 6 to PanicRecord.
+- [Verification](versions/024-record-decoding/verification.md) covers both codecs and crash recovery. Native checks follow in 025.
+
 ### 2026-12-30 — 022 Structural equality and numeric comparisons
 
 - Use an explicit cast to compare an Int with a Float. Ordering binds before equality.

@@ -60,6 +60,23 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(state.archived[0].reason, "OutcomeUnknown")
             self.native.runner_call.assert_called_once_with(7, {"op": "start"})
 
+    async def test_record_cast_details_in_managed_response(self):
+        record = dict(panicId="p1.cm9vdA", code="INVALID_RECORD_CAST", module="main.re", startUtf16=2, endUtf16=4)
+        closed = dict(snapshot(1), lifecycle="PANICKED", panic=record, requests=[])
+        self.native.runner_call.return_value = closed
+        async with self.runner as runner:
+            with self.assertRaises(LibraryError):
+                await runner.status()
+            record["recordError"] = "$.items expected [model.Row?] observed null"
+            self.assertEqual((await runner.status()).panic.record_error, record["recordError"])
+            record["futureField"] = "x"
+            with self.assertRaises(LibraryError):
+                await runner.status()
+            del record["futureField"]
+            record["code"] = "INVALID_NUMERIC_CAST"
+            with self.assertRaises(LibraryError):
+                await runner.status()
+
     async def test_panicked_response_must_not_authorize_work(self):
         record = dict(panicId="p1.cm9vdA", code="INTEGER_ZERO_DIVISOR", module="main.re", startUtf16=0, endUtf16=1)
         closed = dict(snapshot(1), lifecycle="PANICKED", panic=record, requests=[])
@@ -532,6 +549,17 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(list(closed.result.entries.items()), [(1, 3), (-(1 << 64), 42)])
         async with Runner(source, self.path, "v1") as runner:
             self.assertEqual(closed, await runner.status())
+
+    async def test_record_cast_panic_survives_restart(self):
+        source = 'type Row { id: Int } await timer(0ms); ({ "id": "secret" }) as Row'
+        async with Runner(source, self.path, "v1") as runner:
+            closed = await runner.wake(await runner.start())
+            self.assertEqual(closed.lifecycle, "PANICKED")
+            self.assertEqual(closed.panic.code, "INVALID_RECORD_CAST")
+            self.assertEqual(closed.panic.record_error, "$.id expected Int observed string")
+            self.assertFalse(closed.requests)
+        async with Runner(source, self.path, "v1") as runner:
+            self.assertEqual(await runner.status(), closed)
 
     async def test_numeric_cast_panic_survives_restart_at_operator(self):
         prefix = 'let label = "😀"; await timer(0ms); 1.5 '

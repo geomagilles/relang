@@ -79,7 +79,7 @@ tasks.register('compiledProgramTest', Test) {
     def variants = rootProject.file('conformance/durability/sealed-variants')
     inputs.dir(variants)
     systemProperty 'relang.sealed-variants', variants
-    ['typed-match', 'product-pattern', 'optional-navigation', 'list-access', 'map-access', 'equality'].each { name ->
+    ['typed-match', 'product-pattern', 'optional-navigation', 'list-access', 'map-access', 'equality', 'record-decoding'].each { name ->
         def fixture = rootProject.file("conformance/durability/$name")
         inputs.dir(fixture)
         systemProperty "relang.$name", fixture
@@ -199,6 +199,9 @@ tasks.register('nativeCompilerTest', Exec) {
         "$1" "${19}" -o ./equality
         actual=$(./equality)
         test "$actual" = 'Result: true/false/false/true/false/true'
+        "$1" "${20}" -o ./decode
+        actual=$(./decode)
+        test "$actual" = 'Result: 7/true/Lin/true/true'
         "$1" "$7" -o ./divide
         if ./divide 2>divide.log; then
             echo 'Unexpectedly divided by zero' >&2
@@ -241,5 +244,6 @@ tasks.register('nativeCompilerTest', Exec) {
             rootProject.file('conformance/collections/list-access/program.re'),
             rootProject.file('conformance/collections/map-access/program.re'),
             rootProject.file('conformance/collections/json-object/program.re'),
-            rootProject.file('conformance/types/equality/program.re')
+            rootProject.file('conformance/types/equality/program.re'),
+            rootProject.file('conformance/types/record-decoding/program.re')
 }

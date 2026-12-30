@@ -9,6 +9,27 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ModuleLinkerTest {
     @Test
+    void decodingUsesCanonicalImportedFieldsAndReportsTheLocalTarget() {
+        var main = """
+                import * as Data from lib
+                import Alias as Profile from lib
+                fn strict(j: Json) = j as Data.User
+                fn safe(j: Json?) = j as? Profile
+                """;
+        var lib = "type User { ids: [Int] } type Alias = User";
+        var linked = ModuleLinker.link("main", Map.of("main", main, "lib", lib), List.of());
+        assertEquals("lib.User", linked.checked().functions().get("main.strict").returnType().displayName());
+        assertEquals("lib.User?", linked.checked().functions().get("main.safe").returnType().displayName());
+        var failure = rejects(Map.of("main", main, "lib", lib.replace("[Int]", "[*Int]")));
+        var error = failure.diagnostics().getFirst();
+        assertEquals("RL2022", error.code().value());
+        var location = failure.locations().at(error.primaryRange());
+        assertEquals("main", location.module());
+        assertEquals("fn strict(j: Json) = j as ".length(), location.range().startColumn());
+        assertEquals("fn strict(j: Json) = j as Data.User".length(), location.range().endColumn());
+    }
+
+    @Test
     void namespaceFoldingNeverTurnsAReservedMemberIntoAnIdentifier() {
         var main = "import * as D from lib\nfn main(): Int = D.wait()";
         rejects(Map.of("lib", "fn wait(): Int = 42", "main", main));

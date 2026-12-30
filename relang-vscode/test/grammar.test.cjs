@@ -211,6 +211,10 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect('1_2.3_4e-5_6', '1_2.3_4e-5_6', 'constant.numeric.float');
     expect('42e0', '42e0', 'constant.numeric.float');
     expect('1..2', '..', 'keyword.operator.range');
+    const decoding = fs.readFileSync(path.join(shared, 'test/record-decoding.re'), 'utf8').trim();
+    expect(decoding, 'as?', 'keyword.operator.cast');
+    expect(decoding, 'as', 'keyword.operator.cast');
+    expect(decoding, 'Json', 'support.type');
     const casts = fs.readFileSync(path.join(shared, 'test/casts.re'), 'utf8').trim();
     expect(casts, 'as?', 'keyword.operator.cast');
     expect(casts, 'as', 'keyword.operator.cast');

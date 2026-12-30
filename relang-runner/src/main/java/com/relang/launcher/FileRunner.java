@@ -175,6 +175,7 @@ public final class FileRunner {
 
     private static int panic(Source source, PanicRecord panic) {
         var message = "Panicked " + panic.getPanicId() + " " + panic.getCode();
+        if (panic.hasRecordError()) message += " " + panic.getRecordError();
         if (panic.getModule().equals("module.re") && panic.getEndUtf16() <= source.getLength()) {
             int start = panic.getStartUtf16();
             int last = panic.getEndUtf16() - 1;

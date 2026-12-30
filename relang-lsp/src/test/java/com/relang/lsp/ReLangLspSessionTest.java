@@ -289,6 +289,7 @@ class ReLangLspSessionTest {
             checkListAccess();
             checkMapAccess();
             checkEquality();
+            checkRecordDecoding();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -313,6 +314,25 @@ class ReLangLspSessionTest {
         change(76, source);
         assertTrue(diagnostics(76).isEmpty());
         for (var entry : Map.of("score", "Float?", "total", "Int").entrySet()) {
+            int column = source.indexOf(entry.getKey());
+            var result = hover(column).getAsJsonObject();
+            assertEquals(range(0, column, entry.getKey().length()), result.get("range"));
+            assertEquals("let " + entry.getKey() + ": " + entry.getValue(),
+                    result.getAsJsonObject("contents").get("value").getAsString());
+        }
+    }
+
+    private void checkRecordDecoding() throws Exception {
+        var source = Files.readString(Path.of("../relang-textmate/test/record-decoding.re")).strip();
+        int target = source.indexOf("as? User") + 4;
+        change(97, source.substring(0, target));
+        assertTrue(diagnostics(97).getFirst().get("code").getAsString().startsWith("RL1"));
+        var invalid = source.substring(0, target + 4).replace("id: Int", "id: *Int");
+        change(98, invalid);
+        assertError(98, "RL2022", invalid.lastIndexOf("User"), 4);
+        change(99, source);
+        assertTrue(diagnostics(99).isEmpty());
+        for (var entry : Map.of("candidate", "User?", "decoded", "User").entrySet()) {
             int column = source.indexOf(entry.getKey());
             var result = hover(column).getAsJsonObject();
             assertEquals(range(0, column, entry.getKey().length()), result.get("range"));

@@ -461,6 +461,7 @@ final class WorkflowStore {
             result.addProperty("module", panic.getModule());
             result.addProperty("startUtf16", panic.getStartUtf16());
             result.addProperty("endUtf16", panic.getEndUtf16());
+            if (panic.hasRecordError()) result.addProperty("recordError", panic.getRecordError());
             return result;
         }
 

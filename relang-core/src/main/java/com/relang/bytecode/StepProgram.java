@@ -73,11 +73,11 @@ public final class StepProgram {
 
     private StepProgram(ModuleFile module) {
         this.module = module;
-        // Largest RFC 010 code and offsets, including the longest encoded module identity.
+        // Reserve the largest RFC 010 record, including the bounded cast detail and longest module identity.
         panicLocationBytes = module.sources().keySet().stream().mapToInt(path -> PanicRecord.newBuilder()
-                .setCode("INTEGER_ZERO_DIVISOR").setModule(path)
+                .setCode("INVALID_RECORD_CAST").setModule(path)
                 .setStartUtf16(Integer.MAX_VALUE).setEndUtf16(Integer.MAX_VALUE).build().getSerializedSize())
-                .max().orElseThrow();
+                .max().orElseThrow() + fieldSize(PanicRecord.RECORD_ERROR_FIELD_NUMBER, PanicRecords.MAX_RECORD_ERROR_BYTES);
     }
 
     /** Compile on the JVM once. The same bytes load in Java and Native Image. */
@@ -306,6 +306,7 @@ public final class StepProgram {
                 run.capture(result, state);
                 next.setCheckpoint(snapshot(state, handles));
             } else {
+                SnapshotHandles.checkDepth(result, 2);
                 next.setResult(external(StateValueCodec.toProto(result), PROGRAM_FAILED));
             }
         } catch (GuestPanic panic) {
@@ -913,6 +914,7 @@ public final class StepProgram {
 
         AwaitableHandle dispatch(String name, Object argument) {
             if (name.isBlank()) throw new StepException(PROGRAM_FAILED, "Missing action name");
+            SnapshotHandles.checkDepth(argument, 4);
             var ordinal = handles.nextOperation();
             var override = timeouts.get(name);
             Long timeout = override != null && override.hasTimeoutMillis() ? override.getTimeoutMillis() : null;

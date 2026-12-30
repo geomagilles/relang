@@ -83,7 +83,7 @@ public final class IntegerLimits {
         return WideInt.compact(negative ? magnitude.negate() : magnitude);
     }
 
-    private static Breach breach(String kind, long bound, SourceSection location) {
+    static Breach breach(String kind, long bound, SourceSection location) {
         var path = location == null ? null : location.getSource().getName() + ":" + location.getCharIndex();
         return new Breach(diagnostic(kind, bound, path, "suspend"));
     }

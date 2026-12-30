@@ -46,14 +46,21 @@ final class SnapshotCodec {
         obj.addProperty("module", record.getModule());
         obj.addProperty("startUtf16", record.getStartUtf16());
         obj.addProperty("endUtf16", record.getEndUtf16());
+        if (record.hasRecordError()) obj.addProperty("recordError", record.getRecordError());
         return obj;
     }
 
     private static PanicRecord panic(JsonObject obj) {
-        return PanicRecord.newBuilder().setPanicId(obj.get("panicId").getAsString())
+        var record = PanicRecord.newBuilder().setPanicId(obj.get("panicId").getAsString())
                 .setCode(obj.get("code").getAsString()).setModule(obj.get("module").getAsString())
                 .setStartUtf16(Integer.parseInt(obj.get("startUtf16").getAsString()))
-                .setEndUtf16(Integer.parseInt(obj.get("endUtf16").getAsString())).build();
+                .setEndUtf16(Integer.parseInt(obj.get("endUtf16").getAsString()));
+        if (obj.has("recordError")) {
+            var detail = obj.getAsJsonPrimitive("recordError");
+            if (!detail.isString()) throw new IllegalArgumentException("Expected a record cast diagnostic");
+            record.setRecordError(detail.getAsString());
+        }
+        return record.build();
     }
 
     static JsonObject profile(IntegerProfile profile) {

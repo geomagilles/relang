@@ -32,6 +32,8 @@ Use `worker.load()` to inspect the last committed checkpoint. Opening reconciles
 writes without entering guest code. Call `worker.run(loaded)` to replay an admitted event before scheduling
 more work. After interruption before the first checkpoint, repeat the original start with the same build.
 A terminal panic permanently closes the execution. Inspect its ID, code and source span.
+For `INVALID_RECORD_CAST`, `recordError` also reports the failing field path,
+expected type and observed JSON kind. Reopening retains that diagnostic.
 A resource suspension retains the input until an explicit profile change or cancellation.
 A parked input requires explicit correction or cancellation. Verified provider evidence can still commit
 while the input is parked, without advancing guest code. A changed build, binding or unrelated

@@ -93,6 +93,10 @@ Inspect `response.position` before using the returned state.
   stop dispatching. For example, `1.5 as Int` returns a terminal
   `INVALID_NUMERIC_CAST` panic. With `1.5 as? Int`, execution completes
   successfully and `response.result` is Python `None`.
+- For `INVALID_RECORD_CAST`, read `panic.record_error` on either client.
+  A value like `$.items[0].id expected Int observed string` describes
+  a mismatch without including the input. Other panic codes leave it
+  as Python `None`. A failed `as?` conversion returns absence.
 - `resource_limit`, `invalid_policy`, `event_refused` and `invalid_reply` each
   expose a field of the same name and return no new state. Preserve any prior
   checkpoint. Follow the diagnostic disposition or refusal reason. The SDK

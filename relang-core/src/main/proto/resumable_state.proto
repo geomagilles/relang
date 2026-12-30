@@ -143,6 +143,7 @@ message PanicRecord {
   string module = 3;
   optional uint32 start_utf16 = 4;
   optional uint32 end_utf16 = 5;
+  optional string record_error = 6;
 }
 
 message OperationProto {

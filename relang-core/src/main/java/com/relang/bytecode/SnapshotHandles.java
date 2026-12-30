@@ -17,7 +17,7 @@ final class SnapshotHandles {
     private final ArrayList<AwaitableHandle> results = new ArrayList<>();
 
     void includeFrame(FrameState frame) {
-        for (var value : frame.getLocals().values()) visit(value);
+        for (var value : frame.getLocals().values()) visit(value, 5, this);
     }
 
     void include(AwaitableHandle handle) {
@@ -28,18 +28,35 @@ final class SnapshotHandles {
         if (handle.getResult() != null) results.addLast(handle);
     }
 
-    // These are the composite values supported by StateValueCodec in saved execution state.
-    private void visit(Object value) {
+    // Mirror StepProgram.checkValueDepth before recursive frame validation and encoding.
+    // Only persisted roots need this budget. A deeply nested local may still be read in memory.
+    static void checkDepth(Object value, int depth) {
+        visit(value, depth, null);
+    }
+
+    private static void visit(Object value, int depth, SnapshotHandles graph) {
+        // Even an empty composite needs a wrapper below its LocalValue. A detailed
+        // failure reaches this check through its record at the same depth.
+        if (depth > 100 || depth == 100 && (value instanceof ReLangList || value instanceof ReLangMap
+                || value instanceof ReLangProduct || value instanceof ReLangRecord)) {
+            throw new StepException(StepException.Kind.TOO_LARGE, "Value exceeds protobuf nesting limit");
+        }
         switch (value) {
-            case AwaitableHandle handle -> include(handle);
-            case ReLangList list -> list.elements().forEach(this::visit);
-            case ReLangMap map -> map.entries().values().forEach(this::visit);
-            case ReLangFailure failure -> visit(failure.detail());
+            case AwaitableHandle handle -> {
+                if (graph != null) graph.include(handle);
+            }
+            case ReLangList list -> {
+                for (var item : list.elements()) visit(item, depth + 2, graph);
+            }
+            case ReLangMap map -> {
+                for (var item : map.entries().values()) visit(item, depth + 3, graph);
+            }
+            case ReLangFailure failure -> visit(failure.detail(), depth, graph);
             case ReLangProduct product -> {
-                for (var component : product.getComponents()) visit(component);
+                for (var component : product.getComponents()) visit(component, depth + 2, graph);
             }
             case ReLangRecord record -> {
-                for (var field : record.getFields().values()) visit(field);
+                for (var field : record.getFields().values()) visit(field, depth + 3, graph);
             }
             case null, default -> { } // Scalar values contain no handle references.
         }
@@ -47,7 +64,7 @@ final class SnapshotHandles {
 
     AwaitableTable finish() {
         // Register each ID before following its result. Aliases and cycles terminate here.
-        while (!results.isEmpty()) visit(results.removeLast().getResult());
+        while (!results.isEmpty()) visit(results.removeLast().getResult(), 5, this);
         return reachable;
     }
 }

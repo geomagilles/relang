@@ -96,6 +96,10 @@ required by [ABI 3](../relang-native/README.md#shared-library). The [binary prot
 returns a complete transition with exit code 0, including on suspension.
 Worker state options apply only to ordinary builds.
 
+[JSON record casts](../conformance/types/record-decoding/program.re) carry
+the target declaration in the compiled operation. The [restart example](../conformance/durability/record-decoding/program.re)
+decodes exact JSON numbers after a wait. Use the matching runtime build.
+
 ## Running Compiled Programs
 
 The compiler resolves imports and re-exports from `--root`, which defaults to the

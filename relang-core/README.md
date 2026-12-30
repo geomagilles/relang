@@ -94,6 +94,12 @@ Run `"$bin"` without a file for the REPL. See the [CLI reference](../relang-docs
 
 ### Type aliases
 
+[Record decoding](../conformance/types/record-decoding/program.re) supports
+strict and optional casts from Json. Decoding uses the checked declaration
+and preserves exact integer tokens across [restart](../conformance/durability/record-decoding/program.re).
+A strict mismatch reports `INVALID_RECORD_CAST` at the operator. See
+[decoding JSON records](../relang-docs/topics/reference-language-syntax.md#decoding-json-records).
+
 [Structural equality](../conformance/types/equality/program.re) compares
 normalized data types, including map entries regardless of insertion order.
 The [restart case](../conformance/durability/equality/program.re) keeps raw

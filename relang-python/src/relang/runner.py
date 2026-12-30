@@ -122,8 +122,13 @@ def _response(data: dict, profile: IntegerProfile) -> tuple[Status, Optional[Req
     panic = None
     if data["lifecycle"] == "PANICKED":
         record = data["panic"]
+        fields = {"panicId", "code", "module", "startUtf16", "endUtf16"}
+        if record["code"] == "INVALID_RECORD_CAST":
+            fields.add("recordError")
+        if set(record) != fields:
+            raise ValueError("Invalid panic fields")
         panic = Panic(record["panicId"], record["code"], record["module"],
-                      record["startUtf16"], record["endUtf16"])._check(execution)
+                      record["startUtf16"], record["endUtf16"], record.get("recordError"))._check(execution)
         if (any(key in data for key in ("work", "result", "nextWakeAt", "recovery")) or data["blockers"]
                 or any(not item.get("attemptId") for item in data["requests"])):
             raise ValueError("Invalid work or recovery on panic")

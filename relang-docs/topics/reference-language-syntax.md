@@ -465,6 +465,70 @@ read() as Int
 // After resume: 42
 ```
 
+## Decoding JSON records
+
+Use `as` to decode a JSON object into a declared record. The decoder
+matches fields by name, ignores extra fields and visits nested records
+and lists. A missing or null optional field becomes `none`. Every required
+field must be present, even if its constructor has a default.
+
+```relang
+type User { id: Int, name: String? }
+let user = ({ "id": 7, "extra": 0 }) as User;
+let name = user.name ?? "guest";
+let id = user.id;
+"$id/$name"
+// Result: 7/guest
+```
+
+With `as?`, an absent source or a mismatched field makes the entire
+conversion return `none`. This includes a supplied but invalid optional
+field. The implementation treats repeated occurrences of a declared
+field as a mismatch. A required `Json` field retains JSON null.
+
+```relang
+type Line { count: Int? }
+type Order { lines: [Line] }
+let data = json("{\"lines\":[{\"count\":1.00000000000000001}]}");
+(data as? Order) == none
+// Result: true
+```
+
+A strict mismatch panics at `as`. For example, the same fractional
+count produces `INVALID_RECORD_CAST`. The diagnostic identifies
+`$.lines[0].count`, the expected type and the observed JSON kind.
+It omits the input value. List indices start at zero.
+
+```relang
+type Line { count: Int }
+({ "count": false }) as Line
+// Error: RL3001
+```
+
+Use `String`, `Bool`, `Int`, `Float`, `Json`, nested records, lists
+and optional fields. Integer fields require an exact whole number.
+Both `1e3` and `1000.0` qualify. Float fields round once to the nearest
+binary64 value, with ties to even. Overflow yields signed infinity.
+Exact zero becomes positive zero. A nonzero value that rounds to zero
+keeps its sign. Numeric resource limits still apply with `as?`.
+
+```relang
+type Reading { count: Int, level: Float }
+let data = json("{\"count\":1e3,\"level\":1e400}");
+let reading = data as Reading;
+reading.count == 1000 and reading.level > 1e300
+// Result: true
+```
+
+The checker rejects nondecodable targets, including a handle nested
+inside a list, before evaluating the source.
+
+```relang
+type Jobs { pending: [*Int] }
+json("{}") as? Jobs
+// Error: RL2022
+```
+
 ## Products and unions
 
 A product holds both components in order. Write `Int & Int` in a type and

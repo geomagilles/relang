@@ -1,0 +1,7 @@
+import Page as Batch from model
+fn main(): Int {
+    let source = { "items": [{ "id": 42 }] };
+    await timer(0ms);
+    let result = source as Batch;
+    return result.items[0].id
+}

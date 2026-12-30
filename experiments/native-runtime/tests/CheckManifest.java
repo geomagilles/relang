@@ -49,6 +49,10 @@ final class CheckManifest {
         return directory.resolve("executions").resolve(WorkflowStore.digest(id.getBytes(UTF_8)) + ".run");
     }
 
+    static JsonObject readManifest(Path directory, String id) throws IOException {
+        return new CheckManifest(directory).manifest(id);
+    }
+
     private JsonObject manifest(String id) throws IOException {
         try (var in = new DataInputStream(Files.newInputStream(pointer(id)))) {
             check(in.readUTF().equals("ReLang-runner/7"), id);
