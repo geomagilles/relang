@@ -175,7 +175,7 @@ task.isFailed()     // Bool — completed with failure
 ### 6.3 Action Result (after resolution)
 
 ```relang statements
-task.data()         // T? — success value if succeeded
+task.value()         // T? — success value if succeeded
 task.failure()      // Failure? — failure if failed
 task.resolvedAt()   // Timestamp? — when resolved
 ```

@@ -720,7 +720,7 @@ by the caller. An invalid strict operation still panics locally.
 
 **Example.** A review that legitimately lacks enough approvals can return
 `none`. A caller with an independent guarantee can use
-`(await reviews.earliest(2) { it.data()?.approved ?? false } catch return)!`.
+`(await reviews.earliest(2) { it.value()?.approved ?? false } catch return)!`.
 A violation of that guarantee panics in the caller. The selection itself
 retains its ordinary contract.
 
@@ -976,7 +976,7 @@ of each handle, regardless of its state (4.9).
 let all = tasks.earliest()
 let first = tasks.earliest(1)
 let successes = tasks.earliest(4)
-let unanimous = reviews.earliest { it.data()?.approved ?? false }
+let unanimous = reviews.earliest { it.value()?.approved ?? false }
 ```
 
 Resolve as soon as the count is met. Without a predicate, return `none`
@@ -1192,7 +1192,7 @@ Compensation also uses logical identity, including across overlapping graphs and
 
 ```relang
 let reviews = [alice, alice, bob]
-let both = reviews.earliest(2) { it.data()?.approved ?? false }
+let both = reviews.earliest(2) { it.value()?.approved ?? false }
 let temporal = await reviews.earliest() catch return  // Two successes or none
 let positional = await reviews                       // Three outcomes
 reviews.earliest(3)                                  // Panic at construction
@@ -1273,7 +1273,7 @@ for evaluation. A cancellation request alone leaves a handle pending.
 ```relang statements
 let reviews = [alice, bob, carol]
 let quorum = reviews.earliest(2) {
-    (it.data()?.approved ?? false) and (compliance.data()?.approved ?? false)
+    (it.value()?.approved ?? false) and (compliance.value()?.approved ?? false)
 }
 let approved = wait quorum catch return
 ```
@@ -1328,7 +1328,7 @@ fn qualifies(review: Review): Bool {
 }
 
 let quorum = reviews.earliest(2) {
-    it.data() != none and qualifies(it.data()!)
+    it.value() != none and qualifies(it.value()!)
 }
 ```
 
@@ -1477,7 +1477,7 @@ the branch without collecting the review data.
 
 ```relang program
 fn approvals(reviews: [*Review]): Awaitable<[!Review]?, [*Review]?> {
-    return reviews.earliest(2) { it.data()?.approved ?? false }
+    return reviews.earliest(2) { it.value()?.approved ?? false }
 }
 
 fn decide(reviews: [*Review]): !String {
@@ -3252,7 +3252,7 @@ value on the next pass. It never waits for a new event. For example, with
 `reviews: [*Bool]`, the caller can wait for two positive answers.
 
 ```relang statements
-let quorum = reviews.earliest(2) { it.data() ?? false }
+let quorum = reviews.earliest(2) { it.value() ?? false }
 let deadline = timer(30s)
 let winner = wait (quorum or deadline) catch return
 ```
@@ -3509,7 +3509,7 @@ None of these reads submits work, processes another event or suspends.
 | `isResolved()` | `Bool` | A terminal decision exists |
 | `isSucceeded()`, `isFailed()` | `Bool` | Which decision was recorded, both false while pending |
 | `resolvedAt()` | `Timestamp?` | Committed decision time, absent while pending |
-| `data()` | `T?` | Available success value, `none` during collection or on absence |
+| `value()` | `T?` | Available success value, `none` during collection or on absence |
 | `failure()` | `Failure?` | Recorded failure, absent otherwise |
 
 ```relang statements
@@ -3521,7 +3521,7 @@ record(task.id, ready, task.isResolved())
 **Why.** The field spelling distinguishes stable metadata from a fresh
 observation. A successful selection can still be collecting its payload
 (4.13). Use `wait` to identify selected handles and `await` for outcomes.
-`data() == none` alone cannot distinguish pending work from successful
+`value() == none` alone cannot distinguish pending work from successful
 absence. Coordination operations such as `cancel()` keep their call syntax.
 
 **Durability.** If `ready` was false at suspension, recovery preserves
@@ -4093,7 +4093,7 @@ and inferred collection types. Preserve readable source without an editor.
 | `tasks.earliest(k)` above the distinct count | Show the requested count and distinct handle count. A predicate cannot repair an invalid count. |
 | `wait h` after widening `h` to `*T` | Point to the annotation that hid `S`. Suggest `await h` if only the outcome is needed. Show the precise inferred type or a compatible `Awaitable<T, S>` signature. |
 | Either deferred callback captures a `var` | Identify the binding and suggest copying its value into a `let` before registration (9.3). |
-| `reviews.earliest(2) { await it catch false }` | Identify the forbidden wait. For `[*Bool]`, suggest `it.data() ?? false` to test the current snapshot (4.9, 9.3). |
+| `reviews.earliest(2) { await it catch false }` | Identify the forbidden wait. For `[*Bool]`, suggest `it.value() ?? false` to test the current snapshot (4.9, 9.3). |
 | `await task!` with `task: *User` | Identify the invalid unwrap. Show where the `!` binds and explain failure propagation separately. |
 | `catch return` inside a function returning only `User` | Point to `return`. Explain that the function would return a failure. Suggest a local fallback or changing the signature to `!User`. |
 | `result catch return default` | Point to `default`. Use `catch default` to continue with that value or `catch { f -> return default }` to exit with it. |

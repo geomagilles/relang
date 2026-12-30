@@ -381,7 +381,7 @@ Every handle, primitive or composite, exposes an immutable `id: String` and `cre
 
 Parameters, annotations, aliases, reassignment, control-flow merges and collection extraction preserve identity and metadata access. Keep the original handles when individual branches matter. The runtime retains graph edges for coordination, dispatch limits, recovery, cancellation and compensation.
 
-Use status and data reads for nonblocking observation (§6.7). A repeated `wait` on a decided handle reuses its recorded identities or failure. No public method enumerates all operands.
+Use status and value reads for nonblocking observation (§6.7). A repeated `wait` on a decided handle reuses its recorded identities or failure. No public method enumerates all operands.
 
 ### 6.4 Composition
 
@@ -449,10 +449,10 @@ A runtime deadline on a spawned call competes with a child report and effective 
 | `isResolved()` | `Bool`, true once a decision exists |
 | `isSucceeded()`, `isFailed()` | `Bool`, both false while pending, then exactly one true |
 | `resolvedAt()` | `Timestamp?`, absent while pending |
-| `data()` | `T?`, the available success value or `none` |
+| `value()` | `T?`, the available success value or `none` |
 | `failure()` | `Failure?`, present only on failure |
 
-For a selection or a composition containing one, `isResolved()` and `resolvedAt()` describe the decision. `data()` returns `none` until all data is available, and also for successful absence. A decided selection's `wait` result distinguishes `none` from selected handles still being collected. A read neither submits queued commands nor processes another event. Preserve any live observation and the resulting continuation at commit. A fresh read after resumption can see a later state.
+For a selection or a composition containing one, `isResolved()` and `resolvedAt()` describe the decision. `value()` returns `none` until the complete success value is available, and also for successful absence. A decided selection's `wait` result distinguishes `none` from selected handles still being collected. A read neither submits queued commands nor processes another event. Preserve any live observation and the resulting continuation at commit. A fresh read after resumption can see a later state.
 
 ### 6.8 Selecting from a list
 
@@ -464,7 +464,7 @@ For a selection or a composition containing one, `isResolved()` and `resolvedAt(
 ```
 
 ```relang statements
-let quorum = reviews.earliest(2) { it.data()?.approved ?? false }
+let quorum = reviews.earliest(2) { it.value()?.approved ?? false }
 let deadline = timer(24h)
 let race = quorum or deadline
 let winner = wait race catch return

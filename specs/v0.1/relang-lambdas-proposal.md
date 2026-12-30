@@ -192,7 +192,7 @@ Copy a mutable threshold into a `let` before constructing the selection.
 
 ```relang statements
 let cutoff = threshold
-let approvals = reviews.earliest(2) { it.data() != none and it.data()!.score >= cutoff }
+let approvals = reviews.earliest(2) { it.value() != none and it.value()!.score >= cutoff }
 ```
 
 A [compensation handler](relang-spec-v0.1-canonique.md#69-explicit-compensation)
@@ -284,10 +284,10 @@ users.groupBy { it.department }
 `earliest` builds a handle with an optional predicate. Construction saves immutable captures. The first predicate pass runs when a wait depends on the selection or another suspension submits the queued work. The enclosing helper may already have returned.
 
 ```relang statements
-let approvals = reviews.earliest(2) { it.data()?.approved ?? false }
+let approvals = reviews.earliest(2) { it.value()?.approved ?? false }
 ```
 
-The predicate receives pending, successful, failed and canceled handles. It must be pure, deterministic and non-suspending. Both `wait` and `await` are forbidden. Capture only immutable values. A captured handle retains its identity and exposes the current event snapshot. False can become true on a later pass. Accepted candidates keep their positions permanently. A shortfall is final once every input has resolved. Calling `concurrency(n)` changes dispatch policy and is forbidden in a predicate. Use `reviews.concurrency(3).earliest(2) { it.data()?.approved ?? false }` to configure external review requests before selection. The compiler checks named functions the predicate calls. See the [canonical rules](relang-spec-v0.1-canonique.md#68-selecting-from-a-list).
+The predicate receives pending, successful, failed and canceled handles. It must be pure, deterministic and non-suspending. Both `wait` and `await` are forbidden. Capture only immutable values. A captured handle retains its identity and exposes the current event snapshot. False can become true on a later pass. Accepted candidates keep their positions permanently. A shortfall is final once every input has resolved. Calling `concurrency(n)` changes dispatch policy and is forbidden in a predicate. Use `reviews.concurrency(3).earliest(2) { it.value()?.approved ?? false }` to configure external review requests before selection. The compiler checks named functions the predicate calls. See the [canonical rules](relang-spec-v0.1-canonique.md#68-selecting-from-a-list).
 
 ### 7.7 Iteration
 

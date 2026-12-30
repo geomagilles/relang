@@ -21,7 +21,7 @@ t.isResolved()  -> Bool
 t.isSucceeded() -> Bool
 t.isFailed()    -> Bool
 t.resolvedAt()  -> Timestamp?
-t.data()        -> T?
+t.value()        -> T?
 t.failure()     -> Failure?
 ```
 
@@ -29,7 +29,7 @@ Any `*T`, including a composite, also exposes immutable `t.id: String` and `t.cr
 
 - An action [waiting for a dispatch slot](relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) is pending. Its `createdAt` stays fixed when it gets a slot.
 - `resolvedAt()` returns `none` while pending. Two handles can share a timestamp, so it does not define completion order.
-- `data()` returns the success value when available and `none` otherwise. Even on success, the payload may be absent or still being collected.
+- `value()` returns the success value when available and `none` otherwise. Even on success, the payload may be absent or still being collected.
 - `failure()` returns the recorded failure only in the failed state and `none` otherwise.
 
 For `t: Awaitable<T, S>`, `wait t` can suspend until a decision exists. It returns the [direct selection](design-decisions.md#adr-412--select-direct-operands-of-nested-compositions) or the recorded failure. A successful selection can return `none` for an unmet threshold or a list of accepted handles. Some members can still be pending. `isResolved()` describes the decision, while `await t` waits for the payload too. This distinction also applies to a race or join containing the selection.
