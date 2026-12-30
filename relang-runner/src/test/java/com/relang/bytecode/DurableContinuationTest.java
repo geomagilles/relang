@@ -20,6 +20,22 @@ class DurableContinuationTest {
     @TempDir Path dir;
 
     @Test
+    void restoresRawJsonBeforeDecodingRecords() throws Exception {
+        check("""
+                type Box { id: Int?, amount: Float }
+                fn receiveJson(): Json {
+                    let raw = json("{\\"id\\":184467440737095516170e-1,\\"amount\\":1e400}");
+                    await request("quote", effect(1), 1, 1h);
+                    raw
+                }
+                let invalid = json("{\\"id\\":1.00000000000000001,\\"amount\\":0.0}");
+                let restored = receiveJson() as Box;
+                if (invalid as? Box) == none and (restored.id ?? 0) == 18446744073709551617
+                    and restored.amount == (1.0 / 0.0) { effect(42) } else { 0 }
+                """, List.of(1L), List.of(2), 42, List.of(1, 42));
+    }
+
+    @Test
     void restoresEqualityOperandsInOrder() throws Exception {
         check("""
                 fn left(): Map<Int,Int> {

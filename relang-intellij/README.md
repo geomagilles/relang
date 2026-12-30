@@ -26,6 +26,8 @@ in an arm, the typed binding and the arm arrow. This local scope test uses
 `ok` in place of the emoji for the offset limitation described below.
 The [optional access fixture](../relang-textmate/test/optionals.re) uses
 the same substitution and checks distinct scopes for `?`, `?.`, `as?` and `??`.
+The [record decoding fixture](../relang-textmate/test/record-decoding.re)
+checks the `Json` type and the cast operators in `raw as? User` and `raw as User`.
 The [comparison fixture](../relang-textmate/test/equality.re) checks all six
 comparison operators and both explicit conversions beside a comparison.
 The [list fixture](../relang-textmate/test/list-access.re) checks `?[` as

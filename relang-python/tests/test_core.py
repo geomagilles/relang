@@ -301,6 +301,28 @@ class ModuleTest(unittest.TestCase):
         self.assertEqual(request.control.lifecycle, "Running")
         self.assertEqual(list(request.control.canceled_operation_ids), ["a", "b"])
 
+    def test_record_cast_panic_requires_a_bounded_description(self):
+        message = step.StepResponse()
+        panic = message.terminal_panic
+        panic.CopyFrom(PanicRecord(panic_id="p1.am9i", module="main.re", code="INVALID_RECORD_CAST",
+                                   start_utf16=4, end_utf16=6))
+
+        def read():
+            return core._response(core._frame(message), core.IntegerProfile(), "job").panic
+
+        with self.assertRaises(core.LibraryError):
+            read()
+        for bad in ("", "raw payload", "$.x expected [Int observed array", "$.x expected Int observed 3",
+                    "$[01] expected String observed missing", "$." + "a" * 512 + " expected Int observed string"):
+            panic.record_error = bad
+            with self.assertRaises(core.LibraryError):
+                read()
+        panic.record_error = "$.rows[0].id expected Int observed number"
+        self.assertEqual(read().record_error, panic.record_error)
+        panic.code = "INVALID_NUMERIC_CAST"
+        with self.assertRaises(core.LibraryError):
+            read()
+
     def test_numeric_cast_panic_is_a_guest_outcome(self):
         panic = PanicRecord(panic_id="p1.am9i", module="main.re", code="INVALID_NUMERIC_CAST",
                             start_utf16=4, end_utf16=6)
@@ -441,6 +463,14 @@ class NativeModuleTest(unittest.TestCase):
     def setUp(self):
         self.directory = Path(os.environ["RELANG_FIXTURES"])
         self.artifact = (self.directory / "queued.rbc").read_bytes()
+
+    def test_direct_record_cast_error(self):
+        with core.Module((self.directory / "record-cast.rbc").read_bytes()) as module:
+            closed = module.start("record")
+            self.assertTrue(closed.done)
+            self.assertFalse(closed.commands)
+            self.assertEqual(closed.panic.code, "INVALID_RECORD_CAST")
+            self.assertEqual(closed.panic.record_error, "$.id expected Int observed boolean")
 
     def test_direct_invalid_numeric_cast_is_terminal(self):
         with core.Module((self.directory / "numeric-cast.rbc").read_bytes()) as module:

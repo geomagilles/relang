@@ -116,7 +116,8 @@ def _panic(record, execution_id) -> Panic:
     if not record.HasField("start_utf16") or not record.HasField("end_utf16"):
         raise ValueError("Missing panic location")
     return Panic(record.panic_id, record.code, record.module,
-                 record.start_utf16, record.end_utf16)._check(execution_id)
+                 record.start_utf16, record.end_utf16,
+                 record.record_error if record.HasField("record_error") else None)._check(execution_id)
 
 
 def _response(wire: bytes, profile: IntegerProfile, execution_id: str, validating=False) -> Response:

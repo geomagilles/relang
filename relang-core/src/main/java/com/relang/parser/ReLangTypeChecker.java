@@ -1712,11 +1712,45 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
         var sourceType = safe ? operand.unwrapOptional() : operand;
         if (sourceType.isNumeric() && castType.isNumeric()) return result;
+        if (operand.unwrapOptional() instanceof ReLangType.JsonType && castType instanceof ReLangType.UserType record) {
+            var problem = decodingProblem(record);
+            if (problem == null && sourceType instanceof ReLangType.JsonType) return result;
+            if (!nonCompleting.contains(ctx.expr())) {
+                addError(target, TypeDiagnostics.invalidDecode(operand, ctx.op.getText(), record, problem));
+            }
+            return ReLangType.UnknownType.INSTANCE;
+        }
         if (!nonCompleting.contains(ctx.expr())) {
             addError(castType.isNumeric() ? ctx.expr() : target,
                     TypeDiagnostics.unsupportedCast(operand, ctx.op.getText(), castType));
         }
         return ReLangType.UnknownType.INSTANCE;
+    }
+
+    /** Check every reachable field once, even when lists or optionals lead back to a record. */
+    private String decodingProblem(ReLangType.UserType target) {
+        var pending = new ArrayList<ReLangType.UserType>();
+        var seen = new HashSet<String>();
+        pending.add(target);
+        while (!pending.isEmpty()) {
+            var record = pending.removeLast();
+            if (!seen.add(record.name())) continue;
+            var declaration = userTypes.get(record.name());
+            if (declaration == null || declaration.kind() != DeclarationKind.RECORD) {
+                return record.name() + " must be a concrete record.";
+            }
+            for (var field : declaration.fields().entrySet()) {
+                var type = field.getValue().unwrapOptional();
+                while (type instanceof ReLangType.ListType list) type = list.element().unwrapOptional();
+                if (type instanceof ReLangType.UserType nested) pending.add(nested);
+                else if (!type.isNumeric() && !(type instanceof ReLangType.StringType)
+                        && !(type instanceof ReLangType.BoolType) && !(type instanceof ReLangType.JsonType)) {
+                    return "Cannot decode " + record.name() + "." + field.getKey() + " of type "
+                            + field.getValue().displayName() + " from Json.";
+                }
+            }
+        }
+        return null;
     }
 
     @Override

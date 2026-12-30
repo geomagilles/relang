@@ -410,7 +410,12 @@ final class BytecodeLowering {
                 var source = operand.unwrapOptional();
                 var target = type.unwrapOptional();
                 boolean safe = c.op.getText().equals("as?");
-                if (source instanceof ReLangType.FloatType && target instanceof IntType) {
+                if (source instanceof ReLangType.JsonType && target instanceof ReLangType.UserType) {
+                    var kind = safe ? BinaryKind.SAFE_DECODE_RECORD : BinaryKind.DECODE_RECORD;
+                    var descriptor = ModuleFile.encodeDecoderType(target, declarationsByType);
+                    body.add(new Binary(result, new BinaryOperator(kind, operatorLocation(c.op)),
+                            input, constant(descriptor, STRING_TYPE)));
+                } else if (source instanceof ReLangType.FloatType && target instanceof IntType) {
                     body.add(new Unary(result, safe ? SAFE_TO_INT : TO_INT, input, operatorLocation(c.op)));
                 } else if (source instanceof IntType && target instanceof ReLangType.FloatType) {
                     body.add(new Unary(result, safe ? SAFE_TO_FLOAT : TO_FLOAT, input, operatorLocation(c.op)));

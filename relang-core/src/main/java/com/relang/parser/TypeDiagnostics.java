@@ -21,11 +21,19 @@ final class TypeDiagnostics {
             help = "Use `as?` to convert an optional operand.";
         } else if (ReLangTypeChecker.hasUnknownValue(operand)) {
             help = "Give the operand a checked type before converting it.";
+        } else if (operand.unwrapOptional() instanceof ReLangType.JsonType) {
+            help = "Decode Json into a concrete record with supported field types.";
         } else {
             help = "Use the same type or convert between Int and Float.";
         }
         return new Spec(DiagnosticCodes.TYPE_INVALID_CAST,
                 "Unsupported conversion: " + operand.displayName() + " " + operator + " " + target.displayName(), help);
+    }
+
+    static Spec invalidDecode(ReLangType operand, String operator, ReLangType target, String problem) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_CAST,
+                "Unsupported conversion: " + operand.displayName() + " " + operator + " " + target.displayName(),
+                problem == null ? "Use `as?` to decode an optional Json operand." : problem);
     }
 
     static Spec literalOutOfRange(String type) {

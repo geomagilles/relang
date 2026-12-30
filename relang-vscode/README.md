@@ -65,6 +65,20 @@ because the cast rounds `next` to the same binary64 value as `cursor`.
 The second returns `true`. Replace either comparison with `next > cursor`
 to see `RL2006`. Quick Fix leaves the conversion choice to you.
 
+Decode a JSON object into a record in a `.re` script.
+
+```relang
+type User { id: Int, name: String? }
+let raw: Json = { "id": 7 }
+let candidate = raw as? User
+let decoded = raw as User
+(candidate & decoded)
+```
+
+Hover over `candidate` to see `User?` and `decoded` to see `User`. Both values
+have `name = none`. Change `id: Int` to `id: *Int` to see `RL2022` on each
+cast target. JSON cannot supply a handle.
+
 Try optional navigation and a safe numeric cast in a `.re` script.
 
 ```relang

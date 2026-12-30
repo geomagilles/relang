@@ -24,6 +24,8 @@ An implementation decision does not change the target language.
 
 - [RFC 010 — Terminal panic and retained host diagnostics](010-panic-record.md) (accepted 2026-12-29 for 013 after [crash recovery verification](../versions/013-integer-panic/verification.md)). The [023 amendment](010-panic-record.md#numeric-casts-in-023) adding `INVALID_NUMERIC_CAST` was accepted after [recovery checks](../versions/023-numeric-casts/verification.md). The [020 amendment](010-panic-record.md#list-bounds-in-020) adding `LIST_BOUNDS` was accepted after [JVM recovery checks](../versions/020-list-access/verification.md).
 
+The [024 amendment](010-panic-record.md#record-decoding-in-024) adds a bounded diagnostic for failed record casts, accepted after [024 JVM recovery checks](../versions/024-record-decoding/verification.md).
+
 - [RFC 011 — Immutable map snapshots](011-immutable-map-snapshots.md) (revised allocations accepted by delegation after 021 JVM recovery checks)
 - [RFC 012 — Ordered product snapshots](012-ordered-products.md) (accepted 2026-12-29 after 015 recovery verification)
 

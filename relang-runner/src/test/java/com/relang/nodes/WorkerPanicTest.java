@@ -2,7 +2,9 @@ package com.relang.nodes;
 
 import com.relang.execution.ExecutionProtocol.*;
 import com.relang.proto.ResumableStateProtos.PanicRecord;
+import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -11,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.*;
@@ -225,6 +228,105 @@ class WorkerPanicTest {
 
     private void checkInterruptedReceipt(String format, String source, String operator,
                                          String code, List<String> phases) throws Exception {
+        checkInterruptedReceipt(format, source, operator, code, phases, 0L, null);
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void interruptedRecordCastPreservesOnlySchemaDetailInPanic(String format) throws Exception {
+        var source = """
+                type Item { id: Int }
+                type Bundle { items: [Item] }
+                request("later", 3, 1, 1h);
+                timer(1h);
+                let payload: Json = await request("echo", 0, 1, 1h);
+                request("speculative", 7, 1, 1h);
+                payload as Bundle;
+                """;
+        var reply = new ReLangJson("{\"items\":[{\"id\":1.00000000000000001,\"secret\":\"private\"}]}");
+        checkInterruptedReceipt(format, source, "as", "INVALID_RECORD_CAST",
+                List.of("before-checkpoint", "after-checkpoint"), reply, "$.items[0].id expected Int observed number");
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void limitsRecursiveRecordsOnlyWhenPersisted(String format) throws Exception {
+        var prefix = """
+                type Node { child: Node? }
+                let raw: Json = await request("raw", 1, 1, 1h);
+                let node = raw as Node;
+                """;
+        var reply = new ReLangJson("{\"child\":".repeat(20_000) + "{}" + "}".repeat(20_000));
+        var local = worker(new CheckpointStore(temp.resolve("local"), format), prefix + "node.child != none;");
+        var target = local.run(null).state().getAwaitedHandleId();
+        assertEquals(true, local.dispatch(target, req -> reply).state().terminalResult());
+
+        for (var body : List.of("node;", "await timer(1h); node.child != none;", "request(\"send\", node, 1, 1h); 42;")) {
+            var path = Files.createTempDirectory(temp, "case").resolve("state");
+            var store = new CheckpointStore(path, format);
+            var host = worker(store, prefix + body);
+            var id = host.run(null).state().getAwaitedHandleId();
+            var error = assertThrows(PolyglotException.class, () -> host.dispatch(id, req -> reply), body);
+            assertTrue(error.isGuestException(), body);
+            assertTrue(error.getMessage().contains("protobuf nesting limit"), body);
+
+            var reopened = worker(new CheckpointStore(path, format), prefix + body);
+            assertEquals(reply, reopened.load().state().getAwaitableTable().get(id).getResult());
+            assertEquals(1, store.commands().size());
+            assertEquals("CANCELED", reopened.cancel().state().header().getLifecycle());
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void reservesAnEmptyCollectionWrapperAtTheWorkerDepthLimit(String format) throws Exception {
+        var source = """
+                type Node { child: Node?, items: [Int]? }
+                let raw: Json = await request("raw", 1, 1, 1h);
+                raw as Node;
+                """;
+        // Terminal result starts at depth 1. Each of the 33 fields adds three
+        // messages, leaving room for a scalar at depth 100 but no list wrapper.
+        var prefix = "{\"child\":".repeat(32);
+        var suffix = "}".repeat(32);
+        var valid = worker(new CheckpointStore(temp.resolve("none"), format), source);
+        var target = valid.run(null).state().getAwaitedHandleId();
+        valid.dispatch(target, req -> new ReLangJson(prefix + "{}" + suffix));
+        assertEquals("COMPLETED", valid.load().state().header().getLifecycle());
+
+        var store = new CheckpointStore(temp.resolve("empty"), format);
+        var host = worker(store, source);
+        var id = host.run(null).state().getAwaitedHandleId();
+        var reply = new ReLangJson(prefix + "{\"items\":[]}" + suffix);
+        var error = assertThrows(PolyglotException.class, () -> host.dispatch(id, req -> reply));
+        assertTrue(error.isGuestException());
+        assertTrue(error.getMessage().contains("protobuf nesting limit"));
+        assertEquals(reply, host.load().state().getAwaitableTable().get(id).getResult());
+        assertEquals("CANCELED", host.cancel().state().header().getLifecycle());
+    }
+
+    @Test
+    void recordCastRequiresABoundedDiagnosticAndStrictOperator() {
+        var source = "fn read(x: Json) = x as Item;";
+        var record = PanicRecord.newBuilder().setModule("module.re").setCode("INVALID_RECORD_CAST")
+                .setPanicId(PanicRecords.id("root")).setStartUtf16(source.indexOf("as"))
+                .setEndUtf16(source.indexOf("as") + 2).build();
+        assertThrows(IllegalArgumentException.class, () -> PanicRecords.validate(record, "root"));
+        var valid = record.toBuilder().setRecordError("$.rows expected [[a.Item?]]? observed missing").build();
+        PanicRecords.validate(valid, "root", Map.of("module.re", source));
+        assertThrows(IllegalArgumentException.class, () -> PanicRecords.validate(valid, "root",
+                Map.of("module.re", source.replace("as ", "as? "))));
+        assertThrows(IllegalArgumentException.class, () -> PanicRecords.validate(
+                valid.toBuilder().setCode("INVALID_NUMERIC_CAST").build(), "root"));
+        for (var detail : List.of("", "$.a[01] expected Int observed null", "$[\"private\"] expected Int observed missing",
+                "$.id expected [Int observed array", "$.id expected Int observed 123", "$.id expected Int observed string\n",
+                "$." + "a".repeat(513) + " expected Int observed missing")) {
+            assertThrows(IllegalArgumentException.class, () -> PanicRecords.validate(
+                    record.toBuilder().setRecordError(detail).build(), "root"));
+        }
+        assertEquals("$... expected Int observed array", PanicRecords.recordError("$." + "a".repeat(513), "Int", "array"));
+        assertEquals("$... expected ... observed array", PanicRecords.recordError("$", "A".repeat(513), "array"));
+    }
+
+    private void checkInterruptedReceipt(String format, String source, String operator, String code,
+                                         List<String> phases, Object reply, String detail) throws Exception {
         for (var phase : phases) {
             var dir = Files.createDirectory(temp.resolve(phase));
             Files.writeString(dir.resolve("program.re"), source);
@@ -245,7 +347,7 @@ class WorkerPanicTest {
             var snapshot = format.equals("json") ? ResumableState.fromJson(Files.readString(path))
                     : ResumableState.fromProtoBytes(Files.readAllBytes(path));
             assertTrue(snapshot.getAwaitableTable().get(target).operation().attempts().isEmpty());
-            var receipt = new Confirmed(target, op.attempts().getFirst().id(), StateValueCodec.toProto(0L), "provider");
+            var receipt = new Confirmed(target, op.attempts().getFirst().id(), StateValueCodec.toProto(reply), "provider");
             var envelope = new Envelope(id, "receipt", 2000, receipt);
             store.admit(polled.revision(), new CheckpointStore.Ticket("external/provider", 1900, envelope,
                     polled.state().header().getCodeVersion(), false));
@@ -259,7 +361,14 @@ class WorkerPanicTest {
             assertTrue(store.acknowledged(terminal.revision(), target));
             assertEquals(record.getPanicId(), store.manifest().getAsJsonObject("panic").get("panicId").getAsString());
             assertEquals(ids, List.copyOf(terminal.state().getAwaitableTable().getAll().keySet()));
-            assertEquals(0L, terminal.state().getAwaitableTable().get(target).getResult());
+            assertEquals(reply, terminal.state().getAwaitableTable().get(target).getResult());
+            var panicJson = store.manifest().getAsJsonObject("panic");
+            assertEquals(detail != null, record.hasRecordError());
+            assertEquals(detail != null, panicJson.has("recordError"));
+            if (detail != null) {
+                assertEquals(detail, record.getRecordError());
+                assertEquals(detail, panicJson.get("recordError").getAsString());
+            }
             assertEquals(List.of(new RequestCancellation(ids.get(0)), new Release(ids.get(1))),
                     store.commands().stream().skip(3).map(Issued::command).toList());
             assertThrows(IllegalStateException.class, () -> restarted.dispatch(ids.get(0), req -> fail("sent")));

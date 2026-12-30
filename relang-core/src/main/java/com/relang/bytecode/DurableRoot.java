@@ -21,6 +21,7 @@ import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.ExactTime;
 import com.relang.nodes.GuestPanic;
 import com.relang.nodes.IntegerLimits;
+import com.relang.nodes.JsonRecordDecoder;
 import com.relang.nodes.ReLangDuration;
 import com.relang.nodes.WideInt;
 import com.relang.nodes.ReLangFailure;
@@ -340,6 +341,10 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             if (safe && (left == ReLangNone.SINGLETON || right == ReLangNone.SINGLETON)) {
                 return ReLangNone.SINGLETON;
             }
+            if (op == BinaryKind.DECODE_RECORD || op == BinaryKind.SAFE_DECODE_RECORD) {
+                if (left instanceof ReLangNone && op == BinaryKind.SAFE_DECODE_RECORD) return ReLangNone.SINGLETON;
+                return decodeRecord(operator, (ReLangJson) left, (String) right);
+            }
             if (op == BinaryKind.IS_TYPE || op == BinaryKind.CHECK_BINDING) {
                 return checkBinding(operator, left, (String) right);
             }
@@ -456,6 +461,13 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             if (!(value instanceof Long index)) return -1;
             long offset = index < 0 ? size + index : index;
             return offset < 0 || offset > size ? -1 : (int) offset;
+        }
+
+        @TruffleBoundary
+        private static Object decodeRecord(BytecodePlan.BinaryOperator op, ReLangJson input, String description) {
+            var target = ModuleFile.decodeBindingType(description);
+            return JsonRecordDecoder.decode(input, target.type(), target.declarations(),
+                    op.kind() == BinaryKind.SAFE_DECODE_RECORD, op.location());
         }
 
         @TruffleBoundary

@@ -316,6 +316,22 @@ exports.run = async () => {
         const text = await executionHover(equality.indexOf(name));
         assert.ok(text.some(value => value.includes('let ' + name + ': Bool')), JSON.stringify(text));
     }
+    const decoding = syntaxFixture('record-decoding.re');
+    const userTarget = decoding.indexOf('as? User') + 4;
+    await replace(decoding.slice(0, userTarget));
+    await expectDiagnostics(/^RL1/);
+    const invalidUser = decoding.slice(0, userTarget + 4).replace('id: Int', 'id: *Int');
+    await replace(invalidUser);
+    await expectDiagnostics(/^RL2022$/, new vscode.Range(0, invalidUser.lastIndexOf('User'), 0, invalidUser.length));
+    await checkScopes('record-decoding.re', {
+        'keyword.operator.cast': ['as?', 'as'],
+        'support.type': ['Int', 'String', 'Json'],
+        'keyword.operator.optional': ['?'],
+    });
+    for (const [name, type] of [['candidate', 'User?'], ['decoded', 'User']]) {
+        const text = await executionHover(decoding.indexOf(name));
+        assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
+    }
     const maps = syntaxFixture('map-access.re');
     const mapKey = maps.indexOf('?[') + 2;
     await replace(maps.slice(0, mapKey) + '42]');

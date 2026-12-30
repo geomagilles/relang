@@ -61,6 +61,10 @@ Connecting an external LSP client there requires separate setup.
   Converting `next` to `Float` rounds it down to the value of `cursor`.
   Converting `cursor` to `Int` preserves the difference. The server leaves
   that choice to the author.
+- In the [record decoding example](../relang-textmate/test/record-decoding.re),
+  hover over `candidate` and `decoded` to see `User?` and `User`. If a field
+  contains a handle, `RL2022` highlights the target of either cast, even
+  when the field is optional.
 - For [numeric casts](../relang-textmate/test/casts.re), hover over the
   declared name in `let n = 1.5 as? Int` to see `let n: Int?`. The checker
   rejects unsupported pairs with `RL2022`. Whether a supported cast yields

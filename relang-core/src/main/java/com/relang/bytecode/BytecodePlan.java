@@ -54,7 +54,7 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
         CURSOR_NEXT("cursorNext"), ELEMENT("element"), MATCHES("matches"), AND("and"), OR("or"), PRODUCT("&"),
         PUT("put"), APPEND("append"), INDEX("index"), SAFE_INDEX(INDEX), SLICE("slice"), SAFE_SLICE(SLICE),
         SLICE_INCLUSIVE("sliceInclusive"), SAFE_SLICE_INCLUSIVE(SLICE_INCLUSIVE),
-        IS_TYPE("is"), CHECK_BINDING("checkBinding");
+        IS_TYPE("is"), CHECK_BINDING("checkBinding"), DECODE_RECORD("decode"), SAFE_DECODE_RECORD("decode?");
 
         final String symbol;
         final BinaryKind strict;

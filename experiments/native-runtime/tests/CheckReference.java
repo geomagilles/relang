@@ -180,6 +180,17 @@ public record CheckReference(Path store, String library) {
         check(after.getState().getPanic().getStartUtf16() == script.indexOf('/'), after);
         check(after.getState().getResolutionCount() == 1 && after.getCommandsCount() == 0, after);
         check(cli("zero-reply", "status").equals(after), "Committed panic lost across restart");
+
+        var cast = "type Row { id: Int } await dispatch(\"echo\", 1); ({ \"id\": false }) as Row";
+        pending(start("record-error", cast), List.of(1L));
+        var failed = next("record-error");
+        var detail = "$.id expected Int observed boolean";
+        var outcome = failed.getState().getPanic();
+        check(outcome.getCode().equals("INVALID_RECORD_CAST") && outcome.getRecordError().equals(detail), outcome);
+        check(outcome.getStartUtf16() == cast.indexOf("as Row") && failed.getCommandsCount() == 0, failed);
+        check(cli("record-error", "status").equals(failed), "Record mismatch changed after restart");
+        var saved = CheckManifest.readManifest(store, "record-error").getAsJsonObject("panic");
+        check(saved.get("recordError").getAsString().equals(detail), saved);
     }
 
     private void boundaries() throws Throwable {
@@ -403,6 +414,8 @@ public record CheckReference(Path store, String library) {
         new CheckIdentity(host.store().resolve("identity"), host.library()).verify(args[1]);
         host.fixture("types/optional-navigation", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/optional-navigation", LocalValue.ValueCase.STRING_VALUE);
+        host.fixture("types/record-decoding", LocalValue.ValueCase.STRING_VALUE);
+        host.fixture("durability/record-decoding", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("types/equality", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("durability/equality", LocalValue.ValueCase.STRING_VALUE);
         host.fixture("collections/list-access", LocalValue.ValueCase.STRING_VALUE);

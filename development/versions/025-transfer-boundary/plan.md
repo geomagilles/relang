@@ -43,3 +43,7 @@
   numeric conversions and mixed-operand diagnostics on the JVM and native CLI. Run types/equality
   and durability/equality through CheckReference, the standalone compiler
   example and the compiled restart case.
+
+- [ ] For 024, compare typed JSON decoding and recovery on the native CLI,
+  compiled programs, CheckReference and the installed SDK. Reopen a panic
+  after a suspended strict cast. Check its path, expected type and observed kind.

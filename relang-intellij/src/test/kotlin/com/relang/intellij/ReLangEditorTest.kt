@@ -205,6 +205,16 @@ class ReLangEditorTest : BasePlatformTestCase() {
         }
     }
 
+    fun testRecordDecodingScopes() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/record-decoding.re").readText().trim()
+            .replace("😀", "ok")
+        myFixture.configureByText("record-decoding.re", source)
+        assertScope(source.indexOf("Json"), "Json", "support.type")
+        assertScope(source.indexOf("as? User"), "as?", "keyword.operator.cast")
+        assertScope(source.indexOf("as User"), "as", "keyword.operator.cast")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testNumericCastScopes() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/casts.re").readText().trim()
         myFixture.configureByText("casts.re", source)
