@@ -22,7 +22,9 @@ targets that ID. A unique planned name also works.
 Do not release or run baseline as a side effect of delivery.
 
 For an explicit range such as `$deliver 005 to 012`, run single-increment deliveries
-in roadmap order. Continue to the next requested ID only after the preceding delivery
+in roadmap order. Keep the requested endpoint across retries. Run standard checks
+and review for each PR. Defer all native execution to the [last PR](#verify-the-final-candidate).
+Continue to the next requested ID only after the preceding delivery
 has cleared review and verification and its merge into the target is confirmed.
 While waiting, prepare acceptance cases and scope questions for the remaining IDs
 without implementing them or changing their status.
@@ -168,12 +170,21 @@ run `$verify full` once on the integrated candidate before merge or ready-for-me
 handoff. Follow the [verification reuse rules](../verify/SKILL.md)
 for later changes.
 
-Use `$native` on request or to qualify native behavior. Reserve the full native
-suite for the merge candidate. Start only after
-review of the current head is clear, other required checks have passed and the PR is otherwise
-ready to merge. Before then, use a focused native probe only when needed to
-reproduce or verify a specific defect. Never chain the native suite to fast checks
-or launch it speculatively during review. If qualification exposes a defect, add a
+**Explicit range.** Treat native validation as a range-wide requirement. On each
+intermediate PR, record deferred cases and the final ID in `verification.md` and
+the PR. This deferral allows progression after standard verification and merge.
+Never report deferred cases as passed. On resumption, recover cases from earlier
+IDs. Run `$native` once for the combined range after the last PR clears review
+and all other required checks, before handoff. Include every deferred case and
+record results against that head. Skip even focused native probes until then.
+An interrupted range keeps native validation pending.
+
+**Single increment.** Use `$native` on request or to qualify native behavior.
+Reserve the full suite for the reviewed, otherwise merge-ready candidate.
+Earlier focused probes are allowed only to reproduce or verify a specific defect.
+
+Never chain the native suite to fast checks or launch it speculatively during
+review. If qualification exposes a defect, add a
 regression, fix it, push and repeat the review loop. Recheck the affected gates
 on the reviewed head using the verification reuse rules. An explicit request for
 an earlier native run takes precedence. Release checks remain mandatory.

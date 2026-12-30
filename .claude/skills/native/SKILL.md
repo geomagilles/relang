@@ -6,7 +6,9 @@ description: Implement or validate ReLang native embedding, the GraalVM interpre
 # Verify native execution paths
 
 During delivery, follow the [merge candidate rules](../deliver/SKILL.md#verify-the-final-candidate).
-Run the full suite when review is clear and all other required checks pass. An explicit on-demand request can
+For an explicit range, defer all native execution, including focused probes,
+until the final PR clears review and all other required checks. Run the full
+suite once on that combined candidate. An explicit on-demand request can
 select a different time or a narrower scope.
 
 Match the toolchain in
