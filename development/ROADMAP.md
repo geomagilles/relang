@@ -2,7 +2,7 @@
 
 **Next** [068 — Update mutable locals with compound assignment](versions/068-compound-assignment/README.md).
 [067](versions/067-positional-names/verification.md) passed.
-Verified through [025](versions/025-transfer-boundary/verification.md), including [022](versions/022-equality/verification.md). [061](versions/061-execution-protocol/verification.md), [062](versions/062-transition-engine/verification.md), [063](versions/063-runner-module/verification.md), [066](versions/066-remove-checkpoint-and-helpers/verification.md), [064](versions/064-native-runner/verification.md) and [065](versions/065-python-sdk/verification.md) also passed.
+Verified through [026](versions/026-runtime-failures/verification.md), including [022](versions/022-equality/verification.md). [061](versions/061-execution-protocol/verification.md), [062](versions/062-transition-engine/verification.md), [063](versions/063-runner-module/verification.md), [066](versions/066-remove-checkpoint-and-helpers/verification.md), [064](versions/064-native-runner/verification.md) and [065](versions/065-python-sdk/verification.md) also passed.
 Use the [current language](LANGUAGE.md) for what runs today and the
 [target register](COMPLIANCE.md#target-coverage) for the gaps behind this sequence.
 
