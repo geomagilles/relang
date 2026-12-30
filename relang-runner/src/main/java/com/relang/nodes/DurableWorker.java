@@ -41,14 +41,21 @@ public final class DurableWorker {
 
     private final CheckpointStore store;
     private final Source source;
+    private final ManagedPayloads payloads;
     private final String bindings;
     private final LongSupplier clock;
     private final Consumer<Boundary> hook;
 
     public DurableWorker(CheckpointStore store, Source source, String bindings,
                          LongSupplier clock, Consumer<Boundary> hook) {
+        this(store, new ManagedPayloads(source), bindings, clock, hook);
+    }
+
+    DurableWorker(CheckpointStore store, ManagedPayloads payloads, String bindings,
+                  LongSupplier clock, Consumer<Boundary> hook) {
         this.store = store;
-        this.source = source;
+        this.source = payloads.source();
+        this.payloads = payloads;
         this.bindings = bindings;
         this.clock = clock;
         this.hook = hook;
@@ -196,6 +203,7 @@ public final class DurableWorker {
     private Loaded verify(Loaded loaded) {
         var state = loaded.state();
         state.verify(source.getCharacters().toString(), bindings);
+        payloads.validate(state);
         if (!loaded.revision().checksum().equals(state.toProto().getChecksum())) {
             throw new SnapshotException(state.header(), "Uncommitted state mutation");
         }
@@ -256,7 +264,7 @@ public final class DurableWorker {
             throw new IOException("Pending execution input requires --state-out to resume.");
         }
         if (state.closed() || state.hostBlocked() || state.getAwaitableTable().blocked()) return state;
-        var decision = ManagedTransition.evaluate(source, bindings, state.toProto(), nextInput(loaded), builder);
+        var decision = ManagedTransition.evaluate(payloads, bindings, state.toProto(), nextInput(loaded), builder);
         if (decision.error() != null) throw decision.error();
         if (decision.result() instanceof Applied<ResumableStateProto> applied) {
             return ResumableState.fromProto(applied.state());
@@ -351,7 +359,7 @@ public final class DurableWorker {
             // A policy change can make the original reply valid again. Only deterministic rejection
             // authorizes substitution. Leave both files intact until the replacement commits.
             try {
-                var retry = ManagedTransition.evaluate(source, bindings, current.state().toProto(),
+                var retry = ManagedTransition.evaluate(payloads, bindings, current.state().toProto(),
                         pending.input(), contextBuilder());
                 if (!(retry.result() instanceof Rejected<?>)) {
                     throw new IllegalStateException("Original event no longer rejected");
@@ -374,7 +382,7 @@ public final class DurableWorker {
         var input = ticket.input();
         var event = input.event();
         if (event instanceof SignalAccepted signal) IntegerLimits.checkValue(signal.value(), store.profile(), "signal", "reject");
-        var evaluation = ManagedTransition.prepare(source, bindings, before, input, builder);
+        var evaluation = ManagedTransition.prepare(payloads, bindings, before, input, builder);
         boolean admit = !control && original == null;
         if (admit) {
             try {
@@ -388,7 +396,7 @@ public final class DurableWorker {
                 }
                 // The verified verdict is a host write. Rebind the existing input at commit without
                 // letting this evidence run guest code ahead of it.
-                evaluation = ManagedTransition.prepare(source, bindings, before, input, builder, true);
+                evaluation = ManagedTransition.prepare(payloads, bindings, before, input, builder, true);
                 admit = false;
             }
         }
@@ -461,7 +469,7 @@ public final class DurableWorker {
             // an oversized join without losing a winner that governs future work.
             if (control && loaded != null && event instanceof Confirmed
                     && (loaded.state().header().hasPanic() || loaded.state().header().getLifecycle().equals("CANCELED"))) {
-                var deferred = ManagedTransition.prepare(source, bindings, before, input, builder, true).get();
+                var deferred = ManagedTransition.prepare(payloads, bindings, before, input, builder, true).get();
                 if (deferred.result() instanceof Applied<ResumableStateProto> applied) {
                     var terminal = ResumableState.fromProto(applied.state());
                     var retained = ExecutionProtocol.commands(input, deferred.result());
@@ -496,7 +504,7 @@ public final class DurableWorker {
         var event = input.event();
         if (!(event instanceof Confirmed || event instanceof Invalidated || event instanceof Withdrawn)) return false;
         var before = loaded.state().toProto();
-        var deferred = ManagedTransition.prepare(source, bindings, before, input, builder, true).get();
+        var deferred = ManagedTransition.prepare(payloads, bindings, before, input, builder, true).get();
         if (!(deferred.result() instanceof Applied<ResumableStateProto> applied)) return false;
         var result = ManagedProtocol.guestError(before, input, applied.state(), failure.getMessage());
         if (!(result instanceof EvidenceCommitted<ResumableStateProto> evidence)) return false;

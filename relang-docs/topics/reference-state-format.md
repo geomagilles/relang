@@ -78,6 +78,19 @@ can suspend a start with no wait ID. A pending wait can coexist with a blocker.
 Cancellation fixes the owner's outcome and prevents further sends. A late reply
 can still update the operation history.
 
+## Local references and external values
+
+A checkpoint keeps references to the local operation table. If both parts
+of a pair refer to one timer, resolving it through either reference updates
+what the other observes after restart.
+
+Only data can cross a host boundary. An entry with a parameter of type
+`[*Int]` is invalid even if the caller sends an empty list. A sealed type
+with a handle in one alternative is also invalid as a payload, whichever
+alternative the caller selects. For a field of type `[Float]`, send
+`[42.0]`. The integer tag in `[42]` fails validation. Keep handles inside
+the execution and send the data obtained after waiting.
+
 ## Step protocol
 
 A suspended branch may require a more specific value than a local declaration.
@@ -85,7 +98,9 @@ For example, after `if n != none`, the present branch requires an integer for
 `n: Int?`. Replacing the saved integer with `none` makes that continuation
 invalid. The program checks this before resuming the branch.
 
-The compiled module tag is `ReLang-step/9`. The reference runner uses
+The compiled module tag is `ReLang-step/10`. The compiled module carries
+the result type and linked declarations for checking data after restart.
+The reference runner uses
 `ReLang-runner/7` and `snapshotFormat` 6. Each product in a step value
 also has two components. Use ABI 3 and RLS3 framing for map-capable clients.
 A map stores its key type and ordered entries, including explicit absence.

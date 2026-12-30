@@ -244,6 +244,25 @@ class RunnerSessionTest {
     }
 
     @Test
+    void rejectsInactiveNontransferableAlternativesBeforeAdmittingAReply() {
+        var config = bytes(options("""
+                sealed type Choice = Good | Bad
+                type Good : Choice { n: Int }
+                type Bad : Choice { job: *Int }
+                type Envelope { choice: Choice }
+                """ + REQUEST));
+        var session = RunnerSession.open(config);
+        var polled = call(session, poll(call(session, op("start", null)), 0));
+        var success = reply("success", polled);
+        var good = new ReLangRecord("Good", java.util.Map.of("n", 7L));
+        var envelope = new ReLangRecord("Envelope", java.util.Map.of("choice", good));
+        success.addProperty("value", RunnerJson.encode(envelope));
+        fault(-2, () -> call(session, success));
+        success.addProperty("value", RunnerJson.encode(42L));
+        assertEquals(success.get("value"), call(RunnerSession.open(config), success).get("result"));
+    }
+
+    @Test
     void rejectsInvalidNestedMapRepliesBeforeCommitAndRestoresTypedKeys() {
         var config = bytes(options("type Item { n: Int }\n" + REQUEST));
         var session = RunnerSession.open(config);

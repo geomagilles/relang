@@ -290,6 +290,7 @@ class ReLangLspSessionTest {
             checkMapAccess();
             checkEquality();
             checkRecordDecoding();
+            checkTransfer();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -320,6 +321,21 @@ class ReLangLspSessionTest {
             assertEquals("let " + entry.getKey() + ": " + entry.getValue(),
                     result.getAsJsonObject("contents").get("value").getAsString());
         }
+    }
+
+    private void checkTransfer() throws Exception {
+        var source = Files.readString(Path.of("../relang-textmate/test/transfer.re")).strip();
+        int payload = source.lastIndexOf("payload");
+        change(100, source.substring(0, payload));
+        assertTrue(diagnostics(100).getFirst().get("code").getAsString().startsWith("RL1"));
+        change(101, source.replace("label, payload", "label, timer(1m)"));
+        assertError(101, "RL2030", payload, "timer(1m)".length());
+        change(102, "signal Update { ids: [*Int] }");
+        assertError(102, "RL2030", "signal Update { ids: ".length(), "[*Int]".length());
+        change(103, source);
+        assertTrue(diagnostics(103).isEmpty());
+        var result = hover(source.indexOf("payload")).getAsJsonObject();
+        assertEquals("let payload: Update", result.getAsJsonObject("contents").get("value").getAsString());
     }
 
     private void checkRecordDecoding() throws Exception {

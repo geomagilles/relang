@@ -61,6 +61,10 @@ Connecting an external LSP client there requires separate setup.
   Converting `next` to `Float` rounds it down to the value of `cursor`.
   Converting `cursor` to `Int` preserves the difference. The server leaves
   that choice to the author.
+- In the [transfer example](../relang-textmate/test/transfer.re),
+  replace the second argument to `request` with `timer(1m)`. The server
+  reports `RL2030` on that expression. Restoring `payload` clears the error.
+  Hover over its declaration to see `let payload: Update`.
 - In the [record decoding example](../relang-textmate/test/record-decoding.re),
   hover over `candidate` and `decoded` to see `User?` and `User`. If a field
   contains a handle, `RL2022` highlights the target of either cast, even

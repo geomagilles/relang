@@ -891,6 +891,15 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (linker != null) linker.bindSealedParents(this::nominalName);
         tree.typeDecl().forEach(this::collectTypeDeclaration);
         checkSealedFamilies(tree);
+        for (var record : records.values()) {
+            if (!record.kind.getText().equals("signal") || invalid.contains(record)) continue;
+            for (var field : record.fieldDecl()) {
+                var type = types.get(field);
+                if (type != null && TransferRules.containsHandle(type, userTypes)) {
+                    addError(field.typeRef(), TypeDiagnostics.notTransferable(type));
+                }
+            }
+        }
         return Map.copyOf(userTypes);
     }
 
@@ -2857,6 +2866,12 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             var expression = argument.expression();
             var actual = types.get(expression);
             argumentIndices.put(argument.source(), argument.index());
+            if (signature.declarationRange() == null && argument.index() == 1
+                    && (signature.name().equals("request") || signature.name().equals("dispatch"))
+                    && !invalid.contains(expression) && !nonCompleting.contains(expression)
+                    && TransferRules.containsHandle(actual, userTypes)) {
+                addError(expression, TypeDiagnostics.notTransferable(actual));
+            }
             if (!fitsCheckedSlot(expression, actual, parameter.type())) {
                 var label = argument.source() instanceof ReLangParser.CallArgNamedContext named
                         ? "'" + named.ID().getText() + "'" : Integer.toString(argument.index() + 1);

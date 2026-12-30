@@ -115,7 +115,8 @@ class ModuleSourceTest {
                 assertTrue(error.message().contains("Field 'h'"));
             }
         }
-        check("type A { h: Int } signal B { h: *Int }");
+        check("type A { h: *Int } signal B { h: Int }");
+        rejects("RL2030", "type A { h: Int } signal B { h: *Int }");
     }
 
     @Test

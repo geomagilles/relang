@@ -5,14 +5,13 @@ import com.relang.bytecode.BytecodePlan.Slot;
 import com.relang.diagnostics.DiagnosticCodes;
 import com.relang.parser.ReLangType;
 import com.relang.parser.ReLangTypeCheckException;
-import com.relang.parser.ReLangTypeChecker.DeclarationKind;
+import com.relang.parser.TransferRules;
 import com.relang.parser.ReLangTypeChecker.UserTypeInfo;
 import com.relang.parser.TypeError;
 
-import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /** Reject programs that the step protocol could start but never finish. */
 final class StepValidator {
@@ -22,14 +21,16 @@ final class StepValidator {
         declarations = plan.declarations();
     }
 
-    static void validate(BytecodePlan plan) {
+    static ReLangType validate(BytecodePlan plan) {
+        ReLangType scriptResult = null;
         var validator = new StepValidator(plan);
         for (var function : plan.functions()) {
             // Loop bodies are nested inside Repeat operations.
             var ops = BytecodePlan.operations(function.body()).toList();
             ops.forEach(validator::operation);
-            if (function.name().equals(BytecodePlan.ENTRY)) validator.result(ops);
+            if (function.name().equals(BytecodePlan.ENTRY)) scriptResult = validator.result(ops);
         }
+        return java.util.Objects.requireNonNull(scriptResult);
     }
 
     // The protocol has no timer, signal or composite-resolution events.
@@ -39,7 +40,7 @@ final class StepValidator {
             case BytecodePlan.Invoke call -> switch (call.function().name()) {
                 case "timer", "request" -> true;
                 case "dispatch" -> {
-                    if (holdsAwaitable(call.arguments().get(1).type(), new HashSet<>())) {
+                    if (!TransferRules.transferablePayload(call.arguments().get(1).type(), declarations)) {
                         throw error(call.site().location(), "An action argument cannot contain an awaitable.",
                                 "Await it before dispatching the action.");
                     }
@@ -58,47 +59,28 @@ final class StepValidator {
     }
 
     /** The value of the last statement is the program result, and so is any top-level return. */
-    private void result(List<BytecodePlan.Op> ops) {
-        var results = new HashSet<Slot>();
-        for (var op : ops) {
-            if (op instanceof BytecodePlan.Return(Slot value)) results.add(value);
-        }
+    private ReLangType result(List<BytecodePlan.Op> ops) {
+        // Lowering ends the script with a synthetic return of the final statement's temporary.
+        var last = (BytecodePlan.Return) ops.getLast();
+        var alternatives = new ArrayList<ReLangType>();
         SourceSection statement = null;
         for (var op : ops) {
-            var value = switch (op) {
-                case BytecodePlan.Return(Slot returned) -> returned;
-                // Each branch copies its last value into an unnamed result slot.
-                case BytecodePlan.Copy(Slot target, Slot source) when target.name() == null && results.contains(target) -> source;
+            if (op instanceof BytecodePlan.Statement next) statement = next.section();
+            ReLangType type = switch (op) {
+                case BytecodePlan.Return(Slot value) when op != last -> value.type();
+                case BytecodePlan.Copy(Slot target, Slot source) when target.equals(last.value()) -> source.type();
+                case BytecodePlan.Constant constant when constant.target().equals(last.value()) -> new ReLangType.UnitType();
+                case BytecodePlan.Propagate ignored -> new ReLangType.FailureType();
                 default -> null;
             };
-            if (op instanceof BytecodePlan.Statement next) statement = next.section();
-            if (value != null && holdsAwaitable(value.type(), new HashSet<>())) {
+            if (type == null) continue;
+            if (!TransferRules.transferablePayload(type, declarations)) {
                 throw error(statement, "The program result cannot contain an awaitable.",
                         "Await it, or end the program with another value such as `unit`.");
             }
+            alternatives.add(type);
         }
-    }
-
-    private boolean holdsAwaitable(ReLangType type, Set<String> visited) {
-        return switch (type) {
-            case ReLangType.AwaitableType ignored -> true;
-            case ReLangType.OptionalType optional -> holdsAwaitable(optional.inner(), visited);
-            case ReLangType.ListType list -> holdsAwaitable(list.element(), visited);
-            case ReLangType.MapType map -> holdsAwaitable(map.value(), visited);
-            case ReLangType.ProductType product -> product.components().stream().anyMatch(t -> holdsAwaitable(t, visited));
-            case ReLangType.UnionType union -> union.alternatives().stream().anyMatch(t -> holdsAwaitable(t, visited));
-            case ReLangType.UserType user -> {
-                var info = declarations.get(user.name());
-                if (info == null || !visited.add(user.name())) yield false;
-                // The selected variant can change after resume. Check the entire declared group.
-                if (info.kind() == DeclarationKind.SEALED) {
-                    yield declarations.values().stream().filter(v -> user.name().equals(v.sealedParent()))
-                            .anyMatch(v -> holdsAwaitable(new ReLangType.UserType(v.name()), visited));
-                }
-                yield info.fields().values().stream().anyMatch(t -> holdsAwaitable(t, visited));
-            }
-            default -> false;
-        };
+        return alternatives.isEmpty() ? new ReLangType.UnitType() : ReLangType.union(alternatives);
     }
 
     private ReLangTypeCheckException error(SourceSection location, String message, String help) {

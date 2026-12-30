@@ -509,6 +509,23 @@ class NativeModuleTest(unittest.TestCase):
                 module.start("fault")
             self.assertEqual(failed.exception.code, -4)
 
+    def test_nested_numeric_tag_checked_before_dispatch(self):
+        artifact = (self.directory / "transfer.rbc").read_bytes()
+        valid = [values.Record("Batch", {"prices": [1.5, 42.0]})]
+        invalid = [values.Record("Batch", {"prices": [1.5, 42]})]
+        with core.Module(artifact) as module:
+            for deferred in (False, True):
+                with self.assertRaises(core.NativeError) as rejected:
+                    module.start("nested", [invalid], defer_start=deferred)
+                self.assertEqual(rejected.exception.code, -2)
+            waiting = module.start("nested", [valid])
+            command, = waiting.commands
+        with core.Module(artifact) as reopened:
+            result = reopened.complete(waiting.state, command.operation_id, 1)
+            reopened.validate(result.state)
+            self.assertEqual(result.result, valid)
+            self.assertIsInstance(result.result[0].fields["prices"][1], float)
+
     def test_entry_argument_fits_frame_on_immediate_and_deferred_start(self):
         node = None
         for _ in range(31):

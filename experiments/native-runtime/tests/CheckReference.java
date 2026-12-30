@@ -4,6 +4,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.Strictness;
 import com.google.protobuf.TextFormat;
 import com.relang.bytecode.StepProgram;
+import com.relang.bytecode.StepException;
+import com.relang.nodes.ReLangList;
+import com.relang.nodes.ReLangRecord;
+import com.relang.nodes.StateValueCodec;
 import com.relang.diagnostics.ReLangDiagnostic;
 import com.relang.nodes.ReLangDuration;
 import com.relang.parser.ReLangTypeCheckException;
@@ -210,6 +214,29 @@ public record CheckReference(Path store, String library) {
             check(expected.getMessage().contains("requires a durable worker"), expected);
             new WorkflowStore(store).requireNew("minute-timer");
         }
+        var waiting = start("payload", """
+                type Packet { items: [Int] }
+                await dispatch("remote", 1)
+                """);
+        var reply = Completion.newBuilder().setOperationId(waiting.getCommands(0).getOperationId());
+        var journal = new WorkflowStore(store);
+        var original = journal.read("payload").journal();
+        try (var host = new WorkflowRunner(store)) {
+            var wrong = new ReLangRecord("Packet", java.util.Map.of("items", new ReLangList(List.of(42.0))));
+            try {
+                host.enqueue("payload", reply.setValue(StateValueCodec.toProto(wrong)).build(), 10);
+                throw new AssertionError("Wrong numeric alternative reached inbox");
+            } catch (StepException expected) {
+                check(expected.kind() == StepException.Kind.INVALID_REQUEST, expected);
+                check(journal.read("payload").journal().equals(original), "Rejected reply changed the journal");
+            }
+            var valid = new ReLangRecord("Packet", java.util.Map.of("items", new ReLangList(List.of(42L))));
+            host.enqueue("payload", reply.setValue(StateValueCodec.toProto(valid)).build(), 11);
+        }
+        try (var host = new WorkflowRunner(store)) {
+            var result = host.processNext("payload").response().getState().getResult();
+            check(result.equals(reply.getValue()), result);
+        }
         var idle = start("idle", "await dispatch(\"remote\", 1);");
         check(next("idle").equals(idle), "idle");
         try {
@@ -370,6 +397,8 @@ public record CheckReference(Path store, String library) {
         Files.writeString(file, """
                 import add from prices
                 import amount from taxes
+                type Batch { prices: [Float] }
+                fn hold(items: [Batch]): [Batch] { await dispatch("echo", 1); items }
                 fn total(x: Int): Int = add(x) + amount()
                 fn log(x: Float): Float { return await dispatch("echo", x); }
                 """);
@@ -390,6 +419,23 @@ public record CheckReference(Path store, String library) {
                 new WorkflowStore(store).requireNew("wrong");
             }
         }
+        var items = """
+                [[{"$type":"orders.Batch","prices":[1.5,42.0]}]]
+                """;
+        try {
+            ReferenceRunner.run(0, root, "nested", "start", path, library, root, "orders.hold",
+                    items.replace("42.0", "42"));
+            throw new AssertionError("Int accepted in nested Float list");
+        } catch (Runner.Rejection expected) {
+            check(expected.getMessage().contains("Argument 1 requires"), expected);
+            new WorkflowStore(store).requireNew("nested");
+        }
+        pending(cli("nested", "start", path, library, root, "orders.hold", items), List.of(1L));
+        var result = cli("nested", "next").getState().getResult().getListValue().getElements(0).getRecordValue();
+        var returnedPrices = result.getFields(0).getValue().getListValue().getElementsList();
+        check(result.getTypeName().equals("orders.Batch") && returnedPrices.equals(List.of(
+                LocalValue.newBuilder().setDoubleValue(1.5).build(),
+                LocalValue.newBuilder().setDoubleValue(42.0).build())), result);
         Files.delete(file);
         Files.delete(prices);
         Files.delete(taxes);

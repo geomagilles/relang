@@ -311,8 +311,13 @@ The artifact includes the selected function, qualified declarations and exact
 source texts with relative paths. Rebuilding with a changed dependency invalidates
 the checkpoint before dispatch. Restore with the original artifact.
 
-`ReLang-step/9` stores the compiler's language identity after the format tag.
+`ReLang-step/10` stores the compiler's language identity after the format tag.
 A different runtime identity rejects the module before reading any instructions.
+The [transfer contract](../development/decisions/013-transfer-contract.md)
+also stores the linked declarations and the result type. A transmitted
+record must have exactly the declared fields and value types. Even an empty
+list of handles or an unused handle-bearing alternative makes a declared
+payload invalid. Inline calls can still pass and return local handles.
 For a matching module, supply
 positional `LocalValue` arguments in `StepRequest.arguments` (field 6) on start only.
 Encode `Int` as `long_value` when it fits, otherwise use minimal signed big-endian `big_integer_value`. Use a double for `Float`. The host checks the

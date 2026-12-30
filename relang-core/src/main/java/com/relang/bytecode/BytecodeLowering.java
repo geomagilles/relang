@@ -212,8 +212,8 @@ final class BytecodeLowering {
                     unitResult(target);
                 }
                 case StatementReturnContext s -> body.add(new Return(s.expr() == null
-                        ? constant(ReLangUnit.SINGLETON, UNIT) : checkValue(returnType, expression(s.expr()), s.expr())));
-                case StatementExprContext s -> copyResult(target, expression(s.expr()));
+                        ? constant(ReLangUnit.SINGLETON, UNIT) : checkValue(returnType, resultValue(s.expr()), s.expr())));
+                case StatementExprContext s -> copyResult(target, resultValue(s.expr()));
                 case StatementWhileContext s -> loop(s.expr(), s.block(), target);
                 case StatementWhileNoParensContext s -> loop(s.expr(), s.block(), target);
                 case StatementForRangeContext s -> range(s, s.ID().getText(), s.expr(), s.block(), false, target);
@@ -292,6 +292,16 @@ final class BytecodeLowering {
 
     private void unitResult(Slot result) {
         if (result != null) body.add(new Constant(result, ReLangUnit.SINGLETON));
+    }
+
+    private Slot resultValue(ExprContext expr) {
+        var slot = expression(expr);
+        // Keep the storage slot's declared type for later writes and checkpoints. Only the
+        // read that contributes to a result carries the narrower type proved at this site.
+        var read = checked.typeOf(expr);
+        if (slot.name() == null || slot.type().equals(read)) return slot;
+        if (hasUnknownValue(slot.type())) return checkValue(read, slot, expr);
+        return new Slot(slot.index(), slot.name(), read);
     }
 
     private void copyResult(Slot target, Slot value) {

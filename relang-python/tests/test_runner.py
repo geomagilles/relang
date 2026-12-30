@@ -646,6 +646,28 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(done.lifecycle, "COMPLETED")
             self.assertEqual(done.result, "later")
 
+    async def test_invalid_dynamic_request_keeps_the_first_receipt(self):
+        source = ('var d = await request("read", 1, 1, 1h); d = timer(1h); '
+                  'request("send", d, 1, 1h); 5')
+        read = AsyncMock(return_value=7)
+        async with Runner(source, self.path, "v1", actions={"read": read}) as runner:
+            state = await runner.start()
+            with self.assertRaises(NativeError) as error:
+                await runner.deliver(state, state.requests[0])
+            self.assertEqual(error.exception.code, -6)
+        async with Runner(source, self.path, "v1", actions={"read": read}) as runner:
+            ready = await runner.status()
+            self.assertEqual(ready.recovery, "RESUME")
+            self.assertFalse(ready.requests)
+            with self.assertRaises(NativeError) as error:
+                await runner.resume(ready)
+            self.assertEqual(error.exception.code, -6)
+            parked = await runner.status()
+            self.assertEqual(parked.recovery, "CANCEL")
+            self.assertFalse(parked.requests)
+            self.assertEqual((await runner.cancel(parked)).lifecycle, "CANCELED")
+        read.assert_awaited_once()
+
     async def test_timer_and_parked_guest_recovery(self):
         source = 'await timer(0ms); let bad: Int = Failure("bad").cause; bad;'
         async with Runner(source, self.path, "v1") as runner:

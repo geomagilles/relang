@@ -103,14 +103,14 @@ class StepClosedTest {
         var id = closed.getOperations(0).getCommand().getOperationId();
         var receipt = reply(closed, id, 2).getCompletion();
         var archive = StepResponse.newBuilder().setState(closed).addSettledActions(receipt).build();
-        var projected = StepProgram.settleClosed(closed, archive);
+        var projected = program.settleClosed(closed, archive);
         program.validate(projected);
         assertEquals(2, projected.getResolutionCount());
         assertEquals(projected, send(program, reply(projected, id, 2)).getState());
         assertEquals("REJECTED_COMPLETION", send(program, reply(projected, id, 3)).getEventRefused());
-        assertThrows(StepException.class, () -> StepProgram.settleClosed(closed,
+        assertThrows(StepException.class, () -> program.settleClosed(closed,
                 archive.toBuilder().addSettledActions(receipt).build()));
-        assertThrows(StepException.class, () -> StepProgram.settleClosed(closed,
+        assertThrows(StepException.class, () -> program.settleClosed(closed,
                 archive.toBuilder().setState(closed.toBuilder().setResult(number(1))).build()));
     }
 
@@ -130,7 +130,7 @@ class StepClosedTest {
         program.validate(full);
         var id = full.getOperations(0).getCommand().getOperationId();
         var response = program.step(reply(full, id, 1).build());
-        var projected = StepProgram.settleClosed(full, response);
+        var projected = program.settleClosed(full, response);
         assertTrue(projected.getSerializedSize() > StepProgram.MAX_STATE_BYTES);
         program.validate(projected.toByteArray());
         var replay = program.step(reply(projected, id, 1).build());

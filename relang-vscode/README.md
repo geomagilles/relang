@@ -65,6 +65,18 @@ because the cast rounds `next` to the same binary64 value as `cursor`.
 The second returns `true`. Replace either comparison with `next > cursor`
 to see `RL2006`. Quick Fix leaves the conversion choice to you.
 
+To check an outgoing payload in the editor, try this inline function.
+
+```relang
+signal Update { ids: [Int] }
+fn send(ids: [Int]) = request("echo", Update(ids), 1, 1h)
+```
+
+Replace `Update(ids)` with `timer(1m)`. The editor marks the timer expression
+with `RL2030` because handles belong to their execution. Restoring `Update(ids)`
+clears the error. A signal field of type `[*Int]` also triggers `RL2030`,
+even if the list is empty.
+
 Decode a JSON object into a record in a `.re` script.
 
 ```relang

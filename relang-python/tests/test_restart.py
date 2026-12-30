@@ -108,14 +108,20 @@ class RestartTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(all(ids))
                     self.assertEqual(3, len(set(ids)))
 
-    async def test_managed_handles_remain_inspectable_but_cannot_be_sent_back(self):
+    async def test_managed_request_rejects_timer_before_start(self):
         script = 'let h = request("echo", timer(1h), 1, 1h); [h];'
+        with self.assertRaisesRegex(NativeError, "RL2030"):
+            async with Runner(script, self.store / "timer", "v1"):
+                self.fail("A timer cannot be sent as an action argument")
+
+    async def test_managed_handles_remain_inspectable_but_cannot_be_sent_back(self):
+        script = 'let h = request("echo", 7, 1, 1h); [h];'
         path = self.store / "handles"
         async with Runner(script, path, "v1") as runner:
             state = await runner.start()
             request, = state.requests
             self.assertEqual(state.result, [HandleRef(request.operation_id)])
-            self.assertIsInstance(request.argument, HandleRef)
+            self.assertEqual(request.argument, 7)
             with self.assertRaises(ValueError):
                 encode(state.result)
         async with Runner(script, path, "v1") as runner:

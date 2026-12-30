@@ -1,6 +1,11 @@
 package com.relang.bytecode;
 
 import com.google.protobuf.ByteString;
+import com.relang.nodes.ReLangList;
+import com.relang.nodes.ReLangMap;
+import com.relang.nodes.ReLangProduct;
+import com.relang.nodes.ReLangRecord;
+import com.relang.nodes.StateValueCodec;
 import com.relang.parser.ReLangTypeCheckException;
 import com.relang.proto.ResumableStateProtos.ListValue;
 import com.relang.proto.ResumableStateProtos.LocalValue;
@@ -20,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import static com.relang.bytecode.StepException.Kind.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -29,6 +35,320 @@ class StepProgramTest {
 
     private static StepProgram program(String source) throws IOException {
         return StepProgram.load(StepProgram.compile(source));
+    }
+
+    private static LocalValue packet(Object item) {
+        return StateValueCodec.toProto(new ReLangRecord("Packet", Map.of("items", new ReLangList(List.of(item)))));
+    }
+
+    @Test
+    void checksTheWholeResultTypeOnRestore() throws IOException {
+        var source = "type Packet { items: [Int] } ";
+        for (var bytes : List.of(StepProgram.compile(source + "Packet([42])"),
+                StepProgram.compileModule("shop", source + "fn main(): Packet = Packet([42])", "shop.main"))) {
+            var state = StepProgram.load(bytes).step(START).getState();
+            assertEquals(packet(42L), state.getResult());
+            var program = StepProgram.load(bytes);
+            program.validate(state);
+            for (var wrong : List.of(number(42), packet(42.0), LocalValue.newBuilder().setUnitValue(true).build())) {
+                var forged = state.toBuilder().setResult(wrong).build();
+                assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(forged)).kind());
+            }
+        }
+    }
+
+    @Test
+    void syntheticScriptSlotDoesNotWidenTheResultToUnitOrFailure() throws IOException {
+        var integer = program("42");
+        var done = integer.step(START).getState();
+        var unit = LocalValue.newBuilder().setUnitValue(true).build();
+        var failure = LocalValue.newBuilder().setFailureMessage("unavailable").build();
+        for (var value : List.of(unit, failure)) {
+            var forged = done.toBuilder().setResult(value).build();
+            assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> integer.validate(forged)).kind());
+        }
+
+        var fallible = program("(await dispatch(\"read\", 1))!; 42");
+        var first = fallible.step(START);
+        var id = first.getCommands(0).getOperationId();
+        var propagated = fallible.step(reply(first.getState(), id, failure)).getState();
+        assertEquals(failure, propagated.getResult());
+        fallible.validate(propagated);
+        var success = fallible.step(reply(first.getState(), id, number(1))).getState();
+        assertEquals(number(42), success.getResult());
+        fallible.validate(success);
+        assertThrows(StepException.class, () -> fallible.validate(success.toBuilder().setResult(unit).build()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "if n is Int { n } else { 42 }",
+            "if n is Int { return n }; 42",
+            "if n is Int { return (n) }; 42",
+            "if n is Float { return 42 }; n"
+    })
+    void narrowedScriptResultRejectsInactiveDeclaredAlternative(String body) throws IOException {
+        var bytes = StepProgram.compile("let n: Int | Float = 42; " + body);
+        var state = StepProgram.load(bytes).step(START).getState();
+        assertEquals(number(42), state.getResult());
+        var wrong = state.toBuilder().setResult(LocalValue.newBuilder().setDoubleValue(42.0)).build();
+        var program = StepProgram.load(bytes);
+        assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(wrong)).kind());
+    }
+
+    @Test
+    void guardedDynamicReplyKeepsOnlyTheCheckedAlternative() throws IOException {
+        var program = program("let n = await dispatch(\"load\", 1); if n is Int { return n }; 42");
+        var first = program.step(START);
+        var state = program.step(reply(first.getState(), first.getCommands(0).getOperationId(), number(7))).getState();
+        assertEquals(number(7), state.getResult());
+        var wrong = state.toBuilder().setResult(LocalValue.newBuilder().setDoubleValue(7.0)).build();
+        assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(wrong)).kind());
+    }
+
+    @Test
+    void checksRecordsInsideDynamicLocalsBeforeDispatchingAfterRestore() throws IOException {
+        var bytes = StepProgram.compile("""
+                type Packet { items: [Int] }
+                let data = await dispatch("read", 1);
+                await dispatch("gate", 2);
+                dispatch("effect", 3);
+                unit
+                """);
+        var first = StepProgram.load(bytes).step(START);
+        var program = StepProgram.load(bytes);
+        var good = StateValueCodec.fromProto(packet(42L), null);
+        var wrong = StateValueCodec.fromProto(packet(42.0), null);
+        var gate = first.getCommands(0).getOperationId();
+        for (var wrap : List.<java.util.function.UnaryOperator<Object>>of(
+                value -> value,
+                value -> new ReLangList(List.of(value)),
+                value -> new ReLangMap(ReLangMap.KeyKind.STRING, Map.of("packet", value)),
+                value -> new ReLangProduct(new Object[]{1L, new ReLangList(List.of(value))}))) {
+            var waiting = program.step(reply(first.getState(), gate, StateValueCodec.toProto(wrap.apply(good))));
+            var saved = StepState.parseFrom(waiting.getState().toByteArray());
+            var forged = saved.toBuilder();
+            forged.getCheckpointBuilder().getFramesBuilder(0).putLocals("data", StateValueCodec.toProto(wrap.apply(wrong)));
+            var id = waiting.getCommands(0).getOperationId();
+            assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(forged.build())).kind());
+            assertRejected(INVALID_REQUEST, program, reply(forged.build(), id, number(2)));
+            var resumed = program.step(reply(saved, id, number(2)));
+            assertEquals("effect", resumed.getCommands(0).getAction());
+        }
+    }
+
+    @Test
+    void dynamicLocalCanHoldARecordOfOwnedHandleAliases() throws IOException {
+        var program = program("""
+                type Local { aliases: *Int & *Int }
+                var data = await dispatch("input", 1);
+                data = dispatch("read", 2);
+                let h: *Int = data;
+                data = Local((h & h));
+                await dispatch("gate", 3);
+                let saved: Local = data;
+                let (a & b) = saved.aliases;
+                (await a & await b)
+                """);
+        var first = program.step(START);
+        var waiting = program.step(reply(first.getState(), first.getCommands(0).getOperationId(), number(1)));
+        var state = StepState.parseFrom(waiting.getState().toByteArray());
+        program.validate(state);
+        var early = program.step(reply(state, waiting.getCommands(0).getOperationId(), number(7)));
+        var done = program.step(reply(early.getState(), waiting.getCommands(1).getOperationId(), number(3)));
+        assertEquals(List.of(number(7), number(7)), done.getState().getResult().getProductValue().getComponentsList());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "type FailureMeta { value: Int } type ExecutionRef { x: Int }"})
+    void dynamicFailureMetadataRemainsReadableAcrossWaits(String declarations) throws IOException {
+        var program = program(declarations + "\n" + """
+                fn fail(): !Int { return none! }
+                match fail() {
+                    f: Failure -> {
+                        let meta = f.meta;
+                        let execution = meta.execution;
+                        await dispatch("gate", 1);
+                        meta.id == f.meta.id and execution.executionId == f.meta.execution.executionId
+                    },
+                    _ -> false
+                }
+                """);
+        var first = program.step(START);
+        var saved = StepState.parseFrom(first.getState().toByteArray());
+        var frame = saved.getCheckpoint().getFrames(0);
+        var meta = (ReLangRecord) StateValueCodec.fromProto(frame.getLocalsOrThrow("meta"), null);
+        for (var bad : List.of(withField(meta, "id", " "), withField(meta, "sourceId", ""),
+                new ReLangRecord("CancellationReason", Map.of("code", "unknown")))) {
+            var forged = saved.toBuilder();
+            forged.getCheckpointBuilder().getFramesBuilder(0).putLocals("meta", StateValueCodec.toProto(bad));
+            assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(forged.build())).kind());
+        }
+        var result = program.step(reply(saved, first.getCommands(0).getOperationId(), number(1)));
+        assertTrue(result.getState().getResult().getBoolValue());
+    }
+
+    @Test
+    void failureMetadataCanCrossADynamicBoundaryWithoutGuestDeclarations() throws IOException {
+        var program = program("""
+                fn fail(): !Int { return none! }
+                match fail() {
+                    f: Failure -> { await dispatch("gate", f.meta); true },
+                    _ -> false
+                }
+                """);
+        var first = program.step(START);
+        var command = first.getCommands(0);
+        var meta = assertInstanceOf(ReLangRecord.class, StateValueCodec.fromProto(command.getArgument(), null));
+        assertEquals("FailureMeta", meta.getTypeName());
+        var saved = StepState.parseFrom(first.getState().toByteArray());
+        var done = program.step(reply(saved, command.getOperationId(), command.getArgument()));
+        assertTrue(done.getState().getResult().getBoolValue());
+
+        var ref = (ReLangRecord) meta.getField("execution");
+        for (var bad : List.of(withField(meta, "id", " "), withField(meta, "sourceId", ""),
+                withField(meta, "untrusted", "extra"), withField(meta, "execution", withField(ref, "executionId", "")),
+                withField(ref, "parentExecutionId", " "), withField(ref, "functionName", ""),
+                new ReLangRecord("CancellationReason", Map.of("code", "unknown")))) {
+            var value = StateValueCodec.toProto(bad);
+            assertRejected(INVALID_REQUEST, program, reply(saved, command.getOperationId(), value));
+            var forged = saved.toBuilder();
+            forged.getOperationsBuilder(0).getCommandBuilder().setArgument(value);
+            assertThrows(StepException.class, () -> program.validate(forged.build()));
+        }
+        var declared = program("type FailureMeta { value: Int } await dispatch(\"gate\", 1); unit");
+        var wait = declared.step(START);
+        assertRejected(INVALID_REQUEST, declared, reply(wait.getState(),
+                wait.getCommands(0).getOperationId(), command.getArgument()));
+    }
+
+    private static ReLangRecord withField(ReLangRecord record, String field, Object value) {
+        var fields = new java.util.LinkedHashMap<>(record.getFields());
+        fields.put(field, value);
+        return new ReLangRecord(record.getTypeName(), fields);
+    }
+
+    @Test
+    void dynamicLocalAcceptsTheGuestDeclarationWhenItsNameMatchesMetadata() throws IOException {
+        var program = program("""
+                type FailureMeta { value: Int }
+                var data = await dispatch("read", 1);
+                data = FailureMeta(7);
+                await dispatch("gate", 2);
+                let typed: FailureMeta = data;
+                typed.value
+                """);
+        var first = program.step(START);
+        var gate = program.step(reply(first.getState(), first.getCommands(0).getOperationId(), number(1)));
+        var saved = StepState.parseFrom(gate.getState().toByteArray());
+        var done = program.step(reply(saved, gate.getCommands(0).getOperationId(), number(2)));
+        assertEquals(number(7), done.getState().getResult());
+    }
+
+    @Test
+    void checksDeclaredRecordsInsideAnUntypedReplyBeforeForwarding() throws IOException {
+        var bytes = StepProgram.compile("""
+                type Packet { items: [Int] }
+                let input = await dispatch("input", 1);
+                dispatch("send", [input]); unit
+                """);
+        var first = StepProgram.load(bytes).step(START);
+        var id = first.getCommands(0).getOperationId();
+        var program = StepProgram.load(bytes);
+        var wrong = reply(first.getState(), id, packet(42.0));
+        assertRejected(INVALID_REQUEST, program, wrong);
+        var probe = wrong.toBuilder().setValidateOnly(true).build();
+        assertEquals("INVALID_VALUE", StepWire.response(program.step(StepWire.request(probe))).getInvalidReply());
+        var accepted = program.step(reply(first.getState(), id, packet(42L)));
+        assertEquals(1, accepted.getCommandsCount());
+        assertEquals(packet(42L), accepted.getCommands(0).getArgument().getListValue().getElements(0));
+    }
+
+    @Test
+    void rejectsForgedPendingRecordPayloadBeforeResuming() throws IOException {
+        var program = program("""
+                type Packet { items: [Int] }
+                await dispatch("input", Packet([42]));
+                dispatch("send", 1); unit
+                """);
+        var original = program.step(START);
+        var state = original.getState().toBuilder();
+        state.getOperationsBuilder(0).getCommandBuilder().setArgument(packet(42.0));
+        assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(state.build())).kind());
+        program.validate(original.getState());
+    }
+
+    @Test
+    void rejectsUnknownRecordsAndInactiveHandleFieldsEvenOnEarlyAndLateReplies() throws IOException {
+        var bytes = StepProgram.compile("""
+                type Packet { items: [*Int] }
+                let gate = dispatch("gate", 1);
+                dispatch("read", 2);
+                await gate; unit
+                """);
+        var program = StepProgram.load(bytes);
+        var first = program.step(START);
+        var id = first.getCommands(1).getOperationId();
+        var closed = program.step(reply(first.getState(), first.getCommands(0).getOperationId(), number(1)));
+        for (var value : List.of(new ReLangRecord("UnknownRecord", Map.of()),
+                new ReLangRecord("Packet", Map.of("items", new ReLangList(List.of()))))) {
+            var nested = StateValueCodec.toProto(new ReLangList(List.of(value)));
+            var receipt = reply(closed.getState(), id, nested).getCompletion();
+            var archive = StepResponse.newBuilder().setState(closed.getState()).addSettledActions(receipt).build();
+            assertEquals(INVALID_REQUEST, assertThrows(StepException.class,
+                    () -> program.settleClosed(closed.getState(), archive)).kind());
+            for (var state : List.of(first.getState(), closed.getState())) {
+                assertRejected(INVALID_REQUEST, program, reply(state, id, nested));
+                program.validate(state);
+            }
+        }
+    }
+
+    @Test
+    void checksEarlyRepliesAgainstDeclaredFieldsEvenWhenTheDigestMatches() throws IOException {
+        var program = program("""
+                type Packet { items: [Int] }
+                let gate = dispatch("gate", 1);
+                let read = dispatch("read", 2);
+                await gate; await read
+                """);
+        var first = program.step(START);
+        var id = first.getCommands(1).getOperationId();
+        var state = program.step(reply(first.getState(), id, packet(42L))).getState();
+        program.validate(state);
+        var bad = state.toBuilder();
+        var handle = state.getCheckpoint().getAwaitablesOrThrow(id).toBuilder().setResult(packet(42.0));
+        bad.getCheckpointBuilder().putAwaitables(id, handle.build());
+        bad.getOperationsBuilder(1).setReplyDigest(StepProgram.replyDigest(packet(42.0)));
+        assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(bad.build())).kind());
+    }
+
+    @Test
+    void localProductKeepsTwoAliasesOfOneOperationAcrossRestart() throws IOException {
+        var bytes = StepProgram.compile("""
+                let h = dispatch("load", 42);
+                let aliases = (h & h);
+                await dispatch("gate", 1);
+                let (left & right) = aliases;
+                (await left & await right)
+                """);
+        var program = StepProgram.load(bytes);
+        var first = program.step(START);
+        var id = first.getCommands(0).getOperationId();
+        var state = StepState.parseFrom(first.getState().toByteArray());
+        var frame = state.getCheckpoint().getFrames(0);
+        var pair = frame.getLocalsOrThrow("aliases").getProductValue();
+        assertEquals(id, pair.getComponents(0).getAwaitableRef());
+        assertEquals(id, pair.getComponents(1).getAwaitableRef());
+        var foreign = state.toBuilder();
+        var wrong = pair.toBuilder().setComponents(1, LocalValue.newBuilder().setAwaitableRef("foreign"));
+        foreign.getCheckpointBuilder().getFramesBuilder(0).putLocals("aliases",
+                LocalValue.newBuilder().setProductValue(wrong).build());
+        assertEquals(INVALID_REQUEST, assertThrows(StepException.class, () -> program.validate(foreign.build())).kind());
+        var early = program.step(reply(state, id, number(42)));
+        var done = StepProgram.load(bytes).step(reply(early.getState(), first.getCommands(1).getOperationId(), number(1)));
+        assertEquals(0, done.getCommandsCount());
+        assertEquals(List.of(number(42), number(42)), done.getState().getResult().getProductValue().getComponentsList());
     }
 
     @Test
@@ -84,7 +404,7 @@ class StepProgramTest {
     void checksCompilerIdentityBeforeLoadingInstructions() throws IOException {
         var bytes = StepProgram.compile("42");
         try (var header = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes))) {
-            assertEquals("ReLang-step/9/truffle-25.6.5.1", header.readUTF());
+            assertEquals("ReLang-step/10/truffle-25.6.5.1", header.readUTF());
             var offset = bytes.length - header.available() + Short.BYTES;
             assertEquals(com.relang.RuntimeIdentity.VERSION, header.readUTF());
             assertEquals(42, StepProgram.load(bytes).step(START).getState().getResult().getLongValue());
@@ -506,7 +826,8 @@ class StepProgramTest {
                 "let a = dispatch(\"a\", 1); dispatch(\"b\", a); 2;",
                 "let a = dispatch(\"a\", 1); for i in 0..2 { dispatch(\"b\", (1 & a)); }; 2;")) {
             var error = assertThrows(ReLangTypeCheckException.class, () -> StepProgram.compile(source), source);
-            assertTrue(error.getMessage().contains("cannot contain an awaitable"), error::getMessage);
+            assertTrue(error.getMessage().contains(source.contains("dispatch(\"b\"") ? "RL2030"
+                    : "cannot contain an awaitable"), error::getMessage);
         }
         var error = assertThrows(ReLangTypeCheckException.class,
                 () -> StepProgram.compile("let a = 1;\n  dispatch(\"log\", a);")).getErrors().getFirst();

@@ -125,14 +125,7 @@ public final class BytecodeProgram {
                     context.panic(BytecodePlan.ENTRY.equals(entry) ? panic.forScript() : panic);
                     throw panic;
                 }
-                if (run.handles.managed()) {
-                    // In ResumableStateProto, a result is one message deep and a request
-                    // argument sits under the awaitables map entry, handle and operation.
-                    if (!(result instanceof ContinuationResult)) checkWorkerDepth(result, 1);
-                    for (var handle : run.handles.getAll().values()) {
-                        if (handle.operation().argument() != null) checkWorkerDepth(handle.operation().argument(), 4);
-                    }
-                }
+                if (run.handles.managed() && !(result instanceof ContinuationResult)) checkWorkerDepth(result, 1);
                 if (result instanceof ContinuationResult) {
                     result = run.capture(result, state == null ? new ResumableState() : state);
                 }
@@ -154,7 +147,16 @@ public final class BytecodeProgram {
         }
         return switch (name) {
             case "timer" -> handles.timer(args[2], location);
-            case "request" -> handles.request((String) args[2], args[3], args[4], (ReLangDuration) args[5], location);
+            case "request" -> {
+                // In ResumableStateProto the argument sits under a map entry, handle and operation.
+                // Bound the walk before recursive validation, and reject before creating an intent.
+                checkWorkerDepth(args[3], 4);
+                if (!new ValueTypeCheck(program.declarations(), false).transferableValue(args[3])) {
+                    throw ReLangTypeError.at(location, new RuntimeDiagnostics.Spec(DiagnosticCodes.RUNTIME_INVALID_OPERATION,
+                            "Request argument is not transferable.", "Pass data instead of a handle or a function."));
+                }
+                yield handles.request((String) args[2], args[3], args[4], (ReLangDuration) args[5], location);
+            }
             case "now" -> new ReLangTimestamp(handles.now());
             case "json" -> new ReLangJson(args[2].toString());
             case "Failure" -> new ReLangFailure(args[2].toString());

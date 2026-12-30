@@ -17,4 +17,8 @@
 
 ## Compatibility and limits
 
-Distinguish local snapshots from messages. Review wire changes by RFC. Apply this boundary to signals, actions and children as each arrives.
+Distinguish local snapshots from messages. [RFC 013](../../decisions/013-transfer-contract.md) records the compiled result
+contract. A named argument of type `[Batch]` must match each field, so
+`prices: [Float]` rejects an integer in the list. A managed local result can
+describe a handle. External transfers cannot carry it. Dynamic request and
+dispatch replies lack a fixed scalar type and still check declared records. Apply this boundary to signals, actions and children as each arrives.

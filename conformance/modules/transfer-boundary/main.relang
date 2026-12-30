@@ -1,0 +1,5 @@
+type Batch { prices: [Float] }
+fn main(items: [Batch]): Float {
+    await timer(0ms);
+    return items[0].prices[1]
+}

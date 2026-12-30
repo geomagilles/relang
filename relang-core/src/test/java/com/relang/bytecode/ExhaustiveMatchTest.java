@@ -91,7 +91,8 @@ class ExhaustiveMatchTest {
                 """));
         var handles = new AwaitableTable();
         handles.beginStep("match", 0);
-        var program = new BytecodeProgram(module, new StepProgram.Actions(handles));
+        var program = new BytecodeProgram(module, new StepProgram.Actions(handles,
+                new com.relang.nodes.ValueTypeCheck(module.program().declarations(), false)));
         var pending = handles.dispatch("decide", null);
         var arguments = new Object[] {program, 0L, pending};
         assertEquals(true, program.callDirect("accepts", arguments));

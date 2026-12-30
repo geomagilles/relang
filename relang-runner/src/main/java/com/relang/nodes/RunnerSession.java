@@ -32,6 +32,7 @@ public final class RunnerSession {
     private final RunnerJson.Options options;
     private final String build;
     private final ValueTypeCheck types;
+    private final ManagedPayloads payloads;
     private final CheckpointStore store;
     private final DurableWorker worker;
 
@@ -61,7 +62,8 @@ public final class RunnerSession {
         }
         build = ResumableState.codeVersion(ResumableState.computeSourceHash(options.source()), options.bindings());
         store = new CheckpointStore(options.path(), "protobuf", hook, options.profile());
-        worker = new DurableWorker(store, Source.create("relang", options.source()), options.bindings(),
+        payloads = new ManagedPayloads(Source.create("relang", options.source()), () -> types);
+        worker = new DurableWorker(store, payloads, options.bindings(),
                 System::currentTimeMillis, ignored -> {});
         inspect(null);
     }
@@ -88,6 +90,7 @@ public final class RunnerSession {
         return store.inspect(build, loaded -> {
             if (loaded != null) {
                 loaded.state().verify(options.source(), options.bindings());
+                payloads.validate(loaded.state());
                 if (!loaded.state().header().getIntegerProfile().equals(options.profile())) {
                     throw new Fault(-3, "Incompatible integer profile");
                 }

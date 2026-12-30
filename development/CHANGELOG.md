@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 2026-12-30 — 025 Recursive transfer checks
+
+- Keep handles local, including shared references in a saved pair. RL2030 rejects a request, dispatch or signal field that can contain a handle, even in an empty collection or inactive alternative.
+- Check every declared field and numeric tag before accepting data or resuming work. [RFC 013](decisions/013-transfer-contract.md) adds linked declarations and the result type to ReLang-step/10. Use matching artifacts. Worker and step snapshots, ABI 3 and RLS3 stay unchanged.
+- [Verification](versions/025-transfer-boundary/verification.md) covers JVM and native recovery and the combined 017–025 qualification.
+
 ### 2026-12-30 — 024 Decode JSON into typed records
 
 - Decode nested records and lists with `as` or `as?`. An invalid optional field fails the whole conversion. Missing and null optional fields become `none`. Integer decoding requires an exact whole number.

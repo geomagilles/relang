@@ -66,6 +66,8 @@ public final class WorkflowRunner implements AutoCloseable {
     private final String bindings;
     private final WorkflowStore.Lease lease;
     private final Map<String, Loaded> runtimes = new HashMap<>();
+    // Queue admission precedes the native step, even for replies to a closed root.
+    private final Map<String, StepProgram> moduleValidators = new HashMap<>();
     private RuntimeId defaultRuntime;
     private List<ActionTimeout> deadlines = List.of();
 
@@ -376,7 +378,7 @@ public final class WorkflowRunner implements AutoCloseable {
         return control.build();
     }
 
-    private void validateInput(Admission admitted, Completion completion, long nowMillis) {
+    private void validateInput(Admission admitted, Completion completion, long nowMillis) throws IOException {
         var state = admitted.response().getState();
         var journal = admitted.saved().journal();
         // The inbox commit advances the revision before delivery. Reserve its full varint width.
@@ -401,7 +403,16 @@ public final class WorkflowRunner implements AutoCloseable {
         if (size > StepProgram.MAX_REQUEST_BYTES) {
             throw new IllegalArgumentException("Oversized queued completion");
         }
-        StepProgram.validateCompletion(completion);
+        moduleValidator(admitted.saved().moduleId()).validateReply(completion);
+    }
+
+    private StepProgram moduleValidator(String moduleId) throws IOException {
+        var program = moduleValidators.get(moduleId);
+        if (program == null) {
+            program = StepProgram.load(store.verifiedModule(moduleId));
+            moduleValidators.put(moduleId, program);
+        }
+        return program;
     }
 
     /** Replace a permanently rejected head only by committing its correction at the original clock. */
@@ -621,7 +632,7 @@ public final class WorkflowRunner implements AutoCloseable {
                 continue;
             }
             try {
-                StepProgram.validateCompletion(reply);
+                moduleValidator(response.getState().getModuleId()).validateReply(reply);
                 checkBinding(operation(response, reply.getOperationId()), reply);
             } catch (StepException invalid) {
                 throw new IOException("Invalid inbox value", invalid);
@@ -869,7 +880,7 @@ public final class WorkflowRunner implements AutoCloseable {
                     }
                     journal.addConsumed(item).removeInbox(0);
                     var evidence = StepResponse.newBuilder().setState(state).addSettledActions(reply).build();
-                    var result = previous.toBuilder().setState(StepProgram.settleClosed(state, evidence)).build();
+                    var result = previous.toBuilder().setState(moduleValidator(saved.moduleId()).settleClosed(state, evidence)).build();
                     return () -> save(id, saved.startedWith(), admitted.pin(), saved.moduleId(), result, journal);
                 }
                 journal.addDiagnostics(next.getResourceLimit()).addBlockers("ResourceLimit");
@@ -885,12 +896,12 @@ public final class WorkflowRunner implements AutoCloseable {
             if (!next.getInvalidReply().isEmpty()) throw new IllegalArgumentException(next.getInvalidReply());
             var settlements = next.getSettledActionsList();
             if (next.hasTerminalPanic()) {
-                var terminal = StepProgram.closePanic(state, next);
+                var terminal = moduleValidator(saved.moduleId()).closePanic(state, next);
                 next = StepResponse.newBuilder().setState(terminal).build();
             } else {
                 if (!next.hasState()) throw new IOException("Unexpected step response");
                 if (closed) {
-                    next = next.toBuilder().setState(StepProgram.settleClosed(state, next)).build();
+                    next = next.toBuilder().setState(moduleValidator(saved.moduleId()).settleClosed(state, next)).build();
                 } else {
                     var checkpoint = next.toBuilder().clearSettledActions().build();
                     journal.setCheckpointFrame(ByteString.copyFrom(StepWire.frame(checkpoint)));
