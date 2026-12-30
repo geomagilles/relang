@@ -140,3 +140,24 @@ pending on the reviewed test change.
 
 `./gradlew --no-daemon --continue verifyFast` passed again, including
 the expanded JVM recovery suite and all 249 JVM conformance cases.
+
+## 2026-12-30 — Renewed full verification on 87eb44d
+
+After review cleared the crash test, the clean candidate
+`87eb44d5c0e0fa237d1487b68bf14e15e05ef964` passed
+`./gradlew --no-daemon --continue verifyAll` in 4m 54s. All seven review
+threads were resolved. Only GoldenRecoveryTest and development records
+differed from d696e6b. Production, fixtures, documentation inputs, Gradle
+configuration, toolchains and environment matched the prior full run.
+
+- Gradle reused the expanded 614 runner tests from the preceding fast
+  pass. Other matching reports covered core (2,261), LSP (59), docs (277),
+  compiler (19) and the packaged IntelliJ plugin (31). No JUnit failures
+  or skips. The four conditional IntelliJ tasks were skipped as before.
+- The installed VSIX host, 249 JVM conformance cases, 54 Python tests,
+  13 adapter checks, two tokenizer tests, lint and compilation passed.
+  Writerside rebuilt the site with 181 inspections and no errors or
+  warnings. Confirmed the bound handler in the rendered failure chapter.
+- No required standard check was skipped. Native execution remains
+  UNVERIFIED under the [same hold](#pending-native-qualification).
+  The subsequent update only changes development records.
