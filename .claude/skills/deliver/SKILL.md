@@ -174,6 +174,13 @@ for later changes.
 
 ### Native qualification
 
+**Execution holds take precedence.** [Recover pending cases](../verify/SKILL.md#find-pending-native-cases)
+on every delivery, including `$deliver next`. Keep held cases UNVERIFIED on
+the dashboard. They block an ID only if its own acceptance or a prerequisite
+requires that evidence. Otherwise proceed through review, standard verification
+and handoff, including for the endpoint. Never run a suite that would execute
+held cases. Carry inseparable native checks forward with the hold.
+
 **Explicit range.** Implement native tests with each increment. Classify cases
 against the pinned contract, accepted decisions and acceptance criteria.
 
@@ -187,9 +194,9 @@ against the pinned contract, accepted decisions and acceptance criteria.
   [dashboard](../../../development/README.md). The increment can be
   Done after all its own gates pass. Confirm integration before using it as a
   dependency. Keep cumulative qualification pending across interruptions.
-- Recover earlier cases from those records. Run `$native` once on the combined
+- For eligible cases, run `$native` once on the combined
   candidate after the final PR clears review and all other required checks.
-  Defer even focused native probes until then. Check every deferred case ran.
+  Defer even focused native probes until then. Check every eligible case ran.
   Record results by originating ID and tested SHA in the final increment.
   For a failure, keep merged IDs Done and preserve their historical evidence.
   Record the originating ID and failure in the final increment's `plan.md`,
@@ -197,14 +204,21 @@ against the pinned contract, accepted decisions and acceptance criteria.
   scope. Keep the final ID In progress and block handoff until requalification
   passes. Leave unrelated prerequisite checks intact.
 
-**Pending cases.** [Recover pending cases](../verify/SKILL.md#find-pending-native-cases)
-on every delivery, including `$deliver next`. Honor recorded execution holds
-before assigning a new endpoint or running any suite. If a hold conflicts with
-required qualification, report the blocker before execution.
-When the user changes a range, reassign its pending cases to the new endpoint
+**After-merge holds.** For example, 026–036 defers native execution until
+all eleven merges. Let 027 and subsequent IDs proceed on their own gates.
+Hand off 036 with qualification still pending. Once integration of all eleven
+IDs is confirmed, run the combined native checks once on the merged target
+revision, including the installed wheel and external consumer. Report the
+tested SHA and results by ID. If interrupted, resume from the dashboard.
+Keep qualification open until passing evidence is recorded. Use a follow-up
+branch for evidence and any regression fixes. Preserve merged IDs and closed
+PRs. The hold grants no merge authority.
+
+**Changed ranges.** Preserve all explicit holds. When the user changes a
+range, reassign eligible pending cases to the new endpoint
 on the dashboard. If the range stops or the endpoint is already merged, retain
 the links for the next eligible delivery or release verification. A subsequent
-single delivery includes these cases at its reviewed candidate. A new range
+single delivery includes only eligible cases at its reviewed candidate. A new range
 carries them to its endpoint. Remove pending entries only after recording passing
 evidence by case and revision. Never rewrite a merged increment's original result.
 
@@ -213,7 +227,7 @@ Reserve the full suite for the reviewed, otherwise merge-ready candidate.
 Earlier focused probes are allowed only to reproduce or verify a specific defect.
 
 Never chain the native suite to fast checks or launch it speculatively during
-review. If qualification exposes a defect, add a
+review. If pre-merge qualification exposes a defect, add a
 regression, fix it, push and repeat the review loop. Recheck the affected gates
 on the reviewed head using the verification reuse rules. An explicit request for
 an earlier native run takes precedence. Release checks remain mandatory.
