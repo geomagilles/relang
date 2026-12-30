@@ -17,7 +17,9 @@ in prose. Describe future behavior in prose until the current implementation sup
    under one source root. Document the entry, arguments and any required host events.
 2. Publish the exact tested source. In Writerside, include files from `relang-docs/examples/`
    using the [file conventions](../../../relang-docs/README.md#check-the-examples).
-   Elsewhere link to the tested file or generate the display from it. Never maintain a
+   For repository READMEs and `SCRIPTING.md`, [regenerate linked displays](../../../relang-docs/README.md#publish-an-example-in-a-repository-guide)
+   with `./gradlew :relang-docs:syncGuideExamples`. Elsewhere link to the tested file or
+   generate the display from it. Never maintain a
    hand-copied program or extract an inline snippet for testing.
 3. Check each positive example with the current ReLang parser and type checker, then
    execute it in a fresh context. Assert the displayed result against the expectation

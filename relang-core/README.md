@@ -136,6 +136,8 @@ Use `var` for a local that receives a new value and `let` for a fixed
 binding. A restored worker continues with the last assigned value.
 The first increment runs once, before the wait. Resume when the timer is due.
 
+[Source](../examples/guides/saved-count.re)
+
 ```relang
 var count = 40;
 count = count + 1;
@@ -288,6 +290,8 @@ state on rejection. See [launcher options](../relang-docs/topics/reference-cli.m
 Use [StepProgram](src/main/java/com/relang/bytecode/StepProgram.java) to run checked bytecode under an external runner.
 The normal CLI and polyglot backends keep their existing behavior. The step compiler adds
 `dispatch(action, argument)` and the benchmark helper `bodySize(bytes)`.
+
+[Source](../examples/guides/dispatch.re)
 
 ```relang
 // Step script

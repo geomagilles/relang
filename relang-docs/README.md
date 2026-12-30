@@ -74,10 +74,20 @@ See [state formats](topics/reference-state-format.md).
 also scans ReLang sources, resource samples, native runner examples, TextMate
 fixtures and editor snippet bodies for manual pauses and synthetic handles.
 The report names both the Writerside topic and its tested file.
-The [root README](../README.md), [script guide](../SCRIPTING.md), [standalone examples](../examples/),
+
+### Publish an example in a repository guide
+
+The [root README](../README.md), [script guide](../SCRIPTING.md),
 [core README](../relang-core/README.md) and [compiler README](../relang-compiler/README.md)
-retain their existing tests for source files and fenced programs. Shell commands and
-host-language integration snippets are outside this source example test.
+display generated copies because GitHub Markdown cannot include a source file directly.
+Reuse a [standalone example](../examples/) or add a complete file in
+[`examples/guides/`](../examples/guides/). Use a relative link labeled `Source`,
+one blank line and a fenced `relang` block. Run
+`./gradlew :relang-docs:syncGuideExamples` to fill the block from the file.
+Edit the file and regenerate whenever the example changes.
+
+`checkExamples` rejects missing links and stale displays and runs the files themselves.
+Shell commands and host-language integration snippets are outside this source example test.
 
 ## Build the site
 

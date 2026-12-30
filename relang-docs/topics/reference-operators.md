@@ -34,7 +34,25 @@ pairs the sum with `c`.
 Use `not` for Boolean negation, unary `-` for numbers and durations, and
 `-?` for optional negation. A cast follows unary negation and binds before
 multiplication. Group a cast before indexing, field access or unwrapping.
-Group a wait too when the entire result is the receiver, as in `(await h)!`.
+`await` binds more tightly than field access, indexing and postfix `!`.
+In `await r.alarm`, the wait applies to `r`. The record itself is not a
+handle, so the checker reports `RL2008`.
+
+<code-block lang="text" src="../examples/operators/await-field.re"/>
+
+Use `await (r.alarm)` to select the field first, or `await (alarms[0])` to
+select a list element. Both waits here refer to the same timer, so only
+the first one suspends. Write `(await h)!` to emphasize that `!` applies
+to the outcome.
+
+<code-block lang="text" src="../examples/operators/grouped-wait.re"/>
+
+`not` binds more tightly than comparison and type tests. Use `not (n > 2)`
+to negate the comparison. Without parentheses the checker rejects `not n`
+with `RL2006` because `n` is an integer. For a type test, use `n is not Int`
+or `not (n is Int)`.
+
+<code-block lang="text" src="../examples/operators/negate-comparison.re"/>
 
 <code-block lang="text" src="../examples/operators/unary.re"/>
 

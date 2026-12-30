@@ -33,10 +33,19 @@ integers.
 
 <code-block lang="text" src="../examples/lists/nested-inference.re"/>
 
-An empty literal can also initialize a variable whose elements are
-checked later. A typed destination checks the current values, including
-items added after the declaration. Annotate the variable at creation
-to catch an incompatible assignment earlier.
+You can replace the whole value of a variable initialized with `[]`.
+A later typed destination checks the elements of the assigned list.
+
+<code-block lang="text" src="../examples/lists/reassign.re"/>
+
+Calling `append` requires a known element type at the call site. A later
+annotation cannot supply it retroactively, so this call produces `RL2001`.
+
+<code-block lang="text" src="../examples/lists/unknown-append.re"/>
+
+Declare the element type on the variable before appending.
+
+<code-block lang="text" src="../examples/lists/typed-append.re"/>
 
 ## Positions and slices
 

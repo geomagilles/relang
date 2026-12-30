@@ -84,18 +84,13 @@ class DocumentationTest {
                     .filter(p -> !published.contains(p)).toList();
             assertTrue(unused.isEmpty(), "Unpublished ReLang examples: " + unused);
         }
-        collect(Path.of("../README.md"), tests);
-        collect(Path.of("../SCRIPTING.md"), tests);
-        try (var files = Files.list(Path.of("../examples"))) {
+        try (var files = Files.walk(Path.of("../examples"))) {
             for (var file : files.filter(p -> p.toString().matches(".*[.]re(lang)?")).sorted().toList()) {
-                var lines = Files.readAllLines(file);
-                addExample(file.toString(), String.join("\n", lines), null, tests);
+                addExample(file.toString(), Files.readString(file), null, tests);
             }
         }
-        collect(Path.of("../relang-core/README.md"), tests);
-        collect(Path.of("../relang-compiler/README.md"), tests);
         assertTrue(traces.contains("topics/reference-state-format.md orders.notify"), "Missing lifecycle module example");
-        assertTrue(traces.contains("../relang-core/README.md script"), "Missing two-command example");
+        assertTrue(traces.contains("../examples/guides/dispatch.re script"), "Missing two-command example");
         return tests;
     }
 
@@ -148,19 +143,6 @@ class DocumentationTest {
             covered.add(dependency);
         }
         return bundle;
-    }
-
-    private void collect(Path file, List<DynamicTest> tests) throws IOException {
-        var lines = Files.readAllLines(file);
-        for (int i = 0; i < lines.size(); i++) {
-            if (!lines.get(i).strip().equals("```relang")) continue;
-            var name = file + ":" + (i + 1);
-            int start = ++i;
-            while (i < lines.size() && !lines.get(i).strip().equals("```")) i++;
-            assertTrue(i < lines.size() && i > start, name + " empty or unclosed program");
-            var source = String.join("\n", lines.subList(start, i));
-            addExample(name, source, null, tests);
-        }
     }
 
     private void addExample(String name, String source, ModuleBundle bundle, List<DynamicTest> tests) {

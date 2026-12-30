@@ -10,7 +10,7 @@ dependencies {
 }
 
 def exampleSources = rootProject.fileTree('.') {
-    include 'SCRIPTING.md', 'examples/*.re', 'examples/*.relang'
+    include 'SCRIPTING.md', 'examples/**/*.re', 'examples/**/*.relang'
     include 'relang-docs/examples/**/*.re', 'relang-docs/examples/**/*.relang'
     include 'README.md', 'relang-*/README.md', 'relang-docs/topics/**/*.md', 'experiments/native-runtime/README.md'
     include 'relang-*/src/test/resources/samples/**/*.re', 'relang-*/src/test/resources/samples/**/*.relang'
@@ -20,7 +20,41 @@ def exampleSources = rootProject.fileTree('.') {
     exclude '**/build/**', '**/node_modules/**'
 }
 
+// GitHub Markdown cannot include a file directly. Keep each display next to its source link.
+def guideFiles = rootProject.files('README.md', 'SCRIPTING.md', 'relang-core/README.md', 'relang-compiler/README.md')
+def examplesRoot = rootProject.file('examples').toPath()
+def renderGuideExamples = { File guide, boolean update ->
+    def original = guide.getText('UTF-8')
+    def block = /(?ms)^\[Source\]\(([^)\n]+[.]re(?:lang)?)\)\n\n```relang\n.*?^```$/
+    def rendered = original.replaceAll(block) { whole, path ->
+        def source = guide.parentFile.toPath().resolve(path).normalize()
+        if (!source.startsWith(examplesRoot) || !source.toFile().isFile()) {
+            throw new GradleException("Invalid example in $guide: $path")
+        }
+        "[Source]($path)\n\n```relang\n" + source.toFile().getText('UTF-8').stripTrailing() + "\n```"
+    }
+    if ((original =~ block).count != (original =~ /(?im)^\h*(?:`{3,}|~{3,})\h*re(?:lang)?\b/).count) {
+        throw new GradleException("Every ReLang block in $guide needs a Source link")
+    }
+    if (rendered != original) {
+        if (!update) throw new GradleException("Stale example in $guide. Run :relang-docs:syncGuideExamples")
+        guide.setText(rendered, 'UTF-8')
+    }
+}
+
+tasks.register('syncGuideExamples') {
+    group = 'documentation'
+    description = 'Refresh Markdown code blocks from their linked ReLang files.'
+    doLast { guideFiles.each { renderGuideExamples(it, true) } }
+}
+
+tasks.register('checkGuideExamples') {
+    group = 'verification'
+    doLast { guideFiles.each { renderGuideExamples(it, false) } }
+}
+
 test {
+    dependsOn 'checkGuideExamples'
     inputs.files(exampleSources)
     inputs.file('rl.tree')
     systemProperty 'relang.examples', exampleSources.files.sort().join('\n')
