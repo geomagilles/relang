@@ -856,11 +856,12 @@ total
 A list loop evaluates its input once and visits each position in order.
 Each iteration gets a fresh immutable binding. A typed empty list skips the body.
 For example, declare `let xs: [Int] = [];` before using `for n in xs { n }`.
-If a nested list is empty, annotate the outer binding with the full
-nested type. The loop below visits both rows, including the empty one.
+A populated row can supply the element type of an empty sibling.
+For `[[], []]`, give the outer binding an explicit type such as `[[Int]]`.
+The loop below visits both rows, including the empty one.
 
 ```relang
-let rows: [[Int]] = [[1], []];
+let rows = [[1], []];
 var count = 0;
 for row in rows { count = count + 1 }
 count

@@ -141,6 +141,52 @@ class ListAccessTypeTest {
     }
 
     @Test
+    void listContextSurvivesIndependentReturnsAndFailurePropagation() {
+        var fallible = "fn f(a: Bool, r: Int | Failure) { let v = r!; if a { return [v] }; return [] } ";
+        check(fallible + "f(false, 1)");
+        check(fallible + "let result: [Int] | Failure = f(false, 1)");
+        rejects(fallible + "let result: [Int] = f(false, 1)", "f(false, 1)");
+        check("fn f(a: Bool, xs: [Int] | Failure) { if a { return [] }; return xs } f(true, [1])");
+        check("fn f(a: Bool, b: Bool) { if a { return [1] }; if b { return [] }; return \"x\" } f(false, true)");
+        check("fn f(a: Bool) { if a { return ([1] & 1) }; return ([] & 2) } f(false)");
+        check("fn f(a: Bool) { if a { return ([[1]] & []) }; return ([[]] & [false]) } f(false)");
+        rejects("fn f(a: Bool) { if a { return 1 }; return [] } f(true)", "[]");
+        rejects("fn f(a: Bool) { if a { return ([1] & 1) }; return (1 & []) } f(true)", "[]");
+    }
+
+    @Test
+    void nestedListsBorrowOnlyFromTheirCorrespondingSiblingPosition() {
+        check("fn f(a: Bool) = if a { [[1]] } else { [[]] } f(false)[0].append(2)");
+        check("fn f(a: Bool) = match a { true -> [[[]]], false -> [[[1]]] } f(false)[0][0].append(2)");
+        check("let xs: [[Int]]? = none; (xs ?? [[]])[0].append(1)");
+        check("let r = if true { [[]] } else { [[1]] }; r[0].append(1)");
+        check("let r: [[Bool]] = if true { [[]] } else { [[1]] }; r[0].append(true)");
+        check("let r = [[1], []]; r[1].append(2)");
+        check("let r = [[[]], [[1]]]; r[0][0].append(2)");
+        check("let r = [([] & [1]), ([false] & [])]; r");
+        rejects("let r = [[1], []]; r[1].append(false)", "false");
+        rejects("let r = [([] & [1]), ([] & [2])]; r", "[]");
+        rejects("let r = [[await request(\"echo\", 1, 1, 1h)], []]; r", "[]");
+        rejects("fn f(c: Bool) = if c { [[1]] } else { [[[]]] } f(false)", "[]");
+    }
+
+    @Test
+    void indexingResolvesEmptyProductPositionsWithoutMergingRows() {
+        var rows = "let r = [([] & [1]), ([false] & [])]; ";
+        check(rows + "r[0]");
+        for (var index : List.of("r[0]", "r[0..][1]", "r?[1]!")) {
+            var split = rows + "let (xs & ys) = " + index + "; ";
+            check(split + "xs.append(true); ys.append(1)");
+            rejects(split + "xs.append(1)", "1");
+            rejects(split + "ys.append(false)", "false");
+        }
+        check("let rows = [[([] & [1]), ([false] & [])]]; let (xs & ys) = rows[0][0]; xs.append(true)");
+        var choices = "let rows = [([] & 1 & none), ([false] & none & 2)]; ";
+        check(choices + "let row: [Bool] & Int & None | [Bool] & None & Int = rows[0]");
+        rejects(choices + "let row: [Bool] & Int & Int = rows[0]", "rows[0]");
+    }
+
+    @Test
     void oneArgumentCallsReportTheMemberAndKeepTheOptionalListHint() {
         var setup = "type Person { name: String } let p = Person(\"a\"); ";
         for (var name : List.of("rename", "append", "isResolved")) {

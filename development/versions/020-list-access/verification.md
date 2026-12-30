@@ -70,3 +70,24 @@ could override an explicit element type. Both were reproduced and fixed.
   The record diagnostic is now RL2010 at rename and the handle diagnostic
   RL2003 at isResolved. Independent review cleared the corrections.
   Full verification remains pending on the reviewed candidate.
+
+## 2026-12-30 · PR #83 mixed returns and nested lists
+
+On 2a21fc2 the CLI rejected all six review examples for inferred returns
+with propagated Failure, a fallible list, an unrelated String, ordered
+products, nested branches and nested literals. The loop diagnostic also
+rejected a populated row next to an empty row.
+
+The checker now takes element context from matching positions. The negative
+loop fixture uses two empty rows with no such context. The new executable
+case combines nested access, an inferred product, a fallible function and
+the formerly rejected loop. It returned 2/3/4/6. Nine JVM CLI cases passed.
+Local review also reproduced an invalid rejection when reading a product
+from a list whose rows supplied different element positions.
+
+The corrected projection accepts appending true and rejects 1 at the
+argument for the Boolean component. Independent review cleared this fix.
+`./gradlew --continue :relang-runner:installDist :relang-core:test --tests 'com.relang.types.*' --tests '*ListAccess*' :relang-docs:checkExamples :relang-lsp:test` passed in 16s on 973 inputs,
+SHA-256 `14e07cc5cca6111bd65b8fee0bba7944e094b2ac29bc40a4e97745bc87c474e0`.
+450 core, 120 documentation and 58 LSP tests passed without skips.
+All nine targeted cases passed again. Full verification follows review.

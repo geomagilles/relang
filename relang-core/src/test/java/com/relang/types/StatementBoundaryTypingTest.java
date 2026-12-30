@@ -172,12 +172,14 @@ class StatementBoundaryTypingTest {
     @Test
     void untypedNestedListDiagnosticExplainsTheMissingElementType() {
         var failure = assertThrows(ReLangTypeCheckException.class,
-                () -> ReLangTypeChecker.parseAndCheck(source("for r in [[1], []] { r }")));
+                () -> ReLangTypeChecker.parseAndCheck(source("for r in [[], []] { r }")));
         var error = failure.getErrors().getFirst();
         assertEquals("RL2001", error.code());
         assertEquals("Cannot infer the element type for this loop because an empty list has no known element type",
                 error.message());
         assertEquals("Declare the list before the loop with an explicit type such as `[Int]` or `[[Int]]`.", error.help());
+        assertEquals("Unit", inferred("for r in [[1], []] { for n in r { n + 1 } }"));
+        rejects("RL2001", "for r in [[], [1]] { r.append(false) }");
         assertEquals("Unit", inferred("let rows: [[Int]] = [[1], []]; for r in rows { r }"));
     }
 
