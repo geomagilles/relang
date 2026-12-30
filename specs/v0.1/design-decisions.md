@@ -999,14 +999,14 @@ at most one more success.
 
 E remains pending. Even a later success cannot change the recorded decision.
 Both `await successes` and `wait successes` give `none`. The handle
-itself succeeded, so `successes.isSucceeded()` is true. The caller can
+itself succeeded, so `successes.hasSucceeded()` is true. The caller can
 inspect the original handles without waiting for E.
 
 ```relang statements
 let values = await successes catch return
 if values == none {
-    let failures = tasks.filter { it.isFailed() }
-    let completed = tasks.filter { it.isSucceeded() }
+    let failures = tasks.filter { it.hasFailed() }
+    let completed = tasks.filter { it.hasSucceeded() }
     reportInsufficientResults(failures, completed)
 }
 ```
@@ -3139,7 +3139,7 @@ before starting another. An empty input never invokes the body.
 
 Even for an already ordered list, `sortedBy` must preserve observable
 key evaluations. Comparisons never invoke the selector. A read such as
-`tasks.filter { it.isSucceeded() }` observes each handle when visited.
+`tasks.filter { it.hasSucceeded() }` observes each handle when visited.
 It adds no wait and offers no simultaneous snapshot or completion order
 guarantee.
 
@@ -3507,7 +3507,7 @@ None of these reads submits work, processes another event or suspends.
 |---|---|---|
 | `id`, `createdAt` | `String`, `Timestamp` | Stable logical identity and creation time |
 | `isResolved()` | `Bool` | A terminal decision exists |
-| `isSucceeded()`, `isFailed()` | `Bool` | Which decision was recorded, both false while pending |
+| `hasSucceeded()`, `hasFailed()` | `Bool` | Which decision was recorded, both false while pending |
 | `resolvedAt()` | `Timestamp?` | Committed decision time, absent while pending |
 | `value()` | `T?` | Available success value, `none` during collection or on absence |
 | `failure()` | `Failure?` | Recorded failure, absent otherwise |

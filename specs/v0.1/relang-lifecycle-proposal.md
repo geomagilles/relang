@@ -4,7 +4,7 @@ An awaitable has one owner execution. The [execution model](relang-execution-mod
 
 ## 1. States
 
-| State | `isResolved()` | `isSucceeded()` | `isFailed()` | Result of `await t` |
+| State | `isResolved()` | `hasSucceeded()` | `hasFailed()` | Result of `await t` |
 |---|---|---|---|---|
 | `Pending` | false | false | false | Suspend until resolution |
 | `Succeeded` | true | true | false | Collect the committed selection, waiting for pending members if necessary |
@@ -17,12 +17,12 @@ A pending handle can reach one terminal state. The runtime commits the decision,
 The built-in operations below inspect local state without sending an external request. The signatures use `T` for the success type of the handle.
 
 ```text
-t.isResolved()  -> Bool
-t.isSucceeded() -> Bool
-t.isFailed()    -> Bool
-t.resolvedAt()  -> Timestamp?
+t.isResolved()   -> Bool
+t.hasSucceeded() -> Bool
+t.hasFailed()    -> Bool
+t.resolvedAt()   -> Timestamp?
 t.value()        -> T?
-t.failure()     -> Failure?
+t.failure()      -> Failure?
 ```
 
 Any `*T`, including a composite, also exposes immutable `t.id: String` and `t.createdAt: Timestamp`. See [identity and metadata](relang-awaitables-proposal.md#33-identity-and-metadata). [ADR 10.4](design-decisions.md#adr-104--keep-immutable-metadata-fields-and-snapshot-methods) reserves fields for immutable metadata and methods for fresh observations.

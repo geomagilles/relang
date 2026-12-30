@@ -168,8 +168,8 @@ Status reads use local state. The next suspension preserves live observations wi
 
 ```relang statements
 task.isResolved()   // Bool — has completed (success or failure)
-task.isSucceeded()  // Bool — completed successfully
-task.isFailed()     // Bool — completed with failure
+task.hasSucceeded()  // Bool — completed successfully
+task.hasFailed()     // Bool — completed with failure
 ```
 
 ### 6.3 Action Result (after resolution)

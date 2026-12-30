@@ -447,7 +447,7 @@ A runtime deadline on a spawned call competes with a child report and effective 
 | Method | Result |
 |---|---|
 | `isResolved()` | `Bool`, true once a decision exists |
-| `isSucceeded()`, `isFailed()` | `Bool`, both false while pending, then exactly one true |
+| `hasSucceeded()`, `hasFailed()` | `Bool`, both false while pending, then exactly one true |
 | `resolvedAt()` | `Timestamp?`, absent while pending |
 | `value()` | `T?`, the available success value or `none` |
 | `failure()` | `Failure?`, present only on failure |
