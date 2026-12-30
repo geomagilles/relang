@@ -101,6 +101,32 @@ class StructuralEqualityTest {
     }
 
     @Test
+    void comparesInspectedFailureFields() throws IOException {
+        check("""
+                let f = Failure("error");
+                f.message == "error" and f.variant == "Failure"
+                """);
+        check("""
+                fn fail(): !Int { return none! }
+                match fail() {
+                    f: Failure -> f.operation == "unwrap" and f.meta.id == f.meta.id and f.meta.sourceId == none,
+                    _ -> false
+                }
+                """);
+    }
+
+    @Test
+    void comparesASealedValueWithItsOwnVariantInsideAnInferredUnion() throws IOException {
+        check("""
+                sealed type S = A | B
+                type A: S { x: Int }
+                type B: S { x: Int }
+                fn pick(b: Bool, s: S) = if b { s } else { A(1) }
+                pick(true, B(1)) != pick(false, B(1)) and pick(true, A(1)) == pick(false, B(1))
+                """);
+    }
+
+    @Test
     void failureMetadataAndNestedCausesParticipate() {
         var cause = ReLangFailure.create("ValueFailed", "one", null, 5, Map.of("operation", "unwrap"));
         var other = ReLangFailure.create("ValueFailed", "one", null, 5, Map.of("operation", "unwrap"));

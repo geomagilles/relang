@@ -950,6 +950,10 @@ Compare data of the same normalized type with `==` or `!=`. Aliases
 expand to their underlying types. You can also compare an optional
 with `none`. For a union, compare the active alternatives first.
 An Int and a Float in the same union are different alternatives.
+A sealed variant retains its name when seen through its parent type.
+Two instances of the same variant compare by their fields. Equality on
+failures includes metadata and nested causes. Compare individual fields
+when you only need one property.
 
 The current runtime has no element tag on an empty list. The checker
 reports `RL2006` for equality on unions whose alternatives can share

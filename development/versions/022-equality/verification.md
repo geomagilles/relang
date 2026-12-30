@@ -44,3 +44,24 @@ and a pair of `Int | Float` variables holding 42 and 42.0. It rejected
   passed in 3s, 19 tests without skips, on 1,017 inputs with digest
   `c0cb23b9401c10a8fd6b4e3b50632bcf1f90207a771b88ff3e6cef3b86640312`.
   Full verification follows hosted review.
+
+## 2026-12-30 · PR #85 review of 13f8188
+
+Reproduced RL2006 on a plain Failure message, an unwrap failure operation
+and metadata, and a union of a sealed parent with its variant. All three
+JVM CLI programs now return true. A variant keeps its nominal tag. An
+overlap in a product still requires checking both columns for erased data.
+Failure inspection supports known paths and aliases before reassignment.
+Arbitrary host replies still need checked bindings. Full Failure modeling
+follows in 026.
+
+Independent review found strict access through optional metadata reaching
+runtime, optional members compared with nonoptional values and a lost
+metadata type before reassignment. Added regressions for all three.
+The CLI now gives RL2010 for a strict step after optional meta or cause
+and returns true with safe steps and an absent receiver.
+
+`./gradlew --continue :relang-core:test :relang-docs:test :relang-lsp:test :relang-runner:installDist`
+passed in 15s on the integrated corrections. All 2,038 core, 59 LSP and
+133 documentation tests passed without skips. The 1,017-file digest is
+`17bfd3d8cfc470f842cb84ae4ae631cfb3d758b31f746c9222fe06e1872c3fcd`.
