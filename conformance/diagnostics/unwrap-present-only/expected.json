@@ -1,0 +1,6 @@
+{
+  "diagnostic": "RL2006",
+  "at": "2:2",
+  "width": 1,
+  "help": "Remove `!` or apply it to an optional value."
+}

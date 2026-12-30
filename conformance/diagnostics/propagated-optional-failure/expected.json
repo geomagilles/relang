@@ -1,1 +1,5 @@
-{"diagnostic":"RL2001","at":"1:34","width":2,"message":"Return type mismatch: expected Int but got Failure"}
+{
+  "diagnostic": "RL2001",
+  "at": "1:43",
+  "width": 6
+}

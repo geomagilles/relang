@@ -531,7 +531,11 @@ final class BytecodeLowering {
                 var end = label();
                 body.add(new BranchUnless(failed, success, span(c.left)));
                 if (c.propagate != null) {
-                    body.add(new Return(checkValue(returnType, value, c)));
+                    // Only the failure alternatives reach this return. The script
+                    // result contract must not admit arbitrary successful replies.
+                    var failure = temporary(checked.typeOf(c.catchReturnEnd()));
+                    body.add(new Copy(failure, value));
+                    body.add(new Return(checkValue(returnType, failure, c)));
                 } else {
                     if (c.handler != null) {
                         inScope(() -> {
@@ -564,12 +568,8 @@ final class BytecodeLowering {
                     emitCheck(result, observed, m);
                 } else body.add(new Field(result, handle, name, location(m)));
             });
-            case ExprPropagateContext p -> {
-                var descriptor = returnType instanceof ReLangType.UnknownType ? null
-                        : ModuleFile.encodeBindingType(returnType, declarationsByType);
-                body.add(new Propagate(result, expression(p.expr()),
-                        checked.propagatesFailure().contains(p), descriptor, operatorLocation(p.stop)));
-            }
+            case ExprUnwrapContext u ->
+                    body.add(new Unwrap(result, expression(u.expr()), operatorLocation(u.stop)));
             case ExprCallContext call -> invoke(call, result);
             case ExprIfElseContext c -> branch(c.expr(), c.block(), result);
             case ExprFieldAccessContext f when checked.executionFields().contains(f) ->

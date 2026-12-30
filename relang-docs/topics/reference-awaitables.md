@@ -33,9 +33,28 @@ so the result is the firing time. A failed race would return the start time.
 
 <code-block lang="text" src="../examples/awaitables/fallback.re"/>
 
-Postfix `!` also binds before `await`. Writing `await h!` applies `!` to
-the handle. To [propagate a failed wait](reference-failures.md#propagating-a-failed-wait),
-write `await h catch return`. To add a price after handling failure, write
+Postfix `!` binds before `await`. In `await alarm!` the runtime
+[unwraps](reference-optionals.md#unwrapping-an-optional) the optional
+handle first. A missing handle panics before the wait. Here the handle
+is present, so the example worker advances the clock and resumes the wait.
+
+<code-block lang="text" src="../examples/awaitables/optional-handle.re"/>
+
+A plain handle has no `None` alternative, so the checker reports `RL2006`.
+Use `await alarm` to keep the result or `await alarm catch return` to
+[propagate a failed wait](reference-failures.md#propagating-a-failed-wait).
+
+<code-block lang="text" src="../examples/awaitables/plain-handle.re"/>
+
+For a handle of type `*(Int?)`, write `(await task catch return)!`.
+The function returns early on failure. On success it requires a present
+integer. For a dynamic request, give the reply a type before applying
+the same check. If the worker restarts during the wait, it resumes with
+the same request. Here the example worker echoes 42 and the unwrap succeeds.
+
+<code-block lang="text" src="../examples/awaitables/optional-reply.re"/>
+
+To add a price after handling failure, write
 `3 + (await price catch 0)`. For Boolean replies, `(await a catch false) or
 (await b catch false)` skips the second wait if the first result is true.
 A handle created before that expression already exists even if the wait is skipped.

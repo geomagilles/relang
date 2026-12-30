@@ -256,7 +256,7 @@ public final class ModuleLinker {
             case ReLangParser.AssignmentOperatorContext update -> update.start;
             case ReLangParser.ExprIndexContext access -> access.op;
             case ReLangParser.ExprCastContext cast -> cast.op;
-            case ReLangParser.ExprPropagateContext propagate -> propagate.stop;
+            case ReLangParser.ExprUnwrapContext unwrap -> unwrap.stop;
             default -> null;
         };
         if (token != null && token.getStartIndex() == point) return token.getText().equals(operator);

@@ -1,1 +1,6 @@
-{"diagnostic":"RL2001","at":"2:17","width":11,"message":"Return type mismatch: expected Int but got Failure"}
+{
+  "diagnostic": "RL2006",
+  "at": "2:27",
+  "width": 1,
+  "help": "Use `result catch return` to propagate failure or `result catch fallback` to recover locally."
+}

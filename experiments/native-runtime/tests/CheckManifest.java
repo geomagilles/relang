@@ -85,7 +85,7 @@ final class CheckManifest {
                 let later = dispatch("echo", 7);
                 let reply: Int | Failure = await first;
                 let speculative = dispatch("echo", 99);
-                let divisor = reply!;
+                let divisor = reply catch return;
                 1 / divisor;
                 """), 10).response();
         check(panic.getCommandsCount() == 2, panic);
@@ -95,7 +95,7 @@ final class CheckManifest {
         var sum = script(INPUT, """
                 let n = 18446744073709551615;
                 let reply: Int | Failure = await dispatch("echo", 1);
-                n + reply!;
+                n + (reply catch return);
                 """);
         for (String id : new String[]{INPUT, ENOUGH}) {
             host.setDefaultProfile(bits(id.equals(INPUT) ? 64 : 65));

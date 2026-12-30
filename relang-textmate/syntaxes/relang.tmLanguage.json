@@ -249,7 +249,7 @@
           "match": "(==|!=|<=|>=|<|>)"
         },
         {
-          "name": "keyword.operator.propagate.relang",
+          "name": "keyword.operator.bang.relang",
           "match": "!"
         },
         {

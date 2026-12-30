@@ -87,7 +87,7 @@ class CommandIdentityTest {
     void correctionRequiresExplicitReplacementUnderTheOriginalKeyAndTimestamp() throws IOException {
         var program = StepProgram.load(StepProgram.compile("""
                 let result: Int | Failure = await dispatch("lookup", 7);
-                await dispatch("pay", result! * 2);
+                await dispatch("pay", (result catch return) * 2);
                 """));
         var start = new Start("X", List.of(), List.of(), false);
         var state = ((Applied<StepState>) StepProtocol.step(program, null, start, 1)).state();

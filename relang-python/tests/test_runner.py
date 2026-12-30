@@ -552,7 +552,7 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(closed.requests)
 
     async def test_exact_integer_across_managed_restart(self):
-        source = 'let n: Int | Failure = await request("echo", 18446744073709551615, 1, 1h); n! + 1;'
+        source = 'let n: Int | Failure = await request("echo", 18446744073709551615, 1, 1h); (n catch return) + 1;'
         async with Runner(source, self.path, "v1") as runner:
             waiting = await runner.start()
             self.assertEqual(waiting.requests[0].argument, (1 << 64) - 1)
@@ -604,6 +604,21 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(closed.lifecycle, "PANICKED")
             self.assertEqual(closed.panic.code, "INVALID_NUMERIC_CAST")
             self.assertEqual((closed.panic.start_utf16, closed.panic.end_utf16), (start, start + 2))
+            self.assertFalse(closed.requests)
+        async with Runner(source, self.path, "v1") as runner:
+            self.assertEqual(await runner.status(), closed)
+
+    async def test_saved_absence_panics_at_bang_after_restart(self):
+        prefix = 'let label = "😀"; let saved: !(Int?) = none; await timer(0ms); saved'
+        source = prefix + "! catch 0;"
+        start = len(prefix.encode("utf-16-le")) // 2
+        async with Runner(source, self.path, "v1") as runner:
+            waiting = await runner.start()
+        async with Runner(source, self.path, "v1") as runner:
+            closed = await runner.wake(waiting)
+            self.assertEqual(closed.lifecycle, "PANICKED")
+            self.assertEqual(closed.panic.code, "ABSENT_OPTIONAL")
+            self.assertEqual((closed.panic.start_utf16, closed.panic.end_utf16), (start, start + 1))
             self.assertFalse(closed.requests)
         async with Runner(source, self.path, "v1") as runner:
             self.assertEqual(await runner.status(), closed)

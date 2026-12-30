@@ -101,7 +101,7 @@ class ManagedProtocolTest {
         var store = new CheckpointStore(temp.resolve("state"), format);
         var code = """
                 let reply: Int | Failure = await request("echo", 7, 1, 10s);
-                let n = reply!;
+                let n = reply catch return;
                 request("speculative", n, 1, 10s);
                 var probe = request("probe", 1, 1, 1s).value(); probe = "bad"; let bad: Int = probe!; bad;
                 """;

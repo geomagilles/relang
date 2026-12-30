@@ -56,11 +56,17 @@ After resumption, evaluation continues inside the selected fallback.
 
 ## Unwrapping an optional
 
-Use `??` to supply a fallback. Use postfix `!` on a plain optional only
+Use `??` to supply a fallback. Use postfix `!` on an optional only
 when absence should stop execution. For `count: Int?` the result of
 `count!` has type `Int`. The following example returns the present value.
 
 <code-block lang="text" src="../examples/optionals/unwrap.re"/>
+
+The operand runs once. Each suffix acts on the result of the previous
+step, from left to right. Here the first `!` requires a box, then
+`.count` reads an optional integer. The second `!` requires that integer.
+
+<code-block lang="text" src="../examples/optionals/unwrap-fields.re"/>
 
 An absent value of the same type causes an `ABSENT_OPTIONAL` panic at
 the bang. The launcher reports `RL3001`. Use a presence check or `??` if
@@ -68,14 +74,28 @@ absence is expected. An outer fallback cannot catch a panic.
 
 <code-block lang="text" src="../examples/optionals/absent.re"/>
 
-A bare `none` has type `None`. There is no present type to extract, so
-the checker rejects the operation with `RL2006` before execution.
+After expanding aliases and combining repeated alternatives, the type
+must include `None` and at least one other possibility. A bare `none`,
+a binding of type `None` and even `None?` have no present type to extract.
+The checker rejects the operation with `RL2006` before execution.
 Give the binding an optional type and handle the missing case explicitly.
 
 <code-block lang="text" src="../examples/optionals/no-type.re"/>
 
-If the operand already admits `Failure`, the same operator propagates
-a failure and preserves a successful `none`. See [failure propagation](reference-failures.md).
+The same diagnostic applies when the type excludes `None`. The prefix
+in `!Int` admits a failure. Use `read() catch 0` to recover or
+`read() catch return` to propagate it from a fallible function.
+
+<code-block lang="text" src="../examples/optionals/unwrap-result.re"/>
+
+Postfix `!` removes only `None`. For `!Int?` this leaves `!Int`.
+A [failure](reference-failures.md#absence-in-a-fallible-result) reaches
+`catch`, but a missing integer panics before the fallback can run.
+
+<code-block lang="text" src="../examples/optionals/absent-fallback.re"/>
+
+When waiting for an operation, [group the wait](reference-awaitables.md#grouping-a-wait)
+to choose whether to unwrap the handle or the reply.
 
 ## Narrowing after a check
 

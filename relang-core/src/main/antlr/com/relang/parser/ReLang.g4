@@ -269,7 +269,7 @@ expr
     | receiver=expr {sameLine(2, 3)}? op=('.'|'?.') method=ID
         {checkMember($method);} '(' key=expr ',' value=expr ')'  # ExprPut
     | expr {sameLine(2, 3)}? op=('.'|'?.') ID {checkMember($ID);} '(' ')'                       # ExprHandleMethod
-    | expr '!'                                                  # ExprPropagate
+    | expr '!'                                                  # ExprUnwrap
     | 'receive' '<' ID '>' '(' ')'                              # ExprReceive
     | expr op=('.'|'?.') ID {checkMember($ID);}                  # ExprFieldAccess
     | 'not' expr                                                 # ExprNot

@@ -48,7 +48,7 @@ the events your own program needs.
 - [Numeric casts](reference-casts.md) — Convert numbers and choose how to handle precision loss.
 - [Strings and bytes](reference-strings.md) — Interpolate expressions and encode byte literals.
 - [Durations and timestamps](reference-time.md) — Express a delay or a point in time.
-- [Optional values](reference-optionals.md) — Narrow a type, navigate safely and choose a lazy fallback.
+- [Optional values](reference-optionals.md) — Navigate safely, choose a lazy fallback or unwrap a present value.
 - [Products and unions](reference-products.md) — Combine values or accept alternatives with a type alias.
 - [Records and constructors](reference-records.md) — Define fields, initialize variants and extract values by name.
 

@@ -264,9 +264,9 @@ def guest_failure():
     assert closed["lifecycle"] == "CANCELED" and "recovery" not in closed
 
 
-def interrupted_panic(phase):
-    path = OUT / f"panic-{phase}"
-    source = SCRIPT + ' request("discard", 3, 1, 1h); let n = 0; 1 / n;'
+def interrupted_panic(phase, code, source, operator):
+    path = OUT / f"panic-{code}-{phase}"
+    offset = source.rindex(operator)
     started = invoke(path, "start", source=source)
     intent = poll(path, started, source=source)
     evidence = receipt(intent["work"])
@@ -277,8 +277,8 @@ def interrupted_panic(phase):
         state = invoke(path, "resume", state, source=source)
     encoded = base64.urlsafe_b64encode(started["executionId"].encode()).rstrip(b"=").decode()
     assert state["lifecycle"] == "PANICKED" and state["panic"] == dict(
-        panicId="p1." + encoded, code="INTEGER_ZERO_DIVISOR", module="module.re",
-        startUtf16=source.index("/"), endUtf16=source.index("/") + 1), state
+        panicId="p1." + encoded, code=code, module="module.re",
+        startUtf16=offset, endUtf16=offset + 1), state
     assert not state["requests"] and not state["blockers"], state
     # A verified receipt clears the transient uncertainty before the owner closes.
     pending, = intent["blockers"]
@@ -335,7 +335,9 @@ if __name__ == "__main__":
     expired_before_poll()
     interrupted_timer()
     for phase in ("before-checkpoint", "after-checkpoint", "before-finalize", "after-finalize"):
-        interrupted_panic(phase)
+        speculative = SCRIPT + ' request("discard", 3, 1, 1h); '
+        interrupted_panic(phase, "INTEGER_ZERO_DIVISOR", speculative + "let n = 0; 1 / n;", "/")
+        interrupted_panic(phase, "ABSENT_OPTIONAL", "let saved: !(Int?) = none; " + speculative + "saved! catch 0;", "!")
     terminal_and_late_evidence()
     for action, writes in (("start", EVENT), ("poll", WRITES), ("cancel", WRITES),
                            ("success", (*EVENT, "acknowledge"))):

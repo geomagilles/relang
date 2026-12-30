@@ -91,7 +91,7 @@ class TypeAlgebraTest {
     }
 
     @Test
-    void aliasesRetainRequiredSlotsAndPropagateOnlyFailuresOfFallibleResults() {
+    void aliasesRetainRequiredSlotsAndUnwrapOnlyAbsence() {
         var prefix = "type I = Int type A = I type Box { n: A } ";
         for (var text : List.of("let n: A = none", "var n: A = 1; n = none",
                 "fn f(n: A) = n; f(none)", "Box(n: none)", "fn f(): A = none",
@@ -99,8 +99,61 @@ class TypeAlgebraTest {
             assertEquals("none", rejects("RL2001", prefix + text).sourceSnippet());
         }
         var checked = check(prefix + "fn f(x: A? | Failure) = x!; fn g(x: A | None) = x!;");
-        assertEquals(1, checked.propagatesFailure().size());
-        assertEquals("Int?", checked.typeOf(checked.propagatesFailure().iterator().next()).displayName());
+        assertEquals("Failure | Int", checked.functions().get("f").returnType().displayName());
+        assertEquals("Int", checked.functions().get("g").returnType().displayName());
+    }
+
+    @Test
+    void unwrapRequiresNoneAndAtLeastOneOtherTopLevelAlternative() {
+        for (var type : List.of("None?", "None | None", "Missing", "Missing | None")) {
+            var error = rejects("RL2006", "type Missing = None; fn f(x: " + type + ") = x!");
+            assertEquals("x!", error.sourceSnippet());
+            assertTrue(error.help().contains("present alternative"));
+        }
+        for (var type : List.of("Int", "Int | String", "[Int?]", "Int? & String", "Failure", "!Int", "*Int")) {
+            var source = "fn f(result: " + type + ") = result!";
+            var error = rejects("RL2006", source);
+            assertEquals("!", error.sourceSnippet());
+            assertEquals(source.lastIndexOf('!'), error.column());
+        }
+        rejects("RL2006", "fn twice(x: Int?) = x!!");
+        rejects("RL2006", "fn bad(x: !Int) = (x catch return)!");
+        rejects("RL2006", "fn bad() = (await request(\"echo\", 1, 1, 1h))!");
+        var failure = rejects("RL2006", "fn bad(result: !Int) = result!");
+        assertTrue(failure.help().contains("result catch return"));
+        assertTrue(failure.help().contains("result catch fallback"));
+        var handle = rejects("RL2006", "fn bad(task: *Int) = await task!");
+        assertTrue(handle.help().contains("before `await`"));
+        assertFalse(handle.help().contains("(await task catch return)!"));
+        var optional = rejects("RL2006", "fn bad(task: *(Int?)) = await task!");
+        assertTrue(optional.help().contains("(await task catch return)!"));
+        for (var type : List.of("None", "Failure?", "[Int?]")) {
+            var plain = rejects("RL2006", "fn bad(task: *(" + type + ")) = await task!");
+            assertFalse(plain.help().contains("(await task catch return)!"));
+        }
+        for (var suffix : List.of("", " catch return")) {
+            var opaque = rejects("RL2006", "fn bad() = (await request(\"echo\", 1, 1, 1h)" + suffix + ")!");
+            assertTrue(opaque.help().contains("explicit optional type"));
+        }
+    }
+
+    @Test
+    void unwrapKeepsFailureAndRemovesOnlyTheImmediateAbsence() {
+        var checked = check("""
+                type Box { next: Item? } type Item { count: Int? }
+                fn chain(value: Box?) = value!.next!.count!
+                fn keep(value: Failure?) = value!
+                fn variant(value: ActionFailed | None | Int) = value!
+                fn handle(task: *Int?) = await task!
+                fn data(task: *(Int?)): !Int = (await task catch return)!
+                fn keepFailure(task: *(Int?)) = (await task)!
+                fn discard(value: !Int?): String { value!; "ok" }
+                """).functions();
+        assertEquals("Int", checked.get("chain").returnType().displayName());
+        assertEquals("Failure", checked.get("keep").returnType().displayName());
+        assertEquals("ActionFailed | Int", checked.get("variant").returnType().displayName());
+        assertEquals("Failure | Int", checked.get("handle").returnType().displayName());
+        assertEquals("Failure | Int", checked.get("keepFailure").returnType().displayName());
     }
 
     @Test
@@ -354,7 +407,7 @@ class TypeAlgebraTest {
 
     @Test
     void unknownProductDiagnosticsSuggestWhereToDeclareTheType() {
-        var reply = "(await request(\"echo\", (1 & 2), 1, 1h))!";
+        var reply = "(await request(\"echo\", (1 & 2), 1, 1h) catch return)";
         for (var code : List.of("let (a & b) = " + reply,
                 "let r = (" + reply + " & 3); let ((a & b) & c) = r")) {
             var error = rejects("RL2001", code);

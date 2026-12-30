@@ -43,7 +43,7 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     const fallible = fs.readFileSync(path.join(shared, 'test/fallible.re'), 'utf8').trim();
     for (const token of ['await', 'catch', 'return']) expect(fallible, token, 'keyword.control');
     expect(fallible, 'problem', 'variable.other');
-    expect(fallible, '!', 'keyword.operator.propagate');
+    expect(fallible, '!', 'keyword.operator.bang');
     expect('read()catch(0)', 'catch', 'keyword.control');
     expect('let catcher = 1', 'catcher', 'variable.other');
     expect('fn catch()', 'catch', 'keyword.control');
@@ -206,8 +206,14 @@ test('TextMate assigns scopes for ReLang tokens in context', async () => {
     expect('add(b:2)', 'add', 'entity.name.function.call');
     expect('add(b:2)', ':', 'punctuation.separator.colon');
     expect('let name: String?', '?', 'keyword.operator.optional');
-    expect('(await receive<Approval>())!', 'receive', 'keyword.control');
-    expect('(await receive<Approval>())!', '!', 'keyword.operator.propagate');
+    expect('await receive<Approval>() catch return', 'receive', 'keyword.control');
+    const unwrap = fs.readFileSync(path.join(shared, 'test/unwrap.re'), 'utf8').trim();
+    assert.equal(tokenizer.tokenizeLine(unwrap, INITIAL).tokens.filter(t =>
+        t.scopes.includes('keyword.operator.bang.relang')).length, 4);
+    expect('item!.count! != 0', '!', 'keyword.operator.bang');
+    expect('item!.count! != 0', '!=', 'keyword.operator.comparison');
+    expect('"item!"', 'item!', 'string.quoted.double');
+    expect('// count!', '// count!', 'comment.line.double-slash');
     expect('if (x!=1e-2)', '!=', 'keyword.operator.comparison');
     expect('if (x!=1e-2)', '1e-2', 'constant.numeric.float');
     expect('1..=4', '..=', 'keyword.operator.range');

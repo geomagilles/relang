@@ -48,7 +48,7 @@ class ReLangEditorTest : BasePlatformTestCase() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/fallible.re").readText().trim()
             .replace("😀", "ok")
         myFixture.configureByText("fallible.re", source)
-        assertScope(source.indexOf('!'), "!", "keyword.operator.propagate")
+        assertScope(source.indexOf('!'), "!", "keyword.operator.bang")
         assertScope(source.indexOf("catch"), "catch", "keyword.control")
         assertScope(source.indexOf("await"), "await", "keyword.control")
         assertScope(source.indexOf("return"), "return", "keyword.control")
@@ -99,6 +99,20 @@ class ReLangEditorTest : BasePlatformTestCase() {
         assertEquals("Missing closing delimiter ']'", error.description)
         assertEquals(6, error.startOffset)
         myFixture.type("]")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
+    fun testOptionalUnwrapAndFallibleType() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/unwrap.re").readText().trim()
+            .replace("😀", "ok")
+        myFixture.configureByText("unwrap.re", source)
+        for (index in source.indices.filter { source[it] == '!' }) {
+            assertScope(index, "!", "keyword.operator.bang")
+        }
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+        myFixture.configureByText("partial.re", "(item!.count!<caret>")
+        assertEquals("Missing closing delimiter ')'", myFixture.doHighlighting(HighlightSeverity.ERROR).single().description)
+        myFixture.type(")")
         assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
     }
 

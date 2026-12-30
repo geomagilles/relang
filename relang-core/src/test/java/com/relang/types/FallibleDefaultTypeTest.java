@@ -55,13 +55,13 @@ class FallibleDefaultTypeTest {
         check("""
                 fn inspect(x: !Int): Int = x catch (if x is ActionFailed { 1 } else { 0 })
                 fn identity(x: !Int): Int = x catch (if true { return 1 } else { return 2 })
-                fn forward(x: !Int, y: !Int): !Int = x catch y!
+                fn forward(x: !Int, y: !Int): !Int = x catch y catch return
                 fn result(x: !Int) { x catch (if true { return "failed" } else { 0 }); 1 }
                 fn checkResult(x: !Int): String | Int = result(x)
                 fn lookup(x: !Map<String, Int>): Map<String, Int> = x catch {}
                 """);
         rejects("fn f(x: !Int) = x catch missing", "RL2002", "missing");
-        rejects("fn f(x: !Int, y: !Int): Int = x catch y!", "RL2001", "y!");
+        rejects("fn f(x: !Int, y: !Int): Int = x catch y catch return", "RL2001", "return");
     }
 
     @Test

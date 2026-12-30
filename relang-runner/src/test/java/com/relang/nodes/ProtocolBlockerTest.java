@@ -241,7 +241,7 @@ class ProtocolBlockerTest {
     void modeledEncodedLimitAndInvalidPolicyRetainTheReplyAtItsOriginalPosition() throws Exception {
         var program = StepProgram.load(StepProgram.compile("""
                 let value: Int | Failure = await dispatch("load", 1);
-                await dispatch("notify", value!);
+                await dispatch("notify", value catch return);
                 """));
         var start = new Start("root", List.of(), List.of(), false);
         var waiting = (Applied<StepState>) StepProtocol.step(program, null, start, 100);

@@ -178,7 +178,7 @@ class OrderedProductTest {
     @Test
     void propagationPreservesNoneWhileOptionalUnwrapPanics() throws IOException {
         var fallible = StepProgram.load(StepProgram.compile("""
-                fn read(x: Int? | Failure) = x!;
+                fn read(x: Int? | Failure) = x catch return;
                 read(none)
                 """));
         assertTrue(fallible.step(START).getState().getResult().getNoneValue());

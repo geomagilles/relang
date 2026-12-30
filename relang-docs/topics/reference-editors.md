@@ -37,6 +37,11 @@ For both punctuation and binding edits, the server checks the proposed source
 again. A remaining error prevents the edit. A warning can remain. For a numeric
 mismatch, choose the conversion yourself after considering [rounding and range](reference-casts.md).
 
+If `read()` returns `!Int`, the server marks the final `!` in `read()!`
+with `RL2006`. The operand has no [optional value to unwrap](reference-optionals.md#unwrapping-an-optional).
+The diagnostic suggests handling the failure locally or returning it to
+the caller. Choose the [failure policy](reference-failures.md) yourself.
+
 If an action disappears after editing, wait for fresh diagnostics and select
 the reported range again. Clients must return the original diagnostic, including
 `data`, with the code action request. The server checks the file, version, text

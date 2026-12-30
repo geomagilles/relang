@@ -50,6 +50,10 @@ Connecting an external LSP client there requires separate setup.
   `head` has type `[Int]`. Change `items?[0..=1]` to `items?["bad"]` to see
   `RL2001` on the string literal. The checker validates the index even when
   the receiver is absent.
+- In the [unwrap fixture](../relang-textmate/test/unwrap.re), hover over
+  `total` to see `Int` and `outcome` to see `Failure | Int`. Removing the
+  `?` from `!Int?` produces `RL2006` at the final `!`. The server suggests
+  a fallback or early return but leaves the choice to the author.
 - In the [optional access fixture](../relang-textmate/test/optionals.re),
   hover over `score` to see `Float?` even though both the receiver and its
   field are optional. The safe cast and fallback in `score as? Int ?? 0`

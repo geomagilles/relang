@@ -87,7 +87,7 @@ final class BytecodeExpressions {
                 refs[f.receiver().index()]++;
             }
             case Receive r -> refs[r.target().index()]++;
-            case Propagate p -> {
+            case Unwrap p -> {
                 refs[p.target().index()]++;
                 refs[p.value().index()]++;
             }

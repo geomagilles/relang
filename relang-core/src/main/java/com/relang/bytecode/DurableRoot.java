@@ -87,17 +87,12 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
 
     @Operation
     public static final class Unwrap {
-        @Specialization static Object run(SourceSection location, Object value, boolean preserveNone) {
-            if (value instanceof ReLangNone && !preserveNone) {
+        @Specialization static Object run(SourceSection location, Object value) {
+            if (value instanceof ReLangNone) {
                 throw GuestPanic.at(location, GuestPanic.Code.ABSENT_OPTIONAL);
             }
             return value;
         }
-    }
-
-    @Operation
-    public static final class IsFailure {
-        @Specialization static boolean run(Object value) { return value instanceof ReLangFailure; }
     }
 
     record Call(String function, Object[] arguments) {}

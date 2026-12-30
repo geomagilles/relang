@@ -48,7 +48,7 @@ class EventTimeTest {
     void correctingOrRetryingAnInputRetainsItsFirstEmissionTime() throws Exception {
         var module = StepProgram.compile("""
                 let reply: Int | Failure = await dispatch("remote", 7);
-                let n = reply!;
+                let n = reply catch return;
                 (now() & now() & n);
                 """);
         var program = StepProgram.load(module);
