@@ -121,5 +121,22 @@ with the same toolchains as above and Docker 29.10.2.
   `webHelpRL2-all.zip` and the bound handler example. The [coverage
   review](plan.md#language-guide-coverage) and both compliance tables
   include the current evidence and the remaining optional unwrap work.
-- Only development records changed after this run. The [native
+- Only development records changed between this run and 0b6f005. The [native
   hold](#pending-native-qualification) remains in force.
+
+## 2026-12-30 — Bound handler crash coverage on 0b6f005
+
+Review identified a missing JVM fault injection case in §9.1. The earlier
+fresh-process tests exited normally between events. Added a test on top of
+0b6f005 without changing production code. Ran
+`./gradlew --no-daemon :relang-runner:test --tests "*.GoldenRecoveryTest.commitsTheBoundFailureAndBackupTogether"`.
+Both parameterized tests passed. For JSON and Protobuf, a child JVM
+halted with code 86 immediately before and immediately after checkpoint
+publication. Recovery retained the original failure binding and one backup
+operation. Replaying the same receipt kept the revision unchanged.
+Completing the backup returned the original failure. Independent recovery
+and test reviews cleared these assertions. Updated full verification is
+pending on the reviewed test change.
+
+`./gradlew --no-daemon --continue verifyFast` passed again, including
+the expanded JVM recovery suite and all 249 JVM conformance cases.

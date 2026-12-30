@@ -1,7 +1,9 @@
 package com.relang.nodes;
 
 import com.relang.conformance.EventScenario;
+import com.relang.execution.ExecutionProtocol.Confirmed;
 import com.relang.execution.ExecutionProtocol.Dispatch;
+import com.relang.execution.ExecutionProtocol.Envelope;
 import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
@@ -144,6 +146,50 @@ class GoldenRecoveryTest {
         assertEquals(0, done.getAwaitableTable().get(ids.getLast()).observations());
         for (var trace : List.of("sends", "effects", "acks")) {
             assertEquals(List.of(first), Files.readAllLines(temp.resolve(trace)));
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void commitsTheBoundFailureAndBackupTogether(String format) throws Exception {
+        var code = """
+                fn load(): !Int = await request("echo", 1, 1, 1h)
+                load() catch { original ->
+                    await request("echo", 2, 1, 1h)
+                    original
+                }
+                """;
+        for (var phase : List.of("before-checkpoint", "after-checkpoint")) {
+            var dir = Files.createDirectory(temp.resolve(phase));
+            Files.writeString(dir.resolve("program.re"), code);
+            var path = dir.resolve("state");
+            var store = new CheckpointStore(path, format);
+            var source = Source.create("relang", code);
+            var worker = new DurableWorker(store, source, "v1", () -> 1000, ignored -> {});
+            var start = worker.run(null);
+            var id = start.revision().executionId();
+            var primary = start.state().getAwaitedHandleId();
+            var intent = worker.beginPoll(start, primary);
+            var attempt = intent.state().getAwaitableTable().get(primary).operation().attempts().getFirst();
+            var failure = ReLangFailure.host(id, primary, 2000, "echo", "offline");
+            var receipt = new Confirmed(primary, attempt.id(), StateValueCodec.toProto(failure), "provider");
+            var event = new Envelope(id, "receipt", 2000, receipt);
+            store.admit(intent.revision(), new CheckpointStore.Ticket("external/provider", 1900, event,
+                    intent.state().header().getCodeVersion(), false));
+
+            run(WorkerPanicTest.Crash.class, dir, format, phase, 86);
+            var reopened = new CheckpointStore(path, format);
+            var recovered = new DurableWorker(reopened, source, "v1", () -> 2000, ignored -> {});
+            var pending = recovered.run(recovered.load());
+            var backup = pending.state().getAwaitedHandleId();
+            assertNotEquals(primary, backup);
+            assertEquals(2L, pending.state().getAwaitableTable().get(backup).operation().argument());
+            assertEquals(failure, pending.state().peekFrame().getLocals().get("original"));
+            assertEquals(pending.revision(), recovered.deliver("provider", 1900, event).revision());
+            assertEquals(2, reopened.commands().size());
+            assertEquals(2, reopened.consumedCount());
+            var done = recovered.dispatch(backup, request -> request.argument());
+            assertEquals(failure, done.state().terminalResult());
+            assertEquals(2, reopened.commands().size());
         }
     }
 
