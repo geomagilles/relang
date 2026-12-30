@@ -30,6 +30,7 @@ class ReLangDiagnosticsEngineTest {
                 fn read(task: *Timestamp) = task.isResolved()
                 fn ready(task: *Timestamp, check: Bool) = check and read(task)
                 fn start() = timer(1ms)
+                fn both(h: *Timestamp) = h.isResolved() and h.hasSucceeded()
                 """;
         var analysis = ReLangDiagnosticsEngine.inspect(new ReLangDiagnosticsEngine.Buffer("file:///example.re", source),
                 null, Map.of());
@@ -37,11 +38,27 @@ class ReLangDiagnosticsEngineTest {
         var expected = List.of("first → Int\nmay suspend, impure", "second → Int\nmay suspend, impure",
                 "read → Bool\ndoes not suspend, pure, reads the current snapshot",
                 "ready → Bool\ndoes not suspend, pure, may read the current snapshot conditionally",
-                "start → Awaitable<Timestamp>\ndoes not suspend, impure");
+                "start → Awaitable<Timestamp>\ndoes not suspend, impure",
+                "both → Bool\ndoes not suspend, pure, reads the current snapshot");
         for (int line = 0; line < expected.size(); line++) {
             var hover = analysis.hover(line, 3);
             assertEquals(expected.get(line), hover.getAsJsonObject("contents").get("value").getAsString());
         }
+    }
+
+    @Test
+    void retainsKnownEffectsAlongsideDynamicCoordination() {
+        var source = """
+                fn plain(a: *Timestamp, b: *Timestamp) { var xs = []; xs = [a]; xs[0] or b }
+                fn mixed(a: *Timestamp, b: *Timestamp) { a.isResolved(); await a; plain(a, b) }
+                """;
+        var analysis = ReLangDiagnosticsEngine.inspect(new ReLangDiagnosticsEngine.Buffer("file:///example.re", source),
+                null, Map.of());
+        assertTrue(analysis.diagnostics().isEmpty(), analysis.diagnostics().toString());
+        assertTrue(analysis.hover(0, 3).getAsJsonObject("contents").get("value").getAsString()
+                .endsWith("does not suspend, purity unproven"));
+        assertTrue(analysis.hover(1, 3).getAsJsonObject("contents").get("value").getAsString()
+                .endsWith("may suspend, purity unproven, reads the current snapshot"));
     }
 
     @Test

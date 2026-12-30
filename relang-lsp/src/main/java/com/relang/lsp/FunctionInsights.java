@@ -135,14 +135,11 @@ final class FunctionInsights {
         if (summary == null) return null;
         var name = lines[range.startLine() - 1].substring(range.startColumn(), range.endColumn());
         var text = name + " → " + result.displayName() + "\n";
-        if (!summary.proven()) {
-            text += "Effects unproven";
-        } else {
-            text += summary.maySuspend() ? "may suspend" : "does not suspend";
-            text += summary.pure() ? ", pure" : ", impure";
-            if (summary.conditionalSnapshotRead()) text += ", may read the current snapshot conditionally";
-            else if (summary.readsSnapshot()) text += ", reads the current snapshot";
-        }
+        text += summary.maySuspend() ? "may suspend" : "does not suspend";
+        if (!summary.proven()) text += ", purity unproven";
+        else text += summary.pure() ? ", pure" : ", impure";
+        if (summary.conditionalSnapshotRead()) text += ", may read the current snapshot conditionally";
+        else if (summary.readsSnapshot()) text += ", reads the current snapshot";
         var contents = new JsonObject();
         contents.addProperty("kind", "plaintext");
         contents.addProperty("value", text);

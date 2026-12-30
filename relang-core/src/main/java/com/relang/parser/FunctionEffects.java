@@ -25,7 +25,7 @@ public final class FunctionEffects {
     public record Summary(boolean maySuspend, boolean pure, boolean readsSnapshot,
                           boolean conditionalSnapshotRead, boolean proven) {}
 
-    private enum Effect { SUSPEND, WORK, CLOCK, UNKNOWN, READ, CONDITIONAL_READ }
+    private enum Effect { SUSPEND, WORK, CLOCK, UNKNOWN, DYNAMIC_LOGICAL, READ, CONDITIONAL_READ }
 
     // Keep one finite witness per fact. Prepending a call shares the rest of the path.
     private record Path(Token site, Path next) {}
@@ -34,6 +34,7 @@ public final class FunctionEffects {
     private static final class Node {
         final Map<Effect, Path> facts = new EnumMap<>(Effect.class);
         final List<Use> uses = new ArrayList<>();
+        boolean exitsEarly;
 
         void add(Effect effect, Token site) {
             facts.putIfAbsent(effect, new Path(site, null));
@@ -54,11 +55,13 @@ public final class FunctionEffects {
         }
 
         Summary summary() {
-            boolean proven = !facts.containsKey(Effect.UNKNOWN);
+            boolean unknown = facts.containsKey(Effect.UNKNOWN);
+            boolean proven = !unknown && !facts.containsKey(Effect.DYNAMIC_LOGICAL);
             boolean suspend = facts.containsKey(Effect.SUSPEND);
             boolean pure = proven && !suspend && !facts.containsKey(Effect.WORK) && !facts.containsKey(Effect.CLOCK);
             boolean conditional = facts.containsKey(Effect.CONDITIONAL_READ);
-            return new Summary(suspend || !proven, pure, conditional || facts.containsKey(Effect.READ), conditional, proven);
+            boolean definite = facts.containsKey(Effect.READ);
+            return new Summary(suspend || unknown, pure, conditional || definite, conditional && !definite, proven);
         }
     }
 
@@ -101,28 +104,34 @@ public final class FunctionEffects {
         // inheriting effects of a default that will never run at that call site.
         var orderedCalls = new ArrayList<>(checked.callSignatures().keySet());
         orderedCalls.sort(Comparator.comparingInt(call -> call.start.getStartIndex()));
+        for (var call : orderedCalls) calls.put(call, new Node());
+        roots.forEach((root, node) -> node.exitsEarly = scan(root, node, false, true));
         for (var call : orderedCalls) {
             var signature = checked.callSignatures().get(call);
-            var target = new Node();
-            calls.put(call, target);
+            var target = calls.get(call);
             var declaration = declarations.get(signature.name());
             if (declaration == null) {
                 if (ReLangTypeChecker.isBuiltin(signature)) runtime(target, call.ID().getSymbol(), signature.name());
                 else target.add(Effect.UNKNOWN, call.ID().getSymbol());
                 continue;
             }
-            var use = new Use(target, null, false);
-            declaration.body().uses.add(use);
-            if (declaration.defaults().isEmpty()) continue;
-            var supplied = new HashSet<Integer>();
-            if (call.callArguments() != null) {
-                for (var arg : call.callArguments().callArg()) supplied.add(checked.argumentIndices().get(arg));
+            boolean guarded = false;
+            if (!declaration.defaults().isEmpty()) {
+                var supplied = new HashSet<Integer>();
+                if (call.callArguments() != null) {
+                    for (var arg : call.callArguments().callArg()) supplied.add(checked.argumentIndices().get(arg));
+                }
+                // Omitted defaults run in declaration order. An early return
+                // skips later defaults and the body of this invocation.
+                for (var entry : declaration.defaults().entrySet()) {
+                    if (supplied.contains(entry.getKey())) continue;
+                    var value = entry.getValue();
+                    value.uses.add(new Use(target, null, guarded));
+                    guarded |= value.exitsEarly;
+                }
             }
-            declaration.defaults().forEach((index, node) -> {
-                if (!supplied.contains(index)) node.uses.add(use);
-            });
+            declaration.body().uses.add(new Use(target, null, guarded));
         }
-        roots.forEach((root, node) -> scan(root, node, false, true));
 
         // Each node only gains facts. Even recursive edges can enqueue a caller
         // at most once per new fact, with no bound on the length of a call chain.
@@ -149,7 +158,7 @@ public final class FunctionEffects {
         var declaration = declarations.get(name);
         if (declaration == null) return null;
         var result = new Node();
-        result.include(declaration.body(), null, false);
+        result.include(declaration.body(), null, declaration.defaults().values().stream().anyMatch(value -> value.exitsEarly));
         for (var value : declaration.defaults().values()) result.include(value, null, true);
         return result.summary();
     }
@@ -167,11 +176,12 @@ public final class FunctionEffects {
         }
         var result = new Node();
         scan(expression, result, false, false);
-        for (var effect : List.of(Effect.UNKNOWN, Effect.SUSPEND, Effect.WORK, Effect.CLOCK)) {
+        for (var effect : List.of(Effect.UNKNOWN, Effect.DYNAMIC_LOGICAL, Effect.SUSPEND, Effect.WORK, Effect.CLOCK)) {
             var path = result.facts.get(effect);
             if (path == null) continue;
             var reason = switch (effect) {
-                case UNKNOWN -> "cannot prove the effect of this call";
+                case UNKNOWN -> "the effects of this call are unknown";
+                case DYNAMIC_LOGICAL -> "this operator may create a composite handle";
                 case SUSPEND -> "evaluation may suspend";
                 case WORK -> "evaluation can create work";
                 case CLOCK -> "evaluation reads the clock";
@@ -222,10 +232,15 @@ public final class FunctionEffects {
             }
             case ExprAwaitContext wait -> node.add(Effect.SUSPEND, wait.start);
             case ExprReceiveContext receive -> node.add(Effect.WORK, receive.start);
-            case ExprAndContext and when checked.types().get(and) instanceof ReLangType.AwaitableType ->
-                    node.add(Effect.WORK, ((TerminalNode) and.getChild(1)).getSymbol());
-            case ExprOrContext or when checked.types().get(or) instanceof ReLangType.AwaitableType ->
-                    node.add(Effect.WORK, ((TerminalNode) or.getChild(1)).getSymbol());
+            case ExprContext expr when expr instanceof ExprAndContext || expr instanceof ExprOrContext -> {
+                var operator = ((TerminalNode) tree.getChild(1)).getSymbol();
+                // Match the static and dynamic coordination paths in BytecodeLowering.
+                switch (checked.typeOf(tree)) {
+                    case ReLangType.AwaitableType handle -> node.add(Effect.WORK, operator);
+                    case ReLangType.UnknownType unknown -> node.add(Effect.DYNAMIC_LOGICAL, operator);
+                    default -> { }
+                }
+            }
             case ExprHandleMethodContext method ->
                     node.add(conditional || exits || method.op.getText().equals("?.") ? Effect.CONDITIONAL_READ : Effect.READ,
                             method.ID().getSymbol());

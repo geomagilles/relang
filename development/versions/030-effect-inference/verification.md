@@ -65,3 +65,17 @@ two tokenizer tests, client lint and compilation passed. Two isolated
 grammar copies reflected an intervening source edit. PR review and full
 standard verification including Writerside and packaged editors remain
 pending. The native hold above still applies.
+
+## 2026-12-30 UTC — PR 102 review
+
+The three regressions failed on 66a29b0 before the fixes. Dynamic
+`and` and `or` can construct a handle and cannot prove purity.
+An omitted default can return before later defaults or the function
+body. A definite snapshot read takes priority over a conditional one.
+Hover retains known waits and observations even with unproven purity.
+Independent semantic and tooling reviews cleared the corrections.
+
+FunctionEffectsTest and LSP passed in the focused rerun.
+`./gradlew --no-daemon --continue verifyFast` passed again in 10m 39s,
+including 2,276 core tests, 63 LSP tests and all 256 JVM fixtures.
+Full verification awaits a clean review.

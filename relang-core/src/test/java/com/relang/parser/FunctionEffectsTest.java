@@ -110,7 +110,7 @@ class FunctionEffectsTest {
         assertFalse(summary.proven());
         assertFalse(summary.pure());
         var error = assertThrows(ReLangTypeCheckException.class, () -> effects.requirePure(call(source, "helper()")));
-        assertTrue(error.getMessage().contains("cannot prove"));
+        assertTrue(error.getMessage().contains("effects of this call are unknown"));
         var linked = ModuleLinker.link("main", Map.of(
                 "main", "import eligible from policy\nfn main() = eligible()",
                 "policy", "import lookup from data\nfn eligible() = lookup()",
@@ -166,5 +166,45 @@ class FunctionEffectsTest {
         assertTrue(effects.function("receiver").conditionalSnapshotRead());
         assertTrue(effects.function("guard").conditionalSnapshotRead());
         assertTrue(effects.function("check").conditionalSnapshotRead());
+    }
+
+    @Test
+    void dynamicLogicalOperatorsCannotProvePurity() {
+        for (var operator : List.of("and", "or")) {
+            var source = check("""
+                    fn w(a: *Timestamp, b: *Timestamp) { var xs = []; xs = [a]; xs[0] %s b }
+                    fn use(a: *Timestamp, b: *Timestamp) = w(a, b)
+                    fn bool(a: Bool, b: Bool) = a %s b
+                    """.formatted(operator, operator));
+            var effects = FunctionEffects.analyze(source);
+            assertFalse(effects.function("w").pure());
+            assertFalse(effects.function("w").maySuspend());
+            assertFalse(effects.function("use").proven());
+            assertTrue(effects.function("bool").pure());
+            var error = assertThrows(ReLangTypeCheckException.class, () -> effects.requirePure(call(source, "w(a,b)")));
+            assertEquals("Effect through " + operator, error.getErrors().getFirst().notes().getFirst().message());
+        }
+    }
+
+    @Test
+    void omittedDefaultCanSkipLaterDefaultsAndBody() {
+        var source = check("""
+                fn src(): !Int = 1
+                fn d(h: *Timestamp, n: Int = src() catch return): !Bool = h.isResolved()
+                fn later(h: *Timestamp, n: Int = src() catch return, ok: Bool = h.isResolved()): !Bool = ok
+                fn omit(h: *Timestamp) = d(h)
+                fn supply(h: *Timestamp) = d(h, 1)
+                fn last(h: *Timestamp) = later(h)
+                fn first(h: *Timestamp) = later(h, 1)
+                """);
+        var effects = FunctionEffects.analyze(source);
+        for (var name : List.of("d", "omit", "later", "last")) {
+            assertTrue(effects.function(name).conditionalSnapshotRead(), name);
+        }
+        for (var name : List.of("supply", "first")) {
+            assertTrue(effects.function(name).readsSnapshot(), name);
+            assertFalse(effects.function(name).conditionalSnapshotRead(), name);
+        }
+        assertTrue(effects.call(call(source, "d(h)")).conditionalSnapshotRead());
     }
 }

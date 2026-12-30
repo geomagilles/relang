@@ -19,7 +19,13 @@ includes only [omitted defaults](reference-functions.md#when-a-default-suspends)
 Check calls inside supplied arguments separately. A function can create
 work without waiting. Hover also identifies [snapshot reads](reference-functions.md#purity-and-snapshot-reads),
 including a conditional read such as checking a handle only on the right
-side of a Boolean `and`.
+side of a Boolean `and`. If one read always runs, hover reports that
+the function reads the snapshot. An earlier return from an omitted
+default can make a later read conditional.
+
+When the compiler cannot tell whether `and` or `or` combines handles
+or tests Boolean values, hover shows `purity unproven`. It still reports
+known waits and snapshot reads.
 
 ### Inlay hints
 
