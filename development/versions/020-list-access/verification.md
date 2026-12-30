@@ -142,3 +142,7 @@ Review of 5053a42 found conditional wording in RFC 010 after the JVM
 recovery checks had passed. The amendment and both indexes now record
 acceptance. This records-only correction keeps the verified inputs unchanged.
 Native qualification remains scheduled for 025.
+
+Review of 2a14d82 identified stale future wording in the target coverage
+rows for §§5.1 and 10.1–10.2. Both now link the list selector, suspension
+and syntax evidence above. Only documentation changed after 3a10381.
