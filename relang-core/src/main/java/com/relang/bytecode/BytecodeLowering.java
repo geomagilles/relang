@@ -207,9 +207,7 @@ final class BytecodeLowering {
                     unitResult(target);
                 }
                 case StatementAssignmentContext s -> {
-                    var binding = variables.get(s.assignment().ID().getText());
-                    var expr = s.assignment().expr();
-                    storeBinding(binding, expression(expr), expr);
+                    assign(s.assignment());
                     unitResult(target);
                 }
                 case StatementReturnContext s -> body.add(new Return(s.expr() == null
@@ -272,7 +270,26 @@ final class BytecodeLowering {
         }
     }
 
-    private void storeBinding(Slot binding, Slot value, ExprContext expr) {
+    private void assign(AssignmentContext assignment) {
+        var binding = variables.get(assignment.ID().getText());
+        var expr = assignment.expr();
+        var operator = assignment.assignmentOperator();
+        if (operator.getText().equals("=")) {
+            storeBinding(binding, expression(expr), expr);
+            return;
+        }
+
+        // Retain the proven read type and value even if the operand writes this local before a wait.
+        var left = retain(binding, checked.typeOf(assignment));
+        var right = expression(expr);
+        operands.removeLast();
+        var result = temporary(checked.typeOf(operator));
+        var operation = new BinaryOperator(operator.getText().substring(0, 1), operatorLocation(operator.start));
+        body.add(new Binary(result, operation, left, right));
+        storeBinding(binding, result, operator);
+    }
+
+    private void storeBinding(Slot binding, Slot value, ParserRuleContext expr) {
         // An inferred variable may have deferred but bounded alternatives.
         // On reassignment a new reply still has to fit those alternatives.
         if (hasUnknownValue(value.type()) && !binding.type().equals(value.type())) emitCheck(binding, value, expr);

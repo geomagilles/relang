@@ -101,6 +101,10 @@ Connecting an external LSP client there requires separate setup.
   a versioned edit that replaces the declaration keyword with `var` if
   the corrected document passes analysis. Parameters and loop variables
   stay immutable. Several writes to the same binding need just one edit.
+- A [compound assignment](../relang-textmate/test/compound-assignment.re)
+  such as `total += 2` counts as a write. For an immutable target the
+  diagnostic selects `total`. For `var total = 10; total += 0.5` the mixed
+  numeric types produce `RL2006` on `+=`.
 - A `var` with no later assignment produces warning `RL2027`. Quick Fix can
   replace its declaration keyword with `let`. Other warnings do not prevent
   either binding correction. The corrected document must have no errors.

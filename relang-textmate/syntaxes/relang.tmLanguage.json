@@ -266,7 +266,7 @@
         },
         {
           "name": "keyword.operator.assignment.relang",
-          "match": "="
+          "match": "[-+*/%]?="
         },
         {
           "name": "keyword.operator.arithmetic.relang",

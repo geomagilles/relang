@@ -69,7 +69,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     private final Map<ParserRuleContext, Set<SourceRange>> writes = new IdentityHashMap<>();
     private final Set<ReLangParser.ExprFieldAccessContext> executionFields = new HashSet<>();
     private final Set<ReLangParser.ExprIdContext> selfReads = new HashSet<>();
-    private final Set<ReLangParser.ExprIdContext> repeatedReads = new HashSet<>();
+    private final Set<ParserRuleContext> repeatedReads = new HashSet<>();
     private final Map<SourceRange, ReLangType> initialReadTypes = new HashMap<>();
     private CharStream source;
     private final List<ReLangDiagnostic> warnings = new ArrayList<>();
@@ -398,6 +398,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             var name = ctx.ID().getText();
             var declaration = scope.lookupDeclaration(name);
             if (declaration != null) {
+                if (!ctx.assignmentOperator().getText().equals("=") && repeatDepth > declarationRepeatDepths.get(declaration)) {
+                    repeatedReads.add(ctx);
+                }
                 // The old value remains visible until the right-hand side finishes.
                 firstBindingWrites.merge(declaration, ctx.expr().stop.getStopIndex() + 1, Integer::min);
                 for (var owner : trackedWrites) writes.computeIfAbsent(owner, key -> new HashSet<>()).add(declaration);
@@ -1763,8 +1766,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
 
         return switch (op) {
-            case "+", "-", "*", "/", "+?", "-?", "*?", "/?", "%?" -> checkArithmetic(op, leftType, rightType, ctx);
-            case "%" -> checkModulo(leftType, rightType, ctx);
+            case "+", "-", "*", "/", "%", "+?", "-?", "*?", "/?", "%?" -> checkArithmetic(op, leftType, rightType, ctx);
             default -> {
                 addError(ctx, TypeDiagnostics.unknownOperator(op));
                 yield ReLangType.UnknownType.INSTANCE;
@@ -1815,7 +1817,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 optional(normalizedUnion(signatures.stream().map(Arithmetic::right).toList())));
     }
 
-    private ReLangType checkArithmetic(String op, ReLangType left, ReLangType right, ReLangParser.ExprBinaryContext ctx) {
+    private ReLangType checkArithmetic(String op, ReLangType left, ReLangType right, ParserRuleContext ctx) {
         boolean safe = op.endsWith("?");
         var results = arithmeticSignatures(op, left, right).stream().map(Arithmetic::result).distinct().toList();
         if (!safe && !results.isEmpty()) return results.getFirst();
@@ -1832,6 +1834,10 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
             addError(ctx, TypeDiagnostics.invalidBinaryOperator(op, left, right, help));
             return ReLangType.UnknownType.INSTANCE;
         }
+        if (op.equals("%")) {
+            addError(ctx, TypeDiagnostics.invalidModuloOperands(left, right));
+            return ReLangType.UnknownType.INSTANCE;
+        }
         if (op.equals("+") && left instanceof ReLangType.StringType && left.equals(right)) return left;
 
         String help;
@@ -1842,12 +1848,6 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                     : "Use numeric operands for `" + op + "`.";
         }
         addError(ctx, TypeDiagnostics.invalidBinaryOperator(op, left, right, help));
-        return ReLangType.UnknownType.INSTANCE;
-    }
-
-    private ReLangType checkModulo(ReLangType left, ReLangType right, ReLangParser.ExprBinaryContext ctx) {
-        if (left instanceof ReLangType.IntType && right instanceof ReLangType.IntType) return ReLangType.IntType.INSTANCE;
-        addError(ctx, TypeDiagnostics.invalidModuloOperands(left, right));
         return ReLangType.UnknownType.INSTANCE;
     }
 
@@ -2868,8 +2868,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
         var declaration = currentScope.lookupDeclaration(name);
         var local = locals.get(declaration);
-        var firstWrite = firstBindingWrites.get(declaration);
-        boolean readsInitial = firstWrite == null || !repeatedReads.contains(ctx) && ctx.start.getStartIndex() < firstWrite;
+        boolean readsInitial = readsInitialValue(ctx, declaration);
         var projection = projectedBindings.get(declaration);
         if (projection != null && projection.binding() != null) listSource(ctx, projection.binding());
         else if (projection != null) projectedReads.put(ctx, projection);
@@ -2884,13 +2883,18 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         }
         var shape = inferredShapes.get(declaration);
         if (shape != null) shapes.put(ctx, shape);
+        return readType(declaration, type, readsInitial);
+    }
+
+    private boolean readsInitialValue(ParserRuleContext ctx, SourceRange declaration) {
+        var firstWrite = firstBindingWrites.get(declaration);
+        return firstWrite == null || !repeatedReads.contains(ctx) && ctx.start.getStartIndex() < firstWrite;
+    }
+
+    private ReLangType readType(SourceRange declaration, ReLangType slot, boolean readsInitial) {
         var refined = currentScope.refined(declaration);
         if (refined != null) return refined;
-        var initial = initialReadTypes.get(declaration);
-        if (initial != null && readsInitial) {
-            return initial;
-        }
-        return type;
+        return readsInitial ? initialReadTypes.getOrDefault(declaration, slot) : slot;
     }
 
     @Override
@@ -3478,34 +3482,65 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         return ReLangType.UnitType.INSTANCE;
     }
 
+    private ReLangType compoundResult(ReLangParser.AssignmentContext assign, SourceRange declaration, ReLangType right) {
+        var operator = assign.assignmentOperator();
+        var left = types.get(assign);
+        if (invalid.contains(assign.expr()) || unresolvedBindings.contains(declaration)) {
+            markInvalid(operator);
+        } else if (nonCompleting.contains(assign.expr())) {
+            nonCompleting.add(operator);
+        } else if (left instanceof ReLangType.UnknownType || right instanceof ReLangType.UnknownType) {
+            inheritLegacyDynamic(operator, ReLangType.UnknownType.INSTANCE, List.of(assign, assign.expr()));
+        } else {
+            return checkArithmetic(operator.getText().substring(0, 1), left, right, operator);
+        }
+        return ReLangType.UnknownType.INSTANCE;
+    }
+
     @Override
     public ReLangType visitStatementAssignment(ReLangParser.StatementAssignmentContext ctx) {
         var assign = ctx.assignment();
         var varName = assign.ID().getText();
         var existingType = currentScope.lookup(varName);
-        expectObjects(assign.expr(), existingType);
+        var declarationRange = currentScope.lookupDeclaration(varName);
+        var operator = assign.assignmentOperator();
+        boolean compound = !operator.getText().equals("=");
+        if (compound && existingType != null) {
+            // Capture the read before the operand can invalidate a guard or write the same slot.
+            types.put(assign, readType(declarationRange, existingType, readsInitialValue(assign, declarationRange)));
+            if (legacyDynamicBindings.contains(declarationRange)) legacyDynamicValues.add(assign);
+        } else if (!compound) {
+            expectObjects(assign.expr(), existingType);
+        }
         var rhsType = visit(assign.expr());
 
         if (existingType == null) {
             addUndefinedOrOutOfScopeError(ctx, varName);
         } else {
-            var declarationRange = currentScope.lookupDeclaration(varName);
             if (constants.containsKey(declarationRange)) {
-                addError(ctx, TypeDiagnostics.immutableConstant(varName),
-                        declarationNote("Constant declared here", declarationRange), varName, List.of());
+                var target = assign.ID().getSymbol();
+                var spelling = source.getText(Interval.of(target.getStartIndex(), target.getStopIndex()));
+                addError(ctx, TypeDiagnostics.immutableConstant(spelling),
+                        declarationNote("Constant declared here", declarationRange), spelling, List.of());
                 return ReLangType.UnitType.INSTANCE;
+            }
+            // The assignment checks the operator result, not the right operand (e.g. Duration *= Int).
+            ParserRuleContext value = compound ? operator : assign.expr();
+            if (compound) {
+                rhsType = compoundResult(assign, declarationRange, rhsType);
+                types.put(operator, rhsType);
             }
             currentScope.invalidate(declarationRange);
             reassigned.add(declarationRange);
             var binding = locals.get(declarationRange);
             var local = binding == null ? null : binding.owner();
             var compatible = local != null && local.typeRef() != null
-                    ? fitsCheckedSlot(assign.expr(), rhsType, existingType)
-                    : fitsInferredSlot(assign.expr(), rhsType, existingType);
+                    ? fitsCheckedSlot(value, rhsType, existingType)
+                    : fitsInferredSlot(value, rhsType, existingType);
             if (binding != null && hasUnknownValue(existingType)) {
                 var projection = projectedBindings.get(declarationRange);
                 var origin = projection == null ? binding.owner().expr() : projection.binding();
-                listSource(origin, assign.expr());
+                listSource(origin, value);
                 siblingContexts.add(new ListContext(origin, rhsType));
             }
             if (currentScope.isParameter(varName)) {
@@ -3516,7 +3551,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                         declarationNote("Pattern binding declared here", declarationRange), varName, List.of());
             } else if (local == null || local.start.getText().equals("let")) {
                 var fixes = List.<DiagnosticFix>of();
-                if (local != null && compatible && !invalid.contains(assign.expr()) && !invalid.contains(local)) {
+                if (local != null && compatible && !invalid.contains(value) && !invalid.contains(local)) {
                     fixes = bindingFix(local, "var");
                 }
                 addError(ctx, TypeDiagnostics.immutableBinding(varName, local == null),
@@ -3524,18 +3559,18 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                                 declarationRange), varName, fixes);
             }
             if (!compatible) {
-                addMismatch(assign.expr(), existingType, TypeDiagnostics::assignmentMismatch,
+                addMismatch(value, existingType, TypeDiagnostics::assignmentMismatch,
                         declarationNote("Variable declared here", declarationRange));
             }
             if (hasUnknownValue(existingType) && hasUnknownValue(rhsType)
-                    && !legacyDynamicValues.contains(assign.expr()) && !contextualEmptyValues.contains(assign.expr())) {
+                    && !legacyDynamicValues.contains(value) && !contextualEmptyValues.contains(value)) {
                 legacyDynamicBindings.remove(declarationRange);
             }
             if (contextualEmptyBindings.contains(declarationRange) || mixedBindings.containsKey(declarationRange)) {
                 var previous = mixedBindings.getOrDefault(declarationRange, EmptyParts.Leaf.EMPTY);
                 // A dynamic component and a concrete element in another row can
                 // independently fill different positions of the same product.
-                var assigned = assignedContext(existingType, rhsType).common(emptyParts(assign.expr()));
+                var assigned = assignedContext(existingType, rhsType).common(emptyParts(value));
                 var origins = previous.common(assigned);
                 if (origins != EmptyParts.Leaf.EMPTY && contextualEmptyBindings.remove(declarationRange)) {
                     // The declared element type stays unknown, so validate actual contents at typed uses.

@@ -58,6 +58,17 @@ class WorkerPanicTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void compoundRemainderPanicSurvivesReopening(String format) throws Exception {
+        var code = "var total = 7; total %= 0";
+        var path = temp.resolve("state");
+        var terminal = worker(new CheckpointStore(path, format), code).run(null);
+        var record = panic(terminal.state(), code, "%=");
+        var reopened = worker(new CheckpointStore(path, format), code);
+        assertEquals(record, reopened.load().state().header().getPanic());
+        assertEquals(terminal.revision(), reopened.resume(terminal.revision().executionId()).revision());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void strictCastOfTypedReplyCommitsOnePanicAcrossReopen(String format) throws Exception {
         var code = """
                 let value: Float = await request("echo", 1.5, 1, 1h);

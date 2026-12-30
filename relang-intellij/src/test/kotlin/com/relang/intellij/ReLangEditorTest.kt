@@ -173,6 +173,16 @@ class ReLangEditorTest : BasePlatformTestCase() {
         }
     }
 
+    fun testCompoundAssignmentScopes() {
+        val source = Path.of(System.getProperty("relang.grammar"), "test/compound-assignment.re").readText().trim()
+        myFixture.configureByText("compound-assignment.re", source)
+        for (op in listOf("=", "+=", "-=", "*=", "/=", "%=")) {
+            assertScope(source.indexOf(op), op, "keyword.operator.assignment")
+        }
+        assertScope(source.indexOf('*'), "*", "keyword.operator.arithmetic")
+        assertEmpty(myFixture.doHighlighting(HighlightSeverity.ERROR))
+    }
+
     fun testSafeArithmeticAndParseScopes() {
         val source = Path.of(System.getProperty("relang.grammar"), "test/arithmetic.re").readText().trim()
         myFixture.configureByText("arithmetic.re", source + "<caret>")
