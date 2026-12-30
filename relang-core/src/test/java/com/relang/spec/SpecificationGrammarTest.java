@@ -132,6 +132,13 @@ class SpecificationGrammarTest {
     }
 
     @Test
+    void rejectParentDeclarationsAndAllowSealedAsAnIdentifier() {
+        checkSyntax("sealed type S = A | B", "reject");
+        checkSyntax("type A : S { x: Int }", "reject");
+        checkSyntax("fn keep(sealed: Int) = sealed", "program");
+    }
+
+    @Test
     void parseConstructorsAsCallsAndSingleNameBracesAsLambdas() {
         assertEquals(List.of("(x)"), suffixes("Point(x)"));
         assertEquals(List.of(".Point", "(x,y:2)"), suffixes("geometry.Point(x, y: 2)"));
