@@ -2258,6 +2258,7 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     @Override
     public ReLangType visitExprList(ReLangParser.ExprListContext ctx) {
         ReLangType element = null;
+        boolean optionalElement = false;
         for (var item : ctx.expr()) {
             if (nonCompleting.contains(ctx)) {
                 visitUnreachable(item);
@@ -2268,21 +2269,34 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
                 nonCompleting.add(ctx);
                 continue;
             }
+            // Absence makes the result optional but supplies no context for the present values.
+            if (type instanceof ReLangType.NoneType) {
+                optionalElement = true;
+                continue;
+            }
+            if (!hasUnknownValue(type) && admitsAbsence(type)) {
+                optionalElement = true;
+                type = presentType(type);
+            }
             if (element == null) element = type;
             else if (awaitableShape(element) != null && awaitableShape(type) != null) {
                 element = awaitableShape(ReLangType.union(List.of(element, type)));
-            } else if (hasUnknownValue(element) || hasUnknownValue(type) || element.containsAbsence() || type.containsAbsence()
+            } else if (hasUnknownValue(element) || hasUnknownValue(type)
                     || isNumericValue(element) && isNumericValue(type)) {
                 element = unifyTypes(element, type);
             } else if (fitsSlot(element, type)) {
                 // A later element can supply the common union even after two distinct records.
                 pendingLists.remove(ctx);
                 element = type;
+            } else if (element.containsAbsence() || type.containsAbsence()) {
+                // Preserve correlated choices such as (Int & None) | (None & Int).
+                element = unifyTypes(element, type);
             } else if (!fitsSlot(type, element)) {
                 pendingLists.putIfAbsent(ctx, new TypeErrorSite(item, TypeDiagnostics.listElementMismatch(element, type)));
                 element = unifyTypes(element, type);
             }
         }
+        if (optionalElement) element = element == null ? ReLangType.NoneType.INSTANCE : optional(element);
         // An empty literal and a list that exits on its first item both lack an element type.
         if (element == null) {
             if (ctx.expr().isEmpty()) pendingLists.put(ctx, new TypeErrorSite(ctx, TypeDiagnostics.untypedList()));

@@ -19,6 +19,16 @@ class UnionAliasTypeTest {
         for (var expression : List.of("[s, A()]", "[A(), s]", "[A(), B(), s]", "[[A()], [s]]", "[[s], [A()]]")) {
             check(declarations + "fn items(s: S) = " + expression);
         }
+        for (var expression : List.of("[s, A(), B()]", "[A(), s, B()]", "[A(), B(), s]")) {
+            check(declarations + "fn items(s: S?) = " + expression);
+        }
+        for (var expression : List.of("[none, A(), B(), s]", "[A(), none, B(), s]", "[A(), B(), none, s]", "[A(), B(), s, none]")) {
+            check(declarations + "fn items(s: S) = " + expression + " let xs: [S?] = items(A()); xs");
+        }
+        for (var expression : List.of("[none, A(), B()]", "[A(), none, B()]", "[A(), B(), none]")) {
+            assertThrows(ReLangTypeCheckException.class, () -> check(declarations + "let xs = " + expression + "; xs"));
+            check(declarations + "let xs: [S?] = " + expression + "; xs");
+        }
         check(declarations + "let xs: [S] = [A(), B()]; xs");
         assertThrows(ReLangTypeCheckException.class, () -> check(declarations + "let xs = [A(), B()]; xs"));
     }

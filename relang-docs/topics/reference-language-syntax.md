@@ -796,6 +796,11 @@ A union alias lists alternatives. Construct a concrete record such as
 `Pending()` or `Paid(42)`. The same record may occur in multiple unions.
 The alias has no constructor of its own.
 
+Give a list of different records a common element type, as in
+`let items: [Status] = [Pending(), Paid(42)];`. You can omit the annotation
+when an element already has type `Status` or `Status?`. Adding `none` makes
+the element type optional. It does not choose a union for the records.
+
 Import or re-export public records and union aliases independently. Import
 `Paid` to call its constructor. Import `Status` to name the whole union.
 Adding another alias such as `type Result = Status | String` leaves
