@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### 2026-12-30 — 030 Transitive suspension and purity
+
+- Hover over a function or call in VS Code to inspect the result,
+  possible suspension, purity and snapshot reads. Call hints account
+  for omitted defaults and changes in imported functions.
+- Configure implicit wait and collection type hints independently.
+  Ordinary calls preserve all inline callers when a helper suspends.
+- [Standard verification](versions/030-effect-inference/verification.md)
+  passed. Native qualification remains pending through 036.
+
 ### 2026-12-30 — 029 Optional unwrapping
 
 - Postfix `!` requires an optional. Absence panics and a present failure

@@ -79,3 +79,25 @@ FunctionEffectsTest and LSP passed in the focused rerun.
 `./gradlew --no-daemon --continue verifyFast` passed again in 10m 39s,
 including 2,276 core tests, 63 LSP tests and all 256 JVM fixtures.
 Full verification awaits a clean review.
+
+## 2026-12-30 UTC — Full standard verification
+
+Claude confirmed all three fixes and reported no outstanding findings on
+`96eb10bc9fb558552f16c71fb302672ddc4ebc1a`. With a clean checkout on
+macOS arm64, GraalVM 25, JDK 21 for IntelliJ, Node 24, Python 3.13 and
+Docker, `./gradlew --no-daemon --continue verifyAll` passed in 4m 8s.
+Gradle reused matching results for unchanged inputs.
+
+- Core 2,276, runner 622, compiler 19, LSP 63, documentation 289 and
+  IntelliJ 33 passed without JUnit failures or skips. The packaged VSIX
+  passed including configuration and dependency updates. IntelliJ
+  checks call and declaration scopes and missing delimiter recovery.
+  All 256 JVM fixtures, 13 adapter checks, 54 Python tests, two tokenizer
+  tests, client lint and compilation passed.
+- Writerside passed 181 inspections without errors or warnings.
+  Inspected the rendered function and editor chapters in webHelpRL2-all.zip
+  for defaults, suspension, snapshot reads, unproven purity and hints.
+- Gradle skipped the conditional Kotlin configuration error check and
+  three searchable-options tasks. No required standard checks were
+  skipped. Native execution remains [pending](#pending-native-qualification).
+  The completion update changes only development records.
