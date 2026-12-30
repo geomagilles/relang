@@ -22,28 +22,28 @@ This guide follows the [action contract](relang-actions-proposal.md). Plain text
 ## Error Types
 
 ```relang program
-sealed type GrpcError = ConnectionFailed | Unavailable | DeadlineExceeded | GrpcStatus | InvalidRequest
+type GrpcError = ConnectionFailed | Unavailable | DeadlineExceeded | GrpcStatus | InvalidRequest
 
-type InvalidRequest : GrpcError {
+type InvalidRequest {
     field: String
     message: String
 }
 
-type ConnectionFailed : GrpcError {
+type ConnectionFailed {
     target: String
     message: String?
 }
 
-type Unavailable : GrpcError {
+type Unavailable {
     target: String
     message: String?
 }
 
-type DeadlineExceeded : GrpcError {
+type DeadlineExceeded {
     deadline: Duration
 }
 
-type GrpcStatus : GrpcError {
+type GrpcStatus {
     code: Int                      // GrpcCode wire value
     message: String
     details: Bytes?
@@ -151,11 +151,11 @@ type GrpcOptions {
     credentials: GrpcCredentials?
 }
 
-sealed type GrpcCredentials = Insecure | ServerTls | MutualTls | Token
-type Insecure : GrpcCredentials {}
-type ServerTls : GrpcCredentials { ca: Bytes? }
-type MutualTls : GrpcCredentials { ca: Bytes?, cert: Bytes, key: Bytes }
-type Token : GrpcCredentials { token: String }
+type GrpcCredentials = Insecure | ServerTls | MutualTls | Token
+type Insecure {}
+type ServerTls { ca: Bytes? }
+type MutualTls { ca: Bytes?, cert: Bytes, key: Bytes }
+type Token { token: String }
 ```
 
 ### Response with Metadata

@@ -141,7 +141,7 @@ For numeric operands the safe forms `+?`, `-?`, `*?`, `/?`, `%?` and unary `-?` 
 
 `None` is the built-in singleton type of the absence literal `none`. It is distinct from `Unit`. Write `None` in types and `none` in expressions and literal patterns.
 
-Every module has `None` in scope. Reject a declaration or import that binds the type name `None`, including a type alias, sealed variant, signal payload type or import alias. Report the collision at the binding. Qualified values such as `ShellOutputMode.None` remain valid.
+Every module has `None` in scope. Reject a declaration or import that binds the type name `None`, including a type alias, union alternative, signal payload type or import alias. Report the collision at the binding. Qualified values such as `ShellOutputMode.None` remain valid.
 
 `T?` expands to `T | None`. A type admits absence exactly when its normalized alternatives include `None`. Parenthesize repeated optionals as `(T?)?` because `??` is the default-value operator. The handle prefix binds more tightly than `?`. Use `*(T?)` for a handle returning an optional and `*T?` for an optional handle.
 
@@ -171,7 +171,7 @@ A union carries one alternative. Expand fallible types, optionals and aliases, f
 
 ### 4.5 Named data
 
-`type` declares an immutable nominal record or a transparent nonrecursive alias. Construct records, user-defined sealed variants and signal payloads with ordinary call syntax (§5.1). Each field is a parameter in declaration order. Allow positional arguments, named arguments or a positional prefix followed by named arguments. A fieldless value uses `Marker()`. An omitted field takes its declared default, or `none` if optional without a default. Reject a missing required field. Construction preserves the declared field names regardless of argument spelling or order.
+`type` declares an immutable nominal record or a transparent alias. Construct records and signal payloads with ordinary call syntax (§5.1). Each field is a parameter in declaration order. Allow positional arguments, named arguments or a positional prefix followed by named arguments. A fieldless value uses `Marker()`. An omitted field takes its declared default, or `none` if optional without a default. Reject a missing required field. Construction preserves the declared field names regardless of argument spelling or order.
 
 ```relang program
 type Point { x: Int, y: Int = 0 }
@@ -184,15 +184,31 @@ fn example(): Move {
 }
 ```
 
-Resolve constructor calls through the same module and import rules as function calls (§5.3). Reject conflicting bindings. A constructor cannot be spawned. A sealed group has no constructor of its own. Runtime-owned failures remain subject to §7.1.
+Resolve constructor calls through the same module and import rules as function calls (§5.3). Reject conflicting bindings. A constructor cannot be spawned. A union of distinct alternatives has no constructor of its own. Runtime-owned failures remain subject to §7.1.
 
 A single-field record such as `type OrderId { value: String }` gives a domain value a distinct type. Construct `OrderId(raw)` and project `id.value` explicitly. A `PaymentId` record with identical fields remains a different type. A transparent alias such as `type Label = String` introduces no distinction. A record retains its field names on the wire.
 
-`sealed type S = A | B` enumerates the complete variant set. Each member is a record declared once with the same visibility in the same module using `type A : S { ... }`. Reject unlisted variants, duplicate names and external extensions. There is no general inheritance or user-defined record method syntax.
+`type S = A | B` is a transparent union alias. The nominal records `A` and `B` have no parent declaration. A record may occur in multiple unions, including unions in importing modules. Each alias fixes its alternatives without modifying the records. There is no inheritance. The former `sealed type` and `type A : S { ... }` declarations are invalid. `sealed` is an ordinary identifier.
 
-For exhaustiveness, expand aliases, optionals and `!T` and count each reachable sealed variant once, even when both group and member appear. A whole-group arm covers its remaining variants. A `match` on `!Decision` must also cover `Failure`. A final `_` covers future variants deliberately. Only the runtime constructs `Failure` variants (§7.1).
+Alias expansion stops at a nominal record or signal. Reject a cycle through aliases and structural types alone, including `type A = [A]` and `type A = A | Int`. A cycle through a record field is valid. For equality and transfer checks, visit each reachable nominal declaration once, checking every field and alternative. For example, the following declarations are valid.
 
-In a `match` arm, `is Declined` narrows a named subject to `Declined` and `d: Declined` binds the complete record to `d`. Read fields through that value. A record binding such as `let Declined { reason } = d` is valid in the arm body. Reject `Declined { reason }` in pattern position, including inside a product pattern. See [ADR 11.2](design-decisions.md#adr-112--defer-record-destructuring-in-match-patterns).
+```relang program
+type Tree = Leaf | Node
+type Leaf { value: Int }
+type Node { left: Tree, right: Tree }
+```
+
+A public union may include a private record. The alias does not export that record's name. If module `lib` exports `S = A | B` with private `B`, a client matching only `A` must receive a missing-case diagnostic naming `lib.B`. The qualified name identifies the case without granting access. Cover it with a subsequent `is S` arm or a final `_`.
+
+When saving or transferring a record, retain its concrete qualified type and fields. No union alias or membership tag is stored on the value. Validate the entire expanded type for transfer, then check the concrete alternative and its fields. A record with identical fields and an unrelated name cannot stand in for an alternative.
+
+For exhaustiveness, expand aliases, optionals and `!T` and count each reachable union alternative once, even when both alias and alternative appear. A union arm covers its remaining variants. A `match` on `!Decision` must also cover `Failure`. A final `_` covers future variants deliberately. Only the runtime constructs `Failure` variants (§7.1).
+
+A record binding `{ x, y }` in `let`, `var`, `for` or a nested product binding takes its type from the static type of the corresponding value, loop element or product component. Evaluate the source once. For `let` and `var`, a whole-binding annotation such as `let { x }: Point = reply` supplies the static type after checking the assignment. Reject incompatible assignments at compile time. An annotation never decodes `Json`. Use an explicit cast such as `reply as Point` (§4.7). Without an annotation, infer the type from the source. After resolving aliases and applying flow refinements, require a single concrete record or signal. Reject a type name before the braces. Never select a type by field shape or runtime tag. Refine optional or union values before extracting fields.
+
+Select a nonempty subset of declared fields in any order. Each field binds a local of the same name and declared field type. Reject missing fields and duplicate names across the entire binding. Reassigning a `var` local leaves the source record unchanged.
+
+In a `match` arm, `is Declined` narrows a named subject to `Declined` and `d: Declined` binds the complete record to `d`. Read fields through that value. A record binding such as `let { reason } = d` is valid in the arm body. Reject both `{ reason }` and `Declined { reason }` in pattern position, including inside a product pattern. See [ADR 11.2](design-decisions.md#adr-112--defer-record-destructuring-in-match-patterns).
 
 ### 4.6 Durability and transfer
 
@@ -375,7 +391,7 @@ Every handle, primitive or composite, exposes an immutable `id: String` and `cre
 
 Parameters, annotations, aliases, reassignment, control-flow merges and collection extraction preserve identity and metadata access. Keep the original handles when individual branches matter. The runtime retains graph edges for coordination, dispatch limits, recovery, cancellation and compensation.
 
-Use status and data reads for nonblocking observation (§6.7). A repeated `wait` on a decided handle reuses its recorded identities or failure. No public method enumerates all operands.
+Use status and value reads for nonblocking observation (§6.7). A repeated `wait` on a decided handle reuses its recorded identities or failure. No public method enumerates all operands.
 
 ### 6.4 Composition
 
@@ -441,12 +457,12 @@ A runtime deadline on a spawned call competes with a child report and effective 
 | Method | Result |
 |---|---|
 | `isResolved()` | `Bool`, true once a decision exists |
-| `isSucceeded()`, `isFailed()` | `Bool`, both false while pending, then exactly one true |
+| `hasSucceeded()`, `hasFailed()` | `Bool`, both false while pending, then exactly one true |
 | `resolvedAt()` | `Timestamp?`, absent while pending |
-| `data()` | `T?`, the available success value or `none` |
+| `value()` | `T?`, the available success value or `none` |
 | `failure()` | `Failure?`, present only on failure |
 
-For a selection or a composition containing one, `isResolved()` and `resolvedAt()` describe the decision. `data()` returns `none` until all data is available, and also for successful absence. A decided selection's `wait` result distinguishes `none` from selected handles still being collected. A read neither submits queued commands nor processes another event. Preserve any live observation and the resulting continuation at commit. A fresh read after resumption can see a later state.
+For a selection or a composition containing one, `isResolved()` and `resolvedAt()` describe the decision. `value()` returns `none` until the complete success value is available, and also for successful absence. A decided selection's `wait` result distinguishes `none` from selected handles still being collected. A read neither submits queued commands nor processes another event. Preserve any live observation and the resulting continuation at commit. A fresh read after resumption can see a later state.
 
 ### 6.8 Selecting from a list
 
@@ -458,7 +474,7 @@ For a selection or a composition containing one, `isResolved()` and `resolvedAt(
 ```
 
 ```relang statements
-let quorum = reviews.earliest(2) { it.data()?.approved ?? false }
+let quorum = reviews.earliest(2) { it.value()?.approved ?? false }
 let deadline = timer(24h)
 let race = quorum or deadline
 let winner = wait race catch return
@@ -584,7 +600,7 @@ For example, consider A, B and C created in order. With `[b, a].concurrency(1)` 
 
 ### 7.1 Unique type
 
-The [sealed declarations and invariants](relang-failures-proposal.md#2-core-types) define the complete, runtime-owned `Failure` type. It covers unsuccessful orchestrated operations. Only the runtime constructs failures. User code may return, match, handle, discard or propagate existing failures. There is no `raise` statement. A local invariant violation panics instead (§3.6).
+The [union declarations and invariants](relang-failures-proposal.md#2-core-types) define the complete, runtime-owned `Failure` type. It covers unsuccessful orchestrated operations. Only the runtime constructs failures. User code may return, match, handle, discard or propagate existing failures. There is no `raise` statement. A local invariant violation panics instead (§3.6).
 
 | Variant | Meaning |
 |---|---|
@@ -703,7 +719,7 @@ Show each dispatch group's limit, occupied slots and waiting action IDs. For blo
 ### 10.1 Statement and brace boundaries
 
 - Parse the longest expression allowed by the grammar. Call, index and slice suffixes (`(`, `[` and `?[`) must begin on the same line as the preceding token. A leading `-` on a new line begins a unary expression. The same line rule applies to `-?`. A return value must start on the `return` line. A leading `.` or `?.` can continue a chain across lines. Put a binary minus at the end of the previous line when continuing a subtraction.
-- Identifiers are case-sensitive. A control statement's body belongs to that statement. A trailing lambda is permitted only at a built-in lambda parameter. Parse `xs.map { it }` as a trailing lambda without name lookup. In expression position `Point { x }` has the same parse and must be rejected when `Point` resolves to a record. Use `Point(x: x)` to construct the record. The binding `let Point { x } = p` still extracts a field. Braces also remain valid for declarations, blocks and object literals.
+- Identifiers are case-sensitive. A control statement's body belongs to that statement. A trailing lambda is permitted only at a built-in lambda parameter. Parse `xs.map { it }` as a trailing lambda without name lookup. In expression position `Point { x }` has the same parse and must be rejected when `Point` resolves to a record. Use `Point(x: x)` to construct the record. The binding `let { x } = p` still extracts a field. Braces also remain valid for declarations, blocks and object literals.
 - In a `match` arm an opening brace directly after `->` takes the block interpretation whenever both parses are possible. Thus `_ -> {}` yields `unit` regardless of expected type. Use `_ -> ({})` for the empty object expression and supply a map context for an empty map. A type mismatch never changes the parse.
 - A block ending in an expression yields that value. Other blocks yield `unit`. An `if` without an `else` is a statement. Resolve `return`, `break` and `continue` lexically, applying the immediate and deferred lambda rules in §5.2. Bindings in a `for` iteration are fresh.
 
@@ -789,9 +805,9 @@ Limit automatic edits to proven behavior-preserving changes. Never silently inse
 This module uses a payment adapter that returns either a receipt or a decline as data. Failure to contact the processor follows the separate failure path.
 
 ```relang program
-sealed type ChargeResult = Receipt | Declined
-type Receipt : ChargeResult { id: String }
-type Declined : ChargeResult { reason: String }
+type ChargeResult = Receipt | Declined
+type Receipt { id: String }
+type Declined { reason: String }
 type Order { id: String, total: Int }
 
 fn charge(order: Order): *ChargeResult {

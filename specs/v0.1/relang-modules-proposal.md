@@ -85,7 +85,7 @@ fn publicFunction(): Int {
 
 ### 3.3 What Can Be Exported
 
-- Types (`type`, `sealed`)
+- Types (`type`)
 - Functions (`fn`)
 - Constants (`const`) initialized from scalar literals
 - Signal declarations (`signal`) with transferable fields
@@ -235,33 +235,32 @@ type User {
 
 ---
 
-## 9. Sealed Types Across Modules
+## 9. Union aliases across modules
 
-Keep a sealed group and its variants in the same module with the same visibility. Export the complete group together so importing clients can check exhaustiveness.
+Import a union alias and its records independently. Use the normal visibility rules.
+An alias does not introduce the constructors of its alternatives into scope.
 
-### 9.1 Sealed in Same Module
+### 9.1 Declaring a union
 
 ```relang program
 // errors.relang
 
-sealed type AppError = NotFound | Unauthorized | ServerError
+type AppError = NotFound | Unauthorized | ServerError
 
-type NotFound : AppError { resource: String }
-type Unauthorized : AppError { reason: String }
-type ServerError : AppError { message: String }
+type NotFound { resource: String }
+type Unauthorized { reason: String }
+type ServerError { message: String }
 ```
 
-### 9.2 Cannot Extend Sealed Externally
+### 9.2 Composing an imported union
 
-```relang
-// other.relang
+```relang program
 import AppError from errors
-
-// ✗ INVALID — cannot add variants to sealed from another module
-type CustomError : AppError { code: Int }
+type CustomError { code: Int }
+type ExtendedError = AppError | CustomError
 ```
 
-**Rationale**: Sealed types enable exhaustive matching. External extension would break this guarantee.
+Matches on `AppError` still cover only its original alternatives.
 
 ---
 
@@ -352,7 +351,7 @@ import Order, User, Product from models
 - Public by default, `private` for internal
 - Explicit imports, no globals
 - No circular dependencies
-- Sealed types cannot be extended externally
+- Composing a union leaves imported types unchanged
 
 ---
 

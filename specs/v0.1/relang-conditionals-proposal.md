@@ -237,7 +237,7 @@ For a single field, use `is Declined -> explain(result.reason)` when matching `r
 fn describe(result: ChargeResult): String {
     match result {
         is Declined -> {
-            let Declined { reason } = result
+            let { reason } = result
             audit(reason)
             reason
         }
@@ -290,13 +290,13 @@ match name {
 }
 ```
 
-### 3.6 Matching Sealed Types
+### 3.6 Matching Unions
 
 ```relang program
-sealed type Shape = Circle | Square | Rectangle
-type Circle : Shape { radius: Int }
-type Square : Shape { side: Int }
-type Rectangle : Shape { width: Int, height: Int }
+type Shape = Circle | Square | Rectangle
+type Circle { radius: Int }
+type Square { side: Int }
+type Rectangle { width: Int, height: Int }
 
 fn area(shape: Shape): Float {
     match shape {
@@ -310,7 +310,7 @@ fn area(shape: Shape): Float {
 }
 ```
 
-The compiler checks all variants listed in the [sealed declaration](relang-types-proposal.md#22-sealed-groups). Each arm of this example returns a `Float`.
+The compiler checks all variants listed in the [union declaration](relang-types-proposal.md#22-union-aliases). Each arm of this example returns a `Float`.
 
 ### 3.7 Matching Sum Types
 
@@ -358,7 +358,7 @@ match shape {
 }
 ```
 
-Check coverage after expanding aliases, optionals and `!T`. A match on `!Shape` must cover the three shapes and `Failure`. A whole-group arm covers its remaining variants. Count a variant once even if the group and the variant both appear in a union. The compiler lists uncovered variants. Use `_` deliberately when the same behavior should also apply to future variants.
+Check coverage after expanding aliases, optionals and `!T`. A match on `!Shape` must cover the three shapes and `Failure`. A union arm covers its remaining variants. Count a variant once even if the alias and the alternative both appear in a union. The compiler lists uncovered variants. Use `_` deliberately when the same behavior should also apply to future variants.
 
 ```relang statements
 match shape {
@@ -448,7 +448,7 @@ let zip: String? = company?.headquarters?.address?.zipCode
 | Type + condition | `match` with nested `if` or `match {}` |
 | Optional handling (simple) | `?.`, `?[`, `??`, `!` |
 | Optional handling (complex) | `match` with `none` |
-| Sealed type dispatch | `match` (exhaustive) |
+| Union dispatch | `match` (exhaustive) |
 
 ### 5.2 Expression Types
 

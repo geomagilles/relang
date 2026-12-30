@@ -10,7 +10,7 @@ describe runtime-owned values. Examples in §6 are fragments within functions.
 
 For a handle of type `*T`, the result of `await` has type `T | Failure`.
 Match a failure directly by its concrete variant. The runtime represents action
-outcomes, child failures, failed coordination and failed corrections with the same sealed type.
+outcomes, child failures, failed coordination and failed corrections with the same runtime-owned type.
 A violated local invariant, such as an integer division by zero, panics the
 execution instead. See [Core §3.6](relang-spec-v0.1-canonique.md#36-panic).
 
@@ -23,10 +23,14 @@ domain result. An unavailable payment processor can produce a failure.
 
 ## 2. Core Types
 
-### 2.1 Sealed Failure ADT
+### 2.1 Runtime-owned Failure
+
+The following declarations describe the runtime schema. Guest code cannot
+declare or construct these built-ins. The runtime validates each failure tag,
+metadata and payload, including nested failures, on transfer and restore.
 
 ```relang program
-sealed type Failure =
+type Failure =
     ActionFailed
   | ActionTimedOut
   | ActionCanceled
@@ -49,21 +53,21 @@ type CancellationReason {
     code: String
 }
 
-type ActionFailed : Failure {
+type ActionFailed {
     meta: FailureMeta
     actionType: String              // "http", "grpc", ...
     actionName: String?             // method/operation if known
     actionError: ActionError        // request-level failure after retries/policy
 }
 
-type ActionTimedOut : Failure {
+type ActionTimedOut {
     meta: FailureMeta
     actionType: String
     actionName: String?
     timeout: Duration
 }
 
-type ActionCanceled : Failure {
+type ActionCanceled {
     meta: FailureMeta
     actionType: String
     actionName: String?
@@ -71,43 +75,43 @@ type ActionCanceled : Failure {
     reason: CancellationReason
 }
 
-type FunctionFailed : Failure {
+type FunctionFailed {
     meta: FailureMeta
     functionName: String
     childExecutionId: String
     cause: Failure
 }
 
-type FunctionTimedOut : Failure {
+type FunctionTimedOut {
     meta: FailureMeta
     functionName: String
     timeout: Duration
 }
 
-type FunctionCanceled : Failure {
+type FunctionCanceled {
     meta: FailureMeta
     functionName: String
     canceledAt: Timestamp
 }
 
-type FunctionPanicked : Failure {
+type FunctionPanicked {
     meta: FailureMeta
     functionName: String
     childExecutionId: String
     panicId: String                 // the child's durable panic record
 }
 
-type OrFailed : Failure {
+type OrFailed {
     meta: FailureMeta
     causes: [Failure]               // one per operand, in source order
 }
 
-type AndFailed : Failure {
+type AndFailed {
     meta: FailureMeta
     cause: Failure                  // the failure that decided the join
 }
 
-type CompensationFailed : Failure {
+type CompensationFailed {
     meta: FailureMeta
     original: Failure?
     failures: [CompensationError]
@@ -192,7 +196,7 @@ original handles to inspect branches that are still pending.
 
 ## 3. Action Families (Language-Level)
 
-Each family defines a sealed set of infrastructure and request errors, such
+Each family defines a closed set of infrastructure and request errors, such
 as `HttpError` or `GrpcError`. In the runtime declarations, `ActionError`
 stands for the error type selected by the action family.
 
@@ -498,29 +502,29 @@ type RuntimeActionAttempt {
     error: RuntimeAttemptError?
 }
 
-sealed type RuntimeAttemptError =
+type RuntimeAttemptError =
     RuntimeException
   | RuntimeTimeout
   | RuntimeCanceled
   | RuntimeOther
 
-type RuntimeException : RuntimeAttemptError {
+type RuntimeException {
     typeName: String?
     message: String?
     code: String?
     stack: String?
 }
 
-type RuntimeTimeout : RuntimeAttemptError {
+type RuntimeTimeout {
     timeout: Duration?
     code: String?
 }
 
-type RuntimeCanceled : RuntimeAttemptError {
+type RuntimeCanceled {
     reason: String?
 }
 
-type RuntimeOther : RuntimeAttemptError {
+type RuntimeOther {
     code: String?
     message: String?
     raw: Json?
@@ -636,7 +640,7 @@ race.compensateLosers()        : !Unit
 
 ## 8. Design Rationale
 
-1. **Sealed `Failure` ADT** enables exhaustive matching and avoids invalid runtime combinations.
+1. **Runtime-owned `Failure` ADT** enables exhaustive matching and avoids invalid runtime combinations.
 2. **Boundary wrappers** (`FunctionFailed`) make distributed boundaries explicit while preserving root cause.
 3. **Operator failures** (`OrFailed`, `AndFailed`) carry their causes, so a caller can diagnose them after the original handles are gone.
 4. **Language/runtime split** keeps request-level action failures in language types and attempt-level telemetry in runtime monitoring.

@@ -176,7 +176,7 @@ Add parser diagnostic translation from ANTLR internals to user vocabulary:
 7. Check [returns through immediate collection lambdas](../design-decisions.md#adr-92--allow-effects-in-immediate-collection-lambdas). Accept propagation to a fallible `fn`. For rejected returns, point to the incompatible signature or deferred boundary. For `break` and `continue`, distinguish a legal inner loop from a jump across a lambda boundary.
 
 8. Check both compensation preconditions with aliases and hidden source types. Show the previous registration or missing race decision. Warn on failure exits with uncovered registered effects and on fail-fast corrective joins. Never insert compensation, waits or changed control flow automatically.
-9. Check strict cast diagnostics for path, expected type and observed kind without raw data. `as?` reports only absence. Report missing sealed variants without adding a wildcard.
+9. Check strict cast diagnostics for path, expected type and observed kind without raw data. `as?` reports only absence. Report missing union alternatives without adding a wildcard.
 10. Check [runtime diagnostics](../relang-spec-v0.1-canonique.md#94-runtime-diagnostics) across restarts. Distinguish cancellation requests, effective cancellations, group admission, provider delays and surviving intents. Trace original and corrective failures using their separate IDs.
 
 ## Risks and Safeguards

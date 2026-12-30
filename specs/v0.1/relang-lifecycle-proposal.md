@@ -4,7 +4,7 @@ An awaitable has one owner execution. The [execution model](relang-execution-mod
 
 ## 1. States
 
-| State | `isResolved()` | `isSucceeded()` | `isFailed()` | Result of `await t` |
+| State | `isResolved()` | `hasSucceeded()` | `hasFailed()` | Result of `await t` |
 |---|---|---|---|---|
 | `Pending` | false | false | false | Suspend until resolution |
 | `Succeeded` | true | true | false | Collect the committed selection, waiting for pending members if necessary |
@@ -17,19 +17,19 @@ A pending handle can reach one terminal state. The runtime commits the decision,
 The built-in operations below inspect local state without sending an external request. The signatures use `T` for the success type of the handle.
 
 ```text
-t.isResolved()  -> Bool
-t.isSucceeded() -> Bool
-t.isFailed()    -> Bool
-t.resolvedAt()  -> Timestamp?
-t.data()        -> T?
-t.failure()     -> Failure?
+t.isResolved()   -> Bool
+t.hasSucceeded() -> Bool
+t.hasFailed()    -> Bool
+t.resolvedAt()   -> Timestamp?
+t.value()        -> T?
+t.failure()      -> Failure?
 ```
 
 Any `*T`, including a composite, also exposes immutable `t.id: String` and `t.createdAt: Timestamp`. See [identity and metadata](relang-awaitables-proposal.md#33-identity-and-metadata). [ADR 10.4](design-decisions.md#adr-104--keep-immutable-metadata-fields-and-snapshot-methods) reserves fields for immutable metadata and methods for fresh observations.
 
 - An action [waiting for a dispatch slot](relang-spec-v0.1-canonique.md#610-limiting-action-dispatch) is pending. Its `createdAt` stays fixed when it gets a slot.
 - `resolvedAt()` returns `none` while pending. Two handles can share a timestamp, so it does not define completion order.
-- `data()` returns the success value when available and `none` otherwise. Even on success, the payload may be absent or still being collected.
+- `value()` returns the success value when available and `none` otherwise. Even on success, the payload may be absent or still being collected.
 - `failure()` returns the recorded failure only in the failed state and `none` otherwise.
 
 For `t: Awaitable<T, S>`, `wait t` can suspend until a decision exists. It returns the [direct selection](design-decisions.md#adr-412--select-direct-operands-of-nested-compositions) or the recorded failure. A successful selection can return `none` for an unmet threshold or a list of accepted handles. Some members can still be pending. `isResolved()` describes the decision, while `await t` waits for the payload too. This distinction also applies to a race or join containing the selection.

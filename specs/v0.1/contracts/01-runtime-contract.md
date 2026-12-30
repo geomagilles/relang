@@ -19,7 +19,7 @@ format must preserve their meaning across serialization.
    the same input position before any subsequent invocation can begin.
    Save the selected `catch` branch, original failure binding and fallback progress.
    Restore the current invocation, index, partial results and cached sort keys.
-2. Encode the concrete variant of the sealed `Failure` type and its declared fields.
+2. Encode the concrete variant of the runtime-owned `Failure` type and its declared fields.
    - Every variant carries `meta` with `id`, `sourceId`, `failedAt` and `execution`.
      `sourceId: String` identifies the originating operation, including the
      parent-side spawn or compensation call. Inline forwarding preserves

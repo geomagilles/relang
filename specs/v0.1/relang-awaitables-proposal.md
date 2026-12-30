@@ -112,7 +112,7 @@ A repeated handle counts once towards a threshold. Omit the count to require all
 To race two approvals against a deadline, build both handles before waiting. Here the caller has three distinct review requests.
 
 ```relang statements
-let quorum = reviews.earliest(2) { it.data()?.approved ?? false }
+let quorum = reviews.earliest(2) { it.value()?.approved ?? false }
 let deadline = timer(24h)
 let race = quorum or deadline
 let winner = wait race catch return

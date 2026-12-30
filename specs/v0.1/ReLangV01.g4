@@ -24,15 +24,14 @@ package com.relang.spec;
 program     : declaration* EOF ;
 statements  : statement+ EOF ; // Entry for examples inside a function.
 interpolation : expr EOF ; // Body of a braced interpolation, without the delimiters.
-declaration : ('private'? (function | typeDecl | sealedDecl | signalDecl | constant))
+declaration : ('private'? (function | typeDecl | signalDecl | constant))
             | ('import' | 'export') importSpec 'from' path
             ;
 importSpec  : '*' ('as' ID)? | importItem (',' importItem)* ;
 importItem  : ID ('as' ID)? ;
 path        : ID ('.' ID)* ;
 constant    : 'const' ID (':' typeRef)? '=' scalar ;
-typeDecl    : 'type' ID (('=' typeRef) | (':' path)? fields) ;
-sealedDecl  : 'sealed' 'type' ID '=' ID ('|' ID)* ;
+typeDecl    : 'type' ID (('=' typeRef) | fields) ;
 signalDecl  : 'signal' ID fields ;
 fields      : '{' (field (','? field)* ','?)? '}' ;
 field       : ID ':' typeRef ('=' expr)? ;
@@ -54,7 +53,7 @@ statement   : {startsStatement()}? (
             | 'break' | 'continue'
             | expr)
             ;
-binding     : ID | '(' binding ('&' binding)+ ')' | path '{' ID (',' ID)* '}' ;
+binding     : ID | '(' binding ('&' binding)+ ')' | '{' ID (',' ID)* '}' ;
 pattern     : ID ':' typeAtom | 'is' typeAtom | ID | literal
             | '(' pattern ('&' pattern)+ ')' ;
 arm         : pattern '->' branch ','? ;

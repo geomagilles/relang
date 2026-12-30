@@ -30,9 +30,9 @@ The [original report at commit 36bab24](https://github.com/geomagilles/relang/bl
 
 **Addressed.** [Core §10](relang-spec-v0.1-canonique.md#10-source-grammar) adopts an [executable ANTLR grammar](ReLangV01.g4) with separate program and statement entry points. [The test suite](../../relang-core/src/test/java/com/relang/spec/SpecificationGrammarTest.java) parses marked examples and checks syntax rejections. Contextual checks such as exhaustiveness still require a type checker.
 
-### F4 — Sealed declarations
+### F4 — Union aliases
 
-**Addressed.** [Core §4.5](relang-spec-v0.1-canonique.md#45-named-data) enumerates all members in one header, with each variant declared in the same module. The [types](relang-types-proposal.md#22-sealed-groups), [modules](relang-modules-proposal.md#9-sealed-types-across-modules) and failure examples use the same syntax.
+**Addressed.** [Core §4.5](relang-spec-v0.1-canonique.md#45-named-data) defines transparent union aliases over nominal records.
 
 ### F5 — Signal delivery
 

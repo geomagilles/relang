@@ -720,7 +720,7 @@ by the caller. An invalid strict operation still panics locally.
 
 **Example.** A review that legitimately lacks enough approvals can return
 `none`. A caller with an independent guarantee can use
-`(await reviews.earliest(2) { it.data()?.approved ?? false } catch return)!`.
+`(await reviews.earliest(2) { it.value()?.approved ?? false } catch return)!`.
 A violation of that guarantee panics in the caller. The selection itself
 retains its ordinary contract.
 
@@ -794,7 +794,7 @@ parent entry point commits `Failed`. The same panic during an inline call
 never produces a value for `catch`.
 
 ```relang
-type FunctionPanicked : Failure {
+type FunctionPanicked {
     meta: FailureMeta
     functionName: String
     childExecutionId: String
@@ -976,7 +976,7 @@ of each handle, regardless of its state (4.9).
 let all = tasks.earliest()
 let first = tasks.earliest(1)
 let successes = tasks.earliest(4)
-let unanimous = reviews.earliest { it.data()?.approved ?? false }
+let unanimous = reviews.earliest { it.value()?.approved ?? false }
 ```
 
 Resolve as soon as the count is met. Without a predicate, return `none`
@@ -999,14 +999,14 @@ at most one more success.
 
 E remains pending. Even a later success cannot change the recorded decision.
 Both `await successes` and `wait successes` give `none`. The handle
-itself succeeded, so `successes.isSucceeded()` is true. The caller can
+itself succeeded, so `successes.hasSucceeded()` is true. The caller can
 inspect the original handles without waiting for E.
 
 ```relang statements
 let values = await successes catch return
 if values == none {
-    let failures = tasks.filter { it.isFailed() }
-    let completed = tasks.filter { it.isSucceeded() }
+    let failures = tasks.filter { it.hasFailed() }
+    let completed = tasks.filter { it.hasSucceeded() }
     reportInsufficientResults(failures, completed)
 }
 ```
@@ -1192,7 +1192,7 @@ Compensation also uses logical identity, including across overlapping graphs and
 
 ```relang
 let reviews = [alice, alice, bob]
-let both = reviews.earliest(2) { it.data()?.approved ?? false }
+let both = reviews.earliest(2) { it.value()?.approved ?? false }
 let temporal = await reviews.earliest() catch return  // Two successes or none
 let positional = await reviews                       // Three outcomes
 reviews.earliest(3)                                  // Panic at construction
@@ -1273,7 +1273,7 @@ for evaluation. A cancellation request alone leaves a handle pending.
 ```relang statements
 let reviews = [alice, bob, carol]
 let quorum = reviews.earliest(2) {
-    (it.data()?.approved ?? false) and (compliance.data()?.approved ?? false)
+    (it.value()?.approved ?? false) and (compliance.value()?.approved ?? false)
 }
 let approved = wait quorum catch return
 ```
@@ -1328,7 +1328,7 @@ fn qualifies(review: Review): Bool {
 }
 
 let quorum = reviews.earliest(2) {
-    it.data() != none and qualifies(it.data()!)
+    it.value() != none and qualifies(it.value()!)
 }
 ```
 
@@ -1477,7 +1477,7 @@ the branch without collecting the review data.
 
 ```relang program
 fn approvals(reviews: [*Review]): Awaitable<[!Review]?, [*Review]?> {
-    return reviews.earliest(2) { it.data()?.approved ?? false }
+    return reviews.earliest(2) { it.value()?.approved ?? false }
 }
 
 fn decide(reviews: [*Review]): !String {
@@ -1964,7 +1964,7 @@ exits the function. Use the first form for a business decision such as
 abandoning a booking without an infrastructure failure.
 
 ```relang
-type CompensationFailed : Failure {
+type CompensationFailed {
     meta: FailureMeta
     original: Failure?
     failures: [CompensationError]
@@ -2398,12 +2398,12 @@ direct causes, the first an `OrFailed`. A failed `and` chain always
 keeps one decisive cause.
 
 ```relang
-type AndFailed : Failure {
+type AndFailed {
     meta: FailureMeta
     cause: Failure
 }
 
-type OrFailed : Failure {
+type OrFailed {
     meta: FailureMeta
     causes: [Failure]
 }
@@ -3139,7 +3139,7 @@ before starting another. An empty input never invokes the body.
 
 Even for an already ordered list, `sortedBy` must preserve observable
 key evaluations. Comparisons never invoke the selector. A read such as
-`tasks.filter { it.isSucceeded() }` observes each handle when visited.
+`tasks.filter { it.hasSucceeded() }` observes each handle when visited.
 It adds no wait and offers no simultaneous snapshot or completion order
 guarantee.
 
@@ -3252,7 +3252,7 @@ value on the next pass. It never waits for a new event. For example, with
 `reviews: [*Bool]`, the caller can wait for two positive answers.
 
 ```relang statements
-let quorum = reviews.earliest(2) { it.data() ?? false }
+let quorum = reviews.earliest(2) { it.value() ?? false }
 let deadline = timer(30s)
 let winner = wait (quorum or deadline) catch return
 ```
@@ -3335,7 +3335,7 @@ All 18 records in this section are user-validated.
 | Topic | ADRs |
 |---|---|
 | [10. Domain types, equality and handle inspection](#10-domain-types-equality-and-handle-inspection) | [10.1](#adr-101--use-nominal-records-for-distinct-domain-values) · [10.2](#adr-102--require-explicit-numeric-conversions) · [10.3](#adr-103--widen-the-result-type-of-a-handle-without-changing-identity) · [10.4](#adr-104--keep-immutable-metadata-fields-and-snapshot-methods) · [10.5](#adr-105--keep-conversion-diagnostics-separate-from-ordinary-absence) · [10.6](#adr-106--separate-integer-precision-from-time-bounds) |
-| [11. Closed types and pattern matching](#11-closed-types-and-pattern-matching) | [11.1](#adr-111--keep-sealed-groups-closed-and-check-coverage-by-variant) · [11.2](#adr-112--defer-record-destructuring-in-match-patterns) |
+| [11. Closed types and pattern matching](#11-closed-types-and-pattern-matching) | [11.1](#adr-111--use-union-aliases-and-check-coverage-by-variant) · [11.2](#adr-112--defer-record-destructuring-in-match-patterns) |
 | [12. Source syntax and parsing](#12-source-syntax-and-parsing) | [12.1](#adr-121--use-positional-and-named-arguments-for-construction) · [12.2](#adr-122--parse-the-new-operators-without-type-directed-regrouping) |
 | [13. Language semantics and runtime policy](#13-language-semantics-and-runtime-policy) | [13.1](#adr-131--separate-observable-guarantees-from-deployment-choices) · [13.2](#adr-132--carry-committed-work-across-successful-parent-closure) · [13.3](#adr-133--correlate-failures-with-the-operation-that-produced-them) |
 | [14. Evolution and compatibility](#14-evolution-and-compatibility) | [14.1](#adr-141--classify-source-changes-independently-of-resume-compatibility) · [14.2](#adr-142--pin-portable-recovery-to-compatible-code-and-state) |
@@ -3507,9 +3507,9 @@ None of these reads submits work, processes another event or suspends.
 |---|---|---|
 | `id`, `createdAt` | `String`, `Timestamp` | Stable logical identity and creation time |
 | `isResolved()` | `Bool` | A terminal decision exists |
-| `isSucceeded()`, `isFailed()` | `Bool` | Which decision was recorded, both false while pending |
+| `hasSucceeded()`, `hasFailed()` | `Bool` | Which decision was recorded, both false while pending |
 | `resolvedAt()` | `Timestamp?` | Committed decision time, absent while pending |
-| `data()` | `T?` | Available success value, `none` during collection or on absence |
+| `value()` | `T?` | Available success value, `none` during collection or on absence |
 | `failure()` | `Failure?` | Recorded failure, absent otherwise |
 
 ```relang statements
@@ -3521,7 +3521,7 @@ record(task.id, ready, task.isResolved())
 **Why.** The field spelling distinguishes stable metadata from a fresh
 observation. A successful selection can still be collecting its payload
 (4.13). Use `wait` to identify selected handles and `await` for outcomes.
-`data() == none` alone cannot distinguish pending work from successful
+`value() == none` alone cannot distinguish pending work from successful
 absence. Coordination operations such as `cancel()` keep their call syntax.
 
 **Durability.** If `ready` was false at suspension, recovery preserves
@@ -3569,7 +3569,7 @@ explicitly. An optional cast cannot reconstruct details it discarded.
 
 ## 11. Closed types and pattern matching
 
-### ADR 11.1 — Keep sealed groups closed and check coverage by variant
+### ADR 11.1 — Use union aliases and check coverage by variant
 
 **Status — User-validated.**
 
@@ -3577,15 +3577,13 @@ explicitly. An optional cast cannot reconstruct details it discarded.
 two-way decision. A catch-all makes that change invisible. A runtime type
 test alone discovers the omission only when the new case occurs.
 
-**Decision.** Retain an explicit membership list and same-module nominal
-variants. Validate the list against the parent named by each record. Require
-the same visibility, exactly one definition per variant and no external
-extensions. Reserve construction of runtime failures to the runtime.
+**Decision.** Use transparent union aliases over independent nominal records.
+Use normal imports and visibility. Only the runtime can construct failures.
 
 ```relang program
-sealed type Decision = Approved | Declined
-type Approved : Decision { reviewer: String }
-type Declined : Decision { reason: String }
+type Decision = Approved | Declined
+type Approved { reviewer: String }
+type Declined { reason: String }
 
 fn summary(value: Decision): String {
     return match value {
@@ -3595,19 +3593,17 @@ fn summary(value: Decision): String {
 }
 ```
 
-**Why.** An open hierarchy would require a default arm even for a fully known
-set. Inferring the group by scanning records would remove repeated names but
-hide the complete public contract. Here adding `Deferred` to the domain makes
-the incomplete `match` a compile error. The cross-check catches a stale header
-before any workflow runs.
+**Why.** The union already lists all alternatives. Adding `Deferred` to
+`Decision` makes an incomplete match fail at compile time. Defining another
+union that includes `Deferred` leaves existing matches on `Decision` intact.
 
 **Coverage.** Check normalized alternatives after expanding aliases, optionals
 and `!T` (3b.1). Matching `!Decision` requires covering `Failure` as well as
-the decision variants. A whole-group arm covers its remaining variants.
-Count each variant once even if the group and the variant both appear in
+the decision variants. A union arm covers its remaining variants.
+Count each variant once even if the alias and the alternative both appear in
 the union. A final `_` deliberately accepts future variants. Do not silently
 add it as a fix. Subjectless matches still need their final fallback.
-Include `CompensationFailed` (6.4) in the sealed `Failure` membership
+Include `CompensationFailed` (6.4) in the runtime-owned `Failure` membership
 list. `CompensationError` is a detail record. Adding it as another
 failure variant would require an extra, unreachable match arm.
 
@@ -3652,8 +3648,8 @@ could shadow another binding. A separate `let` makes that choice explicit.
 Revisit the trade-off if a future version needs to select an arm by a
 field's value or a nested pattern. No future spelling is reserved.
 
-**Scope.** Keep product patterns, named record bindings such as
-`let Declined { reason } = d` and the coverage rules in 11.1. An arm may
+**Scope.** Keep product patterns, record bindings inferred from the source type such as
+`let { reason } = d` and the coverage rules in 11.1. An arm may
 test a field with an ordinary `if` or `match` in its body. The decision
 about record construction (12.1) is independent. As for any `match`,
 evaluate the subject once and preserve the selected arm and its live
@@ -3672,7 +3668,7 @@ wrapper verbose. Positional arguments have their own risk. Swapping the
 sender and recipient of a transfer can still type-check.
 
 **Decision.** Use the same parenthesized argument list for functions,
-record constructors, user-defined sealed variants and signal payloads.
+record constructors and signal payloads.
 Allow positional, named and mixed calls regardless of the number of fields.
 Resolve a qualified or unqualified name in the ordinary namespace. Reject
 conflicting declarations. Only functions can be `spawn` targets. Only
@@ -3735,7 +3731,7 @@ source order, then missing defaults in declaration order. Preserve
 partial values and the next step across suspension. Keep record field
 names and serialized values unchanged. Apply the usual version checks
 (14.2). Migrate old initializers by name, including shorthand (14.1).
-Keep braces for declarations, bindings such as `let Point { x } = p`,
+Keep braces for declarations, bindings such as `let { x } = p`,
 blocks, object literals and lambdas. In expression position `Point { x }`
 now parses as a trailing lambda and is invalid for a record (12.2).
 
@@ -3967,7 +3963,10 @@ of a particular keyword or from the worker currently running the code.
 | The formerly available type name `None` now denotes built-in absence (§4.2) | Rename conflicting types, aliases, variants, signal payload types, imports and their references. For example, change `type None { reason: String }` and `x: None` to `type Missing { reason: String }` and `x: Missing`. Test rejection of the old declaration and of `import Missing as None from records`, and acceptance of the renamed type and `ShellOutputMode.None`. This typing change leaves the snapshot format unchanged. |
 | The previous draft allowed `none!` and specified a panic. Unwrapping a value of type `None` alone now fails at compile time (§6.2) | Check that the compiler rejects `none!` and `missing!` for `let missing: None = none`. Remove invalid unwraps or supply a fallback. For the increment 029 panic regression, declare `let absent: String? = none` and verify that `absent!` panics. For the legacy `StepProgramTest` fixture that used `none!` to generate failure values, use two failed actions with distinct origins (increment 026). Verify that replay preserves each failure’s identity and the two identities differ. No snapshot format change. |
 | A reassigned `let` becomes immutable | Find writes and change only bindings that require `var`. |
-| Brace construction and field shorthand become calls (12.1) | Convert `Point { y, x: n }` to `Point(y: y, x: n)` in source order. Use `Marker()` for `Marker {}`. Migrate signal payloads too. Keep declarations, bindings, object literals and lambdas unchanged. |
+| Brace construction and field shorthand become calls (12.1) | Convert `Point { y, x: n }` to `Point(y: y, x: n)` in source order. Use `Marker()` for `Marker {}`. Migrate signal payloads too. Keep declarations, object literals and lambdas unchanged. |
+| `sealed type` and record parents become union aliases (§4.5) | Use `type S = A \| B` and independent `type A {}` and `type B {}`. Check exhaustive matches and concrete record tags after restart. Snapshot layout is unchanged. |
+| Record bindings infer their type (§4.5) | Replace `let Point { x } = p` with `let { x } = p`. Check `var`, loops and nested products for removed prefixes. Snapshot layout is unchanged. |
+| Awaitable inspection names change (§6.7) | Replace `data()`, `isSucceeded()` and `isFailed()` with `value()`, `hasSucceeded()` and `hasFailed()`. Check pending, success and failure before and after resumption. Snapshot layout is unchanged. |
 | The old collection method suspended and returned handles | Use `wait tasks.earliest(n)` for a success threshold. Handle `none` on impossibility. Use `await tasks` for positional outcomes including failures. |
 | The earlier source projection was nonblocking and recursive | Use `wait` for direct handles. Review suspension, failure and nesting before migrating. Use status reads for a nonblocking snapshot. Rename identifiers named `wait`. |
 | A predicate previously filtered successes once | Guard data reads on pending and unsuccessful handles. Test acceptance order and the final pass. Use the default form for an early impossibility decision. |
@@ -3998,7 +3997,7 @@ representative workflow before and after each semantic migration.
 
 **Status — User-validated.**
 
-**Problem.** Adding a new sealed alternative, moving a suspension point or
+**Problem.** Adding a new union alternative, moving a suspension point or
 changing the shape of an aggregate failure can invalidate a saved continuation
 even when the entry function keeps the same name and signature.
 
@@ -4097,7 +4096,7 @@ and inferred collection types. Preserve readable source without an editor.
 | `tasks.earliest(k)` above the distinct count | Show the requested count and distinct handle count. A predicate cannot repair an invalid count. |
 | `wait h` after widening `h` to `*T` | Point to the annotation that hid `S`. Suggest `await h` if only the outcome is needed. Show the precise inferred type or a compatible `Awaitable<T, S>` signature. |
 | Either deferred callback captures a `var` | Identify the binding and suggest copying its value into a `let` before registration (9.3). |
-| `reviews.earliest(2) { await it catch false }` | Identify the forbidden wait. For `[*Bool]`, suggest `it.data() ?? false` to test the current snapshot (4.9, 9.3). |
+| `reviews.earliest(2) { await it catch false }` | Identify the forbidden wait. For `[*Bool]`, suggest `it.value() ?? false` to test the current snapshot (4.9, 9.3). |
 | `await task!` with `task: *User` | Identify the invalid unwrap. Show where the `!` binds and explain failure propagation separately. |
 | `catch return` inside a function returning only `User` | Point to `return`. Explain that the function would return a failure. Suggest a local fallback or changing the signature to `!User`. |
 | `result catch return default` | Point to `default`. Use `catch default` to continue with that value or `catch { f -> return default }` to exit with it. |
@@ -4116,7 +4115,7 @@ and inferred collection types. Preserve readable source without an editor.
 | `requests.map { await it catch fallback }` or `requests.any { await it catch false }` | No serialization warning for observing previously created handles. For `any`, optionally show that a `true` result skips later observations (9.2). |
 | `customers.sortedBy { await fetchScore(it.id) catch 0 }` | Warn that new requests run sequentially, including through helpers. Explain that keys are computed once in input order (9.2). |
 | `warehouses.find { await reserveIfAvailable(it.id, order) catch return }` | Explain the sequential requests. A hint can describe the first-match stop. Never automatically prefetch the remaining reservations (9.2). |
-| Incomplete sealed match | List uncovered variants and offer explicit arm stubs for review. |
+| Incomplete union match | List uncovered variants and offer explicit arm stubs for review. |
 | Standalone handle or failure discarded | Remain silent under 5.1 and 5.2. |
 
 **Outstanding compensation.** Warn on an explicit or implicit failure
@@ -4301,8 +4300,8 @@ validated decisions.
 | Mix `Int` and `Float` in comparisons, strict and safe arithmetic, assignments and calls | Reject both directions, including constants, named arguments and defaults. Accept same-type operands and explicit conversions. | 3c.2.2, 3c.2.4, 10.2 |
 | Save `next`, `cursor` and `next as Float` from the offset example, then resume | Preserve the integer and both floats. The two comparisons still yield `false` and `true`, respectively. | 10.2, 14.2 |
 | Race two different result types and recover before extracting the result | The winning handle retains its identity and the precise original remains usable. | 4.2, 10.3–10.4 |
-| Add a sealed variant and recompile a `match` without a wildcard | Report the missing variant. Verify that a group arm still covers every variant of the group. | 11.1, 15.1–15.2 |
-| Match a named decision and the outcome of `await requestDecision()` | Accept `is Declined` and `d: Declined`. Allow `let Declined { reason } = d` in the arm body. Reject `Declined { reason } ->` as an arm pattern. | 11.1–11.2 |
+| Add a union alternative and recompile a `match` without a wildcard | Report the missing variant. Verify that a union arm still covers every alternative of the alias. | 11.1, 15.1–15.2 |
+| Match a named decision and the outcome of `await requestDecision()` | Accept `is Declined` and `d: Declined`. Allow `let { reason } = d` in the arm body. Reject `Declined { reason } ->` as an arm pattern. | 11.1–11.2 |
 | Repeat the `Transfer` examples with a constructor, an inline call and a spawned function | Warn on two positional `AccountId` parameters. Repeat with an alias and a signature that separates the two parameters. A named recipient or distinct nominal types remove the warning. | 10.1, 12.1, 15.2 |
 | Supply fields out of order and suspend during the second argument and again during a default | Resume each expression once. Bind by name, evaluate supplied arguments in source order, then defaults in declaration order. Restore the same field values. | 2, 12.1, 14.2 |
 | Decode a record with an invalid nested field | A strict cast reports the field path and kinds without the payload. The optional cast yields only `none`. | 3c.2.4, 10.5 |

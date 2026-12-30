@@ -128,7 +128,7 @@ let email: String? = none
 
 ## 7. `Failure`
 
-An awaited effect can produce a `Failure`. The [failure model](relang-failures-proposal.md) describes the sealed variants and their metadata. An expected domain outcome, such as a declined payment, belongs to the domain's result type.
+An awaited effect can produce a `Failure`. The [failure model](relang-failures-proposal.md) describes the union alternatives and their metadata. An expected domain outcome, such as a declined payment, belongs to the domain's result type.
 
 ```relang statements
 match await http.get(url) {

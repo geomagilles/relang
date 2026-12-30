@@ -22,50 +22,50 @@ This guide follows the [action contract](relang-actions-proposal.md). Plain text
 ## Error Types
 
 ```relang program
-sealed type HttpError = DnsFailure | ConnectionRefused | ConnectionReset | TlsError | HttpStatus | RequestTooLarge | ResponseTooLarge | InvalidResponse | ProtocolError
+type HttpError = DnsFailure | ConnectionRefused | ConnectionReset | TlsError | HttpStatus | RequestTooLarge | ResponseTooLarge | InvalidResponse | ProtocolError
 
-type DnsFailure : HttpError {
+type DnsFailure {
     host: String
     message: String?
 }
 
-type ConnectionRefused : HttpError {
+type ConnectionRefused {
     host: String
     port: Int
 }
 
-type ConnectionReset : HttpError {
+type ConnectionReset {
     host: String
 }
 
-type TlsError : HttpError {
+type TlsError {
     host: String
     reason: String
 }
 
-type HttpStatus : HttpError {
+type HttpStatus {
     status: Int
     statusText: String              // e.g., "Not Found"
     body: Bytes?
     headers: Json                   // Multi-value headers preserved
 }
 
-type RequestTooLarge : HttpError {
+type RequestTooLarge {
     maxSize: Int
     actualSize: Int
 }
 
-type ResponseTooLarge : HttpError {
+type ResponseTooLarge {
     maxSize: Int
     actualSize: Int?
 }
 
-type InvalidResponse : HttpError {
+type InvalidResponse {
     message: String
     partialData: Bytes?
 }
 
-type ProtocolError : HttpError {
+type ProtocolError {
     protocol: String                // "HTTP/1.1" or "HTTP/2"
     code: String?                   // e.g., HTTP/2 error code
     message: String
@@ -200,13 +200,13 @@ CacheMode: Default, NoStore, NoCache, ForceCache, OnlyCache
 ### Body Types
 
 ```relang program
-sealed type HttpBody = JsonBody | Form | Multipart | Raw | Text | EmptyBody
-type JsonBody : HttpBody { value: Json }
-type Form : HttpBody { fields: Json }         // { "field1": "value1", ... }
-type Multipart : HttpBody { parts: [Part] }
-type Raw : HttpBody { data: Bytes, contentType: String }
-type Text : HttpBody { data: String }
-type EmptyBody : HttpBody {}
+type HttpBody = JsonBody | Form | Multipart | Raw | Text | EmptyBody
+type JsonBody { value: Json }
+type Form { fields: Json }         // { "field1": "value1", ... }
+type Multipart { parts: [Part] }
+type Raw { data: Bytes, contentType: String }
+type Text { data: String }
+type EmptyBody {}
 
 type Part {
     name: String
@@ -219,13 +219,13 @@ type Part {
 ### Authentication (RFC 7235)
 
 ```relang program
-sealed type HttpAuth = Bearer | Basic | Digest | ApiKey | OAuth2 | Custom
-type Bearer : HttpAuth { token: String }
-type Basic : HttpAuth { username: String, password: String }
-type Digest : HttpAuth { username: String, password: String }
-type ApiKey : HttpAuth { header: String, value: String }
-type OAuth2 : HttpAuth { token: String, tokenType: String? }
-type Custom : HttpAuth { headers: Json }
+type HttpAuth = Bearer | Basic | Digest | ApiKey | OAuth2 | Custom
+type Bearer { token: String }
+type Basic { username: String, password: String }
+type Digest { username: String, password: String }
+type ApiKey { header: String, value: String }
+type OAuth2 { token: String, tokenType: String? }
+type Custom { headers: Json }
 ```
 
 ### Content Negotiation (RFC 9110 §12)
