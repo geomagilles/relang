@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### 2026-12-30 — 029 Optional unwrapping
+
+- Postfix `!` requires an optional. Absence panics and a present failure
+  remains available for inspection. Use `catch return` to propagate it.
+- `await task!` unwraps an optional handle before waiting.
+  `(await task catch return)!` unwraps an optional successful reply.
+- [JVM and editor verification](versions/029-optional-unwrap/verification.md)
+  passed. Native qualification remains pending through 036.
+
 ### 2026-12-30 — 028 Bound handlers and early return
 
 - Use `await h catch return` to return the original failure immediately.

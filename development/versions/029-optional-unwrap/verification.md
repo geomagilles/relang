@@ -82,3 +82,23 @@ design instructions use `catch return` for propagation. Independent reviews
 cleared the diagnostic, guide and tests. The focused TypeAlgebraTest and
 `./gradlew --no-daemon --continue verifyFast` passed (9m 38s), including
 all 255 JVM fixtures with separate timer and dynamic request advice.
+
+## 2026-12-30 UTC — Full standard verification
+
+Claude confirmed both fixes and reported no further findings on
+`49918812104de57291b8f2a6ec13a2b92e911c1b`. With a clean checkout on
+macOS arm64, GraalVM 25, JDK 21 for IntelliJ, Node 24, Python 3.13 and
+Docker, `./gradlew --no-daemon --continue verifyAll` passed in 4m 41s.
+Gradle reused matching fast results on identical inputs.
+
+- Core 2,266, runner 620, compiler 19, LSP 59, documentation 284 and
+  IntelliJ 32 passed without JUnit failures or skips. The packaged VSIX
+  and IntelliJ checks passed. All 255 JVM fixtures, 13 adapter checks,
+  54 Python tests, two tokenizer tests, client lint and compilation passed.
+- Writerside passed 181 inspections with zero warnings and errors.
+  Inspected the rendered optionals, awaitables and failures chapters in
+  webHelpRL2-all.zip, including the typed dynamic reply.
+- Gradle skipped the conditional Kotlin configuration error check and
+  three searchable-options tasks. No required standard checks were
+  skipped. Native execution remains [pending](#pending-native-qualification).
+  The completion update changes only development records.
