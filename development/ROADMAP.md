@@ -122,7 +122,7 @@ Deliver 067 and 068 before resuming the failure work at 026. Neither requires ne
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
 | 067 | [Recognize matching positional names](versions/067-positional-names/README.md) | [§10.3](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#103-compiler-and-editor-diagnostics) | 005, 016, 025 | Done | [Plan](versions/067-positional-names/plan.md) | [Record](versions/067-positional-names/verification.md) |
-| 068 | [Update mutable locals with compound assignment](versions/068-compound-assignment/README.md) | [§5.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#51-named-functions) | 006, 013, 025 | Not started | [Plan](versions/068-compound-assignment/plan.md) | [Record](versions/068-compound-assignment/verification.md) |
+| 068 | [Update mutable locals with compound assignment](versions/068-compound-assignment/README.md) | [§5.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#51-named-functions) | 006, 013, 025 | In progress | [Plan](versions/068-compound-assignment/plan.md) | [Record](versions/068-compound-assignment/verification.md) |
 
 ### Failures and coordination
 

@@ -389,6 +389,24 @@ exports.run = async () => {
         const text = await executionHover(lists.indexOf(name));
         assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
     }
+    const updates = syntaxFixture('compound-assignment.re');
+    await replace(prefix + 'var total = 10; total +=');
+    await expectDiagnostics(/^RL1/);
+    const mixedUpdate = prefix + 'var total = 10; total += 0.5';
+    await replace(mixedUpdate);
+    const updateOp = mixedUpdate.indexOf('+=');
+    const invalidUpdate = await expectDiagnostics(/^RL2006$/, new vscode.Range(0, updateOp, 0, updateOp + 2));
+    assert.equal(doc.getText(invalidUpdate.range), '+=');
+    assert.ok(!(await actionsAt(invalidUpdate)).some(action => action.edit || action.isPreferred));
+    await replace('let total = 10; total += 2');
+    const fixedTarget = await expectDiagnostics(/^RL2026$/, new vscode.Range(0, 16, 0, 21));
+    assert.ok((await actionsAt(fixedTarget)).some(action => action.title === "Change 'let' to 'var'" && action.edit));
+    await checkScopes('compound-assignment.re', {
+        'keyword.operator.assignment': ['=', '+=', '-=', '*=', '/=', '%='],
+        'keyword.operator.arithmetic': ['*'],
+    });
+    const totalHover = await executionHover(updates.indexOf('total'));
+    assert.ok(totalHover.some(value => value.includes('var total: Int')), JSON.stringify(totalHover));
     await checkScopes('bindings.re', {'keyword.declaration': ['let', 'var']});
     const bindings = 'let smile = "😀"; ' + doc.getText();
     const keyword = bindings.indexOf('var');

@@ -13,6 +13,9 @@ If you reassign a local declared with `let`, review the `RL2026`
 diagnostic. When you intend to change the value, Quick Fix can replace
 `let` with `var` at its declaration. Hover over the declaration name to
 check its type. One edit covers every write to the same binding.
+Compound assignments such as `count += 1` count as writes. For
+`var count = 1; count += 0.5`, the editor highlights `+=` because
+`Int` and `Float` require an explicit conversion.
 A `var` that is never reassigned produces warning `RL2027`. Use Quick Fix
 to change it to `let`. The server checks the corrected program for errors
 before offering either edit.
