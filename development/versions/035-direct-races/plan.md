@@ -9,7 +9,7 @@
 - [x] For `x = a or a` and `y = x or x` fail a once and restore the nested aggregate. Keep duplicate operand positions with identical embedded IDs and metadata. Enforce the 026 conflicting-ID rejection.
 - [x] Repeat the mixed graph from 034. After a wins, deliver b, restart and deliver c. Require a completed join with no sibling cancellation and the original winner.
 - [x] Run `./gradlew conformanceJvm` and the new focused tests.
-- [ ] Run `conformanceNative` and the host cases on [merged 036](verification.md#pending-native-qualification).
+- [x] Run `conformanceNative` and the host cases on [merged 036](../036-positional-await/verification.md#combined-native-qualification).
 - [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
 
 ## Language Guide coverage

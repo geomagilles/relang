@@ -6,6 +6,9 @@ restriction within a family. See [component evidence and target gaps](COMPLIANCE
 [executable examples](../relang-docs/topics/reference-language-syntax.md).
 The [025 results](versions/025-transfer-boundary/verification.md) cover the combined
 017–025 native run, including ABI 3 and the installed Python wheel.
+The [026–036 run](versions/036-positional-await/verification.md#combined-native-qualification)
+checks failure handling, handle identity, joins, races and list collection
+across the native interpreter, standalone programs and external hosts.
 Case paths are relative to [conformance](../conformance). Named tests are Gradle suite names.
 
 | Behavior ID | Syntax and example | Observable semantics and diagnostics | Classification | First verified in | Limitations and evidence |

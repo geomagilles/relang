@@ -6,6 +6,8 @@
 - [x] Run `./gradlew :relang-core:test --tests '*.StepProgramTest'` and the new focused tests.
 - [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
 
+The [combined native checks](../036-positional-await/verification.md#combined-native-qualification) passed after 036 merged.
+
 ## Language Guide coverage
 
 - [Selection or collection](../../../relang-docs/topics/reference-awaitables.md#selecting-a-handle-or-reading-its-result) and [saving a selection](../../../relang-docs/topics/reference-awaitables.md#saving-a-selection) cover identity and restart.

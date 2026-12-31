@@ -7,8 +7,8 @@
 - [x] Run `./gradlew conformanceJvm` and the new focused tests.
 - [x] Repeat the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
 
-Native conformance and hosts remain [deferred](verification.md#pending-native-qualification)
-until the merge of 036. Handler bindings use ordinary local slots and existing return
+The [combined native checks](../036-positional-await/verification.md#combined-native-qualification)
+passed after 036 merged. Handler bindings use ordinary local slots and existing return
 instructions. No persisted tag, snapshot schema or compatibility rule changes.
 
 ## Language Guide coverage

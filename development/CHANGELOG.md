@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-31 — Native checks through 036
+
+The [combined run](versions/036-positional-await/verification.md#combined-native-qualification) on
+merged 036 passed on macOS arm64. It closes the native holds recorded
+at delivery below. Both interpreters passed the same 275 cases.
+
+
 ### 2026-12-31 — 036 Collect a list by input position
 
 - Collect one outcome per input position, including repeated handles,
