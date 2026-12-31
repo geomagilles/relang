@@ -51,3 +51,19 @@ same admitted start and timer at fixed times and
 `CompiledProgramTest.tracesTimerAcrossCompiledProcessRestarts` for the
 standalone timer, command identity and final result. Test sources compiled
 without native execution. Record results in 073.
+
+## 2026-12-31 UTC — Fast verification
+
+Stopped an earlier run when the blocker fix changed its inputs. The checkout
+also contains two untracked scripts in examples with no expected-result
+comments. Both failed DocumentationTest. Left those files untouched and
+verified an isolated copy of all indexed files with read-only access to
+the same specification tree.
+
+On `f97e54e0ddba3bc5ac8eba5e24e1f3d7c1562e47`,
+`./gradlew --no-daemon --continue verifyFast` passed in 12m 45s.
+All 48 tasks executed. The module test reports show 2,384 core, 694
+runner, 341 documentation and 63 LSP cases without failures or skips.
+The JVM passed 275 conformance cases. The 13 adapter and 57 Python tests,
+TextMate and VS Code client checks passed. Full verification, Writerside,
+packaged hosts and PR review remain pending at publication.
