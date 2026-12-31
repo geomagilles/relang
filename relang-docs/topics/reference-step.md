@@ -58,6 +58,11 @@ A flat step join can have up to 48 operands with scalar replies.
 Each product pair uses two levels of the checkpoint's nesting budget.
 A list or record reply needs room of its own. For pending joins, admission
 checks successful replies against the deepest use of each operand.
+Admission does not run the program. It reserves the same space even if
+the join is never awaited or the last reply would finish the program.
+In a flat 48-way join, even a one-field record is too deep for either
+of the first two operands. An identical retry of a queued or settled
+reply keeps its original admission.
 A join formed later can still exceed the limit when saving a checkpoint.
 The step then fails before publishing new commands.
 For larger groups, combine smaller joins in a balanced tree. This changes

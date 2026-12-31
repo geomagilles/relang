@@ -109,6 +109,27 @@ class StepJoinTest {
     }
 
     @Test
+    void admissionReservesProductDepthEvenWhenTheLastReplyWouldFinish() throws IOException {
+        var module = StepProgram.compile("""
+                let a = dispatch("first", 1)
+                let b = dispatch("other", 2)
+                await (a and b)
+                42
+                """);
+        var program = StepProgram.load(module);
+        var started = program.step(START);
+        var waiting = reply(module, started.getState(), started.getCommands(1), false).getState();
+        var a = started.getCommands(0);
+        var deep = Completion.newBuilder().setOperationId(a.getOperationId()).setValue(nestedLists(47)).build();
+        assertEquals(StepException.Kind.TOO_LARGE, assertThrows(StepException.class,
+                () -> program.validateReply(deep, waiting, a)).kind());
+        var fits = deep.toBuilder().setValue(nestedLists(46)).build();
+        program.validateReply(fits, waiting, a);
+        var done = program.step(StepRequest.newBuilder().setState(waiting).setNowMillis(3).setCompletion(fits).build());
+        assertEquals(42, done.getState().getResult().getLongValue());
+    }
+
+    @Test
     void laterJoinCannotInvalidateAnAlreadyQueuedReceipt() throws IOException {
         var module = StepProgram.compile("""
                 let a = dispatch("other", 1)
@@ -129,6 +150,9 @@ class StepJoinTest {
         assertThrows(StepException.class, () -> program.validateQueuedReply(queued, joined, started.getCommands(1)));
         var parked = program.step(StepRequest.newBuilder().setState(joined).setNowMillis(2).setCompletion(queued).build());
         var saved = StepState.parseFrom(parked.getState().toByteArray());
+        program.validateReply(queued, saved, saved.getOperations(0).getCommand());
+        var duplicate = program.step(StepRequest.newBuilder().setState(saved).setNowMillis(2).setCompletion(queued).build());
+        assertEquals(saved, duplicate.getState());
         var done = reply(module, saved, started.getCommands(2), false);
         assertEquals(42, done.getState().getResult().getLongValue());
         program.validate(done.getState());

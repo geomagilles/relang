@@ -842,6 +842,9 @@ public final class StepProgram {
         var depth = origins.joinDepths().get(reply.getOperationId());
         // Failures decide the join without entering its success product.
         if (depth != null && !reply.getValue().hasFailure()) {
+            var operation = origins.operations().get(reply.getOperationId());
+            if (operation != null && !operation.getReplyDigest().isEmpty()
+                    && operation.getReplyDigest().equals(replyDigest(reply.getValue()))) return;
             checkValueDepth(reply.getValue(), HANDLE_VALUE_DEPTH + depth);
         }
     }

@@ -307,20 +307,28 @@ public record CheckReference(Path store, String library) {
         var queued = start("later-join", """
                 let a = dispatch("remote", 1)
                 let b = dispatch("echo", 2)
+                let c = dispatch("echo", 3)
                 await b
-                await (a and b)
+                await (a and c)
                 42
                 """);
         var nested = new ReLangList(List.of());
         for (int i = 0; i < 47; i++) nested = new ReLangList(List.of(nested));
+        var receipt = Completion.newBuilder().setOperationId(queued.getCommands(0).getOperationId())
+                .setValue(StateValueCodec.toProto(nested)).build();
         try (var host = new WorkflowRunner(store)) {
             host.enqueue("later-join", echo(queued.getCommands(1)), 11);
-            host.enqueue("later-join", Completion.newBuilder().setOperationId(queued.getCommands(0).getOperationId())
-                    .setValue(StateValueCodec.toProto(nested)).build(), 12);
+            host.enqueue("later-join", receipt, 12);
             var pending = host.processNext("later-join").response().getState();
             check(pending.getJoinsCount() == 1 && pending.hasCheckpoint(), pending);
         }
         try (var host = new WorkflowRunner(store)) {
+            host.enqueue("later-join", receipt, 13);
+            var parked = host.processNext("later-join").response().getState();
+            check(parked.hasCheckpoint() && !host.hasQueuedReply("later-join"), parked);
+            host.enqueue("later-join", receipt, 14);
+            check(!host.hasQueuedReply("later-join"), "Duplicate reply entered the inbox");
+            host.enqueue("later-join", echo(queued.getCommands(2)), 15);
             var result = host.processNext("later-join").response().getState().getResult();
             check(result.getLongValue() == 42, result);
         }

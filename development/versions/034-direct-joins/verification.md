@@ -86,3 +86,20 @@ The Java reference checks compiled. Run the new CheckReference restart
 case during the held native qualification. A newly formed product must
 still fit whenever the program saves it. All affected reviewers cleared
 the corrections.
+
+## 2026-12-31 UTC — Redelivery and admission
+
+The next review confirmed both original fixes. Identical queued and
+settled replies now keep their original admission after another join
+forms. Admission cannot predict whether a pending product will be
+saved. The step guide and a last-reply test make this conservative
+limit explicit. The reference check exercises three
+commands with retries on both sides of settlement.
+
+An overlapping verifyFast run compiled the new queue test against
+classes built before validateQueuedReply was added. Rebuilding the
+updated tree with ./gradlew --no-daemon --continue :relang-core:test
+:relang-docs:checkGuideExamples :relang-runner:installDist passed all
+2,364 core tests and guide checks. The Java reference tests compiled.
+The focused JVM probe, affected independent reviews and local audits
+passed. Full standard verification remains pending.
