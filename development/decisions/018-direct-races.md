@@ -1,6 +1,6 @@
 # RFC 018 — Keep direct race decisions through recovery
 
-**2026-12-31 · Proposed for [035](../versions/035-direct-races/README.md)**
+**2026-12-31 · Accepted after independent review, PR 107 review and JVM verification for [035](../versions/035-direct-races/README.md)**
 
 [§6.4 and §6.7 at 2f7998c](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#64-composition)
 require a stable direct winner and live losers. A result alone cannot

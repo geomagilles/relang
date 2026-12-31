@@ -10,7 +10,7 @@
 - [x] Repeat the mixed graph from 034. After a wins, deliver b, restart and deliver c. Require a completed join with no sibling cancellation and the original winner.
 - [x] Run `./gradlew conformanceJvm` and the new focused tests.
 - [ ] Run `conformanceNative` and the host cases on [merged 036](verification.md#pending-native-qualification).
-- [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+- [x] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
 
 ## Language Guide coverage
 

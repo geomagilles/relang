@@ -69,3 +69,24 @@ WorkerLifecycleTest, and :relang-docs:checkGuideExamples passed in
 1m 33s. All 2,375 core tests and 150 selected runner tests passed
 without skips. The six cases cover cancellation in JSON and protobuf.
 Repeated both archived runtime checks. Independent rechecks cleared.
+
+## 2026-12-31 UTC — Full standard verification
+
+Claude cleared both findings on PR 107 and reviewed RFC 018 on
+`46d1974ae47160c9a47fca217ffc6afb7baf291b`. Codex reported no findings.
+Local `./gradlew --no-daemon --continue verifyAll` passed on the clean
+reviewed commit in 12m 54s, reusing matching results for unchanged
+inputs on macOS arm64 with GraalVM 25, JDK 21 for IntelliJ, Node 24,
+Python 3.13 and Docker.
+
+- Core 2,375, runner 675, compiler 19, LSP 63, documentation 330 and
+  IntelliJ 38 passed without JUnit failures or skips. All 270 JVM cases,
+  13 adapter checks, 57 Python tests, grammar, client and packaged VS
+  Code tests passed.
+- Writerside passed 181 inspections without errors or warnings. Verified
+  the tie example, nested winner, step race trace, resolution count and
+  late evidence in the rendered webHelpRL2-all.zip chapters.
+- Gradle skipped the conditional Kotlin configuration error check and
+  three searchable-options tasks. All required standard checks passed.
+  Native execution remains [pending](#pending-native-qualification).
+  The completion update changes only development records.
