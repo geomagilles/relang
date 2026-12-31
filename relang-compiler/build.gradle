@@ -143,7 +143,7 @@ tasks.register('nativeCompilerTest', Exec) {
             actual=$(./orders --args '[42,42.0]')
             test "$actual" = 'Result: 45'
             for args in '[42.0,42.0]' '[42,42]' '[null,42.0]'; do
-                if ./orders --args "$args" --state-out rejected.json; then
+                if ./orders --args "$args" --input '{"executionId":"orders","eventId":"start","timestamp":1000,"type":"Start"}' --state-out rejected.json; then
                     echo "Accepted invalid module arguments $args" >&2
                     exit 1
                 else

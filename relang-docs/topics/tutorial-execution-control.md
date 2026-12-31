@@ -15,9 +15,10 @@ and which operation will consume the return value.
 
 ## Resume in a fresh process
 
-Once the timer is due, the second process delivers its firing and `shipping` returns 5. The caller adds it to 37
-and the launcher prints `Result: 42`. Launching the same completed state again
-returns its recorded result.
+Supply a `TimerFired` event for the registered operation. The second
+process delivers the firing and `shipping` returns 5. The caller adds it to 37
+and the launcher prints `Result: 42`. Read the saved state with
+`--inspect-state` to see the timer in its history.
 
 To see the compatibility check, change the source after saving a checkpoint.
 Resume fails. Restore the exact original program and use the same build to continue.

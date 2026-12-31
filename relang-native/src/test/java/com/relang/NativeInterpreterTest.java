@@ -1,13 +1,18 @@
 package com.relang;
 
 import com.google.gson.JsonParser;
+import com.relang.conformance.CliEvents;
 import com.relang.conformance.EventScenario;
+import com.relang.execution.ExecutionProtocol.Envelope;
+import com.relang.execution.ExecutionProtocol.Start;
+import com.relang.execution.ExecutionProtocol.TimerFired;
 import com.relang.nodes.CheckpointStore;
 import com.relang.nodes.DurableWorker;
 import com.relang.nodes.ReLangRecord;
 import com.relang.nodes.ResumableState;
-import org.graalvm.polyglot.Source;
 import com.relang.proto.ResumableStateProtos.ResumableStateProto;
+import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -68,24 +73,38 @@ public class NativeInterpreterTest {
             // Interrupt after admission so both processes replay identical IDs and event times.
             var start = previous == null;
             long time = start ? 1000 : 2000;
+            var execution = CliEvents.EXECUTION;
+            var operation = start ? null : previous.state().getAwaitedHandleId();
+            var input = start
+                    ? new Envelope(execution, "start", time, new Start(execution, List.of(), List.of(), false))
+                    : new Envelope(execution, "fire", time, new TimerFired(operation, time));
             class InterruptedCommit extends RuntimeException {}
             var interrupted = new DurableWorker(store, source, ResumableState.DEFAULT_BINDINGS, () -> time, boundary -> {
                 if (boundary == DurableWorker.Boundary.BEFORE_CREATION
                         || boundary == DurableWorker.Boundary.BEFORE_TERMINAL) throw new InterruptedCommit();
             });
-            var input = previous;
-            assertThrows(InterruptedCommit.class, () -> interrupted.run(input));
+            var current = previous;
+            assertThrows(InterruptedCommit.class, () -> interrupted.runExplicit(current, input, Context.newBuilder("relang")));
             var copy = temp.resolve(event);
             try (var files = Files.walk(original)) {
                 for (var path : files.toList()) Files.copy(path, copy.resolve(original.relativize(path)));
             }
             trace.clear();
-            previous = worker.run(previous);
+            previous = worker.runExplicit(previous, input, Context.newBuilder("relang"));
             assertEquals(1, trace.size());
             var state = copy.resolve("state.pb").toString();
+            var journal = Path.of(state + ".inbox");
+            var admitted = Files.readAllBytes(journal);
+            var missing = start
+                    ? runRelang(program, "--state-format", "protobuf", "--state-out", state)
+                    : runRelang(program, "--state-format", "protobuf", "--state-in", state, "--state-out", state);
+            assertEquals(EX_ERROR, missing.exitCode(), missing.stderr());
+            assertArrayEquals(admitted, Files.readAllBytes(journal));
             var result = start
-                    ? runRelang(program, "--trace", "--state-format", "protobuf", "--state-out", state)
-                    : runRelang(program, "--trace", "--state-format", "protobuf", "--state-in", state, "--state-out", state);
+                    ? runRelang(program, "--trace", "--state-format", "protobuf", "--state-out", state,
+                            "--input", CliEvents.START)
+                    : runRelang(program, "--trace", "--state-format", "protobuf", "--state-in", state,
+                            "--state-out", state, "--event", CliEvents.fire(operation, time, "fire"));
             assertEquals(start ? EX_TEMPFAIL : EX_OK, result.exitCode(), result.stderr());
             assertEquals(start ? "State saved to: " + state : "Result: 20", result.stdout().strip());
             var observed = JsonParser.parseString(result.stderr()).getAsJsonObject();
@@ -101,13 +120,18 @@ public class NativeInterpreterTest {
         var program = samplesDir.resolve("checkpoint.re");
         for (var format : List.of("json", "protobuf")) {
             var state = temp.resolve("state." + format);
-            var paused = runRelang(program, "--trace", "--state-format", format, "--state-out", state.toString());
+            var start = Files.writeString(temp.resolve("start-" + format + ".json"), CliEvents.START);
+            var paused = runRelang(program, "--trace", "--state-format", format, "--state-out", state.toString(),
+                    "--input", start.toString());
             assertEquals(EX_TEMPFAIL, paused.exitCode(), paused.stderr());
             var trace = JsonParser.parseString(paused.stderr()).getAsJsonObject();
             var operation = trace.getAsJsonArray("commands").get(0).getAsJsonObject().get("operationId");
             var before = Files.readAllBytes(state);
             var inbox = Path.of(state + ".inbox");
             var journal = Files.readAllBytes(inbox);
+            var missing = runRelang(program, "--state-format", format, "--state-in", state.toString());
+            assertEquals(EX_ERROR, missing.exitCode(), missing.stderr());
+            assertTrue(missing.stdout().isEmpty());
             var read = runRelang("--inspect-state", state.toString(), "--state-format", format);
             assertEquals(EX_OK, read.exitCode(), read.stderr());
             var summary = JsonParser.parseString(read.stdout()).getAsJsonObject();
@@ -118,14 +142,20 @@ public class NativeInterpreterTest {
             assertEquals(operation, summary.getAsJsonArray("outstanding").get(0).getAsJsonObject().get("operationId"));
             assertArrayEquals(before, Files.readAllBytes(state));
             assertArrayEquals(journal, Files.readAllBytes(inbox));
+            var input = new CliEvents().nextFiring(paused.stderr());
+            var event = Files.writeString(temp.resolve("event-" + format + ".json"), input);
             var resumed = runRelang(program, "--state-format", format, "--state-in", state.toString(),
-                    "--state-out", state.toString());
+                    "--state-out", state.toString(), "--event", event.toString());
             assertEquals(EX_OK, resumed.exitCode(), resumed.stderr());
             assertEquals("Result: 20", resumed.stdout().strip());
+            var retry = runRelang(program, "--state-format", format, "--state-in", state.toString(),
+                    "--state-out", state.toString(), "--event", input);
+            assertEquals(EX_OK, retry.exitCode(), retry.stderr());
             var done = runRelang("--inspect-state", state.toString(), "--state-format", format);
             assertEquals(EX_OK, done.exitCode(), done.stderr());
             var terminal = JsonParser.parseString(done.stdout()).getAsJsonObject();
             assertEquals("Completed", terminal.get("state").getAsString());
+            assertEquals(2, terminal.get("revision").getAsLong());
             assertTrue(terminal.getAsJsonArray("outstanding").isEmpty());
             assertEquals(operation, terminal.getAsJsonArray("history").get(0).getAsJsonObject().get("operationId"));
         }
@@ -144,14 +174,14 @@ public class NativeInterpreterTest {
         var program = temp.resolve("nested.re");
         Files.writeString(program, "await request(\"echo\", ([1, 2] & 3), 1, 3600s);");
         var state = temp.resolve("nested.pb");
-        var first = runRelang(program, "--state-format", "protobuf", "--state-out", state.toString());
+        var first = runRelang(program, "--input", CliEvents.START, "--state-format", "protobuf", "--state-out", state.toString());
         assertEquals(EX_TEMPFAIL, first.exitCode(), first.stderr());
         var store = new CheckpointStore(state, "protobuf");
         var original = store.read().revision();
         var commands = store.commands();
         assertEquals(1, commands.size());
         var again = runRelang(program, "--state-format", "protobuf", "--state-in", state.toString(),
-                "--state-out", state.toString());
+                "--state-out", state.toString(), "--event", CliEvents.RESUME);
         assertEquals(EX_TEMPFAIL, again.exitCode(), again.stderr());
         assertEquals(original, store.read().revision());
         assertEquals(commands, store.commands());
@@ -185,9 +215,10 @@ public class NativeInterpreterTest {
     void reportsTheFaultingExpressionAfterRestart(@TempDir Path tempDir) throws Exception {
         var input = Files.writeString(tempDir.resolve("fault.re"), "await timer(0ms);\r\nlet tag = \"😀\"; (1 % 0);");
         var state = tempDir.resolve("fault.json");
-        var paused = runRelang(input, "--state-out", state.toString());
+        var paused = runRelang(input, "--trace", "--input", CliEvents.START, "--state-out", state.toString());
         assertEquals(EX_TEMPFAIL, paused.exitCode(), paused.stderr());
-        var failed = runRelang(input, "--state-in", state.toString());
+        var failed = runRelang(input, "--state-in", state.toString(), "--state-out", state.toString(),
+                "--event", new CliEvents().nextFiring(paused.stderr()));
         assertEquals(EX_ERROR, failed.exitCode(), failed.stderr());
         assertTrue(failed.stderr().contains("error[RL3001]"), failed.stderr());
         assertTrue(failed.stderr().contains("Panicked p1.") && failed.stderr().contains("INTEGER_ZERO_DIVISOR"),
@@ -201,7 +232,7 @@ public class NativeInterpreterTest {
         var stateFile = tempDir.resolve("state.json");
 
         var result = runRelang(samplesDir.resolve("checkpoint.re"),
-                "--state-out", stateFile.toString());
+                "--input", CliEvents.START, "--state-out", stateFile.toString());
 
         assertEquals(EX_TEMPFAIL, result.exitCode(), "Expected EX_TEMPFAIL (75) for checkpoint suspension");
         assertTrue(Files.exists(stateFile), "State file should be created");
@@ -218,14 +249,15 @@ public class NativeInterpreterTest {
 
         // First run waits for the timer
         var suspendResult = runRelang(samplesDir.resolve("checkpoint.re"),
-                "--state-out", stateFile.toString());
+                "--input", CliEvents.START, "--trace", "--state-out", stateFile.toString());
 
         assertEquals(EX_TEMPFAIL, suspendResult.exitCode());
         assertTrue(Files.exists(stateFile));
 
         // Second run: resume from checkpoint
         var resumeResult = runRelang(samplesDir.resolve("checkpoint.re"),
-                "--state-in", stateFile.toString());
+                "--state-in", stateFile.toString(), "--state-out", stateFile.toString(),
+                "--event", new CliEvents().nextFiring(suspendResult.stderr()));
 
         assertEquals(EX_OK, resumeResult.exitCode(), "Resume should complete successfully");
         // process(5): result = 5*2 = 10, then a timer fires, then result = 10+10 = 20
@@ -239,6 +271,7 @@ public class NativeInterpreterTest {
 
         // Suspend with protobuf format
         var suspendResult = runRelang(samplesDir.resolve("checkpoint.re"),
+                "--input", CliEvents.START, "--trace",
                 "--state-out", stateFile.toString(),
                 "--state-format", "protobuf");
 
@@ -255,7 +288,8 @@ public class NativeInterpreterTest {
 
         // Resume with protobuf format
         var resumeResult = runRelang(samplesDir.resolve("checkpoint.re"),
-                "--state-in", stateFile.toString(),
+                "--state-in", stateFile.toString(), "--state-out", stateFile.toString(),
+                "--event", new CliEvents().nextFiring(suspendResult.stderr()),
                 "--state-format", "protobuf");
 
         assertEquals(EX_OK, resumeResult.exitCode());
@@ -266,10 +300,11 @@ public class NativeInterpreterTest {
     void nativeInspectorCanAttachOnResume(@TempDir Path tempDir) throws Exception {
         var source = samplesDir.resolve("checkpoint.re");
         var state = tempDir.resolve("debug.pb").toString();
-        var paused = runRelang(source, "--state-format", "protobuf", "--state-out", state);
+        var paused = runRelang(source, "--input", CliEvents.START, "--trace", "--state-format", "protobuf", "--state-out", state);
         assertEquals(EX_TEMPFAIL, paused.exitCode(), paused.stderr());
         var resumed = runRelang("-Dpolyglot.inspect.Suspend=false", source.toString(), "--inspect", "--inspect.port", "0",
-                "--state-format", "protobuf", "--state-in", state, "--state-out", state);
+                "--state-format", "protobuf", "--state-in", state, "--state-out", state,
+                "--event", new CliEvents().nextFiring(paused.stderr()));
         var log = resumed.stdout() + resumed.stderr();
         assertEquals(EX_OK, resumed.exitCode(), log);
         assertTrue(log.contains("Debugger listening on ws://127.0.0.1:"), log);
@@ -289,7 +324,8 @@ public class NativeInterpreterTest {
                 outer(10);
                 """);
         var file = tempDir.resolve("state.pb");
-        var step = runRelang(program.toString(), "--state-format", "protobuf", "--state-out", file.toString());
+        var step = runRelang(program, "--state-format", "protobuf", "--state-out", file.toString(),
+                "--input", CliEvents.START);
         int waits = 0;
         for (long answer : new long[]{5, 11}) {
             assertEquals(EX_TEMPFAIL, step.exitCode(), step.stderr());
@@ -300,11 +336,15 @@ public class NativeInterpreterTest {
             var handle = state.getAwaitablesOrThrow(id);
             assertEquals("PENDING", handle.getStatus());
             var source = Source.create("relang", Files.readString(program));
-            var host = new DurableWorker(new CheckpointStore(file, "protobuf"), source);
+            var host = new DurableWorker(new CheckpointStore(file, "protobuf"), source,
+                    ResumableState.DEFAULT_BINDINGS, () -> 1000, ignored -> {});
             assertEquals("RECEIVE", handle.getOperation().getKind());
             host.signal("reply-" + waits, "Answer", new ReLangRecord("Answer", Map.of("value", answer)));
-            step = runRelang(program.toString(), "--state-format", "protobuf",
-                    "--state-in", file.toString(), "--state-out", file.toString());
+            var match = CliEvents.envelope(CliEvents.EXECUTION, "match-" + waits, 1000, "SignalMatched");
+            match.addProperty("operationId", id);
+            match.addProperty("signalId", "reply-" + waits);
+            step = runRelang(program, "--state-format", "protobuf",
+                    "--state-in", file.toString(), "--state-out", file.toString(), "--event", match.toString());
         }
         assertEquals(EX_OK, step.exitCode(), step.stderr());
         assertTrue(step.stdout().contains("Result: 42"), step.stdout());
@@ -326,13 +366,21 @@ public class NativeInterpreterTest {
                 """);
         var file = tempDir.resolve("state.json");
         var host = new DurableWorker(new CheckpointStore(file, "json"),
-                Source.create("relang", Files.readString(program)));
+                Source.create("relang", Files.readString(program)),
+                ResumableState.DEFAULT_BINDINGS, () -> 1000, ignored -> {});
         var initial = host.run(null);
         var waiting = initial.state().getAwaitedHandleId();
         assertNotNull(waiting);
         var approval = new ReLangRecord("Approval", Map.of("amount", 2L));
-        host.signal("A", "Approval", approval);
-        var step = runRelang(program, "--state-in", file.toString(), "--state-out", file.toString());
+        var accepted = host.signal("A", "Approval", approval);
+        var missing = runRelang(program, "--state-in", file.toString(), "--state-out", file.toString());
+        assertEquals(EX_ERROR, missing.exitCode(), missing.stderr());
+        assertEquals(accepted.revision(), host.load().revision());
+        var match = CliEvents.envelope(initial.revision().executionId(), "match", 1000, "SignalMatched");
+        match.addProperty("operationId", waiting);
+        match.addProperty("signalId", "A");
+        var step = runRelang(program, "--state-in", file.toString(), "--state-out", file.toString(),
+                "--event", match.toString());
         assertEquals(EX_TEMPFAIL, step.exitCode(), step.stderr());
         var checkpoint = host.load();
         assertEquals("WAITING", checkpoint.state().header().getLifecycle());
@@ -343,7 +391,8 @@ public class NativeInterpreterTest {
         assertEquals(waiting, table.signals().getFirst().consumedBy());
         var completed = host.fireTimers();
         assertEquals(42L, completed.state().terminalResult());
-        var replay = runRelang(program, "--state-in", file.toString(), "--state-out", file.toString());
+        var replay = runRelang(program, "--state-in", file.toString(), "--state-out", file.toString(),
+                "--event", match.toString());
         assertEquals(EX_OK, replay.exitCode(), replay.stderr());
         assertTrue(replay.stdout().contains("Result: 42"), replay.stdout());
         assertEquals(completed.revision(), host.load().revision());
@@ -366,6 +415,8 @@ public class NativeInterpreterTest {
         assertTrue(result.stdout().contains("ReLang - A resumable programming language"));
         assertTrue(result.stdout().contains("--state-in"));
         assertTrue(result.stdout().contains("--state-out"));
+        assertTrue(result.stdout().contains("--input"));
+        assertTrue(result.stdout().contains("--event"));
         assertTrue(result.stdout().contains("Exit codes:"));
     }
 
@@ -481,8 +532,9 @@ public class NativeInterpreterTest {
 
     @Test
     void testStateFileNotFound(@TempDir Path tempDir) throws Exception {
+        var path = tempDir.resolve("nonexistent.json").toString();
         var result = runRelang(samplesDir.resolve("hello.re"),
-                "--state-in", tempDir.resolve("nonexistent.json").toString());
+                "--state-in", path, "--state-out", path, "--event", CliEvents.RESUME);
 
         assertEquals(EX_ERROR, result.exitCode());
         assertTrue(result.stderr().contains("State file not found") ||

@@ -38,9 +38,13 @@ time and supply arguments to the resulting executable.
 ./orders --args '[2,1.5]'
 ```
 
-Both forms can use [worker snapshots](reference-state-format.md).
-Add [`--trace`](reference-cli.md#tracing-a-saved-execution) with
-`--state-out` to follow a managed run in either form. To
+For a managed run of either build, supply [one JSON envelope](reference-cli.md#managed-events)
+per invocation. Start with `--input start.json --state-out run.json`.
+After a suspension, use `--event event.json --state-in run.json --state-out run.json`.
+The native interpreter accepts the same options with a source file.
+For a [timer](howto-suspend-resume.md) supply an explicit `TimerFired` event.
+Add [`--trace`](reference-cli.md#tracing-a-saved-execution) to follow the
+committed commands. To
 [inspect a checkpoint](reference-cli.md#inspecting-a-checkpoint)
 without resuming, use the interpreter with `relang --inspect-state run.json`.
 One-event programs leave commits and tracing to the host.

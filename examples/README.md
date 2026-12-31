@@ -23,7 +23,8 @@ From the repository root, [build the launcher](../README.md#quick-start) and set
 "$bin" --entry orders.total --args '[4]' examples/orders.relang
 ```
 
-For either timer example, run the [two processes](../README.md#checkpoint-and-resume)
-with the same script both times and a fresh state directory for each run.
+For either timer example, use the [Start and TimerFired commands](../README.md#checkpoint-and-resume)
+with the same script both times. Choose a fresh state directory and a
+unique execution ID for each run. Keep that ID in both events.
 Try changing the subtotal in `order.re` **before** starting a new run.
 A checkpoint belongs to the source that created it.

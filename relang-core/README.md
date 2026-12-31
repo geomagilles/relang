@@ -139,19 +139,17 @@ requires four waits and returns `0/7/30`.
 ## Running
 
 Run these commands from the repository root. Start with the
-[hello and order programs](../examples/) and a fresh `order.json`.
-Use the installed launcher to observe exit code 75 at suspension.
+[hello and order programs](../examples/).
 
 ```bash
 ./gradlew :relang-runner:installDist
 bin=./relang-runner/build/install/relang-core/bin/relang-core
 "$bin" examples/hello.re
-"$bin" examples/order.re --state-out order.json
-sleep 1
-"$bin" examples/order.re --state-in order.json --state-out order.json
 ```
 
-Run `"$bin"` without a file for the REPL. See the [CLI reference](../relang-docs/topics/reference-cli.md).
+Use the [checkpoint walkthrough](../README.md#checkpoint-and-resume) to send
+Start to `examples/order.re`, inspect its pending timer at exit 75 and
+deliver TimerFired in a new process. Run `"$bin"` without a file for the REPL. See the [CLI reference](../relang-docs/topics/reference-cli.md).
 
 ### Type aliases
 
@@ -195,7 +193,7 @@ named records and values that need a type tag.
 
 Use `var` for a local that receives a new value and `let` for a fixed
 binding. A restored worker continues with the last assigned value.
-The first increment runs once, before the wait. Resume when the timer is due.
+The first increment runs once, before the wait. Deliver the timer firing to resume.
 
 [Source](../examples/guides/saved-count.re)
 
@@ -511,12 +509,15 @@ or `cancel(id)` to close an active execution. The guest reads `self.id` (String)
 
 Keep the checkpoint, its sibling `.inbox` and its `.blobs` directory together. See [managed recovery](../relang-runner/README.md). Use a new local file for each execution. Resume with the same input and output path to
 commit further progress. The CLI returns 75 when an awaited operation is pending.
-Using only `--state-in` does not commit progress and requires an empty pending slot. Avoid copying an execution to
-several writable paths, since the revision check applies to one file.
+Pass [one explicit envelope](../relang-docs/topics/reference-cli.md#managed-events)
+per invocation. A saved execution requires `--event` even if a timer is
+overdue or a signal is buffered. Use `--inspect-state` to read the committed
+summary. Avoid copying an execution to several writable paths, since the
+revision check applies to one file.
 
 ```sh
-relang program.re --state-format protobuf --state-out run.pb
-relang program.re --state-format protobuf --state-in run.pb --state-out run.pb
+relang program.re --input start.json --state-format protobuf --state-out run.pb
+relang program.re --event event.json --state-format protobuf --state-in run.pb --state-out run.pb
 ```
 
 [DurableWorker](../relang-runner/src/main/java/com/relang/nodes/DurableWorker.java) owns the durable
@@ -553,7 +554,8 @@ Use `signal` with a stable delivery ID and a
 record matching its `signal` declaration. Supply a `Double` for a `Float` field
 and a `Long` for an `Int` field. The worker rejects the wrong numeric type before
 queuing the signal. Queueing and matching are separate transactions. A receive
-registers before it can consume a signal. At a pending wait, `run(worker.load())`
+registers before it can consume a signal. An embedded JVM worker can
+schedule these events itself. At a pending wait, `run(worker.load())`
 matches one eligible signal or fires one due timer or request deadline.
 Use `fireTimer(id)` for a specific firing or `fireTimers()` for the first due
 operation in registration order. Even at equal clock readings, the first

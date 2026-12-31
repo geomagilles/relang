@@ -1,6 +1,6 @@
 # 037 — Typed actions and captured delivery policy
 
-- [ ] Use the 072 trace and 073 read-only summary to compare command identities and delivery status across a retry. Keep arguments out of diagnostics.
+- [ ] Supply each CLI input explicitly through [075](../075-explicit-cli-events/README.md). Use the 072 trace and 073 read-only summary to compare command identities and delivery status across a retry. Keep arguments out of diagnostics.
 - [ ] Start from [StepProgramTest](../../../relang-core/src/test/java/com/relang/bytecode/StepProgramTest.java). Add the [acceptance cases](README.md#acceptance) and reproduce the gap.
 - [ ] Distinguish deployment errors from program-supplied deadlines. Use a deterministic binding that rejects zero, negative and unrepresentable caller deadlines as a local family validation failure without any provider attempt.
 - [ ] Repair the policy and resume once. Retain oversized replies before acknowledgment, deduplicate deliveries, migrate and consume once without repeating the action. Test late evidence after closure.

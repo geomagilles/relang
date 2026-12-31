@@ -175,7 +175,7 @@ public final class JsonRecordDecoder {
     }
 
     /** Copy one Json field without converting numbers or flattening duplicate names. */
-    private static ReLangJson capture(JsonReader reader, String text) throws IOException {
+    static ReLangJson capture(JsonReader reader, String text) throws IOException {
         var out = new StringWriter();
         try (var writer = new JsonWriter(out)) {
             int depth = 0;

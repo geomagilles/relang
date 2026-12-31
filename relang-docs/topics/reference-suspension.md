@@ -66,8 +66,10 @@ next event. An unresolved wait can survive many restarts. Restarting alone
 cannot invent a provider reply. A due timer can advance when the worker
 delivers its firing.
 
-- With the [file launcher](howto-suspend-resume.md), start with `--state-out`
-  and keep the checkpoint, journal and blob directory together. Leave the
+- With the [file launcher](howto-suspend-resume.md), start with `--input`
+  and `--state-out`. On each subsequent invocation supply `--event`,
+  `--state-in` and `--state-out`. Keep the checkpoint, journal and blob
+  directory together. Leave the
   lock file in place. A suspended run exits with status 75. To see which
   operation woke the program, [trace the execution](reference-cli.md#tracing-a-saved-execution)
   across both processes.

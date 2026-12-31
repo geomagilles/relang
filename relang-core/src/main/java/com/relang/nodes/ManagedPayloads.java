@@ -45,7 +45,7 @@ final class ManagedPayloads {
         ReLangFailure.requireExternal(value);
         var signal = types().declarations().get(name);
         if (signal == null || signal.kind() != SIGNAL || !types().accepts(new ReLangType.UserType(name), value)) {
-            throw new IllegalArgumentException("Invalid signal payload for " + name);
+            throw new IllegalArgumentException("Invalid signal type or payload");
         }
     }
 

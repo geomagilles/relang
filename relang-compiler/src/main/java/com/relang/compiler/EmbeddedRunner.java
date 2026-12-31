@@ -64,14 +64,16 @@ public class EmbeddedRunner {
         System.out.println("Options:");
         System.out.println("  --args <json>         Module arguments as a JSON array (default: [])");
         System.out.println("  --step <file>         Submit one protobuf StepRequest to a step program");
-        System.out.println("  --state-in <file>     Load execution state before running");
+        System.out.println("  --input <json|file>   Start a managed execution (requires --state-out)");
+        System.out.println("  --event <json|file>   Deliver one event (requires --state-in and --state-out)");
+        System.out.println("  --state-in <file>     Load state for the supplied event");
         System.out.println("  --state-out <file>    Save state when execution suspends");
         System.out.println("  --state-format <fmt>  State format: json (default) | protobuf");
         System.out.println("  --trace               Trace managed transitions to stderr (requires --state-out)");
         System.out.println("  --help, -h            Show this help");
         System.out.println();
         System.out.println("Exit codes:");
-        System.out.println("  0   Program completed or --step returned a response (including a wait)");
+        System.out.println("  0   Program completed, was canceled or --step returned a response (including a wait)");
         System.out.println("  1   Runtime or parse error");
         System.out.println("  75  Execution suspended outside --step mode (use --state-out to save)");
     }

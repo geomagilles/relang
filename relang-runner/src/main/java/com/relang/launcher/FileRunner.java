@@ -10,6 +10,7 @@ import com.relang.diagnostics.SourceRange;
 import com.relang.proto.ResumableStateProtos.PanicRecord;
 import com.relang.nodes.ReLangTypeError;
 import com.relang.nodes.CheckpointStore;
+import com.relang.nodes.CliEvent;
 import com.relang.nodes.DurableWorker;
 import com.relang.nodes.SuspendedResult;
 import org.graalvm.polyglot.Context;
@@ -44,10 +45,11 @@ public final class FileRunner {
             String entry,
             String arguments,
             String stepRequest,
-            boolean trace
+            boolean trace,
+            String envelope
     ) {
         public Config(String filePath, boolean inspect, int inspectPort, String stateIn, String stateOut, String stateFormat) {
-            this(filePath, inspect, inspectPort, stateIn, stateOut, stateFormat, null, null, null, null, false);
+            this(filePath, inspect, inspectPort, stateIn, stateOut, stateFormat, null, null, null, null, false, null);
         }
 
         public Config(String filePath) {
@@ -136,13 +138,24 @@ public final class FileRunner {
         var output = config.stateOut();
         var format = config.stateFormat();
         try {
-            var sourceStore = input == null ? null : new CheckpointStore(Path.of(input), format);
-            var loaded = sourceStore == null ? null : sourceStore.read(saved ->
-                    saved.state().verify(source.getCharacters().toString(), com.relang.nodes.ResumableState.DEFAULT_BINDINGS));
             if (output != null) {
+                if (config.envelope() == null) throw new IllegalArgumentException("Missing explicit input");
+                var event = CliEvent.read(config.envelope(), input == null);
+                var sourceStore = input == null ? null : new CheckpointStore(Path.of(input), format);
+                var loaded = sourceStore == null ? null : sourceStore.read(saved -> {
+                    if (!saved.revision().executionId().equals(event.executionId())) {
+                        throw new IllegalArgumentException("Event belongs to another execution");
+                    }
+                    saved.state().verify(source.getCharacters().toString(), com.relang.nodes.ResumableState.DEFAULT_BINDINGS);
+                });
+                var envelope = event.bind(loaded);
                 var destination = stateOutput(Path.of(output));
                 var inPlace = loaded != null && Path.of(input).toAbsolutePath().normalize().equals(destination);
-                if (!inPlace && !Files.notExists(destination, LinkOption.NOFOLLOW_LINKS)) {
+                // An acknowledged Start can be retried after a crash between publication and stdout.
+                // Only an existing managed store can authenticate that retry.
+                var retry = input == null && Files.isRegularFile(
+                        destination.resolveSibling(destination.getFileName() + ".inbox"), LinkOption.NOFOLLOW_LINKS);
+                if (!inPlace && !retry && !Files.notExists(destination, LinkOption.NOFOLLOW_LINKS)) {
                     throw new IOException("State file already exists. Use --state-in to resume.");
                 }
                 var store = new CheckpointStore(destination, format);
@@ -151,22 +164,17 @@ public final class FileRunner {
                 if (loaded != null && !inPlace) {
                     sourceStore.copyTo(loaded.revision(), store);
                 }
-                var state = worker.run(loaded, builder).state();
+                var state = worker.runExplicit(loaded, envelope, builder).state();
                 if (!state.closed()) {
                     System.out.println("State saved to: " + output);
                     return ExitCodes.SUSPENDED;
                 }
                 if (state.header().hasPanic()) return panic(source, state.header().getPanic());
-                System.out.println("Result: " + state.terminalResult());
+                System.out.println(state.header().getLifecycle().equals("CANCELED")
+                        ? "Canceled" : "Result: " + state.terminalResult());
                 return ExitCodes.OK;
             }
-            if (loaded != null) {
-                var state = new DurableWorker(sourceStore, source).preview(loaded, builder);
-                if (!state.closed()) return ExitCodes.SUSPENDED;
-                if (state.header().hasPanic()) return panic(source, state.header().getPanic());
-                System.out.println("Result: " + state.terminalResult());
-                return ExitCodes.OK;
-            }
+            if (input != null || config.envelope() != null) throw new IllegalArgumentException("Missing --state-out");
             try (var context = builder.build()) {
                 var result = context.eval(source);
                 if (result.isHostObject() && result.asHostObject() instanceof SuspendedResult) return ExitCodes.SUSPENDED;

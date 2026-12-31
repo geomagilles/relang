@@ -15,7 +15,9 @@ relang [options] [file.re | file.relang]
 | `--entry NAME` | Call a qualified module function. Defaults to `<module>.main`. |
 | `--args JSON` | Pass a positional JSON array to the module entry. Defaults to `[]`. |
 | `--step PATH` | Read one RLS3-framed protobuf `StepRequest` and write an RLS3-framed `StepResponse` to standard output. |
-| `--state-in PATH` | Verify the checkpoint with `PATH.inbox` and `PATH.blobs`. A pending event also requires `--state-out` to resume. |
+| `--input FILE_OR_JSON` | Start a managed execution. Supply one Start envelope and `--state-out`. |
+| `--event FILE_OR_JSON` | Deliver one subsequent event. Supply both `--state-in` and `--state-out`. |
+| `--state-in PATH` | Verify the checkpoint with `PATH.inbox` and `PATH.blobs` for the supplied event. |
 | `--state-out PATH` | Save the checkpoint and its journal on suspension or completion. Use a new path when starting. To update an existing execution, supply the same path for both options. |
 | `--state-format FORMAT` | Select `json` (default) or `protobuf` for the checkpoint. The journal always uses Protobuf. |
 | `--trace` | Write one JSON object per worker observation to standard error. Requires `--state-out`. |
@@ -25,7 +27,89 @@ relang [options] [file.re | file.relang]
 | `-h`, `--help` | Print usage. |
 
 Keep the [checkpoint and journal](reference-state-format.md) together. Resume with the
-same build, source and host bindings. Using `--state-in` alone does not save execution progress.
+same build, source and host bindings. To run a file directly without a
+store, omit both the event and state options.
+
+## Managed events
+
+Use `--input` once for a new execution or `--event` once to advance a saved
+one. Each invocation accepts one JSON object. Use a file path or quote
+the object as one shell argument. For example, the following commands
+are alternatives if `start.json` contains the displayed object. Use
+`order.re` from the [shipping example](tutorial-execution-control.md).
+
+```bash
+relang-core order.re --input start.json --state-out run.json --trace 2>start.trace
+relang-core order.re --input '{"executionId":"order-1","eventId":"start","timestamp":1000,"type":"Start"}' --state-out run.json --trace 2>start.trace
+```
+
+For the next invocation use the [timer walkthrough](howto-suspend-resume.md#continue-in-another-process)
+to create `event.json`. Both forms below deliver the same event.
+
+```bash
+relang-core order.re --state-in run.json --event event.json --state-out run.json
+relang-core order.re --state-in run.json --event "$(cat event.json)" --state-out run.json
+```
+
+A leading `{` after whitespace selects inline JSON. A malformed object
+gives a JSON error. Prefix a path starting with `{` with `./`.
+Repeating either event option, combining the two, or loading state without
+an event are errors. For read-only access use [inspection](reference-cli.md#inspecting-a-checkpoint).
+
+Each envelope requires four fields. Use nonblank string IDs and signed
+64-bit integers for times. Unknown and duplicate fields are errors.
+
+| Field | Meaning |
+| --- | --- |
+| `executionId` | A unique string for this execution. Keep the original value across restarts. |
+| `eventId` | A string identifying one input within the execution. Reuse it only for [redelivery](reference-recovery.md#retrying-a-cli-event). |
+| `timestamp` | UTC milliseconds when the host first emits this event. A retry preserves the original integer. |
+| `type` | The event name from the table below. Supply its fields in the same object. |
+
+| Type | Additional fields and effect |
+| --- | --- |
+| `Start` | Start the script or selected entry. A named start can set `deferred` to `true` and supply initial `blockers`. Pass module arguments with `--args`. |
+| `Resume` | Run a ready continuation. This cannot fire a timer or match a signal. |
+| `Cancel` | Request cancellation of the execution. A canceled execution prints `Canceled` and exits with 0. |
+| `SetBlockers` | Supply a `blockers` array of host restrictions. |
+| `TimerFired` | Supply the registered `operationId` and the observed `firedAt` in UTC milliseconds for a timer or eligible request deadline. |
+| `SignalAccepted` | Enqueue a signal with `signalId`, `signalType` and `value`. |
+| `SignalMatched` | Match a pending receive by `operationId` with the eligible `signalId`. |
+| `Completion` | Supply `operationId` and `value` for a local operation. |
+| `Confirmed` | Supply `operationId`, `attemptId` and `receipt` for a recorded provider attempt. Include exactly one of `value` or `reason`. |
+| `Invalidated` | Supply `operationId`, `attemptId`, `evidence`, `noEffect` and `fenced` for a recorded attempt. |
+
+In `blockers`, list each of `InvalidPolicy` and `ResourceLimit` at most
+once. Clearing a resource limit requires a compatible profile change.
+Use `Resume` when a deferred entry is ready. Set `value` using the
+[module argument conventions](reference-cli.md#module-arguments) for
+one value. For a signal, supply a record matching its declaration.
+
+For a successful `Confirmed` reply, send `value`. For a provider failure,
+send a nonblank `reason` string such as `"provider-offline"`. Report a
+business outcome such as a declined payment in `value`. The launcher
+constructs an `ActionFailed` failure with a `HostError`, using the action
+name from the saved request and the event's `timestamp` for `failedAt`.
+You cannot supply a raw `$failure` value.
+
+Each numeric token must fit the input byte limit. If an admitted
+`Completion` or `Confirmed` reply exceeds the execution's integer magnitude
+limit, the worker retains the reply and blocks execution with `ResourceLimit`.
+
+The file launcher never calls a provider. A local completion cannot
+confirm a provider request. To invalidate an attempt you must have proof
+of no effect and a fence against later sends. Both flags must be `true`.
+Follow the [provider evidence rules](reference-recovery.md#retrying-a-command-safely)
+before reporting an outcome. The managed CLI rejects `Tick`, `NoEffect`
+and `Withdrawn`. The [binary step interface](reference-cli.md#one-event-per-process)
+has its own input types.
+
+The scheduler chooses which due timer to fire. Its `firedAt` must be at
+least the registered `deadline`, even when the event arrives late.
+The firing time can precede the emission time. For a timer due at 2000,
+a firing observed at 2000 and delivered at 2500 still resolves to 2000.
+Waiting in the shell never advances a checkpoint. Submit each firing
+separately. The same rule applies to accepting and matching a signal.
 
 ## Inspecting a checkpoint
 
@@ -56,7 +140,7 @@ with 0, even for a suspended or failed execution.
 | `executionId`, `build`, `revision` | Identify the execution, verified runtime build and checkpoint revision. The launcher checks compatibility using the stored source digest and bindings. The summary omits the private checkpoint fingerprint, which can depend on entry arguments. It cannot verify a local source file you plan to use for recovery. |
 | `state` | `Running` or `Suspended` for an open execution. Terminal states are `Completed`, `Failed`, `Canceled` and `Panicked`. |
 | `blockers`, `waitIds` | Read every reason. A `Wait` can coexist with `OutcomeUnknown`. A host restriction can block progress even when there is no awaited handle. |
-| `outstanding`, `history` | Pending work and past operations. Match each `operationId` to the [live trace](reference-cli.md#tracing-a-saved-execution). Check `kind`, `status`, `cancellationRequested` and the `attemptId` and `outcome` of each entry in `attempts`. |
+| `outstanding`, `history` | Pending work and past operations. Match each `operationId` to the [live trace](reference-cli.md#tracing-a-saved-execution). Timers and requests include the absolute `deadline` in UTC milliseconds, even if the trace was lost. Check `kind`, `status`, `cancellationRequested` and the `attemptId` and `outcome` of each entry in `attempts`. |
 | `failure` | Only for a [top-level failure](reference-failures.md#root-outcomes). Shows `category` and `id`. A list containing a failure still gives `Completed`. |
 
 The summary omits values, provider payloads, messages and nested causes.
@@ -86,7 +170,7 @@ standalone executables also accept `--trace` with `--state-out`.
 To find out why a run stopped, add `--trace` when you start it and again
 when you resume it. Follow the [shipping example](howto-suspend-resume.md)
 with a fresh checkpoint. The first process saves a timer and exits with 75.
-When the timer is due, the second process prints `Result: 42` and exits with 0.
+After you deliver `TimerFired`, the second process prints `Result: 42` and exits with 0.
 Tracing leaves standard output, exit codes and checkpoint contents unchanged.
 
 Read the two records with `phase` set to `commit` in order.
@@ -96,15 +180,15 @@ Read the two records with `phase` set to `commit` in order.
 2. The `TimerFired` event has the same `executionId` and timer `operationId`, a new
    `eventId` and a later `revision`. Its `state` is `Completed`.
 
-If you resume too early, an `idle` record can have a new event ID. The
-checkpoint revision stays the same and the worker issues no commands.
-Wait until the timer is due before resuming again.
+A `RegisterTimer` or managed `Dispatch` command includes its absolute
+`deadline` in UTC milliseconds. Keep the original IDs from your input.
+Trace IDs can be hashed. A duplicate delivery produces no new commands.
 
 A `blocked` record with `ResourceLimit` means the worker retained an
 input without committing the calculation. Check the original event ID
 and timestamp. The command list is empty. Revision zero means the start
-was retained before the first checkpoint. Retrying while the limit still
-applies can produce an `idle` record for that same input.
+was retained before the first checkpoint. Resolve the resource limit
+before resubmitting the original input.
 
 The event `timestamp` is the original emission time in UTC milliseconds.
 The `commands` array preserves the order of the new commands committed
@@ -122,7 +206,7 @@ before sharing. A crash or a failed output stream can leave gaps even after
 a commit. Use the [checkpoint and journal](reference-state-format.md#managed-worker-journal)
 for recovery. Enabling tracing later only shows new observations.
 
-Tracing is off by default. An input-only preview, the interactive session
+Tracing is off by default. The interactive session
 and [step mode](reference-cli.md#one-event-per-process) cannot use `--trace`.
 
 ## Module arguments
@@ -215,9 +299,9 @@ The following codes apply to ordinary file execution.
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | The launcher returned a result. A direct failure can still mean a [failed execution](reference-failures.md#root-outcomes). |
+| 0 | The launcher returned a result or reported cancellation. A direct failure can still mean a [failed execution](reference-failures.md#root-outcomes). |
 | 1 | An error prevented completion, for example a parse error, invalid state or missing file. |
-| 75 | Execution suspended at an unresolved wait. The launcher saves progress only with `--state-out`. |
+| 75 | Execution has not finished. A managed run can pause before entry or at a wait. |
 
 See [Run a program](howto-run-programs.md) and [Save and resume a checkpoint](howto-suspend-resume.md).
 

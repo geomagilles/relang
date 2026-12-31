@@ -141,9 +141,31 @@ def matches_warnings(stderr, source, expected):
     )
 
 
+def timer_event(stderr, deadlines, step, timestamp):
+    # These fixtures leave requests unanswered. Fire their deadlines just like timers.
+    records = [json.loads(line) for line in stderr.splitlines() if line.startswith("{")]
+    if len(records) != 1 or records[0].get("phase") != "commit":
+        raise ValueError(f"step {step}: expected one committed trace, got {stderr}")
+    for command in records[0]["commands"]:
+        operation = command["operationId"]
+        if command["kind"] in {"RegisterTimer", "Dispatch"}:
+            deadlines[operation] = command["deadline"]
+        elif command["kind"] == "Release":
+            deadlines.pop(operation, None)
+    if not deadlines:
+        raise ValueError(f"step {step}: no deadline to fire in {stderr}")
+    # Equal deadlines retain registration order, including across several restarts.
+    operation = min(deadlines, key=deadlines.get)
+    fired_at = max(timestamp, deadlines.pop(operation))
+    return {"executionId": "conformance", "eventId": f"fire-{step}", "type": "TimerFired",
+            "operationId": operation, "timestamp": fired_at, "firedAt": fired_at}
+
+
 def run(binary, source, expected, state):
     pauses = expected.get("suspensions", 0)
     reports = []
+    deadlines = {}
+    event = {"executionId": "conformance", "eventId": "start", "type": "Start", "timestamp": 1000}
     for step in range(pauses + 1):
         command = [binary, source]
         if source.suffix == ".relang":
@@ -153,7 +175,8 @@ def run(binary, source, expected, state):
             if "args" in expected:
                 command.extend(["--args", json.dumps(expected["args"], allow_nan=False)])
         if pauses or "launchError" in expected:
-            command.extend(["--state-format", "protobuf", "--state-out", state])
+            command.extend(["--state-format", "protobuf", "--state-out", state, "--trace",
+                            "--event" if step else "--input", json.dumps(event)])
         if step:
             command.extend(["--state-in", state])
         proc = subprocess.run(command, capture_output=True, text=True, timeout=30)
@@ -161,6 +184,8 @@ def run(binary, source, expected, state):
             reports.append(proc.stderr)
         if step < pauses:
             ok = proc.returncode == 75 and state.is_file() and state.stat().st_size > 0
+            if ok:
+                event = timer_event(proc.stderr, deadlines, step, event["timestamp"])
         elif "launchError" in expected:
             ok = (proc.returncode == 1 and not proc.stdout and not state.exists()
                   and "Error: " + expected["launchError"] in proc.stderr.splitlines())

@@ -23,14 +23,12 @@ subtotal + shipping()
 ```
 
 The first process saves the pending addition and the call to `shipping()`.
-After the timer expires, a second process returns `5` from that call and
+When you deliver the timer firing, a second process returns `5` from that call and
 finishes the addition using the saved `37`.
 
 The compiler follows calls through helpers to infer which ones can suspend.
 In VS Code, [hover over a function](relang-docs/topics/reference-editors.md#reading-function-effects)
 to see its result type, possible suspension and purity.
-
-![Process one saves order.json and exits with code 75. Process two resumes and prints Result: 42.](assets/resume.gif)
 
 ## Why ReLang?
 
@@ -39,7 +37,7 @@ With ReLang, you can express the wait inside the function that needs the
 answer. The runtime keeps track of where to continue, even inside a loop
 or a nested call.
 
-The local launcher can deliver timers. To wait for an external service,
+The file launcher accepts one explicit event per managed run. To wait for an external service,
 use a [worker](relang-runner/README.md) with a provider that sends the
 request and delivers its outcome. The host owns those external effects.
 
@@ -60,29 +58,37 @@ You should see `Result: Hello, ReLang!`. Run `"$bin"` alone to open the REPL.
 
 ### Checkpoint and resume
 
-Run the program above in two processes from the same shell.
-Start with a fresh directory. Exit code **75** means the program suspended.
+Start a managed run with a test clock at 1000 UTC milliseconds.
+Use Python 3 to play the scheduler in this example. Exit code **75**
+means the program suspended.
 
 ```sh
 state=$(mktemp -d)
-"$bin" examples/order.re --state-out "$state/order.json" || test "$?" -eq 75
+"$bin" examples/order.re --state-out "$state/order.json" --trace \
+  --input '{"executionId":"order-1","eventId":"start","timestamp":1000,"type":"Start"}' || test "$?" -eq 75
+"$bin" --inspect-state "$state/order.json"
 ```
 
-To [inspect the wait](relang-docs/topics/reference-cli.md#inspecting-a-checkpoint)
-without firing the timer, run `"$bin" --inspect-state "$state/order.json"`.
-Once the timer is due, start the next process.
+The [trace](relang-docs/topics/reference-cli.md#tracing-a-saved-execution)
+shows a timer due at 2000. [Inspection](relang-docs/topics/reference-cli.md#inspecting-a-checkpoint)
+leaves the timer pending. Read its operation ID and explicitly deliver the firing at 2000.
 
 ```sh
-sleep 1
-"$bin" examples/order.re --state-in "$state/order.json" --state-out "$state/order.json"
+"$bin" --inspect-state "$state/order.json" | python3 -c '
+import json, sys
+timer, = json.load(sys.stdin)["outstanding"]
+print(json.dumps({"executionId":"order-1", "eventId":"fire-1", "type":"TimerFired",
+                  "operationId":timer["operationId"], "timestamp":2000, "firedAt":2000}))
+' > "$state/event.json"
+"$bin" examples/order.re --state-in "$state/order.json" --state-out "$state/order.json" \
+  --event "$state/event.json" --trace
 # Result: 42
 ```
 
 Keep the checkpoint, its `.inbox` journal and its `.blobs` directory together.
 Resume with the same source, runtime build and host bindings.
-Add [`--trace`](relang-docs/topics/reference-cli.md#tracing-a-saved-execution) to both
-commands to follow the timer on standard error while keeping the result on standard output.
-See [checkpoint recovery](relang-docs/topics/howto-suspend-resume.md) for details.
+Both `--input` and `--event` accept a file or inline JSON. See
+[checkpoint recovery](relang-docs/topics/howto-suspend-resume.md) for details.
 
 ## Language at a glance
 
@@ -127,11 +133,11 @@ live values, suspended calls and operation handles. The runner persists
 them and checks compatibility before restoring them.
 
 ```text
-Process 1      subtotal + shipping() → await timer → save and exit
+Start          subtotal + shipping() → await timer → save and exit
                                                         │
                                             checkpoint + journal
                                                         │
-Process 2      Result: 42 ← 37 + 5 ← return 5 ← restore and resume
+TimerFired     Result: 42 ← 37 + 5 ← return 5 ← restore and resume
 ```
 
 [Interpreter internals](CONTRIBUTING.md#architecture) · [State formats](relang-docs/topics/reference-state-format.md) · [Benchmarks](benchmarks/README.md)
