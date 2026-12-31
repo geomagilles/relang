@@ -93,8 +93,9 @@ A single response can contain multiple commands. Persist them with the new state
 running effects. Use operation IDs as idempotency keys and serialize updates to each
 execution. Send completions individually, even when two effects finish together.
 
-The [step compiler](reference-step.md) supports `dispatch(action, argument)` and `bodySize(body)`. For `request`, `timer`,
-or races, use a managed worker. You can [join dispatches](reference-step.md#joining-commands) directly. For signals use the JVM worker. See the
+The [step compiler](reference-step.md) supports `dispatch(action, argument)` and `bodySize(body)`. You can [join](reference-step.md#joining-commands)
+or [race dispatches](reference-step.md#racing-commands) directly.
+For `request` and `timer`, use a managed worker. For signals use the JVM worker. See the
 [C ABI](https://github.com/geomagilles/relang/blob/specs/relang-native/README.md#shared-library)
 and [runner prototype](https://github.com/geomagilles/relang/blob/specs/experiments/native-runtime/README.md).
 

@@ -193,7 +193,7 @@ class DeterministicTableTest {
     }
 
     @Test
-    void cancellationBetweenSuccessesPreservesRaceTies() {
+    void sharedTransitionPreservesRaceTies() {
         var table = new AwaitableTable();
         table.beginManaged("job", 0);
         var timer = table.timer(new ReLangDuration(1));
@@ -203,9 +203,70 @@ class DeterministicTableTest {
         var winner = table.combine(false, second, first);
         table.beginManaged("job", 1);
         assertTrue(table.fireDue());
-        assertTrue(receive.isFailed());
+        assertTrue(receive.isPending());
         assertEquals(first.resolutionOrder(), second.resolutionOrder());
         assertEquals(second.getId(), winner.operation().winner());
+        var state = new ResumableState();
+        state.pushFrame(new FrameState(Map.of(), List.of(1)));
+        state.setAwaitedHandleId(receive.getId());
+        state.capture("source", "bindings", null, table, null);
+        for (var copy : List.of(ResumableState.fromProto(state.toProto()), ResumableState.fromJson(state.toJson()))) {
+            var restored = copy.getAwaitableTable();
+            for (var id : List.of(first.getId(), second.getId(), winner.getId())) {
+                assertEquals(timer.resolutionOrder(), restored.get(id).resolutionOrder());
+            }
+            assertEquals(second.getId(), restored.get(winner.getId()).operation().winner());
+        }
+    }
+
+    @Test
+    void constructedCompositeCannotBorrowAnUnrelatedResolutionPosition() {
+        for (boolean all : List.of(false, true)) {
+            var table = new AwaitableTable();
+            table.beginManaged("job", 1);
+            var first = table.timer(new ReLangDuration(0));
+            var second = table.timer(new ReLangDuration(0));
+            var unrelated = table.timer(new ReLangDuration(0));
+            for (var timer : List.of(first, second, unrelated)) assertTrue(table.fireDue(timer, 1));
+            var group = table.combine(all, first, second);
+            var state = new ResumableState();
+            state.capture("source", "bindings", null, table, group.getResult());
+            assertEquals(state.toProto(), ResumableState.fromProto(state.toProto()).toProto());
+            for (long invalid : List.of(unrelated.resolutionOrder(), group.resolutionOrder() + 1)) {
+                group.restoreResult(group.getResult(), group.resolvedAt(), invalid);
+                assertThrows(SnapshotException.class, () -> ResumableState.fromProto(state.toProto()));
+                assertThrows(SnapshotException.class, () -> ResumableState.fromJson(state.toJson()));
+            }
+        }
+    }
+
+    @Test
+    void rejectsChangingOrErasingAnEqualValuedRaceDecision() {
+        var table = new AwaitableTable();
+        table.beginManaged("job", 1);
+        var left = table.timer(new ReLangDuration(0));
+        var right = table.timer(new ReLangDuration(0));
+        var race = table.combine(false, left, right);
+        assertTrue(table.fireDue(right, 1));
+        assertTrue(table.fireDue(left, 1));
+        assertEquals(left.getResult(), right.getResult());
+        assertEquals(right.getId(), race.operation().winner());
+        var state = new ResumableState();
+        state.capture("source", "bindings", null, table, 42L);
+        var saved = state.toProto();
+        var original = saved.getAwaitablesOrThrow(race.getId());
+        var switched = original.toBuilder();
+        switched.getOperationBuilder().setWinner(left.getId());
+        var erased = original.toBuilder().clearResult().setStatus("PENDING").clearResolvedAt().clearResolutionOrder();
+        erased.getOperationBuilder().clearWinner();
+        for (var invalid : List.of(switched.build(), erased.build(),
+                original.toBuilder().setResult(StateValueCodec.toProto(new ReLangTimestamp(2))).build())) {
+            var damaged = saved.toBuilder().putAwaitables(race.getId(), invalid).clearChecksum();
+            damaged.setChecksum(SnapshotCodec.checksum(damaged.build()));
+            assertThrows(SnapshotException.class, () -> ResumableState.fromProto(damaged.build()));
+        }
+        race.operation().winner(left.getId());
+        assertThrows(SnapshotException.class, () -> ResumableState.fromJson(state.toJson()));
     }
 
     private static void assertRejectedCause(ResumableState state, String join, ReLangFailure substitute) {
@@ -230,7 +291,7 @@ class DeterministicTableTest {
     }
 
     @Test
-    void stepJoinsKeepOrdinalGapsAndDistinctDecisionOrders() {
+    void stepJoinsKeepOrdinalGapsAndSharedDecisionOrder() {
         var table = new AwaitableTable();
         table.beginStep("job", 1, 4);
         var first = table.dispatch("a", null);
@@ -245,7 +306,7 @@ class DeterministicTableTest {
         first.resolve(1L);
         assertEquals(1, second.resolutionOrder());
         assertEquals(2, first.resolutionOrder());
-        assertEquals(3, join.resolutionOrder());
+        assertEquals(2, join.resolutionOrder());
         assertEquals(ReLangProduct.combine(1L, 2L), join.getResult());
     }
 

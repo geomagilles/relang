@@ -28,7 +28,7 @@ import java.util.Map;
 public class ResumableState implements Serializable {
     private static final long serialVersionUID = 4L;
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
-    static final int SNAPSHOT_VERSION = 6;
+    static final int SNAPSHOT_VERSION = 7;
     private static final String BACKEND = "bytecode";
     private static final String FRAME_LAYOUT = "named-sites-v2";
     public static final String DEFAULT_BINDINGS = "relang-builtins-v1";
@@ -236,7 +236,7 @@ public class ResumableState implements Serializable {
         for (var frame : frames) frame.getLocals().values().forEach(value -> validateValue(value, graph));
         validateValue(terminalResult, graph);
         var orders = new HashSet<Long>();
-        var failureOrders = new HashSet<Long>();
+        var resolutionOrders = new HashSet<Long>();
         for (var handle : awaitableTable.getAll().values()) {
             var op = handle.operation();
             if (checkpointProjection) {
@@ -247,7 +247,6 @@ public class ResumableState implements Serializable {
             require(!handle.getId().isBlank() && handle.sequence() > 0 && orders.add(handle.sequence()), "Invalid handle identity");
             require(handle.observations() >= 0 && (!handle.isPending() || handle.observations() == 0), "Invalid read count");
             require(handle.isPending() ? handle.resolutionOrder() == 0 : handle.resolutionOrder() > 0, "Invalid resolution order");
-            require(!handle.isFailed() || failureOrders.add(handle.resolutionOrder()), "Duplicate failure order");
             require(handle.isPending() == (handle.getResult() == null)
                     && handle.isFailed() == (handle.getResult() instanceof ReLangFailure), "Invalid resolution");
             var composite = op.kind() == Operation.Kind.AND || op.kind() == Operation.Kind.OR;
@@ -260,8 +259,6 @@ public class ResumableState implements Serializable {
                     case TIMER, RECEIVE -> handle.isFailed();
                     default -> false;
                 };
-                case "sibling" -> composite || op.kind() == Operation.Kind.REQUEST
-                        || op.kind() == Operation.Kind.RECEIVE && handle.isFailed();
                 default -> false;
             }, "Invalid cancellation state");
             require(composite ? op.children().size() >= 2 : op.children().isEmpty(), "Invalid branch count");
@@ -269,6 +266,9 @@ public class ResumableState implements Serializable {
                 var branch = awaitableTable.get(child);
                 require(branch != null && branch.sequence() < handle.sequence(), "Invalid branch reference");
             }
+            // Only a success propagated by a direct child may share that child's position.
+            // A composite constructed after its operands settled has a position of its own.
+            boolean propagated = false;
             if (op.kind() == Operation.Kind.AND && !handle.isFailed()) {
                 var children = op.children().stream().map(awaitableTable::get).toList();
                 if (handle.isResolved()) {
@@ -276,17 +276,32 @@ public class ResumableState implements Serializable {
                             && child.resolutionOrder() <= handle.resolutionOrder())
                             && handle.getResult().equals(ReLangProduct.fold(children.stream()
                                     .map(AwaitableHandle::getResult).toList())), "Invalid join result");
+                    propagated = children.stream().anyMatch(child -> child.resolutionOrder() == handle.resolutionOrder());
                 } else if (!closed()) {
                     // A closed owner may record late evidence without building unused products.
                     require(children.stream().noneMatch(AwaitableHandle::isFailed)
                             && children.stream().anyMatch(AwaitableHandle::isPending), "Missing join decision");
                 }
             }
-            if (op.kind() == Operation.Kind.OR && handle.isResolved()) {
-                require(op.children().contains(op.winner()) && awaitableTable.get(op.winner()).isResolved(), "Missing race winner");
+            if (op.kind() == Operation.Kind.OR && !handle.isFailed()) {
+                var children = op.children().stream().map(awaitableTable::get).toList();
+                var winner = AwaitableTable.firstSuccess(children);
+                if (handle.isResolved()) {
+                    require(winner != null && winner.getId().equals(op.winner())
+                            && winner.resolutionOrder() <= handle.resolutionOrder()
+                            && handle.getResult().equals(winner.getResult()), "Invalid race winner");
+                    propagated = winner.resolutionOrder() == handle.resolutionOrder();
+                } else {
+                    // Only canceled or panicked owners may detach an unused graph before recording late evidence.
+                    var detached = phase.equals("CANCELED") || phase.equals("PANICKED");
+                    require(op.winner().isEmpty() && (detached || winner == null
+                            && children.stream().anyMatch(AwaitableHandle::isPending)), "Missing race decision");
+                }
             } else if (op.kind() != Operation.Kind.AND || !handle.isFailed()) {
                 require(op.winner().isEmpty(), "Unexpected composite decision");
             }
+            require(handle.isPending() || propagated || resolutionOrders.add(handle.resolutionOrder()),
+                    handle.isFailed() ? "Duplicate failure order" : "Duplicate resolution order");
             if (handle.getResult() instanceof ReLangFailure failure) {
                 try {
                     handle.checkFailure(failure, checkpointProjection);
@@ -308,6 +323,8 @@ public class ResumableState implements Serializable {
                 require(!op.uncertain() || handle.isPending(), "Uncertain operation already resolved");
             } else require(op.attempts().isEmpty(), "Unexpected attempt");
         }
+        // Worker snapshots retain every handle, so no committed position can disappear.
+        require(resolutionOrders.size() == awaitableTable.resolutionCount(), "Missing resolution order");
         var deliveries = new HashSet<String>();
         for (var signal : awaitableTable.signals()) {
             validateValue(signal.value(), graph);

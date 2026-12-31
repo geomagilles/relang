@@ -242,19 +242,10 @@ final class ManagedManifest {
         private final java.util.Map<String, Integer> ordinals = new java.util.HashMap<>();
         private final java.util.Map<String, Integer> through = new java.util.HashMap<>();
         private final JsonArray prefix;
-        private final java.util.Set<String> siblingMarks = new java.util.HashSet<>();
 
         History(JsonObject prior) throws IOException {
             prefix = prior == null ? new JsonArray() : prior.getAsJsonArray("ledger");
             if (prior == null) return;
-            var sibling = hash("sibling".getBytes(UTF_8));
-            for (var element : prefix) {
-                var item = element.getAsJsonObject();
-                if (item.get("kind").getAsString().equals("cancel")
-                        && item.getAsJsonObject("body").get("sha256").getAsString().equals(sibling)) {
-                    siblingMarks.add(item.get("operationId").getAsString());
-                }
-            }
             for (var element : prior.getAsJsonArray("inputs")) {
                 var event = element.getAsJsonObject();
                 var id = event.get("eventId").getAsString();
@@ -267,10 +258,6 @@ final class ManagedManifest {
         }
 
         void cancellation(JsonArray ledger, String id, String reason) throws IOException {
-            // Keep a provisional mark committed in an earlier transition, including on store import.
-            if (reason.equals("requested") && siblingMarks.contains(id)) {
-                evidence(ledger, id, null, "cancel", ref("sibling".getBytes(UTF_8)));
-            }
             evidence(ledger, id, null, "cancel", ref(reason.getBytes(UTF_8)));
         }
 

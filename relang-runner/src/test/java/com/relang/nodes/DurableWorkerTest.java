@@ -380,11 +380,12 @@ class DurableWorkerTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
-    void losingReceiveLeavesSignalForNextReceiver(String format) throws Exception {
+    void withdrawingLosingReceiveLeavesSignalForNextReceiver(String format) throws Exception {
         var code = """
                 signal Go { n: Int }
                 let r = receive<Go>();
                 let first = await (r or timer(1s));
+                r.cancel();
                 await receive<Go>();
                 """;
         var host = worker(code, format);
@@ -397,6 +398,33 @@ class DurableWorkerTest {
         assertTrue(host.load().state().getAwaitableTable().signals().getFirst().consumedBy().isEmpty());
         assertEquals(go, host.run(host.load()).state().terminalResult());
         assertEquals(second, host.load().state().getAwaitableTable().signals().getFirst().consumedBy());
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void receiveCanConsumeBeforeCallerWaitingElsewhereWithdrawsIt(String format) throws Exception {
+        var code = """
+                signal Go { n: Int }
+                let r = receive<Go>()
+                let race = r or timer(1ms)
+                await timer(2ms)
+                r.cancel()
+                await r
+                """;
+        var host = worker(code, format);
+        var root = host.run(null).state();
+        var ids = List.copyOf(root.getAwaitableTable().getAll().keySet());
+        time.incrementAndGet();
+        var won = host.fireTimers().state();
+        assertEquals(ids.get(1), won.getAwaitableTable().get(ids.get(2)).operation().winner());
+        var go = new ReLangRecord("Go", Map.of("n", 42L));
+        var accepted = host.signal("go", "Go", go);
+        var matched = host.run(accepted).state();
+        assertEquals(ids.getFirst(), matched.getAwaitableTable().signals().getFirst().consumedBy());
+        time.incrementAndGet();
+        var done = worker(code, format).fireTimers().state();
+        assertEquals(go, done.terminalResult());
+        assertFalse(done.getAwaitableTable().get(ids.getFirst()).cancellationRequested());
+        assertEquals(ids.get(1), done.getAwaitableTable().get(ids.get(2)).operation().winner());
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
@@ -432,7 +460,7 @@ class DurableWorkerTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
-    void explicitWithdrawalReplacesOnlyAPendingSiblingRequest(String format) throws Exception {
+    void explicitWithdrawalOfUnpublishedRaceLoser(String format) throws Exception {
         var code = """
                 let x = timer(1ms)
                 await x
@@ -455,7 +483,7 @@ class DurableWorkerTest {
     }
 
     @ParameterizedTest @CsvSource({"json,true", "protobuf,true", "json,false", "protobuf,false"})
-    void explicitWithdrawalPreservesPriorSiblingEvidence(String format, boolean published) throws Exception {
+    void explicitWithdrawalOfRaceLoserCommitsOneRequest(String format, boolean published) throws Exception {
         var code = """
                 let x = timer(1ms)
                 %s
@@ -473,7 +501,7 @@ class DurableWorkerTest {
         var prior = store.manifest().getAsJsonArray("ledger");
         var before = worker(code, format).load().state();
         var y = List.copyOf(before.getAwaitableTable().getAll().values()).get(1);
-        assertEquals("sibling", y.cancellationReason());
+        assertFalse(y.cancellationRequested());
         assertTrue(y.isPending());
         time.incrementAndGet();
         worker(code, format).fireTimers();
@@ -483,7 +511,7 @@ class DurableWorkerTest {
         assertEquals(withdrawn.canceledFailure(time.get()), done.state().terminalResult());
         var ledger = store.manifest().getAsJsonArray("ledger");
         for (int i = 0; i < prior.size(); i++) assertEquals(prior.get(i), ledger.get(i));
-        assertEquals(2, ledger.asList().stream().map(item -> item.getAsJsonObject())
+        assertEquals(1, ledger.asList().stream().map(item -> item.getAsJsonObject())
                 .filter(item -> item.get("kind").getAsString().equals("cancel")
                         && item.get("operationId").getAsString().equals(y.getId())).count());
         var copy = new CheckpointStore(dir.resolve("copy"), format);
@@ -554,7 +582,7 @@ class DurableWorkerTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
-    void refusesDispatchOfNestedRaceLosers(String format) throws Exception {
+    void deliversNestedRaceLosersAfterSuccessfulClosure(String format) throws Exception {
         var code = """
                 let a = request("a", 1, 1, 10s);
                 let b = request("b", 2, 1, 10s);
@@ -568,8 +596,10 @@ class DurableWorkerTest {
                 .filter(h -> h.operation().kind() == Operation.Kind.REQUEST).toList();
         assertEquals(2, requests.size());
         for (var request : requests) {
-            assertTrue(request.cancellationRequested());
-            assertThrows(IllegalStateException.class, () -> host.dispatch(request.getId(), req -> fail("sent")));
+            assertFalse(request.cancellationRequested());
+            var result = worker(code, format).dispatch(request.getId(), DurableWorker.Request::argument).state();
+            assertEquals(request.operation().argument(), result.getAwaitableTable().get(request.getId()).getResult());
+            assertEquals(new ReLangTimestamp(2001), result.terminalResult());
         }
     }
 
@@ -597,13 +627,16 @@ class DurableWorkerTest {
     }
 
     @Test
-    void flattenedRaceCancelsAllLosingReceives() {
+    void explicitCancellationTraversesSettledRaceAndNestedReceives() {
         var table = new AwaitableTable();
         var a = table.receive("Go");
         var b = table.receive("Go");
         var winner = table.timer(new ReLangTimestamp(100));
         assertTrue(table.fireDue(winner, 100));
-        table.combine(false, table.combine(false, a, b), winner);
+        var race = table.combine(false, table.combine(false, a, b), winner);
+        assertFalse(a.cancellationRequested());
+        assertFalse(b.cancellationRequested());
+        table.cancel(race);
         assertTrue(a.cancellationRequested());
         assertTrue(b.cancellationRequested());
     }
@@ -690,6 +723,7 @@ class DurableWorkerTest {
                 signal Go { n: Int }
                 let r = receive<Go>();
                 let first = await (r or timer(1s));
+                r.cancel();
                 await r;
                 """, format);
         host.run(null);
@@ -706,6 +740,7 @@ class DurableWorkerTest {
                 signal Go { n: Int }
                 let group = receive<Go>() and receive<Go>();
                 let first = await (group or timer(1s));
+                group.cancel();
                 await group;
                 """, "protobuf");
         host.run(null);
@@ -1412,10 +1447,11 @@ class DurableWorkerTest {
                 let t = timer(1s);
                 let alias = t;
                 let id = alias.id;
-                let race = t or timer(2s);
+                let other = timer(2s);
+                let race = t or other;
                 let observed = t.isResolved();
                 let winner = await race;
-                (observed & t.isResolved() & id & alias.id & race.awaitables() & winner);
+                (observed & t.isResolved() & id & alias.id & (t & other) & winner);
                 """;
         var host = worker(code, format);
         fault = event -> { if (event == AFTER_CREATION) throw new Crash(); };
@@ -1631,6 +1667,59 @@ class DurableWorkerTest {
         }
     }
 
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void repeatsEveryCausePositionWithoutDuplicatingTheOperation(String format) throws Exception {
+        var code = """
+                let a = request("a", 1, 1, 10s)
+                let x = a or a
+                let y = x or x
+                let selected = wait y
+                (selected & await y)
+                """;
+        var host = worker(code, format);
+        var state = host.run(null).state();
+        var ids = List.copyOf(state.getAwaitableTable().getAll().keySet());
+        var cause = ReLangFailure.host(state.header().getExecutionId(), ids.getFirst(), 1000, "a", "declined");
+        host.dispatch(ids.getFirst(), req -> cause);
+        var done = worker(code, format).load().state();
+        var table = done.getAwaitableTable();
+        assertEquals(3, table.getAll().size());
+        assertEquals(1, table.get(ids.getFirst()).operation().attempts().size());
+        var x = assertInstanceOf(ReLangFailure.class, table.get(ids.get(1)).getResult());
+        var y = assertInstanceOf(ReLangFailure.class, table.get(ids.getLast()).getResult());
+        assertEquals(new ReLangList(List.of(cause, cause)), x.member("causes"));
+        assertEquals(new ReLangList(List.of(x, x)), y.member("causes"));
+        assertEquals(ReLangProduct.combine(y, y), done.terminalResult());
+    }
+
+    @ParameterizedTest @CsvSource({"json,true", "protobuf,true", "json,false", "protobuf,false"})
+    void preservesDirectFailureOrderAcrossReverseDeliveries(String format, boolean flat) throws Exception {
+        var code = """
+                let a = request("a", 1, 1, 10s)
+                let b = request("b", 2, 1, 10s)
+                let c = request("c", 3, 1, 10s)
+                await %s catch return
+                """.formatted(flat ? "a or b or c" : "(a or b) or c");
+        var root = worker(code, format).run(null).state();
+        var ids = List.copyOf(root.getAwaitableTable().getAll().keySet());
+        var failures = ids.subList(0, 3).stream().map(id -> ReLangFailure.host(root.header().getExecutionId(),
+                id, time.get(), root.getAwaitableTable().get(id).operation().name(), "declined")).toList();
+        for (var failure : failures.reversed()) {
+            worker(code, format).dispatch(failure.sourceId(), req -> failure);
+        }
+        var done = worker(code, format).load().state();
+        var aggregate = assertInstanceOf(ReLangFailure.class, done.terminalResult());
+        assertEquals("OrFailed", aggregate.getMessage());
+        assertEquals(ids.getLast(), aggregate.sourceId());
+        if (flat) {
+            assertEquals(new ReLangList(List.copyOf(failures)), aggregate.member("causes"));
+        } else {
+            var inner = assertInstanceOf(ReLangFailure.class, done.getAwaitableTable().get(ids.get(3)).getResult());
+            assertEquals(new ReLangList(List.copyOf(failures.subList(0, 2))), inner.member("causes"));
+            assertEquals(new ReLangList(List.of(inner, failures.getLast())), aggregate.member("causes"));
+        }
+    }
+
     @Test
     void readsIdentityThroughErasedAndReassignedBindings() {
         try (var context = Context.newBuilder("relang").build()) {
@@ -1758,7 +1847,7 @@ class DurableWorkerTest {
         time.set(2500);
         var won = host.fireTimers();
         assertTrue(won.state().getAwaitableTable().blocked());
-        assertTrue(host.load().state().getAwaitableTable().get(id).cancellationRequested());
+        assertFalse(host.load().state().getAwaitableTable().get(id).cancellationRequested());
         assertEquals(won.revision(), host.run(host.load()).revision());
         assertThrows(IllegalStateException.class, () -> host.dispatch(id, request -> calls.add(request)));
         var attempt = calls.getFirst().attemptId();

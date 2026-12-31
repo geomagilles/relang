@@ -81,7 +81,7 @@ tasks.register('compiledProgramTest', Test) {
     systemProperty 'relang.sealed-variants', variants
     ['typed-match', 'product-pattern', 'optional-navigation', 'list-access', 'map-access', 'equality',
      'record-decoding', 'transfer-boundary', 'bound-handler', 'optional-unwrap', 'transitive-calls', 'handle-identity',
-     'wait-await', 'explicit-cancel', 'direct-join'].each { name ->
+     'wait-await', 'explicit-cancel', 'direct-join', 'direct-race'].each { name ->
         def fixture = rootProject.file("conformance/durability/$name")
         inputs.dir(fixture)
         systemProperty "relang.$name", fixture
@@ -237,6 +237,14 @@ tasks.register('nativeCompilerTest', Exec) {
         fi
         grep -F -A 1 'error[RL2010]' cancel.log | grep -E 'program[.]re:1:1$'
         grep -Fx '  | ^^^^^^^^^^^^^^^' cancel.log
+        if "$1" "${23}" -o ./operands 2>operands.log; then
+            echo 'Unexpectedly compiled operand enumeration' >&2
+            exit 1
+        else
+            test "$?" -eq 1
+        fi
+        grep -F -A 1 'error[RL2010]' operands.log | grep -E 'program[.]re:2:1$'
+        grep -Fx '  | ^^^^^^^^^^^^^^^^^' operands.log
         if "$1" "$4" -o ./invalid 2>overflow.log; then
             echo 'Unexpectedly compiled overflowing duration' >&2
             exit 1
@@ -265,5 +273,6 @@ tasks.register('nativeCompilerTest', Exec) {
             rootProject.file('conformance/types/equality/program.re'),
             rootProject.file('conformance/types/record-decoding/program.re'),
             rootProject.file('conformance/diagnostics/hidden-wait/program.re'),
-            rootProject.file('conformance/diagnostics/invalid-cancel/program.re')
+            rootProject.file('conformance/diagnostics/invalid-cancel/program.re'),
+            rootProject.file('conformance/diagnostics/removed-awaitables/program.re')
 }

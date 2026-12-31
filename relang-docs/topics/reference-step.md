@@ -68,6 +68,24 @@ The step then fails before publishing new commands.
 For larger groups, combine smaller joins in a balanced tree. This changes
 the grouping of both the selected handles and the collected values.
 
+## Racing commands
+
+Use `or` to take the first success. The trace below starts two commands
+with identical arguments. The checkpoint waits on their race, shown as
+`wait=race(0,1)`. The host supplies both replies at the same clock reading.
+
+<code-block lang="text" src="../examples/step/race.re"/>
+
+Command 1 replies first. Command 0 stays eligible and the program
+waits for it. Even after the second reply, `wait race` selects command 1.
+Send replies against the command IDs and preserve the
+[recorded winner](reference-state-format.md) across restarts.
+
+A reply whose type is unknown at compile time can also be a Boolean.
+In the following program the provider returns `true`, so `or` short-circuits.
+
+<code-block lang="text" src="../examples/step/boolean-or.re"/>
+
 ## Withdrawing a command
 
 A [cancellation request](reference-cancellation.md#checking-an-external-action)
@@ -132,10 +150,7 @@ values after the reply.
 
 ## Choosing a host
 
-The step interface supports joins of dispatches. It rejects an ambiguous
-`or` before dispatch if the operands could hide a handle race. Give
-Boolean operands a `Bool` annotation to make the intent clear.
-For races, timers,
-provider requests and signals, use a [worker](reference-operations.md). To try individual replies locally, use the [reference runner](reference-runner.md).
+The step interface supports joins and races of dispatches.
+For timers, provider requests and signals, use a [worker](reference-operations.md). To try individual replies locally, use the [reference runner](reference-runner.md).
 To supply events yourself, see [the CLI protocol](reference-cli.md#one-event-per-process),
 [native embedding](reference-native-builds.md) or [Python](reference-python.md).

@@ -1,8 +1,8 @@
 # Implementation roadmap
 
-**Next** [035 — Stable winners without implicit cancellation](versions/035-direct-races/README.md).
+**Next** [036 — Collect a list by input position](versions/036-positional-await/README.md).
 [067](versions/067-positional-names/verification.md) and [068](versions/068-compound-assignment/verification.md) passed.
-Verified through [034](versions/034-direct-joins/verification.md), including [022](versions/022-equality/verification.md). [061](versions/061-execution-protocol/verification.md), [062](versions/062-transition-engine/verification.md), [063](versions/063-runner-module/verification.md), [066](versions/066-remove-checkpoint-and-helpers/verification.md), [064](versions/064-native-runner/verification.md) and [065](versions/065-python-sdk/verification.md) also passed.
+Verified through [035](versions/035-direct-races/verification.md), including [022](versions/022-equality/verification.md). [061](versions/061-execution-protocol/verification.md), [062](versions/062-transition-engine/verification.md), [063](versions/063-runner-module/verification.md), [066](versions/066-remove-checkpoint-and-helpers/verification.md), [064](versions/064-native-runner/verification.md) and [065](versions/065-python-sdk/verification.md) also passed.
 Use the [current language](LANGUAGE.md) for what runs today and the
 [target register](COMPLIANCE.md#target-coverage) for the gaps behind this sequence.
 
@@ -139,7 +139,7 @@ Provide an explicit propagation path before changing `!`. Provide cancellation b
 | 032 | [Separate direct selection from collection](versions/032-wait-await/README.md) | [§6.2](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#62-wait-await-and-propagation) | 029, 031 | Done | [Plan](versions/032-wait-await/plan.md) | [Record](versions/032-wait-await/verification.md) |
 | 033 | [Explicit cancellation and owner closure](versions/033-explicit-cancel/README.md) | [§6.7](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#67-ownership-cancellation-and-observation) | 031 | Done | [Plan](versions/033-explicit-cancel/plan.md) | [Record](versions/033-explicit-cancel/verification.md) |
 | 034 | [Join without canceling siblings](versions/034-direct-joins/README.md) | [§6.4](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#64-composition) | 032, 033 | Done | [Plan](versions/034-direct-joins/plan.md) | [Record](versions/034-direct-joins/verification.md) |
-| 035 | [Stable winners without implicit cancellation](versions/035-direct-races/README.md) | [§6.4](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#64-composition) | 034 | Not started | [Plan](versions/035-direct-races/plan.md) | [Record](versions/035-direct-races/verification.md) |
+| 035 | [Stable winners without implicit cancellation](versions/035-direct-races/README.md) | [§6.4](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#64-composition) | 034 | Done | [Plan](versions/035-direct-races/plan.md) | [Record](versions/035-direct-races/verification.md) |
 | 036 | [Collect a list by input position](versions/036-positional-await/README.md) | [§6.2](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#62-wait-await-and-propagation) | 032, 033 | Not started | [Plan](versions/036-positional-await/plan.md) | [Record](versions/036-positional-await/verification.md) |
 
 ### Execution diagnostics

@@ -312,6 +312,7 @@ class ReLangLspSessionTest {
             checkWaitAndAwait();
             checkExplicitCancellation();
             checkJoin();
+            checkRace();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -320,6 +321,26 @@ class ReLangLspSessionTest {
             assertTrue(receive().get("result").isJsonNull());
             send("exit", null, Map.of());
             server.get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private void checkRace() throws Exception {
+        var source = Files.readString(Path.of("../relang-textmate/test/race.re")).strip();
+        change(136, source.substring(0, source.indexOf("or b") + 2));
+        assertTrue(diagnostics(136).getFirst().get("code").getAsString().startsWith("RL1"));
+        change(137, source.replace("wait race", "wait hidden"));
+        assertError(137, "RL2008", source.indexOf("wait race"), "wait hidden".length());
+        var removed = "race.awaitables()";
+        change(138, source.substring(0, source.indexOf("wait race")) + removed);
+        assertError(138, "RL2010", source.indexOf("wait race"), removed.length());
+        change(139, source);
+        assertTrue(diagnostics(139).isEmpty());
+        for (var entry : Map.of("winner", "*Timestamp", "fired", "Timestamp").entrySet()) {
+            int start = source.indexOf(entry.getKey());
+            var result = hover(start).getAsJsonObject();
+            assertEquals(range(0, start, entry.getKey().length()), result.get("range"));
+            assertEquals("let " + entry.getKey() + ": " + entry.getValue(),
+                    result.getAsJsonObject("contents").get("value").getAsString());
         }
     }
 

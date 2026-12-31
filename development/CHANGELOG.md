@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### 2026-12-31 — 035 Stable winners without implicit cancellation
+
+- Select the original winning handle with `wait (a or b)` and collect
+  its value with `await (a or b)`. Preserve repeated causes and nested
+  groups. Retain the operands instead of calling `awaitables()`.
+- Keep losing work live across decisions and restarts. Explicitly
+  cancel pending work before another event if timing matters.
+- Use worker snapshot 7 and ReLang-step/15 with shared resolution
+  positions under [RFC 018](decisions/018-direct-races.md).
+- [Standard verification](versions/035-direct-races/verification.md)
+  passed. Native qualification remains pending through 036.
+
 ### 2026-12-31 — 034 Join without canceling siblings
 
 - Select original handles in operand order with `wait (a and b)`.

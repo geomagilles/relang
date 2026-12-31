@@ -582,11 +582,12 @@ class WorkerQuotaTest {
     }
 
     @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})
-    void siblingCancellationRemainsASiblingDecisionAfterPanic(String format) throws Exception {
+    void explicitCancellationSurvivesPanic(String format) throws Exception {
         var store = store(format, IntegerLimits.defaults());
         var host = worker(store, """
                 let a = request("a", 3, 1, 1h);
                 await (a or timer(0ms));
+                a.cancel();
                 await timer(0ms);
                 let n = 0;
                 1 / n;
@@ -595,7 +596,7 @@ class WorkerQuotaTest {
         var cancel = store.manifest().getAsJsonArray("ledger").get(0).getAsJsonObject();
         assertEquals("cancel", cancel.get("kind").getAsString());
         var digest = cancel.getAsJsonObject("body").get("sha256").getAsString();
-        assertEquals("sibling", java.nio.file.Files.readString(temp.resolve("state.blobs").resolve(digest)));
+        assertEquals("requested", java.nio.file.Files.readString(temp.resolve("state.blobs").resolve(digest)));
         assertEquals("PANICKED", host.run(next).state().header().getLifecycle());
         assertEquals(cancel, store.manifest().getAsJsonArray("ledger").get(0));
     }
@@ -667,6 +668,50 @@ class WorkerQuotaTest {
         assertTrue(migrated.acknowledged(canceled.revision(), id));
         assertEquals("CANCELED", restored.state().header().getLifecycle());
         assertFalse(migrated.manifest().getAsJsonArray("archived").isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"protobuf,success", "json,success", "protobuf,failure", "json,failure", "protobuf,proof", "json,proof"})
+    void canceledRaceRetainsLaterVerdictsWithoutDecidingTheRace(String format, String outcome) throws Exception {
+        var profile = IntegerLimits.defaults().toBuilder().setMagnitudeBits(3).build();
+        var code = """
+                let a = request("a", 3, 1, 1h)
+                let b = request("b", 7, 1, 1h)
+                await (a or b)
+                """;
+        var host = worker(store(format, profile), code);
+        var started = host.run(null);
+        var race = started.state().getAwaitedHandleId();
+        var children = started.state().getAwaitableTable().get(race).operation().children();
+        var a = children.getFirst();
+        var b = children.getLast();
+        var first = host.beginPoll(started, a).state().getAwaitableTable().get(a).operation().attempts().getFirst();
+        assertThrows(IntegerLimits.Breach.class, () -> host.confirm(a, first.id(), 32L, "retained"));
+        var second = host.beginPoll(host.load(), b).state().getAwaitableTable().get(b).operation().attempts().getFirst();
+        var canceled = host.cancel().state().getAwaitableTable();
+        assertEquals(32L, canceled.get(a).getResult());
+        assertTrue(canceled.get(race).isPending());
+
+        var recovered = worker(store(format, profile), code);
+        if (outcome.equals("proof")) {
+            recovered.invalidate(b, new DurableWorker.Invalidation(second.id(), "fenced", true, true));
+        } else {
+            var value = outcome.equals("success") ? 7L
+                    : ReLangFailure.host(started.revision().executionId(), b, 1000, "b", "offline");
+            recovered.confirm(b, second.id(), value, "late");
+        }
+        var state = worker(store(format, profile), code).load().state();
+        assertEquals("CANCELED", state.header().getLifecycle());
+        var table = state.getAwaitableTable();
+        assertTrue(table.get(race).isPending());
+        assertEquals("", table.get(race).operation().winner());
+        assertFalse(table.get(b).operation().uncertain());
+        assertEquals(32L, table.get(a).getResult());
+        switch (outcome) {
+            case "success" -> assertEquals(7L, table.get(b).getResult());
+            case "failure" -> assertEquals("ActionFailed", ((ReLangFailure) table.get(b).getResult()).getMessage());
+            case "proof" -> assertEquals("ActionCanceled", ((ReLangFailure) table.get(b).getResult()).getMessage());
+        }
     }
 
     @ParameterizedTest @ValueSource(strings = {"protobuf", "json"})

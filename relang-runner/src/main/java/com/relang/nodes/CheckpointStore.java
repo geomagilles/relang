@@ -198,7 +198,7 @@ public final class CheckpointStore {
 
     private static Ledger settled(Inbox inbox, Prepared change, ResumableState state, JsonArray resources) {
         var ledger = finish(inbox, change);
-        // A sibling verdict can invalidate a scheduled match or timer. Promote
+        // An explicit withdrawal can invalidate a scheduled match or timer. Promote
         // independent inputs in order. A measured head stays linked to its
         // blocker until migration, even if the schedule has become obsolete.
         while (ledger.hasPending()) {

@@ -3,7 +3,7 @@
 Use `and` when you need both results. Use `or` when either success is
 enough. These operations produce a new handle.
 Use `await` to read the group result. For a join, `wait` selects
-the original handles. A race still requires `await`.
+the original handles. For a race, `wait` selects the winning handle.
 The expression `await a or b` waits for the
 whole race, just like `await (a or b)`. Group each wait separately to
 combine Boolean results, as in `(await a catch false) or (await b catch false)`. The worker supports both forms.
@@ -78,15 +78,53 @@ returns both inputs, in this case 7 and 3.
 
 ## Racing for the first success
 
-A failed child leaves the other eligible. If all children fail, the
-result is `OrFailed`. A worker uses recorded resolution order and breaks
-ties by operand order. Restarting preserves the winner.
+Use `wait race` to find out which operation succeeded first. Here
+the worker fires the fast timer first, even though it appears second
+in the race. The selected handle is the original `fast`. Reading the
+result with `await` gives the same timestamp as reading `fast` directly.
 
 <code-block lang="text" src="../examples/coordination/timer-race.re"/>
 
-`awaitables()` gives you the child handles when the checker knows the
-group structure. A general result type such as `*Timestamp` alone cannot
-tell the checker which children exist.
+For `a: *A` and `b: *B`, the checker infers `Awaitable<A | B, *A | *B>`
+for `a or b`. This holds even when the operands hide their own sources.
+On success `wait` returns a handle of type `*A | *B` and `await` returns
+a value of type `A | B`. Both can return a failure. In this example
+both timers return timestamps, so `winner` has type `*Timestamp`.
+The annotation on `hidden` lets you read the result but hides the
+source. Using `wait hidden` produces `RL2008`. Keep the original
+race and its operands when you need to inspect individual branches.
+
+### Identifying the winner after restart
+
+Two requests can return the same value. Comparing the values cannot
+tell you which branch won. The first recorded success wins, even when
+the clock shows the same time for two successive replies. When several
+successes share one resolution order, the leftmost of them wins.
+
+<code-block lang="text" src="../examples/coordination/live-loser.re"/>
+
+Here the worker answers `a` first. The losing request `b` stays eligible.
+After the next restart its reply is also 7. A second `wait race` still
+selects `a`. Creating a new race would create another operation.
+
+A single timer can settle both operands of a race in the same transition.
+
+<code-block lang="text" src="../examples/coordination/shared-order.re"/>
+
+Here the timer also completes the pair. Both races see the same two
+successes with the same resolution order. The first selects the pair,
+and the second selects the timer.
+
+### Inspecting a nested winner
+
+In `a or (b and (c or d))`, the outer race can select `a` or the join.
+Keep each inner group in a binding to inspect its own decision.
+
+<code-block lang="text" src="../examples/coordination/nested-race.re"/>
+
+The worker fires `c` and then `b` across two restarts. The outer winner
+is `pair`. Reading `wait inner` identifies `c`. Reading `await race`
+would give the product of the timestamps from `b` and `c`.
 
 ### When a child fails
 
@@ -98,13 +136,21 @@ stock request would leave no successful child.
 
 ### Inspecting a failed group
 
-When every child fails, the group reports the aggregate failure.
+When every child fails, both `wait race` and `await race` report the same
+aggregate failure. Its `meta.sourceId` identifies the race.
 In a failed race, `OrFailed.causes` holds one failure per operand in
 source order, including repeated operands. Here the worker answers `a`
 first, but the left operand is `b`. Its failure is first in the list.
 The race settles only after both requests fail.
 
 <code-block lang="text" src="../examples/coordination/all-failed.re"/>
+
+A chain `a or b or c` has three direct causes on total failure.
+In `(a or b) or c` the first of two causes is the inner `OrFailed`.
+Binding the inner race separately keeps the same grouping. Even when
+one request occupies every position, its failure keeps one identity.
+
+<code-block lang="text" src="../examples/coordination/repeated-race.re"/>
 
 A failed join has one decisive `AndFailed.cause`. The first direct
 operand to fail supplies it. Later replies or cancellations preserve
@@ -134,20 +180,29 @@ and prevent further sends. To keep shared work alive, handle the failure
 and cancel only the unwanted branches. Calling `cancel()` on the entire
 join also reaches shared operations.
 
-When a race succeeds, the worker requests cancellation
-of outstanding siblings. A child still needed by an independent pending
-group can remain active. A canceled receive records `ActionCanceled`.
-A request can already have reached its provider. A losing timer remains
-eligible to fire while its owner is active.
-To stop it, [cancel the timer or the entire race](reference-cancellation.md#reaching-a-losing-branch).
+A race leaves losing operations running. To stop a private timer,
+[cancel the timer or the entire race](reference-cancellation.md#reaching-a-losing-branch).
 Canceling the race also reaches pending work shared with other groups.
 
 Here the timer `a` wins the race while the program waits on `pair`.
-The join still needs `b`, so the worker keeps the request eligible.
+The request `b` remains eligible and the join still needs it.
 The next reply and timer firing complete the join. Explicitly canceling
 `race` after the first firing would also reach `b`.
 
 <code-block lang="text" src="../examples/coordination/shared.re"/>
+
+### Canceling before a signal arrives
+
+A race can settle while the program waits elsewhere. In this example
+the worker fires `alarm`, delivers `Approval(42)`, then fires the timer
+that the program is waiting on. The losing receive takes the signal
+before the program can call `cancel()`. Its reply stays available.
+
+<code-block lang="text" src="../examples/coordination/late-signal.re"/>
+
+If the next signal must go to another receive, wait on the race itself
+and [withdraw the private receive](reference-cancellation.md#keeping-the-next-signal)
+as soon as the timer wins, before waiting for another event.
 
 ## Timeouts
 
@@ -158,7 +213,8 @@ not prove that a provider stopped. Check the [recovery rules](explanation-runtim
 before repeating an external effect.
 
 In this example the worker fires the timer before it delivers a provider
-reply. The result describes what the caller observed at that point.
+reply. The program identifies the winner by handle and explicitly
+requests cancellation of the other operation before returning.
 
 <code-block lang="text" src="../examples/coordination/timeout.re"/>
 

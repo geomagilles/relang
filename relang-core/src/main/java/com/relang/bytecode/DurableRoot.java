@@ -244,9 +244,13 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     public static final class Unary {
         @TruffleBoundary
         private static Object selectSource(Object value) {
-            if (!(value instanceof AwaitableHandle handle)
-                    || handle.operation().kind() != com.relang.nodes.Operation.Kind.AND) return value;
-            return ReLangProduct.fold(handle.operation().children().stream().map(handle.owner()::get).toList());
+            if (!(value instanceof AwaitableHandle handle)) return value;
+            var operation = handle.operation();
+            return switch (operation.kind()) {
+                case AND -> ReLangProduct.fold(operation.children().stream().map(handle.owner()::get).toList());
+                case OR -> handle.owner().get(operation.winner());
+                default -> value;
+            };
         }
 
         @Specialization
@@ -254,9 +258,10 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
             Object result = switch (op) {
                 case JSON_VALUE -> ReLangJson.insert(value, location);
                 case SELECT_SOURCE -> selectSource(value);
-                case AND_HANDLE -> {
+                case AND_HANDLE, OR_HANDLE -> {
                     if (!(value instanceof AwaitableHandle)) {
-                        throw ReLangTypeError.at(location, RuntimeDiagnostics.logicalOperandMustBeAwaitable("and", value));
+                        throw ReLangTypeError.at(location, RuntimeDiagnostics.logicalOperandMustBeAwaitable(
+                                op == BytecodePlan.Operator.AND_HANDLE ? "and" : "or", value));
                     }
                     yield value;
                 }

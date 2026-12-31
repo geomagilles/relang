@@ -85,6 +85,10 @@ For a [join](../conformance/events/direct-join/program.re), the response's
 `awaited_handle_id` identifies the group. Complete each command using
 its own `operation_id`. The first success may leave the group waiting.
 The first failure decides the group without withdrawing pending work.
+For a [race](../conformance/events/direct-race/program.re), the first
+success selects its original handle. The other command remains live.
+Keep it eligible for delivery after restart, even if the group has
+already succeeded. An explicit cancellation can still request withdrawal.
 
 Commit `response.state`, the ordered `commands` and `settled_actions` together
 before publishing work. Retain the operation IDs and pending work across

@@ -125,6 +125,41 @@ class EngineReplayTest {
     }
 
     @Test
+    void distinctTimerFiringsCannotBecomeASharedTransitionBeforeRaceConstruction() {
+        var script = Source.create("relang", """
+                let a = timer(1ms)
+                let b = timer(1ms)
+                await a
+                await b
+                await timer(1ms)
+                let winner = wait (a or b) catch return
+                winner == b
+                """);
+        var root = applied(ManagedTransition.apply(script, "v1", null, START));
+        var a = root.commands().getFirst().operationId();
+        var b = root.commands().getLast().operationId();
+        var first = new Envelope("job", "first", 101, new TimerFired(b, 101));
+        var second = new Envelope("job", "second", 101, new TimerFired(a, 101));
+        var partial = applied(ManagedTransition.apply(script, "v1", root.state(), first)).state();
+        var saved = applied(ManagedTransition.apply(script, "v1", partial, second)).state();
+        var restored = ResumableState.fromJson(ResumableState.fromProto(saved).toJson());
+        var gate = new Envelope("job", "gate", 102, new TimerFired(saved.getAwaitedHandleId(), 102));
+        var done = applied(ManagedTransition.apply(script, "v1", restored.toProto(), gate));
+        assertEquals(StateValueCodec.toProto(true), done.state().getTerminalResult());
+
+        var table = restored.getAwaitableTable();
+        var later = table.get(a);
+        var earlier = table.get(b);
+        assertEquals(earlier.resolvedAt(), later.resolvedAt());
+        assertTrue(earlier.resolutionOrder() < later.resolutionOrder());
+        later.restoreResult(later.getResult(), later.resolvedAt(), earlier.resolutionOrder());
+        var proto = restored.toProto();
+        var json = restored.toJson();
+        assertThrows(SnapshotException.class, () -> ResumableState.fromProto(proto));
+        assertThrows(SnapshotException.class, () -> ResumableState.fromJson(json));
+    }
+
+    @Test
     void ownerClosureReleasesTheLosingTimer() {
         var script = Source.create("relang", "let a = timer(1s); let b = timer(2s); await (a or b); 42;");
         var waiting = applied(ManagedTransition.apply(script, "v1", null, START));
@@ -288,6 +323,7 @@ class EngineReplayTest {
                 canceled.toBuilder().clearCancellationRequested().build(),
                 canceled.toBuilder().clearCancellationRequested().clearCancellationReason().build(),
                 canceled.toBuilder().setCancellationReason("bogus").build(),
+                canceled.toBuilder().setCancellationReason("sibling").build(),
                 canceled.toBuilder().setCancellationReason("owner").build())) {
             var changed = state.toBuilder().putAwaitables(canceled.getId(), invalid).clearChecksum();
             changed.setChecksum(SnapshotCodec.checksum(changed.build()));
@@ -309,14 +345,14 @@ class EngineReplayTest {
     void refusesMalformedProductArityAndUnsupportedWorkerFormats() {
         var script = Source.create("relang", "let p = (1 & 2); await timer(1ms); p;");
         var waiting = applied(ManagedTransition.apply(script, "v1", null, START)).state();
-        assertEquals(6, waiting.getHeader().getSnapshotVersion());
+        assertEquals(7, waiting.getHeader().getSnapshotVersion());
         var json = ResumableState.fromProto(waiting).toJson();
-        for (int version : List.of(5, 7)) {
+        for (int version : List.of(6, 8)) {
             var changed = waiting.toBuilder().setHeader(waiting.getHeader().toBuilder().setSnapshotVersion(version));
             changed.clearChecksum();
             changed.setChecksum(SnapshotCodec.checksum(changed.build()));
             assertThrows(SnapshotException.class, () -> ResumableState.fromProto(changed.build()).validate());
-            var invalid = json.replace("\"snapshotVersion\":6", "\"snapshotVersion\":" + version);
+            var invalid = json.replace("\"snapshotVersion\":7", "\"snapshotVersion\":" + version);
             assertThrows(SnapshotException.class, () -> ResumableState.fromJson(invalid));
         }
         var product = com.google.gson.JsonParser.parseString("{\"__type\":\"product\",\"value\":[1,2,3]}");
@@ -327,7 +363,7 @@ class EngineReplayTest {
     void threeTimersProjectAndResolveInCreationOrderAcrossBothCodecs() throws IOException {
         var script = Source.create("relang", """
                 let all = timer(1ms) and timer(2ms) and timer(3ms);
-                let (ha & hb & hc) = all.awaitables();
+                let (ha & hb & hc) = wait all catch return;
                 let (a & b & c) = await all catch return;
                 (a & b & c & ha.value() & hb.value() & hc.value())
                 """);

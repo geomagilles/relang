@@ -30,7 +30,10 @@ Here `await` applies to the whole race, just as in `await (primary or backup)`.
 The primary reply arrives first. A failure in one arm
 leaves the others eligible. If all children fail, the race produces `OrFailed`.
 In the durable worker, the winning outcome follows the recorded resolution order.
-A cancellation request cannot undo an effect.
+The backup stays eligible until the program calls `race.cancel()`.
+This requests cancellation of pending work without changing the winner.
+It cannot undo an effect. Use [`wait race`](reference-coordination.md#racing-for-the-first-success)
+to identify the winning handle.
 
 In these examples both operands are handles. With Boolean operands, `and` and `or`
 instead short-circuit. Try running this program.

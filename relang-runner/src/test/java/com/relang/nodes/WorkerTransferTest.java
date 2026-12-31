@@ -34,15 +34,20 @@ class WorkerTransferTest {
         var contract = new EntryContract("orders", "orders.send", "send", List.of(parameter, parameter));
         var one = ReLangFailure.host("job", "h", 10, "read", "offline");
         var conflict = ReLangFailure.host("job", "h", 10, "read", "invalid");
-        var sibling = ReLangFailure.create("ActionCanceled", "job", "other", 11, Map.of("actionType", "host",
-                "actionName", "read", "canceledAt", new ReLangTimestamp(11),
-                "reason", new ReLangRecord("CancellationReason", Map.of("code", "sibling"))));
         assertEquals(List.of(one, one), contract.bind(List.of(one, one)));
         assertThrows(IllegalArgumentException.class, () -> contract.bind(List.of(one, conflict)));
-        assertThrows(IllegalArgumentException.class, () -> contract.bind(List.of(one, sibling)));
+        assertThrows(IllegalArgumentException.class, () -> ReLangFailure.create("ActionCanceled", "job", "other", 11,
+                Map.of("actionType", "host", "actionName", "read", "canceledAt", new ReLangTimestamp(11),
+                        "reason", new ReLangRecord("CancellationReason", Map.of("code", "sibling")))));
         var payloads = new ManagedPayloads(Source.create("relang", "signal Reply { error: Failure } await receive<Reply>();"));
-        assertThrows(IllegalArgumentException.class, () -> payloads.signal("Reply",
-                new ReLangRecord("Reply", Map.of("error", sibling))));
+        for (var code : List.of("requested", "owner", "parent", "compensation")) {
+            var canceled = AwaitableHandle.canceledFailure("job", "other", 11, "host", "read", code);
+            assertEquals(List.of(one, canceled), contract.bind(List.of(one, canceled)));
+            var signal = new ReLangRecord("Reply", Map.of("error", canceled));
+            payloads.signal("Reply", signal);
+            assertEquals(canceled, StateValueCodec.fromProto(StateValueCodec.toProto(canceled), null));
+            assertEquals(canceled, StateValueCodec.fromJson(StateValueCodec.toJson(canceled), null));
+        }
     }
 
     @Test

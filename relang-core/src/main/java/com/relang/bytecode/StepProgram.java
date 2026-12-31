@@ -524,11 +524,7 @@ public final class StepProgram {
             if (settling || !execution.equals(failure.executionId())) return;
             var join = joins.get(failure.sourceId());
             if (join != null) {
-                if (!failure.getMessage().equals("AndFailed") || join.getWinner().isEmpty()
-                        || !join.getWinner().equals(((ReLangFailure) failure.member("cause")).sourceId())
-                        || !join.getFailureDigest().equals(replyDigest(StateValueCodec.toProto(failure)))) {
-                    throw new IllegalArgumentException("Unconfirmed join failure");
-                }
+                StepJoins.validateFailure(join, failure);
                 return;
             }
             var source = operations.get(failure.sourceId());
@@ -653,8 +649,8 @@ public final class StepProgram {
             }
         }
         var sequences = new HashSet<Long>();
-        var resolutions = new HashSet<Long>();
-        // Each pending operation still needs a distinct resolution order.
+        // The ledger validates shared success orders and distinct failure orders.
+        // Each pending handle still occupies a creation slot.
         var maxOrder = next - handles.values().stream().filter(h -> h.getStatus().equals("PENDING")).count();
         for (var handle : handles.values()) {
             var pending = handle.getStatus().equals("PENDING");
@@ -663,8 +659,7 @@ public final class StepProgram {
                     || handle.getSequence() <= 0 || handle.getSequence() > next || !sequences.add(handle.getSequence())
                     || handle.getObservations() < 0
                     || pending && (handle.getObservations() != 0 || handle.getResolutionOrder() != 0)
-                    || !pending && (handle.getResolutionOrder() <= 0 || handle.getResolutionOrder() > maxOrder
-                            || !resolutions.add(handle.getResolutionOrder()))
+                    || !pending && (handle.getResolutionOrder() <= 0 || handle.getResolutionOrder() > maxOrder)
                     || pending == handle.hasResult() || pending == handle.hasResolvedAt()
                     || handle.getStatus().equals("FAILED") != failed) {
                 throw new IllegalArgumentException("Invalid step handle");
@@ -738,7 +733,9 @@ public final class StepProgram {
             if (handle.hasResult()) {
                 // A receipt admitted before a join formed can sit in the queue.
                 // Parking it must not charge for a product that may never be saved.
-                int reserve = publishing ? depths.getOrDefault(handle.getId(), 0) : 0;
+                // A failed race operand cannot contribute to a later success product.
+                int reserve = publishing && !handle.getResult().hasFailure()
+                        ? depths.getOrDefault(handle.getId(), 0) : 0;
                 checkValueDepth(handle.getResult(), HANDLE_VALUE_DEPTH + reserve);
             }
         }

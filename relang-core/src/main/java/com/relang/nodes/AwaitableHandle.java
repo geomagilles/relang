@@ -39,13 +39,10 @@ public class AwaitableHandle implements TruffleObject, Serializable {
     public String cancellationReason() { return cancellationReason; }
 
     public void requestCancellation(String reason) {
-        if (!reason.equals("requested") && !reason.equals("owner") && !reason.equals("sibling")) {
+        if (!reason.equals("requested") && !reason.equals("owner")) {
             throw new IllegalArgumentException("Invalid cancellation reason");
         }
-        // Automatic group cleanup may have marked a sibling without withdrawing it.
-        if (!cancellationRequested() || isPending() && cancellationReason.equals("sibling") && reason.equals("requested")) {
-            cancellationReason = reason;
-        }
+        if (!cancellationRequested()) cancellationReason = reason;
     }
 
     private String actionType() {
@@ -105,7 +102,6 @@ public class AwaitableHandle implements TruffleObject, Serializable {
             case "resolvedAt" -> isPending() ? ReLangNone.SINGLETON : new ReLangTimestamp(resolvedAt);
             case "value" -> isResolved() ? result : ReLangNone.SINGLETON;
             case "failure" -> isFailed() ? result : ReLangNone.SINGLETON;
-            case "awaitables" -> ReLangProduct.fold(operation.children().stream().map(owner::get).toList());
             default -> throw new IllegalArgumentException("Unknown awaitable member " + name);
         };
     }
@@ -158,7 +154,7 @@ public class AwaitableHandle implements TruffleObject, Serializable {
                 TransitionEngine.checkAction(failure, owner.executionId(), id, actionType(), actionName());
                 if (!failure.getMessage().equals("ActionCanceled")) throw new IllegalArgumentException("Invalid local failure");
                 var code = ((ReLangRecord) failure.member("reason")).getField("code");
-                if (!"requested".equals(code) && !(operation.kind() == Operation.Kind.RECEIVE && "sibling".equals(code))
+                if (!"requested".equals(code)
                         || !checkpointProjection && !cancellationReason.equals(code)) {
                     throw new IllegalArgumentException("Invalid local cancellation");
                 }

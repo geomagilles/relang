@@ -40,6 +40,7 @@ The [RFC 013 declaration amendment](013-transfer-contract.md#declaration-metadat
 - [RFC 016 — Explicit cancellation across recovery](016-explicit-cancellation.md) (accepted 2026-12-31 after [033 recovery verification](../versions/033-explicit-cancel/verification.md))
 
 - [RFC 017 — Preserve direct joins in step execution](017-step-composites.md) (accepted for 034)
+- [RFC 018 — Keep direct race decisions through recovery](018-direct-races.md) (accepted for 035)
 
 Draft new RFCs and proposed amendments to contracts 08 and 10 here as numbered decisions.
 Link the affected contract and revision, the implementation increment and the

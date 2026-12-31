@@ -387,6 +387,11 @@ final class TypeDiagnostics {
         );
     }
 
+    static Spec removedAwaitables() {
+        return new Spec(DiagnosticCodes.TYPE_UNKNOWN_FIELD, "Cannot inspect operands with awaitables()",
+                "Keep the original handles. Use `wait` to select the winning handle or joined handles.");
+    }
+
     static Spec invalidCancellation(ReLangType receiver) {
         return new Spec(DiagnosticCodes.TYPE_UNKNOWN_FIELD,
                 "Cannot cancel " + receiver.displayName(),

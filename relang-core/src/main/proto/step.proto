@@ -12,7 +12,7 @@ option java_outer_classname = "StepProtos";
 message StepState {
   string module_id = 1;
   string execution_id = 2;
-  int64 next_operation = 3; // shared ID sequence for dispatches and joins
+  int64 next_operation = 3; // shared ID sequence for dispatches, joins and races
   oneof position {
     ResumableStateProto checkpoint = 4;
     LocalValue result = 5;
@@ -22,7 +22,7 @@ message StepState {
   }
   // All external intents, in creation order, including after the owner closes.
   repeated StepOperation operations = 6;
-  // Counts settled dispatches and joins, including those no longer in the live graph.
+  // Counts distinct resolution orders. Propagated successes share the triggering order.
   int64 resolution_count = 7;
   optional int64 created_at = 10; // required UTC milliseconds, including epoch zero
   // Host blockers can delay a start or supplement a wait.
@@ -37,8 +37,9 @@ message StepJoin {
   int64 created_at = 3;
   repeated string children = 4;
   int64 resolution_order = 5; // zero until decided
-  string winner = 6; // first failed direct child, empty otherwise
+  string winner = 6; // first failed child of AND or first successful child of OR
   bytes failure_digest = 7; // canonical failure SHA-256, empty otherwise
+  bool race = 8; // OR when true, AND otherwise
 }
 
 message StartRecord {

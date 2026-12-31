@@ -55,8 +55,8 @@ final class FailureGraph {
             }
             case ReLangRecord record -> {
                 if (external && record.getTypeName().equals("CancellationReason")
-                        && "sibling".equals(record.getFields().get("code"))) {
-                    throw new IllegalArgumentException("Internal cancellation reason");
+                        && !ReLangFailure.validMember(record)) {
+                    throw new IllegalArgumentException("Invalid cancellation reason");
                 }
                 record.getFields().values().forEach(this::accept);
             }

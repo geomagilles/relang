@@ -46,11 +46,11 @@ class StepJoinTest {
                 : List.of(a.getOperationId(), state.getJoins(0).getId()), outer.getChildrenList());
         var early = reply(module, state, b, false).getState();
         assertTrue(early.hasCheckpoint());
-        assertEquals(flat ? 1 : 2, early.getResolutionCount());
+        assertEquals(1, early.getResolutionCount());
         assertEquals(2 + early.getJoinsCount(), early.getCheckpoint().getAwaitablesCount());
         var done = reply(module, early, a, false).getState();
         assertEquals(flat ? "((1 & 2) & 2)" : "(1 & (2 & 2))", StateValueCodec.fromProto(done.getResult(), null).toString());
-        assertEquals(2 + done.getJoinsCount(), done.getResolutionCount());
+        assertEquals(2, done.getResolutionCount());
         StepProgram.load(module).validate(done);
     }
 

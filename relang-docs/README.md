@@ -70,6 +70,7 @@ End with one line per event. Give the clock in UTC milliseconds, then `start`,
 List new commands in order and the expected wait index or terminal outcome.
 For a [join of dispatches](examples/step/join.re), use `wait=join(0,1)` to
 check the pending join and its direct command indices in operand order.
+Use `wait=race(0,1)` for a [race](examples/step/race.re).
 See [state formats](topics/reference-state-format.md).
 
 [ExampleSurfaceTest](src/test/java/com/relang/docs/ExampleSurfaceTest.java)
