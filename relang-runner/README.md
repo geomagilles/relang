@@ -36,7 +36,7 @@ checks the same result with either reply arriving first.
 ## Tracing a live worker
 
 Add [`--trace`](../relang-docs/topics/reference-cli.md#tracing-a-saved-execution)
-to a file launch with `--state-out` to write JSON lines to standard error.
+to a JVM file launch with `--state-out` to write JSON lines to standard error.
 For an embedded JVM worker, use the worker returned by
 `worker.withTrace(System.err::println)`. Attach a sink again after reopening.
 The callback runs synchronously. Keep it short. A runtime exception from

@@ -82,3 +82,16 @@ zero. Both cases omit speculative commands.
 Independent rechecks passed. The isolated `verifyFast` rerun passed in
 11m 44s, 19 tasks executed and 29 up to date. All 698 runner tests
 passed without skips. The other suite counts were unchanged.
+
+## 2026-12-31 UTC — Review of 47307e7
+
+Reproduced missing observations for redelivered timers and queued receipts
+in both formats. On promotion to the queue head a receipt also changed
+phase from duplicate to idle. The worker now reports the original retained
+identity and current blockers without reissuing commands or recording
+the retry time. Added `--tests '*WorkerQuotaTest.redeliveringBlockedTimer*'`
+to the preceding focused filters. All 21 passed. Independent rechecks
+cleared the retry paths and the documentation change limiting verified
+claims to the JVM. Restarted fast verification after the promotion fix.
+The isolated run passed in 11m 44s with 700 runner tests, no skips and
+the same other suite counts. Full and native checks remain pending.

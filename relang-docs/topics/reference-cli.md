@@ -28,6 +28,8 @@ same build, source and host bindings. Using `--state-in` alone does not save exe
 
 ## Tracing a saved execution
 
+The steps below use the JVM launcher. Native tracing is pending verification.
+
 To find out why a run stopped, add `--trace` when you start it and again
 when you resume it. Follow the [shipping example](howto-suspend-resume.md)
 with a fresh checkpoint. The first process saves a timer and exits with 75.

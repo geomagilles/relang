@@ -326,7 +326,8 @@ public final class DurableWorker {
         var pending = view.pending();
         if (pending != null && pending.input().event().equals(input.event())) {
             if (!view.replayBlocked()) return replay(loaded, pending, builder);
-            trace.transition("idle", loaded, pending, List.of(), view);
+            var phase = input.event() instanceof Resume ? "idle" : "duplicate";
+            trace.transition(phase, loaded, pending, List.of(), view);
             return loaded;
         }
         var ticket = new Ticket("internal/" + input.eventId(), input.timestamp(), input, build, false);
@@ -409,8 +410,12 @@ public final class DurableWorker {
         boolean admit = !control && original == null;
         if (admit) {
             try {
-                var admitted = store.admit(revision, ticket);
-                if (admitted == null) return loaded;
+                var admission = store.admitEvent(revision, ticket);
+                var admitted = admission.ticket();
+                if (admission.duplicate() != null) {
+                    trace.transition("duplicate", loaded, admitted, List.of(), admission.duplicate());
+                    return loaded;
+                }
                 if (admitted.parked()) throw new IllegalStateException("Input requires explicit retry");
                 if (!ticket.equals(admitted)) return replay(loaded, admitted, builder);
             } catch (CheckpointStore.Occupied occupied) {

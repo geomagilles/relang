@@ -74,6 +74,10 @@ public final class CheckpointStore {
             }
         }
 
+        Admission duplicate(Ticket original) {
+            return new Admission(original, new Commit(saved.revision(), manifest, inbox.getPrevious()));
+        }
+
         Ticket pending() {
             if (inbox == null || !inbox.getPrevious().hasPending()) return null;
             return ticket(inbox, inbox.getPrevious().getPending());
@@ -360,18 +364,29 @@ public final class CheckpointStore {
     }
 
     public Ticket admit(Revision expected, Ticket proposed) throws IOException {
+        var result = admitEvent(expected, proposed);
+        return result.duplicate() == null ? result.ticket() : null;
+    }
+
+    /** Keep the original retained ticket and the journal generation that recognized the retry. */
+    record Admission(Ticket ticket, Commit duplicate) {}
+
+    Admission admitEvent(Revision expected, Ticket proposed) throws IOException {
         return locked(current -> current.fence(expected), current -> {
             var inbox = current.inbox() == null ? claim(proposed.input().executionId(), proposed.build()) : current.inbox();
-            if (ManagedInbox.consumed(inbox, proposed)) return null;
+            if (ManagedInbox.consumed(inbox, proposed)) return current.duplicate(proposed);
             if (current.saved() != null && current.saved().state().closed()) throw new IllegalStateException("Execution closed");
             var prior = current.pending();
             if (prior != null) {
-                if (matches(prior, proposed)) return current.saved() != null && current.replayBlocked() ? null : prior;
+                if (matches(prior, proposed)) {
+                    return current.saved() != null && current.replayBlocked()
+                            ? current.duplicate(prior) : new Admission(prior, null);
+                }
                 for (var input : inbox.getPrevious().getRetainedList()) {
                     var retained = ticket(inbox, input);
-                    if (matches(retained, proposed)) return null;
+                    if (matches(retained, proposed)) return current.duplicate(retained);
                     if (ManagedManifest.target(retained.input().event()).equals(ManagedManifest.target(proposed.input().event()))) {
-                        if (retained.input().event().equals(proposed.input().event())) return null;
+                        if (retained.input().event().equals(proposed.input().event())) return current.duplicate(retained);
                         throw new IllegalStateException("Conflict with retained verdict");
                     }
                 }
@@ -379,7 +394,7 @@ public final class CheckpointStore {
             }
             if (proposed.parked()) throw new IllegalArgumentException("Cannot admit a parked input");
             setPending(current, inbox, proposed, "admit");
-            return proposed;
+            return new Admission(proposed, null);
         });
     }
 

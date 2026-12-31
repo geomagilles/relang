@@ -39,9 +39,9 @@ time and supply arguments to the resulting executable.
 ```
 
 Both forms can use [worker snapshots](reference-state-format.md).
-Pass [`--trace` with `--state-out`](reference-cli.md#tracing-a-saved-execution)
-to the resulting executable to follow a managed run. One-event programs
-leave commits and tracing to the host.
+[Managed tracing](reference-cli.md#tracing-a-saved-execution) has been
+verified on the JVM. Verification for the native interpreter and standalone
+executables is pending. One-event programs leave commits and tracing to the host.
 
 ## One-event programs
 

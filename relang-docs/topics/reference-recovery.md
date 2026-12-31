@@ -78,7 +78,8 @@ In the echo example, find the first request in the `commit` record.
 Match its `operationId` to the `dispatch` record. Each echo request allows
 one attempt. The reply that resumes the calculation creates a new request
 with a different operation ID. A `duplicate` delivery adds no commands and
-omits the timestamp. The worker hashes external event IDs with SHA-256.
+omits the timestamp. This includes redelivery of an input still held
+by a resource limit. Check `blockers` before assuming it was consumed. The worker hashes external event IDs with SHA-256.
 It also hashes execution IDs unless they use the worker’s lowercase
 UUID format. Retain the
 originals for redelivery. Use opaque IDs because hashes can still
