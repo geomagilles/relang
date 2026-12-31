@@ -401,16 +401,24 @@ public class AwaitableTable implements Serializable {
             if (children.isEmpty() && handle.isPending()) pending.add(handle);
             for (var id : children.reversed()) stack.push(get(id));
         }
-        // Fence the whole set before the first withdrawal propagates to sibling branches.
-        for (var handle : pending) handle.requestCancellation("requested");
-        for (var handle : pending) {
-            var op = handle.operation();
-            boolean effective = switch (op.kind()) {
-                case TIMER, RECEIVE -> true;
-                case REQUEST -> op.argument() == null ? withdrawable.contains(handle.getId()) : !op.uncertain();
-                default -> false;
-            };
-            if (effective) handle.fail(handle.canceledFailure(now()));
+        if (pending.isEmpty()) return;
+        var canceledAt = now();
+        var priorClock = clock;
+        try {
+            clock = () -> canceledAt;
+            // Fence the whole set before the first withdrawal propagates to sibling branches.
+            for (var handle : pending) handle.requestCancellation("requested");
+            for (var handle : pending) {
+                var op = handle.operation();
+                boolean effective = switch (op.kind()) {
+                    case TIMER, RECEIVE -> true;
+                    case REQUEST -> op.argument() == null ? withdrawable.contains(handle.getId()) : !op.uncertain();
+                    default -> false;
+                };
+                if (effective) handle.fail(handle.canceledFailure(canceledAt));
+            }
+        } finally {
+            clock = priorClock;
         }
     }
 

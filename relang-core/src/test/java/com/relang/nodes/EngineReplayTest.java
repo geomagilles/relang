@@ -325,6 +325,37 @@ class EngineReplayTest {
     }
 
     @Test
+    void cancellationUsesOneObservationAcrossBothSnapshotCodecs() {
+        var script = Source.create("relang", "let h = timer(1h); await timer(1s); await h;");
+        var state = ResumableState.fromProto(applied(ManagedTransition.apply(script, "v1", null, START)).state());
+        var table = state.getAwaitableTable();
+        var timer = table.getAll().values().stream().filter(h -> !h.getId().equals(state.getAwaitedHandleId()))
+                .findFirst().orElseThrow();
+        var clock = new java.util.concurrent.atomic.AtomicLong(101);
+        table.manage(clock::getAndIncrement);
+        table.cancel(timer);
+        for (var restored : List.of(ResumableState.fromProto(state.toProto()), ResumableState.fromJson(state.toJson()))) {
+            var canceled = restored.getAwaitableTable().get(timer.getId());
+            assertEquals(101, canceled.resolvedAt());
+            assertEquals(canceled.canceledFailure(101), canceled.getResult());
+        }
+        assertEquals(102, table.now());
+    }
+
+    @Test
+    void timerCheckpointRequiresMatchingVersionInBothDirections() {
+        var source = Source.create("relang", "await timer(1ms); 42;");
+        for (var writer : List.of("v1", "v2")) {
+            var saved = applied(ManagedTransition.apply(source, writer, null, START)).state();
+            var event = new Envelope("job", "fire", 101, new TimerFired(saved.getAwaitedHandleId(), 101));
+            var other = writer.equals("v1") ? "v2" : "v1";
+            assertInstanceOf(Rejected.class, ManagedTransition.apply(source, other, saved, event));
+            assertEquals(42, applied(ManagedTransition.apply(source, writer, saved, event)).state()
+                    .getTerminalResult().getLongValue());
+        }
+    }
+
+    @Test
     void rejectsMalformedCancellationEvidenceInBothCodecs() throws IOException {
         var script = Source.create("relang", "let h = timer(1h); h.cancel(); await timer(1s);");
         var state = applied(ManagedTransition.apply(script, "v1", null, START)).state();

@@ -59,3 +59,16 @@ UNVERIFIED through 044. Run verifyNative on the reviewed range endpoint
 for interpreter and standalone TimerScenario in both protocols, bytecode,
 C and reference runner CheckReference.timers, shared library and installed
 Python test_timer_after_reopen. Track any failures here and on the dashboard.
+
+## 2026-12-31 UTC — Review of f118245
+
+Reproduced RL3006 on cancellation with an advancing clock. Freeze the clock
+for the whole withdrawal set including propagation. The JSON and protobuf
+round trips now pass. EngineReplayTest, StepTimerTest and the compiler
+identity test passed 36 cases including both mismatch directions described
+in RFC 021. Both affected independent reviewers cleared the change.
+
+Repeated verifyFast in 12m 53s on indexed implementation inputs
+`a86b65a951de1984b8802c31cdaf3a6b1abaaddfa20e075c86c109f3f330f369`
+excluding development records. 2410 core, 800 runner, 344 documentation
+and 275 JVM conformance cases passed. Full verification pending re-review.
