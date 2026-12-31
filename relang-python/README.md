@@ -186,6 +186,9 @@ or confirmation error can leave the attempt uncertain. Keep its provider
 receipt and inspect status before resolving it.
 
 For direct steps the output limit depends on where a value appears.
+A pending step join reserves two levels per enclosing product pair.
+A flat join allows up to 48 scalar operands. Count repeated handles
+at their deepest position when budgeting for a structured reply.
 With protobuf 6.33.5 the SDK can read an integer inside 49 nested lists
 in a terminal result, 48 in a new command argument and 47 in a saved local.
 The state stores a second copy of each new command inside its operation list.

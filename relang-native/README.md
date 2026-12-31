@@ -36,6 +36,8 @@ The interpreter returns the same state and command batch as the JVM step API.
 For a [join](../conformance/events/direct-join/program.re), correlate each
 reply with a dispatch ID. The awaited join has a separate ID and emits
 no command. Preserve the whole StepState including its join ledger.
+A direct step join allows up to 48 flat scalar operands. Each enclosing
+product pair reduces the depth available for a structured reply by two.
 
 ## Shared library
 

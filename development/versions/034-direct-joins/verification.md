@@ -68,3 +68,21 @@ JUnit skips. All 268 JVM fixtures, 13 adapter checks, 56 Python tests,
 grammar validation and the client checks passed. Both local audits and
 24 audit tests passed. PR review and full standard verification remain
 pending at publication. Native execution remains on hold.
+
+## 2026-12-31 UTC — Review corrections on PR 106
+
+Reproduced both reports on dd43121. The 49th operand could exhaust
+checkpoint nesting after dispatch. The step compiler also rejected a
+Boolean disjunction over two fields of a reply. The corrected compiler
+rejects excessive static depth at the join and preserves Boolean reads.
+Admission reserves space for products of pending joins under RFC 017.
+
+The focused StepProgramTest and StepJoinTest Gradle run passed. After
+independent rechecks found a later join could invalidate a queued reply,
+an isolated javac run passed all nine affected JVM cases, including
+wait and await across 48 distinct replies, 49-position refusal, nested
+graphs, a closed owner, Boolean fields and three-command queue recovery.
+The Java reference checks compiled. Run the new CheckReference restart
+case during the held native qualification. A newly formed product must
+still fit whenever the program saves it. All affected reviewers cleared
+the corrections.

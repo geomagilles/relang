@@ -54,6 +54,15 @@ and 3 from the right, so the difference is 4. Deliver each reply using
 the command ID, even when the checkpoint names the join as its wait.
 The runtime updates the join before deciding whether to resume the program.
 
+A flat step join can have up to 48 operands with scalar replies.
+Each product pair uses two levels of the checkpoint's nesting budget.
+A list or record reply needs room of its own. For pending joins, admission
+checks successful replies against the deepest use of each operand.
+A join formed later can still exceed the limit when saving a checkpoint.
+The step then fails before publishing new commands.
+For larger groups, combine smaller joins in a balanced tree. This changes
+the grouping of both the selected handles and the collected values.
+
 ## Withdrawing a command
 
 A [cancellation request](reference-cancellation.md#checking-an-external-action)

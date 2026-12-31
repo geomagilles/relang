@@ -659,7 +659,7 @@ public final class WorkflowRunner implements AutoCloseable {
             }
             try {
                 var request = operation(response, reply.getOperationId());
-                moduleValidator(response.getState().getModuleId()).validateReply(reply,
+                moduleValidator(response.getState().getModuleId()).validateQueuedReply(reply,
                         response.getState(), request.getCommand());
                 checkBinding(request, reply);
             } catch (StepException invalid) {

@@ -304,6 +304,27 @@ public record CheckReference(Path store, String library) {
     }
 
     private void joinRecovery() throws Throwable {
+        var queued = start("later-join", """
+                let a = dispatch("remote", 1)
+                let b = dispatch("echo", 2)
+                await b
+                await (a and b)
+                42
+                """);
+        var nested = new ReLangList(List.of());
+        for (int i = 0; i < 47; i++) nested = new ReLangList(List.of(nested));
+        try (var host = new WorkflowRunner(store)) {
+            host.enqueue("later-join", echo(queued.getCommands(1)), 11);
+            host.enqueue("later-join", Completion.newBuilder().setOperationId(queued.getCommands(0).getOperationId())
+                    .setValue(StateValueCodec.toProto(nested)).build(), 12);
+            var pending = host.processNext("later-join").response().getState();
+            check(pending.getJoinsCount() == 1 && pending.hasCheckpoint(), pending);
+        }
+        try (var host = new WorkflowRunner(store)) {
+            var result = host.processNext("later-join").response().getState().getResult();
+            check(result.getLongValue() == 42, result);
+        }
+
         var first = start("join-recovery", """
                 let a = dispatch("fail", "offline")
                 let b = dispatch("echo", 2)

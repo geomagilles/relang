@@ -35,6 +35,29 @@ final class StepJoins {
         }
     }
 
+    // A settled join already has its product. A closed owner will never form
+    // another product. For pending joins, propagate the deepest use of each
+    // operand backwards through the creation-ordered graph, including aliases.
+    static Map<String, Integer> pendingDepths(StepState state) {
+        if (!state.hasCheckpoint() || state.getJoinsCount() == 0) return Map.of();
+        var depths = new HashMap<String, Integer>();
+        for (int j = state.getJoinsCount() - 1; j >= 0; j--) {
+            var join = state.getJoins(j);
+            if (join.getResolutionOrder() != 0) continue;
+            int inherited = depths.getOrDefault(join.getId(), 0);
+            for (int i = 0; i < join.getChildrenCount(); i++) {
+                // In ((a & b) & c), a and b each use two pairs of wrappers.
+                int pairs = join.getChildrenCount() - Math.max(1, i);
+                int extra = inherited + 2 * pairs;
+                if (extra > 2 * StepProgram.MAX_JOIN_PAIRS) {
+                    throw new StepException(StepException.Kind.TOO_LARGE, "Pending join exceeds protobuf nesting limit");
+                }
+                depths.merge(join.getChildren(i), extra, Math::max);
+            }
+        }
+        return depths;
+    }
+
     private record Child(long ordinal, long order, boolean failed) {}
 
     static Map<String, StepJoin> validate(StepState state, Map<String, StepOperation> operations, Set<Long> orders) {

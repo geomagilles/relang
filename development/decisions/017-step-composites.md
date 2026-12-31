@@ -28,6 +28,15 @@ Verify the earliest failed operand and single cause, source order for
 successful products, child membership and consistency with live handles.
 Do not publish composites as external commands. Each accepted reply
 propagates before checking whether the awaited operation is ready.
+A saved handle result starts at depth five of 100. Two messages per
+product pair leave room for 47 pairs, or 48 flat scalar operands. Reject
+statically excessive depth before dispatch. For dynamic graphs, check
+the deepest pending use of each child before publishing a batch and on
+restore. Check structured successes against that reservation before
+admission. Queued receipts retain their original admission. A parked
+checkpoint checks actual values, reserving additional space for future
+products when publishing new commands. Closed step owners no longer construct products.
+
 A join decision alone never requests sibling cancellation. Owner closure
 and explicit cancellation remain independent. Keep races out of the
 compiled step until 035. Worker snapshot 6 already retains direct edges

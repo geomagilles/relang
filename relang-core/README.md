@@ -402,6 +402,9 @@ A [join](../conformance/events/direct-join/program.re) has its own awaited ID.
 Deliver replies to the dispatched operations. An intermediate reply can
 leave the same join pending. StepState field 14 retains the direct edges
 and recorded decisions under [RFC 017](../development/decisions/017-step-composites.md).
+The step compiler rejects known joins deeper than 47 product pairs
+(48 flat scalar operands). Dynamic joins reserve space before the current
+batch is published. Structured replies must fit the remaining depth.
 After startup, send one completion, resume, tick or fenced no-effect verdict per request. The host manages cancellation and blockers outside the framed step.
 Boolean `and` and `or` on action results remain available.
 

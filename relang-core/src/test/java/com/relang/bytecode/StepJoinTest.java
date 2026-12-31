@@ -4,6 +4,7 @@ import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.IntegerLimits;
 import com.relang.nodes.StateValueCodec;
 import com.relang.proto.ResumableStateProtos.LocalValue;
+import com.relang.proto.ResumableStateProtos.ListValue;
 import com.relang.proto.StepProtos.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -51,6 +52,132 @@ class StepJoinTest {
         assertEquals(flat ? "((1 & 2) & 2)" : "(1 & (2 & 2))", StateValueCodec.fromProto(done.getResult(), null).toString());
         assertEquals(2 + done.getJoinsCount(), done.getResolutionCount());
         StepProgram.load(module).validate(done);
+    }
+
+    private static LocalValue nestedLists(int wrappers) {
+        var value = LocalValue.newBuilder().setListValue(ListValue.getDefaultInstance()).build();
+        for (int i = 0; i < wrappers; i++) {
+            value = LocalValue.newBuilder().setListValue(ListValue.newBuilder().addElements(value)).build();
+        }
+        return value;
+    }
+
+    @Test
+    void reservesTheDeepestSharedProductBeforeAcceptingAnEarlyReply() throws IOException {
+        var module = StepProgram.compile("""
+                let a = dispatch("first", 1)
+                let b = dispatch("other", 2)
+                let inner = a and b
+                let outer = inner and a
+                await outer
+                await dispatch("gate", 3)
+                await outer
+                """);
+        var program = StepProgram.load(module);
+        var started = program.step(START);
+        var a = started.getCommands(0);
+        var state = started.getState();
+        // Five checkpoint wrappers, two product pairs, 45 list pairs and one
+        // empty list wrapper use all 100 levels. The outer alias is shallower.
+        var fits = Completion.newBuilder().setOperationId(a.getOperationId()).setValue(nestedLists(45)).build();
+        var deep = fits.toBuilder().setValue(nestedLists(46)).build();
+        var request = StepRequest.newBuilder().setState(state).setCompletion(deep);
+        assertEquals(StepException.Kind.TOO_LARGE, assertThrows(StepException.class,
+                () -> program.validateReply(deep, state, a)).kind());
+        // Direct delivery can also represent a previously admitted receipt.
+        var parked = program.step(request.build()).getState();
+        program.validate(parked);
+        assertEquals(StepException.Kind.TOO_LARGE, assertThrows(StepException.class,
+                () -> reply(module, parked, started.getCommands(1), false)).kind());
+        assertEquals("INVALID_VALUE", StepWire.response(program.step(StepWire.request(
+                request.clone().setValidateOnly(true).build()))).getInvalidReply());
+
+        program.validateReply(fits, state, a);
+        var early = program.step(request.setCompletion(fits).build()).getState();
+        var forged = early.toBuilder();
+        var oversized = nestedLists(48);
+        forged.getOperationsBuilder(0).setReplyDigest(StepProgram.replyDigest(oversized));
+        var handle = early.getCheckpoint().getAwaitablesOrThrow(a.getOperationId());
+        forged.getCheckpointBuilder().putAwaitables(a.getOperationId(), handle.toBuilder().setResult(oversized).build());
+        assertEquals(StepException.Kind.TOO_LARGE, assertThrows(StepException.class,
+                () -> program.validate(forged.build())).kind());
+
+        var gate = reply(module, early, started.getCommands(1), false);
+        assertEquals("gate", gate.getCommands(0).getAction());
+        var done = reply(module, gate.getState(), gate.getCommands(0), false);
+        assertEquals(fits.getValue(), done.getState().getResult().getProductValue().getComponents(1));
+    }
+
+    @Test
+    void laterJoinCannotInvalidateAnAlreadyQueuedReceipt() throws IOException {
+        var module = StepProgram.compile("""
+                let a = dispatch("other", 1)
+                let b = dispatch("gate", 2)
+                let c = dispatch("last", 3)
+                await b
+                await (a and c)
+                42
+                """);
+        var program = StepProgram.load(module);
+        var started = program.step(START);
+        var a = started.getCommands(0);
+        var queued = Completion.newBuilder().setOperationId(a.getOperationId()).setValue(nestedLists(47)).build();
+        program.validateReply(queued, started.getState(), a);
+        var joined = reply(module, started.getState(), started.getCommands(1), false).getState();
+        assertThrows(StepException.class, () -> program.validateReply(queued, joined, a));
+        program.validateQueuedReply(queued, joined, a);
+        assertThrows(StepException.class, () -> program.validateQueuedReply(queued, joined, started.getCommands(1)));
+        var parked = program.step(StepRequest.newBuilder().setState(joined).setNowMillis(2).setCompletion(queued).build());
+        var saved = StepState.parseFrom(parked.getState().toByteArray());
+        var done = reply(module, saved, started.getCommands(2), false);
+        assertEquals(42, done.getState().getResult().getLongValue());
+        program.validate(done.getState());
+    }
+
+    @Test
+    void rejectsJoiningAnAlreadyResolvedDeepValueBeforePublishingNewWork() throws IOException {
+        var program = StepProgram.load(StepProgram.compile("""
+                let a = dispatch("first", 1)
+                await a
+                await (a and dispatch("other", 2))
+                """));
+        var started = program.step(START);
+        var response = Completion.newBuilder().setOperationId(started.getCommands(0).getOperationId())
+                .setValue(nestedLists(47)).build();
+        program.validateReply(response, started.getState(), started.getCommands(0));
+        assertEquals(StepException.Kind.TOO_LARGE, assertThrows(StepException.class, () -> program.step(
+                StepRequest.newBuilder().setState(started.getState()).setCompletion(response).build())).kind());
+    }
+
+    @Test
+    void refusesAnOverdeepDynamicJoinBeforePublishingItsLeaf() throws IOException {
+        var module = StepProgram.compile("""
+                var group = await dispatch("seed", 1)
+                let leaf = dispatch("other", 2)
+                group = leaf
+                for i in 0..48 { group = group and leaf }
+                await group
+                """);
+        var started = StepProgram.load(module).step(START);
+        assertEquals(1, started.getCommandsCount());
+        assertEquals(StepException.Kind.TOO_LARGE, assertThrows(StepException.class,
+                () -> reply(module, started.getState(), started.getCommands(0), false)).kind());
+    }
+
+    @Test
+    void closedOwnerNeverMaterializesAnOutstandingJoin() throws IOException {
+        var program = StepProgram.load(StepProgram.compile("""
+                let group = dispatch("first", 1) and dispatch("other", 2)
+                42
+                """));
+        var started = program.step(START);
+        var command = started.getCommands(0);
+        var reply = Completion.newBuilder().setOperationId(command.getOperationId()).setValue(nestedLists(47)).build();
+        program.validateReply(reply, started.getState(), command);
+        var late = program.step(StepRequest.newBuilder().setState(started.getState()).setCompletion(reply).build());
+        var closed = program.settleClosed(started.getState(), late);
+        assertEquals(42, closed.getResult().getLongValue());
+        assertEquals(0, closed.getJoins(0).getResolutionOrder());
     }
 
     @Test
