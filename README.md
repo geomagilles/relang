@@ -68,6 +68,8 @@ state=$(mktemp -d)
 "$bin" examples/order.re --state-out "$state/order.json" || test "$?" -eq 75
 ```
 
+To [inspect the wait](relang-docs/topics/reference-cli.md#inspecting-a-checkpoint)
+without firing the timer, run `"$bin" --inspect-state "$state/order.json"`.
 Once the timer is due, start the next process.
 
 ```sh

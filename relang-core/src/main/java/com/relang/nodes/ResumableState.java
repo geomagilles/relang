@@ -192,7 +192,10 @@ public class ResumableState implements Serializable {
     }
 
     private void requireSupportedVersion() {
-        require(header != null && header.getSnapshotVersion() == SNAPSHOT_VERSION, "Unsupported snapshot version");
+        require(header != null, "Unsupported snapshot version");
+        if (header.getSnapshotVersion() != SNAPSHOT_VERSION) {
+            throw SnapshotException.unsupportedVersion(header, "Unsupported snapshot version");
+        }
     }
 
     public void validate() {

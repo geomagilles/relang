@@ -36,7 +36,8 @@ checks the same result with either reply arriving first.
 ## Tracing a live worker
 
 Add [`--trace`](../relang-docs/topics/reference-cli.md#tracing-a-saved-execution)
-to a JVM file launch with `--state-out` to write JSON lines to standard error.
+with `--state-out` to write JSON lines to standard error on the JVM launcher,
+native interpreter or a managed standalone executable.
 For an embedded JVM worker, use the worker returned by
 `worker.withTrace(System.err::println)`. Attach a sink again after reopening.
 The callback runs synchronously. Keep it short. A runtime exception from
@@ -62,7 +63,14 @@ values and command arguments. Its checksum detects corruption, not malicious tam
 Use a single writable copy. Copying a checkpoint to a new path with the CLI preserves its journal
 and command namespace but the locks on the two paths are independent.
 
-Use `worker.load()` to inspect the last committed checkpoint. Opening reconciles interrupted
+For a [read-only summary](../relang-docs/topics/reference-cli.md#inspecting-a-checkpoint),
+run `relang-core --inspect-state run.pb --state-format protobuf` from the JVM
+distribution or use `relang` in place of `relang-core` with the native interpreter.
+Omit the format for JSON. This requires a committed checkpoint,
+its journal and the blob directory. A pending timer stays pending. Use
+`operationId` to match outstanding work or history to a trace.
+
+Use `worker.load()` to open the last committed checkpoint for recovery. Opening reconciles interrupted
 writes without entering guest code. Call `worker.run(loaded)` to replay an admitted event before scheduling
 more work. After interruption before the first checkpoint, repeat the original start with the same build.
 A terminal panic permanently closes the execution. Inspect its ID, code and source span.

@@ -4,6 +4,26 @@ package com.relang.launcher;
 public final class LaunchOptions {
     private LaunchOptions() {}
 
+    public record Inspection(String path, String format) {}
+
+    /** A separate command, with no executable target or writer options. */
+    public static Inspection inspection(String[] args) {
+        String path = null;
+        String format = null;
+        var usage = "Usage: relang --inspect-state <file> [--state-format json|protobuf]";
+        for (int i = 0; i < args.length; i += 2) {
+            if (i + 1 == args.length) throw new IllegalArgumentException(usage);
+            var value = args[i + 1];
+            if (value.isBlank() || value.startsWith("-")) throw new IllegalArgumentException(usage);
+            if (args[i].equals("--inspect-state") && path == null) path = value;
+            else if (args[i].equals("--state-format") && format == null
+                    && (value.equals("json") || value.equals("protobuf"))) format = value;
+            else throw new IllegalArgumentException(usage);
+        }
+        if (path == null) throw new IllegalArgumentException(usage);
+        return new Inspection(path, format == null ? "json" : format);
+    }
+
     /** Returns null for a help request. Compiled programs already have a fixed entry. */
     public static FileRunner.Config parse(String[] args, boolean embedded) {
         String root = null;
