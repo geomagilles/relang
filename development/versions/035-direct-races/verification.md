@@ -51,3 +51,21 @@ passed without JUnit skips. All 270 JVM cases, 13 adapter checks,
 57 Python tests, grammar and client checks passed. Both local audits
 and 24 audit tests passed. PR review and full standard verification
 remain pending at publication.
+
+## 2026-12-31 UTC — Late verdicts after cancellation
+
+On bd061ad the six new WorkerQuotaTest cases reproduced RL3006 after
+cancellation committed a retained reply. Confirming another success
+or failure, or invalidating the later attempt, could assign its order
+to a race won by an earlier child. A restored canceled or panicked
+owner now detaches the groups before processing evidence. The canceled
+race stays pending and both primitives keep their outcomes. Updated
+the guest failure and closure guidance.
+
+`./gradlew --no-daemon --continue` with :relang-core:test,
+:relang-runner:installDist, :relang-runner:test filtered to WorkerQuotaTest,
+ProtocolBlockerTest, ManagedProtocolTest, WorkerJournalReviewTest and
+WorkerLifecycleTest, and :relang-docs:checkGuideExamples passed in
+1m 33s. All 2,375 core tests and 150 selected runner tests passed
+without skips. The six cases cover cancellation in JSON and protobuf.
+Repeated both archived runtime checks. Independent rechecks cleared.

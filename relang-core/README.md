@@ -274,8 +274,7 @@ Commit an Applied batch together. Keep a Rejected reply available for correction
 A verified verdict or sender proof of non-invocation can yield
 EvidenceCommitted after guest failure. For Withdrawn, save the attempt
 removal without storing a verdict. Reject a repeated withdrawal as stale
-because its identity is gone. Report the guest error after saving the change
-and any sibling releases or cancellation requests. An identical confirmation
+because its identity is gone. Report the guest error after saving the change. An identical confirmation
 of the same attempt, receipt and value is a no-op, including after restart.
 A conflicting confirmation cannot replace the original evidence.
 A Blocked result distinguishes a retained
@@ -537,7 +536,8 @@ reload the checkpoint. The confirmed receipt or invalidation remains recorded
 with the prior continuation, including expiry before a send. Acknowledge a
 confirmed receipt without repeating its effect. Check `cancellationRequested()` on pending
 siblings before scheduling external work. A late response can still be recorded.
-A completed owner retains outstanding requests. Dispatching eligible work leaves
+After cancellation or panic, late evidence updates the original request
+without deciding a pending race or join. A completed owner retains outstanding requests. Dispatching eligible work leaves
 the recorded result intact. A failed or canceled owner prevents new sends.
 
 Use `signal` with a stable delivery ID and a

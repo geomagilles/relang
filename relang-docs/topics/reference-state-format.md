@@ -157,7 +157,9 @@ Keep each group's ID, ordinal, creation time and direct child IDs,
 including repetitions. A zero resolution order means the group is
 pending. Once the owner closes, the step host freezes pending groups.
 Later replies still settle individual commands. A managed worker may
-also settle a discarded group. Neither host restarts the closed program.
+also settle a discarded group after normal completion. After cancellation
+or panic, late evidence updates the original request and leaves pending
+groups undecided. Neither host restarts the closed program.
 
 `StepState.resolution_count` (field 7) counts distinct resolution orders.
 A successful command and the groups it resolves successfully in the

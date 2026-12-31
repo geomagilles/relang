@@ -91,6 +91,9 @@ public final class ManagedTransition {
         }
         var table = state.getAwaitableTable();
         table.beginManaged(input.executionId(), input.timestamp(), state.header().getStateVersion());
+        // Restore rebuilds parent links. Late evidence after cancellation or panic
+        // belongs only to the primitive, even when a prior receipt is already saved.
+        if (state.closed() && state.terminalResult() == null) table.detachComposites();
         Trigger trigger = switch (event) {
             case Tick ignored -> throw new IllegalArgumentException("Expected a managed event");
             case NoEffect ignored -> throw new IllegalArgumentException("Expected a managed event");
@@ -158,7 +161,6 @@ public final class ManagedTransition {
                 var h = handle(table, reply.operationId());
                 if (!h.isPending() && ManagedProtocol.project(before, input, before) instanceof Applied<?>) yield null;
                 h.operation().reconcile(reply.attemptId(), CONFIRMED, reply.receipt());
-                if (deferGuest && state.closed()) table.detachComposites();
                 var value = payloads.external(decode(reply.value()));
                 FailureGraph.ingress(state, value, true);
                 TransitionEngine.resolve(h, value);

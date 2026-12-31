@@ -26,6 +26,8 @@ Failures keep distinct orders. Count distinct orders in resolution_count.
 Remove automatic loser withdrawal. A decision alone never requests
 cancellation. Reject incompatible legacy cancellation state. Keep
 explicit requests and owner closure distinct through acknowledgement.
+After cancellation or panic, recording late evidence updates primitive
+outcomes without settling detached groups, including after reload.
 
 ## Compatibility and rollback
 
