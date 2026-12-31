@@ -217,12 +217,25 @@ class DocumentationTest {
                 var checkpoint = state.getCheckpoint();
                 assertTrue(checkpoint.hasAwaitedHandleId(), "Suspension needs a wait");
                 var awaited = checkpoint.getAwaitedHandleId();
-                var command = commands.stream().filter(c -> c.getOperationId().equals(awaited)).findFirst().orElseThrow();
-                trace.add("wait=" + commands.indexOf(command));
+                var join = state.getJoinsList().stream().filter(j -> j.getId().equals(awaited)).findFirst();
+                if (join.isPresent()) {
+                    assertEquals(0, join.get().getResolutionOrder());
+                    trace.add("wait=join(" + String.join(",", join.get().getChildrenList().stream()
+                            .map(id -> commandIndex(commands, id)).toList()) + ")");
+                } else {
+                    trace.add("wait=" + commandIndex(commands, awaited));
+                }
             }
             assertEquals(event[2], String.join(" ", trace), line);
         }
         assertTrue(state.hasResult() || state.hasCanceled(), "Incomplete trace");
+    }
+
+    private static String commandIndex(List<Dispatch> commands, String id) {
+        for (int i = 0; i < commands.size(); i++) {
+            if (commands.get(i).getOperationId().equals(id)) return Integer.toString(i);
+        }
+        throw new AssertionError("Unknown command " + id);
     }
 
     private static DurableWorker worker(Path path, Source source, AtomicLong clock) {

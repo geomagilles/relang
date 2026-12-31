@@ -10,6 +10,8 @@ import com.relang.parser.ReLangTypeChecker.UserTypeInfo;
 import com.relang.parser.TypeError;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 
@@ -27,17 +29,33 @@ final class StepValidator {
         for (var function : plan.functions()) {
             // Loop bodies are nested inside Repeat operations.
             var ops = BytecodePlan.operations(function.body()).toList();
-            ops.forEach(validator::operation);
+            var payloads = new HashSet<Integer>();
+            // Only propagate through single assignments. A later CHECK_BINDING
+            // can replace a dynamically typed local with a handle.
+            int[] writes = new int[function.slots().size()];
+            for (var op : ops) {
+                if (op instanceof BytecodePlan.Await await) payloads.add(await.target().index());
+                if (op instanceof BytecodePlan.Value value) writes[value.target().index()]++;
+            }
+            for (var op : ops) {
+                if (op instanceof BytecodePlan.Copy copy && payloads.contains(copy.value().index())
+                        && writes[copy.target().index()] == 1) payloads.add(copy.target().index());
+                validator.operation(op, payloads);
+                // An admitted dynamic OR can only produce a Boolean in the step host.
+                if (op instanceof BytecodePlan.Binary binary && binary.operator().kind() == BytecodePlan.BinaryKind.OR) {
+                    payloads.add(binary.target().index());
+                }
+            }
             if (function.name().equals(BytecodePlan.ENTRY)) scriptResult = validator.result(ops);
         }
         return java.util.Objects.requireNonNull(scriptResult);
     }
 
-    // The protocol has no timer, signal or composite-resolution events.
-    private void operation(BytecodePlan.Op op) {
+    // The protocol has no timer, signal or race events.
+    private void operation(BytecodePlan.Op op, Set<Integer> payloads) {
         var managed = switch (op) {
             case BytecodePlan.Receive ignored -> true;
-            case BytecodePlan.Coordinate ignored -> true;
+            case BytecodePlan.Coordinate coordination -> !coordination.all();
             case BytecodePlan.Invoke call -> switch (call.function().name()) {
                 case "timer", "request" -> true;
                 case "dispatch" -> {
@@ -49,11 +67,12 @@ final class StepValidator {
                 }
                 default -> false;
             };
-            // Operands of unknown type may be Booleans. AwaitableTable.combine rejects handles at runtime.
-            case BytecodePlan.Binary binary -> switch (binary.operator().kind()) {
-                case AND, OR -> binary.target().type() instanceof ReLangType.AwaitableType;
-                default -> false;
-            };
+            // Boolean short circuiting lowers to branches. A dynamic OR can
+            // hide a race unless one operand is known to be a payload.
+            case BytecodePlan.Binary binary -> binary.operator().kind() == BytecodePlan.BinaryKind.OR
+                    && !(binary.left().type() instanceof ReLangType.BoolType)
+                    && !(binary.right().type() instanceof ReLangType.BoolType)
+                    && !payloads.contains(binary.left().index()) && !payloads.contains(binary.right().index());
             default -> false;
         };
         if (managed) throw new IllegalArgumentException("This operation requires a durable worker");

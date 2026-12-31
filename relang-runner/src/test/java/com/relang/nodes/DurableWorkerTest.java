@@ -434,20 +434,22 @@ class DurableWorkerTest {
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void explicitWithdrawalReplacesOnlyAPendingSiblingRequest(String format) throws Exception {
         var code = """
-                let x = request("x", 1, 2, 1h)
+                let x = timer(1ms)
+                await x
                 let y = request("y", 1, 2, 1h)
-                let g = x and y
-                x.cancel()
+                let g = x or y
                 y.cancel()
                 match y.failure() { f: ActionCanceled -> f.reason.code, _ -> "none" }
                 """;
         worker(code, format).run(null);
+        time.incrementAndGet();
+        worker(code, format).fireTimers();
         var saved = worker(code, format).load().state();
         assertEquals("requested", saved.terminalResult());
         for (var h : saved.getAwaitableTable().getAll().values()) {
             if (h.operation().kind() == Operation.Kind.REQUEST) {
                 assertEquals("requested", h.cancellationReason());
-                assertEquals(h.canceledFailure(1000), h.getResult());
+                assertEquals(h.canceledFailure(1001), h.getResult());
             }
         }
     }
@@ -455,21 +457,19 @@ class DurableWorkerTest {
     @ParameterizedTest @CsvSource({"json,true", "protobuf,true", "json,false", "protobuf,false"})
     void explicitWithdrawalPreservesPriorSiblingEvidence(String format, boolean published) throws Exception {
         var code = """
-                let x = request("x", 1, 2, 1h)
-                let y = request("y", 1, 2, 1h)
-                let g = x and y
+                let x = timer(1ms)
                 %s
-                x.cancel()
+                let y = request("y", 1, 2, 1h)
+                let g = x or y
+                await x
                 await timer(1ms)
                 y.cancel()
                 await y
-                """.formatted(published ? "await timer(1ms)" : "");
+                """.formatted(published ? "" : "await x");
         var store = new CheckpointStore(dir.resolve("state"), format);
         worker(code, format).run(null);
-        if (published) {
-            time.incrementAndGet();
-            worker(code, format).fireTimers();
-        }
+        time.incrementAndGet();
+        worker(code, format).fireTimers();
         var prior = store.manifest().getAsJsonArray("ledger");
         var before = worker(code, format).load().state();
         var y = List.copyOf(before.getAwaitableTable().getAll().values()).get(1);
@@ -574,19 +574,26 @@ class DurableWorkerTest {
     }
 
     @Test
-    void failedAndCancelsNestedBranchesExceptSharedChildren() {
-        var table = new AwaitableTable();
-        var shared = table.pending();
-        var sibling = table.pending();
-        var other = table.combine(true, shared, table.pending());
-        var nested = table.combine(false, shared, sibling);
-        var failure = table.pending();
-        table.combine(true, failure, nested);
-        failure.fail(ReLangFailure.host(table.executionId(), failure.getId(), 1, "pay", "failed"));
-        assertTrue(nested.cancellationRequested());
-        assertTrue(sibling.cancellationRequested());
-        assertFalse(shared.cancellationRequested());
-        assertTrue(other.isPending());
+    void callerCanWithdrawPrivateLeavesOrCancelTheWholeFailedGraph() {
+        for (boolean whole : List.of(false, true)) {
+            var table = new AwaitableTable();
+            table.beginManaged("job", 1);
+            var shared = table.receive("Go");
+            var sibling = table.receive("Go");
+            var other = table.combine(true, shared, table.receive("More"));
+            var nested = table.combine(true, shared, sibling);
+            var failure = table.request("pay", 1L, 1, new ReLangDuration(10));
+            var join = table.combine(true, failure, nested);
+            failure.fail(ReLangFailure.host(table.executionId(), failure.getId(), 1, "pay", "failed"));
+            assertTrue(nested.isPending());
+            assertFalse(shared.cancellationRequested());
+            assertFalse(sibling.cancellationRequested());
+            table.cancel(whole ? join : sibling);
+            assertEquals("requested", sibling.cancellationReason());
+            assertEquals(whole, shared.isFailed());
+            assertEquals(whole, other.isFailed());
+            assertEquals(failure.getId(), join.operation().winner());
+        }
     }
 
     @Test
@@ -1468,6 +1475,114 @@ class DurableWorkerTest {
         assertNotEquals(signals.getFirst().consumedBy(), signals.getLast().consumedBy());
     }
 
+    @ParameterizedTest @CsvSource({"json,true", "protobuf,true", "json,false", "protobuf,false"})
+    void callerDecidesAfterRestartWhetherToWithdrawAFailedJoinsSibling(String format, boolean withdraw) throws Exception {
+        var code = """
+                let a = request("a", 1, 1, 10s)
+                let b = request("b", 7, 1, 10s)
+                let joined = a and b
+                let original = await joined
+                await timer(1ms)
+                %s
+                let result = await b
+                (original & result)
+                """.formatted(withdraw ? "joined.cancel()" : "");
+        var host = worker(code, format);
+        var root = host.run(null).state();
+        var id = root.getAwaitedHandleId();
+        var children = root.getAwaitableTable().get(id).operation().children();
+        var cause = ReLangFailure.host(root.header().getExecutionId(), children.getFirst(), 1000, "a", "declined");
+        host.dispatch(children.getFirst(), req -> cause);
+        var saved = worker(code, format).load().state();
+        var joined = saved.getAwaitableTable().get(id);
+        var failure = assertInstanceOf(ReLangFailure.class, joined.getResult());
+        assertEquals("AndFailed", failure.getMessage());
+        assertEquals(cause, failure.member("cause"));
+        assertEquals(id, failure.sourceId());
+        var b = saved.getAwaitableTable().get(children.getLast());
+        assertTrue(b.isPending());
+        assertFalse(b.cancellationRequested());
+        time.incrementAndGet();
+        var restarted = worker(code, format);
+        restarted.fireTimers();
+        if (withdraw) {
+            assertThrows(IllegalStateException.class, () -> restarted.dispatch(b.getId(), req -> fail("withdrawn")));
+        } else {
+            restarted.dispatch(b.getId(), DurableWorker.Request::argument);
+        }
+        var done = worker(code, format).load().state();
+        var second = done.getAwaitableTable().get(b.getId());
+        assertEquals(withdraw ? "requested" : "", second.cancellationReason());
+        assertEquals(withdraw ? 0 : 1, second.operation().attempts().size());
+        var result = withdraw ? second.canceledFailure(1001) : 7L;
+        assertEquals(ReLangProduct.combine(failure, result), done.terminalResult());
+        assertEquals(failure, done.getAwaitableTable().get(id).getResult());
+    }
+
+    @ParameterizedTest @CsvSource({"json,true", "protobuf,true", "json,false", "protobuf,false"})
+    void twoJoinsShareAReceiveAcrossFailureAndCallerCancellation(String format, boolean whole) throws Exception {
+        var code = """
+                signal Go { n: Int }
+                let shared = receive<Go>()
+                let extra = receive<Go>()
+                let failed = request("a", 1, 1, 1h) and shared and extra
+                let live = shared and shared
+                await failed
+                await timer(1ms)
+                %s.cancel()
+                await live
+                """.formatted(whole ? "failed" : "extra");
+        var host = worker(code, format);
+        var root = host.run(null).state();
+        var join = root.getAwaitableTable().get(root.getAwaitedHandleId());
+        var children = join.operation().children();
+        var cause = ReLangFailure.host(root.header().getExecutionId(), children.getFirst(), 1000, "a", "declined");
+        host.dispatch(children.getFirst(), req -> cause);
+        var restored = worker(code, format);
+        var waiting = restored.load().state().getAwaitableTable();
+        for (var id : children.subList(1, 3)) {
+            assertTrue(waiting.get(id).isPending());
+            assertFalse(waiting.get(id).cancellationRequested());
+        }
+        time.incrementAndGet();
+        restored.fireTimers();
+        var after = worker(code, format).load().state();
+        var shared = after.getAwaitableTable().get(children.get(1));
+        assertEquals("requested", after.getAwaitableTable().get(children.getLast()).cancellationReason());
+        if (whole) {
+            assertEquals("requested", shared.cancellationReason());
+            var aggregate = assertInstanceOf(ReLangFailure.class, after.terminalResult());
+            assertEquals(shared.getResult(), aggregate.member("cause"));
+        } else {
+            assertTrue(shared.isPending());
+            var go = new ReLangRecord("Go", Map.of("n", 42L));
+            var done = restored.run(restored.signal("go", "Go", go)).state();
+            assertEquals(ReLangProduct.combine(go, go), done.terminalResult());
+            assertEquals(shared.getId(), done.getAwaitableTable().signals().getFirst().consumedBy());
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void winningRaceLeavesSharedOperandOfPendingJoinEligible(String format) throws Exception {
+        var code = """
+                let a = timer(1ms)
+                let b = request("b", 7, 1, 10s)
+                let c = request("c", 5, 1, 10s)
+                let race = a or b
+                await (b and c)
+                """;
+        var host = worker(code, format);
+        host.run(null);
+        time.incrementAndGet();
+        var waiting = host.fireTimers().state();
+        var children = waiting.getAwaitableTable().get(waiting.getAwaitedHandleId()).operation().children();
+        for (var id : children) {
+            assertFalse(waiting.getAwaitableTable().get(id).cancellationRequested());
+            worker(code, format).dispatch(id, DurableWorker.Request::argument);
+        }
+        assertEquals(ReLangProduct.combine(7L, 5L), host.load().state().terminalResult());
+    }
+
     @Test
     void preservesAggregateFailureAndPendingSiblingThroughInlinePropagation() throws Exception {
         var code = """
@@ -1486,7 +1601,7 @@ class DurableWorkerTest {
                 req.operationId(), time.get(), req.name(), "failed"));
         var restored = host.load().state().getAwaitableTable();
         assertTrue(restored.get(ids.getFirst()).isPending());
-        assertTrue(restored.get(ids.getFirst()).cancellationRequested());
+        assertEquals("owner", restored.get(ids.getFirst()).cancellationReason());
         var error = (ReLangFailure) restored.get(join.getId()).getResult();
         assertEquals("AndFailed", error.getMessage());
         assertEquals(restored.get(ids.getLast()).getResult(), error.member("cause"));

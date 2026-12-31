@@ -47,7 +47,12 @@ the operand once and pass through failed acquisition and absence.
 A successful operation with absent data still selects the handle.
 An explicit `*T` supports collection only. Keep the source visible to
 select it. See [selection and collection](../relang-docs/examples/awaitables/selection.re).
-Composite handles still expose only their result in this increment.
+For a join, `wait (a and b)` selects both original handles in operand
+order. `await (a and b)` collects the values. A chain has one direct
+edge per position. A nested group contributes its own handle.
+[Try both shapes](../conformance/durability/direct-join/program.re).
+The first failure decides the join without canceling its siblings.
+Explicitly cancel unwanted work before awaiting anything else.
 
 ## Fallible values
 
@@ -366,7 +371,7 @@ The artifact includes the selected function, qualified declarations and exact
 source texts with relative paths. Rebuilding with a changed dependency invalidates
 the checkpoint before dispatch. Restore with the original artifact.
 
-`ReLang-step/13` stores the compiler's language identity after the format tag.
+`ReLang-step/14` stores the compiler's language identity after the format tag.
 A different runtime identity rejects the module before reading any instructions.
 The [transfer contract](../development/decisions/013-transfer-contract.md)
 also stores the linked declarations and the result type. A transmitted
@@ -392,7 +397,11 @@ See [ordered products](../development/decisions/012-ordered-products.md).
 Keep `StepState` separate from [version 6 worker snapshots](#durable-execution). A step resumes
 against the original module digest. The worker checks the source, compiler build, backend and host
 bindings. The two formats cannot be exchanged. Use the worker for `timer`, `request`, signal
-reception and `and` or `or` on awaitables. The step compiler rejects those operations.
+reception and races. The step compiler accepts joins on dispatch handles.
+A [join](../conformance/events/direct-join/program.re) has its own awaited ID.
+Deliver replies to the dispatched operations. An intermediate reply can
+leave the same join pending. StepState field 14 retains the direct edges
+and recorded decisions under [RFC 017](../development/decisions/017-step-composites.md).
 After startup, send one completion, resume, tick or fenced no-effect verdict per request. The host manages cancellation and blockers outside the framed step.
 Boolean `and` and `or` on action results remain available.
 

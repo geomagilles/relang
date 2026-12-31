@@ -311,6 +311,7 @@ class ReLangLspSessionTest {
             checkHandleSources();
             checkWaitAndAwait();
             checkExplicitCancellation();
+            checkJoin();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -319,6 +320,23 @@ class ReLangLspSessionTest {
             assertTrue(receive().get("result").isJsonNull());
             send("exit", null, Map.of());
             server.get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private void checkJoin() throws Exception {
+        var source = Files.readString(Path.of("../relang-textmate/test/join.re")).strip();
+        change(133, source.substring(0, source.indexOf("and b") + 3));
+        assertTrue(diagnostics(133).getFirst().get("code").getAsString().startsWith("RL1"));
+        change(134, source.replace("wait pair", "wait hidden"));
+        assertError(134, "RL2008", source.indexOf("wait pair"), "wait hidden".length());
+        change(135, source);
+        assertTrue(diagnostics(135).isEmpty());
+        for (var entry : Map.of("selected", "*Timestamp & *Timestamp", "values", "Timestamp & Timestamp").entrySet()) {
+            int start = source.indexOf(entry.getKey());
+            var result = hover(start).getAsJsonObject();
+            assertEquals(range(0, start, entry.getKey().length()), result.get("range"));
+            assertEquals("let " + entry.getKey() + ": " + entry.getValue(),
+                    result.getAsJsonObject("contents").get("value").getAsString());
         }
     }
 

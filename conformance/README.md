@@ -59,6 +59,10 @@ suspending backup and keeps `default` available as an identifier. Reject
 checks that `await a or b` observes the combined handles. The [module case](modules/lazy-catch)
 recovers from a timeout in an imported function.
 
+[Direct joins](durability/direct-join) compare chains, nested and named
+groups, hidden source operands and duplicate positions across restarts.
+The [two-command trace](events/direct-join) checks both reply orders.
+
 [Explicit cancellation](durability/explicit-cancel) checks repeated withdrawals
 through aliases and a graph across suspension. Reject [lists of ordinary values](diagnostics/invalid-cancel).
 

@@ -442,6 +442,22 @@ class ModuleTest(unittest.TestCase):
         with self.assertRaises(core.LibraryError):
             core._response(core._frame(message), profile, "job")
 
+    def test_join_resolution_clock_requires_terminal_panic_and_settlements(self):
+        profile = core.IntegerProfile()
+        panic = PanicRecord(panic_id="p1.am9i", module="main.re", code="INTEGER_ZERO_DIVISOR",
+                            start_utf16=0, end_utf16=1)
+        message = step.StepResponse(terminal_panic=panic, join_resolution_time=0)
+        with self.assertRaises(core.LibraryError):
+            core._response(core._frame(message), profile, "job")
+        message.settled_actions.add(operation_id="op", value=LocalValue(long_value=42))
+        result = core._response(core._frame(message), profile, "job")
+        self.assertEqual(result.join_resolution_time, 0)
+        message.ClearField("terminal_panic")
+        message.state.CopyFrom(step.StepState(module_id="build", execution_id="job", created_at=0,
+                                             integer_profile=profile._proto(), panic=panic))
+        with self.assertRaises(core.LibraryError):
+            core._response(core._frame(message), profile, "job")
+
     def test_panic_with_and_without_snapshot_retains_settlements(self):
         panic = PanicRecord(panic_id="p1.am9i", module="main.re", code="INTEGER_ZERO_DIVISOR",
                             start_utf16=0, end_utf16=1)
@@ -554,6 +570,22 @@ class NativeModuleTest(unittest.TestCase):
     def setUp(self):
         self.directory = Path(os.environ["RELANG_FIXTURES"])
         self.artifact = (self.directory / "queued.rbc").read_bytes()
+
+    def test_join_wakes_only_after_both_dispatches(self):
+        module_bytes = (self.directory / "direct-join.rbc").read_bytes()
+        for index in (0, 1):
+            with core.Module(module_bytes) as module:
+                start = module.start(f"join-{index}")
+                first, second = start.commands[index], start.commands[1 - index]
+                self.assertNotIn(start.awaited_handle_id, (first.operation_id, second.operation_id))
+                waiting = module.complete(start.state, first.operation_id, first.argument)
+                self.assertTrue(waiting.awaited_handle_id)
+                self.assertEqual(waiting.awaited_handle_id, start.awaited_handle_id)
+                self.assertFalse(waiting.commands)
+            with core.Module(module_bytes) as module:
+                module.validate(waiting.state)
+                done = module.complete(waiting.state, second.operation_id, second.argument)
+                self.assertEqual(done.result, 42)
 
     def test_direct_record_cast_error(self):
         with core.Module((self.directory / "record-cast.rbc").read_bytes()) as module:

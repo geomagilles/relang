@@ -39,6 +39,21 @@ The trace uses zero-based positions for readability. A real host sends
 the operation ID from each command. Deliver replies against the most
 recent state. Reusing the state from the start would lose the early reply.
 
+## Joining commands
+
+Use [a join](reference-coordination.md#selecting-the-original-handles)
+to wait for multiple dispatches. The host receives one command per
+dispatch. The join has its own ID and stays inside the saved state.
+
+<code-block lang="text" src="../examples/step/join.re"/>
+
+Here `wait=join(0,1)` means the execution waits on a join of commands
+0 and 1, in that order. Reply 1 arrives first. The join remains pending
+until reply 0 arrives. The program then reads 7 from the left handle
+and 3 from the right, so the difference is 4. Deliver each reply using
+the command ID, even when the checkpoint names the join as its wait.
+The runtime updates the join before deciding whether to resume the program.
+
 ## Withdrawing a command
 
 A [cancellation request](reference-cancellation.md#checking-an-external-action)
@@ -103,7 +118,10 @@ values after the reply.
 
 ## Choosing a host
 
-The step interface has no worker timers, provider requests, signals or
-composite waits. For those operations see [worker support](reference-operations.md). To try individual replies locally, use the [reference runner](reference-runner.md).
+The step interface supports joins of dispatches. It rejects an ambiguous
+`or` before dispatch if the operands could hide a handle race. Give
+Boolean operands a `Bool` annotation to make the intent clear.
+For races, timers,
+provider requests and signals, use a [worker](reference-operations.md). To try individual replies locally, use the [reference runner](reference-runner.md).
 To supply events yourself, see [the CLI protocol](reference-cli.md#one-event-per-process),
 [native embedding](reference-native-builds.md) or [Python](reference-python.md).

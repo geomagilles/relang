@@ -482,7 +482,7 @@ final class BytecodeLowering {
             case ExprProductContext p -> binary(result, "&", p.left, p.right);
             case ExprAndContext a when type instanceof ReLangType.AwaitableType -> coordinate(result, "and", a);
             case ExprOrContext o when type instanceof ReLangType.AwaitableType -> coordinate(result, "or", o);
-            case ExprAndContext a when type instanceof ReLangType.UnknownType -> dynamicLogical(result, AND, a.left, a.right);
+            case ExprAndContext a when type instanceof ReLangType.UnknownType -> dynamicAnd(result, a);
             case ExprOrContext o when type instanceof ReLangType.UnknownType -> dynamicLogical(result, OR, o.left, o.right);
             case ExprAndContext a -> logical(result, AND, a.left, a.right);
             case ExprOrContext o -> logical(result, OR, o.left, o.right);
@@ -640,9 +640,12 @@ final class BytecodeLowering {
         body.add(new Await(outcome, handle, site(prefix), location(prefix)));
         operands.removeLast();
         var end = label();
-        body.add(new Copy(result, handle));
-        body.add(new BranchUnless(isFailure(outcome), end, span(prefix)));
+        var success = label();
+        body.add(new BranchUnless(isFailure(outcome), success, span(prefix)));
         body.add(new Copy(result, outcome));
+        body.add(new Jump(end));
+        body.add(success);
+        body.add(new Unary(result, SELECT_SOURCE, handle, location(prefix)));
         body.add(end);
     }
 
@@ -840,6 +843,41 @@ final class BytecodeLowering {
                 ? operatorLocation(binary.op) : location(left.getParent());
         var operation = new BinaryOperator(operator, section);
         body.add(new Binary(result, operation, first, second));
+    }
+
+    // An opaque reply can introduce a Boolean or a local later assigned a handle.
+    // Keep the original operands across suspension and create just one join.
+    private void dynamicAnd(Slot result, ExprAndContext chain) {
+        var inputs = new ArrayList<ExprContext>();
+        ExprContext current = chain;
+        while (current instanceof ExprAndContext pair) {
+            inputs.add(pair.right);
+            current = pair.left;
+        }
+        inputs.add(current);
+        var base = operands.size();
+        var end = label();
+        var first = retain(inputs.getLast());
+        for (int i = inputs.size() - 1; i >= 0; i--) {
+            var input = inputs.get(i);
+            var value = i == inputs.size() - 1 ? first : retain(input);
+            var booleanPath = label();
+            var next = label();
+            var isHandle = temporary(BoolType.INSTANCE);
+            body.add(new Unary(isHandle, IS_HANDLE, first, location(input)));
+            body.add(new BranchUnless(isHandle, booleanPath, span(input)));
+            if (value != first) body.add(new Unary(result, AND_HANDLE, value, location(input)));
+            body.add(new Jump(next));
+            body.add(booleanPath);
+            body.add(new Unary(result, AND, value, location(input)));
+            if (i == 0) body.add(new Jump(end));
+            else body.add(new BranchUnless(result, end, span(input)));
+            body.add(next);
+        }
+        var children = operands.subList(base, operands.size());
+        body.add(new Coordinate(result, true, List.copyOf(children), location(chain)));
+        children.clear();
+        body.add(end);
     }
 
     private void dynamicLogical(Slot result, Operator op, ExprContext left, ExprContext right) {

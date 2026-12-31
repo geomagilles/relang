@@ -57,6 +57,10 @@ and the losing timer stays live. Canceling the race reaches that timer
 without changing the winner. To stop only one branch, call `cancel()`
 on that branch directly.
 
+A [failed join](reference-coordination.md#inspecting-a-failed-group)
+leaves its other operands eligible. Call `cancel()` on the individual
+handles you no longer need to avoid withdrawing shared work.
+
 ## Keeping the next signal
 
 Use the JVM DurableWorker for [signals](reference-operations.md#signals).

@@ -40,9 +40,9 @@ public class AwaitableTable implements Serializable {
     private transient long triggeringOrder;
 
     long nextResolutionOrder(boolean failed) {
-        // Successes from one input tie in a race. Failures must retain their
-        // actual order, including cancellations caused by another failure.
-        if (settling != null && !failed) return triggeringOrder;
+        // Managed successes from one input tie in a race. The step ledger
+        // assigns a distinct resolution position to each direct join.
+        if (settling != null && !failed && nextOperation < 0) return triggeringOrder;
         return resolutionSequence = Math.incrementExact(resolutionSequence);
     }
 
@@ -137,7 +137,7 @@ public class AwaitableTable implements Serializable {
     private AwaitableHandle create(Operation operation, long createdAt, String id) {
         var handle = new AwaitableHandle(id, createdAt, AwaitableHandle.Status.PENDING, null);
         register(handle);
-        attach(handle, ++sequence, operation);
+        attach(handle, nextOperation < 0 ? Math.incrementExact(sequence) : nextOperation, operation);
         return handle;
     }
 
@@ -268,7 +268,7 @@ public class AwaitableTable implements Serializable {
     /** Operands are direct edges, including each repeated reference. */
     @TruffleBoundary
     public AwaitableHandle combine(boolean all, List<AwaitableHandle> children) {
-        if (nextOperation >= 0) throw new UnsupportedOperationException("Combining awaitables requires a durable worker");
+        if (!all && nextOperation >= 0) throw new UnsupportedOperationException("Races require a durable worker");
         if (children.size() < 2) throw new IllegalArgumentException("Expected at least two operands");
         var kind = all ? AND : OR;
         var ids = new ArrayList<String>(children.size());
@@ -319,7 +319,7 @@ public class AwaitableTable implements Serializable {
             if (winner != null) {
                 op.winner(winner.getId());
                 composite.resolve(winner.getResult());
-                cancelPendingChildren(composite);
+                cancelRaceLosers(composite);
                 return;
             }
             if (children.stream().allMatch(AwaitableHandle::isFailed)) {
@@ -333,7 +333,6 @@ public class AwaitableTable implements Serializable {
             op.winner(decisive.getId());
             composite.fail(ReLangFailure.create("AndFailed", executionId(), composite.getId(), now(),
                     Map.of("cause", decisive.getResult())));
-            cancelPendingChildren(composite);
         } else if (children.stream().allMatch(AwaitableHandle::isResolved)) {
             composite.resolve(ReLangProduct.fold(children.stream().map(AwaitableHandle::getResult).toList()));
         }
@@ -396,7 +395,7 @@ public class AwaitableTable implements Serializable {
 
     // A reference to a losing branch observes its cancellation. An independent pending
     // composite still owns its children until it settles or is itself canceled.
-    private void cancelPendingChildren(AwaitableHandle composite) {
+    private void cancelRaceLosers(AwaitableHandle composite) {
         var pending = new ArrayDeque<AwaitableHandle>();
         pending.add(composite);
         while (!pending.isEmpty()) {

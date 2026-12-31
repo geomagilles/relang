@@ -40,6 +40,7 @@ import com.relang.proto.StepProtos.Continue;
 import com.relang.proto.StepProtos.Dispatch;
 import com.relang.proto.StepProtos.StartRecord;
 import com.relang.proto.StepProtos.StepOperation;
+import com.relang.proto.StepProtos.StepJoin;
 import com.relang.proto.StepProtos.StepRequest;
 import com.relang.proto.StepProtos.StepResponse;
 import com.relang.proto.StepProtos.StepState;
@@ -282,12 +283,7 @@ public final class StepProgram {
         var handles = closed ? null : restored.state().getAwaitableTable();
         if (!closed) {
             var resolutionTime = request.hasTick() ? request.getTick().getFiredAt() : request.getNowMillis();
-            handles.beginStep(previous.getExecutionId(), resolutionTime, previous.getNextOperation());
-            handles.createdAt(previous.getCreatedAt());
-            handles.restoreStepCounters(previous.getNextOperation(), previous.getResolutionCount());
-            for (var reply : settlements) {
-                TransitionEngine.resolve(handles.get(reply.getOperationId()), StateValueCodec.fromProto(reply.getValue(), null));
-            }
+            propagate(previous, next, handles, settlements, resolutionTime);
             if (request.hasTick()) handles.beginStep(previous.getExecutionId(), request.getNowMillis(), previous.getNextOperation());
             handles.withdrawableDispatches(withdrawable);
         }
@@ -313,7 +309,33 @@ public final class StepProgram {
                     return response(next, restored.actions());
                 });
         // Settlements are committed by the host separately. Charge only the checkpoint projection to S.
-        return settlements.isEmpty() ? result : result.toBuilder().addAllSettledActions(settlements).build();
+        if (settlements.isEmpty()) return result;
+        var response = result.toBuilder().addAllSettledActions(settlements);
+        if (result.hasTerminalPanic() && previous.getJoinsCount() != 0) {
+            response.setJoinResolutionTime(request.hasTick() ? request.getTick().getFiredAt() : request.getNowMillis());
+        }
+        return response.build();
+    }
+
+    private static void propagate(StepState previous, StepState.Builder next, AwaitableTable handles,
+                                  List<Completion> settlements, long resolutionTime) {
+        handles.beginStep(previous.getExecutionId(), resolutionTime, previous.getNextOperation());
+        handles.createdAt(previous.getCreatedAt());
+        handles.restoreStepCounters(previous.getNextOperation(), previous.getResolutionCount());
+        for (var reply : settlements) {
+            TransitionEngine.resolve(handles.get(reply.getOperationId()), StateValueCodec.fromProto(reply.getValue(), null));
+        }
+        // Propagation can decide joins between two timeouts in the same tick.
+        if (!settlements.isEmpty() && previous.getJoinsCount() != 0) {
+            for (int i = 0; i < next.getOperationsCount(); i++) {
+                var op = next.getOperations(i);
+                if (op.getResolutionOrder() > previous.getResolutionCount()) {
+                    var handle = handles.get(op.getCommand().getOperationId());
+                    next.getOperationsBuilder(i).setResolutionOrder(handle.resolutionOrder());
+                }
+            }
+            StepJoins.capture(next, handles);
+        }
     }
 
     private StepResponse evaluate(Prepared restored, StepState.Builder next) {
@@ -484,7 +506,7 @@ public final class StepProgram {
 
     /** Local failure data must agree with the compacted ledger even after the guest drops its handles. */
     private record Origins(String execution, Map<String, StepOperation> operations,
-                           Map<String, ReLangFailure> identities) {
+                           Map<String, StepJoin> joins, Map<String, ReLangFailure> identities) {
         void validateLocals(ResumableState state) {
             for (var frame : state.framesInnermostFirst()) frame.getLocals().values().forEach(this::validate);
         }
@@ -499,6 +521,15 @@ public final class StepProgram {
                 throw new IllegalArgumentException("Conflicting failure identity");
             }
             if (settling || !execution.equals(failure.executionId())) return;
+            var join = joins.get(failure.sourceId());
+            if (join != null) {
+                if (!failure.getMessage().equals("AndFailed") || join.getWinner().isEmpty()
+                        || !join.getWinner().equals(((ReLangFailure) failure.member("cause")).sourceId())
+                        || !join.getFailureDigest().equals(replyDigest(StateValueCodec.toProto(failure)))) {
+                    throw new IllegalArgumentException("Unconfirmed join failure");
+                }
+                return;
+            }
             var source = operations.get(failure.sourceId());
             if (source == null || !source.getFailed()
                     || !source.getReplyDigest().equals(replyDigest(StateValueCodec.toProto(failure)))) {
@@ -519,12 +550,14 @@ public final class StepProgram {
     }
 
     private Origins checkOperations(StepState state) {
+        if (state.getNextOperation() != (long) state.getOperationsCount() + state.getJoinsCount()) {
+            throw new IllegalArgumentException("Incomplete operation history");
+        }
         var live = state.getCheckpoint().getAwaitablesMap();
         var canceling = TransitionEngine.cancelExternal(state.hasCanceled() || state.hasPanic(), state.getResult());
         var operations = new HashMap<String, StepOperation>();
         var orders = new HashSet<Long>();
         long previous = -1;
-        long pending = 0;
         for (var operation : state.getOperationsList()) {
             var command = operation.getCommand();
             var id = command.getOperationId();
@@ -546,7 +579,6 @@ public final class StepProgram {
             }
             var order = operation.getResolutionOrder();
             if (operation.getReplyDigest().isEmpty()) {
-                pending++;
                 if (canceling && !operation.getCancellationRequested()
                         || order != 0 || operation.getFailed() || !operation.getArgumentDigest().isEmpty()
                         || state.hasCheckpoint() && !live.containsKey(id)) {
@@ -558,10 +590,11 @@ public final class StepProgram {
                 throw new IllegalArgumentException("Invalid operation resolution");
             }
         }
-        if (state.getResolutionCount() != operations.size() - pending) {
+        var joins = StepJoins.validate(state, operations, orders);
+        if (state.getResolutionCount() != orders.size()) {
             throw new IllegalArgumentException("Invalid resolution count");
         }
-        var origins = new Origins(state.getExecutionId(), operations, new HashMap<>());
+        var origins = new Origins(state.getExecutionId(), operations, joins, new HashMap<>());
         for (var operation : operations.values()) {
             if (!operation.getReplyDigest().isEmpty()) continue;
             var argument = checkExternalValue(operation.getCommand().getArgument());
@@ -569,6 +602,15 @@ public final class StepProgram {
             origins.validate(argument);
         }
         for (var handle : live.values()) {
+            var join = joins.get(handle.getId());
+            if (join != null) {
+                if (handle.getStatus().equals("FAILED")) {
+                    var failure = (ReLangFailure) checkExternalValue(handle.getResult());
+                    failure.requireOrigin(state.getExecutionId(), join.getId());
+                    origins.validate(failure);
+                }
+                continue;
+            }
             var operation = operations.get(handle.getId());
             var order = handle.getResolutionOrder();
             if (operation == null || handle.getSequence() != operation.getOrdinal() + 1
@@ -728,7 +770,7 @@ public final class StepProgram {
         next.setNextOperation(actions.handles.nextOperation()).addAllOperations(actions.operations);
         // The continuation may no longer retain a canceled alias. Use the evaluation table,
         // including new dispatches, to commit each withdrawal in guest resolution order.
-        next.setResolutionCount(actions.handles.resolutionCount());
+        StepJoins.capture(next, actions.handles);
         for (int i = 0; i < next.getOperationsCount(); i++) {
             var op = next.getOperations(i);
             if (!op.getReplyDigest().isEmpty() || op.getCancellationRequested()) continue;
@@ -948,17 +990,22 @@ public final class StepProgram {
      */
     public StepState closePanic(StepState previous, StepResponse terminal) {
         if ((!previous.hasCheckpoint() && !previous.hasStart()) || !terminal.hasTerminalPanic()
-                || !terminal.toBuilder().clearTerminalPanic().clearSettledActions().build()
+                || terminal.hasJoinResolutionTime() != (previous.getJoinsCount() != 0 && terminal.getSettledActionsCount() != 0)
+                || !terminal.toBuilder().clearTerminalPanic().clearSettledActions().clearJoinResolutionTime().build()
                         .equals(StepResponse.getDefaultInstance())) {
             throw new StepException(INVALID_REQUEST, "Expected an exclusive terminal panic and a live position");
         }
-        var origins = restore(previous, false).origins();
+        var position = restore(previous, false);
         try {
             PanicRecords.validate(terminal.getTerminalPanic(), previous.getExecutionId(), module.sources());
         } catch (IllegalArgumentException invalid) {
             throw new StepException(INVALID_REQUEST, describe(invalid), invalid);
         }
-        var next = applySettlements(previous, terminal, origins);
+        var next = applySettlements(previous, terminal, position.origins());
+        if (terminal.hasJoinResolutionTime()) {
+            propagate(previous, next, position.continuation().state().getAwaitableTable(),
+                    terminal.getSettledActionsList(), terminal.getJoinResolutionTime());
+        }
         requestCancellation(next);
         return next.clearBlockers().setPanic(terminal.getTerminalPanic()).build();
     }

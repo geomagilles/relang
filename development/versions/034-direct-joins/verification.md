@@ -1,3 +1,70 @@
 # 034 — Verification
 
-Not run. Record the date, implementation revision, environment, commands, results, skips and artifacts for the [plan](plan.md).
+## 2026-12-31 UTC — Starting point
+
+Started at ae467d3 after 032 and 033 merged. Compared pin 2f7998c
+and the current §6.4 and failure §4.6. Later blocker changes leave
+direct join identities, source order and decisive cause rules intact.
+The 033 JVM reported RL2008 for `wait (a and b)`. A managed failure
+requested cancellation of the other request or withdrew a receive.
+Migrated callers needing cleanup to explicit cancellation and tested
+both traces across restart. The step validator previously rejected
+every handle join.
+
+Use the existing member and infix syntax. A successful wait projects
+a left-associated product of the original direct handles. A failed
+join stores one decisive cause. Explicit cleanup and terminal owner
+closure are separate. A managed race can still request cancellation of
+unshared leaves. Step rejects races before dispatch, including ambiguous
+dynamic disjunctions. Give opaque Boolean operands an explicit Bool
+annotation when needed. See [RFC 017](../../decisions/017-step-composites.md)
+for module tag 14, join history and terminal panic recovery. Canonical
+updates to contracts 08 and 10 remain separate maintainer work.
+
+## Pending native qualification
+
+UNVERIFIED until the combined run on merged 036. Include conformanceNative,
+the direct-join compiled program and its four restarts, both event
+orders through the step library and worker, CheckReference.joinRecovery,
+C worker recovery and the installed SDK tests. No native probe ran.
+
+## 2026-12-31 UTC — Focused verification and independent review
+
+- On macOS arm64 with GraalVM 25.0.1, the installed JVM conformance
+  harness passed handles/join, handles/returned-join and
+  durability/direct-join. EventScenario returned 42 in both orders.
+  A JVM adapter using StepProgram passed the reference host's
+  joinRecovery, explicitCancellation and queued cases for all seven
+  fixtures. This exercises the journal independently of native loading.
+- Ran `:relang-runner:test` for DurableWorkerTest, ManagedProtocolTest,
+  LauncherProcessTest and GoldenRecoveryTest.replaysEveryQueuedEchoOrder.
+  All 190 tests passed. Checked fresh-process identity, multiple joins
+  sharing a receive, explicit graph and private cancellations, a managed
+  race sharing a join operand, late success and owner closure.
+- All 323 documentation, 63 LSP and 37 IntelliJ cases passed, as did
+  both VS Code hosts including the installed VSIX. Verified two isolated
+  grammar copies. Checked 13 coordination examples and the step join
+  trace returning 4. The [guide](plan.md#language-guide-coverage) links
+  the new examples and restrictions.
+- The initial core suite exposed the obsolete dynamic join rejection
+  test. The next run showed that reassigned opaque operands could still
+  hide a race. Count all assignment writes before trusting a reply alias.
+  Independent review also found two joins for one dynamic chain and a
+  rejection of nested Boolean disjunctions. Reproduced both on the
+  JVM, lowered one chain and propagated admitted Boolean results.
+- Independent review found an oversized panic could lose decisions
+  and a corrupt terminal state could omit a pending join. Require complete
+  history and replay settlements with their resolution clock before
+  closing the ledger. Document the two hosts' treatment of discarded joins.
+  All five review perspectives and affected rechecks cleared the fixes.
+  `./gradlew --no-daemon --continue :relang-core:test :relang-runner:installDist pythonTest`
+  passed 2,355 core tests and 56 Python tests. Rechecked the JVM traces.
+
+## 2026-12-31 UTC — Fast verification
+
+`./gradlew --no-daemon --continue verifyFast` passed in 10m 50s.
+Core 2,355, runner 657, LSP 63 and documentation 323 passed without
+JUnit skips. All 268 JVM fixtures, 13 adapter checks, 56 Python tests,
+grammar validation and the client checks passed. Both local audits and
+24 audit tests passed. PR review and full standard verification remain
+pending at publication. Native execution remains on hold.

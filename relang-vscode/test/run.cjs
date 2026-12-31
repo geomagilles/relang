@@ -402,6 +402,20 @@ exports.run = async () => {
         const text = await executionHover(selection.indexOf(name));
         assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
     }
+    const join = syntaxFixture('join.re');
+    await replace(join.slice(0, join.indexOf('and b') + 3));
+    await expectDiagnostics(/^RL1/);
+    const selectPair = join.indexOf('wait pair');
+    await replace(join.replace('wait pair', 'wait hidden'));
+    await expectDiagnostics(/^RL2008$/, new vscode.Range(0, selectPair, 0, selectPair + 'wait hidden'.length));
+    await checkScopes('join.re', {
+        'keyword.operator.logical': ['and'],
+        'keyword.control': ['wait', 'catch', 'return', 'await', 'catch', 'return'],
+    });
+    for (const [name, type] of [['selected', '*Timestamp & *Timestamp'], ['values', 'Timestamp & Timestamp']]) {
+        const text = await executionHover(join.indexOf(name));
+        assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
+    }
     const cancellation = syntaxFixture('cancel.re');
     const startCancel = cancellation.indexOf('tasks.cancel');
     await replace(cancellation.slice(0, startCancel) + 'tasks.cancel(');

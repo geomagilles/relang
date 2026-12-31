@@ -114,7 +114,7 @@ as a literal. After a dot, as in `ShellOutputMode.None`, `None` is a member.
 | Prefix `!` in `!Int` and postfix `!` in [optional unwrapping](test/unwrap.re) such as `item!.count!` | `keyword.operator.bang.relang` |
 | `=` and [compound assignments](test/compound-assignment.re) `+=`, `-=`, `*=`, `/=`, `%=` | `keyword.operator.assignment.relang` |
 | `is` in [match arms and type tests](test/match.re) | `keyword.operator.type-test.relang` |
-| `and`, `or`, `not` (including `is not`) | `keyword.operator.logical.relang` |
+| [`and`](test/join.re), `or`, `not` (including `is not`) | `keyword.operator.logical.relang` |
 | `..`, `..=` | `keyword.operator.range.relang` |
 | `->` | `keyword.operator.arrow.relang` |
 | `&` | `keyword.operator.product.relang` |

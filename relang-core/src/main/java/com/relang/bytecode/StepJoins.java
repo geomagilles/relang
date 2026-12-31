@@ -1,0 +1,116 @@
+package com.relang.bytecode;
+
+import com.relang.nodes.AwaitableTable;
+import com.relang.nodes.Operation;
+import com.relang.nodes.StateValueCodec;
+import com.relang.proto.ResumableStateProtos.AwaitableHandleProto;
+import com.relang.proto.ResumableStateProtos.OperationProto;
+import com.relang.proto.StepProtos.StepJoin;
+import com.relang.proto.StepProtos.StepOperation;
+import com.relang.proto.StepProtos.StepState;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+
+/** Compact join decisions outlive the last alias. Only dispatches enter the outbox. */
+final class StepJoins {
+    private StepJoins() {}
+
+    static void capture(StepState.Builder state, AwaitableTable table) {
+        state.setResolutionCount(table.resolutionCount());
+        var positions = new HashMap<String, Integer>();
+        for (int i = 0; i < state.getJoinsCount(); i++) positions.put(state.getJoins(i).getId(), i);
+        for (var handle : table.getAll().values()) {
+            var op = handle.operation();
+            if (op.kind() != Operation.Kind.AND) continue;
+            var index = positions.get(handle.getId());
+            if (index != null && state.getJoins(index).getResolutionOrder() != 0) continue;
+            var join = StepJoin.newBuilder().setId(handle.getId()).setOrdinal(handle.sequence() - 1)
+                    .setCreatedAt(handle.getCreatedAt()).addAllChildren(op.children())
+                    .setResolutionOrder(handle.resolutionOrder()).setWinner(op.winner());
+            if (handle.isFailed()) join.setFailureDigest(StepProgram.replyDigest(StateValueCodec.toProto(handle.getResult())));
+            if (index == null) state.addJoins(join);
+            else state.setJoins(index, join);
+        }
+    }
+
+    private record Child(long ordinal, long order, boolean failed) {}
+
+    static Map<String, StepJoin> validate(StepState state, Map<String, StepOperation> operations, Set<Long> orders) {
+        var joins = new HashMap<String, StepJoin>();
+        if (state.getJoinsCount() == 0) return joins;
+        var children = new HashMap<String, Child>();
+        operations.forEach((id, op) -> children.put(id, new Child(op.getOrdinal(), op.getResolutionOrder(), op.getFailed())));
+        var live = state.getCheckpoint().getAwaitablesMap();
+        long previous = -1;
+        for (var join : state.getJoinsList()) {
+            var id = join.getId();
+            var ordinal = join.getOrdinal();
+            var order = join.getResolutionOrder();
+            if (ordinal <= previous || ordinal >= state.getNextOperation() || children.containsKey(id)
+                    || !id.equals(AwaitableTable.stepOperationId(state.getExecutionId(), ordinal))
+                    || !join.getUnknownFields().asMap().isEmpty() || join.getChildrenCount() < 2
+                    || order < 0 || order > state.getResolutionCount() || order != 0 && !orders.add(order)) {
+                throw new IllegalArgumentException("Invalid join identity or order");
+            }
+            previous = ordinal;
+            String winner = "";
+            long firstFailure = Long.MAX_VALUE;
+            long latest = 0;
+            boolean pending = false;
+            for (var edge : join.getChildrenList()) {
+                var child = children.get(edge);
+                if (child == null || child.ordinal() >= ordinal) throw new IllegalArgumentException("Invalid join edge");
+                pending |= child.order() == 0;
+                latest = Math.max(latest, child.order());
+                if (child.failed() && child.order() < firstFailure) {
+                    firstFailure = child.order();
+                    winner = edge;
+                }
+            }
+            // The owner never re-enters a closed graph to settle an outstanding join.
+            if (order == 0) {
+                if (!join.getWinner().isEmpty() || !join.getFailureDigest().isEmpty()
+                        || state.hasCheckpoint() && (!pending || !winner.isEmpty() || !live.containsKey(id))) {
+                    throw new IllegalArgumentException("Invalid pending join");
+                }
+            } else if (!winner.equals(join.getWinner()) || (winner.isEmpty()
+                    ? pending || latest >= order || !join.getFailureDigest().isEmpty()
+                    : firstFailure >= order || join.getFailureDigest().size() != 32)) {
+                throw new IllegalArgumentException("Invalid join decision");
+            }
+            if (live.containsKey(id)) validateLive(join, live);
+            children.put(id, new Child(ordinal, order, !join.getWinner().isEmpty()));
+            joins.put(id, join);
+        }
+        return joins;
+    }
+
+    private static void validateLive(StepJoin join, Map<String, AwaitableHandleProto> live) {
+        var handle = live.get(join.getId());
+        var expected = OperationProto.newBuilder().setKind("AND").addAllChildren(join.getChildrenList())
+                .setWinner(join.getWinner()).build();
+        if (!expected.equals(handle.getOperation()) || handle.getSequence() != join.getOrdinal() + 1
+                || handle.getCreatedAt() != join.getCreatedAt() || handle.getCancellationRequested()
+                || !handle.getCancellationReason().isEmpty() || handle.getResolutionOrder() != join.getResolutionOrder()
+                || handle.getStatus().equals("FAILED") != !join.getWinner().isEmpty()
+                || !live.keySet().containsAll(join.getChildrenList())) {
+            throw new IllegalArgumentException("Join does not match live handle");
+        }
+        if (!handle.getStatus().equals("RESOLVED")) return;
+        // Walk the left fold backwards. Never construct a potentially exponential
+        // product from untrusted graph edges to compare with the stored value.
+        var value = handle.getResult();
+        for (int i = join.getChildrenCount() - 1; i > 0; i--) {
+            var pair = value.getProductValue();
+            if (pair.getComponentsCount() != 2 || !pair.getComponents(1).equals(live.get(join.getChildren(i)).getResult())) {
+                throw new IllegalArgumentException("Invalid join product");
+            }
+            value = pair.getComponents(0);
+        }
+        if (!value.equals(live.get(join.getChildren(0)).getResult())) {
+            throw new IllegalArgumentException("Invalid join product");
+        }
+    }
+}

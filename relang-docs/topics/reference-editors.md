@@ -35,6 +35,11 @@ In the [timer example](reference-awaitables.md#selecting-a-handle-or-reading-its
 hover over `selected` to see the handle and `fired` to see the timestamp.
 Using `wait` on a handle whose source is hidden produces `RL2008`.
 
+In the [join example](reference-coordination.md#selecting-the-original-handles),
+hover over `selected` to see `*Timestamp & *Timestamp` and over `values`
+to see `Timestamp & Timestamp`. The alias `hidden` omits the source,
+so only `pair` supports both prefixes.
+
 In the [list cancellation example](reference-cancellation.md#canceling-several-operations),
 hover over `stopped` to see `Unit`. Replacing `tasks.cancel()` with
 `[1, 2].cancel()` marks the entire call with `RL2010`.

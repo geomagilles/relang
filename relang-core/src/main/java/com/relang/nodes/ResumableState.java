@@ -269,6 +269,19 @@ public class ResumableState implements Serializable {
                 var branch = awaitableTable.get(child);
                 require(branch != null && branch.sequence() < handle.sequence(), "Invalid branch reference");
             }
+            if (op.kind() == Operation.Kind.AND && !handle.isFailed()) {
+                var children = op.children().stream().map(awaitableTable::get).toList();
+                if (handle.isResolved()) {
+                    require(children.stream().allMatch(child -> child.isResolved() && child.getResult() != null
+                            && child.resolutionOrder() <= handle.resolutionOrder())
+                            && handle.getResult().equals(ReLangProduct.fold(children.stream()
+                                    .map(AwaitableHandle::getResult).toList())), "Invalid join result");
+                } else if (!closed()) {
+                    // A closed owner may record late evidence without building unused products.
+                    require(children.stream().noneMatch(AwaitableHandle::isFailed)
+                            && children.stream().anyMatch(AwaitableHandle::isPending), "Missing join decision");
+                }
+            }
             if (op.kind() == Operation.Kind.OR && handle.isResolved()) {
                 require(op.children().contains(op.winner()) && awaitableTable.get(op.winner()).isResolved(), "Missing race winner");
             } else if (op.kind() != Operation.Kind.AND || !handle.isFailed()) {

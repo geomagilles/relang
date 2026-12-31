@@ -242,10 +242,24 @@ public abstract class DurableRoot extends RootNode implements BytecodeRootNode {
     @ConstantOperand(type = BytecodePlan.Operator.class)
     @ConstantOperand(type = SourceSection.class, specifyAtEnd = true)
     public static final class Unary {
+        @TruffleBoundary
+        private static Object selectSource(Object value) {
+            if (!(value instanceof AwaitableHandle handle)
+                    || handle.operation().kind() != com.relang.nodes.Operation.Kind.AND) return value;
+            return ReLangProduct.fold(handle.operation().children().stream().map(handle.owner()::get).toList());
+        }
+
         @Specialization
         static Object run(BytecodePlan.Operator op, Object value, SourceSection location) {
             Object result = switch (op) {
                 case JSON_VALUE -> ReLangJson.insert(value, location);
+                case SELECT_SOURCE -> selectSource(value);
+                case AND_HANDLE -> {
+                    if (!(value instanceof AwaitableHandle)) {
+                        throw ReLangTypeError.at(location, RuntimeDiagnostics.logicalOperandMustBeAwaitable("and", value));
+                    }
+                    yield value;
+                }
                 case IS_HANDLE -> value instanceof AwaitableHandle;
                 case IS_PRODUCT -> value instanceof ReLangProduct;
                 case PRODUCT_LEFT, PRODUCT_RIGHT -> {

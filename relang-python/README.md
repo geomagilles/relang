@@ -81,6 +81,11 @@ For guest `tasks.cancel()`, set `Control.withdrawable_operation_ids` only for
 unsent pending commands whose dispatch you can exclude under that lock.
 Keep an uncertain send pending until you have evidence of its outcome.
 
+For a [join](../conformance/events/direct-join/program.re), the response's
+`awaited_handle_id` identifies the group. Complete each command using
+its own `operation_id`. The first success may leave the group waiting.
+The first failure decides the group without withdrawing pending work.
+
 Commit `response.state`, the ordered `commands` and `settled_actions` together
 before publishing work. Retain the operation IDs and pending work across
 restarts. Reload the matching bytecode, call `module.validate(state)`, then
@@ -94,7 +99,9 @@ Inspect `response.position` before using the returned state.
 - `panic` provides a stable `response.panic.panic_id`, code, module and half-open
   UTF-16 source span. If the terminal snapshot exceeds the limit, `state` is None.
   Commit the terminal record and settlements, fence the prior checkpoint and
-  stop dispatching. For example, `1.5 as Int` returns a terminal
+  stop dispatching. Preserve `join_resolution_time` when supplied with those
+  settlements, including zero, so the join ledger uses the original clock.
+  For example, `1.5 as Int` returns a terminal
   `INVALID_NUMERIC_CAST` panic. With `1.5 as? Int`, execution completes
   successfully and `response.result` is Python `None`.
 - For `INVALID_RECORD_CAST`, read `panic.record_error` on either client.

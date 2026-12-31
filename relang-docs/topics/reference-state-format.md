@@ -100,7 +100,7 @@ field 11, `cancellation_reason` (`cancellationReason` in JSON).
 The step protocol uses `StepOperation` field 9. The string is empty
 when the request flag is clear. A program request records `requested`
 and owner closure records `owner`. The worker also uses `sibling` for
-automatic group cleanup. An explicit call replaces that provisional
+automatic race cleanup. An explicit call replaces that provisional
 mark only while the sibling remains pending. A later success can coexist with a request.
 Use the operation result to determine whether cancellation took effect.
 
@@ -132,7 +132,7 @@ After a successful `catch` with an infallible fallback, a saved opaque
 reply can contain nested failures, but a top-level failure is invalid.
 The compiled slot descriptor `SuccessfulUnknown` preserves this check.
 
-The compiled module tag is `ReLang-step/13`. The compiled module carries
+The compiled module tag is `ReLang-step/14`. The compiled module carries
 the result type and linked declarations for checking data after restart.
 The reference runner uses
 `ReLang-runner/7` and `snapshotFormat` 6. Each product in a step value
@@ -151,6 +151,19 @@ arguments. After resolution it stores digests of the argument and reply.
 The outbox keeps the original command until acknowledgement. Even compact
 history grows with each operation and can exhaust the snapshot budget, which defaults to 16 MiB. A late reply can settle a pending operation after the
 owner finishes. The terminal result remains fixed.
+
+`StepState.joins` (field 14) records [joins](reference-step.md#joining-commands)
+in creation order. Keep the join ID, ordinal, creation time and direct child
+IDs, including repetitions. A zero resolution order means the join is
+pending. Once the owner closes, the step host freezes pending joins.
+Later replies still settle individual commands. A managed worker may
+also settle a discarded join. Neither host restarts the closed program.
+A failed join records the decisive child ID and failure digest.
+Keep these records even when the program no longer holds a separate name
+for each child. A terminal panic can exceed the snapshot budget.
+When replaying settlements against a prior join graph, preserve
+`StepResponse.join_resolution_time` (field 10) with the panic.
+The host can then recover the decisions without running guest code.
 
 The reference runner persists queued replies in arrival order. After a crash
 it processes the oldest uncommitted reply before later inputs. Check delivery

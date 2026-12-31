@@ -59,6 +59,19 @@ IDs and decimal batch index, separated by dots. An attempt ID can change on retr
 fixed. After an uncertain attempt, obtain a receipt or fenced proof of absence before sending again.
 An interrupted acknowledgment can be repeated independently of the action.
 
+## Joining managed work
+
+For `let group = a and b`, `wait group` selects the two original handles and
+`await group` collects their values in source order. The first failure settles
+the join with one `AndFailed` cause. While the workflow handles that failure,
+the worker can still dispatch a pending sibling or match a shared receive.
+Use `b.cancel()` to withdraw a private branch. Calling `group.cancel()` also
+reaches pending leaves shared with other joins, even after the join failed.
+
+A managed `or` still requests cancellation of unshared losing branches.
+For `a or b` alongside a pending `b and c`, the join keeps `b` eligible when
+`a` wins. Compiled step execution currently supports joins only.
+
 ## Cancellation and recovery
 
 A workflow can call `task.cancel()` or `tasks.cancel()`. The worker withdraws

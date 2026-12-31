@@ -2,8 +2,8 @@
 
 Use `and` when you need both results. Use `or` when either success is
 enough. These operations produce a new handle.
-Use `await` to read the group result. A group does not expose a
-[direct source](reference-awaitables.md#selecting-a-handle-or-reading-its-result) for `wait`.
+Use `await` to read the group result. For a join, `wait` selects
+the original handles. A race still requires `await`.
 The expression `await a or b` waits for the
 whole race, just like `await (a or b)`. Group each wait separately to
 combine Boolean results, as in `(await a catch false) or (await b catch false)`. The worker supports both forms.
@@ -16,7 +16,8 @@ operands creates a different group.
 
 On success the result is a [product](reference-products.md) in operand order, even
 if the replies arrive in reverse order. A failure can settle the join
-early with `AndFailed`. Work already sent may still have effects.
+early with `AndFailed`. The worker starts both requests here and returns
+their values after two replies.
 
 <code-block lang="text" src="../examples/coordination/join.re"/>
 
@@ -24,11 +25,48 @@ Destructuring this outcome directly as a pair produces `RL2001` because
 the result type includes `Failure`. Handle the
 [failure](reference-failures.md) before splitting the product.
 
+### Selecting the original handles
+
+For handles with successful results `A` and `B`, the checker infers
+`Awaitable<A & B, *A & *B>` for their join. The two prefixes answer
+different questions. Both wait for the same decision.
+
+| Expression | On success | On failure |
+| --- | --- | --- |
+| `wait (a and b)` | The original handles as `*A & *B` | `AndFailed` |
+| `await (a and b)` | Their values as `A & B` | `AndFailed` |
+
+Keep the inferred type if you want to select the handles. An explicit
+`*(Timestamp & Timestamp)` hides the source and makes `wait` invalid.
+
+<code-block lang="text" src="../examples/coordination/hidden.re"/>
+
+Here `pair` keeps the source. Its alias `hidden` still lets you read
+the result. The worker fires one timer per restart. Once the second
+fires, both reads finish without waiting for another event.
+
+<code-block lang="text" src="../examples/coordination/selected.re"/>
+
+Each selected handle exposes its result type. Use `await` to read it.
+Two positions can refer to the same timer. The worker needs only one
+firing to fill both positions.
+
+<code-block lang="text" src="../examples/coordination/repeated.re"/>
+
+### Chains and nested joins
+
 A continuous `a and b and c` chain creates one group with three direct
 children. Its successful result is left-associated, `((x & y) & z)`.
 Parentheses or a named intermediate create a separate group with its own
 identity. For `a and (b and c)` the result is `(x & (y & z))`. If the
 inner group fails, the outer cause can itself be an `AndFailed`.
+
+For the chain, `wait` selects `((a & b) & c)`. In the nested case it
+selects `a` and the inner join itself. Giving the inner join a result-only
+type keeps its identity intact. The outer join still knows its two
+direct operands.
+
+<code-block lang="text" src="../examples/coordination/direct.re"/>
 
 ### Reading joined values safely
 
@@ -68,25 +106,48 @@ The race settles only after both requests fail.
 
 <code-block lang="text" src="../examples/coordination/all-failed.re"/>
 
-A failed join has one decisive `AndFailed.cause`. Here the stock request
-fails first. Later replies or cancellations cannot replace that cause.
+A failed join has one decisive `AndFailed.cause`. The first direct
+operand to fail supplies it. Later replies or cancellations preserve
+that cause. Here the stock request fails first. The program keeps
+running and receives the price after another restart.
+
+<code-block lang="text" src="../examples/coordination/join-continued.re"/>
+
+If the price is no longer useful, [cancel it explicitly](reference-cancellation.md).
+Here the worker can still withdraw the unsent price request. Only the
+stock reply is needed.
 
 <code-block lang="text" src="../examples/coordination/join-cause.re"/>
 
 ## Grouping and cancellation
 
-Both handle operands are evaluated. `and` binds more tightly than `or`,
+The runtime evaluates both handle operands from left to right, even
+when the first handle has already failed. Boolean operands
+[short-circuit](reference-operators.md). `and` binds more tightly than `or`,
 so `a or b and c` races `a` against the pair from `b and c`. A join
 combines the two successful types into a product. A race allows either
 successful type. The wait can also return a failure.
 
-When a race succeeds or a join fails, the worker requests cancellation
+A join failure leaves other operands eligible. Returning the failure
+from the execution can [close the owner](reference-cancellation.md#when-the-execution-ends)
+and prevent further sends. To keep shared work alive, handle the failure
+and cancel only the unwanted branches. Calling `cancel()` on the entire
+join also reaches shared operations.
+
+When a race succeeds, the worker requests cancellation
 of outstanding siblings. A child still needed by an independent pending
 group can remain active. A canceled receive records `ActionCanceled`.
 A request can already have reached its provider. A losing timer remains
 eligible to fire while its owner is active.
 To stop it, [cancel the timer or the entire race](reference-cancellation.md#reaching-a-losing-branch).
 Canceling the race also reaches pending work shared with other groups.
+
+Here the timer `a` wins the race while the program waits on `pair`.
+The join still needs `b`, so the worker keeps the request eligible.
+The next reply and timer firing complete the join. Explicitly canceling
+`race` after the first firing would also reach `b`.
+
+<code-block lang="text" src="../examples/coordination/shared.re"/>
 
 ## Timeouts
 
