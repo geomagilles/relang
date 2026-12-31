@@ -100,3 +100,41 @@ when normalization cannot be shown to preserve the directory. Both
 independent rechecks and 38 focused checks passed. The indexed fixes
 passed `./gradlew --no-daemon --continue verifyFast` in 11m 54s
 (18 executed, 30 up-to-date), including 275 JVM conformance cases.
+
+## 2026-12-31 UTC — Reviewed implementation
+
+Claude confirmed all six findings fixed on
+`660b8a0c80a636e5a7126912c5d6d69761f829c9`. Codex had no findings.
+The isolated indexed sources passed `./gradlew --no-daemon --continue verifyAll`
+in 4m 40s (33 executed, 62 up-to-date). All 735 runner, 2,384 core,
+19 compiler, 341 docs, 63 LSP and 39 IntelliJ cases passed with no
+skips, including reused IntelliJ test and plugin ZIP outputs. The
+unpacked and installed VSIX host runs exited 0 despite client shutdown
+messages. Writerside passed 181 checks with no warnings or errors.
+All 275 JVM conformance, 13 adapter and 57 Python tests passed.
+Gradle skipped optional Kotlin configuration and searchable options.
+Empty default native and TextMate test tasks have dedicated checks.
+TextMate and VS Code client checks passed.
+
+## Combined native qualification
+
+2026-12-31 UTC on the same reviewed revision
+`660b8a0c80a636e5a7126912c5d6d69761f829c9`, macOS arm64, GraalVM CE
+25.6.5.1+2.1, Native Image 25.0.5.1. After standard verification,
+`./gradlew --no-daemon --continue verifyNative` passed in 36m 41s
+(28 executed, 31 up-to-date). No native test skips.
+
+- [072](../072-execution-trace/verification.md#pending-native-qualification)
+  passed `NativeInterpreterTest.tracesTheSameAdmittedEventsAsTheJvm`
+  for identical admitted start and timer inputs and
+  `CompiledProgramTest.tracesTimerAcrossCompiledProcessRestarts`.
+- 073 passed `NativeInterpreterTest.inspectsDueTimerWithoutFiringIt`
+  for JSON and Protobuf. The suspended revision, execution ID and
+  operation matched the trace. The checkpoint and journal stayed unchanged.
+- Inspected XML for all 24 interpreter, 36 standalone and 23 native
+  bytecode cases. All 275 native conformance cases and 117 Python
+  tests passed with the installed arm64 wheel. Checked the interpreter,
+  compiler, production librelang and wheel outputs. The native compiler,
+  external C clients, managed runner recovery and ABI checks passed.
+  The reference runner matched JVM steps in both event orders across restart.
+  See [native builds](../../../relang-docs/topics/reference-native-builds.md).

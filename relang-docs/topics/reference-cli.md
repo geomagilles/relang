@@ -29,9 +29,10 @@ same build, source and host bindings. Using `--state-in` alone does not save exe
 
 ## Inspecting a checkpoint
 
-Use the JVM launcher to see why an execution is waiting without waking it.
-Native inspection is pending verification. Compiled standalone programs
-do not accept this option.
+Use the JVM launcher or the native interpreter to see why an execution
+is waiting without waking it. For the native interpreter, replace
+`relang-core` with `relang`. Compiled standalone programs do not accept
+this option.
 
 Run the first command for the [shipping example](howto-suspend-resume.md#check-the-saved-timer).
 Use the second for a checkpoint saved as Protobuf.
@@ -79,7 +80,8 @@ check the selected encoding and the integrity of the store files. Inspection err
 
 ## Tracing a saved execution
 
-The steps below use the JVM launcher. Native tracing is pending verification.
+The steps below use the JVM launcher. The native interpreter and managed
+standalone executables also accept `--trace` with `--state-out`.
 
 To find out why a run stopped, add `--trace` when you start it and again
 when you resume it. Follow the [shipping example](howto-suspend-resume.md)
