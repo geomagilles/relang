@@ -88,3 +88,9 @@ options tasks skipped. Empty native and TextMate JVM test tasks have no
 sources. Dedicated editor tasks cover TextMate. Native remains deferred.
 Skill, roadmap and specification audits passed. Only development records
 changed after verification.
+
+## 2026-12-31 UTC — Evidence corrections
+
+Separated the deferred native restart check from the verified JVM plan.
+Verified the withdrawal assertions in DurableWorkerTest and StepTimerTest
+and corrected the compliance index. No build inputs changed since f1510bd.
