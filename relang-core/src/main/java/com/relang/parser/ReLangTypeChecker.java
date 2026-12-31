@@ -2927,7 +2927,9 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
         if (!alternatives.remove(ReLangType.NoneType.INSTANCE)) {
             var fallible = alternatives.stream().anyMatch(ReLangTypeChecker::isFailure)
                     || alternatives.contains(ReLangType.UnknownType.INSTANCE);
-            addNameError(ctx, ctx.stop, TypeDiagnostics.invalidUnwrap(type, fallible));
+            var selecting = ctx.getParent() instanceof ReLangParser.ExprAwaitContext prefix
+                    && prefix.op.getText().equals("wait");
+            addNameError(ctx, ctx.stop, TypeDiagnostics.invalidUnwrap(type, fallible, selecting));
             return ReLangType.UnknownType.INSTANCE;
         }
         if (alternatives.isEmpty()) {
@@ -3317,25 +3319,41 @@ public class ReLangTypeChecker extends ReLangBaseVisitor<ReLangType> {
     @Override
     public ReLangType visitExprAwait(ReLangParser.ExprAwaitContext ctx) {
         var inner = visit(ctx.expr());
-        if (inPredicate) addError(ctx, TypeDiagnostics.awaitInPredicate());
-        if (nonCompleting.contains(ctx.expr())) return ReLangType.UnknownType.INSTANCE;
-        if (inner instanceof ReLangType.UnknownType) return ReLangType.UnknownType.INSTANCE;
+        var prefix = ctx.op.getText();
+        boolean select = prefix.equals("wait");
+        if (inPredicate) addError(ctx, TypeDiagnostics.awaitInPredicate(prefix));
+        if (nonCompleting.contains(ctx.expr()) || invalid.contains(ctx.expr())) return ReLangType.UnknownType.INSTANCE;
+        if (inner instanceof ReLangType.UnknownType) {
+            if (select) addError(ctx, TypeDiagnostics.unknownSelection());
+            return ReLangType.UnknownType.INSTANCE;
+        }
         var results = new LinkedHashSet<ReLangType>();
+        boolean hasHandle = false;
         for (var alternative : choices(inner)) {
-            if (alternative instanceof ReLangType.AwaitableType handle) results.add(handle.inner());
-            else if (!isFailure(alternative)) {
-                addError(ctx, TypeDiagnostics.invalidAwaitOperand(inner));
+            if (alternative instanceof ReLangType.AwaitableType handle) {
+                hasHandle = true;
+                if (select && handle.source() == null) {
+                    addError(ctx, TypeDiagnostics.hiddenSource());
+                    return ReLangType.UnknownType.INSTANCE;
+                }
+                results.add(select ? handle.source() : handle.inner());
+                results.add(ReLangType.FailureType.INSTANCE);
+            } else if (isFailure(alternative) || alternative instanceof ReLangType.NoneType) {
+                results.add(alternative);
+            } else {
+                addError(ctx, TypeDiagnostics.invalidAwaitOperand(prefix, inner));
                 return ReLangType.UnknownType.INSTANCE;
             }
         }
-        if (!results.isEmpty()) {
-            // An untyped request keeps its deferred runtime check, including the failure case.
-            if (results.size() == 1 && results.getFirst() instanceof ReLangType.UnknownType) return results.getFirst();
-            results.add(ReLangType.FailureType.INSTANCE);
-            return ReLangType.union(List.copyOf(results));
+        if (!hasHandle) {
+            addError(ctx, TypeDiagnostics.invalidAwaitOperand(prefix, inner));
+            return ReLangType.UnknownType.INSTANCE;
         }
-        addError(ctx, TypeDiagnostics.invalidAwaitOperand(inner));
-        return ReLangType.UnknownType.INSTANCE;
+        // An opaque reply includes failure. Keep any known alternatives from
+        // other handles or explicit absence for the destination type check.
+        if (results.size() == 2 && results.contains(ReLangType.UnknownType.INSTANCE)
+                && results.contains(ReLangType.FailureType.INSTANCE)) return ReLangType.UnknownType.INSTANCE;
+        return ReLangType.union(List.copyOf(results));
     }
 
     // ---- Visitor overrides: Field access and construction ----

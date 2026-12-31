@@ -271,8 +271,8 @@ class ExecutionSemanticsTest {
     void resumesInAHelperWithoutRecreatingTheEarlierHandle() throws Exception {
         var code = """
                 fn get(n: Int): Int {
-                    let wait = request("load", 1, 1, 5s);
-                    let value = await wait;
+                    let pending = request("load", 1, 1, 5s);
+                    let value = await pending;
                     return value + n;
                 }
                 let first = request("echo", 5, 1, 5s);

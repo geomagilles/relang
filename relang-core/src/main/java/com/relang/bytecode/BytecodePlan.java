@@ -21,6 +21,7 @@ record BytecodePlan(List<Function> functions, Map<String, UserTypeInfo> declarat
     }
 
     static final String ENTRY = "<entry>";
+    static final String SELECTION = "$selection";
 
     record Function(String name, int parameterCount, List<Slot> slots, List<Op> body, SourceSection section) {}
     record Slot(int index, String name, ReLangType type) {

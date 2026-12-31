@@ -75,6 +75,7 @@ cannot select this handler.
 
 ## Propagating a failed wait
 
+Both `wait` and `await` preserve the [original failure](reference-awaitables.md#keeping-the-original-failure).
 `await` obtains the outcome. On a fallible operand, `catch return` returns
 the failure from the enclosing function immediately. A success continues
 with its value. Below, the failed request skips the addition. The script

@@ -22,7 +22,7 @@ An expression can still span lines, and `else` belongs to the preceding `if`.
 
 Names are case-sensitive. Start a name with an ASCII letter or underscore,
 then use letters, digits or underscores. Keep language keywords such as
-`let` and `while` out of names. A word inside a longer name is fine.
+`let`, [`wait` and `await`](reference-awaitables.md#writing-the-prefixes) out of names. A word inside a longer name is fine.
 The built-in type constructor [`Awaitable`](reference-awaitables.md#keeping-the-source-type)
 is also reserved. A line comment begins with `//` and ends at the next line break.
 

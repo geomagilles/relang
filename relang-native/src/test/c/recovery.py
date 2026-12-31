@@ -330,6 +330,7 @@ if __name__ == "__main__":
     assert not (OUT / "unsupported").exists()
     replay_orders(QUEUED, 3, 705)
     replay_orders(QUEUED.with_name("handle-identity"), 2, 42)
+    replay_orders(QUEUED.with_name("wait-await"), 2, 42)
     replay_orders(QUEUED.with_name("transitive-calls"), 2, 42)
     lazy_backup()
     race_and_reconcile()

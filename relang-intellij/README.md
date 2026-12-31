@@ -20,6 +20,9 @@ in `.re` and `.relang` files. Separate cases check nested braces and UTF-16 offs
 The [handle example](../relang-textmate/test/handle-sources.re)
 checks the `Awaitable` type name, identity operators and recovery from
 a missing closing parenthesis. The language server checks source types.
+The [selection example](../relang-textmate/test/wait-await.re) checks
+both control keywords in `await wait alarm` and the local diagnostic for an
+unfinished `wait (alarm`.
 The [compound assignment fixture](../relang-textmate/test/compound-assignment.re)
 checks that each update operator forms one token next to a variable and a number.
 The [record fixture](../relang-textmate/test/records.re) checks

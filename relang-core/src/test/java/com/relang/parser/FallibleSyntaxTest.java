@@ -122,4 +122,34 @@ class FallibleSyntaxTest {
         assertEquals(code.indexOf("catch"), error.column());
         assertTrue(error.help().contains("Rename"));
     }
+
+    @Test
+    void waitAndAwaitNestFromTheRightAboveCatch() {
+        var recovery = assertInstanceOf(ExprCatchContext.class, expression("await wait a ?? b catch return"));
+        var outer = assertInstanceOf(ExprAwaitContext.class, recovery.left);
+        var inner = assertInstanceOf(ExprAwaitContext.class, outer.expr());
+        assertEquals("await", outer.op.getText());
+        assertEquals("wait", inner.op.getText());
+        assertInstanceOf(ExprCoalesceContext.class, inner.expr());
+        expression("wait (a ?? b) catch return");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"task.wait()", "task.await()", "task?.wait()", "task?.await()", "task.wait(2)"})
+    void rejectsMemberSpellingsAtTheKeyword(String source) {
+        var errors = assertThrows(ReLangSyntaxException.class, () -> expression(source)).getErrors();
+        assertEquals(1, errors.size());
+        var error = errors.getFirst();
+        assertEquals("RL1001", error.code());
+        assertEquals(source.contains("await") ? "await" : "wait", error.sourceSnippet());
+        assertEquals(source.indexOf('.') + 1, error.column());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"try wait h", "try await h", "fn f() = try wait h", "let x = try await h", "try load()"})
+    void rejectsObsoleteTryPrefixes(String source) {
+        var error = assertThrows(ReLangSyntaxException.class, () -> expression(source)).getErrors().getFirst();
+        assertEquals("RL1002", error.code());
+        assertEquals(source.indexOf("try ") + 4, error.column());
+    }
 }

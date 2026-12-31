@@ -41,6 +41,14 @@ they represent the same operation. Compare individual handles inside
 records or lists. See [keeping the source type](../relang-docs/topics/reference-awaitables.md#keeping-the-source-type)
 and the [identity example](../relang-docs/examples/awaitables/identity.re).
 
+For a primitive handle `h: Awaitable<T, *T>`, `wait h` yields `!*T`.
+Use `await h` or `await (wait h)` to collect `!T`. Both prefixes evaluate
+the operand once and pass through failed acquisition and absence.
+A successful operation with absent data still selects the handle.
+An explicit `*T` supports collection only. Keep the source visible to
+select it. See [selection and collection](../relang-docs/examples/awaitables/selection.re).
+Composite handles still expose only their result in this increment.
+
 ## Fallible values
 
 `!Int` abbreviates `Int | Failure`. In `read() catch backup()`, evaluate
@@ -56,7 +64,7 @@ function. A [bound handler](../conformance/durability/bound-handler/program.re)
 can inspect the failure after a second wait. In `await h!`
 the postfix operator unwraps an optional handle before waiting.
 Use `(await h catch return)!` to require a present optional reply.
-The name `catch` is reserved. The name `default` remains available.
+The names `wait`, `await` and `catch` are reserved. The name `default` remains available.
 
 ## Optional values
 

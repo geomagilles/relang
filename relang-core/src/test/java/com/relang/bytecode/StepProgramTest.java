@@ -100,6 +100,113 @@ class StepProgramTest {
     }
 
     @Test
+    void restoresTheSelectedHandleEvenWhenItsPayloadIsAbsent() throws IOException {
+        var bytes = StepProgram.compile("""
+                let h = dispatch("read", 1)
+                let selected = wait h catch return
+                let same = selected == h and selected.hasSucceeded()
+                await dispatch("gate", 2)
+                let value: Int? = await selected
+                if same and selected == h { value ?? 42 } else { 0 }
+                """);
+        var first = StepProgram.load(bytes).step(START);
+        assertEquals(1, first.getCommandsCount());
+        var read = first.getCommands(0).getOperationId();
+        var state = StepState.parseFrom(first.getState().toByteArray());
+        assertEquals(read, state.getCheckpoint().getAwaitedHandleId());
+        var none = LocalValue.newBuilder().setNoneValue(true).build();
+        var next = StepProgram.load(bytes).step(reply(state, read, none));
+        assertEquals(1, next.getCommandsCount());
+        assertEquals("gate", next.getCommands(0).getAction());
+        var saved = StepState.parseFrom(next.getState().toByteArray());
+        var checkpoint = saved.getCheckpoint();
+        assertEquals(1, checkpoint.getAwaitablesOrThrow(read).getObservations());
+        assertEquals(read, checkpoint.getFrames(0).getLocalsOrThrow("selected").getAwaitableRef());
+        var done = StepProgram.load(bytes).step(reply(saved, next.getCommands(0).getOperationId(), number(2)));
+        assertEquals(0, done.getCommandsCount());
+        assertEquals(2, done.getState().getOperationsCount());
+        assertEquals(number(42), done.getState().getResult());
+
+        var original = failure(first, 0);
+        var failed = StepProgram.load(bytes).step(reply(state, read, original));
+        assertEquals(0, failed.getCommandsCount());
+        assertEquals(original, failed.getState().getResult());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"await dispatch(\"read\", 1)", "await wait dispatch(\"read\", 1)",
+            "await (wait dispatch(\"read\", 1))"})
+    void nestedPrefixesIssueOnlyOneCommandAndPreserveOutcomes(String source) throws IOException {
+        var bytes = StepProgram.compile(source);
+        var first = StepProgram.load(bytes).step(START);
+        assertEquals(1, first.getCommandsCount());
+        var state = StepState.parseFrom(first.getState().toByteArray());
+        var read = first.getCommands(0).getOperationId();
+        for (var outcome : List.of(number(42), LocalValue.newBuilder().setNoneValue(true).build(), failure(first, 0))) {
+            var done = StepProgram.load(bytes).step(reply(state, read, outcome));
+            assertEquals(0, done.getCommandsCount());
+            assertEquals(1, done.getState().getOperationsCount());
+            assertEquals(outcome, done.getState().getResult());
+        }
+    }
+
+    @Test
+    void rejectsASwappedSelectionBeforeAdmittingAReply() throws IOException {
+        var program = program("""
+                let a = dispatch("first", 1)
+                let b = dispatch("other", 2)
+                let selected = wait a catch return
+                selected == a
+                """);
+        var first = program.step(START);
+        var a = first.getCommands(0).getOperationId();
+        var b = first.getCommands(1).getOperationId();
+        var forged = first.getState().toBuilder();
+        var frame = forged.getCheckpointBuilder().getFramesBuilder(0);
+        assertEquals(a, frame.getLocalsOrThrow(BytecodePlan.SELECTION).getAwaitableRef());
+        frame.putLocals(BytecodePlan.SELECTION, LocalValue.newBuilder().setAwaitableRef(b).build());
+        assertRejected(INVALID_REQUEST, program, reply(forged.build(), a, number(1)));
+        var done = program.step(reply(first.getState(), a, number(1)));
+        assertEquals(StateValueCodec.toProto(true), done.getState().getResult());
+    }
+
+    @Test
+    void checksTheCollectedReplyAfterSelectingADynamicOperation() throws IOException {
+        var program = program("""
+                let selected = wait dispatch("read", 1) catch return
+                let n: Int = await selected
+                n
+                """);
+        var first = program.step(START);
+        var read = first.getCommands(0).getOperationId();
+        assertEquals(number(42), program.step(reply(first.getState(), read, number(42))).getState().getResult());
+        var error = assertRejected(PROGRAM_FAILED, program, reply(first.getState(), read, StateValueCodec.toProto("42")));
+        assertTrue(error.getMessage().contains("requires Int, got String"), error::getMessage);
+        assertTrue(error.getMessage().contains("module.re:2:14"), error::getMessage);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"await acquire()", "await wait acquire()", "let h = wait acquire() catch return; await h"})
+    void failedAcquisitionPreservesTheOriginalFailureAndSkipsTheAction(String observation) throws IOException {
+        var bytes = StepProgram.compile("""
+                fn acquire() {
+                    await dispatch("admit", 1) catch return
+                    dispatch("read", 2)
+                }
+                """ + observation);
+        var start = StepProgram.load(bytes).step(START);
+        assertEquals(1, start.getCommandsCount());
+        var command = start.getCommands(0);
+        assertEquals("admit", command.getAction());
+        var original = failure(start, 0);
+        var state = StepState.parseFrom(start.getState().toByteArray());
+        var done = StepProgram.load(bytes).step(reply(state, command.getOperationId(), original));
+        assertEquals(0, done.getCommandsCount());
+        assertEquals(1, done.getState().getOperationsCount());
+        assertEquals(original, done.getState().getResult());
+    }
+
+    @Test
     void comparesRestoredHandlesWithoutSubmittingOrConsumingWork() throws IOException {
         var bytes = StepProgram.compile("""
                 let a = dispatch("echo", 42)

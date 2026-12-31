@@ -10,6 +10,7 @@ import com.relang.ReLang;
 import com.relang.ReLangContext;
 import com.relang.diagnostics.DiagnosticCodes;
 import com.relang.module.ModuleLaunch;
+import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.AwaitableTable;
 import com.relang.nodes.FrameState;
 import com.relang.nodes.GuestPanic;
@@ -317,6 +318,12 @@ public final class BytecodeProgram {
             }
             if (callee == null && state.getAwaitedHandleId() == null) {
                 throw new IllegalArgumentException("Suspension reason does not match resume point");
+            }
+            // A wait must return the operation that actually woke this frame.
+            var selection = frame.getLocals().get(BytecodePlan.SELECTION);
+            if (selection != null && (!(selection instanceof AwaitableHandle handle)
+                    || !handle.getId().equals(state.getAwaitedHandleId()))) {
+                throw new IllegalArgumentException("Selection does not match awaited handle");
             }
             if (callee != null && state.getFrameCount() - 1 > maxDepth) throw depthExceeded(point.site());
             callee = point.function();

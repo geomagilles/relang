@@ -31,8 +31,12 @@ final class TypeDiagnostics {
                 "Use Awaitable<T, S> for a visible source or *T to hide it.");
     }
 
-    static Spec invalidUnwrap(ReLangType operand, boolean fallible) {
+    static Spec invalidUnwrap(ReLangType operand, boolean fallible, boolean selecting) {
         var help = switch (operand) {
+            case ReLangType.AwaitableType handle when selecting ->
+                    "The `!` binds to the handle before `wait`. " + (handle.source() == null
+                            ? "Keep the source visible before selecting the handle."
+                            : "Use `wait task` to select the handle or `wait task catch return` to propagate failure.");
             case ReLangType.AwaitableType handle ->
                     "The `!` binds to the handle before `await`. " + handleUnwrapHelp(handle.inner());
             case ReLangType.UnknownType ignored ->
@@ -96,9 +100,9 @@ final class TypeDiagnostics {
                 "Use a signed 64-bit value" + (type.equals("Duration") ? " in milliseconds." : "."));
     }
 
-    static Spec awaitInPredicate() {
-        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, "Direct await in a collection predicate",
-                "Move the await to a named function called from the predicate.");
+    static Spec awaitInPredicate(String prefix) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION, "Direct " + prefix + " in a collection predicate",
+                "Move the " + prefix + " to a named function called from the predicate.");
     }
 
     static Spec invalidConstant() {
@@ -353,12 +357,21 @@ final class TypeDiagnostics {
                 "Use `catch` on a value that can be a Failure. Use `??` for absence.");
     }
 
-    static Spec invalidAwaitOperand(ReLangType actual) {
-        return new Spec(
-                DiagnosticCodes.TYPE_INVALID_AWAIT,
-                "Cannot await non-awaitable type " + actual.displayName(),
-                "Use `await` only on values of type Awaitable<T>."
-        );
+    static Spec unknownSelection() {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_AWAIT, "Cannot wait on a value of unknown type",
+                "Apply `wait` to the original operation handle.");
+    }
+
+    static Spec hiddenSource() {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_AWAIT, "Cannot wait on a handle with a hidden source",
+                "Use `await` to collect the result or preserve the source type with `Awaitable<T, S>`.");
+    }
+
+    static Spec invalidAwaitOperand(String prefix, ReLangType actual) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_AWAIT,
+                "Cannot " + prefix + " non-awaitable type " + actual.displayName(),
+                prefix.equals("wait") ? "Use `wait` on a handle with a visible source."
+                        : "Use `await` on a handle or a selection.");
     }
 
     static Spec unknownExecutionField(String fieldName) {

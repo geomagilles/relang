@@ -86,7 +86,7 @@ For `let xs = [10, 20, 30]`, negative bounds are relative to the end.
 ### Expressions in slice bounds
 
 As in a [range loop](reference-loops.md), put parentheses around each
-bound that uses `await`, `catch` or `??`. A slice with an ungrouped
+bound that uses `wait`, `await`, `catch` or `??`. A slice with an ungrouped
 fallback produces `RL1001`.
 
 <code-block lang="text" src="../examples/lists/ungrouped-bound.re"/>
@@ -116,7 +116,7 @@ the bounds, before using `?[`.
 ## Searching a list
 
 Lists support `find`, `any` and `all` with a predicate. Use an explicit item name
-or the implicit `it`. A direct `await` in the predicate is unsupported.
+or the implicit `it`. A predicate cannot use `wait` or `await` directly.
 
 <code-block lang="text" src="../examples/lists/predicates.re"/>
 
@@ -138,7 +138,7 @@ answer is known. The zero in this example is never used as a divisor.
 
 ### Predicates and suspension
 
-You cannot write `await` directly in the predicate. A named function
+You cannot write `wait` or `await` directly in the predicate. A named function
 called by the predicate can suspend. On restart the worker continues
 with the same item. The example visits 1 and 2, then stops at the
 first match without waiting a third time.

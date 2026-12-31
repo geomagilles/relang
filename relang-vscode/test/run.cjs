@@ -387,6 +387,21 @@ exports.run = async () => {
         const text = await executionHover(handles.indexOf(name));
         assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
     }
+    const selection = syntaxFixture('wait-await.re');
+    const startWait = selection.indexOf('wait alarm');
+    await replace(selection.slice(0, startWait) + 'wait (alarm');
+    await expectDiagnostics(/^RL1/);
+    await replace(selection.slice(0, startWait) + 'wait hidden');
+    const hiddenWait = await expectDiagnostics(/^RL2008$/,
+        new vscode.Range(0, startWait, 0, startWait + 'wait hidden'.length));
+    assert.match(hiddenWait.message, /hidden source/);
+    await checkScopes('wait-await.re', {
+        'keyword.control': ['wait', 'catch', 'return', 'await', 'catch', 'return', 'await', 'wait', 'catch', 'return'],
+    });
+    for (const [name, type] of [['selected', '*Timestamp'], ['fired', 'Timestamp']]) {
+        const text = await executionHover(selection.indexOf(name));
+        assert.ok(text.some(value => value.includes('let ' + name + ': ' + type)), JSON.stringify(text));
+    }
     const unwrap = syntaxFixture('unwrap.re');
     await replace(unwrap.slice(0, unwrap.indexOf('.count') + 1));
     await expectDiagnostics(/^RL1/);

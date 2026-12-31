@@ -85,7 +85,10 @@ See [checkpoint recovery](relang-docs/topics/howto-suspend-resume.md) for detail
 A handle represents a future outcome. Two references to the same timer
 share one result, so this program suspends only once. Compare handles
 with `==` to check [operation identity](relang-docs/topics/reference-awaitables.md#comparing-handle-identity)
-before or after a restart.
+before or after a restart. Use `wait alarm` to select the original timer
+when it fires and `await alarm` to collect the timestamp. Both prefixes
+preserve a failure. You can [save the selection](relang-docs/examples/awaitables/saved-selection.re)
+and collect it later.
 
 [Source](examples/reminder.re)
 

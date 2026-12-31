@@ -24,7 +24,7 @@ have the same precedence as their strict counterparts.
 | Conjunction | `and` |
 | Disjunction | `or` |
 | Optional fallback | `??` |
-| Observe a handle | `await` |
+| [Select a source or read its result](reference-awaitables.md#selecting-a-handle-or-reading-its-result) | `wait`, `await` (right to left) |
 | Failure handling | `catch`, `catch { f -> … }`, `catch return` |
 
 Arithmetic at the same level groups from the left. The optional fallback
@@ -54,7 +54,8 @@ or `not (n is Int)`.
 
 ### Waiting and handling failure
 
-Field access, indexing and postfix `!` bind more tightly than `await`.
+Field access, indexing and postfix `!` bind more tightly than `wait` and `await`.
+The two prefixes nest from the right, so `await wait h` means `await (wait h)`.
 In `await r.alarm`, the runtime selects the field first. Here the list
 holds the same timer as the field. The worker resumes once when the
 timer fires. The second wait sees the saved result immediately.

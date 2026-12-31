@@ -43,7 +43,7 @@ before iteration. The loop variable is immutable and scoped to the body.
 
 <code-block lang="text" src="../examples/loops/empty-range.re"/>
 
-Group an endpoint that uses `await`, `catch` or `??` in parentheses.
+Group an endpoint that uses `wait`, `await`, `catch` or `??` in parentheses.
 For example, `1..=limit catch 3` produces `RL1001`. In `1..=(limit catch 3)`,
 the [fallback](reference-operators.md) supplies the inclusive endpoint.
 Here the example provider returns `ActionFailed` for `stock`. After the

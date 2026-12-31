@@ -23,6 +23,8 @@ package com.relang.parser;
     static final String UNGROUPED_CAST = "A postfix operation after a cast requires parentheses.";
     static final String UNGROUPED_PRODUCT = "Enclose product values in parentheses.";
     static final String CATCH_RETURN_VALUE = "'catch return' takes no value.";
+    static final String PREFIX_MEMBER = "Use wait and await as prefixes.";
+    static final String TRY_PREFIX = "The try prefix is no longer supported.";
     static final String MISSING_SEPARATOR = "Expected a newline or ';' between statements.";
     static final String CONSTRUCTOR_BRACE = "Unexpected '{' after a name. Record constructors take parentheses.";
 
@@ -46,6 +48,9 @@ package com.relang.parser;
         if (last == null || getNumberOfSyntaxErrors() != 0 || !sameLine(-1, 1)) return;
         if (afterCatchReturn() && startsReplacement()) {
             notifyErrorListeners(CATCH_RETURN_VALUE);
+        } else if ("try".equals(last.getText()) && (_input.LA(1) == ID
+                || "await".equals(_input.LT(1).getText()) || "wait".equals(_input.LT(1).getText()))) {
+            notifyErrorListeners(_input.LA(1) == ID ? MISSING_SEPARATOR : TRY_PREFIX);
         } else if (afterCatchReturn() || previous != null && previous.stop == last && !";".equals(last.getText())) {
             // An unquoted label cannot start an object entry. A separator would
             // still leave invalid constructor syntax, so report the opening brace.
@@ -80,16 +85,17 @@ package com.relang.parser;
         return true;
     }
 
+    static final String UNGROUPED_WAIT = "Group this wait expression in parentheses.";
     static final String UNGROUPED_AWAIT = "Group this await expression in parentheses.";
 
     // ANTLR accepts prefix alternatives even on the right of a tighter
-    // operator. The language permits await there only in a grouped operand.
+    // operator. The language permits wait and await there only in a grouped operand.
     private void checkAwaitOperand(ExprContext expression) {
         if (expression instanceof ExprAwaitContext && expression.getParent() instanceof ExprContext parent
                 && (parent instanceof ExprBinaryContext || parent instanceof ExprAndContext
                 || parent instanceof ExprOrContext || parent instanceof ExprCoalesceContext
                 || parent instanceof ExprNotContext || parent instanceof ExprNegateContext)) {
-            notifyErrorListeners(expression.start, UNGROUPED_AWAIT, null);
+            notifyErrorListeners(expression.start, "wait".equals(expression.start.getText()) ? UNGROUPED_WAIT : UNGROUPED_AWAIT, null);
         }
     }
 
@@ -114,14 +120,6 @@ package com.relang.parser;
                 return;
             }
             expression = left;
-        }
-    }
-
-    static final String WAIT_MEMBER = "'wait' cannot be used as a member name.";
-
-    private void checkMember(Token name) {
-        if ("wait".equals(name.getText())) {
-            notifyErrorListeners(name, WAIT_MEMBER, null);
         }
     }
 
@@ -256,9 +254,15 @@ assignmentOperator
     : '=' | '+=' | '-=' | '*=' | '/=' | '%='
     ;
 
+// Consume the obsolete call so recovery cannot parse its closing parenthesis
+// as another malformed statement.
+prefixMember
+    : name=('wait'|'await') {notifyErrorListeners($name, PREFIX_MEMBER, null);} ('(' (expr (',' expr)*)? ')')?
+    ;
+
 expr
 @after {checkTestOperand($ctx); checkAwaitOperand($ctx);}
-    : receiver=expr op=('.'|'?.') method=ID {checkMember($method);} '{' (item=ID '->')? predicate=expr '}'   # ExprTraversal
+    : receiver=expr op=('.'|'?.') method=ID '{' (item=ID '->')? predicate=expr '}'   # ExprTraversal
     | '{' (entry (',' entry)*)? '}'                              # ExprObject
     | '[' (expr (',' expr)* (comma=',' {notifyErrorListeners($comma, TRAILING_LIST_COMMA, null);})?)? ']'
                                                                 # ExprList
@@ -267,13 +271,13 @@ expr
         | range=('..'|'..=') upper=expr) ']'
         {if ($range != null) {checkBound($lower.ctx); checkBound($upper.ctx);}} # ExprIndex
     | receiver=expr {sameLine(2, 3)}? op=('.'|'?.') method=ID
-        {checkMember($method);} '(' value=expr ')'               # ExprAppend
+        '(' value=expr ')'               # ExprAppend
     | receiver=expr {sameLine(2, 3)}? op=('.'|'?.') method=ID
-        {checkMember($method);} '(' key=expr ',' value=expr ')'  # ExprPut
-    | expr {sameLine(2, 3)}? op=('.'|'?.') ID {checkMember($ID);} '(' ')'                       # ExprHandleMethod
+        '(' key=expr ',' value=expr ')'  # ExprPut
+    | expr {sameLine(2, 3)}? op=('.'|'?.') ID '(' ')'                       # ExprHandleMethod
     | expr '!'                                                  # ExprUnwrap
     | 'receive' '<' ID '>' '(' ')'                              # ExprReceive
-    | expr op=('.'|'?.') ID {checkMember($ID);}                  # ExprFieldAccess
+    | expr op=('.'|'?.') (ID | prefixMember)                      # ExprFieldAccess
     | 'not' expr                                                 # ExprNot
     | ('-'|'-?') expr                                            # ExprNegate
     | expr op=('as'|'as?') typeRefAtom
@@ -289,7 +293,7 @@ expr
     | left=expr 'and' right=expr                                 # ExprAnd
     | left=expr 'or' right=expr                                  # ExprOr
     | <assoc=right> left=expr '??' right=expr                     # ExprCoalesce
-    | 'await' expr                                               # ExprAwait
+    | op=('wait'|'await') expr                                   # ExprAwait
     | left=expr op='catch' right=expr                            # ExprCatch
     | left=expr op='catch' (propagate='return' catchReturnEnd | handler=catchHandler) # ExprCatch
     | left=expr {!(_ctx.getParent() instanceof MatchPatternContext)}? amp='&' right=expr
@@ -357,7 +361,7 @@ CONST : 'const' {module}? ;
 IMPORT : 'import' {module}? ;
 EXPORT : 'export' {module}? ;
 FROM : 'from' {module}? ;
-MODULE_RESERVED : ('wait' | 'spawn' | 'is' | 'Map') {module}? ;
+MODULE_RESERVED : ('spawn' | 'is' | 'Map') {module}? ;
 REMOVED_CAST : 'as!' ;
 fragment DIGITS : [0-9] ('_'? [0-9])* ;
 fragment EXP : [eE] [+-]? DIGITS ;

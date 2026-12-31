@@ -313,6 +313,45 @@ class DurableWorkerTest {
         assertEquals(new ReLangProduct(new Object[]{5L, 3.5}), restarted.run(state).state().terminalResult());
     }
 
+    @ParameterizedTest
+    @CsvSource({"json,true", "protobuf,true", "json,false", "protobuf,false"})
+    void restoresSelectionForAbsentReplyOrFailure(String format, boolean failed) throws Exception {
+        var source = """
+                let task = request("stock", 1, 1, 1h)
+                let selected = wait task
+                await timer(0ms)
+                let reply: Int? = await selected catch return
+                let saved = selected catch return
+                saved == task and reply == none
+                """;
+        var host = worker(source, format);
+        var started = host.run(null);
+        var id = started.state().getAwaitedHandleId();
+        var failure = ReLangFailure.host(started.revision().executionId(), id, time.get(), "stock", "offline");
+        host.dispatch(id, request -> {
+            assertEquals(id, request.operationId());
+            return failed ? failure : ReLangNone.SINGLETON;
+        });
+
+        var restarted = worker(source, format);
+        var checkpoint = restarted.load();
+        var state = checkpoint.state();
+        var task = state.getAwaitableTable().get(id);
+        var selected = state.peekFrame().getLocals().get("selected");
+        assertEquals(1, task.observations());
+        assertEquals(2, state.getAwaitableTable().getAll().size());
+        assertEquals(Operation.Kind.TIMER, state.getAwaitableTable().get(state.getAwaitedHandleId()).operation().kind());
+        if (failed) assertEquals(failure, selected);
+        else assertSame(task, selected);
+
+        var done = restarted.run(checkpoint).state();
+        assertTrue(done.closed());
+        assertEquals(failed ? failure : Boolean.TRUE, done.terminalResult());
+        var completed = done.getAwaitableTable().get(id);
+        assertEquals(failed ? 1 : 2, completed.observations());
+        assertEquals(1, completed.operation().attempts().size());
+    }
+
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void restoresDynamicValuesInTypedSlots(String format) throws Exception {
         var code = """

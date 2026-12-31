@@ -4,6 +4,8 @@ A worker supplies the clock, delivers signals and connects requests to
 providers. Starting an operation gives you a [handle](reference-awaitables.md).
 For a primitive with successful result `T`, the handle has type
 [`Awaitable<T, *T>`](reference-awaitables.md#keeping-the-source-type).
+You can [select that handle](reference-awaitables.md#selecting-a-handle-or-reading-its-result)
+with `wait` or read the result directly with `await`.
 The [file launcher](reference-cli.md) can advance due timers on restart.
 A named provider or an incoming signal needs a host that supplies it.
 
@@ -92,8 +94,8 @@ from another execution. Send a list of timestamps instead.
 
 <code-block lang="text" src="../examples/operations/signal-payload.re"/>
 
-A handle belongs to its execution. Send the value obtained by waiting
-for it. The checker examines the whole payload type, including the
+A handle belongs to its execution. Send the data obtained with
+`await`. The checker examines the whole payload type, including the
 element type of an empty list and every alternative of a union.
 
 <code-block lang="text" src="../examples/operations/request-payload.re"/>

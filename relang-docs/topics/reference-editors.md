@@ -31,6 +31,9 @@ For [handles](reference-awaitables.md#keeping-the-source-type), hover over
 the binding name to check which type the declaration exposes. A timer
 can show `Awaitable<Timestamp, *Timestamp>` while a second name for the
 same operation shows `*Timestamp` after an explicit annotation.
+In the [timer example](reference-awaitables.md#selecting-a-handle-or-reading-its-result),
+hover over `selected` to see the handle and `fired` to see the timestamp.
+Using `wait` on a handle whose source is hidden produces `RL2008`.
 
 ### Inlay hints
 
