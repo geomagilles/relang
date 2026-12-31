@@ -118,6 +118,17 @@ the reported range again. Clients must return the original diagnostic, including
 `data`, with the code action request. The server checks the file, version, text
 and range. Reopening the file invalidates earlier diagnostics.
 
+## Reloading an action signature
+
+The CLI and language server check the same linked declarations.
+For the [transfer example](reference-operations.md#choosing-transfer-arguments),
+change both the `recipient` field and the corresponding function parameter
+in `payments.relang` from `AccountId` to `PaymentId`. Reload the module.
+The unchanged call with two accounts now has a type error at the second
+account. Adding a label cannot address this error. Supply a `PaymentId`
+instead. The two nominal types are distinct even though both contain
+one string field.
+
 ## Navigating unsaved modules
 
 Open the source root used by [the launcher](reference-cli.md#module-arguments)

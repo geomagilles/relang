@@ -111,6 +111,9 @@ class JournalCodecTest {
 
     @Test
     void rejectsNegativeIndexAndUnknownCommandOrPolicy() {
+        var policy = new External(PaymentBinding.VERSION, 2, 0, 1000L);
+        var issued = new Issued(new CommandId("x", "e", 0), new Dispatch("op", "payments.charge", VALUE, policy));
+        assertThrows(IllegalArgumentException.class, () -> JournalCodec.encode(issued));
         var prefix = "524c4331 00000001 78 00000001 65 ";
         assertEquals(hex(prefix + "00000000 00000001 6f 04"),
                 JournalCodec.encode(new Issued(new CommandId("x", "e", 0), new Release("o"))));

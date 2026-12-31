@@ -191,7 +191,7 @@
         },
         {
           "name": "support.type.relang",
-          "match": "(Int|Float|Bool|String|Unit|None|Bytes|Duration|Timestamp|Json|Map|Awaitable|Failure|FailureMeta|ExecutionRef|CancellationReason|CompensationError|HostError|DispatchError|ActionFailed|ActionTimedOut|ActionCanceled|FunctionFailed|FunctionTimedOut|FunctionCanceled|FunctionPanicked|AndFailed|OrFailed|CompensationFailed)\\b"
+          "match": "(Int|Float|Bool|String|Unit|None|Bytes|Duration|Timestamp|Json|Map|Awaitable|Failure|FailureMeta|ExecutionRef|CancellationReason|CompensationError|HostError|DispatchError|ProviderUnavailable|InvalidRequest|ActionFailed|ActionTimedOut|ActionCanceled|FunctionFailed|FunctionTimedOut|FunctionCanceled|FunctionPanicked|AndFailed|OrFailed|CompensationFailed)\\b"
         }
       ]
     },

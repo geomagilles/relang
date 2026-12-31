@@ -73,6 +73,10 @@ public final class RunnerSession {
         return checked(() -> {
             try {
                 return invoke(input).toString().getBytes(StandardCharsets.UTF_8);
+            } catch (PaymentBinding.InvalidPolicy invalid) {
+                var current = inspect(null);
+                if (!current.policyRetry()) throw new Fault(-2, invalid.getMessage());
+                return describe(current, null).toString().getBytes(StandardCharsets.UTF_8);
             } catch (IntegerLimits.Breach breach) {
                 var current = inspect(null);
                 if (!current.limited()) throw new Fault(-2, breach.getMessage());
@@ -173,7 +177,9 @@ public final class RunnerSession {
                 }
                 if (input.op().equals("failure")) {
                     var time = failureTime(view, input, handle);
-                    var failure = ReLangFailure.host(input.execution(), input.operation(), time, op.name(), input.failureMessage());
+                    var failure = PaymentBinding.supports(op.name())
+                            ? PaymentBinding.failure(input.execution(), input.operation(), time, op.name(), input.failureMessage())
+                            : ReLangFailure.host(input.execution(), input.operation(), time, op.name(), input.failureMessage());
                     event = new Confirmed(input.operation(), input.attempt(), StateValueCodec.toProto(failure), input.evidence());
                 }
                 if (op.uncertain() && op.attempts().getLast().id().equals(input.attempt())) {
@@ -252,7 +258,7 @@ public final class RunnerSession {
             if (pending == null) throw conflict("No execution. Start the script first");
             response.addProperty("executionId", pending.input().executionId());
             response.addProperty("revision", "0");
-            response.addProperty("lifecycle", view.limited() ? "SUSPENDED" : "STARTING");
+            response.addProperty("lifecycle", view.limited() || view.policyRetry() ? "SUSPENDED" : "STARTING");
             response.addProperty("createdAt", Long.toString(pending.input().timestamp()));
             return response;
         }
@@ -262,7 +268,7 @@ public final class RunnerSession {
                 deadline -> response.addProperty("nextWakeAt", Long.toString(deadline)));
         response.addProperty("executionId", header.getExecutionId());
         response.addProperty("revision", Long.toString(header.getStateVersion()));
-        response.addProperty("lifecycle", view.limited() ? "SUSPENDED" : header.getLifecycle());
+        response.addProperty("lifecycle", view.limited() || view.policyRetry() ? "SUSPENDED" : header.getLifecycle());
         if (header.hasPanic()) response.add("panic", SnapshotCodec.panic(header.getPanic()));
         response.addProperty("createdAt", Long.toString(header.getCreatedAt()));
         if (state.terminalResult() != null) response.addProperty("result", RunnerJson.encode(state.terminalResult()));

@@ -13,3 +13,12 @@
 - [ ] Load the same versioned binding signatures in the compiler, execution hosts, examples and LSP workspace. With source unchanged change the second AccountId parameter to PaymentId. Reload and verify the repeated-type warning becomes a type error with no stale label suggestion in CLI, LSP and installed VSIX. Reject before dispatch.
 - [ ] Run `./gradlew :relang-core:test --tests '*.StepProgramTest'` and the new focused tests.
 - [ ] Complete the [cross-component checks](../../ROADMAP.md#every-increment) and record full [verification](verification.md).
+
+## 2026-12-31 — Integration decisions
+
+Use [RFC 020](../../decisions/020-payment-actions.md) for the new contract.
+Keep the original pin and apply the current §11 union and record syntax
+with 067 name matching from main at `34a4e6b`. Use a linked payments module
+to supply named functions and nominal records to every importer. Test
+a malformed reply against the same action before and after restart.
+Native execution is deferred to 044.

@@ -376,6 +376,10 @@ public final class ModuleLinker {
 
     Unit unit(Token token) { return units.get(locations.module(token.getLine())); }
 
+    boolean inModule(Token token, String name) { return locations.module(token.getLine()).equals(name); }
+
+    boolean qualifiedNames() { return locations.sources.size() > 1; }
+
     private static SourceRange range(Token token) {
         return SourceRange.fromSnippet(token.getLine(), token.getCharPositionInLine(), token.getText());
     }
@@ -474,7 +478,7 @@ public final class ModuleLinker {
                 if (!(child instanceof ParserRuleContext declaration) || child instanceof ReLangParser.DirectiveContext) continue;
                 var token = (CommonToken) declaration.getToken(ReLangParser.ID, 0).getSymbol();
                 var alias = token.getText();
-                var qualified = locations.sources.size() == 1 ? alias : name + "." + alias;
+                var qualified = qualifiedNames() ? name + "." + alias : alias;
                 boolean exported = declaration.start.getType() != ReLangParser.PRIVATE;
                 if (declaration instanceof ReLangParser.TypeDeclContext
                         && !(ReLangType.intrinsic(alias) instanceof ReLangType.UnknownType)) {

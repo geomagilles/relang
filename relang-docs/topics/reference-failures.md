@@ -217,8 +217,14 @@ Use a typed match arm to bind the variant.
 | `FunctionCanceled` | `functionName` and `canceledAt` |
 | `CompensationFailed` | Optional `original` and nonempty `failures` containing `operationId` and `cause` for each failed correction |
 
-The worker uses `HostError` for the `host` family. Compiled dispatch uses
-`DispatchError` for `dispatch`. See [failed groups](reference-coordination.md#inspecting-a-failed-group)
+A generic worker request uses `HostError` for the `host` family. Generic
+step dispatch uses `DispatchError` for `dispatch`. For
+[typed payments](reference-operations.md#typed-payment-actions), both
+hosts use the `payments` family. An `InvalidRequest` describes an invalid
+caller deadline. A `ProviderUnavailable` describes a provider failure.
+A `Declined` record is a successful value and bypasses `catch`.
+
+See [failed groups](reference-coordination.md#inspecting-a-failed-group)
 for cause order. The schema also describes child and compensation failures.
 The current language has no operation to start a child or register a correction.
 Returning a failure through a normal function preserves the original variant.

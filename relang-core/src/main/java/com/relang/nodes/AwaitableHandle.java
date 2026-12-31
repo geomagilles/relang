@@ -47,7 +47,7 @@ public class AwaitableHandle implements TruffleObject, Serializable {
 
     private String actionType() {
         return switch (operation.kind()) {
-            case REQUEST -> operation.argument() == null ? "dispatch" : "host";
+            case REQUEST -> PaymentBinding.family(operation.name(), operation.argument() == null ? "dispatch" : "host");
             case RECEIVE -> "receive";
             case TIMER -> "timer";
             default -> throw new IllegalArgumentException("Expected a primitive action");

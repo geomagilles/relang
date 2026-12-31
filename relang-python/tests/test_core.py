@@ -11,6 +11,32 @@ from relang._proto.resumable_state_pb2 import LocalValue, PanicRecord
 
 
 class ValuesTest(unittest.TestCase):
+    def test_payment_failures_are_closed_by_family_name_and_reason(self):
+        for action in ("payments.charge", "payments.transfer"):
+            failure = values.Failure.payment("job", "op", 200, action, "offline")
+            fields = failure.message.fields
+            self.assertEqual(fields["actionType"], "payments")
+            self.assertEqual(fields["actionError"], values.Record("ProviderUnavailable", {"reason": "offline"}))
+            for tag in ("ProviderUnavailable", "InvalidRequest"):
+                fields["actionError"] = values.Record(tag, {"reason": "offline"})
+                for read in (values.decode, values._decode_managed):
+                    self.assertEqual(read(values.encode(failure)), failure)
+        with self.assertRaises(ValueError):
+            values.Failure.payment("job", "op", 200, "payments.unknown", "offline")
+        for name, error in (
+                ("payments.unknown", values.Record("ProviderUnavailable", {"reason": "bad"})),
+                ("payments.charge", values.Record("DispatchError", {"reason": "bad"})),
+                ("payments.charge", values.Record("InvalidRequest", {})),
+                ("payments.charge", values.Record("ProviderUnavailable", {"reason": 42})),
+                ("payments.charge", values.Record("ProviderUnavailable", {"reason": "bad", "amount": 1}))):
+            fields.update(actionName=name, actionError=error)
+            with self.assertRaises(ValueError):
+                values.encode(failure)
+            wire = LocalValue(failure=values._record(failure.message, 90)).SerializeToString()
+            for read in (values.decode, values._decode_managed):
+                with self.assertRaises(ValueError):
+                    read(wire)
+
     def test_map_keys_order_and_absence_survive_nested_round_trip(self):
         big = -(1 << 80)
         source = {big: None, 1: values.Map(str, {"1": [42], "$x": None})}
@@ -278,6 +304,32 @@ class ValuesTest(unittest.TestCase):
 
 
 class ModuleTest(unittest.TestCase):
+    def test_payment_command_requires_complete_captured_policy(self):
+        profile = core.IntegerProfile()
+        order = values.Record("payments.Order", {"id": "o1", "total": 5})
+        response = step.StepResponse()
+        response.state.module_id = "build"
+        response.state.execution_id = "job"
+        response.state.created_at = 100
+        response.state.integer_profile.CopyFrom(profile._proto())
+        response.state.checkpoint.awaited_handle_id = "op"
+        response.commands.add(operation_id="op", action="payments.charge", binding_version="payments-v1",
+                              argument=LocalValue.FromString(values.encode(order)), max_attempts=3,
+                              delay_millis=5, timeout_millis=20, deadline_millis=120)
+        command, = core._response(core._frame(response), profile, "job").commands
+        self.assertEqual(command, core.Command("op", "payments.charge", order, "payments-v1", 3, 5, 20, 120))
+        for name, value in (("binding_version", "payments-v2"), ("action", "echo"), ("max_attempts", 0),
+                            ("max_attempts", 1), ("max_attempts", 1025), ("delay_millis", -1),
+                            ("delay_millis", None), ("deadline_millis", None), ("timeout_millis", 0)):
+            invalid = step.StepResponse()
+            invalid.CopyFrom(response)
+            if value is None:
+                invalid.commands[0].ClearField(name)
+            else:
+                setattr(invalid.commands[0], name, value)
+            with self.subTest(field=name, value=value), self.assertRaises(core.LibraryError):
+                core._response(core._frame(invalid), profile, "job")
+
     def test_refuses_unsupported_profiles_before_loading_native_code(self):
         for key in ("magnitude_bits", "numeric_input_bytes", "snapshot_bytes"):
             with self.assertRaises(ValueError):
@@ -587,6 +639,23 @@ class NativeModuleTest(unittest.TestCase):
     def setUp(self):
         self.directory = Path(os.environ["RELANG_FIXTURES"])
         self.artifact = (self.directory / "queued.rbc").read_bytes()
+
+    def test_linked_payment_outcomes_after_reopen(self):
+        artifact = (self.directory / "payments.rbc").read_bytes()
+        order = values.Record("payments.Order", {"id": "o1", "total": 5})
+        with core.Module(artifact) as module:
+            waiting = module.start("job", [order], now_millis=100)
+            command, = waiting.commands
+            self.assertEqual(command, core.Command(command.operation_id, "payments.charge", order,
+                                                   "payments-v1", 1, 0, 60_000, 60_100))
+        for outcome in (values.Record("payments.Receipt", {"id": "r1"}),
+                        values.Record("payments.Declined", {"reason": "refused"}),
+                        values.Failure.payment("job", command.operation_id, 200, command.action, "offline")):
+            with core.Module(artifact) as reopened:
+                reopened.validate(waiting.state)
+                done = reopened.complete(waiting.state, command.operation_id, outcome, now_millis=200)
+                self.assertEqual(done.result, outcome)
+                self.assertFalse(done.commands)
 
     def test_positional_failure_across_reopen(self):
         artifact = (self.directory / "positional-await.rbc").read_bytes()

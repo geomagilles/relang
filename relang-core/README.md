@@ -356,6 +356,14 @@ Use [StepProgram](src/main/java/com/relang/bytecode/StepProgram.java) to run che
 The normal CLI and polyglot backends keep their existing behavior. The step compiler adds
 `dispatch(action, argument)` and the benchmark helper `bodySize(bytes)`.
 
+For [typed payment actions](../relang-docs/topics/reference-operations.md#typed-payment-actions),
+compile the [checkout entry](../examples/bindings/checkout.relang) with
+its [payments module](../examples/bindings/payments.relang). Keep the
+linked signatures with the module. Each [payment command](../relang-docs/topics/reference-step.md#payment-commands)
+captures its binding version, attempt limit, delay and deadline. Check
+`invalid_policy` before committing a step. Keep the original event for
+revalidation after repair.
+
 [Source](../examples/guides/dispatch.re)
 
 ```relang

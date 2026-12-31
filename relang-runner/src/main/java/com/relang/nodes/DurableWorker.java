@@ -160,10 +160,11 @@ public final class DurableWorker {
         if (view.loaded() == null) {
             var pending = view.pending();
             if (pending == null || !pending.input().executionId().equals(id)) throw new IllegalArgumentException("Unknown execution");
-            var blockers = view.limited() ? List.of("ResourceLimit") : List.<String>of();
+            var details = ManagedManifest.details(view.blockers());
+            var blockers = details.stream().map(ExecutionDescription.Blocker::reason).distinct().toList();
             return new ExecutionDescription(id, null, pending.input().timestamp(), version, 0,
-                    view.limited() ? "Suspended" : "Running", blockers, List.of(), List.of(),
-                    List.of(), List.of(), List.of(), null, ManagedManifest.details(view.blockers()));
+                    blockers.isEmpty() ? "Running" : "Suspended", blockers, List.of(), List.of(),
+                    List.of(), List.of(), List.of(), null, details);
         }
         if (!view.loaded().revision().executionId().equals(id)) throw new IllegalArgumentException("Unknown execution");
         return ExecutionDescription.from(view.loaded().state(), version, ManagedManifest.details(view.blockers()), view.verified());
@@ -177,12 +178,13 @@ public final class DurableWorker {
         if (view.loaded() == null) {
             var pending = view.pending();
             if (pending == null || !pending.input().executionId().equals(id)
-                    || !(pending.input().event() instanceof Start start && start.deferred())) {
+                    || !(pending.input().event() instanceof Start start && (start.deferred() || view.policyRetry()))) {
                 throw new IllegalArgumentException("Unknown execution");
             }
             return run(null);
         }
         if (!view.loaded().revision().executionId().equals(id)) throw new IllegalArgumentException("Unknown execution");
+        if (view.policyRetry() && !view.replayBlocked()) return replay(view.loaded(), view.pending(), contextBuilder());
         if (view.limited()) {
             trace.transition("idle", view.loaded(), view.pending(), List.of(), view);
             return view.loaded();
@@ -481,6 +483,12 @@ public final class DurableWorker {
             if (event instanceof Confirmed receipt && (loaded == null || !loaded.state().closed())) IntegerLimits.checkValue(receipt.value(), store.profile(), "reply", "retain");
             if (event instanceof Completion reply) IntegerLimits.checkValue(reply.value(), store.profile(), "reply", "retain");
             decision = IntegerLimits.evaluate(store.profile(), evaluation);
+        } catch (PaymentBinding.InvalidPolicy failure) {
+            if (admit) {
+                var retained = store.retainPolicy(revision, ticket, failure);
+                trace.transition("blocked", loaded, ticket, List.of(), retained);
+            }
+            throw failure;
         } catch (IntegerLimits.Breach breach) {
             if (admit || !control && event instanceof Confirmed) retainLimit(loaded, ticket, breach);
             throw breach;

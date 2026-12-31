@@ -120,7 +120,12 @@ final class JournalCodec {
                     out.text(c.action());
                     out.value(c.argument());
                     switch (c.policy()) {
-                        case External ignored -> out.writeByte(1);
+                        case External policy -> {
+                            if (!policy.equals(new External())) {
+                                throw new IllegalArgumentException("Step binding cannot enter a managed journal");
+                            }
+                            out.writeByte(1);
+                        }
                         case Managed p -> {
                             out.writeByte(2);
                             out.text(p.binding());

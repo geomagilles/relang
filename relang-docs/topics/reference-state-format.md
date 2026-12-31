@@ -41,8 +41,10 @@ This example uses a worker with an `echo` provider that returns its argument.
 
 A [failure](reference-failures.md#failure-variants) has a nonempty ID and
 source operation ID. The worker preserves both when forwarding a failure.
-Keep the original execution reference and timestamp. A host action uses
-`HostError` and a step dispatch uses `DispatchError`. Each error contains
+Keep the original execution reference and timestamp. A generic host request
+uses `HostError` and a generic step dispatch uses `DispatchError`. The
+[payments family](reference-operations.md#deadlines-and-outcomes)
+admits only `ProviderUnavailable` and `InvalidRequest`. Each error contains
 one string field, `reason`. A missing source, wrong family, malformed field
 or a conflicting definition of an existing failure ID invalidates the input.
 

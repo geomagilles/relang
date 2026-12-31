@@ -46,6 +46,28 @@ class Command:
     operation_id: str
     action: str
     argument: object
+    binding_version: Optional[str] = None
+    max_attempts: Optional[int] = None
+    delay_millis: Optional[int] = None
+    timeout_millis: Optional[int] = None
+    deadline_millis: Optional[int] = None
+
+    @classmethod
+    def _from_dispatch(cls, dispatch, argument):
+        timeout = dispatch.timeout_millis if dispatch.HasField("timeout_millis") else None
+        deadline = dispatch.deadline_millis if dispatch.HasField("deadline_millis") else None
+        if (timeout is None) != (deadline is None) or (timeout is not None and timeout <= 0):
+            raise ValueError("Invalid dispatch deadline")
+        attempts = dispatch.max_attempts if dispatch.HasField("max_attempts") else None
+        delay = dispatch.delay_millis if dispatch.HasField("delay_millis") else None
+        if dispatch.action in values._PAYMENT_ACTIONS:
+            if (dispatch.binding_version != "payments-v1" or timeout is None or attempts is None or attempts < 1
+                    or delay is None or delay < 0 or (delay > 0 and not 2 <= attempts <= 1024)):
+                raise ValueError("Invalid payment policy")
+        elif dispatch.binding_version or attempts is not None or delay is not None:
+            raise ValueError("Unknown action binding")
+        return cls(values._text(dispatch.operation_id, name=True), values._text(dispatch.action, name=True),
+                   argument, dispatch.binding_version or None, attempts, delay, timeout, deadline)
 
 
 @dataclass(frozen=True)
@@ -173,11 +195,7 @@ def _response(wire: bytes, profile: IntegerProfile, execution_id: str, validatin
             raise ValueError("Missing or mismatched state, identity or profile")
         if position == "panic" and (message.commands or state.blockers):
             raise ValueError("Panic cannot dispatch work or remain blocked")
-        commands = tuple(
-            Command(values._text(c.operation_id, name=True), values._text(c.action, name=True),
-                    decoded(c.argument))
-            for c in message.commands
-        )
+        commands = tuple(Command._from_dispatch(c, decoded(c.argument)) for c in message.commands)
         result = decoded(state.result) if position == "result" else None
         return Response(
             state=state.SerializeToString(deterministic=True),

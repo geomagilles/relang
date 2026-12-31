@@ -1,0 +1,2 @@
+import * as payments from payments
+fn send(payer: payments.AccountId, payee: payments.AccountId) = payments.transfer(payer, 2, payee)

@@ -92,6 +92,7 @@ tasks.named('test') {
     dependsOn unpackPlugin
     inputs.files(tasks.named('copyTextMateBundle').map { it.source })
     inputs.dir(project(':relang-textmate').file('test'))
+    inputs.file(rootProject.file('relang-lsp/src/test/resources/transfer.relang'))
     inputs.files(rootProject.files('conformance/modules/named/orders.relang',
             'conformance/diagnostics/type-unicode/program.re',
             'conformance/diagnostics/interpolation-effect/program.re'))

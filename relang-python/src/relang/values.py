@@ -19,6 +19,7 @@ class _Unit(Enum):
 
 
 UNIT = _Unit.UNIT
+_PAYMENT_ACTIONS = ("payments.charge", "payments.transfer")
 
 
 @dataclass(frozen=True)
@@ -115,6 +116,17 @@ class Failure:
     @classmethod
     def dispatch(cls, execution_id: str, operation_id: str, failed_at: int, action: str, reason: str):
         """Create a failed step reply for a specific dispatch. Retain the same observation on replay."""
+        return cls._action(execution_id, operation_id, failed_at, action, reason, "dispatch", "DispatchError")
+
+    @classmethod
+    def payment(cls, execution_id: str, operation_id: str, failed_at: int, action: str, reason: str):
+        """Report a payment provider outage. A business decline is a successful Record."""
+        if action not in _PAYMENT_ACTIONS:
+            raise ValueError("Unknown payment action")
+        return cls._action(execution_id, operation_id, failed_at, action, reason, "payments", "ProviderUnavailable")
+
+    @classmethod
+    def _action(cls, execution_id, operation_id, failed_at, action, reason, family, error):
         _text(execution_id, name=True)
         _text(operation_id, name=True)
         _text(action, name=True)
@@ -125,8 +137,8 @@ class Failure:
         ref = Record("ExecutionRef", {"executionId": execution_id, "functionName": None, "parentExecutionId": None})
         meta = Record("FailureMeta", {"execution": ref, "failedAt": Timestamp(_int64(failed_at)),
                                       "id": str(uuid.UUID(bytes=digest, version=3)), "sourceId": operation_id})
-        return cls(Record("ActionFailed", {"actionError": Record("DispatchError", {"reason": _text(reason)}),
-                                            "actionName": action, "actionType": "dispatch", "meta": meta}))
+        return cls(Record("ActionFailed", {"actionError": Record(error, {"reason": _text(reason)}),
+                                            "actionName": action, "actionType": family, "meta": meta}))
 
 
 def _failure_id(record: Record) -> str:
@@ -180,8 +192,10 @@ def _validate_failure(record: Record):
         _text(fields["actionName"], name=True)
     if "actionError" in fields:
         error = fields["actionError"]
-        tag = {"host": "HostError", "dispatch": "DispatchError"}.get(fields["actionType"])
-        if not tag or not isinstance(error, Record) or error.type_name != tag or error.fields.keys() != {"reason"} \
+        tags = {"host": ("HostError",), "dispatch": ("DispatchError",)}.get(fields["actionType"], ())
+        if fields["actionType"] == "payments" and fields["actionName"] in _PAYMENT_ACTIONS:
+            tags = ("ProviderUnavailable", "InvalidRequest")
+        if not isinstance(error, Record) or error.type_name not in tags or error.fields.keys() != {"reason"} \
                 or type(error.fields["reason"]) is not str:
             raise ValueError("Invalid action error")
     if "timeout" in fields and (not isinstance(fields["timeout"], Duration) or fields["timeout"].millis <= 0):

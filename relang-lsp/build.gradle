@@ -18,6 +18,7 @@ application {
 }
 
 tasks.named('test') {
+    inputs.file(rootProject.file('examples/bindings/payments.relang'))
     inputs.dir(project(':relang-textmate').file('test'))
     inputs.files(rootProject.files('conformance/modules/named/orders.relang',
             'conformance/diagnostics/type/program.re',

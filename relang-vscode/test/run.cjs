@@ -215,6 +215,9 @@ exports.run = async () => {
     });
     const origin = await executionHover(doc.getText().indexOf('sourceId'));
     assert.ok(origin.some(value => value.includes('let sourceId: String')), JSON.stringify(origin));
+    await checkScopes('payment-errors.re', {
+        'support.type': ['ProviderUnavailable', 'InvalidRequest', 'String'],
+    });
     await replace(prefix + 'Int.parse(');
     await expectDiagnostics(/^RL1/);
     const mixed = 'Int.parse("4") +? 2.0';
@@ -755,6 +758,27 @@ exports.run = async () => {
     await editPrice(original);
     await expectHints(cost, []);
     assert.ok(await imported.save());
+    assert.ok(await doc.save());
+    await switchFile('transfer.relang');
+    const transferSource = doc.getText();
+    const transferWarning = await expectDiagnostics(/^RL2023$/);
+    assert.match(transferWarning.message, /recipient: payee/);
+    const paymentModule = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, 'payments.relang'));
+    const paymentSource = paymentModule.getText();
+    const paymentEdit = new vscode.WorkspaceEdit();
+    paymentEdit.replace(paymentModule.uri,
+        new vscode.Range(paymentModule.positionAt(0), paymentModule.positionAt(paymentSource.length)),
+        paymentSource.replaceAll('recipient: AccountId', 'recipient: PaymentId'));
+    assert.ok(await vscode.workspace.applyEdit(paymentEdit));
+    const mismatch = await expectDiagnostics(/^RL2001$/);
+    assert.equal(doc.getText(), transferSource);
+    assert.equal(doc.getText(mismatch.range), 'payee');
+    assert.match(mismatch.message, /payments\.PaymentId/);
+    assert.doesNotMatch(mismatch.message, /recipient: payee/);
+    assert.ok(!vscode.languages.getDiagnostics(doc.uri).some(d => (d.code?.value ?? d.code) === 'RL2023'));
+    await replace(transferSource.replace('payee: payments.AccountId', 'payee: payments.PaymentId'));
+    await expectDiagnostics(null);
+    assert.ok(await paymentModule.save());
     assert.ok(await doc.save());
     await switchFile('program.re');
     await replace('missing');

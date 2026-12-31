@@ -74,6 +74,10 @@ public final class ReLangContext {
         return session == null ? ResumableState.DEFAULT_BINDINGS : session.bindings();
     }
 
+    public void invalidPolicy(com.relang.nodes.PaymentBinding.InvalidPolicy policy) {
+        if (session != null) session.invalidPolicy(policy);
+    }
+
     public void breach(com.relang.nodes.IntegerLimits.Breach breach) {
         if (session != null) session.breach(breach);
     }

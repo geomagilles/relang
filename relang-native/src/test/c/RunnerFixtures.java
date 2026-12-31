@@ -3,6 +3,7 @@ import com.relang.bytecode.StepException;
 import com.relang.bytecode.StepProgram;
 import com.relang.bytecode.StepWire;
 import com.relang.conformance.EventScenario;
+import com.relang.module.ModuleBundle;
 import com.relang.nodes.ReLangFailure;
 import com.relang.nodes.ReLangTimestamp;
 import com.relang.nodes.StateValueCodec;
@@ -30,6 +31,9 @@ public final class RunnerFixtures {
                 .filter(s -> s.id().equals("queued")).findFirst().orElseThrow();
         var out = Files.createDirectories(Path.of(args[1]));
         Files.writeString(out.resolve("semantics"), RuntimeIdentity.VERSION);
+        var root = Path.of(args[0]).resolve("../../examples/bindings").normalize();
+        var payments = ModuleBundle.load(root, root.resolve("checkout.relang"), java.util.Map.of());
+        Files.write(out.resolve("payments.rbc"), StepProgram.compileModule(payments, "checkout.process"));
         var panic = StepProgram.compile("let n = 0; 1 / n;");
         Files.write(out.resolve("panic.rbc"), panic);
         Files.write(out.resolve("record-cast.rbc"), StepProgram.compile(

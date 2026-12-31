@@ -139,7 +139,13 @@ and journal retain the evidence together. Keep the two files paired with the sam
 
 ## Failed actions
 
-For a definitive infrastructure failure, return
+For a [linked payment](../relang-docs/topics/reference-operations.md#typed-payment-actions),
+return a `payments.Receipt` or `payments.Declined` record as data.
+Use `PaymentBinding.failure(executionId, request.operationId(), observedAt, request.name(), reason)`
+for a provider failure. See [payment recovery](../relang-docs/topics/reference-recovery.md#recovering-a-payment)
+for policy configuration, repair and retained replies.
+
+For a definitive infrastructure failure in a generic request, return
 `ReLangFailure.host(executionId, request.operationId(), observedAt, request.name(), reason)`
 from a provider. Record `observedAt` in UTC milliseconds. A business refusal can
 remain an ordinary successful value. A failure for another execution or request

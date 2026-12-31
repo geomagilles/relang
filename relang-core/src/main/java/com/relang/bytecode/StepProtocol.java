@@ -115,9 +115,13 @@ public final class StepProtocol {
                     if (operation.getCancellationRequested() && !previous.getOperations(i).getCancellationRequested()) {
                         commands.add(new RequestCancellation(dispatch.getOperationId()));
                     }
-                } else if (!operation.getCancellationRequested()) {
+                } else if (!operation.getCancellationRequested() && operation.getReplyDigest().isEmpty()) {
+                    var policy = dispatch.hasMaxAttempts()
+                            ? new External(dispatch.getBindingVersion(), dispatch.getMaxAttempts(),
+                                    dispatch.getDelayMillis(), dispatch.hasDeadlineMillis() ? dispatch.getDeadlineMillis() : null)
+                            : new External();
                     commands.add(new Dispatch(dispatch.getOperationId(), dispatch.getAction(),
-                            dispatch.getArgument(), new External()));
+                            dispatch.getArgument(), policy));
                 }
             }
             return new Applied<>(next, commands);

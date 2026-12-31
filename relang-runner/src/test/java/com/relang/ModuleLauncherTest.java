@@ -1,15 +1,22 @@
 package com.relang;
 
+import com.google.gson.JsonParser;
 import com.relang.conformance.CliEvents;
 import com.relang.module.ModuleBundle;
+import com.relang.module.ModuleLaunch;
 import com.relang.nodes.CheckpointStore;
 import com.relang.nodes.DurableWorker;
 import com.relang.nodes.IntegerLimits;
+import com.relang.nodes.ReLangFailure;
+import com.relang.nodes.ReLangRecord;
+import com.relang.nodes.ResumableState;
+import com.relang.nodes.StateInspection;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -21,6 +28,80 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ModuleLauncherTest {
     @TempDir Path root;
+
+    @Test
+    void reloadsPaymentSignatureAndRejectsAnUnchangedCallerBeforeDispatch() throws Exception {
+        var binding = Files.copy(Path.of("../examples/bindings/payments.relang"), root.resolve("payments.relang"));
+        var file = Files.writeString(root.resolve("send.relang"), """
+                import * as payments from payments
+                import AccountId, ChargeResult from payments
+                fn main(): ChargeResult | Failure {
+                    let a = AccountId("first")
+                    let b = AccountId("last")
+                    await payments.transfer(a, 2, b)
+                }
+                """);
+        var path = root.resolve("state");
+        var log = launch(75, file, "--state-out", path.toString());
+        assertTrue(log.contains("RL2023"), log);
+        assertTrue(log.contains("recipient: b"), log);
+        var table = new CheckpointStore(path, "json").read().state().getAwaitableTable();
+        assertEquals(1, table.getAll().size());
+        var op = table.getAll().values().iterator().next().operation();
+        assertEquals("payments.transfer", op.name());
+        var transfer = (ReLangRecord) op.argument();
+        assertEquals("first", ((ReLangRecord) transfer.getField("sender")).getField("id"));
+        assertEquals(2L, transfer.getField("amount"));
+        assertEquals("last", ((ReLangRecord) transfer.getField("recipient")).getField("id"));
+        Files.writeString(binding, Files.readString(binding).replace("recipient: AccountId", "recipient: PaymentId"));
+        var other = root.resolve("rejected");
+        var error = launch(1, file, "--state-out", other.toString());
+        assertTrue(error.contains("PaymentId"), error);
+        assertFalse(error.contains("recipient: b"), error);
+        assertFalse(Files.exists(other));
+        assertFalse(Files.exists(root.resolve("rejected.inbox")));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void tracesAndConfirmsLinkedProviderFailureExactlyOnce(String format) throws Exception {
+        var examples = Path.of("../examples/bindings").toAbsolutePath().normalize();
+        var file = examples.resolve("checkout.relang");
+        var path = root.resolve("state");
+        var args = """
+                [{"$type":"payments.Order","id":"private-order","total":5}]""";
+        var start = launch(75, file, "--entry", "checkout.process", "--args", args, "--state-format", format,
+                "--state-out", path.toString(), "--input", CliEvents.START, "--trace");
+        var trace = JsonParser.parseString(start.lines().filter(line -> line.startsWith("{")).findFirst().orElseThrow())
+                .getAsJsonObject().getAsJsonArray("commands").get(0).getAsJsonObject();
+        assertFalse(start.contains("private-order"), start);
+        assertEquals("payments.charge", trace.get("action").getAsString());
+        var operation = trace.get("operationId").getAsString();
+        var store = new CheckpointStore(path, format);
+        var launch = ModuleLaunch.prepare(ModuleBundle.load(examples, file, Map.of()), "checkout.process", args);
+        var worker = new DurableWorker(store, launch, ResumableState.DEFAULT_BINDINGS, () -> 1100, ignored -> {});
+        assertThrows(IOException.class, () -> worker.dispatch(operation, request -> { throw new IOException("lost"); }));
+        var summary = StateInspection.read(path, format);
+        assertFalse(summary.contains("private-order"));
+        var work = JsonParser.parseString(summary).getAsJsonObject().getAsJsonArray("outstanding").get(0).getAsJsonObject();
+        assertEquals(operation, work.get("operationId").getAsString());
+        assertEquals(trace.get("deadline"), work.get("deadline"));
+        assertEquals("OutcomeUnknown", work.get("status").getAsString());
+        var reply = CliEvents.envelope(CliEvents.EXECUTION, "provider", 1200, "Confirmed");
+        reply.addProperty("operationId", operation);
+        reply.add("attemptId", work.getAsJsonArray("attempts").get(0).getAsJsonObject().get("attemptId"));
+        reply.addProperty("reason", "provider-offline");
+        reply.addProperty("receipt", "private-receipt");
+        var options = new String[]{"--entry", "checkout.process", "--args", args, "--state-format", format,
+                "--state-in", path.toString(), "--state-out", path.toString(), "--event", reply.toString(), "--trace"};
+        launch(0, file, options);
+        var done = worker.load();
+        var failure = (ReLangFailure) done.state().terminalResult();
+        assertEquals("payments", failure.member("actionType"));
+        assertEquals("ProviderUnavailable", ((ReLangRecord) failure.member("actionError")).getTypeName());
+        assertTrue(launch(0, file, options).contains("duplicate"));
+        assertEquals(done.revision(), worker.load().revision());
+        assertFalse(StateInspection.read(path, format).contains("private-receipt"));
+    }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
     void rejectsRawNumbersBeforeCreatingANamedRoot(String format) throws Exception {
@@ -230,7 +311,7 @@ class ModuleLauncherTest {
         var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-cp", System.getProperty("relang.test.classpath"), ReLangLauncher.class.getName()));
         var args = List.of(options);
-        if (args.contains("--state-out")) {
+        if (args.contains("--state-out") && !args.contains("--input") && !args.contains("--event")) {
             if (args.contains("--state-in")) {
                 var format = args.contains("--state-format") ? args.get(args.indexOf("--state-format") + 1) : "json";
                 var path = Path.of(args.get(args.indexOf("--state-in") + 1));

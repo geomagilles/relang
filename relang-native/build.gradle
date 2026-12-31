@@ -25,6 +25,7 @@ sourceSets {
         // Keep the source and fixtures at the paths used by the recovery documentation.
         java.setSrcDirs(['src/test/java', rootProject.file('conformance/src')])
         java.include '**/EventScenario.java'
+        java.include '**/PaymentScenario.java'
         java.include '**/CliEvents.java'
         java.include '**/NativeInterpreterTest.java'
         resources.setSrcDirs(['src/test/resources'])
@@ -45,6 +46,7 @@ tasks.register('nativeInterpreterTest', Test) {
 
     // Pass the native binary path to tests
     def binary = layout.buildDirectory.file('native/nativeCompile/relang')
+    inputs.dir(rootProject.file('examples/bindings'))
     inputs.dir(rootProject.file('conformance/events'))
     inputs.file(binary)
     systemProperty 'relang.native.binary', binary.get().asFile.absolutePath
@@ -199,6 +201,7 @@ tasks.register('managedRunnerTest', Exec) {
     inputs.dir(production)
     inputs.dir(crash)
     inputs.dir('src/test/c')
+    inputs.dir(rootProject.file('examples/bindings'))
     inputs.file(rootProject.file('conformance/src/com/relang/conformance/EventScenario.java'))
     inputs.property('graalHome', graalHome)
     inputs.property('compiler', providers.environmentVariable('CC').orElse('cc'))

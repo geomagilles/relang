@@ -75,6 +75,9 @@ message Continue {}
 message ActionTimeout {
   string action_name = 1;
   optional int64 timeout_millis = 2;
+  // Bound actions select an operation override before a family default.
+  optional int32 max_attempts = 3;
+  optional int64 delay_millis = 4;
 }
 
 message Tick {
@@ -116,6 +119,11 @@ message Dispatch {
   bool is_spawn = 5;
   optional int64 timeout_millis = 6;
   optional int64 deadline_millis = 7;
+  // Present together only for linked bindings. The module pins the signature.
+  // The host may retry only after a fenced no-effect verdict.
+  string binding_version = 8;
+  optional int32 max_attempts = 9;
+  optional int64 delay_millis = 10;
 }
 
 message StepResponse {

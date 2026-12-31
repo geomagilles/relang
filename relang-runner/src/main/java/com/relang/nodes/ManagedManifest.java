@@ -228,15 +228,17 @@ final class ManagedManifest {
         policy.add("guarantee", null);
         var action = new JsonObject();
         action.addProperty("operationId", handle.getId());
-        action.addProperty("actionType", "host");
+        var payment = PaymentBinding.supports(op.name());
+        action.addProperty("actionType", PaymentBinding.family(op.name(), "host"));
         action.addProperty("actionName", op.name());
         action.addProperty("timeout", Long.toString(op.timeoutMillis()));
         action.addProperty("createdAt", Long.toString(handle.getCreatedAt()));
         action.addProperty("deadline", Long.toString(op.deadline()));
         action.add("policy", policy);
         action.add("intent", ref(SnapshotCodec.canonical(intent)));
-        action.add("resultContract", ref("ReLang-request-result/1".getBytes(UTF_8)));
-        action.addProperty("bindingId", "host/" + op.name());
+        var result = payment ? PaymentBinding.VERSION + "/ChargeResult" : "ReLang-request-result/1";
+        action.add("resultContract", ref(result.getBytes(UTF_8)));
+        action.addProperty("bindingId", (payment ? PaymentBinding.VERSION : "host") + "/" + op.name());
         return action;
     }
 
@@ -335,6 +337,16 @@ final class ManagedManifest {
         }
         var blockers = new JsonArray();
         blockers.addAll(resources);
+        if (previous.hasInvalidPolicyAction()) {
+            var pending = previous.getPending();
+            var input = JournalCodec.envelope(pending.getEnvelope());
+            var block = blocker("InvalidPolicy", target(input.event()),
+                    input.event() instanceof Start ? "start" : pending.getSourceId(), null);
+            var policy = block.getAsJsonObject("policy");
+            policy.addProperty("family", "payments");
+            policy.addProperty("operation", previous.getInvalidPolicyAction());
+            blockers.add(block);
+        }
         var retained = ManagedInbox.receipts(previous);
         Input start = null;
         for (var entry : previous.getConsumedList()) {

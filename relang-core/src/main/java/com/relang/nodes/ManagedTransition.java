@@ -9,7 +9,6 @@ import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 
 import java.util.List;
-import java.util.Map;
 import java.util.function.Supplier;
 
 import static com.relang.nodes.Operation.Outcome.*;
@@ -160,8 +159,13 @@ public final class ManagedTransition {
             case Confirmed reply -> {
                 var h = handle(table, reply.operationId());
                 if (!h.isPending() && ManagedProtocol.project(before, input, before) instanceof Applied<?>) yield null;
-                h.operation().reconcile(reply.attemptId(), CONFIRMED, reply.receipt());
                 var value = payloads.external(decode(reply.value()));
+                var operation = h.operation();
+                if (PaymentBinding.supports(operation.name())) {
+                    PaymentBinding.checkProviderVerdict(value);
+                    PaymentBinding.checkReply(operation.name(), operation.argument(), value);
+                }
+                operation.reconcile(reply.attemptId(), CONFIRMED, reply.receipt());
                 FailureGraph.ingress(state, value, true);
                 TransitionEngine.resolve(h, value);
                 yield Trigger.RESOLUTION;
@@ -242,6 +246,7 @@ public final class ManagedTransition {
             payloads.validate(next);
             return new Decision(ManagedProtocol.project(before, input, next.toProto()), null, true);
         } catch (PolyglotException error) {
+            if (session.invalidPolicy() != null) throw session.invalidPolicy();
             if (session.breach() != null) throw session.breach();
             if (!error.isGuestException() || error.isInternalError()) throw error;
             if (session.panic() != null) {
@@ -284,9 +289,13 @@ public final class ManagedTransition {
         } else if (time >= op.deadline()) {
             table.fireDue(h, time);
         } else if (op.attempts().size() >= op.maxAttempts()) {
-            TransitionEngine.resolve(h, ReLangFailure.create("ActionFailed", table.executionId(), id, time,
-                    Map.of("actionType", "host", "actionName", op.name(),
-                            "actionError", new ReLangRecord("HostError", Map.of("reason", "Retry budget exhausted")))));
+            if (PaymentBinding.supports(op.name())) {
+                // This private graph is discarded before admission. Preserve the uncertain
+                // attempt until its actual family error and receipt can be confirmed together.
+                throw new IllegalArgumentException("Confirm the final payment attempt with verified error evidence");
+            }
+            TransitionEngine.resolve(h, ReLangFailure.host(table.executionId(), id, time, op.name(),
+                    "Retry budget exhausted"));
         }
     }
 

@@ -303,6 +303,24 @@ final class TypeDiagnostics {
                 "Use arguments that match exactly one signature: " + String.join(" or ", signatures) + ".");
     }
 
+    static Spec reservedAction(String action) {
+        return new Spec(DiagnosticCodes.TYPE_NO_MATCHING_SIGNATURE,
+                "Only the payments adapter can bind '" + action + "'",
+                "Import the payments module and call its typed function.");
+    }
+
+    static Spec paymentAction(String expected) {
+        return new Spec(DiagnosticCodes.TYPE_NO_MATCHING_SIGNATURE,
+                "This argument requires the literal action name \"" + expected + "\"",
+                "Use the action that accepts this record.");
+    }
+
+    static Spec paymentRecord(String action, String name) {
+        return new Spec(DiagnosticCodes.TYPE_INVALID_DECLARATION,
+                "Missing or incompatible record '" + name + "' for '" + action + "'",
+                "Check the record's fields and their declared types against the payments binding.");
+    }
+
     static Spec methodArity(String method, int expected, int actual) {
         var parameters = switch (expected) {
             case 2 -> "key, value";

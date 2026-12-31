@@ -785,11 +785,39 @@ class ReLangLspSessionTest {
             change(uri, 6, choices.replace("D.Declined(reason: \"no\")", "D.De"));
             assertFalse(diagnostics(uri, 6).isEmpty());
             assertEquals(java.util.List.of("Declined"), completions(uri, 3, qualified + 2));
+            checkPaymentSignatureReload(root, uri);
             send("shutdown", 3, Map.of());
             assertTrue(receive().get("result").isJsonNull());
             send("exit", null, Map.of());
             server.get(5, TimeUnit.SECONDS);
         }
+    }
+
+    private void checkPaymentSignatureReload(Path root, String uri) throws IOException {
+        var binding = root.resolve("payments.relang");
+        Files.copy(Path.of("../examples/bindings/payments.relang"), binding);
+        var payments = binding.toUri().toString();
+        var adapter = Files.readString(binding);
+        var caller = Files.readString(Path.of("src/test/resources/transfer.relang"));
+        var call = caller.lines().toList().getLast();
+        change(uri, 7, caller);
+        var warning = diagnostics(uri, 7).getFirst();
+        assertEquals("RL2023", warning.get("code").getAsString());
+        assertTrue(warning.get("message").getAsString().contains("recipient: payee"));
+        assertEquals(payments, definition(uri, 1, call.indexOf("transfer")).get("uri").getAsString());
+
+        // The adapter changes in memory while the caller remains at the same document version.
+        open(payments, adapter.replace("recipient: AccountId", "recipient: PaymentId"));
+        assertTrue(diagnostics(payments, 1).isEmpty());
+        var errors = diagnostics(uri, 7);
+        assertEquals(1, errors.size(), errors::toString);
+        var error = errors.getFirst();
+        assertEquals("RL2001", error.get("code").getAsString());
+        assertEquals(range(1, call.lastIndexOf("payee"), 5), error.get("range"));
+        assertTrue(error.get("message").getAsString().contains("payments.PaymentId"));
+        assertFalse(error.get("message").getAsString().contains("recipient: payee"));
+        change(uri, 8, caller.replace("payee: payments.AccountId", "payee: payments.PaymentId"));
+        assertTrue(diagnostics(uri, 8).isEmpty());
     }
 
     @Test
