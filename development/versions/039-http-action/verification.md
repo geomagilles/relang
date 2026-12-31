@@ -73,3 +73,19 @@ Claude reported zero pending findings on 66924e3. The first verifyAll
 failed only testVSCodeHost. Its HTTP scope list put Int last. Corrected
 the expected source order while retaining every token check. Independent
 editor review cleared it and testVSCodeHost passed in 53s.
+
+## 2026-12-31 UTC — Reviewed candidate
+
+Claude reported CLEAN on `68b293bbdd98968b58be6ab998ffbc866238201a`.
+The full `./gradlew --no-daemon --continue verifyAll` passed in 4m47s
+with 95 tasks on the same isolated setup. Indexed input digest excluding
+development records was `6b1ae00ea6103cd1be070f06f65bc7224ca805973305018944cb5c3589fc4761`.
+2,420 core, 839 runner, 19 compiler, 63 LSP, 347 documentation,
+41 IntelliJ, 63 Python tests and 275 JVM conformance cases passed.
+Gradle reused unchanged results. The packaged VSIX installed and ran,
+the IntelliJ distribution ZIP built and Writerside reported 181/181
+with zero warnings and errors. Optional Kotlin configuration and searchable
+options tasks skipped. Empty default TextMate and native test tasks give
+no additional coverage. Grammar and packaged host checks passed.
+Native qualification remains pending as above. Only delivery records
+changed after verification.
