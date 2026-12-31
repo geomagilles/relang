@@ -1,3 +1,58 @@
 # 039 — Verification
 
-Not run. Record the date, implementation revision, environment, commands, results, skips and artifacts for the [plan](plan.md).
+## 2026-12-31 UTC — HTTP GET
+
+Implementation `5678e163294890b97c71fd77bff8f81cc0674532` on
+`d587e8fdc7e1cd67c503d16fd5290ed476127e05`. Use the
+[039 pin](README.md) for action outcomes and the GET guide. Apply
+current declaration syntax and 067 named arguments. Existing grammar,
+boundAction lowering, resume sites and tagged value encodings suffice.
+See [RFC 023](../../decisions/023-http-get.md). No HTTP client, network
+access, generators, redirects or response helpers are claimed.
+
+- CheckReference.httpGet first failed linking the two strings with RL2024.
+  A temporary JVM StepProgram and StepWire adapter passed 13 reference probes
+  including 200, final 404, malformed response, local rejection, cutoff,
+  lost replies and replay. No native execution.
+- HttpBindingTest, StepHttpBindingTest and HttpProcessTest cover direct
+  and imported calls, exact field types, strict headers, policy, older and
+  newer binding refusal and fresh processes per event. Compare typed
+  success and HttpStatus with the payment adapter's Declined data.
+  HttpWorkerTest and ModuleLauncherTest check the explicit event, captured
+  bytes and headers, no second send, uncertainty, invalidation and restart
+  with JSON and protobuf. The parser warning and LSP definition test
+  initially failed. Named arguments and a location inside the identifier
+  passed on rerun.
+- Five independent review perspectives cleared after reproducing and
+  fixing lenient header validation, repeated keys in Python, direct
+  module response identity, impossible URL outcomes and incomplete
+  exhaustion guidance. A caller deadline mismatch was ruled out because
+  the GET signature accepts only a URL. Header tests failed before the
+  strict reader and passed afterward. The direct entry previously
+  rejected the qualified reply. Forged success now fails even with a
+  fresh checksum. Python's duplicate-key regression failed before the
+  fix and all 63 SDK tests passed afterward.
+- [Language Guide](../../../relang-docs/topics/reference-operations.md#http-get),
+  [failures](../../../relang-docs/topics/reference-failures.md#failure-variants),
+  [step](../../../relang-docs/topics/reference-step.md#http-commands),
+  [worker](../../../relang-docs/topics/reference-runner.md#local-http-replies),
+  CLI, Python, state and recovery pages cover the local limits.
+  `:relang-docs:checkExamples` passed including fetch.load and pages.check.
+  TextMate grammar tests passed.
+
+## Native qualification
+
+039 UNVERIFIED through 044 by request. Run `./gradlew verifyNative`
+including `:relang-native:runnerTest`, CheckReference.httpGet, interpreter
+and compiled HttpScenario, shared library and installed wheel success
+and failure replay on the final candidate.
+
+## Standard checks before publication
+
+macOS arm64, Gradle 9.9.4, Java 25 toolchain, Node 24, Python 3.13.
+Ran `./gradlew --no-daemon --continue verifyFast` twice, passing
+again on 5678e16 after the Python fix. Used indexed inputs to exclude
+unrelated untracked delivery examples. 2,420 core, 838 runner, 63 LSP,
+19 compiler, 347 documentation, 63 Python tests and 275 JVM conformance
+cases passed. Skill and roadmap audits, 37 automation tests and protected
+specification checks passed. PR review and verifyAll pending.
