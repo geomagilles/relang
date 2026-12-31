@@ -7,7 +7,7 @@ Compiler that produces standalone native executables from ReLang source files.
 The `relangc` compiler takes a `.re` script or a `.relang` module and produces a self-contained native executable. The compiled binary:
 
 - Runs without any external dependencies
-- Supports checkpoint/resume with `--state-in/--state-out`
+- Accepts explicit events for managed runs with checkpoints
 - Has fast startup (~10ms)
 - Is ~27MB in size
 
@@ -111,23 +111,20 @@ Supply the same argument text each time you resume. See the [launcher reference]
 Ordinary executables use the [managed runner](../relang-runner/README.md). Keep
 `state.json`, `state.json.inbox` and `state.json.blobs` together. Resume with the same executable,
 embedded source and bindings. The journal stays binary for either checkpoint format.
-Use both state options to save progress or replay a pending event.
+Supply [one JSON envelope](../relang-docs/topics/reference-cli.md#managed-events)
+per invocation. An ordinary executable accepts a path or inline JSON.
+For the [example below](#example), you can generate the events from its
+timer registrations. Use the interpreter for `--inspect-state`.
 
 ```bash
-# Run the compiled program
-./myprogram
+# Start a managed execution
+./myprogram --input start.json --state-out state.json --trace
 
-# Run with checkpoint output
-./myprogram --state-out state.json
+# Deliver the next event after suspension
+./myprogram --event event.json --state-in state.json --state-out state.json --trace
 
-# Resume from checkpoint
-./myprogram --state-in state.json
-
-# Combined (resume and save new checkpoint)
-./myprogram --state-in state.json --state-out state.json
-
-# Use protobuf format (more compact)
-./myprogram --state-out state.pb --state-format protobuf
+# Start a separate execution with a Protobuf checkpoint
+./myprogram --input another-start.json --state-out state.pb --state-format protobuf
 
 # Show help
 ./myprogram --help
@@ -187,8 +184,8 @@ The `EmbeddedRunner` class loads the step module directly for a step build. For 
 
 1. Loads the embedded source from resources
 2. Creates a Truffle context
-3. Verifies the checkpoint and its journal when given `--state-in`
-4. Executes the program
+3. Checks the envelope for a managed run and verifies any supplied checkpoint and journal
+4. Evaluates the source directly or applies the supplied event
 5. Saves the store on suspension or completion when given `--state-out`
 
 ## Example
@@ -221,16 +218,33 @@ on the destination filesystem to avoid overwriting a file created during compila
 ./gradlew :relang-compiler:run --args="--entry counter.count $PWD/counter.relang -o $PWD/counter"
 ```
 
-Use a new state file. Each run delivers one due timer event. The first run pauses at 1. Four more runs pause at
-2 through 5. The final resume prints `Result: 5` and exits with status 0.
+Use a fresh directory for the state and a Python 3 loop as the test scheduler.
+Start pauses at 1. Each of the first four firings registers another timer.
+The fifth returns 5. Even a zero delay requires a firing event with its
+own ID. The test clock stays at 1000 UTC milliseconds throughout.
 
 ```bash
-./counter --args '[5]' --state-out state.json || test "$?" -eq 75
-for n in 2 3 4 5; do
-    ./counter --args '[5]' --state-in state.json --state-out state.json || test "$?" -eq 75
+state=$(mktemp -d)
+./counter --args '[5]' --state-out "$state/run.json" --trace \
+  --input '{"executionId":"counter-1","eventId":"start","timestamp":1000,"type":"Start"}' \
+  2>"$state/0.trace" || test "$?" -eq 75
+for n in 1 2 3 4 5; do
+    event=$(python3 -c '
+import json, sys
+record, = (json.loads(line) for line in sys.stdin if line.startswith("{"))
+timer, = record["commands"]
+assert record["phase"] == "commit" and timer["kind"] == "RegisterTimer"
+print(json.dumps({"executionId":"counter-1", "eventId":"fire-" + sys.argv[1],
+                  "type":"TimerFired", "operationId":timer["operationId"],
+                  "timestamp":1000, "firedAt":1000}))
+' "$n" <"$state/$((n - 1)).trace")
+    ./counter --args '[5]' --state-in "$state/run.json" --state-out "$state/run.json" \
+      --event "$event" --trace 2>"$state/$n.trace" || test "$?" -eq 75
 done
-./counter --args '[5]' --state-in state.json
 ```
+
+Expect `Result: 5` and exit code 0 on the final invocation. This loop
+assumes a single trace record per process and one timer per suspension.
 
 ## Compiled Binary Characteristics
 
@@ -239,7 +253,7 @@ done
 | Size | ~27 MB |
 | Startup | <10ms |
 | Dependencies | None (self-contained) |
-| State support | Full (`--state-in/out`) |
+| State support | Managed events with `--input` or `--event` |
 | Platform | Build platform only |
 
 ## Troubleshooting

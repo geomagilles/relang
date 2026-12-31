@@ -73,7 +73,8 @@ Compile ReLang programs to standalone native executables:
 
 # Run the compiled program
 ./myprogram
-./myprogram --state-out hello.json  # Record completion at a fresh path
+./myprogram --state-out hello.json \
+  --input '{"executionId":"hello-1","eventId":"start","timestamp":1000,"type":"Start"}'
 ```
 
 ## IDE Support

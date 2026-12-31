@@ -18,7 +18,9 @@ record ExecutionTrace(Consumer<String> sink) {
     // The store also accepts producer tickets directly, without DurableWorker.deliver's prefix.
     private static String eventId(Ticket ticket) {
         var id = ticket.input().eventId();
-        if (ticket.input().event() instanceof Start && id.equals("start")) return id;
+        if (ticket.input().event() instanceof Start) {
+            return id.equals("start") ? id : "sha256:" + ResumableState.computeSourceHash(id);
+        }
         if (ticket.sourceId().equals("internal/" + id) && UUID.matcher(id).matches()) return id;
         return "sha256:" + ResumableState.computeSourceHash(id);
     }
@@ -62,6 +64,11 @@ record ExecutionTrace(Consumer<String> sink) {
                 item.addProperty("commandIndex", issued.id().commandIndex());
                 item.addProperty("kind", issued.command().getClass().getSimpleName());
                 item.addProperty("operationId", issued.command().operationId());
+                if (issued.command() instanceof RegisterTimer timer) {
+                    item.addProperty("deadline", timer.deadline());
+                } else if (issued.command() instanceof Dispatch dispatch && dispatch.policy() instanceof Managed policy) {
+                    item.addProperty("deadline", policy.deadline());
+                }
                 batch.add(item);
             }
             line.add("commands", batch);

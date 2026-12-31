@@ -256,16 +256,7 @@ public final class DurableWorker {
         }
         if (pending != null) return replay(current, pending, builder);
         if (previous == null) {
-            // An ASCII numeric token cannot have more digits than the source,
-            // and each decimal digit contributes at most four magnitude bits.
-            if ("relang-entry".equals(source.getURI().getScheme())) {
-                var decoded = IntegerLimits.evaluate(store.profile(), () -> ModuleLaunch.decode(source.getCharacters().toString()));
-                NumericRequirements.check(decoded.checked(), decoded.bundle(), store.profile());
-            } else if (source.getLength() > store.profile().getNumericInputBytes()
-                    || 4L * source.getLength() > store.profile().getMagnitudeBits()) {
-                var script = com.oracle.truffle.api.source.Source.newBuilder("relang", source.getCharacters(), "module.re").build();
-                NumericRequirements.check(com.relang.parser.ReLangTypeChecker.parseAndCheck(script), store.profile());
-            }
+            checkStart();
             var id = UUID.randomUUID().toString();
             return submit(null, new Envelope(id, "start", clock.getAsLong(), new Start(id, List.of(), List.of(), false)), builder);
         }
@@ -273,19 +264,69 @@ public final class DurableWorker {
         return submit(current, nextInput(current), builder);
     }
 
-    /** Evaluate an input-only CLI resume without changing the saved execution or publishing work. */
-    public ResumableState preview(Loaded loaded, Context.Builder builder) throws IOException {
-        var state = verify(loaded).state();
-        if (store.pending(loaded.revision(), state.header().getCodeVersion()) != null) {
-            throw new IOException("Pending execution input requires --state-out to resume.");
+    private void checkStart() {
+        // An ASCII numeric token cannot have more digits than the source,
+        // and each decimal digit contributes at most four magnitude bits.
+        if ("relang-entry".equals(source.getURI().getScheme())) {
+            var decoded = IntegerLimits.evaluate(store.profile(), () -> ModuleLaunch.decode(source.getCharacters().toString()));
+            NumericRequirements.check(decoded.checked(), decoded.bundle(), store.profile());
+        } else if (source.getLength() > store.profile().getNumericInputBytes()
+                || 4L * source.getLength() > store.profile().getMagnitudeBits()) {
+            var script = com.oracle.truffle.api.source.Source.newBuilder("relang", source.getCharacters(), "module.re").build();
+            NumericRequirements.check(com.relang.parser.ReLangTypeChecker.parseAndCheck(script), store.profile());
         }
-        if (state.closed() || state.hostBlocked() || state.getAwaitableTable().blocked()) return state;
-        var decision = ManagedTransition.evaluate(payloads, bindings, state.toProto(), nextInput(loaded), builder);
-        if (decision.error() != null) throw decision.error();
-        if (decision.result() instanceof Applied<ResumableStateProto> applied) {
-            return ResumableState.fromProto(applied.state());
+    }
+
+    /** Apply only the supplied envelope. Never select an event from the clock, queue or journal. */
+    public Loaded runExplicit(Loaded previous, Envelope input, Context.Builder builder) throws IOException {
+        if (input.event() instanceof Start start) {
+            if (previous != null) throw new IllegalArgumentException("Start requires a new execution");
+            checkStart();
+            return explicitStart(input, start, builder);
         }
-        throw new IllegalStateException("Resume requires --state-out");
+        if (previous == null || !previous.revision().executionId().equals(input.executionId())) {
+            throw new IllegalArgumentException("Event requires a matching checkpoint");
+        }
+        verify(previous);
+        var ticket = new Ticket("external/" + input.eventId(), input.timestamp(), input, build(source, bindings), false);
+        return deliver(previous, ticket, builder);
+    }
+
+    private Loaded explicitStart(Envelope input, Start start, Context.Builder builder) throws IOException {
+        var build = build(source, bindings);
+        var id = "internal/" + input.eventId();
+        if (start.deferred()) {
+            if (!"relang-entry".equals(source.getURI().getScheme())) {
+                throw new IllegalArgumentException("Deferred Start requires a named module entry");
+            }
+            var text = source.getCharacters().toString();
+            id = "named/" + text.substring(text.lastIndexOf("\n// ") + 4);
+            var args = IntegerLimits.evaluate(store.profile(), () ->
+                    ModuleLaunch.arguments(ModuleLaunch.decode(text).argumentsJson()));
+            start = new Start(input.executionId(), args.stream().map(StateValueCodec::toProto).toList(),
+                    start.blockers(), true);
+            input = new Envelope(input.executionId(), input.eventId(), input.timestamp(), start);
+        }
+        var ticket = new Ticket(id, input.timestamp(), input, build, false);
+        var view = store.inspect(build, current -> {
+            if (current != null) verify(current);
+        });
+        if (view.loaded() != null) {
+            var duplicate = store.consumedAt(view.loaded().revision(), ticket);
+            if (duplicate == null) throw new IllegalStateException("Execution already exists");
+            trace.transition("duplicate", view.loaded(), ticket, List.of(), duplicate);
+            return view.loaded();
+        }
+        if (view.replayBlocked()) throw new IllegalStateException("ResourceLimit: migrate the blocked start profile before resuming");
+        if (!start.deferred()) return evaluate(null, ticket, builder, false);
+        var admitted = store.admit(null, ticket);
+        var root = IntegerLimits.evaluate(store.profile(), () -> namedRoot(admitted));
+        try {
+            return commit(null, root, admitted, List.of(), null);
+        } catch (IntegerLimits.Breach breach) {
+            retainLimit(null, admitted, breach);
+            throw breach;
+        }
     }
 
     private static boolean waitingForEvent(ResumableState state) {
@@ -357,12 +398,16 @@ public final class DurableWorker {
         var current = target(input.executionId());
         var ticket = new Ticket("external/" + sourceId, acceptedAt, input, build(source, bindings), false);
         if (sourceId.isBlank()) throw new IllegalArgumentException("Missing delivery identity");
+        return deliver(current, ticket, contextBuilder());
+    }
+
+    private Loaded deliver(Loaded current, Ticket ticket, Context.Builder builder) throws IOException {
         var consumed = store.consumedAt(current.revision(), ticket);
         if (consumed != null) {
             trace.transition("duplicate", current, ticket, List.of(), consumed);
             return current;
         }
-        return evaluate(current, ticket, contextBuilder(), hostChange(input.event(), current));
+        return evaluate(current, ticket, builder, hostChange(ticket.input().event(), current));
     }
 
     private Loaded replay(Loaded current, Ticket pending, Context.Builder builder) throws IOException {

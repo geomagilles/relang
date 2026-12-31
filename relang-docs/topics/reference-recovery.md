@@ -46,6 +46,26 @@ provider ledger. On `PROGRAM_FAILED` the host keeps the prior state and the
 reply itself. The four outcomes above are logical protocol outcomes, not
 four process exit codes.
 
+## Retrying a CLI event
+
+Keep the original [JSON envelope](reference-cli.md#managed-events). If
+the launcher stops while committing a firing, retry with the same build,
+source, checkpoint and event. For example, repeat the last delivery in
+the [timer walkthrough](howto-suspend-resume.md#continue-in-another-process).
+
+```bash
+relang-core order.re --state-in run.json --event event.json --state-out run.json --trace
+```
+
+Keep the IDs, timestamp and payload unchanged. If the Start response was
+lost, repeat the same `--input` with the original output path. A committed
+Start returns the current state without executing again. Recover outstanding
+timer deadlines with `relang --inspect-state run.json`. If the firing already
+committed, a duplicate cannot run the addition twice or register more work.
+If the input is still awaiting commit, supply it again before attempting
+another transition. Loading a checkpoint alone never processes a retained
+input. Use `--inspect-state` to see the last committed revision.
+
 ## Reopening a JVM worker
 
 1. Reopen the [whole checkpoint store](reference-state-format.md#managed-worker-journal)

@@ -29,8 +29,9 @@ These pages document the interpreter in this checkout. The
 [ReLang v0.1 specification](https://github.com/geomagilles/relang/blob/specs/specs/v0.1/README.md)
 defines the target language. Some examples in that specification use distributed
 `spawn` or HTTP bindings that this interpreter does not accept.
-The current file launcher executes top-level statements and saves suspended
-waits when you supply `--state-out`.
+To save a run, supply a [Start event](reference-cli.md#managed-events)
+with `--input` and choose a checkpoint with `--state-out`. Each subsequent
+transition needs an explicit event.
 
 For defaults that can suspend, see [optional values](reference-optionals.md).
 For the supported forms, see the [Language Guide](reference-language-syntax.md).

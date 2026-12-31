@@ -144,7 +144,10 @@ For all other cases, `expected.json` describes one of these outcomes.
 
 - `{"result":"3","suspensions":2}` requires two exits with status 75 and nonempty protobuf state,
   followed by exit 0 with exactly one result line, `Result: 3`. Each transition starts a new process.
-  The first saves a fresh snapshot. Each subsequent process restores and updates that same file.
+  The first process saves a fresh snapshot with `--input` and a Start event.
+  Each subsequent process restores and updates that same file using `--event`.
+  The adapter tracks registered deadlines in the trace and sends one TimerFired
+  at a time for timers and unanswered requests. Equal deadlines use registration order.
   A zero count runs without state options. A failure returned as a value is a normal result.
 - Add `"warnings":[]` to a result to require [silence](diagnostics/silent). A nonempty array
   checks the exact warnings in order across the run, including any restarts. Each entry

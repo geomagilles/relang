@@ -21,8 +21,9 @@ itself `none`. Check `hasSucceeded()` or `failure()` to distinguish these cases.
 
 <code-block lang="text" src="../examples/tutorial-awaitables/alias.re"/>
 
-Run this example with the [checkpoint commands](howto-suspend-resume.md), waiting
-five seconds before resuming. The two names refer to the same timer. The worker
+Run this example with the [checkpoint commands](howto-suspend-resume.md).
+Start at 1000 ms and deliver `TimerFired` at the registered deadline of
+6000 ms. The two names refer to the same timer. The worker
 delivers one firing and the second `await` uses the recorded result.
 
 ## When the result comes later

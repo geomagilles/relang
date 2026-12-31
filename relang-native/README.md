@@ -240,11 +240,13 @@ The original module digest stays fixed.
 # Run a program
 ./relang-native/build/native/nativeCompile/relang program.re
 
-# Run with checkpointing
-./relang-native/build/native/nativeCompile/relang program.re --state-out state.json
+# Start and inspect a managed run
+bin=./relang-native/build/native/nativeCompile/relang
+"$bin" program.re --input start.json --state-out state.json --trace
+"$bin" --inspect-state state.json
 
-# Resume from checkpoint
-./relang-native/build/native/nativeCompile/relang program.re --state-in state.json
+# Deliver the next event after suspension
+"$bin" program.re --state-in state.json --event event.json --state-out state.json
 
 # Start REPL
 ./relang-native/build/native/nativeCompile/relang
@@ -255,8 +257,9 @@ The original module digest stays fixed.
 
 The interpreter uses the [managed runner](../relang-runner/README.md). Keep
 `state.json`, `state.json.inbox` and `state.json.blobs` together. Resume with the same build, source
-and bindings. Add `--state-out state.json` to the resume command to save progress
-or replay a pending event. The [managed library API](#managed-runner) uses the same runner. The step API
+and bindings. Supply [one event](../relang-docs/topics/reference-cli.md#managed-events)
+per managed invocation. Use the [timer walkthrough](../relang-docs/topics/howto-suspend-resume.md)
+to construct the input files. Loading a checkpoint without an event is an error. The [managed library API](#managed-runner) uses the same runner. The step API
 leaves persistence to its host.
 
 ### Command-Line Options
@@ -265,9 +268,13 @@ leaves persistence to its host.
 Usage: relang [options] [file.re]
 
 Options:
-  --state-in <file>     Verify the checkpoint, .inbox and .blobs
+  --input <json|file>   Start a managed execution (requires --state-out)
+  --event <json|file>   Deliver one event (requires --state-in and --state-out)
+  --state-in <file>     Load state for the supplied event
   --state-out <file>    Save the store on suspension or completion
   --state-format <fmt>  State format: json (default) | protobuf
+  --inspect-state <file>  Read a managed checkpoint without advancing it
+  --trace               Trace managed transitions to stderr
   --inspect             Enable Chrome DevTools debugger
   --inspect.port <n>    Inspector port (default 4711, use 0 for a free port)
   --help, -h            Show help

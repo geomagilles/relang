@@ -15,7 +15,7 @@ chosen encoding. See the [launcher options](reference-cli.md).
 | Named start record and host blockers | Retain checked arguments when the first transition cannot run |
 | Continuation frames, site IDs and typed live slots | Resume suspended calls with their earlier operands |
 | Awaitable table, operation history and signals | Preserve outcomes, pending work and delivery information |
-| Closed state and terminal result | Return a completed execution's result on subsequent loads |
+| Closed state and terminal result | Preserve the final outcome across restarts |
 
 The pinned integer profile limits numeric input bytes, magnitude bits and snapshot bytes.
 A resource suspension retains the input. A terminal panic retains its ID, code and source span.
@@ -64,7 +64,7 @@ Recovery uses the saved failure and operation state.
 ## Managed worker journal
 
 The `relang-runner` module stores a binary Protobuf journal beside each checkpoint.
-For example, `--state-out run.json` creates `run.json`, `run.json.inbox` and the directory `run.json.blobs`.
+For example, `--input start.json --state-out run.json` creates `run.json`, `run.json.inbox` and the directory `run.json.blobs`.
 Leave the sibling `run.json.lock` in place. The worker uses it to serialize store updates.
 The journal format is `ReLang-managed-inbox/2`. It keeps the original event and
 its emission time, committed command identities and delivery acknowledgments.
@@ -78,7 +78,8 @@ that revision. If it already points to the committed target, inspection
 can report the new revision even when the checkpoint file still holds
 the previous one. Inspection leaves both files untouched.
 
-For recovery, pass it to `--state-in`. The worker checks the journal against
+For recovery, supply [one event](reference-cli.md#managed-events) with `--event`
+and pass the checkpoint path to `--state-in` and `--state-out`. The worker checks the journal against
 the checkpoint revision and checksum. Keep the entire store together with the matching
 source, runtime build and host bindings. Back up all three paths while the worker is stopped.
 Protect all three paths as application data because they can contain provider inputs

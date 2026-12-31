@@ -1,5 +1,7 @@
 package com.relang.launcher;
 
+import java.util.HashSet;
+
 /** Runtime options shared by the interpreter and compiled programs. */
 public final class LaunchOptions {
     private LaunchOptions() {}
@@ -37,8 +39,14 @@ public final class LaunchOptions {
         String stateOut = null;
         String stateFormat = null;
         String stepRequest = null;
+        String start = null;
+        String event = null;
 
+        var seen = new HashSet<String>();
         for (int i = 0; i < args.length; i++) {
+            if (args[i].startsWith("--") && !seen.add(args[i])) {
+                throw new IllegalArgumentException("Expected one " + args[i]);
+            }
             if (embedded && switch (args[i]) {
                 case "--inspect", "--inspect.port", "--root", "--entry" -> true;
                 default -> false;
@@ -55,10 +63,9 @@ public final class LaunchOptions {
                         throw new IllegalArgumentException("Invalid port for --inspect.port: " + port);
                     }
                 }
-                case "--step" -> {
-                    if (stepRequest != null) throw new IllegalArgumentException("Expected one --step request");
-                    stepRequest = value(args, i++);
-                }
+                case "--step" -> stepRequest = value(args, i++);
+                case "--input" -> start = value(args, i++);
+                case "--event" -> event = value(args, i++);
                 case "--state-in" -> stateIn = value(args, i++);
                 case "--state-out" -> stateOut = value(args, i++);
                 case "--state-format" -> stateFormat = value(args, i++);
@@ -78,15 +85,24 @@ public final class LaunchOptions {
         if (!embedded && filePath == null && args.length != 0) throw new IllegalArgumentException("Missing input file");
         if (trace && stateOut == null) throw new IllegalArgumentException("--trace requires --state-out");
         if (stepRequest != null && (stateIn != null || stateOut != null || stateFormat != null
-                || arguments != null || inspect || inspectPort != null)) {
+                || start != null || event != null || arguments != null || inspect || inspectPort != null)) {
             throw new IllegalArgumentException("--step cannot be combined with state, arguments or inspector options");
+        }
+        if (stateIn != null) {
+            if (start != null || event == null || stateOut == null) {
+                throw new IllegalArgumentException("--state-in requires --event and --state-out. Use relang --inspect-state for a read-only summary.");
+            }
+        } else if (event != null) {
+            throw new IllegalArgumentException("--event requires --state-in and --state-out");
+        } else if ((start == null) != (stateOut == null)) {
+            throw new IllegalArgumentException("Starting a managed execution requires --input and --state-out");
         }
         if (stateFormat == null) stateFormat = "json";
         if (!stateFormat.equals("json") && !stateFormat.equals("protobuf")) {
             throw new IllegalArgumentException("Invalid state format: " + stateFormat);
         }
         return new FileRunner.Config(filePath, inspect, inspectPort == null ? 4711 : inspectPort,
-                stateIn, stateOut, stateFormat, root, entry, arguments, stepRequest, trace);
+                stateIn, stateOut, stateFormat, root, entry, arguments, stepRequest, trace, start == null ? event : start);
     }
 
     public static String value(String[] args, int index) {

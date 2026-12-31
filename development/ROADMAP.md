@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-**Next** [037 — Typed actions and captured delivery policy](versions/037-action-bindings/README.md). [072](versions/072-execution-trace/verification.md) and [073](versions/073-state-inspection/verification.md) passed, including [combined native checks](versions/073-state-inspection/verification.md#combined-native-qualification).
+**Next** [075 — Require explicit CLI events](versions/075-explicit-cli-events/README.md). [072](versions/072-execution-trace/verification.md) and [073](versions/073-state-inspection/verification.md) passed, including [combined native checks](versions/073-state-inspection/verification.md#combined-native-qualification).
 [067](versions/067-positional-names/verification.md) and [068](versions/068-compound-assignment/verification.md) passed.
 Verified through [036](versions/036-positional-await/verification.md), including [022](versions/022-equality/verification.md). [061](versions/061-execution-protocol/verification.md), [062](versions/062-transition-engine/verification.md), [063](versions/063-runner-module/verification.md), [066](versions/066-remove-checkpoint-and-helpers/verification.md), [064](versions/064-native-runner/verification.md) and [065](versions/065-python-sdk/verification.md) also passed.
 Use the [current language](LANGUAGE.md) for what runs today and the
@@ -31,7 +31,7 @@ Use `$spec-diff` before implementing against a newer design. Never copy a pin ov
 
 For 067 and 068 use [the revised v0.1 specification](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md) at `c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14`.
 Apply its diagnostic and assignment rules and matching grammar to later increments alongside their existing scoped pins.
-The [UX discussion #91](https://github.com/geomagilles/relang/issues/91) also adds runner tooling in 072–074. Their specification links identify existing execution constraints. The commands themselves are tooling proposals.
+The [UX discussion #91](https://github.com/geomagilles/relang/issues/91) also adds runner tooling in 072–074. Their specification links identify existing execution constraints. The commands themselves are tooling proposals. The CLI change in 075 uses the same `c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14` pin and [RFC 008](decisions/008-unified-execution.md).
 
 - Keep JSON conversion explicit with `as` and `as?` (024). Preserve the distinction between `catch return` and optional unwrap in 026–029. Do not introduce shorthand labels.
 - Keep sequential `map`, `filter`, `find`, `any`, `all`, `reduce(initial)` and stable sorting in 045–047. Use safe indexing for the first and last elements. Evaluate `sumOf` and `groupBy` separately before extending the target.
@@ -142,14 +142,15 @@ Provide an explicit propagation path before changing `!`. Provide cancellation b
 | 035 | [Stable winners without implicit cancellation](versions/035-direct-races/README.md) | [§6.4](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#64-composition) | 034 | Done | [Plan](versions/035-direct-races/plan.md) | [Record](versions/035-direct-races/verification.md) |
 | 036 | [Collect a list by input position](versions/036-positional-await/README.md) | [§6.2](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#62-wait-await-and-propagation) | 032, 033 | Done | [Plan](versions/036-positional-await/plan.md) | [Record](versions/036-positional-await/verification.md) |
 
-### Execution diagnostics
+### Execution diagnostics and CLI events
 
-Use 072 and 073 to observe the action scenarios from 037 onward. Keep live observation separate from replay.
+Use 075 to deliver one explicit event at a time and 072 and 073 to observe the action scenarios from 037 onward. Keep live observation separate from replay.
 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
 | 072 | [Trace execution events and commands](versions/072-execution-trace/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 035, 036, 063 | Done | [Plan](versions/072-execution-trace/plan.md) | [Record](versions/072-execution-trace/verification.md) |
 | 073 | [Inspect saved executions without effects](versions/073-state-inspection/README.md) | [§3.5](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#35-execution-lifecycle-and-host-operations) | 072 | Done | [Plan](versions/073-state-inspection/plan.md) | [Record](versions/073-state-inspection/verification.md) |
+| 075 | [Require explicit CLI events](versions/075-explicit-cli-events/README.md) | [§9.1](https://github.com/geomagilles/relang/blob/c3a1ea94fb29c6943e72ca073bb0f0a4aa0fdf14/specs/v0.1/relang-spec-v0.1-canonique.md#91-atomic-boundaries) | 073 | In progress | [Plan](versions/075-explicit-cli-events/plan.md) | [Record](versions/075-explicit-cli-events/verification.md) |
 
 ### Actions, signals and child executions
 
@@ -157,7 +158,7 @@ Use local providers and a controlled clock. Demonstrate a recoverable charge, a 
 
 | ID | Increment | Source | Requires | Status | Plan | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| 037 | [Typed actions and captured delivery policy](versions/037-action-bindings/README.md) | [§9.3](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#93-policy-visibility) | 033, 067, 073 | Not started | [Plan](versions/037-action-bindings/plan.md) | [Record](versions/037-action-bindings/verification.md) |
+| 037 | [Typed actions and captured delivery policy](versions/037-action-bindings/README.md) | [§9.3](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#93-policy-visibility) | 033, 067, 075 | Not started | [Plan](versions/037-action-bindings/plan.md) | [Record](versions/037-action-bindings/verification.md) |
 | 040 | [UTC reads and absolute timers](versions/040-durable-clock/README.md) | [§6.5](https://github.com/geomagilles/relang/blob/3195b864788809ef6384afd13fcf26a0c424f2ac/specs/v0.1/relang-spec-v0.1-canonique.md#65-timers-and-deadlines) | 035 | Not started | [Plan](versions/040-durable-clock/plan.md) | [Record](versions/040-durable-clock/verification.md) |
 | 038 | [Reconcile uncertain external outcomes](versions/038-reconciliation/README.md) | [§9.2](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#92-recovery-by-operation) | 037, 040 | Not started | [Plan](versions/038-reconciliation/plan.md) | [Record](versions/038-reconciliation/verification.md) |
 | 039 | [HTTP request and business response](versions/039-http-action/README.md) | [§11](https://github.com/geomagilles/relang/blob/2f7998c36a0aea254ccd329a4e5dd7771f2c1ce8/specs/v0.1/relang-spec-v0.1-canonique.md#11-short-canonical-example) | 038 | Not started | [Plan](versions/039-http-action/plan.md) | [Record](versions/039-http-action/verification.md) |
@@ -304,6 +305,7 @@ These checks belong in the increment that introduces the behavior.
 | 067–068 | Compare diagnostic groups and source spans. Resume a compound update in a fresh process with a duplicate reply and verify one logical write. |
 | 026–036 | Exercise the live failure producers and new encodings. Drive action withdrawals through the external runner in 033, managed receive withdrawals through DurableWorker, and external composite waits from 034. |
 | 072–073 | Compare ordered traces with committed batches. Verify read-only inspection on interrupted and active stores. |
+| 075 | Require an explicit Start and one event per subsequent CLI transition. Check overdue timers, buffered signals and retained inputs never advance on load. |
 | 037–043 | Provide linked actions, timer events in 040 before lost-response tests in 038, then typed signal events in 041 and child creation and reports in 042. Repeat managed tests through the external runner at each extension. |
 | 045–055 | Restore traversal progress, reservations, winner identities and corrections in each affected format. Test warning and silence pairs over CLI and LSP, including transitive effects. |
 | 074 | Compare recorded and recomputed outcomes with publishers disconnected. Reject incomplete or incompatible histories. |

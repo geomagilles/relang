@@ -1,5 +1,6 @@
 package com.relang;
 
+import com.relang.conformance.CliEvents;
 import com.relang.module.ModuleBundle;
 import com.relang.nodes.CheckpointStore;
 import com.relang.nodes.DurableWorker;
@@ -111,7 +112,7 @@ class ModuleLauncherTest {
         assertArrayEquals(bytes, Files.readAllBytes(state));
         Files.writeString(items, original);
         Files.writeString(root.resolve("unrelated.relang"), "invalid but not imported");
-        assertResult(42, launch(0, orders, "--state-in", state.toString()));
+        assertResult(42, launch(0, orders, "--state-in", state.toString(), "--state-out", state.toString()));
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
@@ -131,7 +132,7 @@ class ModuleLauncherTest {
                 """);
         var state = root.resolve("state").toString();
         launch(75, main, "--state-format", format, "--state-out", state);
-        var output = launch(0, main, "--state-format", format, "--state-in", state);
+        var output = launch(0, main, "--state-format", format, "--state-in", state, "--state-out", state);
         assertTrue(output.lines().anyMatch("Result: left.B { n: 42 }"::equals), output);
     }
 
@@ -228,7 +229,18 @@ class ModuleLauncherTest {
     private String launch(int expected, Path file, String... options) throws Exception {
         var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-cp", System.getProperty("relang.test.classpath"), ReLangLauncher.class.getName()));
-        command.addAll(List.of(options));
+        var args = List.of(options);
+        if (args.contains("--state-out")) {
+            if (args.contains("--state-in")) {
+                var format = args.contains("--state-format") ? args.get(args.indexOf("--state-format") + 1) : "json";
+                var path = Path.of(args.get(args.indexOf("--state-in") + 1));
+                var state = new CheckpointStore(path.toRealPath(), format).read().state();
+                command.addAll(List.of("--event", CliEvents.fire(state.getAwaitedHandleId(), 2000, "timer")));
+            } else {
+                command.addAll(List.of("--input", CliEvents.START));
+            }
+        }
+        command.addAll(args);
         command.add(file.toString());
         var log = root.resolve("launcher.log");
         var process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();

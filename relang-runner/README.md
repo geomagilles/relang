@@ -8,15 +8,20 @@ a separate managed API. The step entry points still use core directly.
 
 ```sh
 ./gradlew :relang-runner:installDist
-relang-runner/build/install/relang-core/bin/relang-core program.re --state-out run.pb --state-format protobuf
+bin=./relang-runner/build/install/relang-core/bin/relang-core
+"$bin" examples/order.re --state-out run.pb --state-format protobuf --trace \
+  --input '{"executionId":"order-1","eventId":"start","timestamp":1000,"type":"Start"}'
 ```
 
-Exit 75 indicates suspension. Waiting for an operation automatically saves the current
-continuation when you supply `--state-out`. To advance the saved execution, supply both
-`--state-in run.pb` and `--state-out run.pb` with the original format and program.
-With only `--state-in`, the launcher can preview one transition, including a due timer
-or buffered signal, without committing the result. A pending journal input requires
-`--state-out` for recovery.
+Exit 75 indicates suspension. The example registers a timer due at 2000 UTC
+milliseconds. The caller supplies [one event](../relang-docs/topics/reference-cli.md#managed-events)
+per invocation, as a file or inline JSON. To deliver the firing, use
+`--event event.json --state-in run.pb --state-out run.pb --state-format protobuf`
+with the same program. Use the original execution ID and the timer operation ID
+from the trace. The [walkthrough](../relang-docs/topics/howto-suspend-resume.md)
+shows how to construct the event. Without an event, `--state-in` is an error.
+The launcher never selects a due timer, buffered signal or retained input
+on its own.
 See [embedding and provider examples](../relang-core/README.md#durable-execution).
 
 For a primitive with a visible source, `wait task` selects the original
@@ -45,7 +50,9 @@ the sink drops the observation without rolling back a commit.
 
 Read the `phase` before counting commands. A `commit` reports the ordered
 batch. An `idle` resume or a `duplicate` delivery adds no commands.
-A `dispatch` identifies an attempt to send a request. Match its operation ID
+A `RegisterTimer` or managed `Dispatch` command includes its absolute
+`deadline` in UTC milliseconds. A `dispatch` observation identifies an
+attempt to send a request. Match its operation ID
 to the original command, even when a retry changes the attempt ID. The
 file launcher itself has no provider to send requests.
 

@@ -76,7 +76,9 @@ public class ReLangLauncher {
                   --entry <name>        Qualified function (default: <module>.main)
                   --args <json>         Module arguments as a JSON array (default: [])
                   --step <file>         Submit one protobuf StepRequest and write a StepResponse to stdout
-                  --state-in <file>     Load execution state before running
+                  --input <json|file>   Start a managed execution (requires --state-out)
+                  --event <json|file>   Deliver one event (requires --state-in and --state-out)
+                  --state-in <file>     Load state for the supplied event
                   --state-out <file>    Save state when execution suspends
                   --state-format <fmt>  State format: json (default) | protobuf
                   --trace               Trace managed transitions to stderr (requires --state-out)
@@ -86,15 +88,15 @@ public class ReLangLauncher {
                   --help, -h            Show this help
 
                 Exit codes:
-                  0   Program completed, inspection succeeded or --step returned a response (including a wait)
+                  0   Program completed, was canceled, inspection succeeded or --step returned a response (including a wait)
                   1   Runtime or parse error
                   75  Execution suspended outside --step mode (use --state-out to save)
 
                 Examples:
                   relang --entry orders.total --args '[1,2.0]' orders.relang
                   relang program.re                          Run a file
-                  relang program.re --state-out state.json   Run with checkpointing
-                  relang program.re --state-in state.json    Resume from checkpoint
+                  relang program.re --input start.json --state-out state.json
+                  relang program.re --state-in state.json --event event.json --state-out state.json
                   relang --inspect prog.re                   Run with Chrome DevTools
                   relang                                     Start REPL""");
     }

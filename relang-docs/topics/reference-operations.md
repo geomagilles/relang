@@ -6,7 +6,8 @@ For a primitive with successful result `T`, the handle has type
 [`Awaitable<T, *T>`](reference-awaitables.md#keeping-the-source-type).
 You can [select that handle](reference-awaitables.md#selecting-a-handle-or-reading-its-result)
 with `wait` or read the result directly with `await`.
-The [file launcher](reference-cli.md) can advance due timers on restart.
+With the [file launcher](reference-cli.md#managed-events), supply one explicit
+`TimerFired` event for each firing, even for an overdue timer.
 A named provider or an incoming signal needs a host that supplies it.
 
 ## Timers
