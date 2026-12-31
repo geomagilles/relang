@@ -1,6 +1,8 @@
 package com.relang.bytecode;
 
+import com.relang.nodes.AwaitableHandle;
 import com.relang.nodes.FrameState;
+import com.relang.nodes.ReLangRecord;
 import com.relang.nodes.ReLangTimestamp;
 import com.relang.nodes.SuspendedResult;
 import com.relang.parser.ReLangType;
@@ -11,10 +13,61 @@ import org.graalvm.polyglot.Source;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class BytecodeBackendTest {
+    @Test
+    void selectsTheSamePrimitiveAfterRecoveryAndOnAnImmediateRead() throws Exception {
+        var code = """
+                fn same(a: *Timestamp, b: *Timestamp) = a == b
+                let alarm = timer(1ms)
+                let saved = same(alarm, wait alarm catch return)
+                let alias = wait alarm catch return
+                let collected: Timestamp = await wait alarm catch return
+                saved and alias == alarm and alias.value()! == collected
+                """;
+        var snapshot = suspend(code, null);
+        for (var restored : List.of(snapshot, SuspendedResult.fromJson(snapshot.toJson()))) {
+            var state = restored.state();
+            var table = state.getAwaitableTable();
+            assertEquals(1, table.getAll().size());
+            var timer = table.get(state.getAwaitedHandleId());
+            timer.resolve(new ReLangTimestamp(timer.getCreatedAt() + 1));
+            try (var context = context()) {
+                context.getPolyglotBindings().putMember("resumeState", restored);
+                assertTrue(context.eval("relang", code).asBoolean());
+            }
+        }
+    }
+
+    @Test
+    void absentHandleNeedsNoOperationOrSuspension() {
+        try (var context = context()) {
+            assertTrue(context.eval("relang", """
+                    type Alarm = Awaitable<Timestamp, *Timestamp>
+                    fn choose(h: Alarm?): !*Timestamp? = wait h
+                    fn read(h: Alarm?): !Timestamp? = await wait h
+                    let a: *Timestamp? = choose(none) catch return
+                    let b: Timestamp? = read(none) catch return
+                    a == none and b == none
+                    """).asBoolean());
+        }
+    }
+
+    @Test
+    void collectionDoesNotObserveHandlesInsideBusinessData() {
+        var pending = new AwaitableHandle();
+        var packet = new ReLangRecord("Packet", Map.of("pending", pending));
+        var source = new AwaitableHandle();
+        source.resolve(packet);
+        assertSame(packet, DurableRoot.Await.run(source, null));
+        assertEquals(1, source.observations());
+        assertEquals(0, pending.observations());
+        assertTrue(pending.isPending());
+    }
+
     @Test
     void restoresAllSourceAlternativesBeforeComparingHandleIdentity() throws Exception {
         var code = """

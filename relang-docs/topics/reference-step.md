@@ -13,6 +13,13 @@ returns 3 for that command, so the program finishes with 6. A transition
 can emit several commands. Commit the state and the entire batch before
 running effects. Deliver one completion at a time.
 
+Use [`wait`](reference-awaitables.md#selecting-a-handle-or-reading-its-result)
+to select the original dispatch handle. The host below delivers one
+reply to command 0. Reading the selected handle with `await` returns
+42 in that same transition.
+
+<code-block lang="text" src="../examples/awaitables/step-selection.re"/>
+
 ## Multiple outstanding commands
 
 `dispatch` takes a `String` named `action` and a transferable value

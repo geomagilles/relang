@@ -486,6 +486,7 @@ final class BytecodeLowering {
             case ExprOrContext o when type instanceof ReLangType.UnknownType -> dynamicLogical(result, OR, o.left, o.right);
             case ExprAndContext a -> logical(result, AND, a.left, a.right);
             case ExprOrContext o -> logical(result, OR, o.left, o.right);
+            case ExprAwaitContext a when a.op.getText().equals("wait") -> select(a, result);
             case ExprAwaitContext a -> {
                 var handle = expression(a.expr());
                 if (type instanceof ReLangType.UnknownType) {
@@ -524,12 +525,9 @@ final class BytecodeLowering {
             });
             case ExprCatchContext c -> {
                 var value = expression(c.left);
-                var failed = temporary(BoolType.INSTANCE);
-                var descriptor = ModuleFile.encodeBindingType(new ReLangType.FailureType(), declarationsByType);
-                body.add(new Binary(failed, "is", value, constant(descriptor, STRING_TYPE)));
                 var success = label();
                 var end = label();
-                body.add(new BranchUnless(failed, success, span(c.left)));
+                body.add(new BranchUnless(isFailure(value), success, span(c.left)));
                 if (c.propagate != null) {
                     // Only the failure alternatives reach this return. The script
                     // result contract must not admit arbitrary successful replies.
@@ -619,6 +617,31 @@ final class BytecodeLowering {
         }
         // Convert before evaluating the next entry, even if a later entry suspends.
         return unary(JSON_VALUE, expr, JSON);
+    }
+
+    private Slot isFailure(Slot value) {
+        var failed = temporary(BoolType.INSTANCE);
+        var descriptor = ModuleFile.encodeBindingType(new ReLangType.FailureType(), declarationsByType);
+        body.add(new Binary(failed, "is", value, constant(descriptor, STRING_TYPE)));
+        return failed;
+    }
+
+    private void select(ExprAwaitContext prefix, Slot result) {
+        // The ordinary await site resumes with the outcome. Keep the operand
+        // alongside it so even a successful none reply selects the same handle.
+        var value = expression(prefix.expr());
+        var handle = new Slot(slots.size(), BytecodePlan.SELECTION, checked.typeOf(prefix.expr()));
+        slots.add(handle);
+        body.add(new Copy(handle, value));
+        operands.add(handle);
+        var outcome = temporary(new ReLangType.UnknownType());
+        body.add(new Await(outcome, handle, site(prefix), location(prefix)));
+        operands.removeLast();
+        var end = label();
+        body.add(new Copy(result, handle));
+        body.add(new BranchUnless(isFailure(outcome), end, span(prefix)));
+        body.add(new Copy(result, outcome));
+        body.add(end);
     }
 
     private void navigate(String op, ExprContext receiver, Slot result, Consumer<Slot> access) {

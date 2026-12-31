@@ -1,0 +1,6 @@
+{
+  "diagnostic": "RL2008",
+  "at": "2:1",
+  "width": 9,
+  "message": "Cannot wait on a handle with a hidden source"
+}

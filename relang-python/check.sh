@@ -46,8 +46,10 @@ unit|wheel)
     "$JAVA_HOME/bin/java" -cp "$build/compiler:$cp" RunnerFixtures "$root/conformance/events" "$build/fixtures"
     cp "$root/conformance/events/queued/"*.* "$build/fixtures/"
     cp "$root/conformance/events/transitive-calls/worker.re" "$build/fixtures/transitive-calls.re"
-    mkdir -p "$build/fixtures/handle-identity"
-    cp "$root/conformance/events/handle-identity/"*.* "$build/fixtures/handle-identity/"
+    for fixture in handle-identity wait-await; do
+        mkdir -p "$build/fixtures/$fixture"
+        cp "$root/conformance/events/$fixture/"*.* "$build/fixtures/$fixture/"
+    done
     cp "$build/fixtures/semantics" relang/semantics.txt
     "$py" -m pip wheel --no-build-isolation --no-deps -w dist .
     mkdir -p "$build/dist"

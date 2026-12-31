@@ -19,6 +19,13 @@ or buffered signal, without committing the result. A pending journal input requi
 `--state-out` for recovery.
 See [embedding and provider examples](../relang-core/README.md#durable-execution).
 
+For a primitive with a visible source, `wait task` selects the original
+handle on success. Use `await task` to collect the reply. A stored
+selection can survive another suspension, as in the
+[two-reply example](../conformance/events/wait-await/worker.re).
+The host delivers one reply per request even when the program uses
+both prefixes. A successful absent reply still selects the handle.
+
 ## Recovery
 
 Give each execution a fresh path on a local filesystem supporting file locks, atomic replacement and

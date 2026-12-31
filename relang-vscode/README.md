@@ -53,6 +53,11 @@ hover over `alarm` to see `Awaitable<Timestamp, *Timestamp>`. The alias
 `hidden` shows `*Timestamp`. Comparing the handles yields `Bool`.
 Removing the second type argument from `Awaitable` produces `RL2020`.
 
+In the [selection example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/wait-await.re),
+hover over `selected` to see `*Timestamp` and `fired` to see `Timestamp`.
+Replacing `wait alarm` with `wait hidden` produces `RL2008` because
+`hidden` exposes only the result type.
+
 In the [unwrap example](https://github.com/geomagilles/relang/blob/main/relang-textmate/test/unwrap.re),
 `item!.count!` unwraps two optional values. Hover over `outcome` to see
 `Failure | Int`. Removing `?` from `!Int?` marks the final `!` with

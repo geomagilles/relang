@@ -76,6 +76,10 @@ Connecting an external LSP client there requires separate setup.
   over `alarm` to see `Awaitable<Timestamp, *Timestamp>` and `hidden` to
   see `*Timestamp`. Both names identify one operation. Comparing lists of
   handles instead produces `RL2006` across the comparison.
+- In the [selection example](../relang-textmate/test/wait-await.re),
+  the prefixes `wait` and `await` yield a handle and its result respectively.
+  After `catch return`, hover shows `*Timestamp` for `selected` and `Timestamp`
+  for `fired`. The server reports `RL2008` on `wait hidden`.
 - In the [comparison example](../relang-textmate/test/equality.re), hover
   over `rounded`, `exact`, `ordered` and `distinct` to see `Bool`. Comparing
   `next > cursor` directly produces `RL2006` over the full comparison.

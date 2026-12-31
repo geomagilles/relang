@@ -26,8 +26,17 @@ final class SyntaxDiagnosticTranslator {
         }
 
         var message = antlrMessage.trim();
-        if (message.equals(ReLangParser.WAIT_MEMBER)) {
-            return new Result(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, message, "Choose a different member name.");
+        if (message.equals(ReLangParser.PREFIX_MEMBER)) {
+            return new Result(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, message,
+                    "Write `" + sourceSnippet + " h` for a handle named h.");
+        }
+        if (message.equals(ReLangParser.TRY_PREFIX)) {
+            return new Result(DiagnosticCodes.SYNTAX_MISSING_TOKEN, message,
+                    "To propagate failure write `" + sourceSnippet + " h catch return`.");
+        }
+        if (message.equals(ReLangParser.UNGROUPED_WAIT)) {
+            return new Result(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, message,
+                    "Group the selection before using its result, for example (wait h catch return) == h.");
         }
         if (message.equals(ReLangParser.TRAILING_LIST_COMMA)) {
             return new Result(DiagnosticCodes.SYNTAX_UNEXPECTED_TOKEN, message, "Remove the final comma before ']'.");

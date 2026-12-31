@@ -11,6 +11,15 @@ Each directory has a stable ID of the form `feature/case`. Run from the reposito
 | `./gradlew :relang-native:runnerTest` | JVM step API, native library and reference runner, including [queued events](events/queued), [minutes](primitives/minutes-separated) and [conversion recovery](durability/int-to-float) |
 | `./gradlew :relang-lsp:test testVSCodeHost` | Shared [type error](diagnostics/type), [minute overflow](diagnostics/minute-overflow) and live edits |
 
+[Wait and await](durability/wait-await) saves a selected primitive across
+a second timer, compares direct and stored collection and passes through
+an absent selection. The [event case](events/wait-await) delivers two
+replies in either order. The selected handle stays live across a restart
+when its reply arrives first. [Failed selection](handles/wait-failure)
+checks the same failure ID through direct collection, nested prefixes and
+failed acquisition. A [hidden source](diagnostics/hidden-wait) rejects
+`wait` at the complete expression.
+
 [Handle identity](durability/handle-identity) saves explicit and hidden
 sources, an extracted alias, distinct timers and each active source
 alternative before comparing them on resume. The [event case](events/handle-identity)

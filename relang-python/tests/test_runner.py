@@ -472,6 +472,9 @@ class InstalledRunnerTests(unittest.IsolatedAsyncioTestCase):
     async def test_handle_identity_across_reopened_replies(self):
         await self.check_reply_orders(Path(FIXTURES) / "handle-identity", 2, 42)
 
+    async def test_stored_selection_across_reopened_replies(self):
+        await self.check_reply_orders(Path(FIXTURES) / "wait-await", 2, 42)
+
     async def check_reply_orders(self, fixtures, count, result):
         source = (fixtures / "worker.re").read_text(encoding="utf-8")
         scenario = json.loads((fixtures / "scenario.json").read_text(encoding="utf-8"))

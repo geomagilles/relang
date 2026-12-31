@@ -57,7 +57,7 @@
             },
             {
               "name": "invalid.illegal.interpolation.relang",
-              "match": "\\$(?:_|and|as|await|break|catch|continue|else|false|fn|for|if|in|is|let|match|none|not|or|receive|return|signal|true|type|unit|var|while)(?![a-zA-Z0-9_])"
+              "match": "\\$(?:_|and|as|await|break|catch|continue|else|false|fn|for|if|in|is|let|match|none|not|or|receive|return|signal|true|type|unit|var|wait|while)(?![a-zA-Z0-9_])"
             },
             {
               "name": "meta.interpolation.relang",
@@ -149,11 +149,11 @@
         },
         {
           "name": "keyword.control.relang",
-          "match": "(if|else|while|return|for|in|match|await|catch|receive|break|continue)\\b"
+          "match": "(if|else|while|return|for|in|match|wait|await|catch|receive|break|continue)\\b"
         },
         {
           "name": "meta.function.definition.relang",
-          "match": "(fn)\\s+((?!(?:as|var|let|catch)\\b)[a-zA-Z_][a-zA-Z0-9_]*)\\s*\\(",
+          "match": "(fn)\\s+((?!(?:as|var|let|wait|await|catch)\\b)[a-zA-Z_][a-zA-Z0-9_]*)\\s*\\(",
           "captures": {
             "1": { "name": "keyword.declaration.function.relang" },
             "2": { "name": "entity.name.function.relang" }

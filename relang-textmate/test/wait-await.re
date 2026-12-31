@@ -1,0 +1,1 @@
+let icon = "😀"; let alarm = timer(1ms); let hidden: *Timestamp = alarm; let selected = wait alarm catch return; let fired = await selected catch return; selected == hidden and fired == (await wait alarm catch return)

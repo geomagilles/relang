@@ -309,6 +309,7 @@ class ReLangLspSessionTest {
             assertEquals("catch problem: Failure", handlerHover.getAsJsonObject("contents").get("value").getAsString());
             checkUnwrap();
             checkHandleSources();
+            checkWaitAndAwait();
             send("textDocument/didClose", null, Map.of("textDocument", Map.of("uri", URI)));
             assertTrue(receive().getAsJsonObject("params").getAsJsonArray("diagnostics").isEmpty());
             assertTrue(actions(current).isEmpty());
@@ -317,6 +318,27 @@ class ReLangLspSessionTest {
             assertTrue(receive().get("result").isJsonNull());
             send("exit", null, Map.of());
             server.get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private void checkWaitAndAwait() throws Exception {
+        var source = Files.readString(Path.of("../relang-textmate/test/wait-await.re")).strip();
+        int column = source.indexOf("wait alarm");
+        var prefix = source.substring(0, column);
+        change(126, prefix + "wait (alarm");
+        assertTrue(diagnostics(126).getFirst().get("code").getAsString().startsWith("RL1"));
+        change(127, prefix + "wait hidden");
+        assertError(127, "RL2008", column, "wait hidden".length());
+        change(128, prefix + "alarm.wait()");
+        assertError(128, "RL1001", column + "alarm.".length(), "wait".length());
+        change(129, source);
+        assertTrue(diagnostics(129).isEmpty());
+        for (var entry : Map.of("selected", "*Timestamp", "fired", "Timestamp").entrySet()) {
+            int start = source.indexOf(entry.getKey());
+            var result = hover(start).getAsJsonObject();
+            assertEquals(range(0, start, entry.getKey().length()), result.get("range"));
+            assertEquals("let " + entry.getKey() + ": " + entry.getValue(),
+                    result.getAsJsonObject("contents").get("value").getAsString());
         }
     }
 

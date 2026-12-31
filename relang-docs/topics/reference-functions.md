@@ -45,7 +45,9 @@ a timer. The worker saves both calls and the value 37. After a restart,
 The compiler follows calls through helpers and imports. It infers that both
 `shipping` and `total` may suspend, even though only `shipping` contains
 `await`. Neither declaration needs a modifier. The [editor](reference-editors.md#reading-function-effects)
-shows the result type and possible suspension together.
+shows the result type and possible suspension together. A function that
+[selects a handle](reference-awaitables.md#selecting-a-handle-or-reading-its-result)
+with `wait` can also suspend.
 
 Writing `await shipping()` asks for a second wait on the integer that
 `shipping` returns. The checker reports `RL2008`. Use `shipping()` on

@@ -48,7 +48,8 @@ a failed wait exits the enclosing function before any later request starts.
 The saved execution includes live locals, earlier operands, pending
 operations and recorded outcomes. Several names can refer to one operation.
 A value already read from that operation stays fixed even when its state
-changes. A new read sees the current outcome.
+changes. A new read sees the current outcome. A [saved selection](reference-awaitables.md#saving-a-selection)
+from `wait` also survives a restart. Collect it with `await` to read the original result.
 
 <code-block lang="text" src="../examples/suspension/saved-alias.re"/>
 

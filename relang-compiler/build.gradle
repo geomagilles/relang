@@ -80,7 +80,8 @@ tasks.register('compiledProgramTest', Test) {
     inputs.dir(variants)
     systemProperty 'relang.sealed-variants', variants
     ['typed-match', 'product-pattern', 'optional-navigation', 'list-access', 'map-access', 'equality',
-     'record-decoding', 'transfer-boundary', 'bound-handler', 'optional-unwrap', 'transitive-calls', 'handle-identity'].each { name ->
+     'record-decoding', 'transfer-boundary', 'bound-handler', 'optional-unwrap', 'transitive-calls', 'handle-identity',
+     'wait-await'].each { name ->
         def fixture = rootProject.file("conformance/durability/$name")
         inputs.dir(fixture)
         systemProperty "relang.$name", fixture
@@ -220,6 +221,14 @@ tasks.register('nativeCompilerTest', Exec) {
             test "$?" -eq 1
         fi
         grep -F -A 1 'error[RL2001]' mismatch.log | grep -E 'program[.]re:1:14$'
+        if "$1" "${21}" -o ./hidden 2>hidden.log; then
+            echo 'Unexpectedly compiled wait on a hidden source' >&2
+            exit 1
+        else
+            test "$?" -eq 1
+        fi
+        grep -F -A 1 'error[RL2008]' hidden.log | grep -E 'program[.]re:2:1$'
+        grep -Fx '  | ^^^^^^^^^' hidden.log
         if "$1" "$4" -o ./invalid 2>overflow.log; then
             echo 'Unexpectedly compiled overflowing duration' >&2
             exit 1
@@ -246,5 +255,6 @@ tasks.register('nativeCompilerTest', Exec) {
             rootProject.file('conformance/collections/map-access/program.re'),
             rootProject.file('conformance/collections/json-object/program.re'),
             rootProject.file('conformance/types/equality/program.re'),
-            rootProject.file('conformance/types/record-decoding/program.re')
+            rootProject.file('conformance/types/record-decoding/program.re'),
+            rootProject.file('conformance/diagnostics/hidden-wait/program.re')
 }

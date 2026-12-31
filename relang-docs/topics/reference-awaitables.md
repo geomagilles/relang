@@ -3,7 +3,9 @@
 An awaitable represents one operation or a group of operations.
 `*Int` describes a handle to an integer result. Creating a handle lets
 the program continue with other work. Use `await` where the result becomes
-necessary. If the operation is still pending, execution can suspend there.
+necessary. Use [`wait`](#selecting-a-handle-or-reading-its-result) to
+keep the handle that supplied the result. If the operation is still
+pending, either prefix can suspend there.
 
 ## Reading an awaitable type
 
@@ -21,8 +23,8 @@ If a branch produces one of several handle types, awaiting the result
 admits the successful alternatives and failure. For operations with
 dynamic replies, check the reply at a [typed binding](reference-types.md#checking-values-from-a-host).
 
-`await` needs an operation. To wait for a duration, first turn it into
-a timer with `await timer(1s)`.
+A duration alone is not a handle. To wait for a duration, first turn
+it into a timer with `await timer(1s)`.
 
 <code-block lang="text" src="../examples/awaitables/invalid-await.re"/>
 
@@ -65,9 +67,103 @@ visible on both branches or accept `*Timestamp` at the destination.
 
 <code-block lang="text" src="../examples/awaitables/merged-source.re"/>
 
+## Selecting a handle or reading its result
+
+Use `wait` to keep the handle that supplied a successful result.
+Use `await` to get the result itself. Here the example worker fires a
+timer once. The program checks that the selected handle is the original
+timer and that both reads give the same timestamp.
+
+<code-block lang="text" src="../examples/awaitables/selection.re"/>
+
+For `h: Awaitable<T, S>`, `wait h` has type `!S` and `await h` has type
+`!T`. Both evaluate the operand once and suspend only if the observation
+is unavailable. Neither cancels work. A timer selects itself, so after
+`catch return`, `selected` has type `*Timestamp` and `fired` has type
+`Timestamp`. Omitting `catch return` keeps a possible failure in the result.
+
+[Timers, requests and signals](reference-operations.md) and
+[step commands](reference-step.md) expose their own handles as sources.
+Use `await` to read a [group](reference-coordination.md) or an explicitly
+annotated `*T`. In either case the checker cannot see a direct source
+for `wait`. It reports `RL2008` here. Remove the annotation to keep
+the full timer type, or read the timestamp with `await alarm`.
+
+<code-block lang="text" src="../examples/awaitables/hidden-wait.re"/>
+
+### Saving a selection
+
+The two prefixes nest from the right. For a primitive, `await wait alarm`
+means `await (wait alarm)` and has the same outcome as `await alarm`.
+You can also save the selection and collect it later. The first event
+below fires the original timer. The second fires a different timer.
+After the second restart, reading the saved selection and reading the
+original alarm both use the first event. Neither needs a third firing.
+
+<code-block lang="text" src="../examples/awaitables/saved-selection.re"/>
+
+Collection stops at the declared result of the operation. If that
+result contains another handle, `await` leaves it in the returned data.
+
+### Missing handles and absent replies
+
+An optional handle may be missing altogether. In that case `await` returns
+`none` immediately. An operation that succeeds with `none` still has a
+handle. Here the example worker echoes `none` in one reply. The program
+can compare the selected request with the original even though the
+reply itself is absent.
+
+<code-block lang="text" src="../examples/awaitables/absent-selection.re"/>
+
+| Type | What can go wrong or be absent? |
+| --- | --- |
+| `!*T` | Obtaining the handle can fail before the operation starts. |
+| `*!T` | The handle exists. Its result type includes failure. |
+| `*T?` | The handle itself can be absent. |
+| `*(T?)` | The handle exists. Its successful result can be absent. |
+
+These four annotations hide the direct source. You can still use
+`await`. With a visible source, `wait` also passes through a missing
+handle or a failure obtaining one.
+
+### Keeping the original failure
+
+When an operation fails, both prefixes produce the recorded failure.
+Collecting a failed selection leaves the failure unchanged. Here the
+worker reports that the stock service is unavailable. The IDs match
+across the direct read and the saved selection.
+
+<code-block lang="text" src="../examples/awaitables/failed-selection.re"/>
+
+A failure can also prevent the program from obtaining a handle. Below,
+`acquire` returns the failure from the stock request. The expression
+`wait acquire(reason)` passes it through. The
+[`catch return` handler](reference-failures.md#propagating-a-failed-wait)
+then exits `run` before the next line. No timer starts.
+
+<code-block lang="text" src="../examples/awaitables/failed-acquisition.re"/>
+
+### Writing the prefixes
+
+Write `wait alarm` or `await alarm`. Both member calls below produce
+`RL1001` because the operator belongs before the operand.
+
+<code-block lang="text" src="../examples/awaitables/wait-member.re"/>
+
+<code-block lang="text" src="../examples/awaitables/await-member.re"/>
+
+`try` is an identifier. Writing `try wait alarm` or `try await alarm`
+on one line produces `RL1002` because `try` cannot be a prefix. To return a failure
+early, use `wait alarm catch return` or `await alarm catch return`.
+An ordinary function named `try` still takes its arguments in parentheses.
+
+<code-block lang="text" src="../examples/awaitables/try-wait.re"/>
+
+<code-block lang="text" src="../examples/awaitables/try-call.re"/>
+
 ## Grouping a wait
 
-`await` takes the expression through `??`, including field access, indexing,
+Each prefix takes the expression through `??`, including field access, indexing,
 arithmetic and coordination, and stops before `catch`. For example,
 `await first or second catch started` means `(await (first or second)) catch started`.
 The worker advances its clock to the first deadline. The race succeeds,

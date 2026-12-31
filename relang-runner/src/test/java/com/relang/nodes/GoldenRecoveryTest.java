@@ -118,7 +118,11 @@ class GoldenRecoveryTest {
                             assertEquals(705L, state.terminalResult());
                             assertEquals(3, keys.size());
                         }
-                        assertTrue(handles.stream().allMatch(h -> h.observations() == 1));
+                        if (scenario.id().equals("wait-await")) {
+                            assertEquals(List.of(2L, 1L), handles.stream().map(AwaitableHandle::observations).toList());
+                        } else {
+                            assertTrue(handles.stream().allMatch(h -> h.observations() == 1));
+                        }
                     } else {
                         assertEquals(expected.getCheckpoint().getAwaitedHandleId(), state.getAwaitedHandleId());
                     }

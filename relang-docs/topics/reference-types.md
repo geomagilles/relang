@@ -51,6 +51,8 @@ affected by each marker explicit.
 | --- | --- |
 | `[Int?]` | A list whose individual positions can be absent |
 | `[Int]?` | A list that can itself be absent |
+| `!*Int` | An integer handle or a failure obtaining it |
+| `*!Int` | A handle whose [result can be a failure](reference-awaitables.md#missing-handles-and-absent-replies) |
 | `*Int?` | An optional handle to an integer |
 | `*(Int?)` | A handle whose successful result may be absent |
 | `!Int?` or `!(Int?)` | An integer, absence or a failure |
