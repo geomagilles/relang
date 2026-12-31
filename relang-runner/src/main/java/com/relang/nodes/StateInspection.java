@@ -6,7 +6,9 @@ import com.relang.RuntimeIdentity;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 
 /** A read-only host projection. Keep provider data, guest values and nested causes out of both streams. */
@@ -20,10 +22,18 @@ public final class StateInspection {
             throw new IOException("Expected a checkpoint file");
         }
         var parent = path.toAbsolutePath().getParent();
-        if (Files.notExists(parent)) throw new IOException("Checkpoint not found");
+        BasicFileAttributes attributes;
+        try {
+            attributes = Files.readAttributes(parent, BasicFileAttributes.class);
+        } catch (NoSuchFileException missing) {
+            throw new IOException("Checkpoint not found");
+        } catch (IOException unavailable) {
+            throw new IOException("Cannot read checkpoint directory");
+        }
+        if (!attributes.isDirectory()) throw new IOException("Checkpoint parent is not a directory");
         boolean sameDirectory;
         try {
-            sameDirectory = Files.isDirectory(parent) && Files.isSameFile(parent, parent.normalize());
+            sameDirectory = Files.isSameFile(parent, parent.normalize());
         } catch (IOException unavailable) {
             throw new IOException("Cannot read checkpoint directory");
         }

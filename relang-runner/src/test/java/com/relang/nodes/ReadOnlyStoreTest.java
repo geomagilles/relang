@@ -63,9 +63,14 @@ class ReadOnlyStoreTest {
         worker(new CheckpointStore(path, format)).run(null);
         var original = Inbox.parseFrom(Files.readAllBytes(journal));
         var store = inspector(path, format);
-        for (boolean changeSnapshot : java.util.List.of(false, true)) {
+        for (var component : java.util.List.of("manifest", "snapshot", "journal")) {
             var next = original.toBuilder().clearChecksum();
-            if (changeSnapshot) {
+            if (component.equals("manifest")) {
+                var blobs = new ManagedManifest(path, format.equals("protobuf"), false);
+                var manifest = blobs.load(original);
+                manifest.addProperty("format", "ReLang-host/999");
+                next = blobs.publish(next.build(), manifest).toBuilder();
+            } else if (component.equals("snapshot")) {
                 var position = next.getPreviousBuilder().getPositionBuilder();
                 var blobs = dir.resolve("state.blobs");
                 var hex = java.util.HexFormat.of();
@@ -84,6 +89,29 @@ class ReadOnlyStoreTest {
             assertEquals("Incompatible checkpoint build", assertThrows(IOException.class, store::inspectSaved).getMessage());
             assertEquals(before, contents(dir));
         }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void inaccessibleAncestorIsAReadError(String format) throws Exception {
+        var path = Files.createDirectories(dir.resolve("locked/sub")).resolve("state");
+        var ancestor = dir.resolve("locked");
+        var mode = Files.getPosixFilePermissions(ancestor);
+        try {
+            Files.setPosixFilePermissions(ancestor, java.util.Set.of());
+            if (!Files.isExecutable(ancestor)) {
+                assertEquals("Cannot read checkpoint directory",
+                        assertThrows(IOException.class, () -> StateInspection.read(path, format)).getMessage());
+            }
+        } finally {
+            Files.setPosixFilePermissions(ancestor, mode);
+        }
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})
+    void parentMustBeADirectory(String format) throws Exception {
+        var path = Files.createFile(dir.resolve("file")).resolve("state");
+        assertEquals("Checkpoint parent is not a directory",
+                assertThrows(IOException.class, () -> StateInspection.read(path, format)).getMessage());
     }
 
     @ParameterizedTest @ValueSource(strings = {"json", "protobuf"})

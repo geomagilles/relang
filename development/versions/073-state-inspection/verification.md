@@ -79,3 +79,14 @@ through resume and completion. The indexed fixes passed
 `./gradlew --no-daemon --continue verifyFast` in 12m (25 executed,
 23 up-to-date). All 731 runner tests passed. Other counts match
 the first fast run. Local audits passed.
+
+## 2026-12-31 UTC — Review of 19c6ebb
+
+Four new cases reproduced misleading directory errors for denied
+ancestors and regular files in both formats. Read parent attributes
+before comparing paths. Added an unsupported manifest version to
+the checksum-valid regression using a new blob and journal pointer.
+Independent runtime and host reviews cleared both changes. All 38
+focused checks passed, including denied access on this host. The
+indexed fixes passed `./gradlew --no-daemon --continue verifyFast`
+in 11m 57s (18 executed, 30 up-to-date), including all 275 JVM cases.
