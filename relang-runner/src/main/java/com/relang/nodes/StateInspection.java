@@ -31,13 +31,17 @@ public final class StateInspection {
             throw new IOException("Cannot read checkpoint directory");
         }
         if (!attributes.isDirectory()) throw new IOException("Checkpoint parent is not a directory");
-        boolean sameDirectory;
-        try {
-            sameDirectory = Files.isSameFile(parent, parent.normalize());
-        } catch (IOException unavailable) {
-            throw new IOException("Cannot read checkpoint directory");
+        var normalized = parent.normalize();
+        if (!parent.equals(normalized)) {
+            boolean sameDirectory;
+            try {
+                sameDirectory = Files.isSameFile(parent, normalized);
+            } catch (IOException unavailable) {
+                // The supplied directory exists, but we cannot establish that normalization preserves it.
+                sameDirectory = false;
+            }
+            if (!sameDirectory) throw new IOException("Ambiguous checkpoint directory");
         }
-        if (!sameDirectory) throw new IOException("Ambiguous checkpoint directory");
         var snapshot = new CheckpointStore(path, format).inspectSaved();
         var state = snapshot.loaded().state();
         var view = ExecutionDescription.from(state, state.header().getCodeVersion(),

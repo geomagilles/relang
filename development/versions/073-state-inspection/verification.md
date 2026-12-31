@@ -90,3 +90,13 @@ Independent runtime and host reviews cleared both changes. All 38
 focused checks passed, including denied access on this host. The
 indexed fixes passed `./gradlew --no-daemon --continue verifyFast`
 in 11m 57s (18 executed, 30 up-to-date), including all 275 JVM cases.
+
+## 2026-12-31 UTC — Review of 83f7e17
+
+A valid directory reached through a symbolic link followed by `..`
+can disappear from the normalized path. Both codecs reproduced an
+incorrect read error. The inspector now rejects the path as ambiguous
+when normalization cannot be shown to preserve the directory. Both
+independent rechecks and 38 focused checks passed. The indexed fixes
+passed `./gradlew --no-daemon --continue verifyFast` in 11m 54s
+(18 executed, 30 up-to-date), including 275 JVM conformance cases.

@@ -59,7 +59,13 @@ class StateInspectionTest {
         }
         var ambiguous = link.resolve("../state");
         assertTrue(Files.isSameFile(ambiguous, b.resolve("state")));
-        assertThrows(IOException.class, () -> StateInspection.read(ambiguous, format));
+        var missing = link.resolve("../sub/state");
+        assertTrue(Files.isDirectory(missing.getParent()));
+        assertTrue(Files.notExists(missing.normalize().getParent()));
+        for (var candidate : List.of(ambiguous, missing)) {
+            assertEquals("Ambiguous checkpoint directory",
+                    assertThrows(IOException.class, () -> StateInspection.read(candidate, format)).getMessage());
+        }
         assertThrows(IOException.class, () -> StateInspection.read(a.resolve("state/."), format));
         assertThrows(IOException.class, () -> StateInspection.read(a.resolve("state/sub/.."), format));
     }
