@@ -32,6 +32,16 @@ class ModuleLauncherTest {
     @TempDir Path root;
 
     @Test
+    void unrelatedHttpModuleRetainsLocalRecordTags() throws Exception {
+        var file = Files.writeString(root.resolve("http.relang"), """
+                // boundAction("http.get", url) in a comment does not install an adapter.
+                type Item { price: Int }
+                fn total(item: Item): Int = item.price
+                """);
+        assertResult(3, launch(0, file, "--entry", "http.total", "--args", "[{\"$type\":\"Item\",\"price\":3}]"));
+    }
+
+    @Test
     void cliRejectsIncorrectHttpArgumentAtCallSiteBeforeStarting() throws Exception {
         var examples = Path.of("../examples/bindings");
         Files.copy(examples.resolve("http.relang"), root.resolve("http.relang"));

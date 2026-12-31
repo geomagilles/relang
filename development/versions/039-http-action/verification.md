@@ -56,3 +56,15 @@ unrelated untracked delivery examples. 2,420 core, 838 runner, 63 LSP,
 19 compiler, 347 documentation, 63 Python tests and 275 JVM conformance
 cases passed. Skill and roadmap audits, 37 automation tests and protected
 specification checks passed. PR review and verifyAll pending.
+
+## 2026-12-31 UTC — PR #117 review
+
+Claude P2 reproduced with an ordinary http.relang taking Item. The CLI
+expected http.Item before the fix. Detect the actual adapter call in
+the parsed tree and retain local tags for unrelated modules. The CLI
+regression includes a misleading comment. Document direct adapter tags
+and the 60-second default cutoff with a fixed-clock walkthrough (P3).
+ModuleLauncherTest and both HTTP binding suites passed, then verifyFast
+passed again in 13m37s with 275 JVM conformance cases. Indexed inputs
+excluding development records had SHA-256
+`d377a4e5a41454e9e05d9cc395126fac621550a84bcbd7ff17e300b033297f2a`.

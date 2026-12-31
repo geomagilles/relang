@@ -267,6 +267,12 @@ for example `{"$type":"Item","price":3}`. In a linked program, qualify the tag
 with the module that declares the record. This also applies to records in the
 entry module. An import alias does not change the tag.
 
+One exception applies when running the [GET adapter](reference-operations.md#http-get)
+directly. A single-file `http` module that binds `http.get` uses qualified
+tags, including `http.HttpResponse`, so providers can return the same reply
+as for an imported adapter. Naming an ordinary file `http.relang` leaves
+its tags local.
+
 Save these two files under `src/`. The declaration in `shop/items.relang` gives
 the record its tag `shop.items.Item`.
 

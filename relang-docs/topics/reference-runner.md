@@ -114,8 +114,12 @@ saved budget and deadline. See [retrying a command safely](reference-recovery.md
 ## Local HTTP replies
 
 For the [two-page example](reference-operations.md#http-get), start
-`pages.check` and use `next` twice on the same execution. Each call
-supplies one pending GET reply. The built-in handler performs no network I/O.
+`pages.check` and use `next` twice on the same execution. Serve each GET
+before its captured deadline, 60 seconds after creation by default. At or
+after that deadline, `next` records `ActionTimedOut` for the unsent GET
+without calling the handler. For a repeatable run, set
+`-Drelang.nowMillis=1000` on the Java command for both `start` and each
+`next` call. The built-in handler performs no network I/O.
 
 | URL | Result |
 | --- | --- |
